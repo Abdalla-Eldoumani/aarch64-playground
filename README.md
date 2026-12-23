@@ -264,10 +264,12 @@ m4 on each.
   always stops here. Keep a value you need after a call in `x19` to `x28`, or
   on the stack.
 - **Memory nothing has written.** On the server a read of it goes through and
-  gives whatever was there. Here a local in a small frame and a new `malloc`
-  block read 0, but a read from any other page nothing has stored to yet stops
-  with a memory fault: a large local array on the stack, or well past the end
-  of a block. Store a value before you load it.
+  gives whatever was there. Here a local in a small frame, a new `malloc` block,
+  and the bytes just before `.data` and past the last variable read 0. A read
+  from any other page nothing has stored to yet stops with a memory fault: a
+  large local array on the stack, the bytes past `main`'s frame or before the
+  first `malloc` block, or well past the end of a block. Store a value before
+  you load it.
 - **What `main` starts with.** Past the null after the last argument, the
   server's `argv` runs on into the environment, and `x2` to `x18` hold what
   the startup code left there. Here the words after the null are the
@@ -290,18 +292,24 @@ m4 on each.
   library's own there, and how many depends on the program: about 32 before the
   first variable in `.data`, plus 8 for each library function the program
   calls, and at least 16 before the first `malloc` block. Here a store may land
-  up to a page (4,096 bytes) before either. Past the last variable a store
-  lands to the end of a page in both places, which can be up to two pages later
-  here. A store that lands there can break a later library call on the server.
-  A store far past the end of a `malloc` block lands here, up to the end of the
-  16 MiB heap, and stops on the server once it passes the memory glibc took.
-  The other way round, two stores stop here and land on the server: one more
-  than a page before `argv`, which is on the stack there, and one 4,097 to
+  up to a page (4,096 bytes) before either. Past the last variable a load or a
+  store lands to the end of a page in both places, which can be up to two pages
+  later here. A store that lands there can break a later library call on the
+  server. A store far past the end of a `malloc` block lands here, up to the end
+  of the 16 MiB heap, and stops on the server once it passes the memory glibc
+  took. The other way round, two stores stop here and land on the server: one
+  more than a page before `argv`, which is on the stack there, and one 4,097 to
   4,128 bytes before the first `malloc` block once `printf` has written to a
   pipe or a file. A system call (`svc`) that reads from an address nothing
   covers, such as a `write` from `0x100000000`, stops with a memory fault here,
   where Linux returns -14 and the program goes on. Keep what the program
   changes in `.data` or `.bss`, and stay inside each array and block.
+- **`.rodata` the program changes.** A store into it stops the program in both
+  places, with two exceptions. `.section .rodata, "aw"` makes it writable on the
+  server, whose assembler only warns about the flags; here the flags change
+  nothing. And `qsort` on a table there that is already in order goes on here,
+  where glibc 2.39's writes the elements back and stops with
+  `Segmentation fault`. Put what the program changes or sorts under `.data`.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
