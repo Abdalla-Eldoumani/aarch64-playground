@@ -46,20 +46,20 @@ const REGISTER_BODY =
 
 export const REGISTER_RE = new RegExp(`^${REGISTER_BODY}$`, "i");
 
-// A directive, which reads as a keyword, or a conditional branch: the
-// assembler takes `b.eq` and `beq` alike, but `b.nv` only with its dot.
+// A directive, which reads as a keyword, or a conditional branch: GNU as takes
+// `b.eq` and `beq` alike, but `b.al` and `b.nv` only with the dot.
 const KEYWORD_RE =
-  /^(?:\.[a-z][\w.]*|b\.?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)|b\.nv)$/i;
+  /^(?:\.[a-z][\w.]*|b\.?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)|b\.(?:al|nv))$/i;
 
 // The first alternative that fits where the last token ended wins, so a `;`
 // inside a string never opens a comment. In order: a comment that ends on this
 // line, a block comment that does not, a string (to the end of the line while
 // its closing quote is missing), a `#` immediate, a word (a local label is
 // `1:`, and a lane form ends in `[n]`, while a memory operand's `[` starts its
-// own token), then what stays plain: a character constant, a relocation
-// (`:lo12:`), a number without `#`, blanks and punctuation.
+// own token), then what stays plain: a character constant (it needs no closing
+// quote), a relocation (`:lo12:`), a number without `#`, blanks, punctuation.
 const SCAN =
-  /(\/\/[^\n]*|;[^\n]*|\/\*.*?\*\/)|(\/\*[^\n]*)|("(?:[^"\\]|\\.)*"?)|(#-?\d[\w.]*)|(\d+:|[a-z_.$][\w.$]*(?:\[\d+\])?:?)|'(?:[^'\\]|\\.)'|:\w+:|\d[\w.$]*|\s+|\S/gi;
+  /(\/\/[^\n]*|;[^\n]*|\/\*.*?\*\/)|(\/\*[^\n]*)|("(?:[^"\\]|\\.)*"?)|(#-?(?:\d+(?:\.\d*)?e[-+]|\d)[\w.]*)|(\d+:|[a-z_.$][\w.$]*(?:\[\d+\])?:?)|'(?:[^'\\]|\\.)'?|:\w+:|\d[\w.$]*|\s+|\S/gi;
 
 function classifyWord(word: string): TokenKind {
   if (word.endsWith(":")) return "label";
