@@ -104,10 +104,12 @@ there to have all of it back. Removing a file puts the program there too, with
 the file still in it.
 
 The menu names each program by the first comment line of its `main.asm`, so
-start your programs with one. It holds the last ten programs, and beside them
-the last ten that had more than one file when something replaced them. If your
-browser's storage for the site is full, the oldest go first. When there is no
-room for even one, the playground asks before it replaces what you have open.
+start your programs with one. Your own program stays there from the moment
+something replaces it until you press **clear history**. Beside those the menu
+holds ten more: the versions you assembled since, and examples you left as they
+were. If your browser's storage for the site is full, copies go first, then old
+versions, then your oldest programs. When there is no room even so, the
+playground asks before it replaces what you have open.
 
 ## Share a program
 
