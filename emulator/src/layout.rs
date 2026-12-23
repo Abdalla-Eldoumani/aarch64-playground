@@ -4,6 +4,8 @@
 
 use crate::memory::PAGE_SIZE;
 
+const PAGE: u64 = PAGE_SIZE as u64;
+
 /// Base address where assembled code is loaded.
 pub const CODE_BASE: u64 = 0x0040_0000;
 
@@ -63,21 +65,33 @@ pub const STACK_FLOOR: u64 = STACK_BASE - 8 * 1024 * 1024;
 /// the C runtime's frames, argv and the environment, whose size varies.
 const ABOVE_MAIN: u64 = 8 * 1024;
 
-/// Whether a store at `addr` lands, for a program whose `.data` and `.bss`
-/// end at `data_end`: within a page of its memory, it does. The servers
-/// keep the linker's and the C library's own bytes there, a few or a page of
-/// them depending on the program; allowing the whole page misses some of
-/// their faults rather than stop a program that finishes there. `.bss`
-/// follows `.data` on the servers, so the gap between the two windows
-/// counts too.
+/// Most bytes the servers' linker puts of its own before `.data`: about 32,
+/// and 8 for each library function the program calls.
+const LINKER_BYTES: u64 = 512;
+
+/// Where a store past the last variable stops landing, for the sections at
+/// `spans`. The servers lay the linker's bytes, `.data` and `.bss` end to
+/// end and map whole pages for them, so sections that fill their pages here
+/// run into one more there.
+pub fn data_end(spans: &[(u64, u64)]) -> u64 {
+    let data = spans.iter().filter(|&&(start, _)| start >= DATA_BASE);
+    let (end, size) = data.fold((0, 0), |(end, size), &(from, to)| (to.max(end), size + to - from));
+    let room = (LINKER_BYTES + size).next_multiple_of(PAGE) - size;
+    (end + room).next_multiple_of(PAGE)
+}
+
+/// Whether a store at `addr` lands, for a program whose data ends at
+/// `data_end`. The servers keep bytes of their own beside a program's: the
+/// linker's before `.data`, glibc's before the first `malloc` block, argc
+/// before argv. How many depends on the program, so these allow many: better
+/// a store that lands here and faults there than a program stopped here that
+/// finishes there. `.bss` follows `.data` on the servers, so the gap between
+/// their windows counts, and the page under the stack counts so a push past
+/// `STACK_FLOOR` is reported as the overflow it is.
 pub fn writable(addr: u64, data_end: u64) -> bool {
-    const PAGE: u64 = PAGE_SIZE as u64;
-    let near = |start: u64, end: u64| (start - PAGE..end.next_multiple_of(PAGE) + PAGE).contains(&addr);
-    near(DATA_BASE, data_end)
-        || near(ARGV_BASE, CTYPE_CONV_BASE + PAGE)
-        || near(HEAP_BASE, HEAP_LIMIT)
-        // The page under the stack lets a push past `STACK_FLOOR` be
-        // reported as the overflow it is.
+    (DATA_BASE - LINKER_BYTES..data_end).contains(&addr)
+        || (ARGV_BASE - PAGE..CTYPE_CONV_BASE + PAGE).contains(&addr)
+        || (HEAP_BASE - PAGE..HEAP_LIMIT).contains(&addr)
         || (STACK_FLOOR - PAGE..STACK_BASE + ABOVE_MAIN).contains(&addr)
 }
 
