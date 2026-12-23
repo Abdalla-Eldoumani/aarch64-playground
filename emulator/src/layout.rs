@@ -59,6 +59,23 @@ pub const STACK_BASE: u64 = 0x8000_0000;
 /// `memory::MAX_MAPPED_PAGES` in page terms.
 pub const STACK_FLOOR: u64 = STACK_BASE - 8 * 1024 * 1024;
 
+/// Bytes above `STACK_BASE` a store still reaches: there the servers keep
+/// the C runtime's frames, argv and the environment, whose size varies.
+const ABOVE_MAIN: u64 = 8 * 1024;
+
+/// Whether a store at `addr` lands on the servers, by the page, for a
+/// program whose `.data` and `.bss` end at `data_end`. The servers put
+/// `.bss` right after `.data`, so the gap between their windows counts, and
+/// the page under the stack counts so a push past `STACK_FLOOR` is
+/// reported as the overflow it is.
+pub fn writable(addr: u64, data_end: u64) -> bool {
+    const PAGE: u64 = PAGE_SIZE as u64;
+    (DATA_BASE..data_end.next_multiple_of(PAGE)).contains(&addr)
+        || (ARGV_BASE..CTYPE_CONV_BASE + PAGE).contains(&addr)
+        || (HEAP_BASE..HEAP_LIMIT).contains(&addr)
+        || (STACK_FLOOR - PAGE..STACK_BASE + ABOVE_MAIN).contains(&addr)
+}
+
 /// Base address of the synthetic host-function stubs. `BL` targets inside
 /// this range are intercepted by the executor and dispatched to a Rust
 /// implementation (printf, scanf, etc.) instead of being executed as real
