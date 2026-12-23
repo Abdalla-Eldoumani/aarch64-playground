@@ -13,6 +13,7 @@ import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import type { WalkCommand, WalkState } from "@/lib/playground/use-autoplay";
 import type { Action } from "@/lib/playground/commands";
+import { answerPress, takeEarlyPresses } from "@/lib/playground/early-press";
 import type { SourceFile } from "@/components/playground/MultiFileTabs";
 import { EmbeddableCore } from "@/components/playground/EmbeddableCore";
 
@@ -176,6 +177,15 @@ export const EmbeddablePlayground = forwardRef<
   // controls stay mounted through it, so the press itself still lands.
   const engage = useCallback(() => setEngaged(true), []);
 
+  // After the current task: a press that lands while React is still starting
+  // is one React goes on to answer itself, and that must not count twice.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      if (wrapperRef.current) for (const button of takeEarlyPresses(wrapperRef.current)) button.click();
+    });
+    return () => clearTimeout(id);
+  }, []);
+
   // An autoplay frame keeps its scroll boxes out of the reader's way until the
   // reader reaches in with a click, a tap, or focus (globals.css,
   // data-hands-off). A swipe or a wheel turn over the frame fires no click.
@@ -303,6 +313,8 @@ export const EmbeddablePlayground = forwardRef<
       ref={wrapperRef}
       data-embed={chrome === "embed" ? "1" : undefined}
       data-hands-off={handsOff || undefined}
+      data-asleep=""
+      onClickCapture={answerPress}
       className={joinClasses("flex flex-col flex-1 min-h-0", className)}
     >
       <EmbeddableCore {...props} engaged={engaged} registerHandle={registerHandle} frameRef={wrapperRef} />
