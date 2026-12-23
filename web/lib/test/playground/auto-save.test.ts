@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useAutoSave, loadAutoSavedBuffer, useRecentPrograms } from "@/lib/playground/auto-save";
 
@@ -14,6 +14,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
   window.localStorage.clear();
 });
@@ -55,6 +56,18 @@ describe("useAutoSave", () => {
     const { rerender, unmount } = autoSave({ v: "first" });
     rerender({ v: "typed", typed: true });
     document.dispatchEvent(new Event("visibilitychange"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("typed");
+    unmount();
+  });
+
+  it("writes what was typed on the next leave event when the first is cut off at the write", () => {
+    const { rerender, unmount } = autoSave({ v: "first" });
+    rerender({ v: "typed", typed: true });
+    // Firefox can end a closing tab's listener at the write: nothing lands, and the next leave event comes.
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    window.dispatchEvent(new Event("pagehide"));
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("typed");
     unmount();
   });
