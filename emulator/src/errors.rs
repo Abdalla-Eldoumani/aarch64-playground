@@ -189,8 +189,8 @@ impl fmt::Display for EmuError {
                 } else {
                     "which no section, heap or stack covers: a loop ran outside its \
                      array, or a register held a value where an address goes. Check the \
-                     loop's first and last index, or load the address with \
-                     `ldr x1, =var` (`add x1, x29, offset` for a local)"
+                     first and last index, or load the address with `ldr x1, =var` \
+                     (`add x1, x29, offset` for a local)"
                 }
             ),
             // "Bus error" is what the servers' shell prints for SIGBUS, the
