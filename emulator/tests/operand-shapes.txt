@@ -1,0 +1,3649 @@
+# Operand shapes under GNU as 2.42's answer to each, read by operand_shapes.rs.
+# [builds], or the error, where ... is the line itself. `lab` is a label in .text.
+# A shape GNU as takes and the playground does not yet is left out.
+[builds]
+adc w2, w4, wzr
+adc w4, w2, w4
+adc w4, wzr, wzr
+adc wzr, w4, w4
+adc x1, x1, x1
+adc x1, xzr, x3
+adc x3, x3, x1
+adc xzr, xzr, x1
+adcs w2, w4, wzr
+adcs w4, w2, w4
+adcs w4, wzr, wzr
+adcs wzr, w4, w4
+adcs x1, x1, x1
+adcs x1, xzr, x3
+adcs x3, x3, x1
+adcs xzr, xzr, x1
+add sp, x1, lab, lsl 12
+add sp, x1, w4
+add sp, x1, x3
+add sp, x3, w4
+add sp, x3, x1
+add w1, w3, :lo12:lab
+add w2, w2, 'a'
+add w2, w2, -3
+add w2, w2, 5
+add w2, w2, w2
+add w2, w2, wzr, uxtx 2
+add w2, w4, 'a'
+add w2, w4, 5
+add w2, w4, w4
+add w2, wzr, w2
+add w2, wzr, w4
+add w4, w2, -3
+add w4, w2, 5
+add w4, w2, w2
+add w4, w2, w4
+add w4, w4, -3
+add w4, w4, 5
+add w4, w4, w2
+add w4, w4, w4
+add wzr, w2, w4
+add x1, sp, x3
+add x1, sp, xzr, sxtx
+add x1, x1, -3
+add x1, x1, 5
+add x1, x1, x1
+add x1, x1, x1, lsl 33
+add x1, x1, x3
+add x1, x3, 5
+add x1, x3, :lo12:lab
+add x1, x3, x1
+add x1, x3, x1, lsl 2
+add x1, xzr, x1
+add x3, sp, 5
+add x3, x1, -3
+add x3, x1, 5
+add x3, x1, x1
+add x3, x1, x3
+add x3, x1, xzr
+add x3, x1, xzr, lsl 2
+add x3, x3, -3
+add x3, x3, 5
+add x3, x3, x1
+add xzr, x3, x1
+add xzr, xzr, x1, lsl 2
+adds w2, w2, -3
+adds w2, w2, 5
+adds w2, w2, lab, lsl 12
+adds w2, w2, w2
+adds w2, w2, w4
+adds w2, w4, -3
+adds w2, w4, 5
+adds w2, w4, w2
+adds w4, w2, -3
+adds w4, w2, 5
+adds w4, w2, w4
+adds w4, w4, -3
+adds w4, w4, 5
+adds w4, w4, w2
+adds w4, w4, w4
+adds wzr, w4, 5
+adds wzr, w4, w4
+adds wzr, wzr, w4
+adds x1, sp, w2
+adds x1, sp, w4
+adds x1, sp, wzr, uxtw
+adds x1, sp, x3
+adds x1, x1, -3
+adds x1, x1, 5
+adds x1, x1, w2, sxtx
+adds x1, x1, x1
+adds x1, x1, x3
+adds x1, x3, x3
+adds x1, xzr, x3
+adds x3, sp, 5
+adds x3, sp, x1
+adds x3, sp, x3
+adds x3, x1, 'a'
+adds x3, x1, -3
+adds x3, x1, lab
+adds x3, x1, x3
+adds x3, x3, -3
+adds x3, x3, 5
+adds x3, x3, x1
+adds x3, x3, x3
+adds xzr, x1, wzr, uxtb
+adds xzr, x3, -3
+adds xzr, xzr, xzr, lsl 5
+adr x1, lab
+adr x1, lab+4
+adr x3, lab
+adr x3, lab+4
+adr xzr, lab
+adr xzr, lab+4
+adrp x1, 'a'
+adrp x1, -3
+adrp x1, 5
+adrp x1, 70000
+adrp x1, lab
+adrp x1, lab+4
+adrp x3, 'a'
+adrp x3, -3
+adrp x3, 5
+adrp x3, 70000
+adrp x3, lab
+adrp xzr, 'a'
+adrp xzr, -3
+adrp xzr, 5
+adrp xzr, 70000
+adrp xzr, lab
+adrp xzr, lab+4
+and sp, x1, -3
+and sp, x3, -3
+and w2, w2, -3
+and w2, w2, w4
+and w2, w4, -3
+and w2, w4, w2
+and w2, w4, w4
+and w2, wzr, w2, ror 2
+and w4, w2, w2
+and w4, w4, w2
+and w4, w4, w4
+and w4, wzr, -3
+and wzr, w2, wzr, lsl 2
+and wzr, w4, w2
+and wzr, w4, w4
+and x1, x1, -3
+and x1, x1, x1
+and x1, x1, x1, lsr 2
+and x1, x3, -3
+and x1, x3, x1
+and x1, x3, x3
+and x1, xzr, xzr, lsr 2
+and x3, x1, -3
+and x3, x1, x1
+and x3, x1, x3
+and x3, x1, xzr
+and x3, x3, -3
+and x3, x3, x1
+and x3, x3, x3
+and xzr, x1, xzr, lsl 12
+ands w2, w4, wzr
+ands w4, w2, w2
+ands w4, wzr, w4
+ands wzr, w2, -3
+ands x1, x1, x1
+ands x1, xzr, x3
+ands x3, x1, -3
+ands xzr, x3, xzr
+asr w2, w2, 5
+asr w2, w2, w2
+asr w2, w2, w4
+asr w2, w4, 5
+asr w2, w4, w4
+asr w2, w4, wzr
+asr w2, wzr, w4
+asr w4, w2, 5
+asr w4, w2, w2
+asr w4, w2, w4
+asr w4, w4, 5
+asr w4, w4, w2
+asr w4, w4, w4
+asr w4, wzr, w4
+asr wzr, w2, 5
+asr wzr, w4, 5
+asr wzr, wzr, w4
+asr x1, x1, 5
+asr x1, x1, x1
+asr x1, x1, x3
+asr x1, x3, x1
+asr x1, x3, x3
+asr x1, xzr, x1
+asr x1, xzr, x3
+asr x3, x1, 5
+asr x3, x1, x1
+asr x3, x3, 5
+asr x3, x3, x1
+asr xzr, x3, xzr
+b 70000
+b 8
+b =lab
+b lab
+b.eq 8
+b.eq lab
+bfi w2, w2, 3, 4
+bfi w4, w2, 3, 4
+bfi wzr, w2, 3, 4
+bfi x1, x1, 3, 4
+bfi x1, x3, 5, 5
+bfi x3, x1, 3, 4
+bfi xzr, x1, 3, 4
+bfxil w2, w2, 3, 4
+bfxil w4, w2, 3, 4
+bfxil wzr, w2, 3, 4
+bfxil x1, x1, 3, 4
+bfxil x3, x1, 3, 4
+bfxil xzr, x1, 3, 4
+bic w2, w2, w2, lsl 5
+bic w2, wzr, wzr, lsr 2
+bic wzr, w2, wzr, lsl 0
+bic x1, x1, x1
+bic x1, x1, xzr, asr 2
+bic x3, x3, x3
+bic xzr, xzr, x1, lsl 5
+bic xzr, xzr, xzr
+bl 70000
+bl 8
+bl =lab
+bl lab
+blr =lab
+blr x1
+blr x3
+blr xzr
+bne 8
+bne lab
+br =lab
+br x1
+br x3
+br xzr
+brk 'a'
+brk 0
+brk 0xffff
+brk 65535
+brk lab
+cbnz w2, 70000
+cbnz w2, lab
+cbnz w4, 70000
+cbnz w4, lab
+cbnz wzr, 70000
+cbnz wzr, lab
+cbnz x1, 70000
+cbnz x1, lab
+cbnz x3, 70000
+cbnz x3, lab
+cbnz xzr, 70000
+cbnz xzr, lab
+cbz w2, 70000
+cbz w2, lab
+cbz w4, 70000
+cbz w4, lab
+cbz wzr, 70000
+cbz wzr, lab
+cbz x1, 70000
+cbz x1, lab
+cbz x3, 70000
+cbz x3, lab
+cbz xzr, 70000
+cbz xzr, lab
+ccmn w2, wzr, 3, eq
+ccmn w4, 5, 3, eq
+ccmn w4, w2, 3, eq
+ccmn wzr, w4, 3, eq
+ccmn x1, 5, 3, eq
+ccmn x1, x1, 3, eq
+ccmn x3, x3, 3, eq
+ccmn xzr, xzr, 3, eq
+ccmp w2, wzr, 3, eq
+ccmp w4, 5, 3, eq
+ccmp w4, w2, 3, eq
+ccmp wzr, w4, 3, eq
+ccmp x1, 5, 3, eq
+ccmp x1, x1, 3, eq
+ccmp x3, x3, 3, eq
+ccmp xzr, xzr, 3, eq
+cinc w2, w2, eq
+cinc w2, wzr, eq
+cinc wzr, w2, eq
+cinc wzr, wzr, eq
+cinc x1, x1, eq
+cinc x1, xzr, eq
+cinc xzr, x1, eq
+cinc xzr, xzr, eq
+cinv w2, w2, eq
+cinv w2, wzr, eq
+cinv wzr, w2, eq
+cinv wzr, wzr, eq
+cinv x1, x1, eq
+cinv x1, xzr, eq
+cinv xzr, x1, eq
+cinv xzr, xzr, eq
+cls v1.4s, v1.4s
+cls w2, w2
+cls w4, w2
+cls wzr, w2
+cls x1, x1
+cls x3, x1
+cls xzr, x1
+clz v1.4s, v1.4s
+clz w2, w2
+clz w2, w4
+clz w2, wzr
+clz w4, w2
+clz w4, w4
+clz w4, wzr
+clz wzr, w2
+clz wzr, w4
+clz wzr, wzr
+clz x1, x1
+clz x1, x3
+clz x1, xzr
+clz x3, x1
+clz x3, x3
+clz x3, xzr
+clz xzr, x1
+clz xzr, x3
+clz xzr, xzr
+cmn sp, 'a'
+cmn sp, -3
+cmn sp, 5
+cmn sp, lab
+cmn sp, w2
+cmn sp, w4
+cmn sp, wzr
+cmn sp, x1
+cmn sp, x3
+cmn sp, xzr
+cmn sp, xzr, uxtb
+cmn w2, 'a'
+cmn w2, -3
+cmn w2, 5
+cmn w2, lab
+cmn w2, w2
+cmn w2, w4
+cmn w2, wzr
+cmn w2, wzr, uxtx 2
+cmn w4, 'a'
+cmn w4, -3
+cmn w4, 5
+cmn w4, lab
+cmn w4, w2
+cmn w4, w4
+cmn w4, wzr
+cmn wzr, w2
+cmn wzr, w4
+cmn wzr, wzr
+cmn x1, 'a'
+cmn x1, -3
+cmn x1, 5
+cmn x1, 5, lsl 12
+cmn x1, lab
+cmn x1, w2, uxtw
+cmn x1, x1
+cmn x1, x3
+cmn x1, xzr
+cmn x3, 'a'
+cmn x3, -3
+cmn x3, 5
+cmn x3, lab
+cmn x3, x1
+cmn x3, x3
+cmn x3, xzr
+cmn xzr, x1
+cmn xzr, x3
+cmn xzr, xzr
+cmn xzr, xzr, lsr 2
+cmp sp, 'a'
+cmp sp, -3
+cmp sp, 5
+cmp sp, lab
+cmp sp, w2
+cmp sp, w4
+cmp sp, wzr
+cmp sp, x1
+cmp sp, x3
+cmp sp, xzr
+cmp sp, xzr, uxtb
+cmp w2, 'a'
+cmp w2, -3
+cmp w2, 5
+cmp w2, lab
+cmp w2, w2
+cmp w2, w4
+cmp w2, w4, lsl 2
+cmp w2, wzr
+cmp w2, wzr, uxtx 2
+cmp w4, 'a'
+cmp w4, -3
+cmp w4, 5
+cmp w4, lab
+cmp w4, w2
+cmp w4, w2, lsl 2
+cmp w4, w4
+cmp w4, w4, lsl 2
+cmp w4, wzr
+cmp wzr, w2
+cmp wzr, w4
+cmp wzr, wzr
+cmp x1, 'a'
+cmp x1, -3
+cmp x1, 5
+cmp x1, 5, lsl 12
+cmp x1, lab
+cmp x1, w2, uxtw
+cmp x1, x1
+cmp x1, x3
+cmp x1, xzr
+cmp x1, xzr, lsl 2
+cmp x3, 'a'
+cmp x3, -3
+cmp x3, 5
+cmp x3, lab
+cmp x3, x1
+cmp x3, x3
+cmp x3, xzr
+cmp xzr, x1
+cmp xzr, x3
+cmp xzr, xzr
+cmp xzr, xzr, lsr 2
+cneg w2, w2, eq
+cneg w2, wzr, eq
+cneg wzr, w2, eq
+cneg wzr, wzr, eq
+cneg x1, x1, eq
+cneg x1, xzr, eq
+cneg xzr, x1, eq
+cneg xzr, xzr, eq
+csel w2, w2, w2, eq
+csel w2, wzr, w2, eq
+csel wzr, w2, w2, eq
+csel wzr, wzr, w2, eq
+csel x1, x1, x1, eq
+csel x1, x3, x1, eq
+csel x1, xzr, x1, eq
+csel xzr, x1, x1, eq
+csel xzr, xzr, x1, eq
+cset w2, eq
+cset w4, eq
+cset wzr, eq
+cset x1, eq
+cset x3, eq
+cset xzr, eq
+csetm w2, eq
+csetm w4, eq
+csetm wzr, eq
+csetm x1, eq
+csetm x3, eq
+csetm xzr, eq
+csinc w2, w2, w2, eq
+csinc w2, wzr, w2, eq
+csinc wzr, w2, w2, eq
+csinc wzr, wzr, w2, eq
+csinc x1, x1, x1, eq
+csinc x1, xzr, x1, eq
+csinc xzr, x1, x1, eq
+csinc xzr, xzr, x1, eq
+csinv w2, w2, w2, eq
+csinv w2, wzr, w2, eq
+csinv wzr, w2, w2, eq
+csinv wzr, wzr, w2, eq
+csinv x1, x1, x1, eq
+csinv x1, xzr, x1, eq
+csinv xzr, x1, x1, eq
+csinv xzr, xzr, x1, eq
+csneg w2, w2, w2, eq
+csneg w2, wzr, w2, eq
+csneg wzr, w2, w2, eq
+csneg wzr, wzr, w2, eq
+csneg x1, x1, x1, eq
+csneg x1, xzr, x1, eq
+csneg xzr, x1, x1, eq
+csneg xzr, xzr, x1, eq
+dup v1.2d, x1
+dup v1.2d, xzr
+dup v1.4s, v2.s[1]
+dup v1.4s, w2
+dup v1.4s, wzr
+dup v1.8b, w2
+dup v1.8b, wzr
+eon w2, w4, wzr
+eon w4, w2, w4
+eon w4, wzr, wzr
+eon wzr, w4, w4
+eon x1, x1, x1
+eon x1, xzr, x3
+eon x3, x3, x1
+eon xzr, xzr, x1
+eor sp, x1, -3
+eor sp, x3, -3
+eor w2, w2, -3
+eor w2, w2, w4
+eor w2, w4, -3
+eor w2, w4, w2
+eor w2, w4, w4
+eor w2, wzr, w2, ror 2
+eor w4, w2, -3
+eor w4, w2, w2
+eor w4, w2, w4
+eor w4, w4, -3
+eor w4, w4, w2
+eor w4, w4, w4
+eor wzr, w2, wzr, lsl 2
+eor wzr, w4, w4
+eor x1, x1, -3
+eor x1, x1, x1
+eor x1, x1, x1, lsr 2
+eor x1, x1, x3
+eor x1, x3, -3
+eor x1, x3, x3
+eor x1, xzr, x3
+eor x1, xzr, xzr, lsr 2
+eor x3, x1, -3
+eor x3, x1, x1
+eor x3, x1, x3
+eor x3, x3, -3
+eor x3, x3, x1
+eor x3, x3, x3
+eor xzr, x1, xzr, lsl 12
+extr w2, w2, w4, 5
+extr w2, w2, wzr, 5
+extr w4, w2, w2, 5
+extr wzr, w2, wzr, 5
+extr wzr, w4, w4, 5
+extr x1, x1, x1, 5
+extr x1, x1, xzr, 40
+extr x1, x3, x3, 5
+extr x1, xzr, xzr, 5
+extr xzr, x1, x1, 5
+extr xzr, x1, xzr, 40
+extr xzr, xzr, xzr, 5
+fabs d1, d1
+fabs s1, s1
+fabs v1.2d, v1.2d
+fabs v1.4s, v1.4s
+fadd d1, d1, d1
+fadd s1, s1, s1
+fadd v1.4s, v1.4s, v1.4s
+fcmp d1, 0
+fcmp d1, 0.0
+fcmp d1, d1
+fcmp s1, 0
+fcmp s1, 0.0
+fcmp s1, s1
+fcmpe d1, 0
+fcmpe d1, 0.0
+fcmpe d1, d1
+fcmpe s1, 0
+fcmpe s1, 0.0
+fcmpe s1, s1
+fcvt d1, s1
+fcvt h1, d1
+fcvt h1, s1
+fcvt s1, d1
+fcvtas d1, d1
+fcvtas v1.4s, v1.4s
+fcvtas w2, d1
+fcvtas wzr, d1
+fcvtas x1, d1
+fcvtas xzr, d1
+fcvtau d1, d1
+fcvtau v1.4s, v1.4s
+fcvtau w2, d1
+fcvtau wzr, d1
+fcvtau x1, d1
+fcvtau xzr, d1
+fcvtms d1, d1
+fcvtms v1.4s, v1.4s
+fcvtms w2, d1
+fcvtms wzr, d1
+fcvtms x1, d1
+fcvtms xzr, d1
+fcvtmu d1, d1
+fcvtmu v1.4s, v1.4s
+fcvtmu w2, d1
+fcvtmu wzr, d1
+fcvtmu x1, d1
+fcvtmu xzr, d1
+fcvtns d1, d1
+fcvtns v1.4s, v1.4s
+fcvtns w2, d1
+fcvtns wzr, d1
+fcvtns x1, d1
+fcvtns xzr, d1
+fcvtnu d1, d1
+fcvtnu v1.4s, v1.4s
+fcvtnu w2, d1
+fcvtnu wzr, d1
+fcvtnu x1, d1
+fcvtnu xzr, d1
+fcvtps d1, d1
+fcvtps v1.4s, v1.4s
+fcvtps w2, d1
+fcvtps wzr, d1
+fcvtps x1, d1
+fcvtps xzr, d1
+fcvtpu d1, d1
+fcvtpu v1.4s, v1.4s
+fcvtpu w2, d1
+fcvtpu wzr, d1
+fcvtpu x1, d1
+fcvtpu xzr, d1
+fcvtzs d1, d1
+fcvtzs s1, s1
+fcvtzs v1.4s, v1.4s
+fcvtzs w2, d1
+fcvtzs w2, s1
+fcvtzs w4, d1
+fcvtzs w4, s1
+fcvtzs wzr, d1
+fcvtzs wzr, s1
+fcvtzs x1, d1
+fcvtzs x1, d1, 3
+fcvtzs x1, s1
+fcvtzs x1, s1, 40
+fcvtzs x3, d1
+fcvtzs x3, s1
+fcvtzs xzr, d1
+fcvtzs xzr, d1, 3
+fcvtzs xzr, s1
+fcvtzs xzr, s1, 40
+fcvtzu s1, s1
+fcvtzu w2, s1
+fcvtzu wzr, d1
+fcvtzu x1, d1
+fcvtzu x1, d1, 3
+fcvtzu x1, s1, 40
+fcvtzu xzr, d1, 3
+fcvtzu xzr, s1, 40
+fdiv d1, d1, d1
+fdiv s1, s1, s1
+fdiv v1.4s, v1.4s, v1.4s
+fmax d1, d1, d1
+fmax s1, s1, s1
+fmax v1.4s, v1.4s, v1.4s
+fmov d1, -3
+fmov d1, 5
+fmov d1, d1
+fmov d1, x1
+fmov d1, x3
+fmov d1, xzr
+fmov s1, -3
+fmov s1, 5
+fmov s1, s1
+fmov s1, w2
+fmov s1, w4
+fmov s1, wzr
+fmov v1.4s, -3
+fmov v1.4s, 5
+fmov v1.d[1], x1
+fmov w2, s1
+fmov w4, s1
+fmov wzr, s1
+fmov x1, d1
+fmov x3, d1
+fmov xzr, d1
+fmov xzr, v1.d[1]
+fmul d1, d1, d1
+fmul s1, s1, s1
+fmul v1.4s, v1.4s, v1.4s
+fneg d1, d1
+fneg s1, s1
+fneg v1.2d, v1.2d
+fneg v1.4s, v1.4s
+fnmul d1, d1, d1
+fnmul s1, s1, s1
+fsqrt d1, d1
+fsqrt s1, s1
+fsqrt v1.2d, v1.2d
+fsqrt v1.4s, v1.4s
+fsub d1, d1, d1
+fsub s1, s1, s1
+fsub v1.4s, v1.4s, v1.4s
+ins v1.b[1], w2
+ins v1.b[1], wzr
+ins v1.d[1], x1
+ins v1.d[1], xzr
+ins v1.s[1], v2.s[1]
+ins v1.s[1], w2
+ins v1.s[1], wzr
+ld1 {v1.4s}, [sp], 16
+ld1 {v1.4s}, [x1]
+ld1 {v1.4s}, [x1], x1
+ld1 {v1.s}[1], [sp]
+ld1 {v1.s}[1], [x1], 4
+ld1r {v1.4s}, [sp]
+ld1r {v1.4s}, [sp], 4
+ld1r {v1.4s}, [x1]
+ld1r {v1.4s}, [x1], 4
+ld1r {v1.4s}, [x1], x1
+ldnp d1, d2, [sp]
+ldnp d1, d2, [x1]
+ldnp q1, q2, [sp]
+ldnp q1, q2, [x1]
+ldnp s1, s2, [sp]
+ldnp s1, s2, [x1]
+ldp d1, d2, [x1, 16]!
+ldp s1, s2, [sp, 16]
+ldp w2, w2, [sp, 16]!
+ldp w2, w4, [x1]
+ldp wzr, w2, [sp], 16
+ldp x1, x1, [x1]
+ldp x1, xzr, [x1]
+ldp x1, xzr, [x1], 16
+ldp x3, x1, [x1]
+ldp x3, x3, [x1]
+ldp xzr, x1, [x1, 16]
+ldp xzr, xzr, [sp]
+ldpsw x1, x1, [sp]
+ldpsw x1, x1, [x1]
+ldpsw x1, xzr, [sp]
+ldpsw x1, xzr, [x1]
+ldpsw xzr, x1, [sp]
+ldpsw xzr, x1, [x1]
+ldpsw xzr, xzr, [sp]
+ldpsw xzr, xzr, [x1]
+ldr b1, [x1, 8]!
+ldr d1, [x1, 3]
+ldr d1, [x1, 8]
+ldr d1, [x1, 8]!
+ldr d1, [x1, x2]
+ldr d1, [x1]
+ldr d1, [x1], 8
+ldr d1, lab
+ldr h1, [x1, x1, sxtx]
+ldr s1, [sp, w4, sxtw]
+ldr s1, [x1, 3]
+ldr s1, [x1, 8]
+ldr s1, [x1, 8]!
+ldr s1, [x1, w2, uxtw 2]
+ldr s1, [x1, x2]
+ldr s1, [x1]
+ldr s1, [x1], 8
+ldr s1, lab
+ldr w1, [x3, :lo12:lab]
+ldr w2, =lab
+ldr w2, [sp, w4, sxtw]
+ldr w2, [x1, 3]
+ldr w2, [x1, 8]
+ldr w2, [x1, 8]!
+ldr w2, [x1, w2, uxtw 2]
+ldr w2, [x1, x2]
+ldr w2, [x1]
+ldr w2, [x1], 8
+ldr w2, lab
+ldr w4, =lab
+ldr w4, [x1, 3]
+ldr w4, [x1, 8]
+ldr w4, [x1, 8]!
+ldr w4, [x1, w2, uxtw 2]
+ldr w4, [x1, x2]
+ldr w4, [x1]
+ldr w4, [x1], 8
+ldr w4, lab
+ldr wzr, [x1, 3]
+ldr wzr, [x1, 8]
+ldr wzr, [x1, 8]!
+ldr wzr, [x1, w2, uxtw 2]
+ldr wzr, [x1, x2]
+ldr wzr, [x1]
+ldr wzr, [x1], 8
+ldr x1, =lab
+ldr x1, [x1, 3]
+ldr x1, [x1, 8]
+ldr x1, [x1, 8]!
+ldr x1, [x1, x2]
+ldr x1, [x1]
+ldr x1, [x1], 8
+ldr x1, lab
+ldr x3, =lab
+ldr x3, [x1, 3]
+ldr x3, [x1, 8]
+ldr x3, [x1, 8]!
+ldr x3, [x1, x2]
+ldr x3, [x1]
+ldr x3, [x1], 8
+ldr x3, lab
+ldr xzr, [sp, w4, sxtw]
+ldr xzr, [x1, 3]
+ldr xzr, [x1, 8]
+ldr xzr, [x1, 8]!
+ldr xzr, [x1, x2]
+ldr xzr, [x1]
+ldr xzr, [x1], 8
+ldrb w1, [x3, :lo12:lab]
+ldrb w2, [sp, 8]!
+ldrb w2, [x1, 3]
+ldrb w2, [x1, 8]
+ldrb w2, [x1, 8]!
+ldrb w2, [x1, x2]
+ldrb w2, [x1, xzr]
+ldrb w2, [x1]
+ldrb w2, [x1], 8
+ldrb w4, [x1, 3]
+ldrb w4, [x1, 8]
+ldrb w4, [x1, 8]!
+ldrb w4, [x1, w4, sxtw]
+ldrb w4, [x1, x1]
+ldrb w4, [x1, x2]
+ldrb w4, [x1]
+ldrb w4, [x1], 8
+ldrb wzr, [sp], 8
+ldrb wzr, [x1, 3]
+ldrb wzr, [x1, 8]
+ldrb wzr, [x1, 8]!
+ldrb wzr, [x1, x2]
+ldrb wzr, [x1, xzr, lsl 0]
+ldrb wzr, [x1]
+ldrb wzr, [x1], 8
+ldrh w2, [sp, 8]!
+ldrh w2, [x1, 3]
+ldrh w2, [x1, 8]
+ldrh w2, [x1, 8]!
+ldrh w2, [x1, x2]
+ldrh w2, [x1, xzr]
+ldrh w2, [x1]
+ldrh w2, [x1], 8
+ldrh w4, [x1, 3]
+ldrh w4, [x1, 8]
+ldrh w4, [x1, 8]!
+ldrh w4, [x1, w4, sxtw]
+ldrh w4, [x1, x1]
+ldrh w4, [x1, x2]
+ldrh w4, [x1]
+ldrh w4, [x1], 8
+ldrh wzr, [sp], 8
+ldrh wzr, [x1, 3]
+ldrh wzr, [x1, 8]
+ldrh wzr, [x1, 8]!
+ldrh wzr, [x1, x2]
+ldrh wzr, [x1, xzr, lsl 0]
+ldrh wzr, [x1]
+ldrh wzr, [x1], 8
+ldrsb w2, [sp, w4, sxtw]
+ldrsb w2, [x1, 3]
+ldrsb w2, [x1, 8]
+ldrsb w2, [x1, 8]!
+ldrsb w2, [x1, x2]
+ldrsb w2, [x1]
+ldrsb w2, [x1], 8
+ldrsb w4, [x1, 3]
+ldrsb w4, [x1, 8]
+ldrsb w4, [x1, 8]!
+ldrsb w4, [x1, x2]
+ldrsb w4, [x1, xzr, lsl 0]
+ldrsb w4, [x1]
+ldrsb w4, [x1], 8
+ldrsb wzr, [sp, 8]!
+ldrsb wzr, [x1, 3]
+ldrsb wzr, [x1, 8]
+ldrsb wzr, [x1, 8]!
+ldrsb wzr, [x1, x2]
+ldrsb wzr, [x1]
+ldrsb wzr, [x1], 8
+ldrsb x1, [x1, 3]
+ldrsb x1, [x1, 8]
+ldrsb x1, [x1, 8]!
+ldrsb x1, [x1, w2, sxtw]
+ldrsb x1, [x1, x2]
+ldrsb x1, [x1]
+ldrsb x1, [x1], 8
+ldrsb x3, [sp]
+ldrsb x3, [x1, 3]
+ldrsb x3, [x1, 8]
+ldrsb x3, [x1, 8]!
+ldrsb x3, [x1, x2]
+ldrsb x3, [x1]
+ldrsb x3, [x1], 8
+ldrsb xzr, [x1, 3]
+ldrsb xzr, [x1, 8]
+ldrsb xzr, [x1, 8]!
+ldrsb xzr, [x1, x1]
+ldrsb xzr, [x1, x2]
+ldrsb xzr, [x1]
+ldrsb xzr, [x1], 8
+ldrsh w2, [sp, w4, sxtw]
+ldrsh w2, [x1, 3]
+ldrsh w2, [x1, 8]
+ldrsh w2, [x1, 8]!
+ldrsh w2, [x1, x2]
+ldrsh w2, [x1]
+ldrsh w2, [x1], 8
+ldrsh w4, [x1, 3]
+ldrsh w4, [x1, 8]
+ldrsh w4, [x1, 8]!
+ldrsh w4, [x1, x2]
+ldrsh w4, [x1, xzr, lsl 0]
+ldrsh w4, [x1]
+ldrsh w4, [x1], 8
+ldrsh wzr, [sp, 8]!
+ldrsh wzr, [x1, 3]
+ldrsh wzr, [x1, 8]
+ldrsh wzr, [x1, 8]!
+ldrsh wzr, [x1, x2]
+ldrsh wzr, [x1]
+ldrsh wzr, [x1], 8
+ldrsh x1, [x1, 3]
+ldrsh x1, [x1, 8]
+ldrsh x1, [x1, 8]!
+ldrsh x1, [x1, w2, sxtw]
+ldrsh x1, [x1, x2]
+ldrsh x1, [x1]
+ldrsh x1, [x1], 8
+ldrsh x3, [sp]
+ldrsh x3, [x1, 3]
+ldrsh x3, [x1, 8]
+ldrsh x3, [x1, 8]!
+ldrsh x3, [x1, x2]
+ldrsh x3, [x1]
+ldrsh x3, [x1], 8
+ldrsh xzr, [x1, 3]
+ldrsh xzr, [x1, 8]
+ldrsh xzr, [x1, 8]!
+ldrsh xzr, [x1, x1]
+ldrsh xzr, [x1, x2]
+ldrsh xzr, [x1]
+ldrsh xzr, [x1], 8
+ldrsw x1, [sp, 8]!
+ldrsw x1, [x1, 3]
+ldrsw x1, [x1, 8]
+ldrsw x1, [x1, 8]!
+ldrsw x1, [x1, w2, uxtw 2]
+ldrsw x1, [x1, x2]
+ldrsw x1, [x1]
+ldrsw x1, [x1], 8
+ldrsw x3, [sp, w4, sxtw]
+ldrsw x3, [x1, 3]
+ldrsw x3, [x1, 8]
+ldrsw x3, [x1, 8]!
+ldrsw x3, [x1, w2, uxtw 2]
+ldrsw x3, [x1, x2]
+ldrsw x3, [x1, xzr, sxtx]
+ldrsw x3, [x1]
+ldrsw x3, [x1], 8
+ldrsw xzr, [x1, 3]
+ldrsw xzr, [x1, 8]
+ldrsw xzr, [x1, 8]!
+ldrsw xzr, [x1, lab]
+ldrsw xzr, [x1, w2, uxtw 2]
+ldrsw xzr, [x1, x1, lsl 0]
+ldrsw xzr, [x1, x2]
+ldrsw xzr, [x1]
+ldrsw xzr, [x1], 8
+ldur b1, [x1]
+ldur d1, [x1]
+ldur h1, [sp]
+ldur s1, [sp]
+ldur w2, [sp]
+ldur w4, [x1]
+ldur x1, [x1]
+ldur xzr, [sp]
+lsl w2, w2, 5
+lsl w2, w2, w2
+lsl w2, w2, w4
+lsl w2, w4, 5
+lsl w2, w4, w2
+lsl w2, w4, w4
+lsl w2, w4, wzr
+lsl w4, w2, 5
+lsl w4, w2, w2
+lsl w4, w4, 5
+lsl w4, w4, w2
+lsl w4, w4, w4
+lsl w4, wzr, w4
+lsl wzr, w2, 5
+lsl wzr, w2, w4
+lsl wzr, w4, w4
+lsl x1, x1, 5
+lsl x1, x1, x1
+lsl x1, x1, x3
+lsl x1, x3, 5
+lsl x1, x3, x1
+lsl x1, x3, x3
+lsl x1, xzr, x3
+lsl x3, x1, 5
+lsl x3, x1, x1
+lsl x3, x1, x3
+lsl x3, x1, xzr
+lsl x3, x3, 5
+lsl x3, x3, x1
+lsl x3, x3, x3
+lsl x3, x3, xzr
+lsl xzr, x3, x1
+lsl xzr, x3, xzr
+lsr w2, w2, 5
+lsr w2, w2, w4
+lsr w2, w4, w2
+lsr w2, w4, w4
+lsr w2, w4, wzr
+lsr w2, wzr, 5
+lsr w4, w2, w2
+lsr w4, w4, 5
+lsr w4, w4, w2
+lsr w4, w4, w4
+lsr w4, wzr, 5
+lsr w4, wzr, w4
+lsr wzr, w2, 5
+lsr wzr, w4, w2
+lsr wzr, w4, w4
+lsr x1, x1, 5
+lsr x1, x1, x1
+lsr x1, x3, 5
+lsr x1, x3, x1
+lsr x1, x3, x3
+lsr x1, xzr, x3
+lsr x3, x1, 5
+lsr x3, x1, x1
+lsr x3, x1, x3
+lsr x3, x1, xzr
+lsr x3, x3, 5
+lsr x3, x3, x3
+lsr xzr, x1, 5
+lsr xzr, x3, x3
+lsr xzr, x3, xzr
+madd w2, w2, w2, w2
+madd w2, wzr, w2, w2
+madd w4, w2, w4, w2
+madd w4, w4, w2, w2
+madd w4, w4, w2, w4
+madd wzr, w2, w2, w2
+madd wzr, wzr, w2, w2
+madd x1, x1, x1, x1
+madd x1, x3, x1, x3
+madd x1, xzr, x1, x1
+madd x3, x1, x1, x1
+madd x3, x1, x3, x1
+madd x3, x3, x1, xzr
+madd xzr, x1, x1, x1
+madd xzr, xzr, x1, x1
+mneg w2, w4, wzr
+mneg w4, w2, w4
+mneg w4, wzr, wzr
+mneg wzr, w4, w4
+mneg x1, x1, x1
+mneg x1, xzr, x3
+mneg x3, x3, x1
+mneg xzr, xzr, x1
+mov sp, -16
+mov sp, -3
+mov sp, sp
+mov sp, x1
+mov sp, x3
+mov v1.s[1], v2.s[1]
+mov w2, 'a'
+mov w2, -3
+mov w2, 4096
+mov w2, 5
+mov w2, lab
+mov w2, w2
+mov w2, w4
+mov w2, wzr
+mov w4, 'a'
+mov w4, -3
+mov w4, 5
+mov w4, lab
+mov w4, w2
+mov w4, w4
+mov w4, wzr
+mov wzr, 'a'
+mov wzr, -3
+mov wzr, 5
+mov wzr, lab
+mov wzr, w2
+mov wzr, w4
+mov wzr, wzr
+mov x1, 'a'
+mov x1, -3
+mov x1, 4096
+mov x1, 5
+mov x1, lab
+mov x1, sp
+mov x1, x1
+mov x1, x3
+mov x1, xzr
+mov x3, 'a'
+mov x3, -3
+mov x3, 5
+mov x3, lab
+mov x3, sp
+mov x3, x1
+mov x3, x3
+mov x3, xzr
+mov xzr, 'a'
+mov xzr, -3
+mov xzr, 5
+mov xzr, lab
+mov xzr, x1
+mov xzr, x3
+mov xzr, xzr
+movk w2, 'a'
+movk w2, 5
+movk w2, lab
+movk w4, 'a'
+movk w4, 5
+movk w4, lab
+movk wzr, 'a'
+movk wzr, 5
+movk wzr, lab
+movk x1, 'a'
+movk x1, 5
+movk x1, 5, lsl 32
+movk x1, lab
+movk x3, 'a'
+movk x3, 5
+movk x3, lab
+movk xzr, 'a'
+movk xzr, 5
+movk xzr, 5, lsl 16
+movk xzr, lab
+movn w2, 5
+movn w4, 5
+movn wzr, 5
+movn x1, 5
+movn x3, 5
+movn xzr, 5
+movz w2, 'a'
+movz w2, 5
+movz w2, lab
+movz w4, 'a'
+movz w4, 5
+movz w4, lab
+movz wzr, 'a'
+movz wzr, 5
+movz wzr, lab
+movz x1, 'a'
+movz x1, 5
+movz x1, 5, lsl 32
+movz x1, lab
+movz x3, 'a'
+movz x3, 5
+movz x3, lab
+movz xzr, 'a'
+movz xzr, 5
+movz xzr, 5, lsl 16
+movz xzr, lab
+msub w2, w2, w2, w2
+msub w2, w4, w2, w4
+msub w2, w4, w4, w4
+msub w2, wzr, w2, w2
+msub wzr, w2, w2, w2
+msub wzr, w2, w4, w2
+msub wzr, wzr, w2, w2
+msub wzr, wzr, w4, w4
+msub x1, x1, x1, x1
+msub x1, xzr, x1, x1
+msub x3, x1, x3, x3
+msub x3, x3, x3, x3
+msub xzr, x1, x1, x1
+msub xzr, x3, x1, x3
+msub xzr, xzr, x1, x1
+mul w2, w2, w2
+mul w2, w2, w4
+mul w2, w4, w2
+mul w2, w4, wzr
+mul w4, w2, w2
+mul w4, w2, w4
+mul w4, w4, w2
+mul w4, w4, w4
+mul w4, wzr, wzr
+mul wzr, w2, w4
+mul wzr, w4, w4
+mul x1, x1, x1
+mul x1, x1, x3
+mul x1, x3, x1
+mul x1, x3, x3
+mul x1, xzr, x3
+mul x3, x1, x1
+mul x3, x1, x3
+mul x3, x1, xzr
+mul x3, x3, x1
+mul x3, x3, x3
+mul x3, x3, xzr
+mul xzr, x3, x1
+mul xzr, xzr, x1
+mvn w2, w2
+mvn w2, w2, lsl 12
+mvn w2, w4
+mvn w2, wzr
+mvn w4, w2
+mvn w4, w4
+mvn w4, wzr
+mvn wzr, w2
+mvn wzr, w2, lsl 12
+mvn wzr, w4
+mvn wzr, wzr
+mvn x1, x1
+mvn x1, x1, lsl 5
+mvn x1, x3
+mvn x1, xzr
+mvn x1, xzr, asr 2
+mvn x3, x1
+mvn x3, x3
+mvn x3, xzr
+mvn xzr, x1
+mvn xzr, x1, lsl 5
+mvn xzr, x3
+mvn xzr, xzr
+mvn xzr, xzr, asr 2
+neg d1, d1
+neg v1.4s, v1.4s
+neg w2, w2
+neg w2, w2, lsl 5
+neg w2, w4
+neg w2, wzr
+neg w2, wzr, lsl 12
+neg w4, w2
+neg w4, w4
+neg w4, wzr
+neg wzr, w2
+neg wzr, w2, lsr 2
+neg wzr, w4
+neg wzr, wzr
+neg x1, x1
+neg x1, x3
+neg x1, xzr
+neg x1, xzr, lsl 2
+neg x3, x1
+neg x3, x3
+neg x3, xzr
+neg xzr, x1
+neg xzr, x3
+neg xzr, xzr
+neg xzr, xzr, lsl 0
+negs w2, w2, asr 2
+negs w4, w2
+negs wzr, w2, lsl 12
+negs x1, x1
+negs x1, x1, lsl 2
+negs x1, xzr, lsl 5
+negs xzr, x1, lsl 0
+negs xzr, xzr, lsr 2
+orn w2, w4, wzr
+orn w4, w2, w4
+orn w4, wzr, wzr
+orn wzr, w4, w4
+orn x1, x1, x1
+orn x1, xzr, x3
+orn x3, x3, x1
+orn xzr, xzr, x1
+orr sp, x1, -3
+orr w2, w2, -3
+orr w2, w2, w2
+orr w2, w4, -3
+orr w2, w4, w4
+orr w2, wzr, w2, ror 2
+orr w2, wzr, w4
+orr w4, w2, -3
+orr w4, w2, w2
+orr w4, w2, w4
+orr w4, w4, -3
+orr w4, w4, w2
+orr w4, w4, w4
+orr wzr, w2, wzr, lsl 2
+orr wzr, w4, w2
+orr wzr, wzr, w4
+orr x1, x1, -3
+orr x1, x1, x1
+orr x1, x1, x1, lsr 2
+orr x1, x1, x3
+orr x1, x3, x1
+orr x1, xzr, x1
+orr x1, xzr, x3
+orr x1, xzr, xzr, lsr 2
+orr x3, x1, -3
+orr x3, x1, x1
+orr x3, x3, -3
+orr x3, x3, x1
+orr x3, x3, x3
+orr xzr, x1, xzr, lsl 12
+orr xzr, x3, x3
+rbit w2, w2
+rbit w2, w4
+rbit w2, wzr
+rbit w4, w2
+rbit w4, w4
+rbit w4, wzr
+rbit wzr, w2
+rbit wzr, w4
+rbit wzr, wzr
+rbit x1, x1
+rbit x1, x3
+rbit x1, xzr
+rbit x3, x1
+rbit x3, x3
+rbit x3, xzr
+rbit xzr, x1
+rbit xzr, x3
+rbit xzr, xzr
+ret
+ret =lab
+ret x1
+ret x3
+ret xzr
+rev w2, w2
+rev w4, w2
+rev wzr, w2
+rev x1, x1
+rev x3, x1
+rev xzr, x1
+rev16 w2, w2
+rev16 w4, w2
+rev16 wzr, w2
+rev16 x1, x1
+rev16 x3, x1
+rev16 xzr, x1
+rev32 x1, x1
+rev32 x1, xzr
+rev32 x3, x3
+rev32 xzr, x1
+rev32 xzr, xzr
+ror w2, w4, wzr
+ror w4, w2, w2
+ror w4, wzr, w4
+ror wzr, w2, 5
+ror x1, x1, x1
+ror x1, xzr, x3
+ror x3, x1, 5
+ror xzr, x3, xzr
+sbc w2, w4, wzr
+sbc w4, w2, w4
+sbc w4, wzr, wzr
+sbc wzr, w4, w4
+sbc x1, x1, x1
+sbc x1, xzr, x3
+sbc x3, x3, x1
+sbc xzr, xzr, x1
+sbcs w2, w4, wzr
+sbcs w4, w2, w4
+sbcs w4, wzr, wzr
+sbcs wzr, w4, w4
+sbcs x1, x1, x1
+sbcs x1, xzr, x3
+sbcs x3, x3, x1
+sbcs xzr, xzr, x1
+sbfiz w2, w2, 3, 4
+sbfiz w4, w2, 3, 4
+sbfiz wzr, w2, 3, 4
+sbfiz x1, x1, 3, 4
+sbfiz x3, x1, 3, 4
+sbfiz xzr, x1, 3, 4
+sbfx w2, w2, 3, 4
+sbfx w4, w2, 3, 4
+sbfx wzr, w2, 3, 4
+sbfx x1, x1, 3, 4
+sbfx x3, x1, 3, 4
+sbfx xzr, x1, 3, 4
+scvtf d1, d1
+scvtf d1, w2
+scvtf d1, w4
+scvtf d1, wzr
+scvtf d1, x1
+scvtf d1, x1, 3
+scvtf d1, x3
+scvtf d1, xzr
+scvtf d1, xzr, 3
+scvtf s1, s1
+scvtf s1, w2
+scvtf s1, w4
+scvtf s1, wzr
+scvtf s1, x1
+scvtf s1, x1, 3
+scvtf s1, x3
+scvtf s1, xzr
+scvtf s1, xzr, 3
+scvtf v1.4s, v1.4s
+sdiv w2, w2, w2
+sdiv w2, w2, w4
+sdiv w2, w4, w2
+sdiv w2, w4, w4
+sdiv w2, w4, wzr
+sdiv w4, w2, w2
+sdiv w4, w2, w4
+sdiv w4, w4, w2
+sdiv w4, w4, w4
+sdiv w4, wzr, wzr
+sdiv wzr, w2, w4
+sdiv wzr, w4, w4
+sdiv x1, x1, x1
+sdiv x1, x1, x3
+sdiv x1, x3, x1
+sdiv x1, x3, x3
+sdiv x1, xzr, x3
+sdiv x3, x1, x1
+sdiv x3, x1, x3
+sdiv x3, x1, xzr
+sdiv x3, x3, x1
+sdiv x3, x3, x3
+sdiv x3, x3, xzr
+sdiv xzr, x3, x1
+sdiv xzr, xzr, x1
+smaddl x1, w2, w2, x1
+smaddl x1, w2, wzr, x1
+smaddl x1, wzr, w2, x1
+smaddl x1, wzr, wzr, x1
+smaddl xzr, w2, w2, x1
+smaddl xzr, w2, wzr, x1
+smaddl xzr, wzr, w2, x1
+smaddl xzr, wzr, wzr, x1
+smnegl x1, w2, w2
+smnegl x1, w4, w4
+smnegl x1, wzr, wzr
+smnegl x3, w4, w2
+smnegl x3, wzr, w4
+smnegl xzr, w2, wzr
+smnegl xzr, wzr, w2
+smov w2, v1.h[2]
+smov wzr, v1.b[1]
+smov x1, v1.h[2]
+smov x1, v1.s[1]
+smov xzr, v1.b[1]
+smulh x1, x1, x1
+smulh x1, x1, x3
+smulh x1, x3, x3
+smulh x1, xzr, x3
+smulh x1, xzr, xzr
+smulh x3, x1, x3
+smulh x3, x3, x1
+smulh x3, x3, x3
+smulh x3, xzr, x3
+smulh xzr, x1, xzr
+smulh xzr, xzr, x1
+smull x1, w2, w2
+smull x1, w4, w4
+smull x1, wzr, w2
+smull x1, wzr, wzr
+smull x3, w2, w2
+smull x3, w2, wzr
+smull x3, w4, w2
+smull x3, w4, w4
+smull x3, wzr, w4
+smull xzr, w2, wzr
+smull xzr, wzr, w2
+smull xzr, wzr, wzr
+st1 {v1.4s}, [sp], 16
+st1 {v1.4s}, [x1]
+st1 {v1.4s}, [x1], x1
+st1 {v1.s}[1], [sp]
+st1 {v1.s}[1], [x1], 4
+stnp d1, d2, [sp]
+stnp d1, d2, [x1]
+stnp q1, q2, [sp]
+stnp q1, q2, [x1]
+stnp s1, s2, [sp]
+stnp s1, s2, [x1]
+stp d1, d2, [x1, 16]!
+stp s1, s2, [sp, 16]
+stp w2, w2, [sp, 16]!
+stp w2, w2, [x1]
+stp w2, w2, [x1], 8
+stp w2, w4, [x1, 8]!
+stp w2, w4, [x1]
+stp w2, w4, [x1], 8
+stp w4, w4, [x1]
+stp wzr, w2, [sp], 16
+stp x1, x1, [x1]
+stp x1, x3, [x1, 8]
+stp x1, xzr, [x1], 16
+stp x3, x1, [x1, 8]
+stp x3, x1, [x1, 8]!
+stp x3, x1, [x1]
+stp x3, x1, [x1], 8
+stp x3, x3, [x1], 8
+stp xzr, x1, [x1, 16]
+stp xzr, xzr, [sp]
+str b1, [x1, w2, sxtw]
+str d1, [x1, 3]
+str d1, [x1, 8]
+str d1, [x1, 8]!
+str d1, [x1, x2]
+str d1, [x1, xzr, lsl 0]
+str d1, [x1]
+str d1, [x1], 8
+str q1, [x1, lab]
+str s1, [x1, 3]
+str s1, [x1, 8]
+str s1, [x1, 8]!
+str s1, [x1, w2, uxtw 2]
+str s1, [x1, x2]
+str s1, [x1]
+str s1, [x1], 8
+str w1, [x3, :lo12:lab]
+str w2, [sp, 8]!
+str w2, [x1, 3]
+str w2, [x1, 8]
+str w2, [x1, 8]!
+str w2, [x1, w2, uxtw 2]
+str w2, [x1, x2]
+str w2, [x1]
+str w2, [x1], 8
+str w4, [x1, 3]
+str w4, [x1, 8]
+str w4, [x1, 8]!
+str w4, [x1, w2, uxtw 2]
+str w4, [x1, x2]
+str w4, [x1]
+str w4, [x1], 8
+str wzr, [sp, w4, sxtw]
+str wzr, [x1, 3]
+str wzr, [x1, 8]
+str wzr, [x1, 8]!
+str wzr, [x1, w2, uxtw 2]
+str wzr, [x1, x2]
+str wzr, [x1]
+str wzr, [x1], 8
+str x1, [x1, 3]
+str x1, [x1, 8]
+str x1, [x1, 8]!
+str x1, [x1, x2]
+str x1, [x1]
+str x1, [x1], 8
+str x3, [x1, 3]
+str x3, [x1, 8]
+str x3, [x1, 8]!
+str x3, [x1, w2, sxtw]
+str x3, [x1, x2]
+str x3, [x1]
+str x3, [x1], 8
+str xzr, [x1, 3]
+str xzr, [x1, 8]
+str xzr, [x1, 8]!
+str xzr, [x1, x2]
+str xzr, [x1]
+str xzr, [x1], 8
+strb w2, [sp, 8]!
+strb w2, [x1, 3]
+strb w2, [x1, 8]
+strb w2, [x1, 8]!
+strb w2, [x1, x2]
+strb w2, [x1, xzr]
+strb w2, [x1]
+strb w2, [x1], 8
+strb w4, [x1, 3]
+strb w4, [x1, 8]
+strb w4, [x1, 8]!
+strb w4, [x1, w4, sxtw]
+strb w4, [x1, x1]
+strb w4, [x1, x2]
+strb w4, [x1]
+strb w4, [x1], 8
+strb wzr, [sp], 8
+strb wzr, [x1, 3]
+strb wzr, [x1, 8]
+strb wzr, [x1, 8]!
+strb wzr, [x1, x2]
+strb wzr, [x1, xzr, lsl 0]
+strb wzr, [x1]
+strb wzr, [x1], 8
+strh w2, [sp, 8]!
+strh w2, [x1, 3]
+strh w2, [x1, 8]
+strh w2, [x1, 8]!
+strh w2, [x1, x2]
+strh w2, [x1, xzr]
+strh w2, [x1]
+strh w2, [x1], 8
+strh w4, [x1, 3]
+strh w4, [x1, 8]
+strh w4, [x1, 8]!
+strh w4, [x1, w4, sxtw]
+strh w4, [x1, x1]
+strh w4, [x1, x2]
+strh w4, [x1]
+strh w4, [x1], 8
+strh wzr, [sp], 8
+strh wzr, [x1, 3]
+strh wzr, [x1, 8]
+strh wzr, [x1, 8]!
+strh wzr, [x1, x2]
+strh wzr, [x1, xzr, lsl 0]
+strh wzr, [x1]
+strh wzr, [x1], 8
+stur b1, [x1]
+stur d1, [x1]
+stur h1, [sp]
+stur s1, [sp]
+stur w2, [sp]
+stur w4, [x1]
+stur x1, [x1]
+stur xzr, [sp]
+sub sp, sp, -16
+sub sp, x1, lab, lsl 12
+sub sp, x1, w4
+sub sp, x1, x3
+sub sp, x3, 5
+sub sp, x3, w4
+sub sp, x3, x1
+sub sp, x3, x3
+sub w2, w2, -3
+sub w2, w2, wzr, uxtx 2
+sub w2, w4, -3
+sub w2, w4, 5
+sub w2, w4, w4
+sub w2, wzr, w4
+sub w4, w2, -3
+sub w4, w2, w2
+sub w4, w2, w4
+sub w4, w4, -3
+sub w4, w4, 5
+sub w4, w4, lab
+sub w4, w4, w2
+sub w4, w4, w4
+sub wzr, w4, w2
+sub x1, sp, 5
+sub x1, sp, xzr, sxtx
+sub x1, x1, -3
+sub x1, x1, 5
+sub x1, x1, x1
+sub x1, x1, x1, lsl 33
+sub x1, x1, x3
+sub x1, x3, 5
+sub x1, x3, x1
+sub x1, x3, x3
+sub x1, xzr, x1
+sub x1, xzr, x3
+sub x3, sp, 5
+sub x3, sp, x1
+sub x3, x1, x1
+sub x3, x1, x3
+sub x3, x3, -3
+sub x3, x3, 5
+sub x3, x3, x1
+sub x3, x3, x3
+sub xzr, x3, x3
+sub xzr, xzr, x1, lsl 2
+subs w2, w2, lab, lsl 12
+subs x1, sp, wzr, uxtw
+subs x1, x1, w2, sxtx
+subs x1, x1, x1
+subs x3, x1, lab
+subs xzr, x1, wzr, uxtb
+subs xzr, x3, -3
+subs xzr, xzr, xzr, lsl 5
+svc 'a'
+svc 0
+svc 0xffff
+svc 5
+svc 65535
+svc =lab
+svc lab
+sxtb w2, w2
+sxtb w2, w4
+sxtb w2, wzr
+sxtb w4, w2
+sxtb w4, w4
+sxtb w4, wzr
+sxtb wzr, w2
+sxtb wzr, w4
+sxtb wzr, wzr
+sxtb x1, w2
+sxtb x1, w4
+sxtb x1, wzr
+sxtb x3, w2
+sxtb x3, w4
+sxtb x3, wzr
+sxtb xzr, w2
+sxtb xzr, w4
+sxtb xzr, wzr
+sxth w2, w2
+sxth w4, w2
+sxth wzr, w2
+sxth x1, w2
+sxth x3, w2
+sxth xzr, w2
+sxtw x1, w2
+sxtw x1, w4
+sxtw x1, wzr
+sxtw x3, w2
+sxtw x3, w4
+sxtw x3, wzr
+sxtw xzr, w2
+sxtw xzr, w4
+sxtw xzr, wzr
+tbnz w2, 3, lab
+tbnz wzr, 3, lab
+tbnz x1, 3, lab
+tbnz x3, 40, lab
+tbnz xzr, 3, lab
+tbz w2, 3, lab
+tbz wzr, 3, lab
+tbz x1, 3, lab
+tbz x1, 5, lab
+tbz x3, 40, lab
+tbz xzr, 3, lab
+tst w2, -3
+tst w2, w2
+tst w2, w2, lsl 5
+tst w2, w4
+tst w2, wzr
+tst w4, -3
+tst w4, w2
+tst w4, w4
+tst w4, wzr
+tst wzr, -3
+tst wzr, w2
+tst wzr, w4
+tst wzr, wzr
+tst wzr, wzr, lsl 0
+tst x1, -3
+tst x1, x1
+tst x1, x1, lsl 33
+tst x1, x3
+tst x1, xzr
+tst x3, -3
+tst x3, x1
+tst x3, x3
+tst x3, xzr
+tst xzr, -3
+tst xzr, 4096
+tst xzr, x1
+tst xzr, x1, lsl 2
+tst xzr, x3
+tst xzr, xzr
+tst xzr, xzr, asr 2
+ubfiz w2, w2, 3, 4
+ubfiz w4, w2, 3, 4
+ubfiz wzr, w2, 3, 4
+ubfiz x1, x1, 3, 4
+ubfiz x3, x1, 3, 4
+ubfiz xzr, x1, 3, 4
+ubfx w2, w2, 3, 4
+ubfx w2, w2, 5, 5
+ubfx w2, w4, 5, 5
+ubfx w4, w2, 3, 4
+ubfx w4, w4, 5, 5
+ubfx wzr, w2, 3, 4
+ubfx x1, x1, 3, 4
+ubfx x3, x1, 3, 4
+ubfx xzr, x1, 3, 4
+ucvtf d1, wzr
+ucvtf d1, x1
+ucvtf d1, x1, 3
+ucvtf d1, xzr, 3
+ucvtf s1, s1
+ucvtf s1, w2
+ucvtf s1, x1, 3
+ucvtf s1, xzr, 3
+udiv w2, w2, w2
+udiv w2, w2, w4
+udiv w2, w4, w2
+udiv w2, w4, wzr
+udiv w4, w2, w4
+udiv w4, w4, w2
+udiv w4, w4, w4
+udiv w4, wzr, wzr
+udiv wzr, w4, w4
+udiv wzr, wzr, w4
+udiv x1, x1, x1
+udiv x1, x1, x3
+udiv x1, x3, x3
+udiv x1, xzr, x3
+udiv x3, x1, x3
+udiv x3, x3, x1
+udiv x3, x3, x3
+udiv xzr, xzr, x1
+umnegl x1, w2, w2
+umnegl x1, w4, w4
+umnegl x1, wzr, wzr
+umnegl x3, w4, w2
+umnegl x3, wzr, w4
+umnegl xzr, w2, wzr
+umnegl xzr, wzr, w2
+umov w2, v1.b[1]
+umov w2, v1.h[2]
+umov w2, v1.s[1]
+umov wzr, v1.b[1]
+umov wzr, v1.h[2]
+umov wzr, v1.s[1]
+umov x1, v1.d[1]
+umov xzr, v1.d[1]
+umsubl x1, w2, w2, x1
+umsubl x1, w2, wzr, x1
+umsubl x1, wzr, w2, x1
+umsubl x1, wzr, wzr, x1
+umsubl xzr, w2, w2, x1
+umsubl xzr, w2, wzr, x1
+umsubl xzr, wzr, w2, x1
+umsubl xzr, wzr, wzr, x1
+umulh x1, x1, x1
+umulh x1, x3, x3
+umulh x1, xzr, xzr
+umulh x3, x3, x1
+umulh x3, xzr, x3
+umulh xzr, x1, xzr
+umulh xzr, xzr, x1
+umull x1, w2, w2
+umull x1, w2, w4
+umull x1, w4, w2
+umull x1, w4, w4
+umull x1, wzr, wzr
+umull x3, w2, w2
+umull x3, w2, w4
+umull x3, w4, w2
+umull x3, w4, w4
+umull x3, wzr, w4
+umull xzr, w2, w4
+umull xzr, w2, wzr
+umull xzr, wzr, w2
+uxtb w2, w2
+uxtb w2, w4
+uxtb w2, wzr
+uxtb w4, w2
+uxtb w4, w4
+uxtb w4, wzr
+uxtb wzr, w2
+uxtb wzr, w4
+uxtb wzr, wzr
+uxtb x1, w2
+uxtb x1, w4
+uxtb x1, wzr
+uxtb x3, w2
+uxtb x3, w4
+uxtb x3, wzr
+uxtb xzr, w2
+uxtb xzr, w4
+uxtb xzr, wzr
+uxth w2, w2
+uxth w4, w2
+uxth wzr, w2
+uxth x1, w2
+uxth x3, w2
+uxth xzr, w2
+uxtw w2, w2
+uxtw w2, w4
+uxtw w2, wzr
+uxtw w4, w2
+uxtw w4, w4
+uxtw w4, wzr
+uxtw wzr, w2
+uxtw wzr, w4
+uxtw wzr, wzr
+uxtw x1, w2
+uxtw x1, w4
+uxtw x1, wzr
+uxtw x3, w2
+uxtw x3, w4
+uxtw x3, wzr
+uxtw xzr, w2
+uxtw xzr, w4
+uxtw xzr, wzr
+[operand mismatch -- `...']
+add sp, w2, x1
+add w2, sp, lab
+add w2, w2, x1
+add w2, w2, x3
+add w2, w4, x3
+add w2, w4, xzr
+add w2, x1, -3
+add w2, x1, 5
+add w2, x1, w2
+add w2, x1, w4
+add w2, x1, x1
+add w2, x1, x3
+add w2, x3, -3
+add w2, x3, 5
+add w2, x3, w4
+add w2, x3, x1
+add w2, x3, x3
+add w4, w2, x1
+add w4, w2, x3
+add w4, w4, x3
+add w4, w4, xzr
+add w4, x1, 'a'
+add w4, x1, 5
+add w4, x1, w2
+add w4, x1, w4
+add w4, x1, x1
+add w4, x1, x3
+add w4, x3, -3
+add w4, x3, 5
+add w4, x3, w2
+add w4, x3, x1
+add w4, x3, x3
+add w4, xzr, w2
+add w4, xzr, x3
+add wzr, wzr, x1
+add wzr, x1, w4, lsl 2
+add wzr, x3, w2, lsl 2
+add wzr, x3, x1
+add wzr, xzr, x3
+add x1, w2, -3
+add x1, w2, 5
+add x1, w2, lab
+add x1, w2, w2
+add x1, w2, w4
+add x1, w2, x1
+add x1, w4, -3
+add x1, w4, 5
+add x1, w4, w2
+add x1, w4, w4
+add x1, w4, x1
+add x1, wzr, w4
+add x3, w2, -3
+add x3, w2, w2
+add x3, w2, w4
+add x3, w2, x1
+add x3, w2, x3
+add x3, w4, lab
+add x3, w4, w4
+add x3, w4, x3
+add x3, w4, xzr
+add x3, wzr, w4
+add x3, xzr, w2
+add xzr, w2, w4
+adds w2, sp, w2
+adds w2, w2, x1
+adds w2, w2, x3
+adds w2, w4, x1
+adds w2, w4, x3
+adds w2, w4, xzr
+adds w2, x1, 5
+adds w2, x1, w2
+adds w2, x1, w4
+adds w2, x1, x1
+adds w2, x1, x3
+adds w2, x3, -3
+adds w2, x3, 5
+adds w2, x3, w4
+adds w2, x3, x1
+adds w4, sp, -3
+adds w4, sp, w4
+adds w4, sp, x1
+adds w4, w2, x1
+adds w4, w2, x3
+adds w4, x1, -3
+adds w4, x1, 5
+adds w4, x1, w2
+adds w4, x1, w4
+adds w4, x1, x3
+adds w4, x1, xzr
+adds w4, x3, 5
+adds w4, x3, w2
+adds w4, x3, w4
+adds w4, x3, x1
+adds w4, x3, x3
+adds w4, x3, xzr
+adds w4, xzr, wzr
+adds wzr, x1, x1
+adds wzr, x3, w4
+adds x1, w2, -3
+adds x1, w2, 5
+adds x1, w2, w2
+adds x1, w2, x1
+adds x1, w2, x3
+adds x1, w4, -3
+adds x1, w4, 5
+adds x1, w4, lab
+adds x1, w4, w4
+adds x1, w4, wzr
+adds x1, w4, x1
+adds x1, w4, x3
+adds x1, wzr, w2
+adds x3, w2, -3
+adds x3, w2, 5
+adds x3, w2, x1
+adds x3, w2, x3
+adds x3, w4, -3
+adds x3, w4, w2
+adds x3, w4, x3
+adds x3, wzr, w4
+adds x3, xzr, w2
+adds xzr, w2, -3
+adds xzr, w4, w2
+adr w2, lab
+adr w2, lab+4
+adr w4, lab
+adr wzr, lab
+adrp w2, 'a'
+adrp w2, -3
+adrp w2, 5
+adrp w2, 70000
+adrp w2, lab
+adrp w4, 'a'
+adrp w4, -3
+adrp w4, 5
+adrp w4, 70000
+adrp w4, lab
+adrp wzr, 'a'
+adrp wzr, -3
+adrp wzr, 5
+adrp wzr, 70000
+adrp wzr, lab
+and sp, w2, lab
+and sp, w4, -3
+and w2, w2, x1
+and w2, w2, x3
+and w2, w4, x1
+and w2, x1, lab
+and w2, x1, w2
+and w2, x1, w4
+and w2, x1, x3
+and w2, x3, w2
+and w2, x3, x3
+and w4, w2, x1
+and w4, w2, x3
+and w4, w4, x1
+and w4, w4, x3
+and w4, wzr, x1
+and w4, x1, -3
+and w4, x1, x1
+and w4, x1, x3
+and w4, x3, -3
+and w4, x3, w2
+and w4, x3, w4
+and w4, x3, x1
+and w4, x3, x3
+and w4, xzr, w2
+and w4, xzr, x1
+and wzr, x3, w2
+and x1, w2, -3
+and x1, w2, w2
+and x1, w2, x1
+and x1, w2, x3
+and x1, w4, -3
+and x1, w4, w4
+and x1, w4, x1
+and x1, w4, x3
+and x1, wzr, w2
+and x1, wzr, x1
+and x1, x1, w2
+and x1, x1, w4
+and x1, x3, w4
+and x1, x3, wzr
+and x1, xzr, w2
+and x1, xzr, w4
+and x3, w2, -3
+and x3, w2, w2
+and x3, w2, wzr
+and x3, w2, x1
+and x3, w2, x3
+and x3, w4, -3
+and x3, w4, w2
+and x3, w4, w4
+and x3, w4, x1
+and x3, w4, x3
+and x3, wzr, -3
+and x3, x1, w2
+and x3, x1, w4
+and x3, x3, w2
+and x3, xzr, w2
+and xzr, w2, x1
+and xzr, wzr, wzr
+ands x1, x1, w2
+ands x1, x1, w4
+asr w2, w2, x1
+asr w2, w2, x3
+asr w2, w4, x1
+asr w2, w4, x3
+asr w2, w4, xzr
+asr w2, x1, 5
+asr w2, x1, w2
+asr w2, x1, w4
+asr w2, x1, x1
+asr w2, x1, x3
+asr w2, x3, 5
+asr w2, x3, w4
+asr w2, x3, x1
+asr w2, x3, x3
+asr w4, w2, x1
+asr w4, w2, x3
+asr w4, w4, x3
+asr w4, w4, xzr
+asr w4, x1, w4
+asr w4, x1, x1
+asr w4, x1, x3
+asr w4, x3, 5
+asr w4, x3, w2
+asr w4, x3, w4
+asr w4, x3, x1
+asr w4, x3, x3
+asr w4, x3, xzr
+asr w4, xzr, wzr
+asr wzr, w2, x1
+asr wzr, x1, x1
+asr x1, w2, 5
+asr x1, w2, w2
+asr x1, w2, w4
+asr x1, w2, x1
+asr x1, w2, x3
+asr x1, w4, 5
+asr x1, w4, w2
+asr x1, w4, w4
+asr x1, w4, wzr
+asr x1, w4, x1
+asr x1, w4, x3
+asr x1, wzr, 5
+asr x1, wzr, w2
+asr x1, wzr, x1
+asr x1, x1, w2
+asr x1, x1, w4
+asr x1, x3, w2
+asr x1, x3, w4
+asr x3, w2, w2
+asr x3, w2, w4
+asr x3, w2, x1
+asr x3, w2, x3
+asr x3, w4, w2
+asr x3, w4, w4
+asr x3, w4, x3
+asr x3, w4, xzr
+asr x3, wzr, 5
+asr x3, wzr, w4
+asr x3, x1, w2
+asr x3, x1, w4
+asr x3, x1, wzr
+asr x3, x3, w2
+asr x3, x3, w4
+asr x3, xzr, w2
+asr xzr, w2, w4
+bfi x1, w2, 3, 4
+bfi x1, w4, 3, 4
+bfi x1, w4, 5, 5
+bfxil x1, w2, 3, 4
+bfxil x1, w4, 3, 4
+bic x1, x1, w2
+bic x1, x1, w4
+blr w2
+blr w4
+blr wzr
+br w2
+br w4
+br wzr
+ccmn x1, w2, 3, eq
+ccmn x1, w4, 3, eq
+ccmp x1, w2, 3, eq
+ccmp x1, w4, 3, eq
+cinc x1, w2, eq
+cinc x1, wzr, eq
+cinv x1, w2, eq
+cinv x1, wzr, eq
+cmn w2, x1
+cmn w2, x3
+cmn w2, xzr
+cmn w4, x1
+cmn w4, x3
+cmn w4, xzr
+cmn wzr, x1
+cmn wzr, x3
+cmn wzr, xzr
+cmn xzr, w2
+cmn xzr, w4
+cmn xzr, wzr
+cmp w2, x1
+cmp w2, x3
+cmp w2, xzr
+cmp w4, x1
+cmp w4, x3
+cmp w4, xzr
+cmp wzr, x1
+cmp wzr, x3
+cmp wzr, xzr
+cmp xzr, w2
+cmp xzr, w4
+cmp xzr, wzr
+cneg x1, w2, eq
+cneg x1, wzr, eq
+csel x1, wzr, w2, eq
+csel x1, x1, w2, al
+csel x1, x1, w2, eq
+csinc x1, x1, w2, al
+csinc x1, x1, w2, eq
+csinv x1, x1, w2, al
+csinv x1, x1, w2, eq
+csneg x1, x1, w2, al
+csneg x1, x1, w2, eq
+eon x1, x1, w2
+eon x1, x1, w4
+eor w2, w2, x1
+eor w2, w4, x1
+eor w2, w4, x3
+eor w2, x1, -3
+eor w2, x1, w2
+eor w2, x1, x1
+eor w2, x1, x3
+eor w2, x3, -3
+eor w2, x3, w2
+eor w2, x3, w4
+eor w4, w2, x1
+eor w4, w2, x3
+eor w4, w4, x3
+eor w4, x1, -3
+eor w4, x1, w2
+eor w4, x1, w4
+eor w4, x1, x3
+eor w4, x1, xzr
+eor w4, x3, w4
+eor w4, x3, x1
+eor w4, x3, x3
+eor w4, x3, xzr
+eor wzr, x3, w4
+eor x1, w2, -3
+eor x1, w2, w2
+eor x1, w2, x3
+eor x1, w4, -3
+eor x1, w4, lab
+eor x1, w4, w2
+eor x1, w4, w4
+eor x1, w4, wzr
+eor x1, w4, x3
+eor x1, wzr, w2
+eor x1, x1, w2
+eor x1, x1, w4
+eor x1, x1, wzr
+eor x1, x3, w2
+eor x3, w2, -3
+eor x3, w2, w4
+eor x3, w2, x3
+eor x3, w4, -3
+eor x3, w4, w2
+eor x3, w4, x1
+eor x3, w4, x3
+eor x3, x1, w2
+eor x3, x1, w4
+eor x3, x3, w2
+eor x3, x3, w4
+eor x3, x3, wzr
+eor x3, xzr, w2
+eor xzr, w2, x1
+eor xzr, w2, x3
+eor xzr, w4, w2
+eor xzr, w4, w4
+eor xzr, w4, x3
+fcvt q1, d1
+fcvt q1, s1
+ldrb x1, [x1, 3]
+ldrb x1, [x1, 8]
+ldrb x1, [x1, 8]!
+ldrb x1, [x1, x2]
+ldrb x1, [x1]
+ldrb x1, [x1], 8
+ldrb x3, [x1, 3]
+ldrb x3, [x1, 8]
+ldrb x3, [x1, 8]!
+ldrb x3, [x1, x2]
+ldrb x3, [x1]
+ldrb x3, [x1], 8
+ldrb xzr, [x1, 3]
+ldrb xzr, [x1, 8]
+ldrb xzr, [x1, 8]!
+ldrb xzr, [x1, x2]
+ldrb xzr, [x1]
+ldrb xzr, [x1], 8
+ldrh x1, [x1, 3]
+ldrh x1, [x1, 8]
+ldrh x1, [x1, 8]!
+ldrh x1, [x1, x2]
+ldrh x1, [x1]
+ldrh x1, [x1], 8
+ldrh x3, [x1, 3]
+ldrh x3, [x1, 8]
+ldrh x3, [x1, 8]!
+ldrh x3, [x1, x2]
+ldrh x3, [x1]
+ldrh x3, [x1], 8
+ldrh xzr, [x1, 3]
+ldrh xzr, [x1, 8]
+ldrh xzr, [x1, 8]!
+ldrh xzr, [x1, x2]
+ldrh xzr, [x1]
+ldrh xzr, [x1], 8
+lsl w2, w2, x1
+lsl w2, w4, x3
+lsl w2, w4, xzr
+lsl w2, x1, 5
+lsl w2, x1, w2
+lsl w2, x1, x1
+lsl w2, x1, x3
+lsl w2, x3, 5
+lsl w2, x3, w2
+lsl w2, x3, wzr
+lsl w2, x3, x3
+lsl w2, x3, xzr
+lsl w4, w2, x1
+lsl w4, w2, x3
+lsl w4, w4, x1
+lsl w4, w4, x3
+lsl w4, x1, 5
+lsl w4, x1, w2
+lsl w4, x1, w4
+lsl w4, x1, x1
+lsl w4, x3, w4
+lsl w4, x3, x1
+lsl w4, x3, x3
+lsl w4, xzr, 5
+lsl w4, xzr, w2
+lsl wzr, wzr, x1
+lsl wzr, x1, 5
+lsl wzr, x1, w4
+lsl wzr, x3, w2
+lsl x1, w2, w2
+lsl x1, w2, w4
+lsl x1, w2, x1
+lsl x1, w2, x3
+lsl x1, w4, w4
+lsl x1, w4, x1
+lsl x1, w4, x3
+lsl x1, wzr, w2
+lsl x1, wzr, x3
+lsl x1, x1, w2
+lsl x1, x1, w4
+lsl x1, x1, wzr
+lsl x1, x3, w2
+lsl x1, x3, w4
+lsl x1, xzr, w2
+lsl x1, xzr, w4
+lsl x3, w2, 5
+lsl x3, w2, w2
+lsl x3, w2, w4
+lsl x3, w2, x1
+lsl x3, w4, w4
+lsl x3, w4, x1
+lsl x3, w4, x3
+lsl x3, wzr, 5
+lsl x3, x1, w2
+lsl x3, x1, w4
+lsl x3, x3, w2
+lsl x3, x3, w4
+lsl xzr, w2, x1
+lsl xzr, w2, x3
+lsr w2, w2, x1
+lsr w2, w2, x3
+lsr w2, w4, x1
+lsr w2, wzr, x1
+lsr w2, x1, 5
+lsr w2, x1, w2
+lsr w2, x1, w4
+lsr w2, x1, x3
+lsr w2, x3, 5
+lsr w2, x3, w2
+lsr w2, x3, x3
+lsr w4, w2, x3
+lsr w4, w4, x1
+lsr w4, w4, x3
+lsr w4, wzr, x1
+lsr w4, x1, 5
+lsr w4, x1, x1
+lsr w4, x1, x3
+lsr w4, x3, 5
+lsr w4, x3, w2
+lsr w4, x3, x1
+lsr w4, x3, x3
+lsr w4, xzr, w2
+lsr w4, xzr, x1
+lsr x1, w2, 5
+lsr x1, w2, w2
+lsr x1, w2, x1
+lsr x1, w4, 5
+lsr x1, w4, w4
+lsr x1, w4, x1
+lsr x1, wzr, 5
+lsr x1, wzr, w2
+lsr x1, wzr, x1
+lsr x1, x1, w2
+lsr x1, x1, w4
+lsr x1, x3, w4
+lsr x1, x3, wzr
+lsr x1, xzr, w2
+lsr x3, w2, 5
+lsr x3, w2, w2
+lsr x3, w2, w4
+lsr x3, w2, wzr
+lsr x3, w2, x1
+lsr x3, w2, x3
+lsr x3, w4, 5
+lsr x3, w4, w2
+lsr x3, w4, w4
+lsr x3, w4, x1
+lsr x3, w4, x3
+lsr x3, x1, w4
+lsr x3, x3, w2
+lsr x3, x3, w4
+lsr x3, xzr, w2
+lsr xzr, w2, x1
+lsr xzr, wzr, wzr
+madd w2, w2, w2, x3
+madd w2, w4, w4, x1
+madd w2, w4, w4, x3
+madd w2, w4, w4, xzr
+madd w2, w4, x3, w4
+madd w2, x1, w2, x1
+madd w2, x1, w4, x3
+madd w2, x1, x3, x1
+madd w2, x3, w2, w4
+madd w2, x3, w4, w2
+madd w2, x3, w4, x3
+madd w2, x3, x1, x1
+madd w2, x3, x1, x3
+madd w2, x3, x3, x1
+madd w2, x3, x3, x3
+madd w4, w2, w2, x1
+madd w4, w2, x1, w4
+madd w4, w2, x1, x3
+madd w4, w2, x3, w2
+madd w4, w4, x3, x3
+madd w4, w4, xzr, w2
+madd w4, x1, x1, x3
+madd w4, x3, x1, w4
+madd w4, x3, x1, xzr
+madd w4, x3, x3, w4
+madd w4, xzr, wzr, wzr
+madd wzr, x3, w4, w2
+madd x1, w2, w4, xzr
+madd x1, w4, w2, x1
+madd x1, w4, x1, x1
+madd x1, w4, x3, x1
+madd x1, x1, x1, w2
+madd x1, x1, x1, wzr
+madd x1, x3, x3, w4
+madd x3, w2, w4, xzr
+madd x3, w2, x3, w2
+madd x3, x1, wzr, w2
+madd x3, x1, x1, w4
+madd x3, x3, w2, w2
+madd x3, x3, w4, w4
+madd x3, x3, w4, x3
+madd x3, x3, x3, w4
+mneg x1, x1, w2
+mneg x1, x1, w4
+mov w2, v1.b[1]
+mov w2, v1.h[2]
+msub w2, w2, w4, x1
+msub w2, w4, w4, x3
+msub w2, x1, w2, w4
+msub w2, x1, w4, x3
+msub w2, x1, x3, x1
+msub w2, x3, w2, x1
+msub w2, x3, w4, x3
+msub w2, x3, x1, w2
+msub w4, w2, w2, x1
+msub w4, w4, w2, x3
+msub w4, x1, x1, w4
+msub w4, x1, xzr, x1
+msub w4, x3, w2, wzr
+msub w4, x3, w2, x3
+msub w4, x3, x1, x1
+msub x1, w2, x3, w2
+msub x1, w2, x3, w4
+msub x1, w4, w4, x3
+msub x1, w4, x3, x3
+msub x1, wzr, x3, w4
+msub x1, x1, x1, w2
+msub x1, x1, x1, wzr
+msub x1, x3, w4, x1
+msub x1, x3, x1, w2
+msub x1, x3, x3, w4
+msub x1, xzr, w4, w2
+msub x3, w2, w2, w2
+msub x3, w2, x1, w2
+msub x3, w2, x3, w2
+msub x3, w2, x3, x3
+msub x3, w4, w2, x3
+msub x3, w4, x1, x1
+msub x3, x1, w2, w4
+msub x3, x1, w2, x3
+msub x3, x1, w4, w4
+msub x3, x1, w4, x1
+msub x3, x3, x1, w4
+msub x3, x3, x3, w4
+msub x3, x3, xzr, w2
+msub xzr, w2, x3, x1
+msub xzr, w2, x3, x3
+msub xzr, w4, w4, w2
+msub xzr, w4, x3, w2
+mul w2, w2, x1
+mul w2, w4, x1
+mul w2, w4, x3
+mul w2, w4, xzr
+mul w2, x1, w2
+mul w2, x1, x1
+mul w2, x1, x3
+mul w2, x3, w2
+mul w2, x3, wzr
+mul w2, x3, x3
+mul w2, x3, xzr
+mul w4, w2, x1
+mul w4, w2, x3
+mul w4, w4, x1
+mul w4, w4, x3
+mul w4, x1, w2
+mul w4, x1, w4
+mul w4, x1, x1
+mul w4, x3, w4
+mul w4, x3, x1
+mul w4, x3, x3
+mul w4, xzr, w2
+mul wzr, wzr, x1
+mul wzr, x1, w4
+mul wzr, x3, w2
+mul x1, w2, w2
+mul x1, w2, w4
+mul x1, w2, x1
+mul x1, w2, x3
+mul x1, w4, w4
+mul x1, w4, x1
+mul x1, w4, x3
+mul x1, wzr, w2
+mul x1, wzr, x3
+mul x1, x1, w2
+mul x1, x1, w4
+mul x1, x1, wzr
+mul x1, x3, w2
+mul x1, x3, w4
+mul x1, xzr, w2
+mul x1, xzr, w4
+mul x3, w2, w2
+mul x3, w2, w4
+mul x3, w2, x1
+mul x3, w4, w4
+mul x3, w4, x1
+mul x3, w4, x3
+mul x3, x1, w2
+mul x3, x1, w4
+mul x3, x3, w2
+mul x3, x3, w4
+mul xzr, w2, x3
+mvn w2, x1
+mvn w2, x3
+mvn w2, xzr
+mvn w4, x1
+mvn w4, x3
+mvn w4, xzr
+mvn wzr, x1
+mvn wzr, x3
+mvn wzr, xzr
+mvn x1, w2
+mvn x1, w4
+mvn x1, wzr
+mvn x3, w2
+mvn x3, w4
+mvn x3, wzr
+mvn xzr, w2
+mvn xzr, w4
+mvn xzr, wzr
+neg w2, x1
+neg w2, x3
+neg w2, xzr
+neg w4, x1
+neg w4, x3
+neg w4, xzr
+neg wzr, x1
+neg wzr, x3
+neg wzr, xzr
+neg x1, w2
+neg x1, w4
+neg x1, wzr
+neg x3, w2
+neg x3, w4
+neg x3, wzr
+neg xzr, w2
+neg xzr, w4
+neg xzr, wzr
+negs x1, w2
+negs x1, w4
+orn x1, x1, w2
+orn x1, x1, w4
+orr w2, w2, x1
+orr w2, w2, x3
+orr w2, w4, x1
+orr w2, w4, x3
+orr w2, w4, xzr
+orr w2, wzr, x1
+orr w2, x1, -3
+orr w2, x1, w2
+orr w2, x1, w4
+orr w2, x1, x1
+orr w2, x1, x3
+orr w2, x3, w4
+orr w2, x3, x1
+orr w2, x3, x3
+orr w4, w2, x1
+orr w4, w2, x3
+orr w4, w4, x3
+orr w4, w4, xzr
+orr w4, x1, -3
+orr w4, x1, x1
+orr w4, x3, -3
+orr w4, x3, w2
+orr w4, x3, x1
+orr w4, x3, x3
+orr w4, xzr, wzr
+orr wzr, w2, x1
+orr wzr, x1, x1
+orr x1, w2, lab
+orr x1, w2, w2
+orr x1, w2, w4
+orr x1, w2, x1
+orr x1, w2, x3
+orr x1, w4, -3
+orr x1, w4, w2
+orr x1, w4, w4
+orr x1, w4, x1
+orr x1, wzr, -3
+orr x1, wzr, x1
+orr x1, x1, w2
+orr x1, x1, w4
+orr x1, x3, w4
+orr x3, w2, -3
+orr x3, w2, w2
+orr x3, w2, w4
+orr x3, w2, x1
+orr x3, w2, x3
+orr x3, w4, -3
+orr x3, w4, w2
+orr x3, w4, w4
+orr x3, w4, x1
+orr x3, w4, x3
+orr x3, w4, xzr
+orr x3, wzr, -3
+orr x3, wzr, w4
+orr x3, x1, w2
+orr x3, x1, w4
+orr x3, x1, wzr
+orr x3, x3, w2
+orr x3, x3, w4
+orr xzr, w2, w4
+ret w2
+ret w4
+ret wzr
+ror x1, x1, w2
+ror x1, x1, w4
+sbfiz x1, w2, 3, 4
+sbfiz x1, w4, 3, 4
+sbfx x1, w2, 3, 4
+sbfx x1, w4, 3, 4
+sdiv w2, w2, x1
+sdiv w2, w4, x3
+sdiv w2, w4, xzr
+sdiv w2, x1, w2
+sdiv w2, x1, x1
+sdiv w2, x1, x3
+sdiv w2, x3, w2
+sdiv w2, x3, wzr
+sdiv w2, x3, x3
+sdiv w2, x3, xzr
+sdiv w4, w2, x1
+sdiv w4, w2, x3
+sdiv w4, w4, x1
+sdiv w4, w4, x3
+sdiv w4, x1, w2
+sdiv w4, x1, w4
+sdiv w4, x1, x1
+sdiv w4, x1, xzr
+sdiv w4, x3, x1
+sdiv w4, x3, x3
+sdiv w4, xzr, w2
+sdiv wzr, wzr, x1
+sdiv wzr, x1, w4
+sdiv x1, w2, w2
+sdiv x1, w2, w4
+sdiv x1, w2, x1
+sdiv x1, w2, x3
+sdiv x1, w4, w2
+sdiv x1, w4, w4
+sdiv x1, w4, x1
+sdiv x1, w4, x3
+sdiv x1, wzr, w2
+sdiv x1, wzr, x3
+sdiv x1, x1, w2
+sdiv x1, x1, w4
+sdiv x1, x1, wzr
+sdiv x1, x3, w2
+sdiv x1, x3, w4
+sdiv x1, xzr, w2
+sdiv x3, w2, w2
+sdiv x3, w2, w4
+sdiv x3, w2, x1
+sdiv x3, w2, x3
+sdiv x3, w4, w4
+sdiv x3, w4, x1
+sdiv x3, x1, w2
+sdiv x3, x1, w4
+sdiv x3, x3, w2
+sdiv x3, x3, w4
+sdiv xzr, w2, x1
+sdiv xzr, w2, x3
+sdiv xzr, w4, w2
+sdiv xzr, w4, w4
+sdiv xzr, w4, x3
+strb x1, [x1, 3]
+strb x1, [x1, 8]
+strb x1, [x1, 8]!
+strb x1, [x1, x2]
+strb x1, [x1]
+strb x1, [x1], 8
+strb x3, [x1, 3]
+strb x3, [x1, 8]
+strb x3, [x1, 8]!
+strb x3, [x1, x2]
+strb x3, [x1]
+strb x3, [x1], 8
+strb xzr, [x1, 3]
+strb xzr, [x1, 8]
+strb xzr, [x1, 8]!
+strb xzr, [x1, x2]
+strb xzr, [x1]
+strb xzr, [x1], 8
+strh x1, [x1, 3]
+strh x1, [x1, 8]
+strh x1, [x1, 8]!
+strh x1, [x1, x2]
+strh x1, [x1]
+strh x1, [x1], 8
+strh x3, [x1, 3]
+strh x3, [x1, 8]
+strh x3, [x1, 8]!
+strh x3, [x1, x2]
+strh x3, [x1]
+strh x3, [x1], 8
+strh xzr, [x1, 3]
+strh xzr, [x1, 8]
+strh xzr, [x1, 8]!
+strh xzr, [x1, x2]
+strh xzr, [x1]
+strh xzr, [x1], 8
+sub sp, w2, 5
+sub sp, w4, 5
+sub sp, w4, w2
+sub w2, sp, -3
+sub w2, sp, lab
+sub w2, w2, x1
+sub w2, w2, x3
+sub w2, w4, x1
+sub w2, w4, x3
+sub w2, wzr, x1
+sub w2, x1, -3
+sub w2, x1, w2
+sub w2, x1, w4
+sub w2, x1, x3
+sub w2, x3, 5
+sub w2, x3, w4
+sub w2, x3, x1
+sub w2, x3, x3
+sub w4, sp, x1
+sub w4, w2, x1
+sub w4, w2, x3
+sub w4, w4, x3
+sub w4, w4, xzr
+sub w4, wzr, x1
+sub w4, x1, -3
+sub w4, x1, x1
+sub w4, x1, x3
+sub w4, x3, -3
+sub w4, x3, 5
+sub w4, x3, w2
+sub w4, x3, x1
+sub w4, x3, x3
+sub wzr, w2, x1
+sub x1, w2, -3
+sub x1, w2, 5
+sub x1, w2, lab
+sub x1, w2, w2
+sub x1, w2, w4
+sub x1, w2, x1
+sub x1, w2, x3
+sub x1, w4, -3
+sub x1, w4, 5
+sub x1, w4, w2
+sub x1, w4, w4
+sub x1, w4, x1
+sub x1, wzr, x1
+sub x3, w2, -3
+sub x3, w2, 5
+sub x3, w2, w2
+sub x3, w2, w4
+sub x3, w2, x1
+sub x3, w2, x3
+sub x3, w4, w2
+sub x3, w4, w4
+sub x3, w4, x1
+sub x3, w4, x3
+sub x3, w4, xzr
+sub xzr, w2, w4
+sub xzr, wzr, wzr
+subs x1, w2, w2
+subs x1, w2, x1
+sxtb w2, x1
+sxtb w2, x3
+sxtb w2, xzr
+sxtb w4, x1
+sxtb w4, x3
+sxtb w4, xzr
+sxtb wzr, x1
+sxtb wzr, x3
+sxtb wzr, xzr
+sxtb x1, x1
+sxtb x1, x3
+sxtb x1, xzr
+sxtb x3, x1
+sxtb x3, x3
+sxtb x3, xzr
+sxtb xzr, x1
+sxtb xzr, x3
+sxtb xzr, xzr
+sxth x1, x1
+sxth x1, x3
+sxtw w2, w2
+sxtw w2, w4
+sxtw w2, wzr
+sxtw w2, x1
+sxtw w2, x3
+sxtw w2, xzr
+sxtw w4, w2
+sxtw w4, w4
+sxtw w4, wzr
+sxtw w4, x1
+sxtw w4, x3
+sxtw w4, xzr
+sxtw wzr, w2
+sxtw wzr, w4
+sxtw wzr, wzr
+sxtw wzr, x1
+sxtw wzr, x3
+sxtw wzr, xzr
+sxtw x1, x1
+sxtw x1, x3
+sxtw x1, xzr
+sxtw x3, x1
+sxtw x3, x3
+sxtw x3, xzr
+sxtw xzr, x1
+sxtw xzr, x3
+sxtw xzr, xzr
+tst w2, x1
+tst w2, x3
+tst w2, xzr
+tst w4, x1
+tst w4, x3
+tst w4, xzr
+tst wzr, x1
+tst wzr, x3
+tst wzr, xzr
+tst x1, w2
+tst x1, w4
+tst x1, wzr
+tst x3, w2
+tst x3, w4
+tst x3, wzr
+tst xzr, w2
+tst xzr, w4
+tst xzr, wzr
+ubfiz x1, w2, 3, 4
+ubfiz x1, w4, 3, 4
+ubfx w4, x1, 5, 5
+ubfx w4, x3, 5, 5
+ubfx x1, w2, 3, 4
+ubfx x1, w4, 3, 4
+ubfx x3, w4, 5, 5
+udiv w2, w2, x1
+udiv w2, w2, x3
+udiv w2, w4, x1
+udiv w2, w4, x3
+udiv w2, w4, xzr
+udiv w2, x1, w2
+udiv w2, x1, w4
+udiv w2, x1, x1
+udiv w2, x1, x3
+udiv w2, x3, w4
+udiv w2, x3, x1
+udiv w4, w2, x1
+udiv w4, w2, x3
+udiv w4, x1, w2
+udiv w4, x1, w4
+udiv w4, x1, x3
+udiv w4, x3, w2
+udiv w4, x3, w4
+udiv w4, x3, x1
+udiv w4, x3, xzr
+udiv w4, xzr, wzr
+udiv wzr, x1, x1
+udiv wzr, x3, w4
+udiv x1, w2, w2
+udiv x1, w2, x3
+udiv x1, w4, w4
+udiv x1, w4, wzr
+udiv x1, w4, x1
+udiv x1, w4, x3
+udiv x1, wzr, w2
+udiv x1, x1, w2
+udiv x1, x1, w4
+udiv x1, x3, w2
+udiv x1, x3, w4
+udiv x3, w2, w2
+udiv x3, w2, x1
+udiv x3, w2, x3
+udiv x3, w4, w2
+udiv x3, w4, x3
+udiv x3, wzr, w4
+udiv x3, x1, w2
+udiv x3, x1, w4
+udiv x3, x3, w2
+udiv x3, x3, w4
+udiv x3, x3, wzr
+udiv x3, xzr, w2
+uxtb w2, x1
+uxtb w2, x3
+uxtb w2, xzr
+uxtb w4, x1
+uxtb w4, x3
+uxtb w4, xzr
+uxtb wzr, x1
+uxtb wzr, x3
+uxtb wzr, xzr
+uxtb x1, x1
+uxtb x1, x3
+uxtb x1, xzr
+uxtb x3, x1
+uxtb x3, x3
+uxtb x3, xzr
+uxtb xzr, x1
+uxtb xzr, x3
+uxtb xzr, xzr
+uxth x1, x1
+uxth x1, x3
+[expected an integer or zero register at operand 1 -- `...']
+adds sp, w4, 5
+adds sp, x1, -3
+adds sp, x1, 5
+adds sp, x3, -3
+adrp sp, 'a'
+adrp sp, -3
+adrp sp, 5
+adrp sp, 70000
+adrp sp, lab
+bfi sp, x1, 3, 4
+bfi sp, x1, 3, lab
+bfxil sp, x1, 3, 4
+bfxil sp, x1, 3, lab
+blr sp
+br sp
+cbnz sp, 70000
+cbnz sp, 8
+cbnz sp, lab
+cbz sp, 70000
+cbz sp, 8
+cbz sp, lab
+ccmn sp, x1, 3, eq
+ccmn sp, x1, lab, eq
+ccmp sp, x1, 3, eq
+ccmp sp, x1, lab, eq
+cinc sp, w2, eq
+cinc sp, x1, eq
+cinv sp, w2, eq
+cinv sp, x1, eq
+cneg sp, w2, eq
+cneg sp, x1, eq
+csel sp, x1, x1, al
+csel sp, x1, x1, eq
+cset sp, eq
+cset sp, ne
+csetm sp, eq
+csetm sp, ne
+csinc sp, x1, x1, al
+csinc sp, x1, x1, eq
+csinv sp, x1, x1, al
+csinv sp, x1, x1, eq
+csneg sp, x1, x1, al
+csneg sp, x1, x1, eq
+ldpsw sp, x1, [x1, 16]
+ldpsw sp, x1, [x1]
+ldrb sp, [w1]
+ldrb sp, [x1, 3]
+ldrb sp, [x1, 8]
+ldrb sp, [x1, 8]!
+ldrb sp, [x1, x2]
+ldrb sp, [x1]
+ldrb sp, [x1], 8
+ldrh sp, [w1]
+ldrh sp, [x1, 3]
+ldrh sp, [x1, 8]
+ldrh sp, [x1, 8]!
+ldrh sp, [x1, x2]
+ldrh sp, [x1]
+ldrh sp, [x1], 8
+ldrsb sp, [w1]
+ldrsb sp, [x1, 3]
+ldrsb sp, [x1, 8]
+ldrsb sp, [x1, 8]!
+ldrsb sp, [x1, x2]
+ldrsb sp, [x1]
+ldrsb sp, [x1], 8
+ldrsh sp, [w1]
+ldrsh sp, [x1, 3]
+ldrsh sp, [x1, 8]
+ldrsh sp, [x1, 8]!
+ldrsh sp, [x1, x2]
+ldrsh sp, [x1]
+ldrsh sp, [x1], 8
+ldrsw sp, [w1]
+ldrsw sp, [x1, 3]
+ldrsw sp, [x1, 8]
+ldrsw sp, [x1, 8]!
+ldrsw sp, [x1, w2, uxtw 2]
+ldrsw sp, [x1, x2]
+ldrsw sp, [x1]
+ldrsw sp, [x1], 8
+movk sp, 'a'
+movk sp, 5
+movk sp, lab
+movn sp, 5
+movn sp, lab
+movz sp, 'a'
+movz sp, 5
+movz sp, lab
+negs sp, -3
+negs sp, 5
+ret sp
+sbfiz sp, x1, 3, 4
+sbfiz sp, x1, 3, lab
+sbfx sp, x1, 3, 4
+sbfx sp, x1, 3, lab
+smov sp, v1.b[1]
+smov sp, v1.s[1]
+strb sp, [w1]
+strb sp, [x1, 3]
+strb sp, [x1, 8]
+strb sp, [x1, 8]!
+strb sp, [x1, x2]
+strb sp, [x1]
+strb sp, [x1], 8
+strh sp, [w1]
+strh sp, [x1, 3]
+strh sp, [x1, 8]
+strh sp, [x1, 8]!
+strh sp, [x1, x2]
+strh sp, [x1]
+strh sp, [x1], 8
+subs sp, x1, -3
+subs sp, x1, 5
+tbnz sp, 3, lab
+tbnz sp, 40, lab
+tbz sp, 3, lab
+tbz sp, 40, lab
+tst sp, -3
+tst sp, lab
+ubfiz sp, x1, 3, 4
+ubfiz sp, x1, 3, lab
+ubfx sp, x1, 3, 4
+ubfx sp, x1, 3, lab
+umov sp, v1.d[1]
+[expected a 64-bit base register at operand 2 -- `...']
+ldr d1, [w1]
+ldr s1, [w1]
+ldr w1, [w3, :lo12:lab]
+ldr w19, [w19]
+ldr w2, [w1]
+ldr w4, [w1]
+ldr wzr, [w1]
+ldr x1, [w1]
+ldr x1, [w2, 8]
+ldr x1, [w2]
+ldr x3, [w1]
+ldr xzr, [w1]
+ldrb w2, [w1]
+ldrb w4, [w1]
+ldrb wzr, [w1]
+ldrb x1, [w1]
+ldrb x1, [w2, 8]
+ldrb x1, [w2]
+ldrb x3, [w1]
+ldrb xzr, [w1]
+ldrh w2, [w1]
+ldrh w4, [w1]
+ldrh wzr, [w1]
+ldrh x1, [w1]
+ldrh x1, [w2, 8]
+ldrh x1, [w2]
+ldrh x3, [w1]
+ldrh xzr, [w1]
+ldrsb w2, [w1]
+ldrsb w4, [w1]
+ldrsb wzr, [w1]
+ldrsb x1, [w1]
+ldrsb x1, [w2, 8]
+ldrsb x1, [w2]
+ldrsb x3, [w1]
+ldrsb xzr, [w1]
+ldrsh w2, [w1]
+ldrsh w4, [w1]
+ldrsh wzr, [w1]
+ldrsh x1, [w1]
+ldrsh x1, [w2, 8]
+ldrsh x1, [w2]
+ldrsh x3, [w1]
+ldrsh xzr, [w1]
+ldrsw x1, [w1]
+ldrsw x1, [w2, 8]
+ldrsw x1, [w2]
+ldrsw x3, [w1]
+ldrsw xzr, [w1]
+ldur x1, [w2, 8]
+ldur x1, [w2]
+str d1, [w1]
+str s1, [w1]
+str w2, [w1]
+str w4, [w1]
+str wzr, [w1]
+str x1, [w1]
+str x1, [w2, 8]
+str x1, [w2]
+str x3, [w1]
+str xzr, [w1]
+strb w2, [w1]
+strb w4, [w1]
+strb wzr, [w1]
+strb x1, [w1]
+strb x1, [w2, 8]
+strb x1, [w2]
+strb x3, [w1]
+strb xzr, [w1]
+strh w2, [w1]
+strh w4, [w1]
+strh wzr, [w1]
+strh x1, [w1]
+strh x1, [w2, 8]
+strh x1, [w2]
+strh x3, [w1]
+strh xzr, [w1]
+stur x1, [w2, 8]
+stur x1, [w2]
+[expected an integer or zero register at operand 2 -- `...']
+add xzr, sp, w2
+add xzr, sp, x1
+and x1, sp, -3
+and x1, sp, lab
+ands x1, sp, -3
+ands x1, sp, lab
+bfi x1, sp, 3, 4
+bfi x1, sp, 3, lab
+bfxil x1, sp, 3, 4
+bfxil x1, sp, 3, lab
+cinc w2, sp, eq
+cinc x1, sp, eq
+cinv w2, sp, eq
+cinv x1, sp, eq
+cneg w2, sp, eq
+cneg x1, sp, eq
+csel x1, sp, x1, al
+csel x1, sp, x1, eq
+csinc x1, sp, x1, al
+csinc x1, sp, x1, eq
+csinv x1, sp, x1, al
+csinv x1, sp, x1, eq
+csneg x1, sp, x1, al
+csneg x1, sp, x1, eq
+eor w2, sp, -3
+eor w4, sp, -3
+eor x1, sp, -3
+eor x1, sp, lab
+fmov v1.d[1], sp
+ldp x1, sp, [w1]
+ldp x1, sp, [x1, 16]
+ldp x1, sp, [x1]
+ldpsw x1, sp, [x1, 16]
+ldpsw x1, sp, [x1]
+orr w2, sp, -3
+orr w2, sp, lab
+orr x1, sp, -3
+orr x1, sp, lab
+sbfiz x1, sp, 3, 4
+sbfiz x1, sp, 3, lab
+sbfx x1, sp, 3, 4
+sbfx x1, sp, 3, lab
+stp x1, sp, [x1, 16]
+stp x1, sp, [x1]
+stp xzr, sp, [x1, 8]
+sub xzr, sp, w2
+sub xzr, sp, x1
+sxtb w2, sp
+sxtb w4, sp
+sxtb wzr, sp
+sxtb x1, sp
+sxtb x3, sp
+sxtb xzr, sp
+sxth w2, sp
+sxth x1, sp
+sxtw w2, sp
+sxtw w4, sp
+sxtw wzr, sp
+sxtw x1, sp
+sxtw x3, sp
+sxtw xzr, sp
+ubfiz x1, sp, 3, 4
+ubfiz x1, sp, 3, lab
+ubfx x1, sp, 3, 4
+ubfx x1, sp, 3, lab
+uxtb w2, sp
+uxtb w4, sp
+uxtb wzr, sp
+uxtb x1, sp
+uxtb x3, sp
+uxtb xzr, sp
+uxth w2, sp
+uxth x1, sp
+[integer register expected in the extended/shifted operand register at operand 2 -- `...']
+cmn wzr, 'a'
+cmn wzr, -3
+cmn wzr, 5
+cmn wzr, lab
+cmn xzr, 'a'
+cmn xzr, -3
+cmn xzr, 5
+cmn xzr, lab
+cmp wzr, 'a'
+cmp wzr, -3
+cmp wzr, 5
+cmp wzr, lab
+cmp xzr, 'a'
+cmp xzr, -3
+cmp xzr, 5
+cmp xzr, lab
+neg w2, 'a'
+neg w2, -3
+neg w2, 5
+neg w2, lab
+neg w4, 'a'
+neg w4, -3
+neg w4, 5
+neg w4, lab
+neg wzr, 'a'
+neg wzr, -3
+neg wzr, 5
+neg wzr, lab
+neg x1, 'a'
+neg x1, -3
+neg x1, 5
+neg x1, lab
+neg x3, 'a'
+neg x3, -3
+neg x3, 5
+neg x3, lab
+neg xzr, 'a'
+neg xzr, -3
+neg xzr, 5
+neg xzr, lab
+negs x1, -3
+negs x1, 5
+[constant expression required at operand 3 -- `...']
+asr x1, w2, lab
+asr x1, x1, lab
+bfi x1, x1, lab, 4
+bfi x1, x1, lab, lab
+bfxil x1, x1, lab, 4
+bfxil x1, x1, lab, lab
+ccmn x1, w2, lab, eq
+ccmn x1, x1, lab, eq
+ccmp x1, w2, lab, eq
+ccmp x1, x1, lab, eq
+fcvtzs x1, d1, lab
+fcvtzs x1, s1, lab
+fcvtzu x1, d1, lab
+fcvtzu x1, s1, lab
+lsl w4, w2, lab
+lsl w4, x3, lab
+lsl x1, w2, lab
+lsl x1, x1, lab
+lsl x1, x3, :lo12:lab
+lsl x3, x1, lab
+lsl xzr, x3, lab
+lsr w2, x1, lab
+lsr w4, w4, lab
+lsr x1, w2, lab
+lsr x1, x1, lab
+ror x1, w2, lab
+ror x1, x1, lab
+sbfiz x1, x1, lab, 4
+sbfiz x1, x1, lab, lab
+sbfx x1, x1, lab, 4
+sbfx x1, x1, lab, lab
+scvtf d1, w2, lab
+scvtf d1, x1, lab
+ubfiz x1, x1, lab, 4
+ubfiz x1, x1, lab, lab
+ubfx x1, x1, lab, 4
+ubfx x1, x1, lab, lab
+ucvtf d1, w2, lab
+ucvtf d1, x1, lab
+[unexpected register type at operand 1 -- `...']
+fcvtas sp, d1
+fcvtas sp, s1
+fcvtau sp, d1
+fcvtau sp, s1
+fcvtms sp, d1
+fcvtms sp, s1
+fcvtmu sp, d1
+fcvtmu sp, s1
+fcvtns sp, d1
+fcvtns sp, s1
+fcvtnu sp, d1
+fcvtnu sp, s1
+fcvtps sp, d1
+fcvtps sp, s1
+fcvtpu sp, d1
+fcvtpu sp, s1
+fcvtzs sp, d1
+fcvtzs sp, s1
+fcvtzu sp, d1
+fcvtzu sp, s1
+fmov sp, v1.d[1]
+ldp sp, x1, [x1, 16]
+ldp sp, x1, [x1]
+neg sp, 'a'
+neg sp, -3
+neg sp, 5
+neg sp, lab
+neg sp, w2
+neg sp, w4
+neg sp, wzr
+neg sp, x1
+neg sp, x3
+neg sp, xzr
+stp sp, x1, [x1, 16]
+stp sp, x1, [x1]
+[integer register expected in the extended/shifted operand register at operand 3 -- `...']
+add w4, wzr, 5
+add w4, xzr, lab
+add wzr, w2, 5
+add x1, wzr, 'a'
+add x1, xzr, -3
+add x1, xzr, 5
+add x1, xzr, :lo12:lab
+add x3, wzr, 5
+add x3, xzr, -3
+adds w2, wzr, 5
+adds x1, wzr, -3
+adds x1, wzr, 5
+adds x1, xzr, -3
+adds x1, xzr, 5
+and wzr, x1, -3
+and xzr, w2, -3
+and xzr, x1, -3
+and xzr, x1, lab
+eor xzr, w2, -3
+eor xzr, x1, -3
+eor xzr, x1, lab
+orr xzr, x1, -3
+orr xzr, x1, lab
+sub w2, wzr, 5
+sub wzr, w2, 5
+sub x1, xzr, -3
+sub x1, xzr, 5
+sub x3, wzr, -3
+sub x3, wzr, 5
+sub xzr, w2, -3
+sub xzr, x1, -3
+subs x1, xzr, -3
+subs x1, xzr, 5
+[invalid base register at operand 2 -- `...']
+ld1 {v1.4s}, [xzr]
+ld1 {v1.4s}, [xzr], 16
+ld1r {v1.4s}, [xzr]
+ld1r {v1.4s}, [xzr], 4
+ldr x1, [xzr, 8]
+ldr x1, [xzr]
+ldrb x1, [xzr, 8]
+ldrb x1, [xzr]
+ldrh x1, [xzr, 8]
+ldrh x1, [xzr]
+ldrsb x1, [xzr, 8]
+ldrsb x1, [xzr]
+ldrsh x1, [xzr, 8]
+ldrsh x1, [xzr]
+ldrsw x1, [xzr, 8]
+ldrsw x1, [xzr]
+ldur x1, [xzr, 8]
+ldur x1, [xzr]
+st1 {v1.4s}, [xzr]
+st1 {v1.4s}, [xzr], 16
+str x1, [xzr, 8]
+str x1, [xzr]
+strb x1, [xzr, 8]
+strb x1, [xzr]
+strh x1, [xzr, 8]
+strh x1, [xzr]
+stur x1, [xzr, 8]
+stur x1, [xzr]
+[expected an integer register or SVE vector register at operand 1 -- `...']
+adr sp, lab
+adr sp, lab+4
+sxtb sp, sp
+sxtb sp, w2
+sxtb sp, w4
+sxtb sp, wzr
+sxtb sp, x1
+sxtb sp, x3
+sxtb sp, xzr
+sxth sp, w2
+sxth sp, x1
+sxtw sp, sp
+sxtw sp, w2
+sxtw sp, w4
+sxtw sp, wzr
+sxtw sp, x1
+sxtw sp, x3
+sxtw sp, xzr
+uxtb sp, sp
+uxtb sp, w2
+uxtb sp, w4
+uxtb sp, wzr
+uxtb sp, x1
+uxtb sp, x3
+uxtb sp, xzr
+uxth sp, w2
+uxth sp, x1
+[missing extend operator at operand 3 -- `...']
+add x1, x1, w2
+add x1, x1, w4
+add x1, x3, w2
+add x1, x3, w4
+add x3, x1, w2
+add x3, x1, w4
+add x3, x1, wzr
+add x3, x3, w2
+add x3, x3, w4
+adds x1, x1, w2
+adds x1, x1, w4
+adds x1, x3, w2
+adds x1, x3, w4
+adds x3, x1, w2
+adds x3, x1, w4
+adds x3, x3, w2
+adds x3, x3, w4
+adds x3, x3, wzr
+sub x1, x1, w2
+sub x1, x1, w4
+sub x3, x1, w2
+sub x3, x1, wzr
+sub x3, x3, w2
+sub x3, x3, w4
+subs x1, x1, w2
+subs x1, x1, w4
+[invalid offset register at operand 2 -- `...']
+ldr x1, [x1, sp, lsl 3]
+ldr x1, [x1, sp]
+ldrb x1, [x1, sp, lsl 0]
+ldrb x1, [x1, sp]
+ldrh x1, [x1, sp, lsl 0]
+ldrh x1, [x1, sp]
+ldrsb x1, [x1, sp, lsl 0]
+ldrsb x1, [x1, sp]
+ldrsh x1, [x1, sp, lsl 0]
+ldrsh x1, [x1, sp]
+ldrsw x1, [x1, sp, lsl 0]
+ldrsw x1, [x1, sp]
+str x1, [x1, sp, lsl 3]
+str x1, [x1, sp]
+strb x1, [x1, sp, lsl 0]
+strb x1, [x1, sp]
+strh x1, [x1, sp, lsl 0]
+strh x1, [x1, sp]
+[invalid immediate]
+and x1, x1, lab
+and x1, x3, lab
+ands x1, x1, lab
+ands x1, x3, lab
+eor x1, x1, lab
+eor x1, x3, lab
+orr w4, w4, lab
+orr x1, x1, lab
+orr x1, x3, lab
+tst w2, lab
+tst w4, lab
+tst wzr, lab
+tst x1, lab
+tst x3, lab
+tst xzr, lab
+[constant expression required at operand 4 -- `...']
+bfi x1, w2, 3, lab
+bfi x1, x1, 3, lab
+bfxil x1, w2, 3, lab
+bfxil x1, x1, 3, lab
+extr x1, x1, x1, lab
+extr x1, x1, xzr, lab
+sbfiz x1, w2, 3, lab
+sbfiz x1, x1, 3, lab
+sbfx x1, w2, 3, lab
+sbfx x1, x1, 3, lab
+ubfiz x1, w2, 3, lab
+ubfiz x1, x1, 3, lab
+ubfx x1, w2, 3, lab
+ubfx x1, x1, 3, lab
+[expected a 64-bit base register at operand 3 -- `...']
+ldnp d1, d2, [w2, 16]
+ldnp d1, d2, [w2]
+ldp w2, wzr, [w1]
+ldp x1, x1, [w2, 16]
+ldp x1, x1, [w2]
+ldpsw x1, x1, [w2, 16]
+ldpsw x1, x1, [w2]
+stnp d1, d2, [w2, 16]
+stnp d1, d2, [w2]
+stp w4, w2, [w1]
+stp x1, x1, [w1]
+stp x1, x1, [w2, 16]
+stp x1, x1, [w2]
+stp x3, x3, [w1]
+[missing extend operator at operand 2 -- `...']
+cmn x1, w2
+cmn x1, w4
+cmn x1, wzr
+cmn x3, w2
+cmn x3, w4
+cmn x3, wzr
+cmp x1, w2
+cmp x1, w4
+cmp x1, wzr
+cmp x3, w2
+cmp x3, w21
+cmp x3, w4
+cmp x3, wzr
+[invalid base register at operand 3 -- `...']
+ldnp d1, d2, [xzr, 16]
+ldnp d1, d2, [xzr]
+ldp x1, x1, [xzr, 16]
+ldp x1, x1, [xzr]
+ldpsw x1, x1, [xzr, 16]
+ldpsw x1, x1, [xzr]
+stnp d1, d2, [xzr, 16]
+stnp d1, d2, [xzr]
+stp x1, x1, [xzr, 16]
+stp x1, x1, [xzr]
+['LSL' operator not allowed at operand 3 -- `...']
+add x1, x1, w2, lsl 0
+add x1, x1, w2, lsl 2
+add x3, x1, w4, lsl 2
+adds x1, x1, w2, lsl 0
+adds x1, x1, w2, lsl 2
+sub x1, x1, w2, lsl 0
+sub x1, x1, w2, lsl 2
+subs x1, x1, w2, lsl 0
+subs x1, x1, w2, lsl 2
+[expected an integer or zero register at operand 3 -- `...']
+csel x1, x1, sp, al
+csel x1, x1, sp, eq
+csinc x1, x1, sp, al
+csinc x1, x1, sp, eq
+csinv x1, x1, sp, al
+csinv x1, x1, sp, eq
+csneg x1, x1, sp, al
+csneg x1, x1, sp, eq
+[extend operator expected at operand 3 -- `...']
+add x1, x1, w2, asr 2
+add x1, x1, w2, lsr 2
+adds x1, x1, w2, asr 2
+adds x1, x1, w2, lsr 2
+sub x1, x1, w2, asr 2
+sub x1, x1, w2, lsr 2
+subs x1, x1, w2, asr 2
+subs x1, x1, w2, lsr 2
+[extending shift is not permitted at operand 2 -- `...']
+cmn xzr, x1, sxtw 2
+cmn xzr, x1, uxtw
+cmp xzr, x1, sxtw 2
+cmp xzr, x1, uxtw
+neg x1, x1, sxtw 2
+neg x1, x1, uxtw
+negs x1, x1, sxtw 2
+negs x1, x1, uxtw
+[extending shift is not permitted at operand 3 -- `...']
+add x1, xzr, x1, sxtw 2
+add x1, xzr, x1, uxtw
+adds x1, xzr, x1, sxtw 2
+adds x1, xzr, x1, uxtw
+sub x1, xzr, x1, sxtw 2
+sub x1, xzr, x1, uxtw
+subs x1, xzr, x1, sxtw 2
+subs x1, xzr, x1, uxtw
+['LSL' operator not allowed at operand 2 -- `...']
+cmn x1, w2, lsl 0
+cmn x1, w2, lsl 2
+cmp x1, w2, lsl 0
+cmp x1, w2, lsl 2
+cmp x1, w2, lsl 33
+cmp x3, w2, lsl 2
+cmp x3, w4, lsl 33
+[expected an integer or stack pointer register at operand 2 -- `...']
+add sp, xzr, w2
+add sp, xzr, x1
+mov sp, v1.d[1]
+mov sp, xzr
+sub sp, xzr, w2
+sub sp, xzr, x1
+[constant expression required at operand 2 -- `...']
+ccmn x1, sp, 3, eq
+ccmn x1, sp, lab, eq
+ccmp x1, sp, 3, eq
+ccmp x1, sp, lab, eq
+[expected an integer register or Advanced SIMD vector register at operand 2 -- `...']
+dup v1.2d, sp
+ins v1.d[1], sp
+mov v1.d[1], sp
+mov xzr, sp
+[extend operator expected at operand 2 -- `...']
+cmn x1, w2, asr 2
+cmn x1, w2, lsr 2
+cmp x1, w2, asr 2
+cmp x1, w2, lsr 2
+[immediate value out of range 0 to 65535 at operand 1 -- `...']
+svc -1
+svc -3
+svc 65536
+svc 70000
+[shift amount out of range 0 to 16 at operand 2 -- `...']
+movk w2, 5, lsl 32
+movk wzr, 5, lsl 32
+movz w2, 5, lsl 32
+movz wzr, 5, lsl 32
+[unexpected register type at operand 2 -- `...']
+scvtf d1, sp
+scvtf s1, sp
+ucvtf d1, sp
+ucvtf s1, sp
+[bad expression at operand 3 -- `...']
+adds x1, x3, :lo12:lab
+and x1, x3, :lo12:lab
+sub x1, x3, :lo12:lab
+[immediate cannot be moved by a single instruction]
+mov sp, 'a'
+mov sp, 5
+mov sp, lab
+[invalid floating-point constant at operand 2 -- `...']
+fmov d1, lab
+fmov s1, lab
+fmov v1.4s, lab
+[relocation not allowed at operand 2 -- `...']
+ldr x1, [x3, :lo12:lab]!
+ldur x1, [x3, :lo12:lab]
+stur w1, [x3, :lo12:lab]
+[bad expression at operand 2 -- `...']
+cmp x3, :lo12:lab
+mov x1, :lo12:lab
+[expected an integer or predicate register at operand 1 -- `...']
+ands sp, x1, -3
+ands sp, x1, lab
+[relocation not allowed at operand 3 -- `...']
+ldp x1, x2, [x3, :lo12:lab]
+stp x1, x2, [x3, :lo12:lab]
+[this relocation modifier is not allowed on this instruction at operand 2 -- `...']
+movz x1, :lo12:lab
