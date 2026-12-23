@@ -442,7 +442,7 @@ main:
   });
 
   it("a scanf handed a number past the first page stores there and says it is not a variable", () => {
-    const p = load(`// Reads an int with scanf into 0x1000, a number where a variable's address belongs.
+    const p = load(`// Reads an int with scanf just above main's frame, where no variable is.
 
 define(fp, x29)
 define(lr, x30)
@@ -458,7 +458,7 @@ main:
         mov     fp, sp
 
         ldr     x0, =fmt_in
-        mov     x1, 0x1000                  // a number, not an address
+        mov     x1, 0x80000000              // a number, not an address
         bl      scanf
 
         mov     w0, 0
@@ -468,7 +468,7 @@ main:
     const card = after(p, 18);
     expect(card.rows).toEqual([
       {
-        text: "%d stored 7 at 0x1000, which is not one of your variables",
+        text: "%d stored 7 at 0x80000000, which is not one of your variables",
         problem: "x1 should hold the address of a variable (add x1, fp, its offset for a local, or ldr x1, =its label), not its value.",
       },
     ]);
