@@ -40,45 +40,27 @@ export function isEmbedAddress(): boolean {
 
 /**
  * Save the buffer once it has been still for 500ms, so typing does not write
- * on every key, or at once when the reader leaves before that with something
- * typed. A program handed over whole and left as it came is not typed: a leave
- * that soon keeps the saved work it would have replaced. The first `value` is
- * one, and so is each the returned setter puts in with `setValue`. Embedded
- * copies (the hero, lessons, exercises) pass `false` for `enabled` so their
- * program never overwrites the playground's saved work.
+ * on every key. Leaving sooner saves only what the student `typed`: a program
+ * that came in any other way keeps the saved work it would have replaced.
+ * Embedded copies (the hero, lessons, exercises) pass `false` for `enabled`
+ * so their program never overwrites the playground's saved work.
  */
-export function useAutoSave(
-  value: string,
-  setValue: (next: string) => void,
-  enabled: boolean = true,
-): (next: string) => void {
+export function useAutoSave(value: string, enabled: boolean = true, typed: boolean = false): void {
   const lastSavedRef = useRef<string | null>(null);
-  const valueRef = useRef<string | null>(null);
-  const handedRef = useRef<string | null>(value);
-  const save = useCallback(() => {
-    const current = valueRef.current;
-    if (current === null || current === lastSavedRef.current || isEmbedAddress()) return;
-    lastSavedRef.current = current;
-    handedRef.current = null;
-    safeSetItem(KEY_CURRENT, current);
+  const typedRef = useRef<string | null>(null);
+  const save = useCallback((text: string | null) => {
+    typedRef.current = null;
+    if (text === null || text === lastSavedRef.current || isEmbedAddress()) return;
+    lastSavedRef.current = text;
+    safeSetItem(KEY_CURRENT, text);
   }, []);
-  const saveTyped = useCallback(() => {
-    if (valueRef.current !== handedRef.current) save();
-  }, [save]);
   useEffect(() => {
-    valueRef.current = enabled ? value : null;
-    const id = setTimeout(save, DEBOUNCE_MS);
+    if (!enabled) return;
+    if (typed) typedRef.current = value;
+    const id = setTimeout(() => save(value), DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [value, enabled, save]);
-  useOnLeave(saveTyped);
-  return useCallback(
-    (next: string) => {
-      saveTyped();
-      handedRef.current = next;
-      setValue(next);
-    },
-    [saveTyped, setValue],
-  );
+  }, [value, enabled, typed, save]);
+  useOnLeave(useCallback(() => save(typedRef.current), [save]));
 }
 
 /**

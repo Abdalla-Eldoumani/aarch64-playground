@@ -47,7 +47,7 @@ function loadQuestion(label: string, edited: boolean, checks: number): string {
  *  replaces code the student wrote, or a load drops their checks. */
 export function useWorkspaceImport({
   source,
-  replaceSource,
+  setSource,
   extraFiles,
   setExtraFiles,
   checks,
@@ -56,7 +56,7 @@ export function useWorkspaceImport({
   loadProgram,
 }: Pick<
   FullChromeSurfaceProps,
-  "source" | "replaceSource" | "extraFiles" | "setExtraFiles" | "checks" | "loadProgram"
+  "source" | "setSource" | "extraFiles" | "setExtraFiles" | "checks" | "loadProgram"
 > & {
   toast: ReturnType<typeof useToast>;
   resetLaunch: ReturnType<typeof useLaunchMode>["reset"];
@@ -83,7 +83,7 @@ export function useWorkspaceImport({
       resetLaunch();
       switch (target.kind) {
         case "main":
-          replaceSource(body);
+          setSource(body);
           loadedSourceRef.current = body;
           toast.show("imported into main.asm");
           return;
@@ -98,7 +98,7 @@ export function useWorkspaceImport({
         }
       }
     },
-    [source, extraFiles, setExtraFiles, replaceSource, toast, resetLaunch, isEdited],
+    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited],
   );
 
   // Multi-select import: the program replaces the main buffer; every other
@@ -123,7 +123,7 @@ export function useWorkspaceImport({
       if (!confirmImport(what, replaced, edited)) return;
       resetLaunch();
       if (mainIdx >= 0) {
-        replaceSource(files[mainIdx].body);
+        setSource(files[mainIdx].body);
         loadedSourceRef.current = files[mainIdx].body;
       }
       const rest = files.filter((_, i) => i !== mainIdx);
@@ -137,7 +137,7 @@ export function useWorkspaceImport({
       setExtraFiles(next);
       toast.show(`imported ${what}`);
     },
-    [source, extraFiles, setExtraFiles, replaceSource, toast, resetLaunch, isEdited],
+    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited],
   );
 
   // A load replacing edits made since the last load or import asks first.

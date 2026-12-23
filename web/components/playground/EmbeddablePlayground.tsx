@@ -138,9 +138,10 @@ export type EmbeddablePlaygroundProps = {
    *  use what it holds; Check always uses `startArgs`. */
   showArgs?: boolean;
   onStateChange?: (state: EmbeddableState) => void;
-  /** Every editor buffer value, including the first. The practice checker
-   *  persists the student's work from here; nothing else listens. */
-  onSourceChange?: (source: string) => void;
+  /** Every editor buffer value, including the first, and whether the student
+   *  typed it. The practice checker persists the student's work from here;
+   *  nothing else listens. */
+  onSourceChange?: (source: string, typed: boolean) => void;
   /** Checker's Check button: gets the machine state after a run of the
    *  current source. */
   onCheck?: (state: EmbeddableState) => void;

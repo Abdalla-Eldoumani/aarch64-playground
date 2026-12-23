@@ -85,10 +85,8 @@ export interface FullChromeSurfaceProps {
   emu: EmulatorState;
   emuRef: React.RefObject<EmulatorState>;
   source: string;
-  setSource: (next: string) => void;
-  /** setSource for a whole program from elsewhere: the auto-save does not take
-   *  it for the student's typing. */
-  replaceSource: (next: string) => void;
+  /** `typed` marks the student's own edit, which leaving the page saves. */
+  setSource: (next: string, typed?: boolean) => void;
   sourceRef: React.RefObject<string>;
   extraFiles: SourceFile[];
   setExtraFiles: (next: SourceFile[]) => void;
@@ -137,7 +135,6 @@ export function FullChromeSurface({
   emuRef,
   source,
   setSource,
-  replaceSource,
   sourceRef,
   extraFiles,
   setExtraFiles,
@@ -224,7 +221,7 @@ export function FullChromeSurface({
   } = useLaunchMode({ args: argsText, setArgs: setArgsText });
   const importTarget = getImportTarget(activeFile);
   const { loadedSourceRef, loadedFilesRef, handleImport, handleImportMany, loadProgramWithConfirm } =
-    useWorkspaceImport({ source, replaceSource, extraFiles, setExtraFiles, checks, toast, resetLaunch, loadProgram });
+    useWorkspaceImport({ source, setSource, extraFiles, setExtraFiles, checks, toast, resetLaunch, loadProgram });
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.
@@ -449,7 +446,7 @@ export function FullChromeSurface({
           onFormat={() => {
             if (!isMain) return;
             const next = formatAsm(source);
-            if (next !== source) setSource(next);
+            setSource(next, true);
             toast.show("source formatted");
           }}
         />
