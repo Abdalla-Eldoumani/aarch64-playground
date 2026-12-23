@@ -141,6 +141,7 @@ fn a_refusal_quotes_the_line_as_it_was_written() {
         ("add x1, count, SIZE * 2", "operand mismatch -- `add x1,w19,SIZE*2'", "`w19` a 32-bit one"),
         ("add x1, index, x2", "operand mismatch -- `add x1,index,x2'", "`index` a 32-bit one"),
         ("ldrb x1, [ index , 8 ]", "expected a 64-bit base register at operand 2 -- `ldrb x1,[index,8]'", "write `[ x20 , 8 ]`"),
+        ("str x1, [w9, 'a' + 1]", "expected a 64-bit base register at operand 2 -- `str x1,[w9,97+1]'", "write `[x9, 'a' + 1]`"),
         ("svc SIZE * 10000", "immediate value out of range 0 to 65535 at operand 1 -- `svc SIZE*10000'", "write `svc 0`"),
         ("lsl x1, x2, 1f", "constant expression required at operand 3 -- `lsl x1,x2,1f'", "`1f` is an address"),
         ("cmp x1, w20, lsl #SIZE", "'LSL' operator not allowed at operand 2 -- `cmp x1,index,lsl#SIZE'", ""),
@@ -300,6 +301,27 @@ fn a_low12_access_in_a_program_of_two_files_is_judged_by_its_own_file() {
         "relocation truncated to fit: R_AARCH64_LDST64_ABS_LO12_NC against `.data'",
         "put `.balign 8` above `total`",
     );
+}
+
+/// Past byte 255 of its page an address off its size has no encoding here,
+/// whatever the server does with it, so the message is the advice alone.
+#[test]
+fn a_low12_access_no_offset_reaches_is_refused_with_the_way_out() {
+    let source = |align: &str| {
+        joined([
+            "        .data\nbig:    .skip 301\n        .text\n        .global main\nmain:   ret\n",
+            &format!(
+                "        .data\n{align}total:  .dword 42\n        .balign 8\nlist:   .dword 1\n        .text\n        \
+                 .global get\nget:    adrp x9, total\n        ldr x0, [x9, :lo12:total]\n        ret\n"
+            ),
+        ])
+    };
+    assert_eq!(
+        build(&source("")).unwrap_err(),
+        "`total` is not at a multiple of 8, the bytes this moves: put `.balign 8` above `total`, or load the \
+         address with `ldr x9, =total` and use `[x9]`"
+    );
+    build(&source("        .balign 8\n")).unwrap();
 }
 
 /// In a number's place GNU as puts a label's distance from the start of its
