@@ -1038,12 +1038,12 @@ fn single_writes_zero_the_upper_bits() {
 fn fcvt_widens_exactly_and_narrows_with_rounding() {
     let (mut regs, mut mem) = fresh();
     regs.write_fpr_f32(1, 2.5);
-    execute(&Instruction::FpCvt { fd: 0, fn_: 1, widen: true }, &mut regs, &mut mem)
+    execute(&Instruction::FpCvt { fd: 0, fn_: 1, from: 4, to: 8 }, &mut regs, &mut mem)
         .unwrap();
     assert_eq!(regs.read_fpr_f64(0), 2.5);
 
     regs.write_fpr_f64(3, 0.1);
-    execute(&Instruction::FpCvt { fd: 4, fn_: 3, widen: false }, &mut regs, &mut mem)
+    execute(&Instruction::FpCvt { fd: 4, fn_: 3, from: 8, to: 4 }, &mut regs, &mut mem)
         .unwrap();
     assert_eq!(regs.read_fpr_f32(4), 0.1f32);
     // The narrow really is the f32 rounding of the f64, not bit noise.
