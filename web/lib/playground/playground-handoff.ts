@@ -61,8 +61,8 @@ export interface HandoffPayload {
   checks?: ProgramCheck[];
   /** Drives the loaded-from-a-share-link banner. */
   fromShare?: boolean;
-  /** The site's own (an example, a tutorial's step): unchanged, it is always
-   *  there to load again, so nothing of the student's makes room for it. */
+  /** A tutorial's step, which has no stem. Like an example it is the site's
+   *  own: unchanged, it is always there to load again. */
   site?: boolean;
   /** Back from the recent list, so it may be the student's only copy. */
   kept?: boolean;
@@ -330,7 +330,7 @@ export async function fetchExample(stem: string): Promise<HandoffPayload> {
   const sourceError = validateSource(source);
   if (sourceError) throw new Error(sourceError);
 
-  const payload: HandoffPayload = { source, label: stem, stem, site: true };
+  const payload: HandoffPayload = { source, label: stem, stem };
   const example = exampleFor(stem);
   if (example?.terminal) payload.launch = "terminal";
 
