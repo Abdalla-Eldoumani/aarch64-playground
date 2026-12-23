@@ -14,7 +14,9 @@ import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/compone
 
 interface EditorProps {
   value: string;
-  onChange: (value: string) => void;
+  /** `typed` marks an edit made in the editor: a key, a paste, an undo, a
+   *  completion. A file dropped on it, or a value set on it, is not one. */
+  onChange: (value: string, typed?: boolean) => void;
   currentLine: number | null;
   /** The pc is inside a libc call and `currentLine` is the call site, so the
    *  marker goes quieter: three steps inside printf should not read as three
@@ -177,7 +179,7 @@ export function Editor({
   // change that would push the buffer over MAX_SOURCE_BYTES is rejected and
   // the last in-bounds buffer is kept.
   const handleChange = useCallback(
-    (next: string) => {
+    (next: string, typed?: boolean) => {
       const error = validateSource(next);
       if (error) {
         toast.error(error);
@@ -186,7 +188,7 @@ export function Editor({
         console.warn(`rejected over-cap source: ${error}`);
         return;
       }
-      onChange(next);
+      onChange(next, typed);
     },
     [onChange, toast],
   );
@@ -422,7 +424,7 @@ export function Editor({
     return (
       <TouchEditor
         value={value}
-        onChange={handleChange}
+        onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
         currentLineInCall={currentLineInCall}
         breakpoints={breakpoints}
@@ -469,7 +471,7 @@ export function Editor({
           value={value}
           // Committed at once: a render that lands a key late hands the editor
           // its older text back, which drops the keys typed since.
-          onChange={(v) => flushSync(() => handleChange(v ?? ""))}
+          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush))}
           onMount={handleMount}
           options={{
             // 16px font on mobile kills iOS's focus-zoom behavior; keep
