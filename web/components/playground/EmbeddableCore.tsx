@@ -122,7 +122,15 @@ export function EmbeddableCore({
     fullRef.current = bridge;
     setFullReady(bridge !== null);
   }, []);
-  const [source, setSource] = useState(startSource ?? "");
+  // `typed` goes with the text: true only when the editor says the student made
+  // the edit. Every other way a program gets in says nothing and is not saved
+  // on leaving.
+  const [{ source, typed }, setBuffer] = useState({ source: startSource ?? "", typed: false });
+  const setSource = useCallback(
+    (next: string, typed = false) =>
+      setBuffer((was) => (was.source === next ? was : { source: next, typed })),
+    [],
+  );
   // Advisory pre-assembly lint: frame-balance and m4-hygiene warnings and the
   // frame check, refreshed shortly after the student stops typing. Warnings,
   // never errors: assembling stays available regardless.
@@ -211,13 +219,13 @@ export function EmbeddableCore({
   const loadSource = useCallback((next: string, _label?: string) => {
     setSource(next);
     fullRef.current?.onSourceReplaced();
-  }, []);
+  }, [setSource]);
 
 
   // Only the full playground persists to the shared auto-save buffer; embed
   // and checker surfaces carry host-supplied programs that must not overwrite
   // the user's saved playground work.
-  useAutoSave(source, chrome === "full");
+  useAutoSave(source, chrome === "full", typed);
   const recent = useRecentPrograms();
 
   // A boot buffer that arrived through a handoff (a share link or bundle
@@ -279,7 +287,7 @@ export function EmbeddableCore({
       setCursor(payload.cursor ?? { line: 1, column: 1 });
       lastRunSourceRef.current = null;
     },
-    [chrome, recent, seedFromPayload, setExtraFiles],
+    [chrome, recent, seedFromPayload, setExtraFiles, setSource],
   );
 
   // Joins the helper files onto main so `bl func` resolves across files, and
@@ -431,7 +439,7 @@ export function EmbeddableCore({
         launchInteractive: () => fullRef.current?.launchInteractive(),
         formatSource: () => {
           const next = formatAsm(source);
-          if (next !== source) setSource(next);
+          setSource(next, true);
           toast.show("source formatted");
         },
         openShare: () => onOpenShareDialog?.(),
@@ -441,7 +449,7 @@ export function EmbeddableCore({
         openConverter: () => fullRef.current?.openConverter(),
         toggleTheme: () => onToggleTheme?.(),
       }),
-    [emu, assembleWithHistory, runProgram, resetMachine, source, caretLine, toggleBreakpointAtCaret, runUntil, toast, onOpenShareDialog, onOpenShortcutsHelp, onToggleTheme],
+    [emu, assembleWithHistory, runProgram, resetMachine, source, setSource, caretLine, toggleBreakpointAtCaret, runUntil, toast, onOpenShareDialog, onOpenShortcutsHelp, onToggleTheme],
   );
 
   // Latest-value refs so the imperative handle stays a stable object while
@@ -484,8 +492,8 @@ export function EmbeddableCore({
   // too, so a host that persists the buffer sees the value it started from
   // and can tell an untouched program from an edited one.
   useEffect(() => {
-    onSourceChangeRef.current?.(source);
-  }, [source]);
+    onSourceChangeRef.current?.(source, typed);
+  }, [source, typed]);
 
   // A static view that is not read-only is a caller mistake: there is no input
   // path to honour, so the program would silently be uneditable.

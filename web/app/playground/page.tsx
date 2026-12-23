@@ -13,7 +13,7 @@ import {
   type LaunchMode,
   type PlaygroundBoot,
 } from "@/lib/playground/playground-handoff";
-import { loadAutoSavedBuffer } from "@/lib/playground/auto-save";
+import { isEmbedAddress, loadAutoSavedBuffer } from "@/lib/playground/auto-save";
 import { useTheme } from "@/lib/hooks/use-theme";
 import type { Action } from "@/lib/playground/commands";
 import type { Shortcut } from "@/components/playground/ShortcutsHelp";
@@ -65,6 +65,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: "Ctrl+S", description: "nothing to save: your code saves as you type" },
   { keys: "Ctrl+/", description: "toggle line comment" },
   { keys: "Shift+Alt+A", description: "toggle block comment" },
+  { keys: "Ctrl+Space", description: "in the editor, list names that finish the word" },
   { keys: "Tab", description: "in the editor, indent" },
   { keys: "Esc, then Tab", description: "leave the editor and move to the next control" },
   { keys: "Ctrl+M, then Tab", description: "leave the terminal and move to the next control" },
@@ -92,10 +93,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
 // setState-in-effect.
 function subscribeEmbedParam(): () => void {
   return () => {};
-}
-function readEmbedParam(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get("embed") === "1";
 }
 
 /**
@@ -135,7 +132,7 @@ export default function Home() {
   const [boot] = useState(initialBoot);
   const isEmbed = useSyncExternalStore(
     subscribeEmbedParam,
-    readEmbedParam,
+    isEmbedAddress,
     () => false,
   );
   const chrome: EmbeddableChrome = isEmbed ? "embed" : "full";

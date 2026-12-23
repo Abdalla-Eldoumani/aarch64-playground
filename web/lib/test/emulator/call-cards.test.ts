@@ -490,6 +490,106 @@ main:
   });
 });
 
+describe("scanf in every size, and text the input cuts short (scanf-sizes.s)", () => {
+  it("%hhd, %hd and %zd in their own widths, %o in decimal, %p in hex", () => {
+    const card = after(load(fixture("scanf-sizes.s"), "-3 -300 5 17 0x1f abc12345\n"), 36);
+    expect(texts(card)).toEqual([
+      "%hhd stored -3 at byte_m, the address in x1",
+      "%hd stored -300 at half_m, the address in x2",
+      "%zd stored 5 at size_m, the address in x3",
+      "%o stored 15 at octal_m, the address in x4",
+      "%p stored 0x1f at ptr_m, the address in x5",
+    ]);
+  });
+
+  it("a %[ by its letters, %n by its count, and a %5c the input ends in", () => {
+    const p = load(fixture("scanf-sizes.s"), "-3 -300 5 17 0x1f abc12");
+    p.emu.close_stdin();
+    const card = after(p, 43);
+    expect(card.rows).toEqual([
+      { text: '%[a-z] stored "abc" at word_m, the address in x1', problem: null },
+      { text: "%n stored 4 at count_m, the address in x2", problem: null },
+      {
+        text: '%5c stored "12" at after_m, the address in x3',
+        problem: "The input ended before the field was full, so scanf does not count it.",
+      },
+    ]);
+    expect(card.outcome).toBe("returned 1 in w0");
+  });
+
+  it("a -1 after input that was read says there was no value to count", () => {
+    const p = load(LOCALS.replace('"%d %d"', '"%*d%d"'), "7\n");
+    p.emu.close_stdin();
+    expect(after(p, 36).outcome).toBe("returned -1 in w0: the input ended before there was a value to count");
+  });
+});
+
+describe("a format as the source writes it", () => {
+  /** locals.s, its scanf handed `fmt` as an .asm file spells it. */
+  const scanned = (fmt: string, stdin: string) => after(load(LOCALS.replace("%d %d", () => fmt), stdin), 36);
+
+  // Each set, as the source writes it, and as a screen reader hears it.
+  it.each([
+    [String.raw`%[^\n]`, "ab\n", "ab", "%[^ new line ]"],
+    [String.raw`%[^ \t\n]`, "ab c\n", "ab", "%[^  tab  new line ]"],
+    [String.raw`%[^\\]`, "ab\\c\n", "ab", "%[^ backslash ]"],
+    [String.raw`%[^\"]`, 'ab"c\n', "ab", "%[^ quote mark ]"],
+    ["%[]ab]", "a]c\n", "a]", "%[]ab]"],
+    ["%[^]]", "ab]\n", "ab", "%[^]]"],
+    ["%[a-z-]", "a-b1\n", "a-b", "%[a-z-]"],
+    ["%[^é]", "abé\n", "ab", "%[^é]"],
+    // Half a letter, which only an escape can write.
+    [String.raw`%[^\xe9]`, "ab\n", String.raw`ab\n`, "%[^ byte 0xe9 ]"],
+  ])("%s", (set, stdin, stored, spoken) => {
+    const p = load(LOCALS.replace("%d %d", () => set), stdin);
+    p.emu.close_stdin();
+    const card = after(p, 36);
+    expect(card.title).toBe(`scanf("${set}")`);
+    expect(texts(card)).toEqual([`${set} stored "${stored}" at a_s (fp + 16), the address in x1`]);
+    expect(spokenCard(card)).toContain(` ${spoken} stored "`);
+  });
+
+  it("a set past the 256 bytes the card keeps says it is cut, and still reads as a set", () => {
+    // 62 letters and digits five times over: the cut falls after an f, a real number's letter.
+    const all = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    const card = scanned(`%[${all.repeat(5)}]`, "hello 1\n");
+    expect(card.title).toBe(`scanf("%[${all.repeat(4)}abcdef…")`);
+    expect(texts(card)).toEqual([`%[${all.repeat(4)}abcdef…] stored "hello" at a_s (fp + 16), the address in x1`]);
+  });
+
+  it("a conversion past them is named, with its value in its own kind", () => {
+    const words = "a".repeat(260);
+    expect(texts(scanned(`${words}%f %5c`, `${words}2.5 bcdef\n`))).toEqual([
+      "%f stored 2.5 at a_s (fp + 16), the address in x1",
+      '%5c stored "…" at b_s (fp + 20), the address in x2',
+    ]);
+    // The product's printf, its numbers after a long line of text.
+    const long = load(LOCALS.replace("Sum = %d, Product = %d", `${words}%x %ld`), "7 4\n");
+    expect(texts(after(long, 47))).toEqual([
+      "%x printed 1 character for 0xb, the value in w1 (11)",
+      "%ld printed 2 characters for 28, the value in x2",
+    ]);
+  });
+
+  it("half a letter is a byte, in what was typed and in what was printed", () => {
+    expect(texts(scanned("%1c", "é\n"))).toEqual([String.raw`%1c stored "\xc3" at a_s (fp + 16), the address in x1`]);
+    expect(texts(scanned("%[a-z]", "été\n"))).toEqual([
+      '%[a-z] stored nothing: the input "é" does not fit it, so scanf stopped there',
+    ]);
+  });
+
+  it("wide letters read as the letters typed, and a byte that is none stops the call", () => {
+    const card = scanned("%lc %ls", "a b\n");
+    expect(texts(card)).toEqual([
+      '%lc stored "a" at a_s (fp + 16), the address in x1',
+      '%ls stored "b" at b_s (fp + 20), the address in x2',
+    ]);
+    expect(texts(scanned("%lc %ls", "a bé\n"))[1]).toBe(
+      '%ls stored only a part: the input "bé" does not fit it, so scanf stopped there',
+    );
+  });
+});
+
 describe("where a stored value went", () => {
   // read_one(x0 = &n) is handed main's local; its own frame is the innermost,
   // so the slot is named with its owner instead of an fp offset.

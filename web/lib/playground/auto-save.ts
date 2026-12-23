@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOnLeave } from "@/lib/hooks/use-on-leave";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 
 const KEY_CURRENT = "aarch64-playground:auto-save:current";
@@ -29,21 +30,39 @@ export function loadAutoSavedBuffer(): string | null {
 }
 
 /**
- * Save the buffer once it has been still for 500ms, so typing does not write
- * on every key. Embedded copies (the hero, lessons, exercises) pass `false`
- * for `enabled` so their program never overwrites the playground's saved work.
+ * Whether this page is the embedded playground. Read from the address, because
+ * the page draws itself as the full playground once before React says so, and
+ * what an embed shows must never be saved as the student's own work.
  */
-export function useAutoSave(value: string, enabled: boolean = true): void {
+export function isEmbedAddress(): boolean {
+  return new URLSearchParams(window.location.search).get("embed") === "1";
+}
+
+/**
+ * Save the buffer once it has been still for 500ms, so typing does not write
+ * on every key. Leaving sooner saves only what the student `typed`: a program
+ * that came in any other way keeps the saved work it would have replaced.
+ * Embedded copies (the hero, lessons, exercises) pass `false` for `enabled`
+ * so their program never overwrites the playground's saved work.
+ */
+export function useAutoSave(value: string, enabled: boolean = true, typed: boolean = false): void {
   const lastSavedRef = useRef<string | null>(null);
+  const typedRef = useRef<string | null>(null);
+  const save = useCallback((text: string | null) => {
+    if (text !== null && text !== lastSavedRef.current && !isEmbedAddress()) {
+      safeSetItem(KEY_CURRENT, text);
+      lastSavedRef.current = text;
+    }
+    // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
+    typedRef.current = null;
+  }, []);
   useEffect(() => {
     if (!enabled) return;
-    const id = setTimeout(() => {
-      if (value === lastSavedRef.current) return;
-      lastSavedRef.current = value;
-      safeSetItem(KEY_CURRENT, value);
-    }, DEBOUNCE_MS);
+    if (typed) typedRef.current = value;
+    const id = setTimeout(() => save(value), DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [value, enabled]);
+  }, [value, enabled, typed, save]);
+  useOnLeave(useCallback(() => save(typedRef.current), [save]));
 }
 
 /**

@@ -1,12 +1,15 @@
-// Pins what the Monaco editor does once it mounts: the lint squiggle at page
+// Pins what the Monaco editor does once it mounts: how soon a key's text comes
+// back to it (its wrapper overwrites newer text with a value that lags, which
+// lost letters on a slow computer), which changes it calls typed (the only
+// ones saved when the page is left), the lint squiggle at page
 // load (the first lint of the default program often lands while Monaco is
 // still loading, and those warnings must still reach the model once the
 // editor mounts, not wait for the next edit), the site theme it follows,
 // when it wraps long lines, how its hover cards and colour swatches draw,
 // and when the hover card fetches its C line.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useEffect, useRef } from "react";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { useEffect, useRef, useState } from "react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Editor } from "@/components/playground/Editor";
 
 type HoverProvider = {
@@ -66,7 +69,15 @@ const fake = vi.hoisted(() => {
     KeyMod: { CtrlCmd: 2048, Shift: 1024 },
     Range: class {},
   };
-  return { state, model, editor, monaco, options: null as null | Record<string, unknown> };
+  return {
+    state,
+    model,
+    editor,
+    monaco,
+    options: null as null | Record<string, unknown>,
+    value: "",
+    type: null as null | ((text: string, isFlush?: boolean) => void),
+  };
 });
 
 // The factory runs when the module is first imported, so the flag says when
@@ -88,12 +99,18 @@ vi.mock("monaco-editor/platform/theme/common/colorUtils", () => ({
 vi.mock("@monaco-editor/react", () => ({
   loader: { config: vi.fn() },
   default: function MonacoStub({
+    value,
+    onChange,
     onMount,
     options,
   }: {
+    value: string;
+    onChange: (text: string, event: { isFlush: boolean }) => void;
     onMount: (editor: unknown, monaco: unknown) => void;
     options: Record<string, unknown>;
   }) {
+    fake.value = value;
+    fake.type = (text, isFlush = false) => onChange(text, { isFlush });
     fake.options = options;
     // The real component keeps the first onMount and calls it once.
     const firstOnMount = useRef(onMount);
@@ -114,6 +131,43 @@ const base = {
   onToggleBreakpoint: () => {},
   assemblyErrors: [],
 };
+
+describe("Editor typing", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("has a key's text back before the next key can land", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    function Program() {
+      const [source, setSource] = useState("main:");
+      return <Editor {...base} value={source} onChange={setSource} />;
+    }
+    render(<Program />);
+    await waitFor(() => expect(fake.value).toBe("main:"));
+    // As a key arrives in a browser: outside act, which would commit it by itself.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    fake.type!("main: ret");
+    vi.unstubAllGlobals();
+    expect(fake.value).toBe("main: ret");
+  });
+
+  it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const onChange = vi.fn();
+    const { container } = render(<Editor {...base} onChange={onChange} />);
+    await waitFor(() => expect(fake.value).toBe(base.value));
+    fake.type!("main: ret");
+    fake.type!("another program", true);
+    fireEvent.drop(container.firstElementChild!, { dataTransfer: { files: [new File(["// dropped"], "mine.s")] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    expect(onChange.mock.calls.map(([text, typed]) => [text, Boolean(typed)])).toEqual([
+      ["main: ret", true],
+      ["another program", false],
+      ["// dropped", false],
+    ]);
+  });
+});
 
 describe("Editor lint markers", () => {
   afterEach(() => {
