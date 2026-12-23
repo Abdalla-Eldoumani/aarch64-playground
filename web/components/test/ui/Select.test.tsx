@@ -113,6 +113,12 @@ describe("Select", () => {
     expect(onSelect).toHaveBeenCalledWith("charlie");
   });
 
+  it("takes the focus when a press opens it, which Safari leaves elsewhere, so its keys work", () => {
+    renderSelect();
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(trigger());
+  });
+
   it("closes on Escape without selecting", () => {
     const onSelect = renderSelect();
     fireEvent.click(trigger());
