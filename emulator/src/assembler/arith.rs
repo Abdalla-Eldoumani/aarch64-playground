@@ -4,8 +4,12 @@
 
 use super::*;
 
-#[allow(clippy::identity_op)] // zero fields kept to document the full encoding layout
 pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
+    // `mov w0, w1, lsl 2`: the ORR with the zero register that MOV is.
+    if let &[to, from, shift] = ops {
+        let zr = if parse_register(to, ln)?.1 { "xzr" } else { "wzr" };
+        return encode_log_reg(&[to, zr, from, shift], 0b01, false, ln);
+    }
     if ops.len() != 2 {
         return asm_err(ln, "MOV requires 2 operands");
     }
@@ -18,89 +22,48 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     let (rd, sf) = parse_register(ops[0], ln)?;
     let op2 = ops[1].trim();
 
-    // MOV Xd, #imm -> MOVZ or MOVN
-    if op2.starts_with('#')
-        || op2.starts_with('-')
-        || op2.starts_with('\'')
-        || op2.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
+    // MOV Xd, #imm -> MOVZ, MOVN or ORR, in GAS's order
+    if is_immediate(op2) {
         let imm = parse_immediate(op2, ln)?;
         // MOVZ and MOVN write register 31 as xzr. Only the bitmask form
         // reaches sp, so any other number would leave sp as it was.
-        if is_sp_name(ops[0]) {
-            return encode_log_imm_fields(31, rd, imm as u64, sf, 0b01, ln).or_else(|_| {
-                // mov takes 16 bits, and `=` any number.
-                let (load, sign) = if imm.unsigned_abs() < 0x1_0000 { ("mov", "") } else { ("ldr", "=") };
-                asm_err(
-                    ln,
-                    &format!(
-                        "immediate cannot be moved by a single instruction\nsp takes a number through \
-                         another register: write `{load} x9, {sign}{imm}`, then `mov sp, x9`"
-                    ),
-                )
-            });
-        }
-        if (0..=0xFFFF).contains(&imm) {
-            return encode_movzk(&[ops[0], op2], 0b10, ln); // MOVZ
-        }
-        // The bits the register ends up holding: a negative X immediate is
-        // its own two's complement (gcc writes the double -4.0 as
-        // `mov x2, -4607182418800017408`, MOVZ #0xc010, LSL #48), and a
-        // negative W one its low 32 bits.
-        let pattern = match imm {
-            _ if sf || imm > 0 => Some(imm as u64),
-            _ if imm >= i64::from(i32::MIN) => Some(u64::from(imm as u32)),
-            _ => None,
+        let bits = register_bits(imm as u64, sf);
+        let advice = if is_sp_name(ops[0]) {
+            if let Some(word) = encode_log_imm_fields(31, rd, imm as u64, sf, 0b01) {
+                return Ok(word);
+            }
+            // mov takes 16 bits, and `=` any number.
+            let (load, sign) = if imm.unsigned_abs() < 0x1_0000 { ("mov", "") } else { ("ldr", "=") };
+            format!(
+                "sp takes a number through another register: write `{load} x9, {sign}{imm}`, then `mov sp, x9`"
+            )
+        } else if let Some(bits) = bits {
+            // One 16-bit field anywhere in the register: MOVZ when it holds
+            // the number, MOVN when it holds the inverse.
+            for (opc, bits) in [(0b10, bits), (0b00, !bits & if sf { u64::MAX } else { 0xFFFF_FFFF })] {
+                let hw = (0..4).find(|hw| bits & !(0xFFFF << (hw * 16)) == 0);
+                if let Some(hw) = hw {
+                    return Ok(((sf as u32) << 31) | (opc << 29) | (0b100101 << 23)
+                        | (hw << 21) | (((bits >> (hw * 16)) as u32) << 5) | (rd as u32));
+                }
+            }
+            // Last, a repeating pattern such as 0x5555555555555555, as
+            // `ORR Rd, ZR, #imm`. Its register 31 is sp, so xzr has none.
+            if let Some(word) = encode_log_imm_fields(31, rd, bits, sf, 0b01).filter(|_| rd != 31) {
+                return Ok(word);
+            }
+            let number = op2.trim_start_matches('#');
+            format!("mov takes 16 bits of a number at a time: write `ldr {}, ={number}`", ops[0])
+        } else {
+            format!("{imm} does not fit in the 32 bits of `{}`: write an x register", ops[0])
         };
-        if let Some(u) = pattern {
-            // Try to encode as a single MOVZ with a shifted 16-bit field
-            // (e.g. 0x10000000 -> MOVZ Xd, #0x1000, LSL #16).
-            let limit: u64 = if sf { 4 } else { 2 };
-            for hw in 0..limit {
-                let shift = hw * 16;
-                let mask: u64 = 0xFFFF << shift;
-                if u & !mask == 0 {
-                    let val = (u >> shift) as i64;
-                    let sf_bit = if sf { 1u32 } else { 0 };
-                    return Ok((sf_bit << 31) | (0b10 << 29) | (0b100101 << 23)
-                        | ((hw as u32) << 21) | ((val as u32 & 0xFFFF) << 5) | (rd as u32));
-                }
-            }
-        }
-        // MOVN: encode any value whose width-masked inverse fits a single
-        // 16-bit shifted halfword. GAS encodes `mov w0, #0xffffffff` and
-        // `mov x0, #-1` this way. Trying MOVN for negative literals only,
-        // and only unshifted, rejects the positive hex form and shifted
-        // inverses like 0xffff0000.
-        {
-            let width_mask: u64 = if sf { u64::MAX } else { 0xFFFF_FFFF };
-            let inv = !(imm as u64) & width_mask;
-            let limit: u64 = if sf { 4 } else { 2 };
-            for hw in 0..limit {
-                let shift = hw * 16;
-                if inv & !(0xFFFF_u64 << shift) == 0 {
-                    let val = ((inv >> shift) as u32) & 0xFFFF;
-                    let sf_bit = if sf { 1u32 } else { 0 };
-                    return Ok((sf_bit << 31) | (0b00 << 29) | (0b100101 << 23)
-                        | ((hw as u32) << 21) | (val << 5) | (rd as u32));
-                }
-            }
-        }
-        // Last resort, as in GAS: a repeating bitmask pattern lowers to
-        // `ORR Rd, ZR, #imm`, so a hand-written mask like
-        // `mov x0, 0x5555555555555555` is one instruction. MOVZ/MOVN go
-        // first so small constants keep the encoding GAS picks for them.
-        if let Ok(word) = encode_log_imm_fields(31, rd, imm as u64, sf, 0b01, ln) {
-            return Ok(word);
-        }
-        return asm_err(ln, "immediate out of range for MOV (needs MOVZ+MOVK)");
+        return asm_err(ln, &format!("immediate cannot be moved by a single instruction\n{advice}"));
     }
 
     // MOV involving SP is the ADD-immediate alias: MOV Xd, SP -> ADD Xd, SP, #0
     // and MOV SP, Xn -> ADD SP, Xn, #0. parse_register collapses SP and XZR
     // to index 31, so this has to be detected textually.
-    let dst_is_sp = ops[0].trim().eq_ignore_ascii_case("SP");
-    let src_is_sp = op2.eq_ignore_ascii_case("SP");
+    let beside_sp = is_sp_name(ops[0]) || is_sp_name(op2);
     // Every form has one width, so GAS refuses a w register beside an x one
     // (sp, xzr and fp included); taking `mov x1, w3` copied all of x3.
     let (rm, rm_sf) = parse_register(op2, ln)?;
@@ -114,14 +77,12 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         );
         return Err(gas_refusal(ln, "operand mismatch", "mov", ops, &advice));
     }
-    if dst_is_sp || src_is_sp {
+    if beside_sp {
         return encode_dp(&[ops[0], op2, "#0"], 0, 0, ln);
     }
 
-    // MOV Xd, Xn -> ORR Xd, XZR, Xn
-    let sf_bit = if sf { 1u32 } else { 0 };
-    // ORR <Xd>, XZR, <Xm>
-    Ok((sf_bit << 31) | (0b01 << 29) | (0b01010 << 24) | ((rm as u32) << 16)
+    // MOV Xd, Xm -> ORR Xd, XZR, Xm
+    Ok(((sf as u32) << 31) | (0b01 << 29) | (0b01010 << 24) | ((rm as u32) << 16)
         | (0b11111 << 5) | (rd as u32))
 }
 
@@ -142,9 +103,9 @@ pub(super) fn encode_movzk(ops: &[&str], opc: u8, ln: usize) -> Result<u32, EmuE
     let mut hw: u8 = 0;
     if ops.len() > 2 {
         // parse LSL #16 / LSL #32 / LSL #48
-        let shift_str = ops[2].trim().to_uppercase();
-        if let Some(rest) = shift_str.strip_prefix("LSL") {
-            let amt = parse_immediate(rest.trim(), ln)?;
+        let (word, amount) = split_keyword(ops[2]);
+        if shift_field(word) == Some(0) {
+            let amt = parse_immediate(amount, ln)?;
             hw = match amt {
                 0 => 0,
                 16 => 1,
@@ -196,10 +157,7 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
     // Does operand 3 name an immediate rather than a register? A leading
     // `-` counts: GAS accepts `sub sp, sp, -16` and re-spells it as an add,
     // and refusing it here reports "expected a register here".
-    let op3_is_imm = op3.starts_with('#')
-        || op3.starts_with('\'')
-        || op3.starts_with('-')
-        || op3.chars().next().is_some_and(|c| c.is_ascii_digit());
+    let op3_is_imm = is_immediate(op3);
 
     // `add x0, x1, w2, sxtw #2` is the EXTENDED register form, whose last
     // operand is an extend keyword rather than a shift. It has to be
@@ -224,10 +182,7 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
     // immediate form
     if op3_is_imm {
         let raw = parse_immediate(op3, ln)?;
-        let explicit_lsl12 = ops.len() == 4;
-        if explicit_lsl12 {
-            parse_lsl12(ops[3], ln)?;
-        }
+        let written_shift = ops.get(3).map(|shift| parse_imm_shift(shift, ln)).transpose()?;
         // A negative immediate is the opposite operation, which is what the
         // course toolchain emits: `sub x0, x1, -16` assembles as an add.
         // ADDS/SUBS stay exact: the hardware computes x - (-n) as x + n,
@@ -240,11 +195,11 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
         // Bit 22 shifts the 12-bit field left by 12. GAS reaches for it
         // silently on an exact multiple of 4096, so `sub sp, sp, 4096` (a
         // valid course prologue) encodes instead of being refused.
-        let (imm12, shift12) = if explicit_lsl12 {
+        let (imm12, shift12) = if let Some(shift12) = written_shift {
             if magnitude > 4095 {
-                return asm_err(ln, "with lsl #12 the immediate must be 0-4095");
+                return asm_err(ln, "with a written shift the immediate must be 0-4095");
             }
-            (magnitude, true)
+            (magnitude, shift12)
         } else if magnitude <= 4095 {
             (magnitude, false)
         } else if magnitude % 4096 == 0 && (magnitude >> 12) <= 4095 {
@@ -288,13 +243,11 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
             | (option << 13) | ((amount as u32) << 10) | ((rn as u32) << 5) | (rd as u32));
     }
     if beside_sp {
-        // Extended-register form, LSL #0: option = UXTX for X, UXTW for W,
-        // the alias GAS emits for `add x0, sp, x1`.
-        let mut option: u32 = if sf { 0b011 } else { 0b010 };
-        let mut amount = 0;
+        // Extended-register form: GAS takes the extend from the index
+        // register's width, UXTX for x and UXTW for w, and reads `lsl #0..4`
+        // as its shift; lsr and asr have no such form.
+        let option: u32 = if rm_is_x { 0b011 } else { 0b010 };
         if ops.len() == 4 {
-            // GAS reads `lsl #0..4` beside sp as this same form, taking the
-            // extend from the index register's width; lsr and asr have none.
             if shift_bits != 0 {
                 return asm_err(
                     ln,
@@ -307,12 +260,10 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
                     &format!("an extended-register shift is 0 to 4, got {shift_amt}"),
                 );
             }
-            option = if rm_is_x { 0b011 } else { 0b010 };
-            amount = shift_amt;
         }
         return Ok((sf_bit << 31) | ((op_bit as u32) << 30) | ((s_bit as u32) << 29)
             | (0b01011 << 24) | (1 << 21) | ((rm as u32) << 16)
-            | (option << 13) | ((amount as u32) << 10) | ((rn as u32) << 5) | (rd as u32));
+            | (option << 13) | ((shift_amt as u32) << 10) | ((rn as u32) << 5) | (rd as u32));
     }
     Ok((sf_bit << 31) | ((op_bit as u32) << 30) | ((s_bit as u32) << 29)
         | (0b01011 << 24) | (shift_bits << 22) | ((rm as u32) << 16)
@@ -338,11 +289,7 @@ pub(super) fn encode_carry(ops: &[&str], sub: bool, set_flags: bool, ln: usize) 
     // family has no immediate encoding at all, and `expected a register
     // here` would leave a student hunting for a typo that is not there.
     let op3 = ops[2].trim();
-    if op3.starts_with('#')
-        || op3.starts_with('\'')
-        || op3.starts_with('-')
-        || op3.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
+    if is_immediate(op3) {
         return asm_err(
             ln,
             &format!("{name} takes three registers; there is no immediate form"),
@@ -358,26 +305,27 @@ pub(super) fn encode_carry(ops: &[&str], sub: bool, set_flags: bool, ln: usize) 
         | (0b11010000 << 21) | ((rm as u32) << 16) | ((rn as u32) << 5) | (rd as u32))
 }
 
-/// Parse the `lsl #12` an add/sub immediate may carry. It is the only
-/// modifier that form accepts, and only at exactly 12.
-fn parse_lsl12(operand: &str, ln: usize) -> Result<(), EmuError> {
-    let t = operand.trim();
-    if t.len() < 3 || !t[..3].eq_ignore_ascii_case("lsl") {
-        return asm_err(ln, "an add/sub immediate takes only `lsl #12`");
-    }
-    let amt = parse_immediate(t[3..].trim().trim_start_matches('#').trim(), ln)?;
-    if amt != 12 {
-        return asm_err(ln, "an add/sub immediate shift must be exactly `lsl #12`");
-    }
-    Ok(())
+/// NGC and NGCS Rd, Rm: SBC and SBCS from the zero register.
+pub(super) fn encode_ngc(ops: &[&str], set_flags: bool, ln: usize) -> Result<u32, EmuError> {
+    let &[rd, rm] = ops else {
+        return asm_err(ln, "NGC/NGCS takes 2 operands: ngc x0, x1");
+    };
+    let zr = if parse_register(rd, ln)?.1 { "xzr" } else { "wzr" };
+    encode_carry(&[rd, zr, rm], true, set_flags, ln)
 }
 
-/// Whether an operand as written names the stack pointer. Needed wherever
-/// index 31's meaning depends on the chosen encoding, since parse_register
-/// cannot carry the distinction.
-fn is_sp_name(operand: &str) -> bool {
-    let t = operand.trim();
-    t.eq_ignore_ascii_case("sp") || t.eq_ignore_ascii_case("wsp")
+/// The shift an add/sub immediate may carry, `lsl #0` or `lsl #12`: whether
+/// it is the 12.
+fn parse_imm_shift(operand: &str, ln: usize) -> Result<bool, EmuError> {
+    let (word, amount) = split_keyword(operand);
+    if shift_field(word) != Some(0) {
+        return asm_err(ln, "an add/sub immediate takes only `lsl #12`");
+    }
+    match parse_immediate(amount, ln)? {
+        0 => Ok(false),
+        12 => Ok(true),
+        _ => asm_err(ln, "an add/sub immediate shift must be `lsl #0` or `lsl #12`"),
+    }
 }
 
 pub(super) fn encode_cmp(ops: &[&str], op_bit: u8, ln: usize) -> Result<u32, EmuError> {
@@ -401,10 +349,7 @@ pub(super) fn encode_cmp(ops: &[&str], op_bit: u8, ln: usize) -> Result<u32, Emu
     // through parse_immediate so `#-0x10` and `#-0b10000` flip exactly
     // like `#-16` (a bare parse::<i64> reads decimal only).
     let imm_body = ops[1].trim();
-    if imm_body.starts_with('#')
-        || imm_body.starts_with('\'')
-        || imm_body.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-')
-    {
+    if is_immediate(imm_body) {
         if let Ok(v) = parse_immediate(imm_body, ln) {
             if v < 0 {
                 if let Some(positive) = v.checked_neg() {
@@ -491,10 +436,7 @@ pub(super) fn encode_cond_compare(
     }
     let cond = parse_condition_allowing_nv(ops[3], ln)?;
     let op2 = ops[1].trim();
-    let (field, imm_flag) = if op2.starts_with('#')
-        || op2.starts_with('\'')
-        || op2.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-')
-    {
+    let (field, imm_flag) = if is_immediate(op2) {
         let imm = parse_immediate(op2, ln)?;
         if !(0..=31).contains(&imm) {
             return asm_err(
@@ -1292,7 +1234,7 @@ mod tests {
         // reach the MOVZ-shifted path first, so it is not a MOVN case.)
         assert_eq!(assemble("mov w0, #0xfffffffe").unwrap()[0], 0x1280_0020);
         // a value that fits neither MOVZ nor MOVN still needs movz+movk.
-        rejects(assemble("mov w0, #0x12345678"), "needs MOVZ+MOVK");
+        rejects(assemble("mov w0, #0x12345678"), "write `ldr w0, =0x12345678`");
     }
 
     #[test]

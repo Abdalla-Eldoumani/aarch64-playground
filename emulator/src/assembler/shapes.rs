@@ -8,6 +8,7 @@
 //! read from GNU as.
 
 use super::*;
+use crate::registers::one_case_eq;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -54,31 +55,43 @@ impl Kind {
 /// number. `n`: a number, which may be left out. `r`: a general or a SIMD&FP
 /// register. `v`: a general register or a vector. `m`: an address. `.`: left
 /// to the encoder.
+/// The commonest instructions stand first, since each line of a program is
+/// looked for from the top.
 const SLOTS: &[(&str, &str)] = &[
-    ("adc adcs sbc sbcs mul mneg udiv sdiv csel csinc csinv csneg", "zzz"),
+    ("b bl", "."),
+    ("ldr str ldur stur", "rm"),
+    ("ldp stp ldnp stnp", "rrm"),
+    ("adc adcs sbc sbcs mul mneg udiv sdiv csel csinc csinv csneg lslv lsrv asrv rorv", "zzz"),
     ("madd msub", "zzzz"),
     ("smull umull smnegl umnegl", "xww"),
     ("smaddl smsubl umaddl umsubl", "xwwx"),
     ("smulh umulh", "xxx"),
-    ("cinc cinv cneg clz cls rbit rev rev16 rev32", "zz"),
-    ("cset csetm cbz cbnz tbz tbnz movz movk movn umov smov", "z"),
+    ("cinc cinv cneg clz cls rbit rev rev16 rev32 ngc ngcs", "zz"),
+    ("cset csetm cbz cbnz movz movk movn umov smov", "z"),
+    ("tbz tbnz", "zn"),
     ("lsl lsr asr ror", "zzs"),
     ("extr", "zzzn"),
     ("ubfx sbfx bfi bfxil ubfiz sbfiz", "zznn"),
+    ("bfc", "znn"),
     ("ccmp ccmn", "zsn"),
     ("sxtb sxth uxtb uxth uxtw", "aw"),
     ("sxtw", "xw"),
-    ("br blr ret adr adrp", "x"),
-    ("ldrb strb ldrh strh", "wm"),
-    ("ldrsb ldrsh", "am"),
-    ("ldrsw", "xm"),
-    ("ldr str ldur stur", "rm"),
-    ("ldp stp ldnp stnp", "rrm"),
+    ("br blr adr adrp", "x"),
+    ("ldrb strb ldrh strh ldurb sturb ldurh sturh", "wm"),
+    ("ldrsb ldrsh ldursb ldursh", "am"),
+    ("ldrsw ldursw", "xm"),
     ("ldpsw", "xxm"),
     ("ld1 ld2 ld3 ld4 st1 st2 st3 st4 ld1r ld2r ld3r ld4r", ".m"),
     ("scvtf ucvtf", ".rn"),
     ("fcvtzs fcvtzu fcvtns fcvtnu fcvtas fcvtau fcvtms fcvtmu fcvtps fcvtpu", "r.n"),
     ("dup ins", ".v"),
+    (
+        "shl sshr ushr ssra usra srshr urshr srsra ursra sli sri sqshl uqshl sqshlu sshll sshll2 ushll ushll2 \
+         shll shll2 shrn shrn2 rshrn rshrn2 sqshrn sqshrn2 uqshrn uqshrn2 sqrshrn sqrshrn2 uqrshrn uqrshrn2 \
+         sqshrun sqshrun2 sqrshrun sqrshrun2",
+        "..n",
+    ),
+    ("ext", "...n"),
 ];
 
 /// GNU as words a register it cannot take in operand 1 by every kind of
@@ -91,7 +104,7 @@ const FIRST_REGISTER: &[(&str, &str)] = &[
     ("mul clz cls rbit", "expected an integer or vector register"),
     ("mvn smull umull rev16 rev32", INTEGER_OR_VECTOR),
     ("orn", "expected an integer, vector or predicate register"),
-    ("ands", "expected an integer or predicate register"),
+    ("ands bics", "expected an integer or predicate register"),
     ("neg rev", UNEXPECTED_REGISTER),
 ];
 
@@ -105,6 +118,8 @@ const NUMBER_FOR_REGISTER: &str = "integer register expected in the extended/shi
 const NOT_CONSTANT: &str = "constant expression required";
 const NO_EXTEND: &str = "extending shift is not permitted";
 const TRAILING: &str = "unexpected characters following instruction";
+const NO_SHIFT: &str = "shift operator expected";
+const NOT_FLOAT: &str = "invalid floating-point constant";
 const MISMATCH: &str = "operand mismatch";
 // GNU as finds this one after it has read the line, so it quotes no line.
 const LOGICAL_LABEL: &str = "invalid immediate";
@@ -121,13 +136,16 @@ const NO_LABEL: &str = "`{a}` is an address, and {name} needs a plain number her
 
 /// The second column of the row whose space-separated names hold `name`.
 fn row(table: &[(&'static str, &'static str)], name: &str) -> Option<&'static str> {
-    table.iter().find(|(names, _)| names.split(' ').any(|n| n == name)).map(|(_, value)| *value)
+    let holds = |names: &str| names.as_bytes().split(|b| *b == b' ').any(|n| n == name.as_bytes());
+    table.iter().find(|(names, _)| holds(names)).map(|(_, value)| *value)
 }
 
 /// Refuse a line whose operands GNU as refuses. `label_offset` gives the
 /// number GNU as puts in for an operand that is an address, and `None` for
 /// any other. The hosted pipeline calls this before it turns names into
 /// numbers, while a label is still known to be one.
+///
+/// `ret`, `svc` and `nop` have no shape but how many operands they take.
 pub(crate) fn check_line(
     line: &str, label_offset: &dyn Fn(&str) -> Option<u64>, ln: usize,
 ) -> Result<(), EmuError> {
@@ -136,24 +154,24 @@ pub(crate) fn check_line(
     let name = mnemonic.to_uppercase().to_ascii_lowercase();
     let line = Line { ops: split_operands(operands), name, label_offset, ln };
     line.low12()?;
+    line.one_case()?;
     match line.name.as_str() {
         "add" | "adds" | "sub" | "subs" | "cmp" | "cmn" | "neg" | "negs" => line.arithmetic(),
-        "and" | "ands" | "tst" | "orr" | "eor" | "bic" | "orn" | "eon" | "mvn" => line.logical(),
+        "and" | "ands" | "tst" | "orr" | "eor" | "bic" | "bics" | "orn" | "eon" | "mvn" => line.logical(),
         "mov" => line.mov(),
         "fmov" | "fcmp" | "fcmpe" => line.float(),
+        "ret" => line.count().and_then(|()| line.slots("x")),
+        "svc" | "nop" => line.count(),
         name => row(SLOTS, name).map_or(Ok(()), |slots| line.slots(slots)),
     }
 }
 
 /// Whether an operand is a shift or an extend: `lsl 2`, `sxtw`. After the
 /// registers (`last`) `lsl2` is a shift too; anywhere else it is a name.
-fn is_modifier(op: &str, last: bool) -> bool {
-    let (word, rest) = op.split_at_checked(3).unwrap_or_default();
-    let ends = rest.is_empty()
-        || rest.starts_with([' ', '\t', '#'])
-        || last && !rest.starts_with(|c: char| c.is_ascii_alphabetic());
-    ends && ["lsl", "lsr", "asr", "ror"].iter().any(|shift| word.eq_ignore_ascii_case(shift))
-        || parse_extend_modifier(op).is_some()
+pub(crate) fn is_modifier(op: &str, last: bool) -> bool {
+    let (word, _) = split_keyword(op);
+    (last || op[word.len()..].is_empty() || op[word.len()..].starts_with([' ', '\t', '#']))
+        && (shift_field(word).is_some() || parse_extend_modifier(word).is_some())
 }
 
 struct Line<'a> {
@@ -167,7 +185,7 @@ struct Line<'a> {
 impl Line<'_> {
     fn kind(&self, op: &str) -> Kind {
         let op = op.trim();
-        if op.eq_ignore_ascii_case("sp") || op.eq_ignore_ascii_case("wsp") {
+        if is_sp_name(op) {
             return Kind::Sp { x: op.len() == 2 };
         }
         // Asked first: the parsers write out a message for what is no register,
@@ -219,7 +237,7 @@ impl Line<'_> {
     /// Whether the number GNU as puts in for a label is one a logical
     /// instruction can hold.
     fn is_mask(&self, label: &str, x: bool) -> bool {
-        (self.label_offset)(label).is_some_and(|n| encode_log_imm_fields(0, 0, n, x, 0, self.ln).is_ok())
+        (self.label_offset)(label).is_some_and(|n| encode_log_imm_fields(0, 0, n, x, 0).is_some())
     }
 
     /// A number or an address as operand `i`, which has to be a register.
@@ -246,26 +264,74 @@ impl Line<'_> {
     /// are the two operands that differ.
     fn mixed(&self, a: &str, b: &str) -> Result<(), EmuError> {
         let (x, w) = if self.kind(a).is_x() == Some(true) { (a, b) } else { (b, a) };
-        // sp has no 32-bit spelling here, so only x registers go beside it.
-        let advice = if self.kind(x).is_sp() {
-            "`{a}` is 64 bits wide and `{b}` 32, and {name} works on registers of one width: write \
-             them all as x registers (`sxtw x9, w9` first widens a signed value)"
-        } else {
-            "`{a}` is a 64-bit register and `{b}` a 32-bit one, and {name} works on registers of \
+        let advice = "`{a}` is a 64-bit register and `{b}` a 32-bit one, and {name} works on registers of \
              one width: write them all as x registers (`sxtw x9, w9` first widens a signed value), \
-             or all as w registers"
-        };
+             or all as w registers";
         self.refuse(MISMATCH, 0, advice, x, w)
     }
 
     /// The same register in the other width: x19 for w19, wzr for xzr, and
     /// sp for wsp.
     fn other_width(&self, op: &str) -> String {
-        let Ok((num, x)) = parse_register(op, self.ln) else {
-            return "sp".to_string();
-        };
-        let letter = if x { 'w' } else { 'x' };
-        if num == 31 { format!("{letter}zr") } else { format!("{letter}{num}") }
+        let (num, x) = parse_register(op, self.ln).unwrap_or_default();
+        match num {
+            31 if is_sp_name(op) => "sp".to_string(),
+            31 => format!("{}zr", if x { 'w' } else { 'x' }),
+            _ => format!("{}{num}", if x { 'w' } else { 'x' }),
+        }
+    }
+
+    /// A shift, an extend or a condition in mixed case, such as `Lsl 2`:
+    /// GNU as knows them in small letters and in capitals only.
+    fn one_case(&self) -> Result<(), EmuError> {
+        for (i, op) in self.ops.iter().enumerate().skip(1) {
+            // Nearly every operand is in one case.
+            if !op.bytes().any(|b| b.is_ascii_uppercase()) || !op.bytes().any(|b| b.is_ascii_lowercase()) {
+                continue;
+            }
+            // In an address the shift is the last thing before the bracket.
+            let (word, amount) = split_keyword(op.rsplit(',').next().unwrap_or_default());
+            let lower = word.to_ascii_lowercase();
+            if one_case_eq(word, &lower) {
+                continue;
+            }
+            let after = self.ops[i - 1];
+            let (words, operand) = if is_modifier(&lower, true) || lower == "msl" {
+                match self.name.as_str() {
+                    // `add x0, x1, Lsl` names a number called Lsl.
+                    _ if amount.is_empty() && i < 3 => continue,
+                    _ if op.starts_with('[') => (NO_SHIFT, i + 1),
+                    _ if self.kind(after).is_x().is_none() => (NO_SHIFT, i),
+                    "add" | "adds" | "sub" | "subs" | "cmp" | "cmn" => (REGISTER_FOR_NUMBER, i),
+                    "and" | "orr" | "eor" | "bic" => (REGISTER_FOR_NUMBER, i),
+                    "mov" if !self.kind(self.ops[0]).is_zero() && !self.kind(after).is_zero() => (TRAILING, i),
+                    _ => (NO_SHIFT, i),
+                }
+            } else if self.name.starts_with(['c', 'f']) && parse_condition_allowing_nv(&lower, self.ln).is_ok() {
+                ("invalid condition", i + 1)
+            } else {
+                continue;
+            };
+            let advice = "write `{a}` in small letters or in capitals, not in a mix: `{b}`";
+            return self.refuse(words, operand, advice, word, &lower);
+        }
+        Ok(())
+    }
+
+    /// The instructions with one operand at most.
+    fn count(&self) -> Result<(), EmuError> {
+        let takes = usize::from(self.name != "nop");
+        if self.name == "ret" && self.ops.first().is_some_and(|op| self.kind(op).is_x().is_none()) {
+            return Ok(()); // the encoder's to refuse
+        }
+        if self.ops.len() > takes {
+            let advice = "{name} takes {a}: end the line there";
+            return self.refuse(TRAILING, takes, advice, if takes == 0 { "no operand" } else { "one operand" }, "");
+        }
+        if self.name == "svc" && self.ops.is_empty() {
+            return self.refuse("missing immediate expression", 1, "write `svc 0`", "", "");
+        }
+        Ok(())
     }
 
     /// `:lo12:label`, the low half of an address, goes in an add and in a
@@ -280,7 +346,8 @@ impl Line<'_> {
                 operand = at;
                 "invalid expression in the address"
             }
-            "ldp" | "stp" | "ldpsw" | "ldnp" | "stnp" | "ldur" | "stur" => "relocation not allowed",
+            "ldp" | "stp" | "ldpsw" | "ldnp" | "stnp" => "relocation not allowed",
+            name if name.starts_with("ldur") || name.starts_with("stur") => "relocation not allowed",
             _ if self.ops[at].ends_with('!') => "relocation not allowed",
             "movz" | "movk" | "movn" => "this relocation modifier is not allowed on this instruction",
             "adds" | "sub" | "subs" | "cmp" | "cmn" | "mov" => "bad expression",
@@ -366,7 +433,7 @@ impl Line<'_> {
         let after = self.ops.get(slots.len()).filter(|_| wrong_width.is_some() && !slots.ends_with('m'));
         if after.is_some_and(|op| match slots.len() {
             1 => {
-                let is_name = op.bytes().all(|b| b.is_ascii_alphanumeric());
+                let is_name = op.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.');
                 self.name.starts_with("adr") && self.kind(op) == Kind::Other && !is_name
             }
             _ => parse_condition_allowing_nv(op, self.ln).is_err(),
@@ -395,12 +462,37 @@ impl Line<'_> {
         }
     }
 
+    /// `ldr` from something that is no address: a label for a register of a
+    /// width with no such form, or a register, which GNU as takes for a label
+    /// and leaves to ld.
+    fn no_brackets(&self, op: &str) -> Result<bool, EmuError> {
+        let to = self.ops[0];
+        // ldrsw has no w form, which GNU as names first.
+        let takes_label = self.name == "ldr" || self.kind(to).is_x() == Some(true);
+        if let Some(x) = self.kind(op).is_x().filter(|_| takes_label) {
+            let address = if x { op.to_string() } else { self.other_width(op) };
+            let message = format!(
+                "undefined reference to `{op}'\n`{op}` without brackets is read as a label: to load from \
+                 the address in it, write `{} {to}, [{address}]`",
+                self.name
+            );
+            return asm_err(self.ln, &message);
+        }
+        if self.kind(to) == Kind::Fp && to.starts_with(['b', 'h', 'B', 'H']) {
+            let advice = "ldr takes a label only with an x, w, s, d or q register: write `ldr x9, ={b}`, \
+                 then `ldr {a}, [x9]`";
+            self.refuse(MISMATCH, 0, advice, to, op.trim_start_matches(['=', ' ']))?;
+        }
+        Ok(false)
+    }
+
     /// `[base, index]` in operand `i`: the base is an x register or sp, and
     /// the index is never sp. `false` when the address has another mistake,
     /// which GNU as names before the widths and the encoder names here.
     fn address(&self, i: usize) -> Result<bool, EmuError> {
-        let Some(inside) = self.ops[i].trim().strip_prefix('[') else {
-            return Ok(false);
+        let op = self.ops[i].trim();
+        let Some(inside) = op.strip_prefix('[') else {
+            return if matches!(self.name.as_str(), "ldr" | "ldrsw") && i == 1 { self.no_brackets(op) } else { Ok(false) };
         };
         let mut parts = inside.split([',', ']']).map(str::trim);
         let base = parts.next().unwrap_or_default();
@@ -463,7 +555,8 @@ impl Line<'_> {
         }
         let modifier = self.ops.get(last).copied().unwrap_or_default();
         let extend = parse_extend_modifier(modifier).is_some();
-        let keyword = modifier.get(..3).unwrap_or(modifier).to_ascii_lowercase();
+        let (keyword, amount) = split_keyword(modifier);
+        let keyword = keyword.to_ascii_lowercase();
         let zero = if rn.is_zero() { source } else { to };
         if rm.is_sp() {
             return if sp_form {
@@ -477,7 +570,7 @@ impl Line<'_> {
                 self.no_number(last - 1, rd_x)
             } else if !sp_form {
                 self.refuse(NUMBER_FOR_REGISTER, last, NO_ZERO, zero, "")
-            } else if rd_x != rn_x && matches!(keyword.as_str(), "" | "lsl") {
+            } else if rd_x != rn_x && (modifier.is_empty() || keyword == "lsl") {
                 self.mixed(to, source)
             } else {
                 Ok(()) // the encoder checks the number and its shift
@@ -518,7 +611,6 @@ impl Line<'_> {
             _ => return Ok(()), // no modifier of add's: the encoder names it
         };
         // An extend carries a left shift of 0 to 4 and no other.
-        let amount = modifier.get(3..).unwrap_or_default().trim_start();
         let operands = self.ops[..last - 1].join(", ");
         if amount.is_empty() || keyword == "lsl" && matches!(parse_immediate(amount, self.ln), Ok(0..=4)) {
             let advice = "the last register is 32 bits and the others are 64, so say how to widen it: write \
@@ -533,7 +625,7 @@ impl Line<'_> {
         self.refuse(words, last, advice, &format!("{spare}, {register}"), &shifted)
     }
 
-    /// and, orr, eor and their aliases: with a number last the destination
+    /// and, orr, eor, bic and their aliases: with a number last the destination
     /// may be sp and not xzr; with a register last it is the other way round.
     fn logical(&self) -> Result<(), EmuError> {
         let last = if matches!(self.name.as_str(), "tst" | "mvn") { 2 } else { 3 };
@@ -545,8 +637,8 @@ impl Line<'_> {
         let (Some(rd_x), Some(rn_x)) = (rd.is_x(), rn.is_x()) else {
             return Ok(());
         };
-        let takes_number = !matches!(self.name.as_str(), "orn" | "eon" | "mvn");
-        let sets_flags = matches!(self.name.as_str(), "ands" | "tst");
+        let takes_number = !matches!(self.name.as_str(), "orn" | "eon" | "mvn" | "bics");
+        let sets_flags = matches!(self.name.as_str(), "ands" | "tst" | "bics");
         if rd.is_sp() && (sets_flags || !takes_number) {
             return self.no_sp(1);
         }
@@ -589,7 +681,7 @@ impl Line<'_> {
 
     fn mov(&self) -> Result<(), EmuError> {
         let [to, from] = self.ops[..] else {
-            return Ok(());
+            return self.mov_shifted();
         };
         let (rd, rm) = (self.kind(to), self.kind(from));
         let lane = parse_vec_operand(from);
@@ -610,6 +702,27 @@ impl Line<'_> {
         self.refuse(words, 2, advice, to, from)
     }
 
+    /// `mov w0, w1, lsl 2`: two registers of one width, neither of them sp.
+    fn mov_shifted(&self) -> Result<(), EmuError> {
+        let [to, from, shift, ..] = self.ops[..] else {
+            return Ok(());
+        };
+        let (rd, rm) = (self.kind(to), self.kind(from));
+        if rd.is_x().is_none() {
+            return Ok(()); // the encoder's to refuse
+        }
+        let registers = [rd, rm].iter().all(|kind| kind.is_x().is_some() && !kind.is_sp());
+        let (keyword, amount) = split_keyword(shift);
+        let is_shift = is_modifier(shift, true) && shift_field(keyword).is_some() && !amount.is_empty();
+        if self.ops.len() > 3 || !registers || !is_shift {
+            let extended = (rd.is_zero() || rm.is_zero()) && registers && parse_extend_modifier(shift).is_some();
+            let advice = "only a shift can follow, and only after a register that is not sp, as in \
+                 `mov w0, w1, lsl 2`";
+            return self.refuse(if extended { NO_EXTEND } else { TRAILING }, 2, advice, "", "");
+        }
+        if rd.is_x() != rm.is_x() { self.mixed(to, from) } else { Ok(()) }
+    }
+
     /// fmov and fcmp, whose number is a literal: neither a name nor a sum.
     fn float(&self) -> Result<(), EmuError> {
         let [to, from] = self.ops[..] else {
@@ -624,6 +737,9 @@ impl Line<'_> {
         if rm.is_sp() && vector.is_some_and(|to| to.lane.is_some() && to.esize == 8) {
             return self.no_sp(2);
         }
+        if rm.is_sp() && rd == Kind::Fp && !compare {
+            return self.refuse(NOT_FLOAT, 2, NO_SP, "", "");
+        }
         if !rm.is_number() || !(rd == Kind::Fp || vector.is_some_and(|to| to.lane.is_none())) {
             return Ok(());
         }
@@ -634,8 +750,7 @@ impl Line<'_> {
         let digits = number.starts_with(|c: char| c.is_ascii_digit() || c == '.');
         // What it has read when a sum goes on.
         let first = number.split(['+', '-', '*', '/', '<', '>', '&', '|']).next().unwrap_or_default();
-        // `.5` reads as an address, since a lone `.` is one, and beside fcmp
-        // that one is 0.0.
+        // A lone `.` is an address, and beside fcmp that one is 0.0.
         let one_number = digits && (number.parse::<f64>().is_ok() || first == number && rm != Kind::Label);
         if (one_number || compare && number == ".") && !(compare && negative) {
             return Ok(()); // for the encoder to read
@@ -648,7 +763,7 @@ impl Line<'_> {
             Some(n) if !compare && fmov_imm8(n).is_some() => TRAILING,
             None if compare && !negative && !number.starts_with('\'') => TRAILING,
             _ if compare => "immediate zero expected",
-            _ => "invalid floating-point constant",
+            _ => NOT_FLOAT,
         };
         let advice = if compare {
             "{name} compares with a register or with zero, written `0.0`: put any other number in a \
