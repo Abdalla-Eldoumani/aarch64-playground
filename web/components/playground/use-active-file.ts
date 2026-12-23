@@ -53,6 +53,7 @@ export function useActiveFile({
       } else {
         setExtraFiles(
           extraFiles.map((f, i) => (i === activeFile ? { ...f, body: next } : f)),
+          typed,
         );
       }
     },
