@@ -6,6 +6,8 @@ const NEW = { since: "2.11.0" };
 const PAIR = { source: `// my two files\n${HELPER_MAIN}`, files: [{ name: "twice.s", body: HELPER_FILE }] };
 const THIRD = "// from my computer\n        .text\n        .balign 4\n        .global main\nmain:   mov     w0, 9\n        ret\n";
 
+const long = (name) => `// ${name}\n${ADD2}${"// a comment to fill the page\n".repeat(2000)}`;
+
 export default (check) => {
   /** Opens the program called `name` in the recent list, once it is there. */
   const back = async (page, where, name) => {
@@ -49,6 +51,59 @@ export default (check) => {
     await is(() => where.files(page), ["main.asm"], "after removing");
     await back(page, where, "twice.s");
     await whole(page, where);
+  });
+
+  check("a file removed after an assemble is still in the recent list after the next one", { ...NEW, open: PAIR }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await until(() => where.recents(page), (all) => all.length === 1, "the recent list", "the assembled program");
+    await where.removeFile(page, "twice.s");
+    await is(() => where.files(page), ["main.asm"], "after removing");
+    await where.press(page, "assemble");
+    await until(() => where.recents(page), (all) => all.length === 2, "the recent list", "both versions");
+    await back(page, where, "twice.s");
+    await whole(page, where);
+  });
+
+  check("two programs with the same main.asm come back each with its own arguments", { ...NEW, open: PAIR }, async ({ page, where, open }) => {
+    await where.setArgs(page, "3 4");
+    await page.waitForTimeout(600);
+    await open({ source: PAIR.source, files: [{ name: "thrice.s", body: HELPER_FILE.replace("w0, w0, w0", "w0, w0, w0, lsl 1") }], args: "5" });
+    await is(() => where.args(page), "5", "the second one's arguments");
+    await page.waitForTimeout(600);
+    await back(page, where, "twice.s");
+    await is(() => where.args(page), "3 4", "the first one's arguments");
+    await back(page, where, "thrice.s");
+    await is(() => where.args(page), "5", "the second one's arguments again");
+  });
+
+  check("with the browser's storage full, opening a recent program keeps the one it replaced", {
+    ...NEW,
+    stored: {
+      "aarch64-playground:auto-save:current": long("my open program"),
+      "aarch64-playground:multi-files": "[]",
+      "aarch64-playground:auto-save:recent": JSON.stringify([{ id: "1", name: "my older program", body: long("my older program"), savedAt: 1 }]),
+    },
+    open: "/playground",
+  }, async ({ page, where }) => {
+    // Room for a few words more, and nowhere near enough for both programs in the list.
+    await page.evaluate(() => {
+      localStorage.setItem("spare", "x".repeat(2000));
+      for (let size = 1 << 21; size > 0; ) {
+        try {
+          localStorage.setItem(`full ${localStorage.length}`, "x".repeat(size));
+        } catch {
+          size >>= 1;
+        }
+      }
+      localStorage.removeItem("spare");
+    });
+    await back(page, where, "my older program");
+    await has(() => where.source(page), "// my older program", "the program from the list");
+    await page.waitForTimeout(1200);
+    await page.reload();
+    await has(() => where.source(page), "// my older program", "the open program after a reload");
+    await back(page, where, "my open program");
+    await has(() => where.source(page), "// my open program", "the one it had replaced");
   });
 
   check("Ctrl+Z never brings one file's text into another", { ...NEW, open: PAIR }, async ({ page, where }) => {
