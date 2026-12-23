@@ -187,10 +187,10 @@ impl fmt::Display for EmuError {
                     "the program's own code: its label is in .text, or is the wrong one. \
                      Put each variable the program changes under .data or .bss"
                 } else {
-                    "which no section, heap or stack covers: a loop ran past the end of \
-                     its array, or a register held a value where an address goes. Check \
-                     the loop's last index, or load the address with `ldr x1, =var` \
-                     (`add x1, x29, offset` for a local)"
+                    "which no section, heap or stack covers: a loop ran outside its \
+                     array, or a register held a value where an address goes. Check the \
+                     loop's first and last index, or load the address with \
+                     `ldr x1, =var` (`add x1, x29, offset` for a local)"
                 }
             ),
             // "Bus error" is what the servers' shell prints for SIGBUS, the
