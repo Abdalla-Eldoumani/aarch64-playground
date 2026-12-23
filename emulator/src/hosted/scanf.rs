@@ -256,11 +256,11 @@ fn stall(
 }
 
 /// One number field, read as glibc's scanf reads it: at most `width` bytes,
-/// up to the first that cannot continue the number. None stalls: the field
-/// ran into the end of the queued input, and more may still arrive (once
-/// stdin is closed, that end is EOF). Otherwise the bits to store, None for
-/// a field that is no number, and the bytes read. scanf puts back only the
-/// byte it stopped at, so `-` or `0x` with no digit after it stays read.
+/// up to the first that cannot continue the number. None stalls: glibc would
+/// ask for a byte past the queued input, and it may still arrive (once stdin
+/// is closed, that end is EOF). Otherwise the bits to store, None for a field
+/// that is no number, and the bytes read. scanf puts back only the byte it
+/// stopped at, so `-` or `0x` with no digit after it stays read.
 fn read_number(
     input: &[u8],
     width: usize,
@@ -276,24 +276,27 @@ fn read_number(
         'x' | 'X' => Some((16, false)),
         _ => None,
     };
-    let (bits, read) = if let Some((base, signed)) = whole {
+    let (bits, read, ran_out) = if let Some((base, signed)) = whole {
         let (value, used) = parse_strtol(field, base, signed);
         let sign = usize::from(matches!(field, [b'-' | b'+', ..]));
         // strtol leaves the x of a `0x` with no digit; scanf has read it.
         let bare_prefix = used == sign + 1
             && matches!(base, 0 | 16)
             && matches!(field[sign..], [b'0', b'x' | b'X', ..]);
-        match used {
+        let (bits, read) = match used {
             0 => (None, sign),
             _ if bare_prefix => (None, used + 1),
             _ => (Some(value), used),
-        }
+        };
+        // glibc looks at the byte after a whole number even when the width
+        // is spent, except after a `0x` that spent it.
+        (bits, read, read == input.len() && !(bare_prefix && read == width))
     } else {
         let scan = scan_float(field);
-        (scan.taken.then(|| float_bits(&field[..scan.read], !long)), scan.read)
+        let bits = scan.taken.then(|| float_bits(&field[..scan.read], !long));
+        (bits, scan.read, scan.ran_out && input.len() < width)
     };
-    let may_go_on = read == input.len() && read < width && !closed;
-    if input.is_empty() || may_go_on { None } else { Some((bits, read)) }
+    if input.is_empty() || (ran_out && !closed) { None } else { Some((bits, read)) }
 }
 
 #[cfg(test)]
@@ -544,6 +547,14 @@ mod tests {
         assert_eq!(closed(b"inf"), Some((Some(f64::INFINITY.to_bits()), 3)));
         assert_eq!(typed(b"in", 'f'), None);
         assert_eq!(closed(b"in"), Some((None, 2)));
+    }
+
+    #[test]
+    fn a_word_nothing_can_change_does_not_wait() {
+        // The Enter breaks `in`, though it is the last byte queued, and the
+        // last letter of `infinity` ends it.
+        assert_eq!(typed(b"in\n", 'f'), Some((None, 3)));
+        assert_eq!(typed(b"infinity", 'f'), Some((Some(f64::INFINITY.to_bits()), 8)));
     }
 
     #[test]
