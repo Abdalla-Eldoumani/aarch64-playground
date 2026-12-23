@@ -78,7 +78,7 @@ fn a_block_nothing_has_written_reads_as_zeros() {
         ("", "bl      strlen\n        mov     x1, x0", "0"),
         ("", "ldr     x1, =hi\n        bl      strcat\n        bl      puts\n        mov     x1, 1", "hi\n1"),
         ("", "add     x1, x0, 4096\n        ldr     x0, =slot\n        mov     x2, 8\n        bl      memcpy\n        ldr     x1, [x0]", "0"),
-        ("", "mov     x1, x0\n        mov     x0, 1\n        mov     x2, 3\n        mov     x8, 64\n        svc     0\n        mov     x1, x0", "\0\0\03"),
+        ("", "mov     x1, x0\n        mov     x0, 1\n        mov     x2, 3\n        mov     x8, 64\n        svc     0\n        mov     x1, x0", "\0\0\x003"),
     ];
     for (first, then, out) in cases {
         let src = format!(
