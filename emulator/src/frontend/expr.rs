@@ -1,15 +1,14 @@
 //! Constant expressions for the parser and the linker, lowest precedence
-//! first:
+//! first. The levels are GAS's, not C's: a shift binds as tightly as a
+//! product, and `|`, `^` and `&` bind tighter than a sum, so `1<<2+3` is 7
+//! and `8 + 12 & 4` is 12.
 //!
 //! ```text
-//! or    := xor ('|' xor)*
-//! xor   := and ('^' and)*
-//! and   := shift ('&' shift)*
-//! shift := add (('<<' | '>>') add)*
-//! add   := mul (('+' | '-') mul)*
-//! mul   := unary (('*' | '/' | '%') unary)*
+//! sum   := bits (('+' | '-') bits)*
+//! bits  := mul (('|' | '^' | '&') mul)*
+//! mul   := unary (('*' | '/' | '%' | '<<' | '>>') unary)*
 //! unary := ('-' | '~' | '+') unary | primary
-//! primary := IntLit | CharLit | Ident | '.' | '(' or ')'
+//! primary := IntLit | CharLit | Ident | '.' | '(' sum ')'
 //! ```
 //!
 //! An unknown symbol is an error rather than a guess, so the linker can
@@ -20,23 +19,21 @@ use super::lexer::{Token, TokenKind};
 use crate::errors::EmuError;
 
 /// Nesting ceiling for parentheses and stacked unary operators. The
-/// grammar recurses ~8 stack frames per level, and a wasm stack overflow
+/// grammar recurses ~5 stack frames per level, and a wasm stack overflow
 /// is unrecoverable (the trap skips wasm-bindgen's borrow-guard Drop and
 /// every later call fails on the stuck borrow flag), so depth is counted
 /// and refused long before the stack is at risk. Real course expressions
 /// nest two or three levels.
 const MAX_EXPR_DEPTH: usize = 128;
 
-/// Evaluate a token slice as an integer expression.
-pub fn evaluate<F>(
+/// Evaluate a token slice as an integer expression. `resolve` is a `dyn`
+/// so the crate holds one copy of the parser, not one for each caller.
+pub fn evaluate(
     tokens: &[Token],
-    resolve: &F,
+    resolve: &dyn Fn(&str) -> Option<i64>,
     here: i64,
     line: usize,
-) -> Result<i64, EmuError>
-where
-    F: Fn(&str) -> Option<i64>,
-{
+) -> Result<i64, EmuError> {
     let mut p = Parser {
         toks: tokens,
         pos: 0,
@@ -45,7 +42,7 @@ where
         line,
         depth: 0,
     };
-    let result = p.parse_or()?;
+    let result = p.parse_sum()?;
     if p.pos != tokens.len() {
         return Err(err(
             p.current_line(),
@@ -55,16 +52,16 @@ where
     Ok(result)
 }
 
-struct Parser<'a, F: Fn(&str) -> Option<i64>> {
+struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
-    resolve: &'a F,
+    resolve: &'a dyn Fn(&str) -> Option<i64>,
     here: i64,
     line: usize,
     depth: usize,
 }
 
-impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
+impl Parser<'_> {
     fn peek(&self) -> Option<&TokenKind> {
         self.toks.get(self.pos).map(|t| &t.kind)
     }
@@ -80,81 +77,42 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
             .unwrap_or(self.line)
     }
 
-    fn parse_or(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_xor()?;
-        while matches!(self.peek(), Some(TokenKind::Pipe)) {
-            self.advance();
-            let right = self.parse_xor()?;
-            left |= right;
-        }
-        Ok(left)
-    }
-
-    fn parse_xor(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_and()?;
-        while matches!(self.peek(), Some(TokenKind::Caret)) {
-            self.advance();
-            let right = self.parse_and()?;
-            left ^= right;
-        }
-        Ok(left)
-    }
-
-    fn parse_and(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_shift()?;
-        while matches!(self.peek(), Some(TokenKind::Amp)) {
-            self.advance();
-            let right = self.parse_shift()?;
-            left &= right;
-        }
-        Ok(left)
-    }
-
-    fn parse_shift(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_add()?;
-        loop {
-            match self.peek() {
-                Some(TokenKind::LShift) => {
-                    self.advance();
-                    let right = self.parse_add()?;
-                    if !(0..64).contains(&right) {
-                        return Err(err(self.line, "shift amount out of range"));
-                    }
-                    left = (left as u64).wrapping_shl(right as u32) as i64;
-                }
-                Some(TokenKind::RShift) => {
-                    self.advance();
-                    let right = self.parse_add()?;
-                    if !(0..64).contains(&right) {
-                        return Err(err(self.line, "shift amount out of range"));
-                    }
-                    // Arithmetic shift: preserves sign, matching asr semantics.
-                    left = left.wrapping_shr(right as u32);
-                }
-                _ => break,
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_add(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_mul()?;
+    fn parse_sum(&mut self) -> Result<i64, EmuError> {
+        let mut left = self.parse_bits()?;
         loop {
             match self.peek() {
                 Some(TokenKind::Plus) => {
                     self.advance();
-                    let right = self.parse_mul()?;
-                    left = left.wrapping_add(right);
+                    left = left.wrapping_add(self.parse_bits()?);
                 }
                 Some(TokenKind::Minus) => {
                     self.advance();
-                    let right = self.parse_mul()?;
-                    left = left.wrapping_sub(right);
+                    left = left.wrapping_sub(self.parse_bits()?);
                 }
-                _ => break,
+                _ => return Ok(left),
             }
         }
-        Ok(left)
+    }
+
+    fn parse_bits(&mut self) -> Result<i64, EmuError> {
+        let mut left = self.parse_mul()?;
+        loop {
+            match self.peek() {
+                Some(TokenKind::Pipe) => {
+                    self.advance();
+                    left |= self.parse_mul()?;
+                }
+                Some(TokenKind::Caret) => {
+                    self.advance();
+                    left ^= self.parse_mul()?;
+                }
+                Some(TokenKind::Amp) => {
+                    self.advance();
+                    left &= self.parse_mul()?;
+                }
+                _ => return Ok(left),
+            }
+        }
     }
 
     fn parse_mul(&mut self) -> Result<i64, EmuError> {
@@ -182,10 +140,26 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
                     }
                     left = left.wrapping_rem(right);
                 }
+                Some(TokenKind::LShift) => {
+                    self.advance();
+                    left = ((left as u64) << self.parse_shift_amount()?) as i64;
+                }
+                // The bits that come in are zeros, as in GAS.
+                Some(TokenKind::RShift) => {
+                    self.advance();
+                    left = ((left as u64) >> self.parse_shift_amount()?) as i64;
+                }
                 _ => break,
             }
         }
         Ok(left)
+    }
+
+    fn parse_shift_amount(&mut self) -> Result<u32, EmuError> {
+        match self.parse_unary()? {
+            amount @ 0..64 => Ok(amount as u32),
+            _ => Err(err(self.line, "shift amount out of range")),
+        }
     }
 
     /// Count one level of nesting, refusing past the ceiling. Callers
@@ -276,7 +250,7 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
             TokenKind::LParen => {
                 self.enter_nested()?;
                 self.advance();
-                let inner = self.parse_or()?;
+                let inner = self.parse_sum()?;
                 self.depth -= 1;
                 match self.peek() {
                     Some(TokenKind::RParen) => {
@@ -377,6 +351,28 @@ mod tests {
     fn precedence_multiplicative_over_additive() {
         assert_eq!(run("1 + 2 * 3").unwrap(), 7);
         assert_eq!(run("2 * 3 + 1").unwrap(), 7);
+    }
+
+    /// The numbers are GNU as 2.42's for the same lines in a `.quad`.
+    #[test]
+    fn shifts_and_bit_operators_bind_as_in_gas() {
+        for (source, value) in [
+            ("1<<3+4", 12),
+            ("1<<3-1", 7),
+            ("1 + 2 << 1", 5),
+            ("1 << 2 & 3", 0),
+            ("7>>2 + 3", 4),
+            ("2*3<<1", 12),
+            ("16 >> 2*2", 8),
+            ("8 + 12 & 4", 12),
+            ("4 & 31-1", 3),
+            ("1|2+4", 7),
+            ("-16 - 8 & -16", -16),
+            ("6 ^ 3 | 8", 13),
+            ("-1 >> 60", 15),
+        ] {
+            assert_eq!(run(source).unwrap(), value, "{source}");
+        }
     }
 
     #[test]
@@ -507,14 +503,6 @@ mod tests {
     #[test]
     fn unclosed_paren_errors() {
         rejects(run("(1 + 2"), "expected closing paren");
-    }
-
-    #[test]
-    fn shift_precedence_below_bitwise_and_above_additive() {
-        // 1 + 2 << 1 = (1 + 2) << 1 = 6 (shifts lower than additive).
-        assert_eq!(run("1 + 2 << 1").unwrap(), 6);
-        // 1 << 2 & 3 = (1 << 2) & 3 = 4 & 3 = 0 (and lower than shifts).
-        assert_eq!(run("1 << 2 & 3").unwrap(), 0);
     }
 
     #[test]
