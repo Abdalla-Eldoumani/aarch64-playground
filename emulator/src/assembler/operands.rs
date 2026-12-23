@@ -296,16 +296,11 @@ const EXTEND_KEYWORDS: [(&str, u32); 8] = [
 /// reject source the course toolchain accepts.
 pub(super) fn parse_extend_modifier(op: &str) -> Option<(u32, &str)> {
     let t = op.trim();
-    let upper = t.to_ascii_uppercase();
-    for (keyword, option) in EXTEND_KEYWORDS {
-        let Some(rest) = upper.strip_prefix(keyword) else {
-            continue;
-        };
-        if rest.is_empty() || rest.starts_with([' ', '\t', '#']) {
-            return Some((option, &t[keyword.len()..]));
-        }
-    }
-    None
+    EXTEND_KEYWORDS.iter().find_map(|(keyword, option)| {
+        let (word, rest) = t.split_at_checked(keyword.len())?;
+        let ends = rest.is_empty() || rest.starts_with([' ', '\t', '#']);
+        (ends && word.eq_ignore_ascii_case(keyword)).then_some((*option, rest))
+    })
 }
 
 #[derive(Debug)]
