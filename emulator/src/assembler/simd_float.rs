@@ -80,7 +80,7 @@ pub(super) fn encode_simd_float(mn: &str, ops: &[&str], ln: usize) -> Result<u32
     match ops.len() {
         // A third operand that is a number is either the compare against
         // zero or the fixed-point conversion's fraction width.
-        3 if simd_immediate(ops[2]) => {
+        3 if simd_immediate(ops[2]) || float_operand(ops[2], ln).is_some() => {
             let zero = simd_fp_misc_by_name(&name, true).is_some();
             encode_simd_fp_two_misc(&name, ops, zero, upper, ln)
         }
@@ -170,8 +170,7 @@ fn encode_simd_fp_two_misc(
         return asm_err(ln, &format!("`{name}` has no form with these operands"));
     };
     if zero {
-        let text = ops[2].trim().trim_start_matches('#').trim();
-        if text.parse::<f64>().is_ok_and(|value| value != 0.0) || text.parse::<f64>().is_err() {
+        if !float_operand(ops[2], ln).is_some_and(|value| value.is_ok_and(|v| v.to_bits() == 0)) {
             return asm_err(ln, &format!("{name} compares against #0.0, nothing else"));
         }
     }
@@ -383,17 +382,11 @@ fn encode_simd_fp_by_element(name: &str, ops: &[&str], ln: usize) -> Result<u32,
 /// VFP float the scalar `fmov s0, #1.0` carries, replicated across the
 /// arrangement's lanes. `op` picks the 64-bit lane, so 2d is the only
 /// arrangement it comes in.
-pub(super) fn encode_simd_fmov_imm(d: &VecReg, literal: &str, ln: usize) -> Result<u32, EmuError> {
+pub(super) fn encode_simd_fmov_imm(d: &VecReg, value: f64, literal: &str, ln: usize) -> Result<u32, EmuError> {
     if (d.esize != 4 && d.esize != 8) || (d.esize == 8 && !d.q) {
         return asm_err(ln, "the vector fmov immediate takes 2s, 4s or 2d");
     }
-    let value: f64 = literal
-        .parse()
-        .map_err(|_| asm_error(ln, &format!("cannot parse '{literal}' as an FMOV float immediate")))?;
-    let Some(imm8) = (0u16..=255)
-        .map(|c| c as u8)
-        .find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits())
-    else {
+    let Some(imm8) = fmov_imm8(value) else {
         return asm_err(
             ln,
             &format!(

@@ -237,6 +237,20 @@ pub(super) fn fmov_imm8(value: f64) -> Option<u8> {
     (0..=255).find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits())
 }
 
+/// A float operand as GAS reads one: `2.0`, `.5`, `2.` or `20e-1`, after an
+/// optional `#` and a sign that may stand apart (`- 2.0`). `None` when the
+/// operand does not open like a number.
+pub(super) fn float_operand(op: &str, ln: usize) -> Option<Result<f64, EmuError>> {
+    let text = op.trim();
+    let signed = text.strip_prefix('#').unwrap_or(text).trim_start();
+    let number = signed.strip_prefix(['-', '+']).unwrap_or(signed).trim_start();
+    signed.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')).then(|| {
+        let value = number.parse::<f64>().ok().filter(|_| !number.starts_with(['-', '+']));
+        let value = if signed.starts_with('-') { value.map(|v| -v) } else { value };
+        value.ok_or_else(|| asm_error(ln, &format!("cannot parse '{text}' as a floating-point number")))
+    })
+}
+
 pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 2 {
         return asm_err(ln, "fmov requires 2 operands");
@@ -244,14 +258,8 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // An arrangement in the destination and a float in the source is the
     // vector immediate; a lane anywhere else is the upper-lane move.
     if let Some(d) = parse_vec_operand(ops[0]).filter(|reg| reg.lane.is_none()) {
-        let source = ops[1].trim();
-        let literal = source.strip_prefix('#').unwrap_or(source);
-        if literal
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.')
-        {
-            return encode_simd_fmov_imm(&d, literal, ln);
+        if let Some(value) = float_operand(ops[1], ln) {
+            return encode_simd_fmov_imm(&d, value?, ops[1], ln);
         }
     }
     if ops.iter().any(|o| parse_vec_operand(o).is_some()) {
@@ -275,17 +283,8 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // rather than a register. Only the 8-bit VFP immediates encode;
     // everything else points the student at the data-section fallback.
     let op2 = ops[1].trim();
-    let imm_text = op2.strip_prefix('#').unwrap_or(op2);
-    if !imm_text.is_empty()
-        && imm_text
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.')
-    {
-        let value: f64 = imm_text.parse().map_err(|_| {
-            asm_error(ln, &format!("cannot parse '{op2}' as an FMOV float immediate"))
-        })?;
-        let Some(imm8) = fmov_imm8(value) else {
+    if let Some(value) = float_operand(op2, ln) {
+        let Some(imm8) = fmov_imm8(value?) else {
             let fallback = if wd == FpWidth::D { ".double" } else { ".float" };
             return asm_err(
                 ln,
@@ -300,9 +299,6 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 
     // General source is the GP -> FP direction: `fmov d0, x0`, `fmov s0, w0`.
     if let Ok((rn, sf)) = parse_register(ops[1], ln) {
-        if ops[1].trim().eq_ignore_ascii_case("sp") {
-            return asm_err(ln, "fmov cannot read sp");
-        }
         return encode_fmov_general(rn, sf, wd, fd, true, ln);
     }
 
@@ -362,7 +358,7 @@ pub(super) fn encode_fp_unary(ops: &[&str], name: &str, ln: usize) -> Result<u32
     Ok(0x1E20_4000 | fp_ftype(width, ln)? | (opcode << 15) | ((fn_ as u32) << 5) | (fd as u32))
 }
 
-/// FCVT converts between the S and D views: `fcvt d0, s1` widens (exact),
+/// FCVT converts between the H, S and D views: `fcvt d0, s1` widens (exact),
 /// `fcvt s0, d1` narrows (rounds). The ftype field names the SOURCE width
 /// and the opcode's low bits name the destination width.
 pub(super) fn encode_fcvt(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
@@ -371,19 +367,23 @@ pub(super) fn encode_fcvt(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     }
     let FpReg { idx: fd, width: wd } = parse_fp_register(ops[0], ln)?;
     let FpReg { idx: fn_, width: wn } = parse_fp_register(ops[1], ln)?;
-    if wd == wn {
-        return asm_err(
-            ln,
-            "fcvt converts between widths: one operand must be an S register and the other a D register (use fmov to copy at the same width)",
-        );
-    }
-    if matches!(wd, FpWidth::B | FpWidth::Q) {
-        let advice = "fcvt converts between s and d registers: write one of each";
-        return Err(gas_refusal(ln, "operand mismatch", "fcvt", ops, advice));
-    }
     // 1-source with opcode 0b0001 followed by dest-type; ftype = source width.
-    let opcode: u32 = if wd == FpWidth::D { 0b000101 } else { 0b000100 };
-    Ok(0x1E20_4000 | fp_ftype(wn, ln)? | (opcode << 15) | ((fn_ as u32) << 5) | (fd as u32))
+    let field = |width| match width {
+        FpWidth::S => Some(0b00),
+        FpWidth::D => Some(0b01),
+        FpWidth::H => Some(0b11),
+        FpWidth::B | FpWidth::Q => None,
+    };
+    match (field(wd), field(wn)) {
+        (Some(to), Some(from)) if to != from => {
+            Ok(0x1E22_4000 | (from << 22) | (to << 15) | ((fn_ as u32) << 5) | (fd as u32))
+        }
+        _ => {
+            let advice = "fcvt converts between widths: write two different ones of s, d and h, as in \
+                 `fcvt d0, s1` (use fmov to copy at the same width)";
+            Err(gas_refusal(ln, "operand mismatch", "fcvt", ops, advice))
+        }
+    }
 }
 
 pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u32, EmuError> {
@@ -394,14 +394,15 @@ pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u3
     // `fcmp d0, #0.0` names no second register: opc bit 3 set, Rm zero.
     // GAS takes any spelling whose bits are zero (`0.00`, `0e0`, the hex
     // pattern `0x0`), so -0.0, with its sign bit set, is refused.
-    let imm = ops[1].trim().trim_start_matches('#');
+    let imm = ops[1].trim().trim_start_matches('#').trim_start();
+    let number = float_operand(imm, ln);
     let bits = match imm.strip_prefix("0x") {
         Some(hex) => u64::from_str_radix(hex, 16).ok(),
-        None => imm.parse::<f64>().ok().map(f64::to_bits),
+        None => number.as_ref().and_then(|value| value.as_ref().ok()).map(|value| value.to_bits()),
     };
     let (fm, zero) = if bits == Some(0) {
         (0, 0b01000)
-    } else if imm.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
+    } else if number.is_some() {
         let name = if signaling { "fcmpe" } else { "fcmp" };
         let advice = format!(
             "{name} compares with a register or with zero only: put {imm} in another register with \
@@ -1061,7 +1062,7 @@ mod tests {
         let widen = assemble("fcvt d0, s1").unwrap();
         assert_eq!(widen[0], 0x1E22_C020);
         match crate::decoder::decode(widen[0]).unwrap() {
-            crate::decoder::Instruction::FpCvt { fd, fn_, widen: true } => {
+            crate::decoder::Instruction::FpCvt { fd, fn_, from: 4, to: 8 } => {
                 assert_eq!((fd, fn_), (0, 1));
             }
             other => panic!("expected widening FpCvt, got {other:?}"),
@@ -1069,7 +1070,7 @@ mod tests {
         let narrow = assemble("fcvt s0, d1").unwrap();
         assert_eq!(narrow[0], 0x1E62_4020);
         match crate::decoder::decode(narrow[0]).unwrap() {
-            crate::decoder::Instruction::FpCvt { fd, fn_, widen: false } => {
+            crate::decoder::Instruction::FpCvt { fd, fn_, from: 8, to: 4 } => {
                 assert_eq!((fd, fn_), (0, 1));
             }
             other => panic!("expected narrowing FpCvt, got {other:?}"),
