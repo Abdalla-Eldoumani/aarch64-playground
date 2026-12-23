@@ -82,9 +82,11 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
   // The hub is a render behind the machine, and further behind on a slow
   // computer, so what a run printed is in the first hub made after its end.
   const runToHalt = async () => {
+    const run = machine.current.run();
+    if (!run) return;
     const startedAt = Date.now();
     let end: { hub: EmulatorState; at: number } | null = null;
-    void machine.current.run().then(() => {
+    void run.then(() => {
       end = { hub: machine.current, at: Date.now() };
     });
     const behind = () =>
