@@ -149,9 +149,11 @@ and wzr, w2, wzr, lsl 2
 and wzr, w4, w2
 and wzr, w4, w4
 and x1, x1, -3
+and x1, x1, lab
 and x1, x1, x1
 and x1, x1, x1, lsr 2
 and x1, x3, -3
+and x1, x3, lab
 and x1, x3, x1
 and x1, x3, x3
 and x1, xzr, xzr, lsr 2
@@ -167,7 +169,9 @@ ands w2, w4, wzr
 ands w4, w2, w2
 ands w4, wzr, w4
 ands wzr, w2, -3
+ands x1, x1, lab
 ands x1, x1, x1
+ands x1, x3, lab
 ands x1, xzr, x3
 ands x3, x1, -3
 ands xzr, x3, xzr
@@ -515,10 +519,12 @@ eor w4, w4, w4
 eor wzr, w2, wzr, lsl 2
 eor wzr, w4, w4
 eor x1, x1, -3
+eor x1, x1, lab
 eor x1, x1, x1
 eor x1, x1, x1, lsr 2
 eor x1, x1, x3
 eor x1, x3, -3
+eor x1, x3, lab
 eor x1, x3, x3
 eor x1, xzr, x3
 eor x1, xzr, xzr, lsr 2
@@ -1049,6 +1055,7 @@ mneg x3, x3, x1
 mneg xzr, xzr, x1
 mov sp, -16
 mov sp, -3
+mov sp, lab
 mov sp, sp
 mov sp, x1
 mov sp, x3
@@ -1260,15 +1267,18 @@ orr w4, w2, -3
 orr w4, w2, w2
 orr w4, w2, w4
 orr w4, w4, -3
+orr w4, w4, lab
 orr w4, w4, w2
 orr w4, w4, w4
 orr wzr, w2, wzr, lsl 2
 orr wzr, w4, w2
 orr wzr, wzr, w4
 orr x1, x1, -3
+orr x1, x1, lab
 orr x1, x1, x1
 orr x1, x1, x1, lsr 2
 orr x1, x1, x3
+orr x1, x3, lab
 orr x1, x3, x1
 orr x1, xzr, x1
 orr x1, xzr, x3
@@ -1694,30 +1704,36 @@ tbz x1, 5, lab
 tbz x3, 40, lab
 tbz xzr, 3, lab
 tst w2, -3
+tst w2, lab
 tst w2, w2
 tst w2, w2, lsl 5
 tst w2, w4
 tst w2, wzr
 tst w4, -3
+tst w4, lab
 tst w4, w2
 tst w4, w4
 tst w4, wzr
 tst wzr, -3
+tst wzr, lab
 tst wzr, w2
 tst wzr, w4
 tst wzr, wzr
 tst wzr, wzr, lsl 0
 tst x1, -3
+tst x1, lab
 tst x1, x1
 tst x1, x1, lsl 33
 tst x1, x3
 tst x1, xzr
 tst x3, -3
+tst x3, lab
 tst x3, x1
 tst x3, x3
 tst x3, xzr
 tst xzr, -3
 tst xzr, 4096
+tst xzr, lab
 tst xzr, x1
 tst xzr, x1, lsl 2
 tst xzr, x3
@@ -3458,22 +3474,6 @@ strb x1, [x1, sp, lsl 0]
 strb x1, [x1, sp]
 strh x1, [x1, sp, lsl 0]
 strh x1, [x1, sp]
-[invalid immediate]
-and x1, x1, lab
-and x1, x3, lab
-ands x1, x1, lab
-ands x1, x3, lab
-eor x1, x1, lab
-eor x1, x3, lab
-orr w4, w4, lab
-orr x1, x1, lab
-orr x1, x3, lab
-tst w2, lab
-tst w4, lab
-tst wzr, lab
-tst x1, lab
-tst x3, lab
-tst xzr, lab
 [constant expression required at operand 4 -- `...']
 bfi x1, w2, 3, lab
 bfi x1, x1, 3, lab
@@ -3590,6 +3590,12 @@ mov sp, v1.d[1]
 mov sp, xzr
 sub sp, xzr, w2
 sub sp, xzr, x1
+[invalid floating-point constant at operand 2 -- `...']
+fmov d1, (1+1)
+fmov d1, lab
+fmov s1, lab
+fmov v1.2d, (1+1)
+fmov v1.4s, lab
 [constant expression required at operand 2 -- `...']
 ccmn x1, sp, 3, eq
 ccmn x1, sp, lab, eq
@@ -3610,11 +3616,21 @@ svc -1
 svc -3
 svc 65536
 svc 70000
+[invalid expression in the address at operand 2 -- `...']
+ldr d1, [x3], :lo12:lab
+ldr x1, [x3], :lo12:lab
+ldrb w2, [x3], #:lo12:lab
+str w2, [x3], :lo12:lab
 [shift amount out of range 0 to 16 at operand 2 -- `...']
 movk w2, 5, lsl 32
 movk wzr, 5, lsl 32
 movz w2, 5, lsl 32
 movz wzr, 5, lsl 32
+[unexpected characters following instruction at operand 2 -- `...']
+fcmp d1, (0)
+fcmpe s1, (0)
+fmov d1, 1+1
+fmov s1, 4-2
 [unexpected register type at operand 2 -- `...']
 scvtf d1, sp
 scvtf s1, sp
@@ -3624,14 +3640,6 @@ ucvtf s1, sp
 adds x1, x3, :lo12:lab
 and x1, x3, :lo12:lab
 sub x1, x3, :lo12:lab
-[immediate cannot be moved by a single instruction]
-mov sp, 'a'
-mov sp, 5
-mov sp, lab
-[invalid floating-point constant at operand 2 -- `...']
-fmov d1, lab
-fmov s1, lab
-fmov v1.4s, lab
 [relocation not allowed at operand 2 -- `...']
 ldr x1, [x3, :lo12:lab]!
 ldur x1, [x3, :lo12:lab]
@@ -3642,8 +3650,15 @@ mov x1, :lo12:lab
 [expected an integer or predicate register at operand 1 -- `...']
 ands sp, x1, -3
 ands sp, x1, lab
+[immediate cannot be moved by a single instruction]
+mov sp, 'a'
+mov sp, 5
 [relocation not allowed at operand 3 -- `...']
 ldp x1, x2, [x3, :lo12:lab]
 stp x1, x2, [x3, :lo12:lab]
+[immediate zero expected at operand 2 -- `...']
+fcmp d1, 1-1
+[invalid expression in the address at operand 3 -- `...']
+ldp x1, x3, [x3], :lo12:lab
 [this relocation modifier is not allowed on this instruction at operand 2 -- `...']
 movz x1, :lo12:lab
