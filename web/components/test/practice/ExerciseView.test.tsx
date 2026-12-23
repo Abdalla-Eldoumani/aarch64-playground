@@ -76,7 +76,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       startStdin?: string;
       showArgs?: boolean;
       onCheck?: (snapshot: unknown) => void;
-      onSourceChange?: (source: string) => void;
+      onSourceChange?: (source: string, typed: boolean) => void;
     },
     ref: Ref<{ getSource: () => string; loadSource: (source: string) => void }>,
   ) {
@@ -94,7 +94,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
     const echo = props.onSourceChange;
     const start = props.startSource ?? "";
     useEffect(() => {
-      echo?.(start);
+      echo?.(start, false);
     }, [echo, start]);
     return (
       <div
@@ -108,8 +108,11 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
         <button type="button" onClick={() => props.onCheck?.(ANSWER.snapshot)}>
           check
         </button>
-        <button type="button" onClick={() => props.onSourceChange?.(TYPED_SOURCE)}>
+        <button type="button" onClick={() => props.onSourceChange?.(TYPED_SOURCE, true)}>
           type
+        </button>
+        <button type="button" onClick={() => props.onSourceChange?.("// a dropped file", false)}>
+          drop
         </button>
       </div>
     );
@@ -341,6 +344,30 @@ describe("ExerciseView saved answers", () => {
     fireEvent.click(screen.getByRole("button", { name: "type" }));
     window.dispatchEvent(new Event("pagehide"));
 
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+  });
+
+  it("keeps the saved answer on leaving when nobody typed what replaced it, and saves that once it stays", () => {
+    saveSource("write-exercise", MY_WORK, 5);
+    vi.useFakeTimers();
+    render(<ExerciseView exercise={writeExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "drop" }));
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: MY_WORK });
+
+    // The page was only in the background: the save it had waiting still comes.
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: "// a dropped file" });
+
+    fireEvent.click(screen.getByRole("button", { name: "type" }));
+    fireEvent.click(screen.getByRole("button", { name: "drop" }));
+    cleanup();
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+    vi.advanceTimersByTime(500);
     expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
   });
 
