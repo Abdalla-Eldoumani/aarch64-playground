@@ -23,6 +23,7 @@ use crate::errors::EmuError;
 use crate::registers::{reg_alias, Condition, CONDITIONS};
 
 mod operands;
+mod shapes;
 mod arith;
 mod bitwise;
 mod fp;
@@ -40,6 +41,8 @@ use simd::*;
 use simd_integer::*;
 use simd_float::*;
 use load_store::*;
+pub(crate) use load_store::access_bytes;
+pub(crate) use shapes::check_line;
 use branch::*;
 
 /// Assemble ARM64 source text into a vector of 32-bit instruction words.
@@ -325,6 +328,7 @@ fn encode_line(
     labels: &HashMap<String, u64>,
     line_num: usize,
 ) -> Result<u32, EmuError> {
+    check_line(line, &|_| false, line_num)?;
     let (mnemonic, operands) = split_mnemonic(line);
     let mn = mnemonic.to_uppercase();
     let ops: Vec<&str> = if operands.is_empty() {
@@ -428,14 +432,14 @@ fn encode_line(
         "MADD" => encode_mul_accumulate(&ops, false, line_num),
         "MSUB" => encode_mul_accumulate(&ops, true, line_num),
         "MNEG" => encode_mneg(&ops, line_num),
-        "SMULL" => encode_mul_wide(&ops, 0b001, true, 0, false, line_num),
-        "UMULL" => encode_mul_wide(&ops, 0b101, true, 0, false, line_num),
-        "SMULH" => encode_mul_wide(&ops, 0b010, false, 0, false, line_num),
-        "UMULH" => encode_mul_wide(&ops, 0b110, false, 0, false, line_num),
-        "SMADDL" => encode_mul_wide(&ops, 0b001, true, 0, true, line_num),
-        "SMSUBL" => encode_mul_wide(&ops, 0b001, true, 1, true, line_num),
-        "UMADDL" => encode_mul_wide(&ops, 0b101, true, 0, true, line_num),
-        "UMSUBL" => encode_mul_wide(&ops, 0b101, true, 1, true, line_num),
+        "SMULL" => encode_mul_wide(&ops, 0b001, 0, false, line_num),
+        "UMULL" => encode_mul_wide(&ops, 0b101, 0, false, line_num),
+        "SMULH" => encode_mul_wide(&ops, 0b010, 0, false, line_num),
+        "UMULH" => encode_mul_wide(&ops, 0b110, 0, false, line_num),
+        "SMADDL" => encode_mul_wide(&ops, 0b001, 0, true, line_num),
+        "SMSUBL" => encode_mul_wide(&ops, 0b001, 1, true, line_num),
+        "UMADDL" => encode_mul_wide(&ops, 0b101, 0, true, line_num),
+        "UMSUBL" => encode_mul_wide(&ops, 0b101, 1, true, line_num),
         "SMNEGL" => encode_mneg_wide(&ops, 0b001, line_num),
         "UMNEGL" => encode_mneg_wide(&ops, 0b101, line_num),
         "NEG" => encode_neg(&ops, false, line_num),
@@ -612,14 +616,26 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
 }
 
 /// A line as GAS quotes it back after an error: the mnemonic lowercased,
-/// the spaces after its commas squeezed out.
+/// the spaces around its commas squeezed out, a character as its number.
 fn gas_echo(mnemonic: &str, operands: &str) -> String {
     let mnemonic = mnemonic.to_ascii_lowercase();
     if operands.is_empty() {
         return mnemonic;
     }
-    let squeezed: Vec<&str> = operands.split(',').map(str::trim).collect();
+    let squeezed: Vec<String> = split_operands(operands)
+        .into_iter()
+        .map(|op| match parse_immediate(op, 0) {
+            Ok(value) if op.starts_with('\'') => value.to_string(),
+            _ => op.split(',').map(str::trim).collect::<Vec<_>>().join(","),
+        })
+        .collect();
     format!("{mnemonic} {}", squeezed.join(","))
+}
+
+/// GAS's refusal of an operand: its words, the line it quotes back, and the
+/// playground's advice on a line of its own.
+fn gas_refusal(ln: usize, words: &str, mnemonic: &str, ops: &[&str], advice: &str) -> EmuError {
+    asm_error(ln, &format!("{words} -- `{}'\n{advice}", gas_echo(mnemonic, &ops.join(","))))
 }
 
 /// A branch, address, literal-pool constant, or data slot naming a label

@@ -25,6 +25,20 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         || op2.chars().next().is_some_and(|c| c.is_ascii_digit())
     {
         let imm = parse_immediate(op2, ln)?;
+        // MOVZ and MOVN write register 31 as xzr. Only the bitmask form
+        // reaches sp, so any other number would leave sp as it was.
+        if is_sp_name(ops[0]) {
+            return encode_log_imm_fields(31, rd, imm as u64, sf, 0b01, ln).or_else(|_| {
+                asm_err(
+                    ln,
+                    &format!(
+                        "{}\nsp takes a number through another register: write `mov x9, {op2}`, \
+                         then `mov sp, x9`",
+                        shapes::SP_NUMBER
+                    ),
+                )
+            });
+        }
         if (0..=0xFFFF).contains(&imm) {
             return encode_movzk(&[ops[0], op2], 0b10, ln); // MOVZ
         }
@@ -91,16 +105,13 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     let (rm, rm_sf) = parse_register(op2, ln)?;
     if rm_sf != sf {
         let (x, w) = if sf { (ops[0].trim(), op2) } else { (op2, ops[0].trim()) };
-        return asm_err(
-            ln,
-            &format!(
-                "operand mismatch -- `{}'\n`{x}` is a 64-bit register and `{w}` a 32-bit one, and \
-                 mov copies between registers of one width: write both the same, as in \
-                 `mov w1, w24` for 32 bits or `mov x1, x24` for 64. To widen a signed 32-bit \
-                 value, write `sxtw x1, w3` (`mov w1, w3` already clears the top half of x1)",
-                gas_echo("mov", &ops.join(","))
-            ),
+        let advice = format!(
+            "`{x}` is a 64-bit register and `{w}` a 32-bit one, and mov copies between registers of \
+             one width: write both the same, as in `mov w1, w24` for 32 bits or `mov x1, x24` for \
+             64. To widen a signed 32-bit value, write `sxtw x1, w3` (`mov w1, w3` already clears \
+             the top half of x1)"
         );
+        return Err(gas_refusal(ln, "operand mismatch", "mov", ops, &advice));
     }
     if dst_is_sp || src_is_sp {
         return encode_dp(&[ops[0], op2, "#0"], 0, 0, ln);
@@ -140,6 +151,15 @@ pub(super) fn encode_movzk(ops: &[&str], opc: u8, ln: usize) -> Result<u32, EmuE
                 48 => 3,
                 _ => return asm_err(ln, "MOVZ/MOVK shift must be 0, 16, 32, or 48"),
             };
+            if hw > 1 && !sf {
+                return Err(gas_refusal(
+                    ln,
+                    "shift amount out of range 0 to 16 at operand 2",
+                    ["movn", "", "movz", "movk"][opc as usize],
+                    ops,
+                    "a w register has no bits past 31: shift by 0 or 16, or write an x register",
+                ));
+            }
         } else {
             // Dropping a non-LSL third operand leaves hw = 0, so
             // `movk x0, #0xdead, #16` overwrites the LOW halfword with no
@@ -168,7 +188,7 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
         );
     }
     let (rd, sf) = parse_register(ops[0], ln)?;
-    let (rn, rn_is_x) = parse_register(ops[1], ln)?;
+    let (rn, _) = parse_register(ops[1], ln)?;
     let op3 = ops[2].trim();
     let sf_bit = if sf { 1u32 } else { 0 };
 
@@ -244,21 +264,8 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
     // parse_register folds SP and XZR into 31, but only the EXTENDED form
     // (bit 21 = 1) reads 31 as SP; the shifted form reads XZR, so
     // `add x0, sp, x1` would compute with 0. Route SP to the extended
-    // encoding and reject what no encoding covers, as GAS does.
-    let rd_is_sp = is_sp_name(ops[0]);
-    let rn_is_sp = is_sp_name(ops[1]);
-    if is_sp_name(op3) {
-        return asm_err(
-            ln,
-            "sp cannot be the last operand here; copy it out first (mov xN, sp)",
-        );
-    }
-    if rd_is_sp && s_bit == 1 {
-        return asm_err(
-            ln,
-            "the flag-setting form cannot write sp; drop the s (add/sub) or use another destination",
-        );
-    }
+    // encoding; shapes.rs has refused what no encoding covers.
+    let beside_sp = is_sp_name(ops[0]) || is_sp_name(ops[1]);
     // Extended-register form with an explicit keyword. This is the same
     // encoding the sp path below emits, just with the extend and shift the
     // student wrote instead of the implied UXTX/UXTW #0.
@@ -279,7 +286,7 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
             | (0b01011 << 24) | (1 << 21) | ((rm as u32) << 16)
             | (option << 13) | ((amount as u32) << 10) | ((rn as u32) << 5) | (rd as u32));
     }
-    if rd_is_sp || rn_is_sp {
+    if beside_sp {
         // Extended-register form, LSL #0: option = UXTX for X, UXTW for W,
         // the alias GAS emits for `add x0, sp, x1`.
         let mut option: u32 = if sf { 0b011 } else { 0b010 };
@@ -287,17 +294,6 @@ pub(super) fn encode_dp(ops: &[&str], op_bit: u8, s_bit: u8, ln: usize) -> Resul
         if ops.len() == 4 {
             // GAS reads `lsl #0..4` beside sp as this same form, taking the
             // extend from the index register's width; lsr and asr have none.
-            if !sf || !rn_is_x {
-                return asm_err(
-                    ln,
-                    "beside sp, add and sub work on x registers: write the destination and first source as x registers",
-                );
-            }
-            // Register 31 is sp in this form, so a written xzr would mean sp;
-            // only the flag-setting forms keep xzr as their destination (cmp, cmn).
-            if (rn == 31 && !rn_is_sp) || (rd == 31 && !rd_is_sp && s_bit == 0) {
-                return asm_err(ln, "xzr cannot stand beside sp here: in this form register 31 is sp");
-            }
             if shift_bits != 0 {
                 return asm_err(
                     ln,
@@ -351,45 +347,14 @@ pub(super) fn encode_carry(ops: &[&str], sub: bool, set_flags: bool, ln: usize) 
             &format!("{name} takes three registers; there is no immediate form"),
         );
     }
-    reject_sp_operands(ops, ln, name)?;
 
     let (rd, sf) = parse_register(ops[0], ln)?;
-    let (rn, rn_sf) = parse_register(ops[1], ln)?;
-    let (rm, rm_sf) = parse_register(op3, ln)?;
-    // One sf bit covers all three operands, so a mixed-width line has no
-    // encoding: it would silently assemble as whatever the destination said.
-    if rn_sf != sf || rm_sf != sf {
-        let width = if sf { "X" } else { "W" };
-        return asm_err(
-            ln,
-            &format!("{name} needs all three registers the same width (all {width} registers here)"),
-        );
-    }
+    let (rn, _) = parse_register(ops[1], ln)?;
+    let (rm, _) = parse_register(op3, ln)?;
     let sf_bit = if sf { 1u32 } else { 0 };
 
     Ok((sf_bit << 31) | ((sub as u32) << 30) | ((set_flags as u32) << 29)
         | (0b11010000 << 21) | ((rm as u32) << 16) | ((rn as u32) << 5) | (rd as u32))
-}
-
-/// Refuse `sp` anywhere in an instruction whose encoding has no room for
-/// it. `parse_register` collapses SP and XZR to index 31, so a stray `sp`
-/// in a logical, shift, multiply or divide silently computes with ZERO,
-/// a wrong answer with no diagnostic. The add/sub path already routes SP
-/// to the extended encoding; these forms have no such encoding, and GAS
-/// rejects them outright ("expected an integer or zero register").
-pub(super) fn reject_sp_operands(ops: &[&str], ln: usize, mnemonic: &str) -> Result<(), EmuError> {
-    for (i, op) in ops.iter().enumerate() {
-        if is_sp_name(op) {
-            return asm_err(
-                ln,
-                &format!(
-                    "{mnemonic} cannot take sp (operand {}); copy it out first with `mov xN, sp`",
-                    i + 1
-                ),
-            );
-        }
-    }
-    Ok(())
 }
 
 /// Parse the `lsl #12` an add/sub immediate may carry. It is the only
@@ -457,7 +422,6 @@ pub(super) fn encode_mul_div(ops: &[&str], variant: u8, ln: usize) -> Result<u32
     if ops.len() != 3 {
         return asm_err(ln, "MUL/UDIV/SDIV requires 3 operands");
     }
-    reject_sp_operands(ops, ln, "MUL/UDIV/SDIV")?;
     let (rd, sf) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
     let (rm, _) = parse_register(ops[2], ln)?;
@@ -489,7 +453,6 @@ pub(super) fn encode_mul_accumulate(ops: &[&str], subtract: bool, ln: usize) -> 
     if ops.len() != 4 {
         return asm_err(ln, "MADD/MSUB requires 4 operands");
     }
-    reject_sp_operands(ops, ln, "MADD/MSUB")?;
     let (rd, sf) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
     let (rm, _) = parse_register(ops[2], ln)?;
@@ -556,7 +519,7 @@ pub(super) fn encode_cond_compare(
 }
 
 pub(super) fn encode_mul_wide(
-    ops: &[&str], op31: u32, widening: bool, o0: u32, accumulates: bool, ln: usize,
+    ops: &[&str], op31: u32, o0: u32, accumulates: bool, ln: usize,
 ) -> Result<u32, EmuError> {
     // SMULL/UMULL Xd, Wn, Wm  (the SMADDL/UMADDL alias with Ra=XZR)
     // SMULH/UMULH Xd, Xn, Xm  (the top 64 bits of the 128-bit product)
@@ -576,28 +539,10 @@ pub(super) fn encode_mul_wide(
             },
         );
     }
-    reject_sp_operands(ops, ln, names)?;
-    let (rd, rd_x) = parse_register(ops[0], ln)?;
-    let (rn, rn_x) = parse_register(ops[1], ln)?;
-    let (rm, rm_x) = parse_register(ops[2], ln)?;
-    if !rd_x {
-        return asm_err(ln, "the destination must be an X register (the product is 64-bit)");
-    }
-    if widening && (rn_x || rm_x) {
-        return asm_err(ln, "SMULL/UMULL take W source registers (32 x 32 -> 64)");
-    }
-    if !widening && (!rn_x || !rm_x) {
-        return asm_err(ln, "SMULH/UMULH take X source registers");
-    }
-    let ra = if accumulates {
-        let (ra, ra_x) = parse_register(ops[3], ln)?;
-        if !ra_x {
-            return asm_err(ln, "the accumulator must be an X register (the product is 64-bit)");
-        }
-        ra
-    } else {
-        31
-    };
+    let (rd, _) = parse_register(ops[0], ln)?;
+    let (rn, _) = parse_register(ops[1], ln)?;
+    let (rm, _) = parse_register(ops[2], ln)?;
+    let ra = if accumulates { parse_register(ops[3], ln)?.0 } else { 31 };
     Ok((1 << 31)
         | (0b11011 << 24)
         | (op31 << 21)
@@ -614,7 +559,7 @@ pub(super) fn encode_mneg_wide(ops: &[&str], op31: u32, ln: usize) -> Result<u32
     if ops.len() != 3 {
         return asm_err(ln, "SMNEGL/UMNEGL require 3 operands: Xd, Wn, Wm");
     }
-    encode_mul_wide(&[ops[0], ops[1], ops[2], "XZR"], op31, true, 1, true, ln)
+    encode_mul_wide(&[ops[0], ops[1], ops[2], "XZR"], op31, 1, true, ln)
 }
 
 /// Encode `MNEG Rd, Rn, Rm` as `MSUB Rd, Rn, Rm, ZR`. The zero register
@@ -624,7 +569,6 @@ pub(super) fn encode_mneg(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 3 {
         return asm_err(ln, "MNEG requires 3 operands");
     }
-    reject_sp_operands(ops, ln, "MNEG")?;
     let (_, sf) = parse_register(ops[0], ln)?;
     let zr = if sf { "XZR" } else { "WZR" };
     encode_mul_accumulate(&[ops[0], ops[1], ops[2], zr], true, ln)
@@ -1239,7 +1183,7 @@ mod tests {
         let labels = HashMap::new();
         for src in ["adc x0, w1, x2", "adcs w0, w1, x2", "sbc x0, x1, w2"] {
             let err = encode_line(src, 0, &labels, 1).unwrap_err().to_string();
-            assert!(err.contains("same width"), "{src}: {err}");
+            assert!(err.contains("registers of one width"), "{src}: {err}");
         }
     }
 

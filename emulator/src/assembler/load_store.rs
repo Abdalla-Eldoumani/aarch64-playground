@@ -3,17 +3,32 @@
 
 use super::*;
 
+/// How many bytes a single-register load or store moves, `None` for any
+/// other line.
+pub(crate) fn access_bytes(line: &str) -> Option<u64> {
+    let (mnemonic, operands) = split_mnemonic(line);
+    match mnemonic.to_ascii_lowercase().as_str() {
+        "ldrb" | "strb" | "ldrsb" => Some(1),
+        "ldrh" | "strh" | "ldrsh" => Some(2),
+        "ldrsw" => Some(4),
+        "ldr" | "str" => {
+            let register = split_operands(operands).first().copied()?;
+            match parse_register(register, 0) {
+                Ok((_, is_x)) => Some(if is_x { 8 } else { 4 }),
+                Err(_) => Some(parse_fp_register(register, 0).ok()?.width.bytes()),
+            }
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuError> {
     // LDRSB / LDRSH / LDRSW in unsigned-offset form. The target register
-    // width picks between opc=10 (Xt) and opc=11 (Wt). LDRSW only exists
-    // with an Xt target, so reject W there.
+    // width picks between opc=10 (Xt) and opc=11 (Wt).
     if ops.len() < 2 {
         return asm_err(ln, "LDRS* requires at least 2 operands");
     }
     let (rt, target_is_x) = parse_register(ops[0], ln)?;
-    if size == 0b10 && !target_is_x {
-        return asm_err(ln, "LDRSW needs an X register as the destination");
-    }
     let addr_str: String = ops[1..].join(",");
     let am = parse_addressing_mode(addr_str.trim(), ln)?;
     let name = match size {
@@ -402,22 +417,7 @@ pub(super) fn encode_ldst_pair(ops: &[&str], load: u8, signed_words: bool, ln: u
         }
     }
     let (rt, sf) = parse_register(ops[0], ln)?;
-    let (rt2, sf2) = parse_register(ops[1], ln)?;
-    // GAS rejects a mixed-width pair; accepting one takes the width (and
-    // the address scale) from the first register only, so both slots
-    // reload garbage with no message.
-    if sf != sf2 {
-        return asm_err(
-            ln,
-            &format!(
-                "ldp/stp needs both registers the same width: `{}` is {}-bit but `{}` is {}-bit",
-                ops[0].trim(),
-                if sf { 64 } else { 32 },
-                ops[1].trim(),
-                if sf2 { 64 } else { 32 }
-            ),
-        );
-    }
+    let (rt2, _) = parse_register(ops[1], ln)?;
 
     let addr_str: String = ops[2..].join(",");
     let am = parse_addressing_mode(addr_str.trim(), ln)?;
@@ -428,9 +428,6 @@ pub(super) fn encode_ldst_pair(ops: &[&str], load: u8, signed_words: bool, ln: u
         }
     };
 
-    if signed_words && !sf {
-        return asm_err(ln, "LDPSW loads into X registers: ldpsw x1, x2, [x0]");
-    }
     let scale: i64 = if sf && !signed_words { 8 } else { 4 };
     if offset_val % scale != 0 {
         return asm_err(ln, "pair offset must be aligned to register size");
@@ -858,9 +855,9 @@ mod tests {
         // both registers reload garbage.
         let err = assemble("STP X0, W1, [SP, #0]").unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("same width"), "was: {msg}");
-        rejects(assemble("STP W0, X1, [SP, #0]"), "same width");
-        rejects(assemble("LDP X0, W1, [SP, #0]"), "same width");
+        assert!(msg.contains("registers of one width"), "was: {msg}");
+        rejects(assemble("STP W0, X1, [SP, #0]"), "registers of one width");
+        rejects(assemble("LDP X0, W1, [SP, #0]"), "registers of one width");
         assert!(assemble("LDP W2, W3, [SP], #16").is_ok());
     }
 
@@ -960,7 +957,7 @@ mod tests {
 
     #[test]
     fn assemble_ldrsw_requires_x_target() {
-        rejects(assemble("LDRSW W0, [X1, #0]"), "LDRSW needs an X register");
+        rejects(assemble("LDRSW W0, [X1, #0]"), "ldrsw takes an x register there: write `x0`");
         assert!(assemble("LDRSW X0, [X1, #0]").is_ok());
     }
 
