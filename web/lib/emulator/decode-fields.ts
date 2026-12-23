@@ -690,7 +690,10 @@ export function decodeFields(word: number): DecodedWord {
   }
 
   // Load register (literal): opc(2) 011 V 00 imm19 Rt, the `ldr xN, =label` pool path.
+  // The same row holds `ldr dN, label` (V = 1) and ldrsw (opc 10).
   if (bits(w, 29, 27) === 0b011 && bits(w, 25, 24) === 0b00) {
+    const opc = bits(w, 31, 30);
+    const fp = bits(w, 26, 26) === 1;
     return slice(
       w,
       [
@@ -699,7 +702,7 @@ export function decodeFields(word: number): DecodedWord {
         { label: "V", hi: 26, lo: 26, kind: "opcode" },
         { label: "00", hi: 25, lo: 24, kind: "opcode" },
         { label: "imm19", hi: 23, lo: 5, kind: "immediate" },
-        { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(1, bits(x, 4, 0)) },
+        { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => (fp ? `${"sdq"[opc]}${bits(x, 4, 0)}` : xreg(opc, bits(x, 4, 0))) },
       ],
       "Rt",
     );
