@@ -245,9 +245,13 @@ impl Layout {
         evaluate_placed(tokens, &|name| self.place(name, line), (pc as i64, CODE_BASE as i64), line)
     }
 
-    /// Whether every name in an expression is defined on `line` or above it.
-    /// GAS needs a shift amount that early, and leaves other numbers for later.
+    /// Whether GAS has the value of an expression by `line`: every name is
+    /// defined there or above, and no address is compared, which it puts off.
+    /// It needs a shift amount that early, and leaves other numbers for later.
     fn knows(&self, tokens: &[Token], line: usize) -> bool {
+        if compares(tokens) && tokens.iter().any(|t| is_address(t, self, line)) {
+            return false;
+        }
         tokens.iter().filter_map(name_of).all(|name| {
             let label = self.label_lines.get(name).copied();
             let defined = label.or_else(|| first_equate(self.equates.get(name)?).map(|(at, _)| at));
@@ -271,6 +275,12 @@ fn name_of(token: &Token) -> Option<&str> {
         TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) => Some(name),
         _ => None,
     }
+}
+
+/// Whether an expression compares two values or asks whether one is 0.
+fn compares(tokens: &[Token]) -> bool {
+    use TokenKind::{Bang, Equals, Greater, Less};
+    tokens.iter().any(|t| matches!(t.kind, Less | Greater | Equals | Bang))
 }
 
 /// The literal pool and the libc trampolines, sized and placed. A slot is
@@ -1058,12 +1068,7 @@ fn extract_ldr_label_load(
     ) {
         return None;
     }
-    if tail.iter().any(|t| {
-        matches!(
-            t.kind,
-            TokenKind::LBracket | TokenKind::Equals | TokenKind::Hash
-        )
-    }) {
+    if compares(tail) || tail.iter().any(|t| matches!(t.kind, TokenKind::LBracket | TokenKind::Hash)) {
         return None;
     }
     if let TokenKind::Ident(first_name) = &first.kind {
@@ -1298,8 +1303,8 @@ fn lower_operands(line: &str, pc: u64, layout: &Layout, ln: usize) -> Result<Str
             let number = if adrp { last } else { last.trim_start_matches('#') };
             let value = resolve_relocatable_operand(number, &layout.symbols, &layout.equates, pc, ln)? as i64;
             let base = try_evaluate_operand(number, pc, layout, ln)?.map_or(0, |(_, base)| base);
-            if adrp && base < 0 {
-                return Err(err(ln, &format!("`{number}` takes a label from a number, and adrp needs an address: write a label")));
+            if adrp && (base < 0 || compares(&lex(number, ln)?)) {
+                return Err(err(ln, &format!("`{number}` is no address, and adrp needs one: write a label")));
             }
             target = (if base >= CODE_BASE as i64 && !adrp { value - pc as i64 } else { value }).to_string();
         }
@@ -1362,9 +1367,12 @@ fn address_as_zero(line: &str, tokens: &[Token], layout: &Layout, ln: usize) -> 
 /// this line, or one name with a number added.
 fn is_literal(tokens: &[Token], pc: u64, layout: &Layout, line: usize) -> bool {
     match layout.evaluate(tokens, pc, line) {
-        // A number that has a label in it is a distance.
-        Ok((_, 0)) => layout.knows(tokens, line) || !tokens.iter().any(|t| is_address(t, layout, line)),
-        Ok((_, base)) => base >= CODE_BASE as i64,
+        // More labels than one for an address are a distance to be known by now.
+        Ok((_, base)) => {
+            let address = base >= CODE_BASE as i64;
+            let labels = tokens.iter().filter(|t| is_address(t, layout, line)).count();
+            (address || base == 0) && (labels == usize::from(address) || layout.knows(tokens, line))
+        }
         // A name nothing defines, which ld refuses.
         Err(_) => tokens.iter().filter_map(name_of).any(|name| layout.place(name, line).is_none()),
     }
@@ -1479,7 +1487,7 @@ fn rewrite_operand(
         .or_else(|| unhashed.strip_prefix(":LO12:"))
     {
         let name = sym.trim();
-        if is_bare_identifier(name) {
+        if is_bare_identifier(name) && name != "." {
             return match layout.symbols.get(name) {
                 Some(addr) => Ok(format!("{}", addr & 0xFFF)),
                 None => Err(assembler::undefined_label(ln, name)),
