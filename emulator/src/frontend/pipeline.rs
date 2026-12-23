@@ -13,12 +13,12 @@ use crate::assembler;
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
 use crate::errors::EmuError;
 use crate::frontend::expr::evaluate;
-use crate::frontend::lexer::{lex, parse_char_literal, TokenKind};
+use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
 use crate::frontend::parser::parse;
-use crate::frontend::sections::{align_padding, Item, Program, SectionKind, SymbolValue};
+use crate::frontend::sections::{align_padding, Item, Program, SectionKind};
 use crate::hosted::HostTable;
-use crate::layout::HOST_STUB_WINDOW;
+use crate::layout::{ARGV_BASE, HOST_STUB_WINDOW};
 
 /// Result of a hosted-assembly run. `writes` is an ordered list of
 /// (address, bytes) pairs that the loader applies verbatim.
@@ -788,6 +788,9 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                                     .into(),
                             });
                         }
+                        let encode = |line: &str| {
+                            assembler::encode_line_absolute(line, pc, symbols, *original_line)
+                        };
                         let as_written = |e: EmuError, encoded: &str| {
                             let written = prog.written_source.lines().nth(tokens[0].line - 1);
                             let written = strip_leading_labels(written.unwrap_or(""));
@@ -833,7 +836,6 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                                 &|operand| label_offset(operand, prog, layout, pc, *original_line),
                                 *original_line,
                             )
-                            .and_then(|()| check_low12_alignment(&stripped, prog, layout, *original_line))
                             .map_err(|e| as_written(e, &stripped))?;
                             lower_operands(
                                 &stripped,
@@ -844,13 +846,12 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                                 *original_line,
                             )?
                         };
-                        assembler::encode_line_absolute(
-                            &line_text,
-                            pc,
-                            symbols,
-                            *original_line,
-                        )
-                        .map_err(|e| as_written(e, &line_text))?
+                        encode(&line_text)
+                            .or_else(|e| match address_as_zero(&line_text, tokens, layout) {
+                                Some(line) => encode(&line),
+                                None => Err(e),
+                            })
+                            .map_err(|e| as_written(e, &line_text))?
                     };
                     writes.push((pc, word.to_le_bytes().to_vec()));
                     // Record the authoritative pc -> editor-line entry for
@@ -1296,54 +1297,6 @@ fn lower_operands(
     Ok(format!("{mnemonic} {rewritten}"))
 }
 
-/// ld's refusal of a `:lo12:` load or store at an address that is not a
-/// multiple of its size: the instruction has no bits for the remainder. Where
-/// a label lands on the server is known only as far as its own file aligns it
-/// (`Program::aligned`), and not at all in .text, where `ldr x0, label` takes
-/// one word there and two here. Whatever is not sure is let through while an
-/// unscaled offset reaches it. Past that no load has an encoding here, and
-/// the message leaves ld's words out, since ld may not say them.
-fn check_low12_alignment(line: &str, prog: &Program, layout: &Layout, ln: usize) -> Result<(), EmuError> {
-    let Some((_, target)) = line.split_once(":lo12:") else {
-        return Ok(());
-    };
-    let Some(size) = assembler::access_bytes(line) else {
-        return Ok(());
-    };
-    let target = target.split(']').next().unwrap_or_default().trim();
-    let (label, addend) = target.split_at(target.find(['+', '-', ' ']).unwrap_or(target.len()));
-    let Some(SymbolValue::Address { section, .. }) = prog.symbols.get(label) else {
-        return Ok(());
-    };
-    let address = resolve_relocatable_operand(target, &layout.symbols, &layout.equates, 0, ln)?;
-    // A name in the addend may be a distance across code.
-    let sure = *section != SectionKind::Text
-        && !addend.contains(|c: char| c.is_ascii_alphabetic())
-        && !address.is_multiple_of(prog.aligned.get(label).map_or(1, |aligned| size.min(*aligned)));
-    if !sure && (address.is_multiple_of(size) || address & 0xFFF < 256) {
-        return Ok(());
-    }
-    let section = section.name();
-    let named = if prog.globals.contains(label) {
-        format!("symbol `{label}' defined in {section} section")
-    } else {
-        format!("`{section}'")
-    };
-    let words = if sure {
-        format!("relocation truncated to fit: R_AARCH64_LDST{}_ABS_LO12_NC against {named}\n", size * 8)
-    } else {
-        String::new()
-    };
-    let align = if addend.is_empty() { format!("put `.balign {size}` above `{label}`, or ") } else { String::new() };
-    Err(EmuError::LinkError {
-        line: ln,
-        message: format!(
-            "{words}`{target}` is not at a multiple of {size}, the bytes this moves: \
-             {align}load the address with `ldr x9, ={target}` and use `[x9]`"
-        ),
-    })
-}
-
 /// The number GNU as puts in for an operand that is an address, a label or
 /// `.`, alone or with a number: how far it is from the start of its section.
 /// For a global label it puts 0, since filling that in is left to ld. `None`
@@ -1367,6 +1320,32 @@ fn label_offset(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: u
     let Layout { symbols, equates, label_offsets, .. } = layout;
     let value = try_evaluate_operand(operand, pc - CODE_BASE, symbols, equates, label_offsets, line);
     Some(value.ok().flatten().unwrap_or(0) as u64)
+}
+
+/// A line whose last operand is an address that became a number, with 0 in
+/// that place, for the three instructions that lose nothing by it: Linux
+/// ignores svc's number, GNU as reads `.` beside fcmp as 0.0, and `mov sp`
+/// then leaves sp alone. The number is a distance from the start of the
+/// section, which the program's joined files may move here, so it is no
+/// reason to refuse the line.
+fn address_as_zero(line: &str, tokens: &[Token], layout: &Layout) -> Option<String> {
+    let (head, number) = line.rsplit_once(' ')?;
+    number.parse::<i64>().ok()?;
+    let head = head.to_ascii_lowercase();
+    let is_address = |t: &Token| match &t.kind {
+        TokenKind::Dot => true,
+        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) => {
+            // By its size, an equate of a label.
+            let equate = || layout.symbols.get(name).is_some_and(|at| (CODE_BASE..ARGV_BASE).contains(at));
+            layout.label_offsets.contains_key(name) || head == "svc" && equate()
+        }
+        _ => false,
+    };
+    match head.as_str() {
+        _ if !tokens.iter().any(is_address) => None,
+        "mov sp," => Some("mov xzr, 0".to_string()),
+        _ => (head == "svc" || head.starts_with("fcmp")).then(|| format!("{head} 0")),
+    }
 }
 
 pub(super) fn is_branch_mnemonic(mn: &str) -> bool {
