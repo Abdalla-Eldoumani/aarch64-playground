@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
-import { at, clobberNoteTexts, place } from "@/lib/emulator/clobber-note";
+import { at, clobberNoteTexts, place, wipedFault } from "@/lib/emulator/clobber-note";
 import { buildDisassembly, listingLength, type DecodedInstruction } from "@/lib/emulator/disassembly";
 import { detectHostedMode } from "@/lib/emulator/emulator";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
@@ -192,6 +192,8 @@ export function useEmulator(start = true): EmulatorState {
   // The clobber note rows the latest snapshot brought: the frames view words
   // a caller reading x19 to x28 at the step that read it.
   const [noteRows, setNoteRows] = useState<number[]>(NO_LINES);
+  // Every note since the assemble: a fault may come steps after the read.
+  const programNotesRef = useRef<number[]>([]);
   const [instructions, setInstructions] = useState<DecodedInstruction[]>([]);
   const [codeBase, setCodeBase] = useState(0x400000);
   const [memoryRegions, setMemoryRegions] = useState<MemoryRegion[]>([]);
@@ -324,6 +326,7 @@ export function useEmulator(start = true): EmulatorState {
     const rows = snap.clobberNotes?.length ? snap.clobberNotes : NO_LINES;
     setNoteRows(rows);
     if (rows.length) {
+      programNotesRef.current.push(...rows);
       appendNotes(clobberNoteTexts(rows, workspaceRef.current));
       // Rows for x19 to x28 are a caller reading what a call left changed,
       // worded in a chunk of their own.
@@ -448,6 +451,7 @@ export function useEmulator(start = true): EmulatorState {
       }
       sourceRef.current = source;
       workspaceRef.current = workspace;
+      programNotesRef.current = [];
       // A run on the old program ends here, as a reset ends it, so a Run
       // pressed after the assemble starts on the new one.
       runningRef.current = false;
@@ -626,13 +630,15 @@ export function useEmulator(start = true): EmulatorState {
     const snap = snapRef.current;
     const cards = snap?.frames?.[5] ? frameCards : null;
     const ctx = snap && cards?.cardContext(snap.frames ?? null, frameLayoutRef.current, programLines);
-    const said = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
+    const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
+    const said = strayed || wipedFault(message, line, programNotesRef.current, workspaceRef.current);
     const text = said ? said.error : message;
     const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
     setError(shown);
     if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);
     setErrorCard(said ? { error: shown, card: said.card } : null);
-    if (said && note && cards) appendNotes([cards.plain(said.card)]);
+    // A wiped register's note is in the console already, from the snapshot.
+    if (strayed && note && cards) appendNotes([cards.plain(strayed.card)]);
     return shown;
   }, [appendNotes, programLines]);
 
