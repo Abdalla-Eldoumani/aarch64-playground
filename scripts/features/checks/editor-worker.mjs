@@ -1,5 +1,6 @@
 // The editor's worker loads and answers. It is what finds the web addresses in a program, so a link on the screen is
 // its answer. The page keeps quiet about a broken worker for ten seconds, and few checks stay that long to hear it.
+// One case passes here: when the browser refuses to make a worker at all, the editor finds the links in the page itself.
 import { ADD2 } from "../programs.mjs";
 import { is } from "../say.mjs";
 
