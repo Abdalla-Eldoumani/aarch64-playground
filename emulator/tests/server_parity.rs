@@ -824,6 +824,104 @@ main:
     assert_eq!(out, "5 0\n");
 }
 
+// Linux maps whole pages, so on the servers a load of any width goes on to
+// the end of the last page of a section, however little of the page the
+// section fills: each of these ended with exit 0 from the GNU toolchain's
+// build. The ones across the page's end stop here, and there with exit 139,
+// but for .data's, where .bss comes next. Nothing is stored in the page
+// first, which would map it here.
+#[test]
+fn a_load_of_any_width_reads_to_the_end_of_a_sections_last_page() {
+    let loads = [
+        (1, "ldrb    w1"), (2, "ldrh    w1"), (2, "ldrsh   x1"), (2, "ldr     h0"),
+        (4, "ldr     w1"), (4, "ldrsw   x1"), (4, "ldr     s0"), (8, "ldr     x1"), (8, "ldr     d0"),
+        (16, "ldr     q0"), (16, "ld1     {v0.16b}"), (32, "ld1     {v0.4s, v1.4s}"),
+        (8, "ldp     w1, w2"), (8, "ldpsw   x1, x2"), (16, "ldp     x1, x2"),
+        (8, "ldp     s0, s1"), (16, "ldp     d0, d1"), (32, "ldp     q0, q1"),
+    ];
+    let data = "                .skip 5000\ndata_end:\n        .section .rodata\n                .skip 5000\nrodata_end:";
+    let mut wrong = Vec::new();
+    for (width, load) in loads {
+        let body = format!("        {load}, [x9]\n        mov     x0, 1\n{PRINT_X0}");
+        let source = small_program(data, "                .skip 5000\nbss_end:", &body) + "text_end:\n";
+        let image = assemble_hosted(&source, &Cpu::new().host).expect("assemble");
+        for label in ["data_end", "rodata_end", "bss_end", "text_end"] {
+            let end = image.symbols[label];
+            let page_end = end.next_multiple_of(4096);
+            for at in [end - width, end - 1, end, end + 100, page_end - width, page_end - 1] {
+                let mut cpu = Cpu::new();
+                cpu.load_linked_image(&image).expect("load");
+                cpu.regs.write_gpr(9, true, at);
+                // The first four pages of .text are always mapped here.
+                let past = at + width > page_end && label != "text_end";
+                // The watch panel calls an address readable when a load is.
+                assert_eq!((at..at + width).all(|byte| cpu.mem.is_mapped(byte)), !past, "{load}, {at:#x}");
+                cpu.run_until_break(2_000_000).expect("run");
+                let message = cpu.abort_message.clone().unwrap_or_default();
+                if past != message.starts_with("memory fault") || past != cpu.take_stdout().is_empty() {
+                    wrong.push(format!("{load}, [{label} + {}]: {message}", at as i64 - end as i64));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} loads:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// Slips that send a load far outside its array. Each stopped with exit 139
+// from the GNU toolchain's build, so none may find zeros between .data and
+// .bss here and print a sum, an element or a length. Only strlen's sometimes
+// ended there: what lies 50000 bytes on changes from run to run.
+#[test]
+fn a_load_far_outside_an_array_stops_the_program() {
+    let data = "nums:           .word 4, 8, 15, 16, 23, 42\ntable:          .skip 800";
+    let slips = [
+        ("250000 typed as the count of six", 0x60_1000, r#"
+        ldr     x0, =infmt
+        ldr     x1, =arr
+        bl      scanf
+        ldr     x9, =arr
+        ldr     x10, [x9]
+        ldr     x9, =nums
+        mov     x0, 0
+sum:    ldrsw   x11, [x9], 4
+        add     x0, x0, x11
+        subs    x10, x10, 1
+        b.gt    sum"#),
+        ("an index scaled twice", 0x60_16a0, r#"
+        ldr     x9, =table
+        mov     x10, 90
+        lsl     x10, x10, 3
+        ldr     x0, [x9, x10, lsl 3]"#),
+        ("an index of -20000", 0x6e_c780, r#"
+        ldr     x9, =arr
+        ldr     x10, =-20000
+        ldrsw   x0, [x9, x10, lsl 2]"#),
+        ("strlen 50000 bytes on", 0x60_c358, r#"
+        ldr     x0, =nums
+        ldr     x10, =50000
+        add     x0, x0, x10
+        bl      strlen"#),
+        ("a search for a byte that is not there", 0x60_1000, r#"
+        ldr     x9, =nums
+find:   ldrb    w0, [x9], 1
+        cmp     w0, 200
+        b.ne    find"#),
+    ];
+    let mut wrong = Vec::new();
+    for (slip, address, body) in slips {
+        let mut cpu = Cpu::new();
+        let image = assemble_hosted(&small_program(data, "", &format!("{body}\n{PRINT_X0}")), &cpu.host).expect("assemble");
+        cpu.load_linked_image(&image).expect("load");
+        cpu.push_stdin(b"250000\n");
+        cpu.run_until_break(2_000_000).expect("run");
+        let message = cpu.abort_message.clone().unwrap_or_default();
+        if !message.contains(&format!("{address:x}, ")) {
+            wrong.push(format!("{slip}: {message:?}, printed {:?}", String::from_utf8_lossy(&cpu.take_stdout())));
+        }
+    }
+    assert!(wrong.is_empty(), "{} programs:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 // gcc ends a function whose last act is a libc call with `b printf`, a
 // sibling call: printf returns straight to that function's caller. The
 // linker only redirected `bl`, so the branch had no target in reach.
@@ -2361,6 +2459,41 @@ fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
     }
 }
 
+// The servers map .rodata read-only beside .text: a store into it, by an
+// instruction or a library call, is a segmentation fault (exit 139 from the
+// GNU toolchain's build of each), and what is there stays as written.
+#[test]
+fn a_store_into_rodata_is_a_segmentation_fault() {
+    let rodata = "        .section .rodata\nword:           .string \"hi,there\"\n                .skip 8192";
+    let call = |name: &str, x1: &str| format!("        mov     x0, x19\n        {x1}\n        mov     x2, 2\n        bl      {name}");
+    let stores = [
+        ("this store", 1, "        mov     w10, 73\n        strb    w10, [x19, 1]".to_string()),
+        ("this store", 4104, "        str     xzr, [x19, 4104]".to_string()),
+        ("strcpy", 0, call("strcpy", "ldr     x1, =fmt")),
+        ("strtok", 2, "        mov     w1, 44\n        str     w1, [sp, 16]\n        mov     x0, x19\n        add     x1, sp, 16\n        bl      strtok".to_string()),
+        ("memset", 0, call("memset", "mov     w1, 73")),
+        ("scanf", 0, "        ldr     x0, =infmt\n        mov     x1, x19\n        bl      scanf".to_string()),
+    ];
+    for (who, offset, store) in stores {
+        let body = format!("        ldr     x19, =word\n        mov     x0, 1\n{PRINT_X0}{store}");
+        let mut cpu = Cpu::new();
+        let image = assemble_hosted(&small_program(rodata, "", &body), &cpu.host).expect("assemble");
+        cpu.load_linked_image(&image).expect("load");
+        cpu.push_stdin(b"5\n");
+        assert!(cpu.run_until_break(2_000_000).expect("run").halted, "{store}: halts");
+        let message = cpu.abort_message.clone().unwrap_or_default();
+        let word = cpu.resolve_label("word").unwrap();
+        let address = word + offset;
+        assert!(
+            message.starts_with(&format!("Segmentation fault\n{who} tried to write to 0x{address:x}, read-only data: ")),
+            "{store}: {message}"
+        );
+        assert!(message.contains(".rodata") && message.ends_with("under .data"), "{store}: says what to write: {message}");
+        assert_eq!(cpu.mem.read_bytes(word, 9).unwrap(), b"hi,there\0", "{store}: the string stays");
+        assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "1\n", "{store}: the output stays");
+    }
+}
+
 // A loop that never stops filling an array, upwards or downwards, dies soon
 // after it leaves the program's memory, not at the playground's step ceiling.
 #[test]
@@ -2379,6 +2512,17 @@ fn a_loop_that_leaves_an_array_for_good_is_a_segmentation_fault() {
         );
         assert!(message.contains("a loop ran outside its array"), "{array}: {message}");
     }
+}
+
+// A library call given more than its array holds has no index to check, so
+// the message names the count and the string instead of a loop.
+#[test]
+fn a_library_call_that_runs_past_its_array_names_the_count() {
+    let body = "        ldr     x0, =arr\n        mov     w1, 0\n        ldr     x2, =40000\n        bl      memset";
+    let (_, message) = run_expect_halt_message(&small_program("", "", body));
+    assert!(message.starts_with("Segmentation fault\nmemset tried to write to 0x701000, "), "{message}");
+    assert!(message.contains("wrote more than the array holds") && message.contains("the count"), "{message}");
+    assert!(!message.contains("loop"), "{message}");
 }
 
 // What the servers map around what a program asked for, so a loop that goes
@@ -2419,6 +2563,56 @@ fn stores_into_memory_the_servers_map_still_run() {
     assert!(stopped.is_empty(), "stopped here and not on the servers:\n{}", stopped.join("\n\n"));
 }
 
+// Where each allowance in `layout::writable` ends: the last byte a first
+// store lands on, and the next one, which faults. The servers land no store
+// further out, but for three: before argv's page, since argv is on the stack
+// there, before the page in front of a malloc block when glibc has put a stdio
+// buffer there, and past the stdio words, which are among the C library's own
+// data. A load goes less far: around .data and .bss it reads zeros in their
+// own pages alone, neither before them nor between them.
+#[test]
+fn each_allowance_outside_a_programs_memory_ends_where_the_layout_says() {
+    let malloc = "mov     x0, 40\n        bl      malloc\n        mov     x9, x0";
+    let stores = [
+        ("", "ldr     x9, =v", -512, -513),
+        ("", "ldr     x9, =arr", 4095, 4096),
+        // .data fills most of a page, so the servers' .bss ends in the next.
+        ("                .skip 4000", "ldr     x9, =arr", 8191, 8192),
+        ("", "ldr     x9, =stdin", 8191, 8192),
+        ("", "mov     x9, x1", 12287, 12288),
+        ("", "mov     x9, x1", -4096, -4097),
+        ("", malloc, -4096, -4097),
+        ("", malloc, (16 << 20) - 1, 16 << 20),
+        ("", "add     x9, x29, 32", 8191, 8192),
+        ("", "add     x9, x29, 32", -(8 << 20) - 4096, -(8 << 20) - 4097),
+    ];
+    let loads = [
+        ("", "ldr     x9, =v", 0, -1),
+        ("", "ldr     x9, =v", 4095, 4096),
+        ("", "ldr     x9, =arr", 0, -1),
+        ("", "ldr     x9, =arr", 4095, 4096),
+        ("                .skip 4000", "ldr     x9, =arr", 4095, 4096),
+        ("", "ldr     x9, =stdin", 8191, 8192),
+    ];
+    let mut wrong = Vec::new();
+    for (insn, fault, edges) in [("strb", "Segmentation fault\nthis store tried", &stores[..]), ("ldrb", "memory fault: ", &loads[..])] {
+        for &(data, base, lands, faults) in edges {
+            for (offset, says, prints) in [(lands, "", "1\n"), (faults, fault, "")] {
+                let body = format!("        {base}\n        ldr     x10, ={offset}\n        {insn}    w10, [x9, x10]\n        mov     x0, 1\n{PRINT_X0}");
+                let mut cpu = Cpu::new();
+                let image = assemble_hosted(&small_program(data, "", &body), &cpu.host).expect("assemble");
+                cpu.load_linked_image(&image).expect("load");
+                cpu.run_until_break(2_000_000).expect("run");
+                let message = cpu.abort_message.clone().unwrap_or_default();
+                if !message.starts_with(says) || cpu.take_stdout() != prints.as_bytes() {
+                    wrong.push(format!("{insn} {base}, {offset}{data}: {message:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} accesses:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 // Linux fails a system call that would store where the program has no
 // memory: x0 is -14 (EFAULT), nothing is written or read, and the program
 // runs on, so the scanf after it still gets the 5.
@@ -2428,6 +2622,7 @@ fn a_system_call_storing_where_the_program_has_no_memory_returns_efault() {
     let calls = [
         read("mov     x1, 0"),
         read("adr     x1, main"),
+        read("ldr     x1, =fmt"),
         read("ldr     x1, =0x100000000"),
         "        mov     x0, 0\n        mov     x1, 8\n        mov     x2, 0\n        mov     x8, 278".to_string(), // getrandom
         "        mov     x0, 1\n        mov     x1, 0\n        mov     x8, 113".to_string(), // clock_gettime
@@ -2452,6 +2647,7 @@ fn a_jump_where_there_is_no_code_is_a_segmentation_fault() {
     let jumps = [
         "        bl      code".to_string(),
         "        ldr     x9, =arr".to_string(),
+        "        ldr     x9, =v\n        sub     x9, x9, 8".to_string(),
         format!("        add     x9, sp, 16\n{spell}"),
         format!("        mov     x0, 64\n        bl      malloc\n        mov     x9, x0\n{spell}"),
         "        mov     x9, 0".to_string(),

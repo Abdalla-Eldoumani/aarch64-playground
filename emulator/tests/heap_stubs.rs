@@ -66,6 +66,51 @@ main:
     assert_eq!(stdout_of(&mut cpu), "7 0 1\n");
 }
 
+// A block nothing has written yet reads as zeros on the servers, so realloc
+// carries it over and every other call or load that reads one goes on.
+#[test]
+fn a_block_nothing_has_written_reads_as_zeros() {
+    let realloc = "mov     x1, 20000\n        bl      realloc\n        ldr     x1, [x0, 16000]";
+    let cases = [
+        ("", realloc, "0"),
+        ("str     x0, [x0, 8]", "mov     x1, 20000\n        bl      realloc\n        ldr     x1, [x0, 4096]", "0"),
+        ("", "ldr     x1, [x0, 8192]", "0"),
+        ("", "bl      strlen\n        mov     x1, x0", "0"),
+        ("", "ldr     x1, =hi\n        bl      strcat\n        bl      puts\n        mov     x1, 1", "hi\n1"),
+        ("", "add     x1, x0, 4096\n        ldr     x0, =slot\n        mov     x2, 8\n        bl      memcpy\n        ldr     x1, [x0]", "0"),
+        ("", "mov     x1, x0\n        mov     x0, 1\n        mov     x2, 3\n        mov     x8, 64\n        svc     0\n        mov     x1, x0", "\0\0\x003"),
+    ];
+    for (first, then, out) in cases {
+        let src = format!(
+            r#"
+        .data
+fmt:    .string "%ld\n"
+hi:     .string "hi"
+        .balign 8
+slot:   .dword 5
+        .text
+        .global main
+main:
+        stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        mov     x0, 9000
+        bl      malloc
+        {first}
+        {then}
+        ldr     x0, =fmt
+        bl      printf
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+"#
+        );
+        let mut cpu = load(&src);
+        assert!(cpu.run_until_break(1_000_000).expect("run").halted);
+        assert_eq!(cpu.abort_message, None, "{first} {then}");
+        assert_eq!(stdout_of(&mut cpu), format!("{out}\n"), "{first} {then}");
+    }
+}
+
 #[test]
 fn free_of_a_wild_pointer_is_a_calm_halt() {
     let src = r#"
