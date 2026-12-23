@@ -63,7 +63,7 @@ function Card({ callCard: numbers, frames, frameLayout, registers, sp, pc, memor
           style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, transparent)" }}
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span className="text-[13px] font-medium text-[var(--amber)]">{card.title}</span>
+            <span className="min-w-0 text-[13px] font-medium text-[var(--amber)]">{card.title}</span>
             {card.line && <span className="text-[var(--text-secondary)]">{card.line}</span>}
           </div>
           {card.rows.length > 0 && (
