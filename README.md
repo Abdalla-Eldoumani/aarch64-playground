@@ -128,11 +128,16 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
   here. The playground gives no warning, and some of its error messages still
   suggest `;` for comments. Write comments with `//`.
-- **A `:lo12:` load or store from a `.bss` or `.rodata` with no `.balign` of
-  its size.** Where those sections start on the server depends on the rest of
-  the program, so an 8-byte `ldr x1, [x0, :lo12:total]` that builds here may be
-  refused there with `relocation truncated to fit`. Put `.balign 8` before
-  8-byte data, or load the address with `ldr x1, =total`.
+- **A `:lo12:` load or store that is not aligned to its size.** The server's
+  linker refuses `ldr x1, [x0, :lo12:total]` with `relocation truncated to fit`
+  when `total` does not land on a multiple of the 8 bytes the load moves (4 for
+  a `w` register, 2 for `ldrh`). Where it lands there depends on the
+  program's other files, on the startup code, and, for a constant after the
+  code in `.text`, on the length of that code. The playground refuses such a
+  line only when a `.balign` or `.align` above the label settles it: in `.data`,
+  `.section .rodata`, or `.bss`, with no blank line, comment line, or section
+  line between the two. It builds the rest. Put `.balign 8` right above 8-byte
+  data, or load the address with `ldr x1, =total`.
 - **A program with its own `_start`.** Here it runs from `main` when it has
   one and from `_start` when it does not. gcc on the server adds its own
   startup code, which has a `_start` and calls `main`, so a `.global _start`
@@ -254,6 +259,18 @@ m4 on each.
   argument it was not given may crash here and run on the server. Check
   `argc` (`x0` at `main`) before you read an argument, and set a register
   before you read it.
+- **`fcvt` with an `h` register.** On the server `fcvt h1, d1` and
+  `fcvt h1, s1` make a half-precision number. Here the first writes the
+  single-precision one, with no message, and the second stops the program with
+  `unknown instruction`. The other way, `fcvt d1, h1` and `fcvt s1, h1`, builds
+  only on the server. Keep values in `s` and `d` registers.
+- **A label where an instruction takes a number**, such as `mov x9, total` or
+  `add x1, x1, total`. Neither place gives the label's address: both put in how
+  far it is from the start of its section. On the server that is the part of
+  the section the label's own file wrote, and 0 for a label marked `.global`;
+  here it is the whole section. `and`, `orr`, `eor`, `tst`, and `mov sp` build
+  only when that number is a valid mask, so a line may build in one place
+  alone. Load an address with `ldr x9, =total`.
 - **`add` or `sub` with `sp` and a `w` register but no extend**, such as
   `add x0, sp, w1`. The server's assembler reads it as
   `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
