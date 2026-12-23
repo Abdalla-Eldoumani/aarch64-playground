@@ -2,6 +2,7 @@
 
 import MonacoEditor, { type OnMount } from "@monaco-editor/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
@@ -466,7 +467,9 @@ export function Editor({
           language="arm64"
           theme="arm64-dark"
           value={value}
-          onChange={(v) => handleChange(v ?? "")}
+          // Committed at once: a render that lands a key late hands the editor
+          // its older text back, which drops the keys typed since.
+          onChange={(v) => flushSync(() => handleChange(v ?? ""))}
           onMount={handleMount}
           options={{
             // 16px font on mobile kills iOS's focus-zoom behavior; keep
@@ -503,6 +506,10 @@ export function Editor({
             // who wants more contrast. On, Monaco re-checks forced colours at
             // every options update and can swap that theme for its stock one.
             autoDetectHighContrast: false,
+            // The suggestion list opens on Ctrl+Space and not by itself: open,
+            // it takes the Tab and arrow keys from someone who is just typing.
+            quickSuggestions: false,
+            suggestOnTriggerCharacters: false,
             // Enter always ends the line. With the stock setting, `mov x0, x1`
             // then Enter accepted `x1` from the open list and the next
             // instruction landed on the same line.
