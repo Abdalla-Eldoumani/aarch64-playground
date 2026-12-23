@@ -48,7 +48,7 @@ const ROUTES = [
     // register a library call wiped, the save on leaving and a list's focus:
     // 213,309 -> 214,165 B locally. Raised 371 B (2026-12-23) for recent
     // programs that hold every file and the rule for a full store: 214,108 ->
-    // 214,479 B locally.
+    // 214,516 B locally.
     limit: 214_724,
   },
   {
@@ -62,7 +62,7 @@ const ROUTES = [
     // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
     // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
     // four as above: 227,343 -> 228,193 B locally. Raised 533 B (2026-12-23)
-    // for the same recent programs as above: 228,137 -> 228,670 B locally.
+    // for the same recent programs as above: 228,137 -> 228,706 B locally.
     limit: 228_818,
   },
 ];
