@@ -14,6 +14,9 @@ import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/compone
 
 interface EditorProps {
   value: string;
+  /** Which file `value` is, for a surface that shows several in turn: each
+   *  path has an undo list of its own. */
+  path?: string;
   /** `typed` marks an edit made in the editor: a key, a paste, an undo, a
    *  completion. A file dropped on it, or a value set on it, is not one. */
   onChange: (value: string, typed?: boolean) => void;
@@ -34,6 +37,9 @@ interface EditorProps {
    *  parent owns the formatter implementation so the keybinding and
    *  the command-palette entry share one code path. */
   onFormat?: () => void;
+  /** Takes a file dropped here, for a surface that opens it as a program;
+   *  without it the file replaces the text. */
+  onDropFile?: (text: string, name: string) => void;
   /** When true the surface rejects input: Monaco and the phone fallback
    *  both become read-only (embed and checker snapshots). */
   readOnly?: boolean;
@@ -78,7 +84,9 @@ function wantsTouchEditor(): boolean {
 
 export function Editor({
   value,
+  path,
   onChange,
+  onDropFile,
   currentLine,
   currentLineInCall = false,
   breakpoints,
@@ -95,6 +103,9 @@ export function Editor({
 }: EditorProps) {
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
+  // Before each path: the editor's own memory of a path (its caret, its scroll)
+  // outlives the page, and must not meet the next visit's file of that name.
+  const [mount] = useState(() => `editor-${Date.now()}`);
   const decorationsRef = useRef<string[]>([]);
   // Lint markers live in Monaco's marker system (owner "lint"), separate
   // from the decoration pipeline: markers give the yellow squiggle, the
@@ -123,7 +134,7 @@ export function Editor({
   useEffect(() => {
     lintRef.current = wordLint(lintWarnings);
     applyLint();
-  }, [lintWarnings, applyLint]);
+  }, [lintWarnings, applyLint, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
@@ -256,7 +267,20 @@ export function Editor({
   useEffect(() => {
     updateDecorationsRef.current = updateDecorations;
     updateDecorations();
-  }, [updateDecorations]);
+  }, [updateDecorations, path]);
+  // A file that was changed while another one was open: the wrapper hands its
+  // text over only when `value` changes, which two files with the same text
+  // never do, and then the old text would stay on screen.
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+  useEffect(() => {
+    const model = editorRef.current?.getModel();
+    if (!model) return;
+    const text = valueRef.current.replace(/\r\n?/g, "\n");
+    if (model.getValue(monacoRef.current?.editor.EndOfLinePreference.LF) !== text) model.setValue(text);
+  }, [path]);
 
   // Jump-to-error: reveal, place the cursor, and focus so the student
   // lands on the offending line instead of hunting for it. A request made
@@ -359,6 +383,13 @@ export function Editor({
       editor.addCommand(monaco.KeyCode.F9, toggleAtCaret);
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.F8, toggleAtCaret);
 
+      // The wrapper disposes only the file on screen.
+      editor.onDidDispose(() => {
+        for (const model of monaco.editor.getModels()) {
+          if (model.uri.path.startsWith(`/${mount}/`)) model.dispose();
+        }
+      });
+
       // On coarse pointers, the breakpoint gesture is a single tap on the glyph
       // margin. The CSS below widens that margin to 32px so a fingertip lands
       // reliably. An anywhere-on-line long-press would fight text selection.
@@ -385,7 +416,7 @@ export function Editor({
       applyLint();
       applyFocusRequest();
     },
-    [applyLint, applyFocusRequest]
+    [applyLint, applyFocusRequest, mount]
   );
 
   const onDrop = useCallback(
@@ -412,12 +443,14 @@ export function Editor({
       }
       file
         .text()
-        .then((text) => handleChange(text))
+        .then((text) =>
+          onDropFile && validateSource(text) === null ? onDropFile(text, file.name) : handleChange(text),
+        )
         .catch(() => {
           toast.error("could not read the dropped file. drop it again, or paste its contents into the editor");
         });
     },
-    [handleChange, toast],
+    [handleChange, onDropFile, toast],
   );
 
   if (fallback) {
@@ -469,6 +502,7 @@ export function Editor({
           language="arm64"
           theme="arm64-dark"
           value={value}
+          path={path && `${mount}/${path}`}
           // Committed at once: a render that lands a key late hands the editor
           // its older text back, which drops the keys typed since.
           onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush))}
