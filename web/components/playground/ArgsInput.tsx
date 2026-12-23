@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useToast } from "@/components/ui/Toast";
-import { hashString } from "@/lib/playground/recent-programs";
+import { argsKey } from "@/lib/playground/recent-programs";
 import {
   safeGetItem,
   safeRemoveItem,
@@ -18,18 +18,15 @@ export interface ArgsInputProps {
   onChange: (next: string) => void;
 }
 
-const STORE_KEY_PREFIX = "aarch64-playground:args:";
-
 /** The args last used with this main.asm. */
 export function savedArgs(source: string): string {
-  return safeGetItem(STORE_KEY_PREFIX + hashString(source)) ?? "";
+  return safeGetItem(argsKey(source)) ?? "";
 }
 
 /** An emptied args box drops its key rather than storing "". */
 export function saveArgs(source: string, value: string): void {
-  const key = STORE_KEY_PREFIX + hashString(source);
-  if (value) safeSetItem(key, value);
-  else safeRemoveItem(key);
+  if (value) safeSetItem(argsKey(source), value);
+  else safeRemoveItem(argsKey(source));
 }
 
 /**
