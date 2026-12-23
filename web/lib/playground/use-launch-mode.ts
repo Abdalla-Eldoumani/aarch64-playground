@@ -28,6 +28,8 @@ export interface LaunchModeControl {
   mode: LaunchMode;
   /** The same value as a ref, for effects that must not re-subscribe. */
   modeRef: RefObject<LaunchMode>;
+  /** The example this workspace came from, when it came from one. */
+  stem: string | null;
   /** Whether this program has a real answer to the console-or-terminal
    *  question, which is what the run-mode control is offered for. */
   offersControl: boolean;
@@ -68,7 +70,6 @@ export function useLaunchMode({ args, setArgs }: LaunchModeParams): LaunchModeCo
     modeRef.current = mode;
   }, [mode]);
 
-  // The example this workspace came from, when it came from one.
   const [stem, setStem] = useState<string | null>(null);
   // The args the loaded payload carried. With the mode's two seeded forms it
   // is the third value that still counts as a clean args box, so a
@@ -126,6 +127,7 @@ export function useLaunchMode({ args, setArgs }: LaunchModeParams): LaunchModeCo
   return {
     mode,
     modeRef,
+    stem,
     offersControl: stem !== null && exampleFor(stem)?.interactive === true,
     changeMode,
     adoptLaunch,
