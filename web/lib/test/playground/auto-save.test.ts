@@ -14,12 +14,23 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/");
   window.localStorage.clear();
 });
 
+/** The hook's value is set by rerender here. */
+const noop = () => {};
+
+/** Every way a page is left: the background on a phone, a closed tab, another page of the site. */
+function leave(unmount: () => void): void {
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("pagehide"));
+  unmount();
+}
+
 describe("useAutoSave", () => {
   it("writes the stable buffer value to localStorage after the debounce", async () => {
-    const { rerender } = renderHook(({ v }: { v: string }) => useAutoSave(v), {
+    const { rerender } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
       initialProps: { v: "first" },
     });
     rerender({ v: "second" });
@@ -30,7 +41,7 @@ describe("useAutoSave", () => {
   });
 
   it("writes at once when the tab closes or another page opens before the debounce", () => {
-    const { rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v), {
+    const { rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
       initialProps: { v: "first" },
     });
     rerender({ v: "second" });
@@ -42,16 +53,72 @@ describe("useAutoSave", () => {
   });
 
   it("writes at once when a phone puts the page in the background", () => {
-    const { unmount } = renderHook(() => useAutoSave("typed"));
+    const { rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
+      initialProps: { v: "first" },
+    });
+    rerender({ v: "typed" });
     document.dispatchEvent(new Event("visibilitychange"));
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("typed");
     unmount();
   });
 
+  it("keeps the saved work when the page is left with the program as it was handed over", () => {
+    window.localStorage.setItem(CURRENT_KEY, "saved work");
+    // A share link opens with its program; a lesson's link brings one later.
+    leave(renderHook(() => useAutoSave("a shared program", noop)).unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("saved work");
+    const { result, rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
+      initialProps: { v: "saved work" },
+    });
+    result.current("a lesson's program");
+    rerender({ v: "a lesson's program" });
+    leave(unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("saved work");
+  });
+
+  it("writes a handed program the student changed, or stayed with", async () => {
+    window.localStorage.setItem(CURRENT_KEY, "saved work");
+    const { rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
+      initialProps: { v: "a shared program" },
+    });
+    rerender({ v: "a shared program, changed" });
+    leave(unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("a shared program, changed");
+    renderHook(() => useAutoSave("another shared program", noop));
+    await act(async () => {
+      await flushDebounce();
+    });
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("another shared program");
+  });
+
+  it("writes what was typed just before another program was handed over", () => {
+    const { result, rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
+      initialProps: { v: "saved work" },
+    });
+    rerender({ v: "saved work, one more line" });
+    result.current("an example");
+    rerender({ v: "an example" });
+    leave(unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("saved work, one more line");
+  });
+
+  it("writes an edit taken back after it was saved", async () => {
+    const { rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v, noop), {
+      initialProps: { v: "the program" },
+    });
+    rerender({ v: "the program, typo" });
+    await act(async () => {
+      await flushDebounce();
+    });
+    rerender({ v: "the program" });
+    leave(unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("the program");
+  });
+
   it("does not write when disabled, so embedded surfaces never overwrite the saved buffer", async () => {
     window.localStorage.setItem(CURRENT_KEY, "playground work");
     const { rerender } = renderHook(
-      ({ v }: { v: string }) => useAutoSave(v, false),
+      ({ v }: { v: string }) => useAutoSave(v, noop, false),
       { initialProps: { v: "hero program" } },
     );
     rerender({ v: "hero program stepped" });
@@ -62,15 +129,23 @@ describe("useAutoSave", () => {
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
   });
 
-  it("does not write on leaving once it is disabled, as ?embed=1 disables it after the first render", () => {
+  it("never writes on a page opened with ?embed=1, which is still enabled in its first render", async () => {
     window.localStorage.setItem(CURRENT_KEY, "playground work");
+    window.history.replaceState(null, "", "/playground?embed=1");
     const { rerender, unmount } = renderHook(
-      ({ enabled }: { enabled: boolean }) => useAutoSave("a shared program", enabled),
-      { initialProps: { enabled: true } },
+      ({ v, enabled }: { v: string; enabled: boolean }) => useAutoSave(v, noop, enabled),
+      { initialProps: { v: "a shared program", enabled: true } },
     );
-    rerender({ enabled: false });
     window.dispatchEvent(new Event("pagehide"));
-    unmount();
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
+    // A computer so slow that the second render comes after the debounce.
+    await act(async () => {
+      await flushDebounce();
+    });
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
+    rerender({ v: "a shared program", enabled: false });
+    rerender({ v: "a shared program, typed in", enabled: false });
+    leave(unmount);
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
   });
 
