@@ -270,7 +270,7 @@ fn following_the_advice_gives_the_value_the_line_meant() {
                 })
                 .collect();
             let Some((line_meant, given)) = meant(line, &lines) else { continue };
-            let Some(want) = after(&[line_meant.clone()], &given) else { continue };
+            let Some(want) = after(std::slice::from_ref(&line_meant), &given) else { continue };
             let Some(got) = after(&lines, &given) else {
                 wrong.push(format!("`{line}`: {lines:?} does not build"));
                 continue;
