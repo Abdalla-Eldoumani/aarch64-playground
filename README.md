@@ -86,8 +86,8 @@ steps in [Run it locally](#run-it-locally).
 - It counts instructions, not clock cycles, so it cannot tell you how fast code
   runs on a real chip.
 - Limits stop a runaway program instead of freezing the tab: 10 million
-  instructions per run, 32 MiB of memory in use (an 8 MiB stack and a 16 MiB
-  heap), 4 MiB of output, and 32 MiB of text built by m4, counting every
+  instructions per run, an 8 MiB stack, a 16 MiB heap (`malloc` returns 0
+  past it), 4 MiB of output, and 32 MiB of text built by m4, counting every
   round of every line (in GNU m4's order, on the same budget, 1 KiB for each
   macro call plus the text it builds or, when longer, the body it reads, and
   8 bytes for each token m4 reads or text it puts back). Step back reaches
@@ -285,21 +285,33 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
-- **Memory a program may not use.** A store into `.rodata` lands here, and so
-  does one far past the end of a `malloc` block, up to the end of the 16 MiB
-  heap. The server stops both with `Segmentation fault`, the second once it
-  passes the memory glibc took. A system call (`svc`) that reads from an
-  address nothing covers, such as a `write` from `0x100000000`, stops with a
-  memory fault here, where Linux returns -14 and the program goes on. Keep
-  what the program changes in `.data` or `.bss`, and stay inside the block.
+- **Memory a program may not use.** A store up to a page (4,096 bytes)
+  outside the program's data, its `malloc` blocks, or `argv` lands here. The
+  server keeps bytes of the linker's and the C library's own there, and how
+  far a store lands depends on the program: about 32 bytes before the first
+  variable in `.data`, plus 8 for each library function the program calls; at
+  least 16 bytes before the first `malloc` block; and to the end of the page
+  the last variable ends in. Further out the server stops with
+  `Segmentation fault`, and a store that lands there can break a later library
+  call. A store into `.rodata` lands here too, and so does one far past the
+  end of a `malloc` block, up to the end of the 16 MiB heap. The server stops
+  both with `Segmentation fault`, the second once it passes the memory glibc
+  took. The other way round, a store more than a page before `argv` stops here
+  and lands on the server, whose `argv` is on the stack. A system call (`svc`)
+  that reads from an address nothing covers, such as a `write` from
+  `0x100000000`, stops with a memory fault here, where Linux returns -14 and
+  the program goes on. Keep what the program changes in `.data` or `.bss`, and
+  stay inside each array and block.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
 - **Some faults have other words here.** A load from an address nothing
-  covers stops with `memory fault`, and a recursion that runs out of stack
-  with `stack overflow`, where the server says `Segmentation fault` for both.
-  A word that is not an instruction, in `.text` or `.rodata`, stops with
-  `unknown instruction`, where the server says `Illegal instruction`.
+  covers stops with `memory fault`, a load or store in the first 4,096 bytes
+  of memory, where a null pointer points, with `stopped`, and a recursion that
+  runs out of stack with `stack overflow`, where the server says
+  `Segmentation fault` for all three. A word that is not an instruction, in
+  `.text` or `.rodata`, stops with `unknown instruction`, where the server
+  says `Illegal instruction`.
 - **Reading numbers.** `scanf` with `%lf` and `atof` read no hexadecimal float
   (`0x1p3` is 8 on the server and 0 here), `atof` reads neither `inf` nor
   `nan`, and when `%d` meets a lone `-`, glibc takes the `-` while the
