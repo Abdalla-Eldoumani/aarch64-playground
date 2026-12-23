@@ -84,6 +84,9 @@ export function Select({
   const typeahead = useRef<{ buffer: string; at: number }>({ buffer: "", at: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  // A button that turns disabled under the focus drops it to the top of the
+  // page, as a cleared list's does. It keeps the focus until that moves on.
+  const [focused, setFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [placement, setPlacement] = useState<Placement | null>(null);
 
@@ -253,10 +256,13 @@ export function Select({
         aria-controls={open ? `${baseId}-listbox` : undefined}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         aria-label={ariaLabel}
-        disabled={disabled}
+        disabled={disabled && !focused}
+        aria-disabled={disabled || undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onClick={() => (open ? close() : openList())}
         onKeyDown={handleKeyDown}
-        className={`inline-flex w-full max-w-[14rem] items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] font-mono text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] focus:outline-none focus-visible:[box-shadow:var(--ring)] disabled:pointer-events-none disabled:text-[var(--text-tertiary)] [@media(pointer:coarse)]:min-h-[44px] ${sizing}`}
+        className={`inline-flex w-full max-w-[14rem] items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] font-mono text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] focus:outline-none focus-visible:[box-shadow:var(--ring)] aria-disabled:pointer-events-none aria-disabled:text-[var(--text-tertiary)] [@media(pointer:coarse)]:min-h-[44px] ${sizing}`}
       >
         <span className="truncate">
           {triggerLabel ?? (selected ? selected.label : placeholder)}
