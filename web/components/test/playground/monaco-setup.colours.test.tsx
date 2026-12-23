@@ -176,12 +176,15 @@ describe("the desktop editor's colours", () => {
     expect(editorSpans(edited)).toEqual(before);
   });
 
-  it("leave a line of 20,000 characters or more plain, and colour the next", () => {
+  it("leave a line of 20,000 characters or more plain, and go on after it", () => {
     setTheme("dark");
-    const code = `        .byte ${"1, ".repeat(7_000)}1\n        nop`;
-    const inEditor = editorSpans(open(code));
-    expect(inEditor[0]).toHaveLength(1);
-    expect(inEditor[1]).toEqual([["nop", expect.stringContaining("bold")]]);
-    expect(inEditor).toEqual(pageSpans(code, "dark"));
+    const long = `        mov ${"1, ".repeat(7_000)}1`;
+    const plain = THEME_TOKENS.dark["text-primary"];
+    expect(editorSpans(open(`${long}\n        nop`)).map((spans) => spans.map(([, style]) => style))).toEqual([
+      [plain],
+      [`${THEME_TOKENS.dark["syntax-keyword"]} bold`],
+    ]);
+    const inComment = editorSpans(open(`/* open\n${long}\nnop */`));
+    expect(inComment[2]).toEqual(pageSpans("/* open\nnop */", "dark")[1]);
   });
 });

@@ -102,11 +102,16 @@ function lineStart(): languages.IState {
 const IN_CODE = lineStart();
 const IN_COMMENT = lineStart();
 
+// Where Monaco's own grammars give up. A longer line stays plain, so typing in
+// one never waits for its colours.
+const LONG_LINE = 20_000;
+
 /** The site's highlighter in Monaco's terms. The token names are the kinds,
  *  which monacoTheme gives their colours. */
 const ARM64_TOKENS: languages.TokensProvider = {
   getInitialState: () => IN_CODE,
   tokenize(line, state) {
+    if (line.length >= LONG_LINE) return { tokens: [], endState: state };
     const { tokens, inComment } = tokenizeLine(line, state === IN_COMMENT);
     let startIndex = 0;
     return {
