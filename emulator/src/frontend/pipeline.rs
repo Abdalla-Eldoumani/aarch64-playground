@@ -1300,7 +1300,9 @@ fn lower_operands(
 /// multiple of its size: the instruction has no bits for the remainder. Where
 /// a label lands on the server is known only as far as its own file aligns it
 /// (`Program::aligned`), and not at all in .text, where `ldr x0, label` takes
-/// one word there and two here. Whatever is not sure is let through.
+/// one word there and two here. Whatever is not sure is let through while an
+/// unscaled offset reaches it. Past that no load has an encoding here, and
+/// the message leaves ld's words out, since ld may not say them.
 fn check_low12_alignment(line: &str, prog: &Program, layout: &Layout, ln: usize) -> Result<(), EmuError> {
     let Some((_, target)) = line.split_once(":lo12:") else {
         return Ok(());
@@ -1310,15 +1312,15 @@ fn check_low12_alignment(line: &str, prog: &Program, layout: &Layout, ln: usize)
     };
     let target = target.split(']').next().unwrap_or_default().trim();
     let (label, addend) = target.split_at(target.find(['+', '-', ' ']).unwrap_or(target.len()));
-    let (Some(aligned), Some(SymbolValue::Address { section, .. })) =
-        (prog.aligned.get(label), prog.symbols.get(label))
-    else {
+    let Some(SymbolValue::Address { section, .. }) = prog.symbols.get(label) else {
         return Ok(());
     };
     let address = resolve_relocatable_operand(target, &layout.symbols, &layout.equates, 0, ln)?;
     // A name in the addend may be a distance across code.
-    let sure = *section != SectionKind::Text && !addend.contains(|c: char| c.is_ascii_alphabetic());
-    if !sure || address.is_multiple_of(size.min(*aligned)) {
+    let sure = *section != SectionKind::Text
+        && !addend.contains(|c: char| c.is_ascii_alphabetic())
+        && !address.is_multiple_of(prog.aligned.get(label).map_or(1, |aligned| size.min(*aligned)));
+    if !sure && (address.is_multiple_of(size) || address & 0xFFF < 256) {
         return Ok(());
     }
     let section = section.name();
@@ -1327,14 +1329,17 @@ fn check_low12_alignment(line: &str, prog: &Program, layout: &Layout, ln: usize)
     } else {
         format!("`{section}'")
     };
+    let words = if sure {
+        format!("relocation truncated to fit: R_AARCH64_LDST{}_ABS_LO12_NC against {named}\n", size * 8)
+    } else {
+        String::new()
+    };
     let align = if addend.is_empty() { format!("put `.balign {size}` above `{label}`, or ") } else { String::new() };
     Err(EmuError::LinkError {
         line: ln,
         message: format!(
-            "relocation truncated to fit: R_AARCH64_LDST{}_ABS_LO12_NC against {named}\n\
-             `{target}` is not at a multiple of {size}, the bytes this moves: {align}load the \
-             address with `ldr x9, ={target}` and use `[x9]`",
-            size * 8
+            "{words}`{target}` is not at a multiple of {size}, the bytes this moves: \
+             {align}load the address with `ldr x9, ={target}` and use `[x9]`"
         ),
     })
 }
