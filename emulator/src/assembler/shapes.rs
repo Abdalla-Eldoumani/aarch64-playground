@@ -145,10 +145,15 @@ pub(crate) fn check_line(
     }
 }
 
-/// Whether an operand is a shift or an extend: `lsl 2`, `sxtw`.
-fn is_modifier(op: &str) -> bool {
-    let word = op.split([' ', '\t', '#']).next().unwrap_or_default();
-    ["lsl", "lsr", "asr", "ror"].iter().any(|shift| word.eq_ignore_ascii_case(shift)) || parse_extend_modifier(op).is_some()
+/// Whether an operand is a shift or an extend: `lsl 2`, `sxtw`. After the
+/// registers (`last`) `lsl2` is a shift too; anywhere else it is a name.
+fn is_modifier(op: &str, last: bool) -> bool {
+    let (word, rest) = op.split_at_checked(3).unwrap_or_default();
+    let ends = rest.is_empty()
+        || rest.starts_with([' ', '\t', '#'])
+        || last && !rest.starts_with(|c: char| c.is_ascii_alphabetic());
+    ends && ["lsl", "lsr", "asr", "ror"].iter().any(|shift| word.eq_ignore_ascii_case(shift))
+        || parse_extend_modifier(op).is_some()
 }
 
 struct Line<'a> {
@@ -178,7 +183,7 @@ impl Line<'_> {
         }
         if op.trim_start_matches(['#', '-']).bytes().all(|b| b.is_ascii_digit()) {
             Kind::Value
-        } else if op.starts_with(['[', '{', '=']) || is_modifier(op) {
+        } else if op.starts_with(['[', '{', '=']) || is_modifier(op, false) {
             Kind::Other
         } else if (self.label_offset)(op).is_some() {
             Kind::Label
@@ -356,11 +361,11 @@ impl Line<'_> {
             }
         }
         // GNU as names the widths last. A mistake in the operand after the
-        // slots (a condition, or adr's label) comes first, for the encoder to
-        // name.
+        // slots (a condition, or adr's label, which can be called `lsl`) comes
+        // first, for the encoder to name.
         let after = self.ops.get(slots.len()).filter(|_| wrong_width.is_some() && !slots.ends_with('m'));
         if after.is_some_and(|op| match slots.len() {
-            1 => self.kind(op) == Kind::Other,
+            1 => self.name.starts_with("adr") && self.kind(op) == Kind::Other && (self.label_offset)(op).is_none(),
             _ => parse_condition_allowing_nv(op, self.ln).is_err(),
         }) {
             return Ok(());
@@ -488,7 +493,7 @@ impl Line<'_> {
             };
             return self.refuse(NO_EXTEND, last, advice, zero, "");
         }
-        if !modifier.is_empty() && !is_modifier(modifier) {
+        if !modifier.is_empty() && !is_modifier(modifier, true) {
             return Ok(()); // the encoder's to refuse, as GNU as names the widths last
         }
         if rd_x != rn_x {
@@ -510,18 +515,18 @@ impl Line<'_> {
             _ => return Ok(()), // no modifier of add's: the encoder names it
         };
         // An extend carries a left shift of 0 to 4 and no other.
-        let amount = modifier.get(3..).unwrap_or_default();
+        let amount = modifier.get(3..).unwrap_or_default().trim_start();
         let operands = self.ops[..last - 1].join(", ");
         if amount.is_empty() || keyword == "lsl" && matches!(parse_immediate(amount, self.ln), Ok(0..=4)) {
             let advice = "the last register is 32 bits and the others are 64, so say how to widen it: write \
                  `{a}`, or uxtw in place of sxtw if the value is unsigned";
-            let widened = format!("{} {operands}, {register}, sxtw{amount}", self.name);
-            return self.refuse(words, last, advice, &widened, "");
+            let widened = format!("{} {operands}, {register}, sxtw {amount}", self.name);
+            return self.refuse(words, last, advice, widened.trim_end(), "");
         }
         let advice = "the last register is 32 bits and the others are 64, so widen it and shift it first: \
              write `sxtw {a}`, or uxtw in place of sxtw if the value is unsigned, then `{b}`";
         let spare = self.spare(true);
-        let shifted = format!("{keyword} {spare}, {spare},{amount}`, then `{} {operands}, {spare}", self.name);
+        let shifted = format!("{keyword} {spare}, {spare}, {amount}`, then `{} {operands}, {spare}", self.name);
         self.refuse(words, last, advice, &format!("{spare}, {register}"), &shifted)
     }
 
@@ -563,7 +568,7 @@ impl Line<'_> {
         // encoder's to refuse, and so is a register of another kind.
         let modifier = self.ops.get(last);
         if !(rm.is_number() || rm.is_x().is_some())
-            || modifier.is_some_and(|m| rm.is_number() || !is_modifier(m) || parse_extend_modifier(m).is_some())
+            || modifier.is_some_and(|m| rm.is_number() || !is_modifier(m, true) || parse_extend_modifier(m).is_some())
         {
             return Ok(());
         }
@@ -632,6 +637,8 @@ impl Line<'_> {
         if (one_number || compare && number == ".") && !(compare && negative) {
             return Ok(()); // for the encoder to read
         }
+        // Of `1b`, which is named `.L1_fb1` by now, it has read the 1.
+        let first = first.strip_prefix(".L").and_then(|name| name.split_once("_fb")).map_or(first, |(number, _)| number);
         let words = match first.trim_end().parse::<f64>().ok().filter(|_| digits) {
             Some(n) if compare && n == 0.0 && !negative => TRAILING,
             Some(n) if !compare && fmov_imm8(n).is_some() => TRAILING,
