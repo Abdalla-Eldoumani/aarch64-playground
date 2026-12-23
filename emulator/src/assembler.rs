@@ -628,26 +628,38 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
 /// A line as GAS quotes it back after an error: the mnemonic lowercased, no
 /// space left but one between two words, a character as its number.
 fn gas_echo(mnemonic: &str, operands: &str) -> String {
-    let mnemonic = mnemonic.to_ascii_lowercase();
-    if operands.is_empty() {
-        return mnemonic;
+    let mut echo = mnemonic.to_ascii_lowercase();
+    let mut rest = operands.trim();
+    if !rest.is_empty() {
+        echo.push(' ');
     }
-    let squeezed: Vec<String> = split_operands(operands)
-        .into_iter()
-        .map(|op| match parse_immediate(op, 0) {
-            Ok(value) if op.starts_with('\'') => value.to_string(),
-            _ => pieces(op)
-                .into_iter()
-                .flat_map(|piece| if piece.trim().is_empty() { vec![" "] } else { piece.split_whitespace().collect() })
-                .collect(),
-        })
-        .collect();
-    format!("{mnemonic} {}", squeezed.join(","))
+    while let Some(c) = rest.chars().next() {
+        if c == '\'' {
+            if let Ok((value, len)) = crate::frontend::lexer::parse_char_literal(rest, 0) {
+                echo.push_str(&value.to_string());
+                rest = &rest[len..];
+                continue;
+            }
+        }
+        rest = &rest[c.len_utf8()..];
+        if !c.is_whitespace() {
+            echo.push(c);
+            continue;
+        }
+        rest = rest.trim_start();
+        if echo.ends_with(is_word) && rest.starts_with(is_word) {
+            echo.push(' ');
+        }
+    }
+    echo
+}
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$')
 }
 
 /// A text cut into its words and what stands between them.
 fn pieces(mut text: &str) -> Vec<&str> {
-    let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$');
     let mut out = Vec::new();
     while let Some(first) = text.chars().next() {
         let end = text.find(|c| is_word(c) != is_word(first)).unwrap_or(text.len());
