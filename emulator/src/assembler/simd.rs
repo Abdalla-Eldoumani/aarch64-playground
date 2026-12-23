@@ -268,6 +268,9 @@ pub(super) fn encode_simd_dup(ops: &[&str], ln: usize) -> Result<u32, EmuError> 
         return Ok(simd_copy_word(false, false, true, src.imm5(), 0b0000, src.idx, dest.idx));
     }
     let dest = parse_vec_arrangement(ops[0], ln)?;
+    if dest.esize == 8 && !dest.q {
+        return asm_err(ln, "dup fills two lanes or more, and 1d is one: write 2d");
+    }
     if parse_vec_operand(ops[1]).is_some() {
         let (src, _) = parse_vec_lane(ops[1], ln)?;
         if src.esize != dest.esize {
