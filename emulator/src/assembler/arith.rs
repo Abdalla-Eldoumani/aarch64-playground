@@ -34,8 +34,9 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             }
             // mov takes 16 bits, and `=` any number.
             let (load, sign) = if imm.unsigned_abs() < 0x1_0000 { ("mov", "") } else { ("ldr", "=") };
+            let (sp, spare) = (ops[0], spare_register(ops, sf));
             format!(
-                "sp takes a number through another register: write `{load} x9, {sign}{imm}`, then `mov sp, x9`"
+                "{sp} takes a number through another register: write `{load} {spare}, {sign}{imm}`, then `mov {sp}, {spare}`"
             )
         } else if let Some(bits) = bits {
             // One 16-bit field anywhere in the register: MOVZ when it holds
@@ -69,12 +70,17 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     let (rm, rm_sf) = parse_register(op2, ln)?;
     if rm_sf != sf {
         let (x, w) = if sf { (ops[0].trim(), op2) } else { (op2, ops[0].trim()) };
-        let advice = format!(
+        let mut advice = format!(
             "`{x}` is a 64-bit register and `{w}` a 32-bit one, and mov copies between registers of \
              one width: write both the same, as in `mov w1, w24` for 32 bits or `mov x1, x24` for \
-             64. To widen a signed 32-bit value, write `sxtw x1, w3` (`mov w1, w3` already clears \
-             the top half of x1)"
+             64"
         );
+        if sf && !beside_sp && rd != 31 {
+            advice.push_str(&format!(
+                ". To widen a signed 32-bit value, write `sxtw {x}, {w}` (`mov w{rd}, {w}` already clears \
+                 the top half of {x})"
+            ));
+        }
         return Err(gas_refusal(ln, "operand mismatch", "mov", ops, &advice));
     }
     if beside_sp {
@@ -537,7 +543,7 @@ pub(super) fn encode_cond_sel(ops: &[&str], op_bit: u8, op2: u8, ln: usize) -> R
     let (rd, sf) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
     let (rm, _) = parse_register(ops[2], ln)?;
-    let cond = parse_condition(ops[3], ln)?;
+    let cond = parse_condition_allowing_nv(ops[3], ln)?;
     let sf_bit = if sf { 1u32 } else { 0 };
 
     Ok((sf_bit << 31) | (0b0011010100 << 21) | ((op_bit as u32) << 30) | ((rm as u32) << 16)
