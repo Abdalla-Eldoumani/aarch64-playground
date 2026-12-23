@@ -21,7 +21,7 @@ enum Kind {
     Label,
     /// A number, a character, or a name that stands for a number.
     Value,
-    /// A bracketed address, a vector operand, a register list.
+    /// A bracketed address, a vector operand, a register list, a shift.
     Other,
 }
 
@@ -104,9 +104,9 @@ const REGISTER_FOR_NUMBER: &str = "unexpected register in the immediate operand"
 const NUMBER_FOR_REGISTER: &str = "integer register expected in the extended/shifted operand register";
 const NOT_CONSTANT: &str = "constant expression required";
 const NO_EXTEND: &str = "extending shift is not permitted";
+const TRAILING: &str = "unexpected characters following instruction";
 const MISMATCH: &str = "operand mismatch";
-// GNU as finds these two after it has read the line, so it quotes no line.
-pub(super) const SP_NUMBER: &str = "immediate cannot be moved by a single instruction";
+// GNU as finds this one after it has read the line, so it quotes no line.
 const LOGICAL_LABEL: &str = "invalid immediate";
 
 // The advice under them. `{name}` is the mnemonic, `{a}` and `{b}` what
@@ -145,6 +145,12 @@ pub(crate) fn check_line(
     }
 }
 
+/// Whether an operand is a shift or an extend: `lsl 2`, `sxtw`.
+fn is_modifier(op: &str) -> bool {
+    let word = op.split([' ', '\t', '#']).next().unwrap_or_default();
+    ["lsl", "lsr", "asr", "ror"].iter().any(|shift| word.eq_ignore_ascii_case(shift)) || parse_extend_modifier(op).is_some()
+}
+
 struct Line<'a> {
     /// Lowercase, as GNU as quotes it.
     name: String,
@@ -172,9 +178,11 @@ impl Line<'_> {
         }
         if op.trim_start_matches(['#', '-']).bytes().all(|b| b.is_ascii_digit()) {
             Kind::Value
+        } else if op.starts_with(['[', '{', '=']) || is_modifier(op) {
+            Kind::Other
         } else if (self.label_offset)(op).is_some() {
             Kind::Label
-        } else if register || op.starts_with(['[', '{', '=']) || parse_vec_operand(op).is_some() {
+        } else if register || parse_vec_operand(op).is_some() {
             Kind::Other
         } else {
             Kind::Value
@@ -186,7 +194,7 @@ impl Line<'_> {
     /// kilobytes to the wasm.
     fn refuse(&self, words: &str, operand: usize, advice: &str, a: &str, b: &str) -> Result<(), EmuError> {
         let advice = advice.replace("{name}", &format!("`{}`", self.name)).replace("{a}", a).replace("{b}", b);
-        if words == SP_NUMBER || words == LOGICAL_LABEL {
+        if words == LOGICAL_LABEL {
             return asm_err(self.ln, &format!("{words}\n{advice}"));
         }
         let at = if operand > 0 { format!(" at operand {operand}") } else { String::new() };
@@ -329,7 +337,9 @@ impl Line<'_> {
                 }
                 // Below 0 is out of a shift's range, which its encoder says.
                 ('s', Kind::Value) if !op.trim_start_matches('#').starts_with('-') => continue,
-                ('.' | 'n' | 'v', _) | ('r', Kind::Fp) => continue,
+                ('.' | 'v', _) | ('r', Kind::Fp) => continue,
+                ('n', Kind::Value) if parse_immediate(op, self.ln).map_or(true, |n| (0..64).contains(&n)) => continue,
+                ('n', _) => return Ok(()), // the encoder's to refuse
                 _ => {}
             }
             let Some(x) = kind.is_x() else {
@@ -344,6 +354,16 @@ impl Line<'_> {
             if !fits && wrong_width.is_none() {
                 wrong_width = Some((op, one_width));
             }
+        }
+        // GNU as names the widths last. A mistake in the operand after the
+        // slots (a condition, or adr's label) comes first, for the encoder to
+        // name.
+        let after = self.ops.get(slots.len()).filter(|_| wrong_width.is_some() && !slots.ends_with('m'));
+        if after.is_some_and(|op| match slots.len() {
+            1 => self.kind(op) == Kind::Other,
+            _ => parse_condition_allowing_nv(op, self.ln).is_err(),
+        }) {
+            return Ok(());
         }
         match wrong_width {
             Some((op, Some(first))) => self.mixed(first, op),
@@ -400,7 +420,7 @@ impl Line<'_> {
         }
         let after = self.ops.get(i + 1).copied().unwrap_or_default();
         let by_register = [index, after].iter().any(|op| looks_like_register(op) || self.kind(op).is_sp());
-        Ok(!by_register || parse_addressing_mode(&self.ops[i..].join(","), self.ln).is_ok())
+        Ok(!by_register || i == 1 && parse_addressing_mode(&self.ops[i..].join(","), self.ln).is_ok())
     }
 
     /// add, sub and their aliases. Two encodings read register 31 as sp (a
@@ -467,6 +487,9 @@ impl Line<'_> {
                 NO_ZERO
             };
             return self.refuse(NO_EXTEND, last, advice, zero, "");
+        }
+        if !modifier.is_empty() && !is_modifier(modifier) {
+            return Ok(()); // the encoder's to refuse, as GNU as names the widths last
         }
         if rd_x != rn_x {
             return self.mixed(to, source);
@@ -540,7 +563,7 @@ impl Line<'_> {
         // encoder's to refuse, and so is a register of another kind.
         let modifier = self.ops.get(last);
         if !(rm.is_number() || rm.is_x().is_some())
-            || modifier.is_some_and(|m| rm.is_number() || parse_extend_modifier(m).is_some())
+            || modifier.is_some_and(|m| rm.is_number() || !is_modifier(m) || parse_extend_modifier(m).is_some())
         {
             return Ok(());
         }
@@ -562,10 +585,6 @@ impl Line<'_> {
         };
         let (rd, rm) = (self.kind(to), self.kind(from));
         let lane = parse_vec_operand(from);
-        if rd.is_sp() && rm == Kind::Label && !self.is_mask(from, true) {
-            let advice = "`{a}` is an address: load it with `ldr x9, ={a}`, then write `mov sp, x9`";
-            return self.refuse(SP_NUMBER, 0, advice, from, "");
-        }
         let to_lane = parse_vec_operand(to).is_some_and(|to| to.lane.is_some());
         let words = if rd.is_sp() && (rm.is_zero() || lane.is_some()) {
             INTEGER_OR_SP
@@ -600,18 +619,25 @@ impl Line<'_> {
         if !rm.is_number() || !(rd == Kind::Fp || vector.is_some_and(|to| to.lane.is_none())) {
             return Ok(());
         }
-        let number = from.trim_start_matches(['#', '-']).trim_start_matches('+');
+        // GNU as skips a plus, and the spaces round a sign.
+        let number = from.trim_start_matches(['#', '+', ' ']);
+        let negative = number.starts_with('-');
+        let number = number.trim_start_matches(['-', ' ']);
         let digits = number.starts_with(|c: char| c.is_ascii_digit() || c == '.');
-        let is_name = !digits || rm == Kind::Label;
-        let is_sum = number.bytes().any(|c| b"+-*/<>&|".contains(&c));
-        // `.5` reads as an address, since a lone `.` is one.
-        if digits && number.parse::<f64>().is_ok() || !is_name && !is_sum {
-            return Ok(()); // one number, for the encoder to read
+        // What it has read when a sum goes on.
+        let first = number.split(['+', '-', '*', '/', '<', '>', '&', '|']).next().unwrap_or_default();
+        // `.5` reads as an address, since a lone `.` is one, and beside fcmp
+        // that one is 0.0.
+        let one_number = digits && (number.parse::<f64>().is_ok() || first == number && rm != Kind::Label);
+        if (one_number || compare && number == ".") && !(compare && negative) {
+            return Ok(()); // for the encoder to read
         }
-        let words = match (compare, is_name) {
-            (false, true) => "invalid floating-point constant",
-            (true, false) => "immediate zero expected",
-            _ => "unexpected characters following instruction",
+        let words = match first.trim_end().parse::<f64>().ok().filter(|_| digits) {
+            Some(n) if compare && n == 0.0 && !negative => TRAILING,
+            Some(n) if !compare && fmov_imm8(n).is_some() => TRAILING,
+            None if compare && !negative && !number.starts_with('\'') => TRAILING,
+            _ if compare => "immediate zero expected",
+            _ => "invalid floating-point constant",
         };
         let advice = if compare {
             "{name} compares with a register or with zero, written `0.0`: put any other number in a \
