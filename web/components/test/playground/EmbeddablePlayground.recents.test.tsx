@@ -1,0 +1,401 @@
+// A recent program is the whole workspace: whatever takes its place files
+// every file of it first, opening it brings all of them back, and the student
+// is asked only when something would be gone for good.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef, type ReactNode } from "react";
+
+const editorProps = vi.hoisted(() => ({
+  current: null as null | {
+    value: string;
+    path?: string;
+    onChange: (value: string, typed?: boolean) => void;
+    onDropFile: (text: string, name: string) => void;
+  },
+}));
+vi.mock("@/components/playground/lazy-editor", () => ({
+  Editor: (props: NonNullable<typeof editorProps.current>) => {
+    editorProps.current = props;
+    return <div data-testid="editor" />;
+  },
+}));
+vi.mock("@/components/playground/lazy-full-chrome", async () => ({
+  FullChromeSurface: (await import("@/components/playground/FullChromeSurface")).FullChromeSurface,
+}));
+vi.mock("@/components/panels/RegisterPanel", () => ({ RegisterPanel: () => <div /> }));
+vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => <div /> }));
+vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => <div /> }));
+vi.mock("@/components/playground/ResizableLayout", () => ({
+  ResizableLayout: () => <div />,
+  PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
+    <div>
+      {first}
+      {second}
+    </div>
+  ),
+  EDITOR_SPLIT: { label: "resize editor and disassembly" },
+  DEBUG_SPLIT: { label: "resize registers and tabs" },
+}));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), show: vi.fn(), info: vi.fn() }));
+vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
+vi.mock("@/lib/playground/vfs-persist", () => ({
+  loadPersistedVfs: vi.fn(async () => null),
+  savePersistedVfs: vi.fn(async () => {}),
+}));
+const useEmulatorMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/emulator/use-emulator", () => ({ useEmulator: useEmulatorMock }));
+
+import {
+  EmbeddablePlayground,
+  type EmbeddablePlaygroundHandle,
+  type EmbeddablePlaygroundProps,
+} from "@/components/playground/EmbeddablePlayground";
+import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
+import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
+
+const KEY = {
+  current: "aarch64-playground:auto-save:current",
+  files: "aarch64-playground:multi-files",
+  backup: "aarch64-playground:multi-files-backup",
+  recent: "aarch64-playground:auto-save:recent",
+};
+const MAIN = "// my lab\nmain:   bl      twice\n        ret\n";
+const HELPER = [{ name: "twice.s", body: "        .global twice\ntwice:  add w0, w0, w0\n        ret\n" }];
+const EXAMPLE = "// an example\nmain: ret\n";
+const NO_ROOM = "The browser's storage for this site is full, so no copy can be saved.";
+
+const read = (key: keyof typeof KEY) => JSON.parse(window.localStorage.getItem(KEY[key]) ?? "null");
+const put = (key: keyof typeof KEY, value: unknown) =>
+  window.localStorage.setItem(KEY[key], typeof value === "string" ? value : JSON.stringify(value));
+
+function setWidth(px: number): void {
+  Object.defineProperty(window, "innerWidth", { value: px, configurable: true, writable: true });
+  window.dispatchEvent(new Event("resize"));
+}
+
+async function open(props: Partial<EmbeddablePlaygroundProps> = {}) {
+  const ref = createRef<EmbeddablePlaygroundHandle>();
+  render(<EmbeddablePlayground ref={ref} chrome="full" startSource={MAIN} {...props} />);
+  await screen.findByRole("group", { name: "source files" });
+  return ref.current!;
+}
+
+function recentLabels(): string[] {
+  const list = screen.getByRole("combobox", { name: "load recent program" });
+  fireEvent.click(list);
+  const labels = screen.queryAllByRole("option").map((option) => option.textContent ?? "");
+  fireEvent.keyDown(list, { key: "Escape" });
+  return labels.filter((label) => label !== "clear history");
+}
+function pick(label: string): void {
+  fireEvent.click(screen.getByRole("combobox", { name: "load recent program" }));
+  fireEvent.pointerDown(screen.getByRole("option", { name: label }));
+}
+const workspace = (handle: EmbeddablePlaygroundHandle) => ({
+  main: handle.getSource(),
+  files: handle.getFiles(),
+  args: handle.getArgs(),
+});
+
+beforeEach(() => {
+  useEmulatorMock.mockReturnValue(makeHub());
+  // The tablet arrangement renders the editor and the tab strip directly.
+  setWidth(800);
+  put("current", MAIN);
+  put("files", HELPER);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
+  setWidth(1024);
+});
+
+describe("a program of two files", () => {
+  it("comes back whole after an example took its place, its args with it", async () => {
+    const handle = await open();
+    fireEvent.change(screen.getByLabelText("args (command-line arguments)"), { target: { value: "3 4" } });
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    expect(workspace(handle)).toEqual({ main: EXAMPLE, files: [], args: "" });
+    expect(recentLabels()).toEqual(["my lab + twice.s"]);
+
+    pick("my lab + twice.s");
+    expect(workspace(handle)).toEqual({ main: MAIN, files: HELPER, args: "3 4" });
+  });
+
+  it("comes back in the terminal, with the choice its example offers", async () => {
+    const handle = await open();
+    act(() => handle.loadProgram({ source: "// calc\nmain: ret\n", stem: "calc", launch: "terminal" }));
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    expect(screen.queryByRole("group", { name: "run in" })).toBeNull();
+    pick("calc");
+    expect(screen.getByRole("button", { name: "run in the terminal" }).getAttribute("aria-pressed")).toBe("true");
+    expect(handle.getArgs()).toBe("");
+  });
+
+  it("is filed before the program in the address is saved over it", async () => {
+    const handle = await open({ startSource: EXAMPLE, startFiles: [], fromShare: true });
+    expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER, kept: true }]);
+    expect([window.localStorage.getItem(KEY.current), read("files")]).toEqual([MAIN, HELPER]);
+    pick("my lab + twice.s");
+    expect(workspace(handle)).toEqual({ main: MAIN, files: HELPER, args: "" });
+  });
+
+  it("is filed when only its helper would be lost", async () => {
+    const handle = await open();
+    act(() => handle.loadProgram({ source: MAIN, files: [{ ...HELPER[0], body: "// theirs\n" }] }));
+    expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER }]);
+    act(() => handle.loadProgram({ source: MAIN, files: [{ ...HELPER[0], body: "// theirs\n" }] }));
+    expect(read("recent")).toHaveLength(1);
+  });
+
+  it("stays through ten assembles of the next program", async () => {
+    const handle = await open();
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    for (let i = 0; i < 12; i++) {
+      act(() => editorProps.current!.onChange(`// version ${i}\n`, true));
+      await act(async () => void handle.assemble());
+    }
+    expect(recentLabels()).toHaveLength(11);
+    expect(recentLabels()).toContain("my lab + twice.s");
+  });
+
+  it("is one entry however often its helper is changed and assembled", async () => {
+    const handle = await open();
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    for (let i = 0; i < 3; i++) {
+      act(() => editorProps.current!.onChange(`twice: mov w0, ${i}\n`, true));
+      await act(async () => void handle.assemble());
+    }
+    expect(read("recent")).toHaveLength(1);
+    expect(read("recent")[0].files[0].body).toBe("twice: mov w0, 2\n");
+  });
+});
+
+describe("the other ways a file goes", () => {
+  it("files the program before a helper's tab closes, and says where it is", async () => {
+    const handle = await open();
+    fireEvent.click(screen.getByLabelText("remove twice.s"));
+    expect(handle.getFiles()).toEqual([]);
+    expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER, kept: true }]);
+    expect(toast.show).toHaveBeenCalledWith('removed twice.s. the program with it is under "recent"');
+  });
+
+  it("files one program for several tabs closed in a row", async () => {
+    put("files", [...HELPER, { name: "b.s", body: "b: ret" }, { name: "c.s", body: "c: ret" }]);
+    await open();
+    for (const name of ["b.s", "twice.s", "c.s"]) fireEvent.click(screen.getByLabelText(`remove ${name}`));
+    expect(recentLabels()).toEqual(["my lab + 3 files"]);
+  });
+
+  it("files nothing for a tab that still holds its first line", async () => {
+    put("files", []);
+    await open();
+    fireEvent.change(screen.getByLabelText("new file name"), { target: { value: "new.s" } });
+    fireEvent.click(screen.getByLabelText("add file"));
+    fireEvent.click(screen.getByLabelText("remove new.s"));
+    expect(read("recent")).toBeNull();
+  });
+
+  it("files the program before a dropped file takes the open file's place", async () => {
+    const confirm = vi.spyOn(window, "confirm");
+    const handle = await open();
+    act(() => editorProps.current!.onDropFile("// dropped\n", "lab.s"));
+    expect(workspace(handle)).toMatchObject({ main: "// dropped\n", files: HELPER });
+    expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER }]);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks before a dropped file takes the place of edits, in the tab that is open", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const handle = await open();
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    act(() => editorProps.current!.onChange("// edited\n", true));
+    act(() => editorProps.current!.onDropFile("// dropped\n", "lab.s"));
+    expect(confirm).toHaveBeenCalledWith(
+      'Load lab.s? It replaces your edits in twice.s. The current code stays under "recent" if you want it back.',
+    );
+    expect(handle.getFiles()[0].body).toBe("// edited\n");
+    confirm.mockReturnValue(true);
+    act(() => editorProps.current!.onDropFile("// dropped\n", "lab.s"));
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: [{ name: "twice.s", body: "// dropped\n" }] });
+    expect(read("recent")[0].files[0].body).toBe("// edited\n");
+  });
+
+  it("files the program before an import writes over it", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const handle = await open();
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][data-import-input]')!;
+    fireEvent.change(input, { target: { files: [new File([EXAMPLE], "main.s", { type: "text/plain" })] } });
+    await waitFor(() => expect(handle.getSource()).toBe(EXAMPLE));
+    expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER }]);
+  });
+
+  it("asks before clearing a list that holds helper files", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const handle = await open();
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    pick("clear history");
+    expect(confirm).toHaveBeenCalledWith(
+      "Clear the recent programs? One of them has helper files, and you cannot get them back.",
+    );
+    expect(recentLabels()).toHaveLength(1);
+    confirm.mockReturnValue(true);
+    pick("clear history");
+    expect(read("recent")).toEqual([]);
+  });
+});
+
+describe("no room for a copy", () => {
+  it("asks before a link takes the program's place, and changes nothing on a no", async () => {
+    const handle = await open();
+    leaveRoomFor(20);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    act(() => handle.loadProgram({ source: EXAMPLE, label: "shared program" }));
+    expect(confirm).toHaveBeenCalledWith(
+      `Load shared program? It replaces the current code. ${NO_ROOM} To keep it, press Cancel and export it first.`,
+    );
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+    expect(read("recent")).toBeNull();
+  });
+
+  it("lists the replaced program for as long as the page is open after a yes", async () => {
+    const handle = await open();
+    leaveRoomFor(20);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    expect(handle.getSource()).toBe(EXAMPLE);
+    expect(read("recent")).toBeNull();
+    pick("my lab + twice.s");
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+  });
+
+  it("asks one question, not two, when edits are at stake as well", async () => {
+    const handle = await open();
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    act(() => editorProps.current!.onChange(`// edited ${"x".repeat(400)}`, true));
+    leaveRoomFor(20);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    pick("my lab + twice.s");
+    expect(confirm.mock.calls).toEqual([
+      [`Load this program? It replaces the current code. ${NO_ROOM} To keep it, press Cancel and export it first.`],
+    ]);
+  });
+
+  it("asks before a helper's tab closes", async () => {
+    const handle = await open();
+    leaveRoomFor(20);
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByLabelText("remove twice.s"));
+    expect(handle.getFiles()).toEqual(HELPER);
+  });
+
+  it("asks nothing where the browser stores nothing, and lists the program meanwhile", async () => {
+    window.localStorage.clear();
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("no", "SecurityError");
+    });
+    const confirm = vi.spyOn(window, "confirm");
+    const handle = await open({ startFiles: HELPER });
+    act(() => handle.loadProgram({ source: EXAMPLE }));
+    expect(confirm).not.toHaveBeenCalled();
+    pick("my lab + twice.s");
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+  });
+});
+
+describe("checks and a link", () => {
+  const LINK = { source: EXAMPLE, checks: [{ name: "theirs", stdin: "", args: "", stdout: "7\n" }] };
+
+  it("opens over the checks another link brought without asking", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const handle = await open();
+    act(() => handle.loadProgram(LINK));
+    act(() => handle.loadProgram({ source: MAIN }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(handle.getSource()).toBe(MAIN);
+  });
+
+  it("asks before it removes checks the student wrote", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const handle = await open();
+    fireEvent.click(screen.getByRole("tab", { name: "checks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "add check" }));
+    act(() => handle.loadProgram({ source: EXAMPLE, label: "shared program" }));
+    expect(confirm).toHaveBeenCalledWith(
+      "Load shared program? It removes your check. Checks are not saved anywhere, so you cannot get them back.",
+    );
+    expect([handle.getSource(), handle.getChecks().length]).toEqual([MAIN, 1]);
+  });
+});
+
+describe("a store left by 2.10.0", () => {
+  const OLD = [{ id: "1", name: "my lab", body: MAIN, savedAt: 1 }];
+
+  it("turns the files it had set aside into one recent program, once", async () => {
+    put("current", EXAMPLE);
+    put("files", []);
+    put("recent", OLD);
+    put("backup", HELPER);
+    const handle = await open({ startSource: EXAMPLE });
+    expect(window.localStorage.getItem(KEY.backup)).toBeNull();
+    expect(recentLabels()).toEqual(["my lab + twice.s", "my lab"]);
+    pick("my lab + twice.s");
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+  });
+
+  it("leaves them where they were while there is no room, and lists them", async () => {
+    put("recent", OLD);
+    put("backup", HELPER);
+    leaveRoomFor(20);
+    await open();
+    expect(read("backup")).toEqual(HELPER);
+    expect(read("recent")).toEqual(OLD);
+    expect(recentLabels()).toContain("my lab + twice.s");
+  });
+});
+
+describe("a page opened with ?embed=1", () => {
+  it("touches none of it, in the first render as the full playground either", async () => {
+    window.history.replaceState(null, "", "/playground?embed=1");
+    put("backup", HELPER);
+    const kept = () => Object.values(KEY).map((key) => window.localStorage.getItem(key));
+    const before = kept();
+    const handle = await open({ startSource: EXAMPLE, startFiles: [] });
+    act(() => handle.loadProgram({ source: "// next\n" }));
+    await act(async () => void handle.assemble());
+    await act(async () => void (await new Promise((done) => setTimeout(done, 600))));
+    expect(kept()).toEqual(before);
+  });
+});
+
+describe("the editor's undo", () => {
+  it("has a list for each file, kept through a rename and never handed to another file", async () => {
+    vi.spyOn(window, "prompt").mockReturnValue("double.s");
+    const handle = await open();
+    const paths = [editorProps.current!.path];
+    const see = () => paths.push(editorProps.current!.path);
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    see();
+    fireEvent.doubleClick(screen.getByRole("button", { name: "twice.s" }));
+    see();
+    const add = (name: string) => {
+      fireEvent.change(screen.getByLabelText("new file name"), { target: { value: name } });
+      fireEvent.click(screen.getByLabelText("add file"));
+      see();
+    };
+    add("twice.s");
+    fireEvent.click(screen.getByLabelText("remove twice.s"));
+    add("twice.s");
+    act(() => handle.loadProgram({ source: EXAMPLE, files: [{ name: "twice.s", body: "" }] }));
+    see();
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    see();
+    const [main, twice, renamed, second, third, nextMain, nextTwice] = paths;
+    expect(renamed).toBe(twice);
+    expect(nextMain).toBe(main);
+    expect(new Set([main, twice, second, third, nextTwice]).size).toBe(5);
+  });
+});
