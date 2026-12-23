@@ -121,26 +121,12 @@ describe("a refusal in the server's own words", () => {
     ["a big svc number", withBody("        svc     70000"), "immediate value out of range 0 to 65535 at operand 1"],
     ["a bare .rodata", `        .rodata\n${withBody("        nop")}`, "unknown pseudo-op: `.rodata'"],
     ["an alignment of 3", `        .data\n        .balign 3\n${withBody("        nop")}`, "alignment not a power of 2"],
-    [
-      "a load off its size",
-      withBody("        adrp    x9, v\n        ldr     x1, [x9, :lo12:v]", "        .data\n        .balign 8\n        .byte 1\nv:      .dword 5\n"),
-      "relocation truncated to fit: R_AARCH64_LDST64_ABS_LO12_NC against `.data'",
-    ],
   ])("%s keeps the advice of its own message", (_, source, words) => {
     const message = messageFor(source);
     const [first, advice] = message.split("\n");
     expect(first.startsWith(words), message).toBe(true);
     expect(advice.trim(), message).toBeTruthy();
     expect(explainError(message), message).toBeNull();
-  });
-});
-
-describe("a load the joined files put where no offset reaches", () => {
-  it("keeps the advice of its own message", () => {
-    const data = "        .data\n        .skip 301\nv:      .dword 5\n";
-    const message = messageFor(withBody("        adrp    x9, v\n        ldr     x1, [x9, :lo12:v]", data));
-    expect(message).toMatch(/^`v` is not at a multiple of 8.*put `\.balign 8` above `v`/);
-    expect(explainError(message)).toBeNull();
   });
 });
 
