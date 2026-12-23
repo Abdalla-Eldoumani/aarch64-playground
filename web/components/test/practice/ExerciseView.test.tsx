@@ -334,6 +334,16 @@ describe("ExerciseView saved answers", () => {
     expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
   });
 
+  it("flushes a pending edit when the tab is closed or reloaded", () => {
+    vi.useFakeTimers();
+    render(<ExerciseView exercise={writeExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "type" }));
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+  });
+
   it("leaves the saved answer alone when the embed echoes it back on mount", () => {
     saveSource("write-exercise", MY_WORK, 5);
     vi.useFakeTimers();
