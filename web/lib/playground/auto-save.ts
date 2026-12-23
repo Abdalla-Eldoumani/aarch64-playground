@@ -6,8 +6,6 @@ import { subscribeStored, writeStored } from "@/lib/hooks/use-stored-setting";
 import { isSourceFiles, type SourceFile } from "@/lib/playground/file-map";
 import {
   fileBefore,
-  isListed,
-  leavesBehind,
   nameForRecents,
   readRecents,
   recentsUnder,
@@ -19,7 +17,7 @@ import {
   type RecentEntry,
 } from "@/lib/playground/recent-programs";
 import { KEY_CURRENT, loadAutoSavedBuffer, safeGetItem } from "@/lib/playground/safe-storage";
-import { KEY_FILES, KEY_RECENT, storeWork } from "@/lib/playground/saved-work";
+import { isWithin, KEY_FILES, KEY_RECENT, storeAll, storeWork } from "@/lib/playground/saved-work";
 
 export { loadAutoSavedBuffer };
 
@@ -81,18 +79,20 @@ export function useAutoSave(
   const savedRef = useRef<Open | null>(null);
   const typedRef = useRef<Open | null>(null);
   const shownRef = useRef<Open>({ body, files });
-  const save = useCallback((open: Open | null) => {
+  const save = useCallback((open: Open, isShown = true) => {
     const saved = savedRef.current;
-    if (open && saved && !isSaved(open, saved) && !isEmbedAddress()) {
+    if (saved && !isSaved(open, saved) && !isEmbedAddress()) {
       const stored = loadSavedProgram();
       // Another tab saved a program since, and this one takes its place: it is listed if there is room.
-      const theirs = !isSaved(saved, stored) && leavesBehind(stored, { source: open.body, files: open.files });
-      if (theirs && !isListed(stored)) {
+      const theirs = !isSaved(saved, stored) && !isWithin(stored, open);
+      if (theirs && !readRecents().some((e) => isWithin(stored, e))) {
         const entry = toEntry(nameForRecents(stored.body), { ...stored, kept: false });
         writeStored(KEY_RECENT, JSON.stringify(withEntry(entry, readRecents())));
       }
       const values = { [KEY_CURRENT]: open.body, ...(open.files && { [KEY_FILES]: JSON.stringify(open.files) }) };
-      if (storeWork(values, open)) savedRef.current = open;
+      // One replaced since is listed already, and takes only the room there is. With none now, leaving tries again.
+      if (!(isShown ? storeWork(values, open) : storeAll(values))) return;
+      savedRef.current = open;
     }
     // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
     typedRef.current = null;
@@ -114,7 +114,8 @@ export function useAutoSave(
   useOnLeave(
     useCallback(() => {
       // A full store took in the program on screen the moment it was loaded, and what was typed before it is listed.
-      if (typedRef.current && !isSaved(shownRef.current, loadSavedProgram())) save(typedRef.current);
+      const [typed, shown] = [typedRef.current, shownRef.current];
+      if (typed && !isSaved(shown, loadSavedProgram())) save(typed, typed === shown);
     }, [save]),
   );
 }
@@ -133,10 +134,10 @@ export function useRecentPrograms(enabled: boolean = true): {
 } {
   const [entries, setEntries] = useState<RecentEntry[]>(() => (enabled ? readRecents() : []));
   const unstoredRef = useRef<RecentEntry[]>([]);
-  const relist = useCallback(
-    () => setEntries(unstoredRef.current.reduceRight((list, e) => withEntry(e, list), readRecents())),
-    [],
-  );
+  const relist = useCallback(() => {
+    const all = unstoredRef.current.reduceRight((list, e) => withEntry(e, list), readRecents());
+    setEntries(all.sort((a, b) => b.savedAt - a.savedAt));
+  }, []);
   useEffect(() => (enabled ? subscribeStored(KEY_RECENT, relist) : undefined), [enabled, relist]);
 
   const push = useCallback(
