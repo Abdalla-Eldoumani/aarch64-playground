@@ -19,21 +19,47 @@ import { monacoTheme } from "@/lib/theme/editor-themes";
 // should not download it.
 let monacoLoad: Promise<void> | null = null;
 
+// A page that is still here this long after it began to leave is staying.
+const LEAVE_MS = 10_000;
+
+/** A browser calls off what a page still loads as soon as the page begins to
+ *  leave, and Safari and Firefox tell the dying page that its worker failed.
+ *  Such an error waits, and is reported only if the page is still here. */
+function holdErrorsWhileLeaving(worker: Worker): void {
+  const loading = new AbortController();
+  const { signal } = loading;
+  let leaving = false;
+  // pagehide comes after the error, so only beforeunload is early enough.
+  window.addEventListener("beforeunload", () => { leaving = true; }, { signal });
+  worker.addEventListener("message", () => loading.abort(), { signal });
+  worker.addEventListener("error", (event) => {
+    if (!leaving) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    setTimeout(() => {
+      throw new Error("the editor's worker did not load", { cause: event });
+    }, LEAVE_MS);
+  }, { signal });
+}
+
 export function loadMonaco(): Promise<void> {
   monacoLoad ??= (async () => {
     // Monaco reads this global lazily, when it first needs a worker. The
     // base editor worker is the only one to wire up (no language services),
     // and it is bundled from the package for the same offline reason.
     self.MonacoEnvironment = {
-      getWorker: () =>
-        new Worker(
+      getWorker: () => {
+        const worker = new Worker(
           new URL("monaco-editor/editor/editor.worker.js", import.meta.url),
           // The worker name is also the bundler's chunk name, which is what
           // lets the bundle budget in package.json glob the editor's assets
           // by name instead of by a hashed webpack id that moves with any
           // change to the module graph.
           { name: "monaco-worker" },
-        ),
+        );
+        holdErrorsWhileLeaving(worker);
+        return worker;
+      },
     };
     // The widgets register themselves on import and the API entry registers
     // nothing, so both load, widgets first as monaco's own entry orders them,
