@@ -9,7 +9,10 @@ export function editorWorkerReport(page) {
   page.on("request", (request) => {
     if (request.url().includes("monaco-worker")) asked = Date.now();
   });
-  return () => wait(Math.max(0, asked + 11_000 - Date.now()));
+  // Looked at again and again: the editor can ask for its worker while this waits.
+  return async () => {
+    while (Date.now() < asked + 11_000) await wait(200);
+  };
 }
 
 // Drops the errors a page served by local next start logs for Vercel's
