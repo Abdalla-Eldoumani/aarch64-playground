@@ -123,6 +123,127 @@ fn a_branch_and_adr_take_a_number_and_a_label_with_one_added() {
     }
 }
 
+/// The word at `at` of a program with `line` there, between two labels in
+/// each section, with names for them and for numbers above and below it.
+fn word_among_names(line: &str) -> Result<u32, String> {
+    let source = format!(
+        "FAR = 4194312\n        .data\n        .balign 8\nlow:    .dword 1, 2\nhigh:   .dword 3\nINDATA = high\n        .text\n        \
+         .balign 4\n        .global main\nmain:   nop\nnear:   nop\nnext:   nop\nNEAR = near\nMAIN = main\nGAP = next - near\n        \
+         {line}\n        nop\nlater:  nop\nlast:   nop\nLATER = 3\nLAST = last\n        ret\n"
+    );
+    build(&source).map(|cpu| cpu.mem.read_u32(0x40_000C).unwrap())
+}
+
+/// A target above the program's first instruction is a distance from the
+/// line like any other. The words are GNU as 2.42's with ld's relocation.
+#[test]
+fn a_target_before_the_first_instruction_is_as_near_as_it_is_written() {
+    for (line, word) in [
+        ("b main - 4", 0x17FF_FFFFu32),
+        ("b . - 4", 0x17FF_FFFF),
+        ("b START - 4", 0x17FF_FFFF),
+        ("bl main-8", 0x97FF_FFFE),
+        ("b.eq main - 4", 0x54FF_FFE0),
+        ("cbz x1, main - 4", 0xB4FF_FFE1),
+        ("tbz x1, 3, main - 4", 0x361F_FFE1),
+        ("adr x0, main-8", 0x10FF_FFC0),
+        ("adr x0, main - 4", 0x10FF_FFE0),
+        ("adr x0, . - 4", 0x10FF_FFE0),
+        ("adr x0, .-8", 0x10FF_FFC0),
+        ("adr x0, START - 4", 0x10FF_FFE0),
+        ("adr x0, -4 + main", 0x10FF_FFE0),
+        ("adr x0, main - 8 - main", 0x10FF_FFC0),
+        ("adr x0, -8", 0x10FF_FFC0),
+    ] {
+        let source = format!("        .text\n        .balign 4\n        .global main\nmain:   {line}\n        ret\nSTART = main\n");
+        let cpu = build(&source).unwrap_or_else(|e| panic!("`{line}`: {e}"));
+        assert_eq!(cpu.mem.read_u32(0x40_0000).unwrap(), word, "{line}");
+    }
+    assert_eq!(exit_code("ldr x0, =main - 8\nldr x1, =main\nsub x0, x1, x0"), Some(8));
+}
+
+/// `p = label` makes p an address: near enough to branch to, a distance from
+/// its section's start where a number goes. A number past the start of the
+/// code is still a number. The words are GNU as 2.42's.
+#[test]
+fn a_name_for_a_label_is_an_address_and_one_for_a_number_is_not() {
+    for (line, word) in [
+        ("b NEAR", 0x17FF_FFFEu32), ("b NEAR + 4", 0x17FF_FFFF), ("b MAIN", 0x17FF_FFFD), ("b LAST - 4", 0x1400_0002),
+        ("b INDATA - high + near", 0x17FF_FFFE), ("adr x0, NEAR-4", 0x10FF_FFA0), ("adr x0, NEAR - MAIN", 0x1000_0020),
+        ("adr x0, GAP", 0x1000_0020), ("cbz x0, LAST", 0xB400_0060),
+        ("mov x0, NEAR", 0xD280_0080), ("mov x0, MAIN", 0xD280_0000), ("mov x0, INDATA+1", 0xD280_0220),
+        ("add x0, x1, NEAR", 0x9100_1020), ("cmp x0, INDATA", 0xF100_401F), ("ldr x0, [x1, INDATA]", 0xF940_0820),
+        ("and x0, x1, INDATA", 0x927C_0020), ("movz x0, NEAR", 0xD280_0080),
+        // Less an address of this section, GNU as counts from the line.
+        ("mov x0, low - near", 0xD280_0100), ("and x0, x1, low - near", 0x927D_0020), ("mov x0, low - later + 4", 0x9280_0060), ("add x0, x1, low - near + 32", 0x9100_A020),
+        // A comparison asks about addresses too.
+        ("mov x0, near < next", 0x9280_0000), ("mov x0, near == next", 0xD280_0000), ("mov x0, !near", 0xD280_0000),
+        ("mov x0, last - later == 4", 0x9280_0000), ("mov x0, near + (5 == 5)", 0xD280_0060),
+    ] {
+        assert_eq!(word_among_names(line).unwrap_or_else(|e| panic!("`{line}`: {e}")), word, "{line}");
+    }
+    for line in ["adr x0, FAR", "b.eq FAR", "and x0, x1, MAIN", "adrp x0, 8 - near"] {
+        word_among_names(line).expect_err(line);
+    }
+    let message = word_among_names("b nosuch + 4").unwrap_err();
+    assert!(message.starts_with("undefined reference to `nosuch'\n"), "{message}");
+}
+
+/// GNU as needs a shift amount, a bit number and a field's place while it
+/// reads the line, so a name from further down is no use there.
+#[test]
+fn a_number_from_further_down_cannot_be_a_shift_amount() {
+    for (line, operand) in [
+        ("lsl x0, x1, last-later", 3), ("lsl x0, x1, LATER", 3), ("bfc x0, last-later, 3", 2), ("bfc x0, 3, last-later", 3),
+        ("bfc x0, LATER, 3", 2), ("ubfx x0, x1, last-later, 3", 3), ("tbz x0, LATER, later", 2), ("extr x0, x1, x2, LATER", 4),
+        ("ccmp x0, last-later, 0, eq", 2), ("shl v0.4s, v1.4s, LATER", 3), ("fcvtzs x0, d0, LATER", 3),
+        ("lsl x0, x1, later - main + later", 3), ("lsl x0, x1, low - later", 3), ("lsl x0, x1, nosuch", 3),
+    ] {
+        let message = word_among_names(line).expect_err(line);
+        let words = format!("constant expression required at operand {operand} -- `{}'\n", line.replace(", ", ","));
+        assert!(message.starts_with(&words.replace(" - ", "-").replace(" + ", "+")), "`{line}`: {message}");
+    }
+    for line in [
+        "add x0, x1, x2, lsl last-later", "add x0, x1, x2, lsl LATER", "add x0, x1, x2, lsl near", "and x0, x1, x2, lsl NEAR",
+        "movz x0, 1, lsl later", "ldr x0, [x1, x2, lsl LATER]", "movi v0.4s, 1, lsl LATER+5", "mov x0, x1, lsl near",
+    ] {
+        let message = word_among_names(line).expect_err(line);
+        assert!(message.contains("cannot be a shift amount: the assembler needs a number it knows on this line"), "`{line}`: {message}");
+    }
+    for (line, word) in [
+        ("lsl x0, x1, next-near", 0xD37C_EC20u32), ("lsl x0, x1, GAP", 0xD37C_EC20), ("lsl x0, x1, INDATA - low", 0xD370_BC20),
+        ("add x0, x1, x2, lsl next-near", 0x8B02_1020), ("lsl x0, x1, . - near", 0xD378_DC20),
+        // Anywhere else the number can come later.
+        ("mov x0, last-later", 0xD280_0080), ("add x0, x1, LATER", 0x9100_0C20), ("and x0, x1, last-later", 0x927E_0020),
+        ("ldr x0, [x1, LATER+5]", 0xF940_0420),
+    ] {
+        assert_eq!(word_among_names(line).unwrap_or_else(|e| panic!("`{line}`: {e}")), word, "{line}");
+    }
+}
+
+/// A d or s register takes from the literal pool what GNU as can put there.
+#[test]
+fn a_literal_for_an_fp_register_is_a_number_or_an_address() {
+    for line in [
+        "ldr d0, =NEAR*2", "ldr s0, =near*2", "ldr d0, =last-later", "ldr d0, =low - later", "ldr d0, =low - near",
+        "ldr d0, =-near", "ldr s0, =near + next", "ldr d0, =later == later",
+    ] {
+        let message = word_among_names(line).expect_err(line);
+        let words = format!("constant expression expected at operand 2 -- `{}'\n", line.replace(", ", ",").replace(" - ", "-").replace(" + ", "+").replace(" == ", "=="));
+        assert!(message.starts_with(&words) && message.contains("`ldr x9, =label`"), "`{line}`: {message}");
+    }
+    for line in [
+        "ldr d0, =next-near", "ldr d0, =NEAR+4", "ldr s0, =4+near", "ldr d0, =LATER", "ldr d0, =LATER+5", "ldr d0, =.",
+        "ldr d0, =(5 == 5)",
+        // GNU as refuses these two, and the README lists them.
+        "ldr x1, =near*2", "ldr x1, =last-later",
+    ] {
+        word_among_names(line).unwrap_or_else(|e| panic!("`{line}`: {e}"));
+    }
+    let message = word_among_names("ldr d0, =nosuch").unwrap_err();
+    assert!(message.starts_with("undefined reference to `nosuch'"), "{message}");
+}
+
 /// The program's exit code, which `main` returns in w0.
 fn exit_code(body: &str) -> Option<i64> {
     let source = format!(
