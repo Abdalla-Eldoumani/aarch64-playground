@@ -34,10 +34,11 @@ struct Spec {
     /// The most bytes the field may take. This is the one overflow defense C
     /// gives students (`%4s` on a 5-byte buffer), so it must bound the read.
     width: usize,
-    /// How many bytes a number takes in memory.
+    /// How many bytes a number, or each character of a text, takes in
+    /// memory: 4 for the wide characters of `%lc`, `%ls` and `%l[`.
     size: usize,
     /// The bytes a `%c`, `%s` or `%[` field may hold; None for any other
-    /// letter, for a set no `]` closes, and for the 4-byte letters of `%ls`.
+    /// letter, and for a set no `]` closes.
     takes: Option<[bool; 256]>,
     /// Where the format goes on.
     end: usize,
@@ -69,12 +70,12 @@ impl Spec {
         let mut end = f + 1;
         let size = match conv {
             'p' => 8,
+            'c' | 's' | '[' => if size >= 8 { 4 } else { 1 },
             // 16 bytes is a long double, which stays unread.
             'a' | 'e'..='g' | 'A' | 'E'..='G' => size.max(4),
             _ => size.min(8),
         };
         let takes = match conv {
-            _ if size == 8 => None,
             'c' => Some([true; 256]),
             's' => Some(std::array::from_fn(|b| !is_c_space(b as u8))),
             '[' => scan_set(&fmt[end..]).map(|(set, close)| {
@@ -181,6 +182,8 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
         f = spec.end;
         walker.last = (ARG_NONE, 0);
         let written = ctx.mem.bytes_written();
+        // The field met a byte that is no wide character.
+        let mut unfit = false;
 
         match (spec.conv, spec.takes) {
             ('%', _) => {
@@ -198,25 +201,36 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
             }
             ('c' | 's' | '[', Some(takes)) => {
                 let input = &ctx.stdin[in_pos..];
-                let len =
+                let mut len =
                     input.iter().take(spec.width).take_while(|&&b| takes[usize::from(b)]).count();
+                // The C locale has no wide character past 127: `%lc` and
+                // `%ls` stop the call at such a byte, which stays read.
+                if spec.size == 4 && spec.conv != '[' {
+                    let plain = input[..len].iter().take_while(|b| b.is_ascii()).count();
+                    unfit = plain < len;
+                    len = plain;
+                }
                 // The field ran into the end of the input with width to
                 // spare: more of it may still arrive.
                 let short = len == input.len() && len < spec.width;
                 ran_out = short && (len == 0 || spec.conv == 'c' || !ctx.stdin_closed);
-                if len == 0 || (ran_out && !ctx.stdin_closed) {
+                if (len == 0 && !unfit) || (ran_out && !ctx.stdin_closed) {
                     break;
                 }
                 if !spec.suppress {
                     let ptr = walker.next_int(ctx);
-                    ctx.mem.write_bytes(ptr, &ctx.stdin[in_pos..][..len])?;
-                    if spec.conv != 'c' {
-                        ctx.mem.write_u8(ptr.wrapping_add(len as u64), 0)?;
+                    let nul: &[u8] = if spec.conv == 'c' || unfit { &[] } else { &[0] };
+                    for (i, &b) in ctx.stdin[in_pos..][..len].iter().chain(nul).enumerate() {
+                        // `%l[` steps over the place of a byte past 127.
+                        if spec.size == 1 || b.is_ascii() {
+                            let at = ptr.wrapping_add((i * spec.size) as u64);
+                            ctx.mem.write_bytes(at, &u32::from(b).to_le_bytes()[..spec.size])?;
+                        }
                     }
                 }
-                in_pos += len;
+                in_pos += len + usize::from(unfit);
                 // A `%5c` the input ends in keeps what it stored, uncounted.
-                matched += i64::from(!spec.suppress && !ran_out);
+                matched += i64::from(!spec.suppress && !ran_out && !unfit);
             }
             ('d' | 'i' | 'u' | 'x' | 'X' | 'o' | 'p' | 'a' | 'e'..='g' | 'A' | 'E'..='G', _)
                 if spec.size <= 8 =>
@@ -244,13 +258,17 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
             }
         }
         if let Some(row) = ctx.call.as_deref_mut().and_then(CallRecord::current) {
-            row.code = if ran_out { CALL_NO_INPUT } else { CALL_OK };
+            row.code = match (unfit, ran_out) {
+                (true, _) => CALL_NO_MATCH,
+                (_, true) => CALL_NO_INPUT,
+                _ => CALL_OK,
+            };
             (row.source, row.arg) = walker.last;
             row.size = ctx.mem.bytes_written() - written;
             row.stored = stored_at(ctx.mem, row.arg, row.size);
             row.text_end = in_pos;
         }
-        if ran_out {
+        if ran_out || unfit {
             break;
         }
     }
