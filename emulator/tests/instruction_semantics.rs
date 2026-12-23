@@ -281,6 +281,8 @@ fn a_pair_offset_past_i64_max_wraps_in_every_index_mode() {
             ".text\n.global main\nmain:\n    mov x3, 0x7fffffffffffffff\n    {line}\n    ret\n"
         ));
         cpu.step().expect("mov steps");
+        // No program has memory there; let the store land, so its base is written back.
+        cpu.mem.set_data_end(None);
         let _ = cpu.step();
         cpu
     };

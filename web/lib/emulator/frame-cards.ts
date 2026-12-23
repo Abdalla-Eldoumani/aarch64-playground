@@ -215,7 +215,7 @@ export function returnCard(ctx: CardContext, lr: bigint | null): ReturnCard | nu
 /**
  * A fault or the step ceiling, reworded when the frame shows why a ret went
  * astray: a fault at the address the `ret` went to keeps its first sentence
- * and takes the card in place of the crate's guess about the base register;
+ * and takes the card in place of the crate's guess at what sent it there;
  * the step ceiling, and a run paused after its million steps, keep their
  * message and take the card under it, the first time it is said on this load.
  * The card comes back too, for the console and the explainer. Null when the

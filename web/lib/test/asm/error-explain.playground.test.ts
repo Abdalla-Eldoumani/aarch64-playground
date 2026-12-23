@@ -116,8 +116,9 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("explains a jump into data without inventing causes", () => {
+    // .rodata shares .text's segment, so the machine runs the word there.
     const e = explained(
-      withBody("        ldr     x0, =blob\n        br      x0", "        .data\nblob:   .word 0x00600000\n"),
+      withBody("        ldr     x0, =blob\n        br      x0", "        .section .rodata\nblob:   .word 0x00600000\n"),
     );
     expect(e.what.toLowerCase()).toContain("decoder");
     // Jumping into data never overwrites the program's own code.

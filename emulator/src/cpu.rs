@@ -13,7 +13,7 @@ use crate::executor::{self, ExecResult};
 use crate::frames::CallStack;
 use crate::frontend::sections::{align_padding, Item, Program};
 use crate::hosted::{CallRecord, HostContext, HostOutcome, HostTable, Returns, MAIN_RETURN_ADDR};
-use crate::memory::{Memory, StoreGuard};
+use crate::memory::Memory;
 use crate::registers::RegisterFile;
 use crate::snapshot::{SavedState, Snapshot, SnapshotRing};
 
@@ -62,11 +62,10 @@ pub use crate::layout::{
 pub const MAX_TOTAL_STEPS: u64 = 10_000_000;
 
 /// Calm, plain-language abort surfaced through the result `error` field
-/// when a store would allocate past `memory::MAX_MAPPED_PAGES`.
+/// when a store would allocate past `memory::MAX_MAPPED_PAGES`. No loaded
+/// program meets that, so the text gives no advice.
 pub const MEMORY_CAP_MESSAGE: &str = "stopped: the program asked for more memory than \
-     the playground gives it (8 MiB of stack and 16 MiB of heap). Check for a loop that \
-     stores past the end of an array, a malloc inside a loop with no free, or a frame \
-     size computed from a value that was never initialized";
+     the playground gives it (8 MiB of stack and 16 MiB of heap)";
 
 // The ceiling is reported in millions because ten million printed in
 // full is a digit string a student has to count. This keeps the division
@@ -741,8 +740,7 @@ impl Cpu {
     /// write fault there is the page cap, as in normal code; a library
     /// call's store the servers would kill names the call; a read fault
     /// through x0 at a library call names the missing `ldr x0, =fmt`, while
-    /// a syscall's keeps the plain text, even from an `svc` a program wrote
-    /// over a trampoline. `Some` is the halt `step` hands back.
+    /// a syscall's keeps the plain text. `Some` is the halt `step` hands back.
     fn host_call(
         &mut self,
         pc: u64,
@@ -752,16 +750,7 @@ impl Cpu {
         let err_before = self.stderr.len();
         let moved = self.mem.bytes_written();
         let queued = self.stdin.len();
-        let guard = self.mem.store_guard();
-        self.mem.set_store_guard(match guard {
-            StoreGuard::Code { text_end } if self.host.contains_address(pc) => {
-                StoreGuard::Library { text_end }
-            }
-            // A system call stays unguarded: Linux fails a bad buffer with an error.
-            _ => StoreGuard::Off,
-        });
         let dispatched = dispatch(self);
-        self.mem.set_store_guard(guard);
         // Echo before the charge so echoed bytes count against the
         // output wall and the display counters like any other output.
         self.echo_consumed_stdin(queued);
@@ -781,11 +770,9 @@ impl Cpu {
             {
                 self.libc_read_fault(pc, address)
             }
-            Err(EmuError::StoreFault { address, code, .. }) => EmuError::StoreFault {
-                address,
-                code,
-                call: self.host.stub_at(pc).map(|stub| stub.name),
-            },
+            Err(EmuError::StoreFault { address, .. }) => {
+                EmuError::StoreFault { address, call: self.host.stub_at(pc).map(|stub| stub.name) }
+            }
             Err(e) => map_write_fault(e),
         };
         Some(self.halt(e.to_string()))
@@ -985,13 +972,10 @@ impl Cpu {
         if self.in_program(pc) {
             self.last_program_pc = pc;
         }
-        // Checked before the read, so it wins over an unmapped address.
-        if !pc.is_multiple_of(4) {
-            return Ok(self.halt(EmuError::UnalignedAccess { address: pc, required: 4 }.to_string()));
-        }
+        // The servers run code from .text and .rodata, which they map together, and nowhere else.
         let word = match self.mem.read_u32(pc) {
-            Ok(w) => w,
-            Err(e) => return Ok(self.halt(e.to_string())),
+            Ok(w) if pc.is_multiple_of(4) && (CODE_BASE..DATA_BASE).contains(&pc) => w,
+            _ => return Ok(self.halt(EmuError::JumpFault { address: pc }.to_string())),
         };
         let instr = match decoder::decode(word) {
             Ok(i) => i,
