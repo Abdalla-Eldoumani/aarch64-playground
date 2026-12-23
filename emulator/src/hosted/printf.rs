@@ -102,7 +102,7 @@ pub(crate) fn format_into(
         let text_start = out.len();
         // Pushed first, so a %s can tell its row what it read.
         if let Some(call) = ctx.call.as_deref_mut() {
-            call.push(Conversion { fmt_start, fmt_end: i, text_start, ..Conversion::default() });
+            call.push(&fmt, Conversion { fmt_start, fmt_end: i, text_start, ..Conversion::default() });
         }
         let done = format_conversion(&spec, conv, ctx, &mut walker, &mut out);
         if let Some(call) = ctx.call.as_deref_mut() {

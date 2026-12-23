@@ -108,6 +108,28 @@ describe("error guidance for the programs the course server rejects", () => {
   });
 });
 
+describe("a refusal in the server's own words", () => {
+  // Each carries its advice on its second line, which a general block about
+  // operands, immediates or sections would contradict.
+  it.each([
+    ["registers of two widths", withBody("        add     x1, w2, 5"), "operand mismatch"],
+    ["a w register with no extend", withBody("        cmp     x3, w21"), "missing extend operator at operand 2"],
+    ["sp in a logical operation", withBody("        and     sp, sp, -16"), "expected an integer or zero register at operand 2"],
+    ["a w register as an address", withBody("        ldr     w19, [w19]"), "expected a 64-bit base register at operand 2"],
+    ["a label for a shift", withBody("        lsl     x1, x2, main"), "constant expression required at operand 3"],
+    ["a number for sp", withBody("        mov     sp, 5"), "immediate cannot be moved by a single instruction"],
+    ["a big svc number", withBody("        svc     70000"), "immediate value out of range 0 to 65535 at operand 1"],
+    ["a bare .rodata", `        .rodata\n${withBody("        nop")}`, "unknown pseudo-op: `.rodata'"],
+    ["an alignment of 3", `        .data\n        .balign 3\n${withBody("        nop")}`, "alignment not a power of 2"],
+  ])("%s keeps the advice of its own message", (_, source, words) => {
+    const message = messageFor(source);
+    const [first, advice] = message.split("\n");
+    expect(first.startsWith(words), message).toBe(true);
+    expect(advice.trim(), message).toBeTruthy();
+    expect(explainError(message), message).toBeNull();
+  });
+});
+
 describe("error guidance for the messages the emulator really sends", () => {
   it("explains falling off the end as a missing ret", () => {
     const e = explained("        .text\n        .global main\nmain:   mov     x0, 1\n");

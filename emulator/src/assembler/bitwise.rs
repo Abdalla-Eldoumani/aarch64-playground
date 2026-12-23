@@ -10,7 +10,6 @@ pub(super) fn encode_log_reg(ops: &[&str], opc: u8, n: bool, ln: usize) -> Resul
             "this logical op takes 3 operands, or 4 with a shift modifier (and x0, x1, x2, lsr #4)",
         );
     }
-    reject_sp_operands(ops, ln, "a logical op")?;
     let (rd, sf) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
     let (rm, _) = parse_register(ops[2], ln)?;
@@ -106,7 +105,6 @@ pub(super) fn encode_ror(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 3 {
         return asm_err(ln, "ROR requires 3 operands: Rd, Rn, #shift or Rm");
     }
-    reject_sp_operands(ops, ln, "ROR")?;
     let (rd, sf) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
     let sf_bit = if sf { 1u32 } else { 0 };
@@ -143,13 +141,9 @@ pub(super) fn encode_extr(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 4 {
         return asm_err(ln, "EXTR requires 4 operands: Rd, Rn, Rm, #lsb");
     }
-    reject_sp_operands(ops, ln, "EXTR")?;
     let (rd, sf) = parse_register(ops[0], ln)?;
-    let (rn, sf_n) = parse_register(ops[1], ln)?;
-    let (rm, sf_m) = parse_register(ops[2], ln)?;
-    if sf_n != sf || sf_m != sf {
-        return asm_err(ln, "EXTR takes three registers of the same width");
-    }
+    let (rn, _) = parse_register(ops[1], ln)?;
+    let (rm, _) = parse_register(ops[2], ln)?;
     let reg_size: i64 = if sf { 64 } else { 32 };
     let lsb = parse_immediate(ops[3], ln)?;
     if !(0..reg_size).contains(&lsb) {
@@ -267,7 +261,6 @@ pub(super) fn encode_shift(ops: &[&str], shift_type: u8, ln: usize) -> Result<u3
     if ops.len() != 3 {
         return asm_err(ln, "shift requires 3 operands");
     }
-    reject_sp_operands(ops, ln, "a shift")?;
     let (rd, sf) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
     let op3 = ops[2].trim();
@@ -368,15 +361,8 @@ pub(super) fn encode_extend_word(ops: &[&str], ln: usize) -> Result<u32, EmuErro
     if ops.len() != 2 {
         return asm_err(ln, "UXTW requires 2 operands: UXTW Xd, Wn");
     }
-    reject_sp_operands(ops, ln, "UXTW")?;
     let (rd, _) = parse_register(ops[0], ln)?;
-    let (rn, rn_x) = parse_register(ops[1], ln)?;
-    if rn_x {
-        return asm_err(
-            ln,
-            "UXTW takes a W source (uxtw xd, wn); from an X source the value is already 64 bits",
-        );
-    }
+    let (rn, _) = parse_register(ops[1], ln)?;
     Ok(0x2A00_0000 | ((rn as u32) << 16) | (0b11111 << 5) | (rd as u32))
 }
 
@@ -387,12 +373,8 @@ pub(super) fn encode_dp1(ops: &[&str], name: &str, ln: usize) -> Result<u32, Emu
     if ops.len() != 2 {
         return asm_err(ln, &format!("{name} requires 2 operands: {name} rd, rn"));
     }
-    reject_sp_operands(ops, ln, name)?;
     let (rd, sf) = parse_register(ops[0], ln)?;
-    let (rn, rn_sf) = parse_register(ops[1], ln)?;
-    if sf != rn_sf {
-        return asm_err(ln, &format!("{name} needs both registers at the same width"));
-    }
+    let (rn, _) = parse_register(ops[1], ln)?;
     let Some((_, opcode, _, _)) = DP1_OPS
         .iter()
         .find(|(mn, _, needs_sf, _)| *mn == name && needs_sf.is_none_or(|want| want == sf))
@@ -427,7 +409,7 @@ mod tests {
         // Both are register-only aliases; the shifted-register arity fix
         // must not have opened a door to an immediate GAS would refuse.
         rejects(assemble("BIC X0, X1, #1"), "use AND with the inverted mask");
-        rejects(assemble("MVN X0, #1"), "expected a register here, got `#1`");
+        rejects(assemble("MVN X0, #1"), "write `mov x9, 1`, then `mvn X0, x9`");
         assert!(assemble("BIC X0, X1, X2, LSL #1").is_ok());
         assert!(assemble("MVN X0, X1, LSL #2").is_ok());
     }
@@ -641,7 +623,7 @@ mod tests {
             assert_eq!(encode_line(src, 0, &labels, 1).unwrap(), want, "{src}");
         }
         let err = encode_line("uxtw x0, x0", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("W source"), "{err}");
+        assert!(err.contains("write `uxtw x0, w0`"), "{err}");
         let source = r#"
             MOV X1, #-1
             UXTW X2, W1

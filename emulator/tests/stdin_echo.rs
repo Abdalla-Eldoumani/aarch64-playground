@@ -1,8 +1,9 @@
 //! Typed input shows in the output the way a terminal shows it ("Enter
 //! score 1: 10"), and the display counters let the page take it back on a
 //! step back. A line queued with `push_stdin_interactive` echoes whole when
-//! the first read reaches it; `push_stdin` (redirected input and the
-//! exercise checker) and raw mode echo nothing.
+//! the first read reaches it, also a read that then waits for more;
+//! `push_stdin` (redirected input and the exercise checker) and raw mode
+//! echo nothing.
 
 use aarch64_emulator::cpu::Cpu;
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
@@ -230,6 +231,30 @@ fn a_line_typed_at_a_blocked_prompt_echoes_when_the_read_resumes() {
     cpu.push_stdin_interactive(b"20\n");
     run_to_halt(&mut cpu);
     assert_eq!(stdout_of(&mut cpu), "20\ntotal 30\n");
+}
+
+#[test]
+fn a_line_a_read_wants_more_after_shows_while_it_waits() {
+    // "%d\n" reads on to the next byte that is not blank, so the first
+    // answer does not end its scanf. A terminal has shown the line by then.
+    let mut cpu = load(&TWO_PROMPTS.replace("\"%d\"", "\"%d\\n\""));
+    cpu.run_until_break(1_000_000).expect("run");
+    assert_eq!(stdout_of(&mut cpu), "Enter score 1: ");
+    cpu.push_stdin_interactive(b"10\n");
+    for _ in 0..2 {
+        cpu.run_until_break(1_000_000).expect("run");
+        assert!(cpu.is_blocked(), "the first scanf still waits");
+    }
+    assert_eq!(stdout_of(&mut cpu), "10\n", "shown once, however often the call is tried");
+
+    // The next line lets it return, and the second scanf waits in its turn.
+    cpu.push_stdin_interactive(b"20\n");
+    cpu.run_until_break(1_000_000).expect("run");
+    assert!(cpu.is_blocked(), "the second scanf waits");
+    assert_eq!(stdout_of(&mut cpu), "Enter score 2: 20\n");
+    cpu.close_stdin();
+    run_to_halt(&mut cpu);
+    assert_eq!(stdout_of(&mut cpu), "total 30\n");
 }
 
 #[test]

@@ -196,7 +196,7 @@ The `FCVT` conversion family names its rounding mode in the mnemonic: `N` neares
 | `FCMPE`  | same                              | The signaling form; here it sets the same flags (the emulator raises no FP exceptions). |
 | `FCCMP`  | `FCCMP Dn, Dm, #nzcv, cond` / S form | The FP `CCMP`: when `cond` holds, set NZCV as `FCMP Dn, Dm` would; otherwise set it to the 4-bit literal. GCC builds `&&` and `\|\|` chains of float compares out of these. Takes `AL` and `NV`, as GAS does. |
 | `FCCMPE` | same                              | The signaling form; the same flags here. |
-| `FCVT`   | `FCVT Dd, Sn` / `FCVT Sd, Dn`     | Precision convert: widening is exact, narrowing rounds. Widen before `printf` (it takes doubles). A NaN keeps its sign and payload, quieted. |
+| `FCVT`   | `FCVT Dd, Sn` / `FCVT Sd, Dn`     | Precision convert between `s` and `d` registers: widening is exact, narrowing rounds. Widen before `printf` (it takes doubles). A NaN keeps its sign and payload, quieted. The half-precision forms (an `h` register) are not implemented. |
 | `FRINTM` | `FRINTM Dd, Dn` / S form          | Round to an integral float toward minus infinity (C's `floor`). `FRINTP` (ceil), `FRINTZ` (trunc), `FRINTA` (round), `FRINTN`, `FRINTX` and `FRINTI` (rint, nearbyint) take the same scalar shapes; their rounding modes are in the [Vector floating point](#vector-floating-point) table. |
 | `SCVTF`  | `SCVTF Dd, Xn` / `SCVTF Sd, Wn` / `SCVTF Dd, Xn, #fbits` / `SCVTF Sd, Sn` / `SCVTF Dd, Dn` | Signed integer to float. The FP-source forms convert integer bits already sitting in the register (how gcc converts an int it loaded with `ldr s31, [...]`). The three-operand form is the fixed-point one: it divides by `2^fbits`, so `scvtf d0, x0, #2` on `6` gives `1.5`. `fbits` runs 1 to 32 for a W source and 1 to 64 for an X one. |
 | `UCVTF`  | `UCVTF Dd, Xn` / `UCVTF Sd, Wn` (and the other width pairs) | Unsigned integer to float. `SCVTF` reads the same bits as signed, so the two differ on any value with the top bit set. |
@@ -630,10 +630,10 @@ An address in the unmapped first page faults here exactly as it does for
 
 | Directive     | Notes                                                 |
 | ------------- | ----------------------------------------------------- |
-| `.text` / `.data` / `.rodata` / `.bss` | Switch current section.      |
-| `.section <name>` | Named form; `.rodata` / `.bss` / etc.             |
+| `.text` / `.data` / `.bss` | Switch current section.                  |
+| `.section <name>` | Named form: `.section .rodata` for read-only data, which has no short form, as in GAS. |
 | `.global` / `.globl` | Mark a symbol as externally visible.           |
-| `.balign N`   | Pad to an N-byte boundary (byte count).               |
+| `.balign N`   | Pad to an N-byte boundary (byte count, a power of 2). |
 | `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. A fill value (the second argument) is refused. |
 | `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over equates defined above it (`.skip STACKSIZE * 4`). `.skip` and `.space` take an optional fill byte (`.space 4, 7`), ignored in `.bss` as GAS does; `.zero` takes the size alone. |
 | `.byte`       | One byte.                                             |
@@ -695,7 +695,7 @@ Built into the playground, so `bl` reaches them with no setup:
 | -------- | -------------------------------------------------------- |
 | `printf` | `%d %i %u %x %X %o %s %c %% %p %f %F %e %E %g %G` with glibc's flags (`-`, `+`, space, `#`, `0`), widths and precisions (`*` included) and the `hh h l ll z j t` length modifiers; `inf` and `nan` print as glibc prints them. Walks `x0..x7` and `d0..d7` independently for mixed int/double args. A long double (`%Lf`) stops with a message: the playground has no 128-bit float. A NULL `%s` argument prints `(null)`, or nothing under a precision below 6, as glibc does. |
 | `sprintf` / `snprintf`         | The printf engine writing into a buffer. `snprintf` truncates to `size - 1` plus the terminator and returns the untruncated length, so `if (n >= size)` detects the overflow. |
-| `scanf`  | `%d %i %u %x %s %c %f`, reading numbers as glibc 2.43 on the course servers does. `%f` takes decimal and hexadecimal floats (`0x1p3` is 8), and `inf`, `infinity`, `nan` and `nan(chars)` in any case. A sign, a `0x` or an exponent letter with no digit after it fails the field and stays read, so the next `scanf` starts after it. Returns `WaitingForInput` when stdin runs dry. `__isoc99_scanf`, the name `gcc -S` writes, is the same function. |
+| `scanf`  | `%d %i %u %x %o %p %f %e %g %a %s %c %[...] %% %n` with widths, `*` and the `hh h l ll z j t` length modifiers, reading, storing and waiting as glibc 2.43 on the course servers does. A number takes the bytes its modifier names: 1 for `%hhd`, 2 for `%hd`, 4 for `%d` and `%f`, 8 for `%ld`, `%zd` and `%lf`. White space at the end of a format (`"%d\n"`) reads on to the next byte that is not blank, so the call waits for more typing after the number. `%f` takes decimal and hexadecimal floats (`0x1p3` is 8), and `inf`, `infinity`, `nan` and `nan(chars)` in any case. A sign, a `0x` or an exponent letter with no digit after it fails the field and stays read, so the next `scanf` starts after it. `%lc`, `%ls` and `%l[...]` store each character in 4 bytes; a letter outside ASCII stops `%lc` and `%ls`, as on the servers. A long double (`%Lf`) stops the call. Returns `WaitingForInput` when stdin runs dry. `__isoc99_scanf`, the name `gcc -S` writes, is the same function. |
 | `puts` / `putchar` / `getchar` | Standard libc semantics.                  |
 | `fgets` / `fputs`              | Line in, string out, over stdin/stdout/stderr or a virtual file. `fgets` keeps the newline and answers NULL at end of input. |
 | `putc` / `fputc` / `getc` / `fwrite` | One byte out, one byte in, and a block of `size * n` bytes out, over the same streams. Optimized GCC output calls these where the C wrote `putchar`, `getchar` or `fputs`. |

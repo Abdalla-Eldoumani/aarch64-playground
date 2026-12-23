@@ -13,12 +13,12 @@ use crate::assembler;
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
 use crate::errors::EmuError;
 use crate::frontend::expr::evaluate;
-use crate::frontend::lexer::{lex, parse_char_literal, TokenKind};
+use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
 use crate::frontend::parser::parse;
 use crate::frontend::sections::{align_padding, Item, Program, SectionKind};
 use crate::hosted::HostTable;
-use crate::layout::HOST_STUB_WINDOW;
+use crate::layout::{ARGV_BASE, HOST_STUB_WINDOW};
 
 /// Result of a hosted-assembly run. `writes` is an ordered list of
 /// (address, bytes) pairs that the loader applies verbatim.
@@ -333,8 +333,8 @@ fn collect_and_place(prog: &Program) -> Result<Layout, EmuError> {
                             line: *original_line,
                             message: format!(
                                 "this instruction lands at a misaligned address: {} byte(s) of \
-                                 data sit in .text above it. Move the data to .data or \
-                                 .rodata, or add `.balign 4` between the data and the code",
+                                 data sit in .text above it. Move the data under `.data` or \
+                                 `.section .rodata`, or add `.balign 4` between the data and the code",
                                 offset % 4
                             ),
                         });
@@ -500,7 +500,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         pool_slots.entry((target_text, here))
                     {
-                        let value = resolve_ldr_eq_target(
+                        let value = resolve_relocatable_operand(
                             &slot.key().0,
                             &layout.symbols,
                             &layout.equates,
@@ -519,7 +519,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         pool_slots.entry((label_text, None))
                     {
-                        let value = resolve_ldr_eq_target(
+                        let value = resolve_relocatable_operand(
                             &slot.key().0,
                             &layout.symbols,
                             &layout.equates,
@@ -788,6 +788,14 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                                     .into(),
                             });
                         }
+                        let encode = |line: &str| {
+                            assembler::encode_line_absolute(line, pc, symbols, *original_line)
+                        };
+                        let as_written = |e: EmuError, encoded: &str| {
+                            let written = prog.written_source.lines().nth(tokens[0].line - 1);
+                            let written = strip_leading_labels(written.unwrap_or(""));
+                            assembler::quote_as_written(e, encoded, &stripped, &written)
+                        };
                         // Resolve aliases and constant expressions into
                         // plain numeric literals so the legacy encoder
                         // sees `[sp, -32]!` instead of `[sp, alloc]!`.
@@ -823,6 +831,12 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             // not an absolute address. Instructions only
                             // exist in .text, so the section offset is
                             // pc - CODE_BASE.
+                            assembler::check_line(
+                                &stripped,
+                                &|operand| label_offset(operand, prog, layout, pc, *original_line),
+                                *original_line,
+                            )
+                            .map_err(|e| as_written(e, &stripped))?;
                             lower_operands(
                                 &stripped,
                                 pc - crate::cpu::CODE_BASE,
@@ -832,12 +846,12 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                                 *original_line,
                             )?
                         };
-                        assembler::encode_line_absolute(
-                            &line_text,
-                            pc,
-                            symbols,
-                            *original_line,
-                        )?
+                        encode(&line_text)
+                            .or_else(|e| match address_as_zero(&line_text, tokens, layout) {
+                                Some(line) => encode(&line),
+                                None => Err(e),
+                            })
+                            .map_err(|e| as_written(e, &line_text))?
                     };
                     writes.push((pc, word.to_le_bytes().to_vec()));
                     // Record the authoritative pc -> editor-line entry for
@@ -1154,22 +1168,6 @@ fn parse_ldr_eq_rt(
     Ok((idx, sf))
 }
 
-fn resolve_ldr_eq_target(
-    text: &str,
-    symbols: &HashMap<String, u64>,
-    equates: &EquateDefs,
-    here: u64,
-    line: usize,
-) -> Result<u64, EmuError> {
-    // Lex the operand fragment, evaluate as an expression with the full
-    // symbol table. `here` is the address of the LDR that asked for this
-    // slot, which is what GAS resolves `.` to inside an `=expr` operand.
-    // Passing 0 unconditionally makes `ldr x0, =. + 8` load 8.
-    let tokens = lex(text, line)?;
-    let value = evaluate_linked(&tokens, symbols, equates, here, line)?;
-    Ok(value as u64)
-}
-
 /// Evaluate a value the linker fills in: a literal-pool constant, a data
 /// slot, or an address operand. GAS leaves a name nothing defines to ld
 /// there, so the error opens with ld's line, as it does on the servers.
@@ -1201,9 +1199,9 @@ fn evaluate_linked(
 
 /// Resolve a relocatable expression operand (a bare symbol, or a symbol
 /// plus or minus a constant: `msg+8`, `.LC0 + 19`, `end-start`) to an
-/// absolute address. Same evaluator `resolve_ldr_eq_target` uses, so the
-/// `=expr` form and the `adrp`/`:lo12:` forms cannot disagree about what
-/// an expression means.
+/// absolute address, for the `=expr`, `adrp` and `:lo12:` forms alike.
+/// `here` is the address of the instruction that asked, which is what GAS
+/// resolves `.` to: passing 0 makes `ldr x0, =. + 8` load 8.
 fn resolve_relocatable_operand(
     text: &str,
     symbols: &HashMap<String, u64>,
@@ -1297,6 +1295,57 @@ fn lower_operands(
     }
     let rewritten = rewrite_operand_list(tail, pc, symbols, equates, label_offsets, ln, 0)?;
     Ok(format!("{mnemonic} {rewritten}"))
+}
+
+/// The number GNU as puts in for an operand that is an address, a label or
+/// `.`, alone or with a number: how far it is from the start of its section.
+/// For a global label it puts 0, since filling that in is left to ld. `None`
+/// for an operand that is no address: the distance between two labels is not.
+fn label_offset(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: usize) -> Option<u64> {
+    let operand = operand.trim_start_matches('#');
+    let tokens = lex(operand, line).ok()?;
+    let mut addresses = tokens.iter().filter_map(|t| match &t.kind {
+        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) if layout.label_offsets.contains_key(name) => {
+            Some(prog.globals.contains(name))
+        }
+        TokenKind::Dot => Some(false),
+        _ => None,
+    });
+    let (is_global, None) = (addresses.next()?, addresses.next()) else {
+        return None;
+    };
+    if is_global {
+        return Some(0);
+    }
+    let Layout { symbols, equates, label_offsets, .. } = layout;
+    let value = try_evaluate_operand(operand, pc - CODE_BASE, symbols, equates, label_offsets, line);
+    Some(value.ok().flatten().unwrap_or(0) as u64)
+}
+
+/// A line whose last operand is an address that became a number, with 0 in
+/// that place, for the three instructions that lose nothing by it: Linux
+/// ignores svc's number, GNU as reads `.` beside fcmp as 0.0, and `mov sp`
+/// then leaves sp alone. The number is a distance from the start of the
+/// section, which the program's joined files may move here, so it is no
+/// reason to refuse the line.
+fn address_as_zero(line: &str, tokens: &[Token], layout: &Layout) -> Option<String> {
+    let (head, number) = line.rsplit_once(' ')?;
+    number.parse::<i64>().ok()?;
+    let head = head.to_ascii_lowercase();
+    let is_address = |t: &Token| match &t.kind {
+        TokenKind::Dot => true,
+        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) => {
+            // By its size, an equate of a label.
+            let equate = || layout.symbols.get(name).is_some_and(|at| (CODE_BASE..ARGV_BASE).contains(at));
+            layout.label_offsets.contains_key(name) || head == "svc" && equate()
+        }
+        _ => false,
+    };
+    match head.as_str() {
+        _ if !tokens.iter().any(is_address) => None,
+        "mov sp," => Some("mov xzr, 0".to_string()),
+        _ => (head == "svc" || head.starts_with("fcmp")).then(|| format!("{head} 0")),
+    }
 }
 
 pub(super) fn is_branch_mnemonic(mn: &str) -> bool {
