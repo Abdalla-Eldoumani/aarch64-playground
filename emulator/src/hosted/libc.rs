@@ -433,77 +433,20 @@ pub fn main_return(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     Ok(HostOutcome::Exited(code))
 }
 
+/// atoi(nptr) -> (int) strtol(nptr, NULL, 10), which is how glibc defines it.
 pub fn atoi(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
-    let ptr = ctx.regs.read_gpr(0, true);
-    let bytes = read_c_string(ctx.mem, ptr, "atoi")?;
-    let s = String::from_utf8_lossy(&bytes);
-    // C's atoi: skip leading whitespace, take an optional sign, then
-    // digits until the first non-digit; no digits at all yields 0.
-    let trimmed = s.trim_start();
-    let (negative, digits) = match trimmed.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, trimmed.strip_prefix('+').unwrap_or(trimmed)),
-    };
-    let mut value: i64 = 0;
-    for c in digits.chars() {
-        let Some(d) = c.to_digit(10) else { break };
-        value = value.wrapping_mul(10).wrapping_add(d as i64);
-    }
-    if negative {
-        value = -value;
-    }
+    let bytes = read_c_string(ctx.mem, ctx.regs.read_gpr(0, true), "atoi")?;
     // int return: keep w0 and x0 reads consistent by sign-extending.
-    ctx.regs.write_gpr(0, true, value as i32 as i64 as u64);
+    ctx.regs.write_gpr(0, true, parse_strtol(&bytes, 10, true).0 as i32 as i64 as u64);
     Ok(HostOutcome::Continue)
 }
 
+/// atof(nptr) -> strtod(nptr, NULL): the longest number the text starts
+/// with, or 0.0 when it starts with none.
 pub fn atof(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
-    let ptr = ctx.regs.read_gpr(0, true);
-    let bytes = read_c_string(ctx.mem, ptr, "atof")?;
-    let s = String::from_utf8_lossy(&bytes);
-    // C's atof skips leading whitespace, parses the longest strtod-shaped
-    // prefix, and returns 0.0 when nothing parses: trailing junk never
-    // errors. Scan the grammar over bytes: slicing at a char boundary
-    // panics mid-character on a pasted degree sign or accented letter,
-    // and in wasm a panic kills the whole instance.
-    let trimmed = s.trim_start();
-    let bytes = trimmed.as_bytes();
-    let mut end = 0;
-    if end < bytes.len() && (bytes[end] == b'-' || bytes[end] == b'+') {
-        end += 1;
-    }
-    let mut seen_digit = false;
-    while end < bytes.len() && bytes[end].is_ascii_digit() {
-        end += 1;
-        seen_digit = true;
-    }
-    if end < bytes.len() && bytes[end] == b'.' {
-        end += 1;
-        while end < bytes.len() && bytes[end].is_ascii_digit() {
-            end += 1;
-            seen_digit = true;
-        }
-    }
-    if seen_digit && end < bytes.len() && (bytes[end] == b'e' || bytes[end] == b'E') {
-        let before_exp = end;
-        end += 1;
-        if end < bytes.len() && (bytes[end] == b'-' || bytes[end] == b'+') {
-            end += 1;
-        }
-        let exp_start = end;
-        while end < bytes.len() && bytes[end].is_ascii_digit() {
-            end += 1;
-        }
-        if end == exp_start {
-            end = before_exp;
-        }
-    }
-    let value = if seen_digit {
-        trimmed[..end].parse::<f64>().unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    ctx.regs.write_fpr_f64(0, value);
+    let bytes = read_c_string(ctx.mem, ctx.regs.read_gpr(0, true), "atof")?;
+    let text = &bytes[skip_space(&bytes, 0)..];
+    ctx.regs.write_fpr_bits(0, float_bits(&text[..scan_float(text).number], false));
     Ok(HostOutcome::Continue)
 }
 
@@ -522,11 +465,16 @@ pub fn labs(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     Ok(HostOutcome::Continue)
 }
 
-/// C's isspace in the default locale, byte-level: space, \t, \n, \v, \f,
-/// \r. Same rule scanf parses tokens by; Rust's Unicode whitespace would
-/// split a pasted NBSP mid-character.
-fn is_c_space(b: u8) -> bool {
+/// C's isspace in the default locale: space, \t, \n, \v, \f, \r. Byte-level
+/// on purpose: Rust's Unicode whitespace treats 0xA0, the tail of a UTF-8
+/// NBSP, as a separator and splits a token mid-character; glibc never does.
+pub(super) fn is_c_space(b: u8) -> bool {
     b.is_ascii_whitespace() || b == 0x0B
+}
+
+/// The first byte at or after `from` that is not C whitespace.
+pub(super) fn skip_space(text: &[u8], from: usize) -> usize {
+    (from..text.len()).find(|&i| !is_c_space(text[i])).unwrap_or(text.len().max(from))
 }
 
 /// strtol(nptr, endptr, base) -> the converted long.
@@ -540,45 +488,35 @@ pub fn strtol(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let endptr = ctx.regs.read_gpr(1, true);
     let base = ctx.regs.read_gpr(2, false) as u32 as i32;
     let bytes = read_c_string(ctx.mem, nptr, "strtol's string")?;
-    let (value, consumed) = parse_strtol(&bytes, base);
+    let (value, consumed) = parse_strtol(&bytes, base, true);
     if endptr != 0 {
         ctx.mem.write_u64(endptr, nptr.wrapping_add(consumed as u64))?;
     }
-    ctx.regs.write_gpr(0, true, value as u64);
+    ctx.regs.write_gpr(0, true, value);
     Ok(HostOutcome::Continue)
 }
 
 /// atol(nptr) -> strtol(nptr, NULL, 10), which is how glibc defines it.
 pub fn atol(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let bytes = read_c_string(ctx.mem, ctx.regs.read_gpr(0, true), "atol")?;
-    ctx.regs.write_gpr(0, true, parse_strtol(&bytes, 10).0 as u64);
+    ctx.regs.write_gpr(0, true, parse_strtol(&bytes, 10, true).0);
     Ok(HostOutcome::Continue)
 }
 
-/// The strtol grammar, returning the value and how many bytes it used.
-/// A value too big for a long clamps to LONG_MAX / LONG_MIN, which is
-/// what glibc returns alongside ERANGE (nothing here models errno, and
-/// the clamped value is the part course code reads).
-fn parse_strtol(bytes: &[u8], base: i32) -> (i64, usize) {
+/// The strtol grammar (strtoul's when not `signed`): the value's bits and
+/// how many bytes it used. A value out of range clamps to LONG_MAX, LONG_MIN
+/// or ULONG_MAX, which is what glibc returns alongside ERANGE (nothing here
+/// models errno, and the clamped value is the part course code reads).
+pub(super) fn parse_strtol(bytes: &[u8], base: i32, signed: bool) -> (u64, usize) {
     // An impossible base converts nothing at all, EINVAL in glibc.
     if base != 0 && !(2..=36).contains(&base) {
         return (0, 0);
     }
-    let mut i = 0;
-    while i < bytes.len() && is_c_space(bytes[i]) {
+    let mut i = skip_space(bytes, 0);
+    let negative = bytes.get(i) == Some(&b'-');
+    if negative || bytes.get(i) == Some(&b'+') {
         i += 1;
     }
-    let negative = match bytes.get(i) {
-        Some(b'-') => {
-            i += 1;
-            true
-        }
-        Some(b'+') => {
-            i += 1;
-            false
-        }
-        _ => false,
-    };
     // The 0x prefix counts only when a hex digit actually follows it:
     // "0x" alone converts the bare zero and leaves endptr on the 'x',
     // exactly as glibc does.
@@ -600,38 +538,188 @@ fn parse_strtol(bytes: &[u8], base: i32) -> (i64, usize) {
         }
         other => other as u32,
     };
-    let limit = if negative { 1u64 << 63 } else { i64::MAX as u64 };
+    let limit = match (signed, negative) {
+        (true, true) => 1 << 63,
+        (true, false) => i64::MAX as u64,
+        (false, _) => u64::MAX,
+    };
     let mut magnitude = 0u64;
     let mut overflowed = false;
-    let mut digits = 0;
+    let first_digit = i;
     while let Some(d) = bytes.get(i).and_then(|b| digit_value(*b, base)) {
-        magnitude = magnitude
-            .saturating_mul(base as u64)
-            .saturating_add(d as u64);
-        if magnitude > limit {
-            overflowed = true;
+        let next = magnitude.checked_mul(base.into()).and_then(|m| m.checked_add(d.into()));
+        match next.filter(|&m| m <= limit) {
+            Some(m) => magnitude = m,
+            None => overflowed = true,
         }
-        digits += 1;
         i += 1;
     }
-    if digits == 0 {
+    if i == first_digit {
         // No conversion: the value is 0 and endptr goes back to the very
         // start, whitespace and sign included.
         return (0, 0);
     }
     let value = if overflowed {
-        if negative {
-            i64::MIN
-        } else {
-            i64::MAX
-        }
+        limit
     } else if negative {
-        // A magnitude of exactly 2^63 negates to LONG_MIN.
-        (magnitude as i64).wrapping_neg()
+        magnitude.wrapping_neg()
     } else {
-        magnitude as i64
+        magnitude
     };
     (value, i)
+}
+
+/// How far a floating-point number runs in a text that starts with it.
+pub(super) struct FloatScan {
+    /// The bytes scanf reads before it stops.
+    pub read: usize,
+    /// The longest number those bytes start with, which strtod converts.
+    pub number: usize,
+    /// Whether scanf takes what it read. It never backs up, so `1.5e` is no
+    /// number to it, while strtod reads 1.5.
+    pub taken: bool,
+}
+
+/// Read a floating-point number the way glibc's scanf does: a sign, then
+/// `inf`, `infinity`, `nan` or `nan(chars)` in any case, or digits with at
+/// most one point and an exponent, decimal or, after `0x`, hexadecimal.
+pub(super) fn scan_float(text: &[u8]) -> FloatScan {
+    // 0 past the end, which no number holds.
+    let at = |i: usize| text.get(i).map_or(0, u8::to_ascii_lowercase);
+    let spelled = |from: usize, word: &[u8]| {
+        from + word.iter().enumerate().take_while(|&(i, &b)| at(from + i) == b).count()
+    };
+    let taken = |end| FloatScan { read: end, number: end, taken: true };
+    // The byte that breaks a word is read with it.
+    let broken = |end: usize, number| FloatScan {
+        read: text.len().min(end + 1),
+        number,
+        taken: false,
+    };
+    let start = usize::from(matches!(at(0), b'-' | b'+'));
+    match at(start) {
+        b'i' => {
+            let end = spelled(start, b"infinity");
+            return match end - start {
+                3 | 8 => taken(end),
+                letters => broken(end, if letters > 3 { start + 3 } else { 0 }),
+            };
+        }
+        b'n' => {
+            let end = spelled(start, b"nan(");
+            return match end - start {
+                3 => taken(end),
+                4 => {
+                    let mut close = end;
+                    while at(close).is_ascii_alphanumeric() || at(close) == b'_' {
+                        close += 1;
+                    }
+                    if at(close) == b')' { taken(close + 1) } else { broken(close, start + 3) }
+                }
+                _ => broken(end, 0),
+            };
+        }
+        _ => {}
+    }
+    let hex = at(start) == b'0' && at(start + 1) == b'x';
+    let mark = if hex { b'p' } else { b'e' };
+    // The 0 of a `0x` with nothing after it is still a number to strtod.
+    let (mut end, mut number) = if hex { (start + 2, start + 1) } else { (start, 0) };
+    let (mut digits, mut point, mut exponent) = (false, false, false);
+    loop {
+        match at(end) {
+            b if b.is_ascii_digit() || (hex && !exponent && b.is_ascii_hexdigit()) => {
+                digits = true;
+                number = end + 1;
+            }
+            b'.' if !point => point = true,
+            // An exponent needs digits of its own and takes no point.
+            b if b == mark && digits && !exponent => {
+                (digits, point, exponent) = (false, true, true);
+            }
+            b'-' | b'+' if exponent && at(end - 1) == mark => {}
+            _ => return FloatScan { read: end, number, taken: digits },
+        }
+        end += 1;
+    }
+}
+
+/// The bits of a number `scan_float` found, as a double or, when `single`,
+/// a float rounded once from the text, as strtof does it. No text is 0.
+pub(super) fn float_bits(text: &[u8], single: bool) -> u64 {
+    let (fraction, bias) = if single { (23, 127) } else { (52, 1023) };
+    let infinity = (2 * bias as u64 + 1) << fraction;
+    let quiet = 1 << (fraction - 1);
+    let (negative, number) = match text {
+        [b'-', rest @ ..] => (true, rest),
+        [b'+', rest @ ..] => (false, rest),
+        _ => (false, text),
+    };
+    let bits = match number {
+        [b'i' | b'I', ..] => infinity,
+        // A payload counts when all of it is a whole number in C's bases.
+        [b'n' | b'N', _, _, b'(', chars @ .., b')'] => {
+            let (payload, used) = parse_strtol(chars, 0, false);
+            infinity | quiet | if used == chars.len() { payload & (quiet - 1) } else { 0 }
+        }
+        [b'n' | b'N', ..] => infinity | quiet,
+        [b'0', b'x' | b'X', digits @ ..] => hex_float_bits(digits, fraction, bias),
+        _ => {
+            let text = std::str::from_utf8(number).unwrap_or("");
+            if single {
+                text.parse::<f32>().unwrap_or(0.0).to_bits().into()
+            } else {
+                text.parse::<f64>().unwrap_or(0.0).to_bits()
+            }
+        }
+    };
+    bits | u64::from(negative) << (if single { 31 } else { 63 })
+}
+
+/// The bits of a hexadecimal float, from the text after its `0x`, in a
+/// format with `fraction` stored bits: to nearest, ties to even.
+fn hex_float_bits(text: &[u8], fraction: u32, bias: i64) -> u64 {
+    // The number is mantissa * 2^exponent.
+    let (mut mantissa, mut exponent, mut point) = (0u64, 0i64, false);
+    for (i, &b) in text.iter().enumerate() {
+        match digit_value(b, 16) {
+            // Past 60 bits a digit can only break a tie, so it leaves a mark.
+            Some(digit) if mantissa >> 60 != 0 => {
+                mantissa |= u64::from(digit != 0);
+                exponent += if point { 0 } else { 4 };
+            }
+            Some(digit) => {
+                mantissa = mantissa << 4 | u64::from(digit);
+                exponent -= if point { 4 } else { 0 };
+            }
+            None if b == b'.' => point = true,
+            None => {
+                let power = parse_strtol(&text[i + 1..], 10, true).0 as i64;
+                exponent = exponent.saturating_add(power);
+                break;
+            }
+        }
+    }
+    if mantissa == 0 {
+        return 0;
+    }
+    let shift = mantissa.leading_zeros();
+    mantissa <<= shift;
+    let biased = exponent.saturating_add(63 + bias - i64::from(shift));
+    if biased > 2 * bias {
+        return (2 * bias as u64 + 1) << fraction;
+    }
+    // Below the smallest normal number the fraction gives up bits instead.
+    let dropped = 63 - i64::from(fraction) + (1 - biased.clamp(-64, 1));
+    if dropped > 64 {
+        return 0;
+    }
+    let kept = mantissa.checked_shr(dropped as u32).unwrap_or(0);
+    let rest = mantissa << (64 - dropped);
+    let half = 1 << 63;
+    let up = rest > half || (rest == half && kept & 1 == 1);
+    // The leading 1 adds one to the exponent field, and so does a carry.
+    ((biased.max(1) as u64 - 1) << fraction) + kept + u64::from(up)
 }
 
 /// The value of one digit in `base`, or None when the byte is not one.
