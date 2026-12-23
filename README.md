@@ -128,32 +128,11 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
   here. The playground gives no warning, and some of its error messages still
   suggest `;` for comments. Write comments with `//`.
-- **`w` and `x` registers mixed where the server refuses them.** These build
-  here: `cmp x3, w21`, `cmp w1, x22`, and `add x1, x0, w21` with no extend,
-  `add x24, x21, w20, lsl 3`, `ldr w19, [w19]`, `ldrb x1, [x0]`,
-  `strb x1, [x0]`, and `mul x5, w0, x4`. Name the extend when an `x` register
-  meets a `w` one (`cmp x3, w21, sxtw`, `add x24, x21, w20, sxtw 3`, or `uxtw`
-  for an unsigned value), make the second register of a `cmp` a `w`
-  register when the first is one (`cmp w1, w22`), use an `x` register for
-  every address (`ldr w19, [x19]`), a `w` register for a byte
-  (`ldrb w1, [x0]`), and one width across a `mul`.
-- **`sp` and `xzr` where the server's assembler does not allow them.**
-  `and sp, sp, -16`, `mov sp, xzr`, `mov xzr, sp`, `sxtw sp, w0`,
-  `add w0, sp, w1`, `add xzr, sp, x1`, `add sp, xzr, x1`, and
-  `ldr x0, [xzr]` build here, and `and sp, sp, -16` then stops the program
-  with `stack overflow`. Give an instruction that uses `sp` an `x` register
-  to write, keep `xzr` out of it, load and store through a base register you
-  have set, and round `sp` through another register: `mov x9, sp`,
-  `and x9, x9, -16`, `mov sp, x9`.
-- **`.balign` with a number that is not a power of 2**, such as `.balign 3`.
-  The server stops with `alignment not a power of 2`. Use 2, 4, 8, or 16.
-- **`.rodata` on a line of its own.** The server's assembler does not know it
-  (`unknown pseudo-op`). Write `.section .rodata`.
-- **A `:lo12:` load or store at an address that is not a multiple of its
-  size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
-  boundary. The server's linker refuses it with `relocation truncated to fit`.
-  Put `.balign 8` before 8-byte data, or load the address with
-  `ldr x1, =label`.
+- **A `:lo12:` load or store from a `.bss` or `.rodata` with no `.balign` of
+  its size.** Where those sections start on the server depends on the rest of
+  the program, so an 8-byte `ldr x1, [x0, :lo12:total]` that builds here may be
+  refused there with `relocation truncated to fit`. Put `.balign 8` before
+  8-byte data, or load the address with `ldr x1, =total`.
 - **A program with its own `_start`.** Here it runs from `main` when it has
   one and from `_start` when it does not. gcc on the server adds its own
   startup code, which has a `_start` and calls `main`, so a `.global _start`
