@@ -3,7 +3,7 @@
 // Monaco runs (components/test/playground/monaco-setup.colours.test.tsx).
 
 import { describe, expect, it } from "vitest";
-import { inCommentAt, KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
+import { KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
 import { REFERENCE_INSTRUCTIONS } from "@/lib/content/reference-data";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
 
@@ -190,7 +190,7 @@ describe("a block comment", () => {
   it("carries over the lines below, blank ones too, until it closes", () => {
     expect(tokenizeLines(LINES).map((tokens) => tokens.filter((t) => t.kind !== "text").map((t) => t.text))).toEqual([
       ["nop", "/* one"],
-      [],
+      [""],
       ["mov x0, 1"],
       ["two */", "nop", "// three /*"],
       ["# four"],
@@ -198,9 +198,8 @@ describe("a block comment", () => {
     ]);
   });
 
-  it("is known at any line without the lines above it drawn", () => {
-    expect(LINES.map((_, i) => inCommentAt(LINES, i))).toEqual([false, true, true, true, false, false]);
-    expect(tokenizeLines(LINES.slice(2), inCommentAt(LINES, 2))).toEqual(tokenizeLines(LINES).slice(2));
+  it("goes on from the lines above when only the lower ones are asked for", () => {
+    expect(tokenizeLines(LINES.slice(2), true)).toEqual(tokenizeLines(LINES).slice(2));
   });
 });
 

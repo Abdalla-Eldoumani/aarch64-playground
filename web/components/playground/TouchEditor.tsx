@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
-import { inCommentAt, KIND_CLASS, tokenizeLines } from "@/lib/asm/highlight-arm64";
+import { KIND_CLASS, tokenizeLine, tokenizeLines } from "@/lib/asm/highlight-arm64";
 import { toggleLineComment } from "@/lib/asm/line-comment";
 
 export interface TouchEditorProps {
@@ -41,6 +41,18 @@ const OVERSCAN = 20;
 // the same reason, since a bold or italic face need not share the advance.
 const TEXT_METRICS =
   "font-mono text-[16px] leading-6 whitespace-pre pl-2 pr-3 [tab-size:4] [font-variant-ligatures:none]";
+
+/** Whether a block comment is open where line `index` starts. Only a line with
+ *  the next `/*` or its close can change that, so no other line is tokenized. */
+function inCommentAt(lines: readonly string[], index: number): boolean {
+  let inComment = false;
+  for (let i = 0; i < index; i++) {
+    if (lines[i].includes(inComment ? "*/" : "/*")) {
+      inComment = tokenizeLine(lines[i], inComment).inComment;
+    }
+  }
+  return inComment;
+}
 
 /**
  * The editor for touch screens and very narrow windows: a real `<textarea>`,
