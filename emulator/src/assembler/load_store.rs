@@ -350,6 +350,21 @@ pub(super) fn encode_ldur_stur(ops: &[&str], load: u8, ln: usize) -> Result<u32,
     Ok(unscaled_word(if is_x { 0b11 } else { 0b10 }, load, offset, rn, rt))
 }
 
+/// LDURB, STURB, LDURH, STURH and the sign-extending LDURSB, LDURSH and
+/// LDURSW, whose `opc` 10 widens to an x register and 11 to a w one.
+pub(super) fn encode_unscaled(ops: &[&str], size: u8, opc: u8, ln: usize) -> Result<u32, EmuError> {
+    if ops.len() < 2 {
+        return asm_err(ln, "LDUR/STUR requires at least 2 operands");
+    }
+    let (rt, is_x) = parse_register(ops[0], ln)?;
+    let (rn, offset) = unscaled_address(ops, opc.min(1), ln)?;
+    if !(-256..=255).contains(&offset) {
+        return asm_err(ln, "LDUR/STUR offset must be in [-256, 255]");
+    }
+    let opc = if opc == 0b10 && !is_x { 0b11 } else { opc };
+    Ok(unscaled_word(size, opc, offset, rn, rt))
+}
+
 /// The one address LDUR/STUR take, `[Xn, #imm]`: GNU as refuses writeback
 /// and an index register.
 fn unscaled_address(ops: &[&str], load: u8, ln: usize) -> Result<(u8, i64), EmuError> {
@@ -369,10 +384,10 @@ fn unscaled_address(ops: &[&str], load: u8, ln: usize) -> Result<(u8, i64), EmuE
 
 /// The integer unscaled-offset word: the 9-bit offset counts bytes and is
 /// never scaled.
-fn unscaled_word(size: u8, load: u8, offset: i64, rn: u8, rt: u8) -> u32 {
+fn unscaled_word(size: u8, opc: u8, offset: i64, rn: u8, rt: u8) -> u32 {
     ((size as u32) << 30)
         | (0b111000 << 24)
-        | ((load as u32) << 22)
+        | ((opc as u32) << 22)
         | (((offset as u32) & 0x1FF) << 12)
         | ((rn as u32) << 5)
         | (rt as u32)
@@ -382,6 +397,14 @@ fn unscaled_word(size: u8, load: u8, offset: i64, rn: u8, rt: u8) -> u32 {
 /// LDP/STP, and with `signed_words` LDPSW: two words from memory, each
 /// sign-extended into an X register (gcc's load of an int pair).
 pub(super) fn encode_ldst_pair(ops: &[&str], load: u8, signed_words: bool, ln: usize) -> Result<u32, EmuError> {
+    encode_ldst_pair_inner(ops, load, signed_words, false, ln)
+}
+
+/// With `no_allocate`, LDNP/STNP: the op2 00 form, a plain signed offset
+/// whose only difference is a cache hint, so it takes no writeback.
+fn encode_ldst_pair_inner(
+    ops: &[&str], load: u8, signed_words: bool, no_allocate: bool, ln: usize,
+) -> Result<u32, EmuError> {
     if ops.len() < 3 {
         return asm_err(ln, "LDP/STP requires at least 3 operands");
     }
@@ -394,7 +417,7 @@ pub(super) fn encode_ldst_pair(ops: &[&str], load: u8, signed_words: bool, ln: u
             && first.len() >= 2
             && first[1..].chars().all(|d| d.is_ascii_digit())
         {
-            return encode_ldst_pair_fp(ops, load, ln);
+            return encode_ldst_pair_fp(ops, load, no_allocate, ln);
         }
     }
     let (rt, sf) = parse_register(ops[0], ln)?;
@@ -408,6 +431,7 @@ pub(super) fn encode_ldst_pair(ops: &[&str], load: u8, signed_words: bool, ln: u
             return asm_err(ln, "LDP/STP does not accept a register offset");
         }
     };
+    let mode_bits = pair_mode_bits(mode, no_allocate, ln)?;
 
     let scale: i64 = if sf && !signed_words { 8 } else { 4 };
     if offset_val % scale != 0 {
@@ -433,26 +457,30 @@ pub(super) fn encode_ldst_pair(ops: &[&str], load: u8, signed_words: bool, ln: u
     let imm7_enc = (quotient as u32) & 0x7F;
 
     let opc: u32 = if signed_words { 0b01 } else if sf { 0b10 } else { 0b00 };
-    let mode_bits: u32 = match mode {
-        IndexMode::PostIndex => 0b01,
-        IndexMode::Unsigned => 0b10,
-        IndexMode::PreIndex => 0b11,
-    };
 
     Ok((opc << 30) | (0b101 << 27) | (0 << 26) | (mode_bits << 23)
         | ((load as u32) << 22) | (imm7_enc << 15)
         | ((rt2 as u32) << 10) | ((rn as u32) << 5) | (rt as u32))
 }
 
+/// The op2 field of a pair.
+fn pair_mode_bits(mode: IndexMode, no_allocate: bool, ln: usize) -> Result<u32, EmuError> {
+    match mode {
+        IndexMode::Unsigned if no_allocate => Ok(0b00),
+        _ if no_allocate => {
+            asm_err(ln, "LDNP/STNP take a plain [Xn, #imm] address, with no writeback")
+        }
+        IndexMode::PostIndex => Ok(0b01),
+        IndexMode::Unsigned => Ok(0b10),
+        IndexMode::PreIndex => Ok(0b11),
+    }
+}
+
 /// LDP/STP/LDNP/STNP of the FP file: V=1, opc 00 for S pairs (scale 4),
 /// 01 for D pairs (scale 8), 10 for Q pairs (scale 16). Same addressing
 /// modes and imm7 range as the general form; a callee-saved
 /// `stp d8, d9, [sp, -16]!` prologue is correct AAPCS64 and lands here.
-/// `no_allocate` is the LDNP/STNP op2 (00), a plain signed offset whose
-/// only difference is a cache hint, so it takes no writeback index.
-fn encode_ldst_pair_fp_inner(
-    ops: &[&str], load: u8, no_allocate: bool, ln: usize,
-) -> Result<u32, EmuError> {
+fn encode_ldst_pair_fp(ops: &[&str], load: u8, no_allocate: bool, ln: usize) -> Result<u32, EmuError> {
     let FpReg { idx: rt, width: wt } = parse_fp_register(ops[0], ln)?;
     let FpReg { idx: rt2, width: wt2 } = parse_fp_register(ops[1], ln)?;
     let width = require_same_fp_width("ldp/stp", &[wt, wt2], ln)?;
@@ -474,12 +502,7 @@ fn encode_ldst_pair_fp_inner(
             return asm_err(ln, "LDP/STP does not accept a register offset");
         }
     };
-    if no_allocate && !matches!(mode, IndexMode::Unsigned) {
-        return asm_err(
-            ln,
-            "LDNP/STNP take a plain [Xn, #imm] address, with no writeback",
-        );
-    }
+    let mode_bits = pair_mode_bits(mode, no_allocate, ln)?;
 
     let scale = width.bytes() as i64;
     if offset_val % scale != 0 {
@@ -499,33 +522,14 @@ fn encode_ldst_pair_fp_inner(
     }
     let imm7_enc = (quotient as u32) & 0x7F;
 
-    let mode_bits: u32 = if no_allocate {
-        0b00
-    } else {
-        match mode {
-            IndexMode::PostIndex => 0b01,
-            IndexMode::Unsigned => 0b10,
-            IndexMode::PreIndex => 0b11,
-        }
-    };
-
     Ok((opc << 30) | (0b101 << 27) | (1 << 26) | (mode_bits << 23)
         | ((load as u32) << 22) | (imm7_enc << 15)
         | ((rt2 as u32) << 10) | ((rn as u32) << 5) | (rt as u32))
 }
 
-fn encode_ldst_pair_fp(ops: &[&str], load: u8, ln: usize) -> Result<u32, EmuError> {
-    encode_ldst_pair_fp_inner(ops, load, false, ln)
-}
-
-/// LDNP/STNP, the no-allocate pair. SIMD&FP only here: the general-
-/// register spelling is not in `SUPPORTED_MNEMONICS`, so a `x0` operand
-/// is turned away by `parse_fp_register`.
+/// LDNP/STNP, the no-allocate pair.
 pub(super) fn encode_ldst_pair_no_allocate(ops: &[&str], load: u8, ln: usize) -> Result<u32, EmuError> {
-    if ops.len() < 3 {
-        return asm_err(ln, "LDNP/STNP requires at least 3 operands");
-    }
-    encode_ldst_pair_fp_inner(ops, load, true, ln)
+    encode_ldst_pair_inner(ops, load, false, true, ln)
 }
 
 #[cfg(test)]
