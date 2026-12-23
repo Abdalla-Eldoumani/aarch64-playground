@@ -192,7 +192,9 @@ export function useEmulator(start = true): EmulatorState {
   // The clobber note rows the latest snapshot brought: the frames view words
   // a caller reading x19 to x28 at the step that read it.
   const [noteRows, setNoteRows] = useState<number[]>(NO_LINES);
-  // Every note since the assemble: a fault may come steps after the read.
+  // Every note since the assemble, for a fault met again after stepping back:
+  // the machine notes a register once. New input or a restored save can reach
+  // the same line by another call, so either one drops them.
   const programNotesRef = useRef<number[]>([]);
   const [instructions, setInstructions] = useState<DecodedInstruction[]>([]);
   const [codeBase, setCodeBase] = useState(0x400000);
@@ -227,7 +229,7 @@ export function useEmulator(start = true): EmulatorState {
   } = useConsoleOutput(backendRef);
   const {
     pushStdin: pushStdinToBackend,
-    closeStdin,
+    closeStdin: closeBackendStdin,
     setSnapshotsPaused,
     setRealTime,
     setWindowSize,
@@ -283,10 +285,15 @@ export function useEmulator(start = true): EmulatorState {
   const pushStdin = useCallback(
     (s: string, interactive?: boolean) => {
       stdinLogRef.current = (stdinLogRef.current + s).slice(-MAX_STDIN_BYTES);
+      programNotesRef.current = [];
       pushStdinToBackend(s, interactive);
     },
     [pushStdinToBackend],
   );
+  const closeStdin = useCallback(() => {
+    programNotesRef.current = [];
+    closeBackendStdin();
+  }, [closeBackendStdin]);
   const stdinGiven = useCallback(() => stdinLogRef.current, []);
 
   const applySnapshot = useCallback((snap: StateSnapshot) => {
@@ -451,7 +458,6 @@ export function useEmulator(start = true): EmulatorState {
       }
       sourceRef.current = source;
       workspaceRef.current = workspace;
-      programNotesRef.current = [];
       // A run on the old program ends here, as a reset ends it, so a Run
       // pressed after the assemble starts on the new one.
       runningRef.current = false;
@@ -514,6 +520,9 @@ export function useEmulator(start = true): EmulatorState {
       return backend
         .assemble(source, args)
         .then(async ({ result }): Promise<AssembleOutcome> => {
+          // Here and not before the assemble, so that a note still on its way
+          // from the old program's run goes too.
+          programNotesRef.current = [];
           if (!result.success) {
             // A non-positive line means "no line available" (a few linker
             // errors); Monaco clamps a 0 range to line 1, which paints the
@@ -718,6 +727,7 @@ export function useEmulator(start = true): EmulatorState {
     // Any error banner describes a run the restored state never took.
     void backend.loadState(name).then(({ ok }) => {
       if (ok) {
+        programNotesRef.current = [];
         setError(null);
         markProgramLoaded(true);
         // The counter goes back to the save's own count, and the replay
@@ -733,14 +743,14 @@ export function useEmulator(start = true): EmulatorState {
 
   // With a goal, a step over, step out or run to cursor: it resolves to the
   // words for why it stopped, null for a plain run or nothing to say.
-  const run = useCallback((goal?: Goal | null): Promise<string | null> => {
+  const run = useCallback((goal?: Goal | null): Promise<string | null> | null => {
     const backend = backendRef.current;
     // Guard through the refs, not state: callers that await an assemble
     // and then invoke a run captured earlier (the embed's Run, the
     // checker) must see the fresh post-assemble halt and loaded flags.
     // The in-flight guard stops a second concurrent loop (hold-F5, the
     // palette's Run) from stacking another 1M-step budget on the machine.
-    if (!backend || !programLoadedRef.current || haltedRef.current) return Promise.resolve(null);
+    if (!backend || !programLoadedRef.current || haltedRef.current) return null;
     if (runningRef.current) return Promise.resolve(null);
     goalRef.current = goal ?? null;
     runBlockedRef.current = false;
