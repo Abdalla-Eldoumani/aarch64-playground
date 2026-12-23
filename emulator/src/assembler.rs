@@ -625,8 +625,8 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     asm_error(ln, &format!("unknown mnemonic `{mnemonic}' -- `{echo}'\n{UNKNOWN_MNEMONIC_HINT}"))
 }
 
-/// A line as GAS quotes it back after an error: the mnemonic lowercased,
-/// the spaces around its commas squeezed out, a character as its number.
+/// A line as GAS quotes it back after an error: the mnemonic lowercased, no
+/// space left but one between two words, a character as its number.
 fn gas_echo(mnemonic: &str, operands: &str) -> String {
     let mnemonic = mnemonic.to_ascii_lowercase();
     if operands.is_empty() {
@@ -636,10 +636,51 @@ fn gas_echo(mnemonic: &str, operands: &str) -> String {
         .into_iter()
         .map(|op| match parse_immediate(op, 0) {
             Ok(value) if op.starts_with('\'') => value.to_string(),
-            _ => op.split(',').map(str::trim).collect::<Vec<_>>().join(","),
+            _ => pieces(op)
+                .into_iter()
+                .flat_map(|piece| if piece.trim().is_empty() { vec![" "] } else { piece.split_whitespace().collect() })
+                .collect(),
         })
         .collect();
     format!("{mnemonic} {}", squeezed.join(","))
+}
+
+/// A text cut into its words and what stands between them.
+fn pieces(mut text: &str) -> Vec<&str> {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$');
+    let mut out = Vec::new();
+    while let Some(first) = text.chars().next() {
+        let end = text.find(|c| is_word(c) != is_word(first)).unwrap_or(text.len());
+        out.push(&text[..end]);
+        text = &text[end..];
+    }
+    out
+}
+
+/// A refusal with the line as it was `written`, which is how GAS quotes it.
+/// By the time a line is checked, a `.req` name in it is a register and `1b`
+/// a label with a name (`named`), and by the time it is `encoded` an equate
+/// is a number.
+pub(crate) fn quote_as_written(mut error: EmuError, encoded: &str, named: &str, written: &str) -> EmuError {
+    if let EmuError::AssemblyError { message, .. } | EmuError::LinkError { message, .. } = &mut error {
+        let echo = |line| {
+            let (mnemonic, operands) = split_mnemonic(line);
+            gas_echo(mnemonic, operands)
+        };
+        *message = message.replace(&echo(encoded), &echo(written));
+        let (named, written) = (pieces(named), pieces(written));
+        // A `.req` name can stand for several words, and then none match up.
+        if named != written && named.len() == written.len() {
+            let advice = message.find('\n').unwrap_or(message.len());
+            let mut said = message[..advice].to_string();
+            for piece in pieces(&message[advice..]) {
+                let at = named.iter().position(|name| *name == piece);
+                said.push_str(at.map_or(piece, |i| written[i]));
+            }
+            *message = said;
+        }
+    }
+    error
 }
 
 /// GAS's refusal of an operand: its words, the line it quotes back, and the
