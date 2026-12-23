@@ -22,7 +22,8 @@
     "audit:deps": "node ../scripts/audit-deps.js",
     "audit:headers": "node ../scripts/check-headers.js",
     "smoke:firefox": "node ../scripts/firefox-smoke.mjs",
-    "smoke:browser": "node ../scripts/browser-smoke.mjs"
+    "smoke:browser": "node ../scripts/browser-smoke.mjs",
+    "features": "node ../scripts/features/run.mjs"
   },
   "size-limit": [
     {
