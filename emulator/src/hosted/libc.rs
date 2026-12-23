@@ -578,23 +578,34 @@ pub(super) struct FloatScan {
     /// Whether scanf takes what it read. It never backs up, so `1.5e` is no
     /// number to it, while strtod reads 1.5.
     pub taken: bool,
+    /// Whether it asked for a byte past the end of the text. The last letter
+    /// of `infinity` and the bracket that closes `nan(chars)` end a number
+    /// with no look at what follows.
+    pub ran_out: bool,
 }
 
 /// Read a floating-point number the way glibc's scanf does: a sign, then
 /// `inf`, `infinity`, `nan` or `nan(chars)` in any case, or digits with at
 /// most one point and an exponent, decimal or, after `0x`, hexadecimal.
 pub(super) fn scan_float(text: &[u8]) -> FloatScan {
+    let ran_out = std::cell::Cell::new(false);
     // 0 past the end, which no number holds.
-    let at = |i: usize| text.get(i).map_or(0, u8::to_ascii_lowercase);
+    let at = |i: usize| {
+        if i >= text.len() {
+            ran_out.set(true);
+        }
+        text.get(i).map_or(0, u8::to_ascii_lowercase)
+    };
     let spelled = |from: usize, word: &[u8]| {
         from + word.iter().enumerate().take_while(|&(i, &b)| at(from + i) == b).count()
     };
-    let taken = |end| FloatScan { read: end, number: end, taken: true };
+    let taken = |end| FloatScan { read: end, number: end, taken: true, ran_out: ran_out.get() };
     // The byte that breaks a word is read with it.
     let broken = |end: usize, number| FloatScan {
         read: text.len().min(end + 1),
         number,
         taken: false,
+        ran_out: ran_out.get(),
     };
     let start = usize::from(matches!(at(0), b'-' | b'+'));
     match at(start) {
@@ -638,7 +649,7 @@ pub(super) fn scan_float(text: &[u8]) -> FloatScan {
                 (digits, point, exponent) = (false, true, true);
             }
             b'-' | b'+' if exponent && at(end - 1) == mark => {}
-            _ => return FloatScan { read: end, number, taken: digits },
+            _ => return FloatScan { read: end, number, taken: digits, ran_out: ran_out.get() },
         }
         end += 1;
     }
