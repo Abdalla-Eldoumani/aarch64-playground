@@ -447,7 +447,7 @@ jobs:
           - browser: webkit
             areas: editing frames input-output keeps machine
           - browser: webkit
-            areas: program running
+            areas: program recents running
           - browser: webkit
             areas: site sizes tools
     steps:
