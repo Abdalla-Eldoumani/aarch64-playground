@@ -657,6 +657,9 @@ fn symbol_plus_offset_resolves_into_the_middle_of_an_object() {
                adrp x5, .LC0+19-4\n\
                add  x5, x5, :lo12:.LC0+19-4\n\
                ldrb w6, [x1]\n\
+               adrp x7, .\n\
+               add  x7, x7, :lo12:.\n\
+               adr  x9, .\n\
                mov x8, 93\n\
                svc 0\n";
     let mut cpu = Cpu::new();
@@ -671,6 +674,7 @@ fn symbol_plus_offset_resolves_into_the_middle_of_an_object() {
     assert_eq!(cpu.regs.read_gpr(4, true), base + 19, "adr takes the addend too");
     assert_eq!(cpu.regs.read_gpr(5, true), base + 15, "a negative addend subtracts");
     assert_eq!(cpu.regs.read_gpr(6, false), 115, "index 19 of the string is 's'");
+    assert_eq!(cpu.regs.read_gpr(7, true) + 4, cpu.regs.read_gpr(9, true), "`.` is the line it stands on");
 }
 
 #[test]
