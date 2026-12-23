@@ -5,19 +5,16 @@
  */
 
 import { loadSavedProgram } from "@/lib/playground/auto-save";
-import type { SourceFile } from "@/lib/playground/file-map";
 import {
+  fileBefore,
   leavesBehind,
   nameForRecents,
-  readRecents,
-  storeNewest,
   storeRecents,
   toEntry,
-  withEntry,
+  type NextProgram,
   type OpenProgram,
 } from "@/lib/playground/recent-programs";
 import { safeGetItem, safeKeys, safeSetItem } from "@/lib/playground/safe-storage";
-import { KEY_RECENT, restoreRecents } from "@/lib/playground/saved-work";
 
 /**
  * Whether the browser takes even a write that needs no room. Where it does
@@ -28,17 +25,11 @@ function storesAnything(): boolean {
   return key === undefined ? storeRecents([]) : safeSetItem(key, safeGetItem(key) ?? "");
 }
 
-/** Whether a copy of `open` fits beside the recent programs, or in place of the older ones. Leaves the list as it was. */
-export function canFile(open: OpenProgram): boolean {
-  const before = safeGetItem(KEY_RECENT);
-  const entry = toEntry(nameForRecents(open.body), open, true);
-  const fits = storeNewest(withEntry(entry, readRecents()));
-  restoreRecents(before);
-  return fits || !storesAnything();
+/** Whether `next` can take the place of `open` without costing the student its only copy. */
+export function canReplace(open: OpenProgram, next: NextProgram): boolean {
+  if (!open.kept || !leavesBehind(open, next)) return true;
+  return fileBefore(next, toEntry(nameForRecents(open.body), open), true) || !storesAnything();
 }
 
-/** Whether the program in the address can take the saved one's place without costing the student its only copy. */
-export function canReplaceSaved(next: { source: string; files?: SourceFile[] }): boolean {
-  const saved = loadSavedProgram();
-  return !leavesBehind(saved, next) || canFile(saved);
-}
+/** The same for the program in the address and the saved one. */
+export const canReplaceSaved = (next: NextProgram): boolean => canReplace(loadSavedProgram(), next);
