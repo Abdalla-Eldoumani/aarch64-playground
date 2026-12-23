@@ -44,7 +44,7 @@ describe("RecentPrograms", () => {
     const entries = [{ id: "a", name: "first.asm", body: "// the body", savedAt: 1 }];
     render(<RecentPrograms entries={entries} onLoad={onLoad} onClear={() => {}} />);
     pick("first.asm");
-    expect(onLoad).toHaveBeenCalledWith("// the body");
+    expect(onLoad).toHaveBeenCalledWith(entries[0]);
   });
 
   it("calls onClear when the user picks 'clear history'", () => {
@@ -53,6 +53,32 @@ describe("RecentPrograms", () => {
     render(<RecentPrograms entries={entries} onLoad={() => {}} onClear={onClear} />);
     pick("clear history");
     expect(onClear).toHaveBeenCalled();
+  });
+
+  it("names the files a program has, and tells apart two that would read the same", () => {
+    const at = new Date(2026, 8, 1, 10, 9).getTime();
+    const file = (name: string) => ({ name, body: "" });
+    const entries = [
+      { id: "a", name: "my lab", body: "a", savedAt: at },
+      { id: "b", name: "my lab", body: "b", savedAt: at, files: [file("twice.s")] },
+      { id: "c", name: "my lab", body: "c", savedAt: at, files: [file("a.s"), file("b.s")] },
+      { id: "d", name: "x".repeat(48), body: "d", savedAt: at },
+      { id: "e", name: "x".repeat(48), body: "e", savedAt: at + 3_600_000 },
+      { id: "f", name: "same minute", body: "f", savedAt: at },
+      { id: "g", name: "same minute", body: "g", savedAt: at + 1 },
+      { id: "h", name: "x".repeat(48), body: "h", savedAt: at, files: [file(`${"y".repeat(60)}.s`)] },
+    ];
+    render(<RecentPrograms entries={entries} onLoad={() => {}} onClear={() => {}} />);
+    openList();
+    const labels = screen.getAllByRole("option").map((o) => o.textContent ?? "");
+    expect(labels.slice(0, 3)).toEqual(["my lab", "my lab + twice.s", "my lab + 2 files"]);
+    expect(labels[3]).toMatch(/^x+, .*10.09/);
+    expect(labels[4]).toMatch(/^x+, .*11.09/);
+    expect(labels[5]).toMatch(/^same minute, .* #6$/);
+    expect(labels[7]).toMatch(/^x+ \+ 1 file$/);
+    expect(new Set(labels).size).toBe(labels.length);
+    // One line of a 375px phone's list.
+    expect(Math.max(...labels.map((label) => label.length))).toBeLessThanOrEqual(48);
   });
 
   it("falls back to '(untitled)' for entries with empty names", () => {
