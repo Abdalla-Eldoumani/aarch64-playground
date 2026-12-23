@@ -135,6 +135,7 @@ const runHeadlessMock = vi.mocked(runHeadless);
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   window.localStorage.clear();
   LOADED.length = 0;
@@ -347,6 +348,23 @@ describe("ExerciseView saved answers", () => {
     expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
   });
 
+  it.each([
+    ["the first", () => window.dispatchEvent(new Event("pagehide"))],
+    ["the save after half a second", () => vi.advanceTimersByTime(500)],
+  ])("saves a pending edit on the next leave event when %s is cut off at the write", (_name, save) => {
+    vi.useFakeTimers();
+    render(<ExerciseView exercise={writeExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "type" }));
+    // Firefox can end a closing tab's listener at the write: nothing lands, and the next leave event comes.
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    save();
+
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+  });
+
   it("keeps the saved answer on leaving when nobody typed what replaced it, and saves that once it stays", () => {
     saveSource("write-exercise", MY_WORK, 5);
     vi.useFakeTimers();
@@ -409,6 +427,7 @@ describe("ExerciseView saved answers", () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
+    window.dispatchEvent(new Event("pagehide"));
     expect(storedAnswer("write-exercise")).toBeNull();
   });
 
