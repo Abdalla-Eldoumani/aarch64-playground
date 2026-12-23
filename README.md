@@ -260,8 +260,9 @@ m4 on each.
   the `x` registers, and its console notes the first read of each. On the
   server they hold whatever the library left there, which can change with the
   input. The same program may print another number there, crash, never
-  finish, or seem to work. Keep a value you need after a call in `x19` to
-  `x28`, or on the stack.
+  finish, or seem to work, while a load or store at the pattern's address
+  always stops here. Keep a value you need after a call in `x19` to `x28`, or
+  on the stack.
 - **Memory nothing has written.** On the server a read of it goes through and
   gives whatever was there. Here a local in a small frame reads 0, but a read
   from a page nothing has stored to yet stops with a memory fault: a large
@@ -284,21 +285,21 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
-- **A store outside the program's memory.** A store to an address that no
-  section, the heap, or the stack covers, such as `0x100000000`, lands here
-  and the program goes on. The server stops it with `Segmentation fault`. A
-  store to address 0 or into the program's code stops here too, but a `read`
-  system call (`svc`) into either one writes there here, where Linux returns
-  -14 and writes nothing.
+- **Memory a program may not use.** A store into `.rodata` lands here, and so
+  does one far past the end of a `malloc` block, up to the end of the 16 MiB
+  heap. The server stops both with `Segmentation fault`, the second once it
+  passes the memory glibc took. A `write` or `openat` system call (`svc`)
+  that reads its text from an address nothing covers stops with a memory
+  fault here, where Linux returns -14 and the program goes on. Keep what the
+  program changes in `.data` or `.bss`, and stay inside the block.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
-- **Some faults have other words here.** A jump into data or onto the stack
-  runs any instructions the bytes there spell and stops with
-  `unknown instruction` at the first word that is not one, a jump to an
-  address nothing covers stops with a memory fault that names a read, and a
-  recursion that runs out of stack stops with `stack overflow`. The server
-  says `Segmentation fault` for each.
+- **Some faults have other words here.** A load from an address nothing
+  covers stops with `memory fault`, and a recursion that runs out of stack
+  with `stack overflow`, where the server says `Segmentation fault` for both.
+  A word that is not an instruction, in `.text` or `.rodata`, stops with
+  `unknown instruction`, where the server says `Illegal instruction`.
 - **Reading numbers.** `scanf` with `%lf` and `atof` read no hexadecimal float
   (`0x1p3` is 8 on the server and 0 here), `atof` reads neither `inf` nor
   `nan`, and when `%d` meets a lone `-`, glibc takes the `-` while the
