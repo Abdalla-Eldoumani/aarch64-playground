@@ -957,7 +957,7 @@ mod tests {
 
     #[test]
     fn assemble_ldrsw_requires_x_target() {
-        rejects(assemble("LDRSW W0, [X1, #0]"), "ldrsw takes an x register there: write `x0`");
+        rejects(assemble("LDRSW W0, [X1, #0]"), "write `ldrsw x0, [X1, #0]`");
         assert!(assemble("LDRSW X0, [X1, #0]").is_ok());
     }
 
