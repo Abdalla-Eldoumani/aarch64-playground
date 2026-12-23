@@ -55,6 +55,21 @@ describe("RecentPrograms", () => {
     expect(onClear).toHaveBeenCalled();
   });
 
+  it("keeps the focus on its button when clearing the list empties it, until the focus moves on", () => {
+    const entries = [{ id: "a", name: "first.asm", body: "// a", savedAt: 1 }];
+    const show = (list: typeof entries) => <RecentPrograms entries={list} onLoad={() => {}} onClear={() => {}} />;
+    const { rerender } = render(show(entries));
+    pick("clear history");
+    rerender(show([]));
+    const button = screen.getByRole("combobox", { name: "load recent program" });
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(button);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.blur(button);
+    expect(button).toHaveProperty("disabled", true);
+  });
+
   it("names the files a program has, and tells apart two that would read the same", () => {
     const at = new Date(2026, 8, 1, 10, 9).getTime();
     const file = (name: string) => ({ name, body: "" });
