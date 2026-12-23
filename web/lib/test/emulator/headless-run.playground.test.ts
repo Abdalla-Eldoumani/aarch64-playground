@@ -263,3 +263,85 @@ describe("how many calls a run checks", () => {
     expect((await runHeadless(machine, manyCalls(661, 1_584_000), [], undefined, {}, true)).frameNotes).toEqual([]);
   });
 });
+
+// What a crash after a library call is blamed on. Each program's body starts on
+// line 9, between main's prologue and its epilogue, and the crash is expected on
+// the line given.
+describe("a crash that may come from a register a library call wiped", () => {
+  const program = (body: string[]) =>
+    [
+      "        .data",
+      "nums:   .dword  5, 6, 7, 8",
+      "        .text",
+      'fmt:    .string "%ld\\n"',
+      'bye:    .string "done\\n"',
+      "        .balign 4",
+      "        .global main",
+      "main:   stp     x29, x30, [sp, -16]!",
+      ...body,
+      "        mov     w0, 0",
+      "        ldp     x29, x30, [sp], 16",
+      "        ret",
+      "",
+    ].join("\n");
+  const crash = async (body: string[]) => {
+    const { error, errorLine } = await runHeadless(machine, program(body), [], undefined);
+    return { error, errorLine };
+  };
+  const PRINT = ["        ldr     x0, =fmt", "        mov     x1, 1", "        bl      printf"];
+
+  it.each([
+    ["the address itself", ["        ldr     x9, =nums", ...PRINT, "        ldr     x1, [x9]"], 13, "Line 13 reads x9, but the printf call on line 12"],
+    ["an index over a good address", ["        ldr     x19, =nums", "        mov     x10, 1", ...PRINT, "        ldr     x1, [x19, x10, lsl 3]"], 14, "Line 14 reads x10, but the printf call on line 13"],
+  ])("names the call and the register: %s", async (_, body, line, words) => {
+    const { error, errorLine } = await crash(body);
+    expect(errorLine).toBe(line);
+    expect(error).toContain(`which no section covers. ${words} overwrote it.`);
+    expect(error).not.toContain("lost its `=`");
+  });
+
+  it.each([
+    [
+      "a pointer moved on in a loop, beside a counter moved on after it",
+      ["        ldr     x9, =nums", "        mov     x10, 0", "loop:   ldr     x1, [x9]", "        ldr     x0, =fmt", "        bl      printf",
+       "        add     x9, x9, 8", "        add     x10, x10, 1", "        cmp     x10, 4", "        b.lt    loop"],
+      11,
+    ],
+    [
+      "a register read after printf, set again, and wiped by puts",
+      ["        mov     x9, 3", ...PRINT, "        cmp     x9, 3", "        ldr     x9, =nums", "        ldr     x0, =bye", "        bl      puts", "        ldr     x1, [x9]"],
+      17,
+    ],
+    [
+      "a copy of a wiped register",
+      ["        ldr     x9, =nums", ...PRINT, "        mov     x19, x9", "        ldr     x1, [x19, 8]"],
+      14,
+    ],
+    [
+      "a pointer moved on, and a number read after it",
+      ["        ldr     x9, =nums", "        mov     x11, 0", ...PRINT, "        add     x9, x9, 8", "        add     x11, x11, 1", "        ldr     x2, [x9]"],
+      16,
+    ],
+    [
+      "a missing =, after a wiped number was read",
+      ["        mov     x10, 3", ...PRINT, "        cmp     x10, 3", "        ldr     x19, nums", "        ldr     x1, [x19]"],
+      15,
+    ],
+    [
+      "a line that read a wiped register, went on, and met another bad address",
+      ["        ldr     x19, =nums", ...PRINT, "again:  ld1     {v0.2d}, [x19], x10", "        ldr     x19, =0x7000000000", "        b       again"],
+      13,
+    ],
+  ])("says nothing new where the notes do not prove it: %s", async (_, body, line) => {
+    const { error, errorLine } = await crash(body);
+    expect(errorLine).toBe(line);
+    expect(error).toMatch(/lost its `=`|missing its `=`/);
+    expect(error).not.toContain("overwrote it");
+  });
+
+  it("stops at the first store through one, so no later address on a line can be its doing", async () => {
+    const { error, errorLine } = await crash([...PRINT, "        str     x20, [x10]", "again:  ldr     x1, [x9]", "        ldr     x9, nums", "        b       again"]);
+    expect(errorLine).toBe(12);
+    expect(error).toMatch(/^Segmentation fault\nthis store tried to write to 0xdeadbeefdeadbeef, /);
+  });
+});

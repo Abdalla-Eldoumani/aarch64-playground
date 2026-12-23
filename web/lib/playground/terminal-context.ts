@@ -79,13 +79,21 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     return set;
   };
   const dec = new TextDecoder();
-  // One wait loop for every terminal-run shape: sleep BEFORE checking so React
-  // has committed run()'s isRunning=true into the ref.
-  const waitForHalt = async () => {
+  // The hub is a render behind the machine, and further behind on a slow
+  // computer, so what a run printed is in the first hub made after its end.
+  const runToHalt = async () => {
+    const run = machine.current.run();
+    if (!run) return;
     const startedAt = Date.now();
+    let end: { hub: EmulatorState; at: number } | null = null;
+    void run.then(() => {
+      end = { hub: machine.current, at: Date.now() };
+    });
+    const behind = () =>
+      !end || machine.current.isRunning || (machine.current === end.hub && Date.now() - end.at < 1_000);
     do {
       await new Promise<void>((r) => setTimeout(r, 16));
-    } while (machine.current.isRunning && Date.now() - startedAt < 10_000);
+    } while (behind() && Date.now() - startedAt < 10_000);
   };
   const runText = async (
     text: string,
@@ -151,8 +159,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
         exitCode,
       };
     }
-    machine.current.run();
-    await waitForHalt();
+    await runToHalt();
     const e = machine.current;
     return {
       stdout: since(e.stdout, priorOut),
@@ -189,14 +196,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       return { halted: e.isHalted, line: e.currentLine };
     },
     runUntilBreak: async () => {
-      machine.current.run();
-      const startedAt = Date.now();
-      // Same sleep-before-check shape as runProgram: the pre-run
-      // isRunning is still false on the first read, and gdb's continue
-      // must not resolve while the program is live.
-      do {
-        await new Promise<void>((r) => setTimeout(r, 16));
-      } while (machine.current.isRunning && Date.now() - startedAt < 10_000);
+      await runToHalt();
       return { halted: machine.current.isHalted, hit_breakpoint: false };
     },
     runUntil: (target, lines) => machine.current.runUntil(target, lines),

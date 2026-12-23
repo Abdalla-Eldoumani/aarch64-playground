@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
-import { at, clobberNoteTexts, place } from "@/lib/emulator/clobber-note";
+import { at, clobberNoteTexts, place, wipedFault } from "@/lib/emulator/clobber-note";
 import { buildDisassembly, listingLength, type DecodedInstruction } from "@/lib/emulator/disassembly";
 import { detectHostedMode } from "@/lib/emulator/emulator";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
@@ -626,13 +626,16 @@ export function useEmulator(start = true): EmulatorState {
     const snap = snapRef.current;
     const cards = snap?.frames?.[5] ? frameCards : null;
     const ctx = snap && cards?.cardContext(snap.frames ?? null, frameLayoutRef.current, programLines);
-    const said = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
+    const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
+    // Only the notes that came with the fault: none is kept for a later one.
+    const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
     const text = said ? said.error : message;
     const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
     setError(shown);
     if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);
     setErrorCard(said ? { error: shown, card: said.card } : null);
-    if (said && note && cards) appendNotes([cards.plain(said.card)]);
+    // A wiped register's note is in the console already, from the snapshot.
+    if (strayed && note && cards) appendNotes([cards.plain(strayed.card)]);
     return shown;
   }, [appendNotes, programLines]);
 
@@ -727,14 +730,14 @@ export function useEmulator(start = true): EmulatorState {
 
   // With a goal, a step over, step out or run to cursor: it resolves to the
   // words for why it stopped, null for a plain run or nothing to say.
-  const run = useCallback((goal?: Goal | null): Promise<string | null> => {
+  const run = useCallback((goal?: Goal | null): Promise<string | null> | null => {
     const backend = backendRef.current;
     // Guard through the refs, not state: callers that await an assemble
     // and then invoke a run captured earlier (the embed's Run, the
     // checker) must see the fresh post-assemble halt and loaded flags.
     // The in-flight guard stops a second concurrent loop (hold-F5, the
     // palette's Run) from stacking another 1M-step budget on the machine.
-    if (!backend || !programLoadedRef.current || haltedRef.current) return Promise.resolve(null);
+    if (!backend || !programLoadedRef.current || haltedRef.current) return null;
     if (runningRef.current) return Promise.resolve(null);
     goalRef.current = goal ?? null;
     runBlockedRef.current = false;

@@ -52,6 +52,14 @@ export function explainError(located: string, card?: ReturnCard | null): ErrorEx
       styleSection: "general",
     };
   }
+  if (card?.cause === "wiped") {
+    return {
+      what: "The program used a value as an address after a library call had wiped the register it was in.",
+      why: card.text,
+      fix: "Pick a free register from x19 to x28 for it. If it has a name from `define`, that one line is all that changes; then save the new register in the function's prologue and put it back before `ret`.",
+      styleSection: "C library and system calls",
+    };
+  }
   // A stop the frames explained: the hub hands over the card it put where
   // the crate guessed at a base register (frame-cards.ts), with the cause
   // the frame shows. The step ceiling keeps its own explanation.

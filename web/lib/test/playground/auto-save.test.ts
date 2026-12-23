@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useAutoSave, loadAutoSavedBuffer, useRecentPrograms } from "@/lib/playground/auto-save";
 
@@ -14,8 +14,21 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  window.history.replaceState(null, "", "/");
   window.localStorage.clear();
 });
+
+type Buffer = { v: string; typed?: boolean; enabled?: boolean };
+const autoSave = (initialProps: Buffer) =>
+  renderHook(({ v, typed, enabled }: Buffer) => useAutoSave(v, enabled, typed), { initialProps });
+
+/** Every way a page is left: the background on a phone, a closed tab, another page of the site. */
+function leave(unmount: () => void): void {
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("pagehide"));
+  unmount();
+}
 
 describe("useAutoSave", () => {
   it("writes the stable buffer value to localStorage after the debounce", async () => {
@@ -29,6 +42,54 @@ describe("useAutoSave", () => {
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("second");
   });
 
+  it("writes what was typed at once when the tab closes or another page opens before the debounce", () => {
+    const { rerender, unmount } = autoSave({ v: "first" });
+    rerender({ v: "second", typed: true });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("second");
+    rerender({ v: "third", typed: true });
+    unmount();
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("third");
+  });
+
+  it("writes what was typed at once when a phone puts the page in the background", () => {
+    const { rerender, unmount } = autoSave({ v: "first" });
+    rerender({ v: "typed", typed: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("typed");
+    unmount();
+  });
+
+  it("writes what was typed on the next leave event when the first is cut off at the write", () => {
+    const { rerender, unmount } = autoSave({ v: "first" });
+    rerender({ v: "typed", typed: true });
+    // Firefox can end a closing tab's listener at the write: nothing lands, and the next leave event comes.
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("typed");
+    unmount();
+  });
+
+  it("keeps the saved work on leaving, whatever changed the program, unless it was typed", () => {
+    window.localStorage.setItem(CURRENT_KEY, "saved work");
+    const { rerender, unmount } = autoSave({ v: "the program the page opened with" });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("saved work");
+    rerender({ v: "a program from anywhere" });
+    leave(unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("saved work");
+  });
+
+  it("writes what was typed just before another program came in, not that program", () => {
+    const { rerender, unmount } = autoSave({ v: "saved work" });
+    rerender({ v: "saved work, one more line", typed: true });
+    rerender({ v: "an example" });
+    leave(unmount);
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("saved work, one more line");
+  });
+
   it("does not write when disabled, so embedded surfaces never overwrite the saved buffer", async () => {
     window.localStorage.setItem(CURRENT_KEY, "playground work");
     const { rerender } = renderHook(
@@ -39,6 +100,22 @@ describe("useAutoSave", () => {
     await act(async () => {
       await flushDebounce();
     });
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
+  });
+
+  it("never writes on a page opened with ?embed=1, which is still enabled in its first render", async () => {
+    window.localStorage.setItem(CURRENT_KEY, "playground work");
+    window.history.replaceState(null, "", "/playground?embed=1");
+    const { rerender, unmount } = autoSave({ v: "a shared program" });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
+    // A computer so slow that the second render comes after the debounce.
+    await act(async () => {
+      await flushDebounce();
+    });
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
+    rerender({ v: "a shared program, typed in", typed: true, enabled: false });
+    leave(unmount);
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
   });
 

@@ -174,6 +174,18 @@ describe("runChecks", () => {
     expect(result.outcomes[0].error).toMatch(/^helper\.asm line 3: .*segmentation fault/i);
   });
 
+  it("blames a crash through a register printf wiped on that call, in the helper's own lines", async () => {
+    const main = "        .text\n        .global main\nmain:\n        stp x29, x30, [sp, -16]!\n        bl helper\n        ldp x29, x30, [sp], 16\n        ret\n";
+    const body =
+      "        .text\nhello:  .string \"hello\\n\"\n        .balign 4\n        .global helper\nhelper: stp x29, x30, [sp, -16]!\n" +
+      "        ldr x9, =hello\n        mov x0, x9\n        bl printf\n        ldrb w1, [x9]\n        ldp x29, x30, [sp], 16\n        ret\n";
+    const result = await runChecks({ main, extras: [{ name: "helper.asm", body }] }, [check({})], {});
+    if (result.kind !== "ran") throw new Error(result.message);
+    expect(result.outcomes[0].error).toMatch(
+      /^helper\.asm line 9: memory fault: .* helper\.asm line 9 reads x9, but the printf call on helper\.asm line 8 overwrote it/,
+    );
+  });
+
   it("sees end of input on a read past the check's stdin", async () => {
     // scanf finds nothing, so n stays 0 and the program prints 0.
     const result = await runChecks({ main: DOUBLER, extras: [] }, [check({ stdout: "0\n" })], {});

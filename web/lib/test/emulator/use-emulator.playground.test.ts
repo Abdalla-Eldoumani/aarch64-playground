@@ -132,6 +132,58 @@ main:
         ret
 `;
 
+// The array's address waits in x9 while printf runs, and line 18 loads through it.
+const WIPED = `// keeps an address in x9 across a call
+
+define(fp, x29)
+define(lr, x30)
+
+        .data
+nums:   .dword  5, 6, 7
+
+        .text
+fmt:    .string "first: %ld\\n"
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x9, =nums
+        ldr     x0, =fmt
+        bl      printf
+        ldr     x1, [x9]
+        ldp     fp, lr, [sp], 16
+        ret
+`;
+
+// The answer to scanf picks which call wipes x9 on the way to line 24.
+const EITHER = `// one load, two ways to reach it
+        .data
+nums:   .dword  5, 6, 7
+answer: .word   0
+        .text
+ask:    .string "%d"
+even:   .string "even\\n"
+odd:    .string "odd"
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =ask
+        ldr     x1, =answer
+        bl      scanf
+        ldr     x9, =nums
+        ldr     x10, =answer
+        ldr     w10, [x10]
+        tbnz    w10, 0, isodd
+        ldr     x0, =even
+        bl      printf
+        b       load
+isodd:  ldr     x0, =odd
+        bl      puts
+load:   ldr     x1, [x9]
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+
 const paused = (goal: string) =>
   `paused after 1,000,000 steps, before the ${goal} finished. ${goal} again to go on, ` +
   "or check for a loop whose exit condition never becomes true";
@@ -230,6 +282,74 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
     await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
     expect(view.result.current.paused).toBe(false);
+  });
+
+  it("blames a crash through a wiped register on the call, once", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    await act(async () => {
+      await expect(view.result.current.assemble(WIPED)).resolves.toBe(true);
+    });
+    act(() => {
+      view.result.current.run();
+    });
+    const note = /Line 18 reads x9, but the printf call on line 17 overwrote it/;
+    await waitFor(() => expect(view.result.current.error).toMatch(note));
+    expect(view.result.current.error).toMatch(/^line 18: memory fault: the program tried to read 0xdeadbeefdeadbeef, /);
+    expect(view.result.current.error).not.toContain("lost its `=`");
+    expect(view.result.current.errorCard?.cause).toBe("wiped");
+    expect(view.result.current.notes.filter((text) => note.test(text))).toHaveLength(1);
+
+    // The next program's crash is its own.
+    await act(async () => {
+      await expect(view.result.current.assemble(NULL_READ)).resolves.toBe(true);
+    });
+    act(() => {
+      view.result.current.run();
+    });
+    await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
+    expect(view.result.current.errorCard).toBeNull();
+  });
+
+  it("blames a call only for the crash that came with its note, never for one met again after stepping back", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    await act(async () => {
+      await expect(view.result.current.assemble(EITHER)).resolves.toBe(true);
+    });
+    const crash = async (answer: string | null) => {
+      await act(async () => {
+        if (answer !== null) view.result.current.pushStdin(answer);
+        await view.result.current.run();
+      });
+      expect(view.result.current.error).toMatch(/^line 24: memory fault/);
+      return view.result.current.error;
+    };
+    const back = async (n: number) => {
+      for (let i = 0; i < n; i++) await act(async () => view.result.current.stepBack());
+      expect(view.result.current.error).toBeNull();
+    };
+    await act(async () => {
+      await view.result.current.run();
+    });
+    expect(view.result.current.blocked).toBe(true);
+    const asked = view.result.current.stepCount;
+    // An odd answer goes through puts, on line 23.
+    expect(await crash("1\n")).toMatch(/Line 24 reads x9, but the puts call on line 23 overwrote it/);
+    await back(1);
+    expect(await crash(null)).toContain("lost its `=`");
+    // An even one goes through printf, on line 20, to the same load.
+    await back(view.result.current.stepCount - asked + 1);
+    expect(await crash("2\n")).toContain("lost its `=`");
+  });
+
+  it("gives gdb's prompt back at once from c on a program that has already crashed", async () => {
+    const view = await stoppedAt(NULL_READ, 7);
+    await gdb(view, "c");
+    expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/);
+    const startedAt = performance.now();
+    await gdb(view, "c");
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 
   it("goes on the same way through gdb ni", async () => {

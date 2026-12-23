@@ -7,6 +7,7 @@ import { RegisterSW } from "@/components/chrome/RegisterSW";
 import { SiteAnalytics } from "@/components/chrome/SiteAnalytics";
 import { HOME_DESCRIPTION, HOME_TITLE, SITE_NAME, SITE_URL } from "@/lib/content/site";
 import { composeTitle, pageMetadata } from "@/lib/content/seo";
+import { EARLY_PRESS_SCRIPT } from "@/lib/playground/early-press";
 import { PRE_PAINT_SCRIPT } from "@/lib/theme/pre-paint";
 import { THEME_TOKENS } from "@/lib/theme/tokens";
 
@@ -89,6 +90,9 @@ export default function RootLayout({
             load; with nothing saved, the OS decides. A fixed script built
             from the theme list, with no user input, which the CSP allows. */}
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_SCRIPT }} />
+        {/* Keeps the presses made before React answers, for the program they
+            were made in to act on (lib/playground/early-press). */}
+        <script dangerouslySetInnerHTML={{ __html: EARLY_PRESS_SCRIPT }} />
       </head>
       <body className="flex flex-col min-h-dvh font-mono">
         {/* First focusable element in the document: a keyboard visitor reaches

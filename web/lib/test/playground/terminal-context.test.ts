@@ -20,7 +20,12 @@ function setup(
 ) {
   const hub = makeHub(hubOverrides);
   const deps: TerminalContextDeps = {
-    machine: { current: hub },
+    // A new object at every look, as the hub is after every render.
+    machine: {
+      get current() {
+        return { ...hub };
+      },
+    },
     workspace: () => ({ main: SOURCE, extras: [] }),
     applySeeds: vi.fn(),
     stageVfsFile: vi.fn(),
@@ -39,7 +44,7 @@ function haltsWith(
   hub: EmulatorState,
   after: { stdout?: string; stderr?: string; exitCode?: number | null },
 ): void {
-  hub.run = vi.fn(() => {
+  hub.run = vi.fn(async () => {
     hub.isRunning = true;
     setTimeout(() => {
       hub.isRunning = false;
@@ -48,7 +53,23 @@ function haltsWith(
       if (after.stderr !== undefined) hub.stderr = after.stderr;
       if (after.exitCode !== undefined) hub.exitCode = after.exitCode;
     }, 0);
+    return null;
   });
+}
+
+/** A machine on a slow computer: the run is over before the page has drawn
+ *  that it began, and what it left is drawn later still. */
+function drawnLate(after: Partial<EmulatorState>): { current: EmulatorState } {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const machine = { current: makeHub() };
+  machine.current.run = vi.fn(async () => {
+    await wait(40);
+    void wait(40).then(() => {
+      machine.current = { ...machine.current, ...after };
+    });
+    return null;
+  });
+  return machine;
 }
 
 function failedAssemble(error: string | null, errorLine: number | null) {
@@ -112,16 +133,24 @@ describe("running a program", () => {
     const { hub, ctx } = setup();
     // Three polls' worth of running: the pre-run isRunning=false must not be
     // read as "already finished".
-    hub.run = vi.fn(() => {
+    hub.run = vi.fn(async () => {
       hub.isRunning = true;
       setTimeout(() => {
         hub.isRunning = false;
         hub.stdout = "done\n";
         hub.exitCode = 0;
       }, 60);
+      return null;
     });
     const result = await ctx.runProgram(["./program"]);
     expect(result.stdout).toBe("done\n");
+    expect(result.exitCode).toBe(0);
+  });
+
+  it("waits for output that a slow page draws after the run is over", async () => {
+    const { ctx } = setup({}, { machine: drawnLate({ stdout: "late\n", exitCode: 0 }) });
+    const result = await ctx.runProgram(["./program"]);
+    expect(result.stdout).toBe("late\n");
     expect(result.exitCode).toBe(0);
   });
 
@@ -269,6 +298,11 @@ describe("gdb-lite's reads", () => {
   it("continues until the machine stops running", async () => {
     const { hub, ctx } = setup();
     haltsWith(hub, { exitCode: 0 });
+    expect(await ctx.runUntilBreak()).toEqual({ halted: true, hit_breakpoint: false });
+  });
+
+  it("continues until a slow page has drawn where the machine stopped", async () => {
+    const { ctx } = setup({}, { machine: drawnLate({ isHalted: true }) });
     expect(await ctx.runUntilBreak()).toEqual({ halted: true, hit_breakpoint: false });
   });
 

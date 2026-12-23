@@ -31,6 +31,17 @@ describe("useFocusTrap", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  test("leaves the Escape an open list inside took to close itself", () => {
+    const onClose = vi.fn();
+    render(<Modal open onClose={onClose} />);
+    const control = screen.getByTestId("a");
+    control.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+    fireEvent.keyDown(control, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(control, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   test("focuses first focusable on open", () => {
     render(<Modal open onClose={() => {}} />);
     expect(document.activeElement).toBe(screen.getByTestId("a"));
