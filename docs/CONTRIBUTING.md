@@ -147,7 +147,13 @@ Run them from `web/` against a production build, never the dev server:
 ```bash
 npx playwright install chromium
 npm run build
-npm run start &
+npm run start
+```
+
+When the server prints `Ready`, run the checks in a second terminal, also from
+`web/`:
+
+```bash
 npm run features
 ```
 
