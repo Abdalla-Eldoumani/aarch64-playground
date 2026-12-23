@@ -29,6 +29,25 @@ describe("useAutoSave", () => {
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("second");
   });
 
+  it("writes at once when the tab closes or another page opens before the debounce", () => {
+    const { rerender, unmount } = renderHook(({ v }: { v: string }) => useAutoSave(v), {
+      initialProps: { v: "first" },
+    });
+    rerender({ v: "second" });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("second");
+    rerender({ v: "third" });
+    unmount();
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("third");
+  });
+
+  it("writes at once when a phone puts the page in the background", () => {
+    const { unmount } = renderHook(() => useAutoSave("typed"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("typed");
+    unmount();
+  });
+
   it("does not write when disabled, so embedded surfaces never overwrite the saved buffer", async () => {
     window.localStorage.setItem(CURRENT_KEY, "playground work");
     const { rerender } = renderHook(
@@ -39,6 +58,19 @@ describe("useAutoSave", () => {
     await act(async () => {
       await flushDebounce();
     });
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
+  });
+
+  it("does not write on leaving once it is disabled, as ?embed=1 disables it after the first render", () => {
+    window.localStorage.setItem(CURRENT_KEY, "playground work");
+    const { rerender, unmount } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useAutoSave("a shared program", enabled),
+      { initialProps: { enabled: true } },
+    );
+    rerender({ enabled: false });
+    window.dispatchEvent(new Event("pagehide"));
+    unmount();
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
   });
 
