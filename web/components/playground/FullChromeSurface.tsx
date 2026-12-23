@@ -86,6 +86,9 @@ export interface FullChromeSurfaceProps {
   emuRef: React.RefObject<EmulatorState>;
   source: string;
   setSource: (next: string) => void;
+  /** setSource for a whole program from elsewhere: the auto-save does not take
+   *  it for the student's typing. */
+  replaceSource: (next: string) => void;
   sourceRef: React.RefObject<string>;
   extraFiles: SourceFile[];
   setExtraFiles: (next: SourceFile[]) => void;
@@ -134,6 +137,7 @@ export function FullChromeSurface({
   emuRef,
   source,
   setSource,
+  replaceSource,
   sourceRef,
   extraFiles,
   setExtraFiles,
@@ -220,7 +224,7 @@ export function FullChromeSurface({
   } = useLaunchMode({ args: argsText, setArgs: setArgsText });
   const importTarget = getImportTarget(activeFile);
   const { loadedSourceRef, loadedFilesRef, handleImport, handleImportMany, loadProgramWithConfirm } =
-    useWorkspaceImport({ source, setSource, extraFiles, setExtraFiles, checks, toast, resetLaunch, loadProgram });
+    useWorkspaceImport({ source, replaceSource, extraFiles, setExtraFiles, checks, toast, resetLaunch, loadProgram });
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.

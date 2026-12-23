@@ -205,20 +205,20 @@ export function EmbeddableCore({
     );
   }, [emu.droppedBreakpoints, toast]);
 
+  // Only the full playground persists to the shared auto-save buffer; embed
+  // and checker surfaces carry host-supplied programs that must not overwrite
+  // the user's saved playground work. A whole program goes in through
+  // replaceSource; setSource is for what the student does to it.
+  const replaceSource = useAutoSave(source, setSource, chrome === "full");
+  const recent = useRecentPrograms();
+
   // Replacing the program text drops the launch mode: it belongs to the
   // program that set it, and a stale mode would send an unrelated
   // program's run to the terminal pane.
   const loadSource = useCallback((next: string, _label?: string) => {
-    setSource(next);
+    replaceSource(next);
     fullRef.current?.onSourceReplaced();
-  }, []);
-
-
-  // Only the full playground persists to the shared auto-save buffer; embed
-  // and checker surfaces carry host-supplied programs that must not overwrite
-  // the user's saved playground work.
-  useAutoSave(source, chrome === "full");
-  const recent = useRecentPrograms();
+  }, [replaceSource]);
 
   // A boot buffer that arrived through a handoff (a share link or bundle
   // opened in a fresh tab) displaced the autosave before the first
@@ -265,7 +265,7 @@ export function EmbeddableCore({
       // set decides which reach the machine (the full playground drops stdin so
       // a reading program waits for the student at the console).
       seedFromPayload(payload);
-      setSource(payload.source);
+      replaceSource(payload.source);
       // A program handoff replaces the whole workspace: stale helper
       // files from earlier work must not concatenate into the new
       // program at its next assemble.
@@ -279,7 +279,7 @@ export function EmbeddableCore({
       setCursor(payload.cursor ?? { line: 1, column: 1 });
       lastRunSourceRef.current = null;
     },
-    [chrome, recent, seedFromPayload, setExtraFiles],
+    [chrome, recent, replaceSource, seedFromPayload, setExtraFiles],
   );
 
   // Joins the helper files onto main so `bl func` resolves across files, and
@@ -841,6 +841,7 @@ export function EmbeddableCore({
         emuRef={emuRef}
         source={source}
         setSource={setSource}
+        replaceSource={replaceSource}
         sourceRef={sourceRef}
         extraFiles={extraFiles}
         setExtraFiles={setExtraFiles}
