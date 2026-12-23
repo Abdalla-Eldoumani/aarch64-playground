@@ -41,7 +41,6 @@ use simd::*;
 use simd_integer::*;
 use simd_float::*;
 use load_store::*;
-pub(crate) use load_store::access_bytes;
 pub(crate) use shapes::check_line;
 use branch::*;
 
@@ -674,7 +673,7 @@ fn pieces(mut text: &str) -> Vec<&str> {
 /// a label with a name (`named`), and by the time it is `encoded` an equate
 /// is a number.
 pub(crate) fn quote_as_written(mut error: EmuError, encoded: &str, named: &str, written: &str) -> EmuError {
-    if let EmuError::AssemblyError { message, .. } | EmuError::LinkError { message, .. } = &mut error {
+    if let EmuError::AssemblyError { message, .. } = &mut error {
         let echo = |line| {
             let (mnemonic, operands) = split_mnemonic(line);
             gas_echo(mnemonic, operands)
