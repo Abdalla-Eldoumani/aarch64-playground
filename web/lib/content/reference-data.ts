@@ -509,7 +509,7 @@ const referenceSeeds: ReferenceSeed[] = [
   {
     mnemonic: "mov",
     category: "Data processing",
-    syntax: "mov xd, xn / mov xd, #imm / mov xd, sp / mov vd.T, vn.T",
+    syntax: "mov xd, xn / mov xd, xn, lsl #n / mov xd, #imm / mov xd, sp / mov vd.T, vn.T",
     example: `mov     x9, 42                  // x9 = 42
 mov     x10, x9                 // copy: x10 = 42 too`,
     gotchas: [
@@ -837,7 +837,7 @@ mvn     w10, w9                 // every bit flipped: w10 = 0xfffffff0`,
   {
     mnemonic: "bic",
     category: "Data processing",
-    syntax: "bic xd, xn, xm / bic vd.T, vn.T, vm.T (8b / 16b) / bic vd.T, #imm8",
+    syntax: "bic xd, xn, xm / bic xd, xn, #imm / bic vd.T, vn.T, vm.T (8b / 16b) / bic vd.T, #imm8",
     example: `mov     w9, 0xff
 mov     w10, 0x0f
 bic     w11, w9, w10            // clear w10's bits out of w9: w11 = 0xf0
