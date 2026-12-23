@@ -286,11 +286,11 @@ m4 on each.
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
 - **A few `scanf` conversions.** Here `scanf` stops at a long double (`%Lf`),
-  wide characters (`%ls`, `%lc`), a binary number (`%b`), a string it
-  allocates (`%ms`), a flag or a size in bits (`%'d`, `%w16d`), or a numbered
-  argument (`%1$d`), and returns how many fields it read before that one. The
-  server reads them. Read a number with `%d`, `%ld`, `%x` or `%lf`, and text
-  with `%s` or `%c`.
+  a binary number (`%b`), a string it allocates (`%ms`), the old names for a
+  wide character and string (`%C`, `%S`), a flag or a size in bits (`%'d`,
+  `%w16d`), or a numbered argument (`%1$d`), and returns how many fields it
+  read before that one. The server reads them. Read a number with `%d`,
+  `%ld`, `%x` or `%lf`, and text with `%s` or `%c`.
 - **Memory a program may not use.** Some stores just outside the program's
   data or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C
