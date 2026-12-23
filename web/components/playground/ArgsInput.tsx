@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useToast } from "@/components/ui/Toast";
-import { hashString } from "@/lib/playground/auto-save";
+import { hashString } from "@/lib/playground/recent-programs";
 import {
   safeGetItem,
   safeRemoveItem,
@@ -20,12 +20,13 @@ export interface ArgsInputProps {
 
 const STORE_KEY_PREFIX = "aarch64-playground:args:";
 
-function loadFor(source: string): string {
+/** The args last used with this main.asm. */
+export function savedArgs(source: string): string {
   return safeGetItem(STORE_KEY_PREFIX + hashString(source)) ?? "";
 }
 
 /** An emptied args box drops its key rather than storing "". */
-function saveFor(source: string, value: string): void {
+export function saveArgs(source: string, value: string): void {
   const key = STORE_KEY_PREFIX + hashString(source);
   if (value) safeSetItem(key, value);
   else safeRemoveItem(key);
@@ -57,7 +58,7 @@ export function ArgsInput({ source, value, onChange }: ArgsInputProps) {
 
   // Restore whatever args were last typed for this program.
   useEffect(() => {
-    const saved = loadFor(source);
+    const saved = savedArgs(source);
     if (saved && saved !== value) {
       onChange(saved);
     }
@@ -68,7 +69,7 @@ export function ArgsInput({ source, value, onChange }: ArgsInputProps) {
 
   // Debounced so storage is written once typing pauses, not on every keystroke.
   useEffect(() => {
-    const id = setTimeout(() => saveFor(source, value), 250);
+    const id = setTimeout(() => saveArgs(source, value), 250);
     return () => clearTimeout(id);
   }, [source, value]);
 
