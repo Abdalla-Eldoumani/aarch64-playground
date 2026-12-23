@@ -250,12 +250,18 @@ variable, every request the page makes to the site carries it in the
 `x-playground-probe` header. The browser's own check for a new service worker
 goes without it. So the same test can run against
 <https://aarch64-playground.com>, whose firewall answers scripts with a
-challenge. The test never prints the value. Run `npx playwright install chromium` first, or set `CHROMIUM_PATH` to
-an installed Chromium:
+challenge. The test never prints the value. Start a production server:
 
 ```bash
 npm run build
-npm run start &
+npm run start
+```
+
+When the server prints `Ready`, run the test in a second terminal, also from
+`web/`. Run `npx playwright install chromium` there first, or set
+`CHROMIUM_PATH` to an installed Chromium:
+
+```bash
 npm run smoke:browser
 ```
 
