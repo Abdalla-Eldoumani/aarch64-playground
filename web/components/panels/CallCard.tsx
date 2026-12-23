@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { callCard, spokenCard } from "@/lib/emulator/call-cards";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
 import { frameBoxes } from "@/lib/emulator/frame-boxes";
@@ -21,8 +22,17 @@ const saidPerLoad = new WeakMap<object, Set<string>>();
  * output: the format as written, then each conversion with its register,
  * its value, and what it printed or where it stored. The external-call
  * card's look, since it is the same call, now returned. Said once, politely.
+ * One that cannot be drawn leaves the console around it standing.
  */
-export function CallCard({ callCard: numbers, frames, frameLayout, registers, sp, pc, memoryRegions, lineLabel, isRunning }: CallCardProps) {
+export function CallCard(props: CallCardProps) {
+  return (
+    <ErrorBoundary label="call card">
+      <Card {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function Card({ callCard: numbers, frames, frameLayout, registers, sp, pc, memoryRegions, lineLabel, isRunning }: CallCardProps) {
   const card = useMemo(() => {
     if (!numbers || isRunning) return null;
     const stack = frameBoxes(frames, frameLayout, registers, sp, pc);
