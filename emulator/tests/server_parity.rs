@@ -383,16 +383,17 @@ store:  str     x2, [x1]
     assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "x1 = 1\n");
 }
 
-// A library call that stores into the program's code, into page 0, or into
-// the 64 KiB just under 4 GiB (where an address built from sp twice lands)
-// is a segmentation fault on the servers, after the output the program
-// printed.
+// A library call that stores into the program's code, into page 0, or
+// where nothing is mapped (0xffffffb8 is an address built from sp twice) is
+// a segmentation fault on the servers, after the output the program printed.
 #[test]
 fn a_library_call_storing_where_the_program_has_no_memory_is_a_segmentation_fault() {
     let targets = [
         ("adr     x1, main", None),
         ("mov     x1, 0", Some(0)),
         ("mov     x1, 0xffb8\n        movk    x1, 0xffff, lsl 16", Some(0xffff_ffb8)),
+        ("mov     x1, 0x40000000", Some(0x4000_0000)),
+        ("mov     x1, 0x100000000", Some(0x1_0000_0000)),
     ];
     for (load, address) in targets {
         let source = format!(
@@ -2291,4 +2292,163 @@ main:
         out,
         "getchar 00000000ffffffff\ngetc 00000000ffffffff\nscanf 00000000ffffffff\ngetc file 00000000ffffffff\n"
     );
+}
+
+/// A program that sets fp up, runs `body` and returns 0, with `data`, `bss`
+/// and one read-only format around it.
+fn small_program(data: &str, bss: &str, body: &str) -> String {
+    format!(
+        r#"
+define(fp, x29)
+define(lr, x30)
+
+        .section .rodata
+fmt:            .string "%ld\n"
+infmt:          .string "%ld"
+
+        .data
+        .balign 8
+v:              .dword 5
+{data}
+        .bss
+        .balign 8
+arr:            .skip 40
+{bss}
+        .text
+        .balign 4
+        .global main
+main:
+        stp     fp, lr, [sp, -32]!
+        mov     fp, sp
+{body}
+        mov     w0, 0
+        ldp     fp, lr, [sp], 32
+        ret
+"#
+    )
+}
+
+const PRINT_X0: &str = "        mov     x1, x0\n        ldr     x0, =fmt\n        bl      printf\n";
+
+// A store where the program has no memory is a segmentation fault (exit 139
+// from the GNU toolchain's build of each address; recorded server runs of
+// two programs stop the same way past the end of .bss).
+#[test]
+fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
+    let at = |value: &str| format!("        ldr     x9, ={value}");
+    let targets = [
+        (at("0x2000"), 0x2000),
+        (at("0x40000000"), 0x4000_0000),
+        (at("0xffff0000"), 0xffff_0000),
+        (at("0x100000000"), 0x1_0000_0000),
+        (at("0x7000000000"), 0x70_0000_0000),
+        (at("0xdeadbeefdeadbeef"), 0xdead_beef_dead_beef),
+        ("        ldr     x9, =arr\n        add     x9, x9, 8192".to_string(), 0x70_2000),
+    ];
+    for (load, address) in targets {
+        let body = format!("        mov     x0, 1\n{PRINT_X0}{load}\n        mov     w10, 7\nstore:  strb    w10, [x9]");
+        let (mut cpu, message) = run_expect_halt_message(&small_program("", "", &body));
+        assert!(
+            message.starts_with(&format!("Segmentation fault\nthis store tried to write to 0x{address:x}, ")),
+            "{address:#x}: {message}"
+        );
+        assert!(message.contains("`ldr x1, =var`"), "{address:#x}: says what to write: {message}");
+        assert_eq!(cpu.regs.read_pc(), cpu.resolve_label("store").unwrap(), "{address:#x}: stops on the store");
+        assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "1\n", "{address:#x}: the output stays");
+        assert!(!cpu.mem.is_mapped(address), "{address:#x}: nothing is mapped there");
+    }
+}
+
+// A loop that never stops filling an array dies at the end of the last page
+// the servers map for .bss, or at the top of the stack, not at the
+// playground's step ceiling.
+#[test]
+fn a_loop_past_the_end_of_an_array_is_a_segmentation_fault() {
+    for (array, end) in [("ldr     x9, =arr", 0x70_1000u64), ("mov     x9, sp", 0x8000_2000)] {
+        let body = format!(
+            "        {array}\n        mov     x10, 0\nfill:   str     x10, [x9, x10, lsl 3]\n        \
+             add     x10, x10, 1\n        b       fill"
+        );
+        let (_, message) = run_expect_halt_message(&small_program("", "", &body));
+        assert!(
+            message.starts_with(&format!("Segmentation fault\nthis store tried to write to 0x{end:x}, ")),
+            "{array}: {message}"
+        );
+        assert!(message.contains("past the end of its array"), "{array}: {message}");
+    }
+}
+
+// What the servers map past what a program asked for: a store past the end
+// of .data lands in the .bss after it, and one above main's frame lands in
+// the C runtime's part of the stack.
+#[test]
+fn stores_into_memory_the_servers_map_still_run() {
+    let targets = [
+        "        ldr     x9, =v\n        ldr     x10, =9000\n        add     x9, x9, x10",
+        "        add     x9, sp, 4000",
+        "        sub     x9, sp, 256, lsl 12",
+    ];
+    for load in targets {
+        let body = format!("{load}\n        mov     x10, 77\n        str     x10, [x9]\n        ldr     x0, [x9]\n{PRINT_X0}");
+        let (_, out) = run_with_stdin(&small_program("", "big:            .skip 16384", &body), "");
+        assert_eq!(out, "77\n", "{load}");
+    }
+}
+
+// Linux fails a system call that would store where the program has no
+// memory: x0 is -14 (EFAULT), nothing is written or read, and the program
+// runs on, so the scanf after it still gets the 5.
+#[test]
+fn a_system_call_storing_where_the_program_has_no_memory_returns_efault() {
+    let read = |buffer: &str| format!("        mov     x0, 0\n        {buffer}\n        mov     x2, 2\n        mov     x8, 63");
+    let calls = [
+        read("mov     x1, 0"),
+        read("adr     x1, main"),
+        read("ldr     x1, =0x100000000"),
+        "        mov     x0, 0\n        mov     x1, 8\n        mov     x2, 0\n        mov     x8, 278".to_string(), // getrandom
+        "        mov     x0, 1\n        mov     x1, 0\n        mov     x8, 113".to_string(), // clock_gettime
+    ];
+    for call in calls {
+        let body = format!(
+            "{call}\n        svc     0\n        str     x0, [sp, 16]\n{PRINT_X0}        ldr     x0, =infmt\n        \
+             ldr     x1, =v\n        bl      scanf\n        ldr     x0, =v\n        ldr     x0, [x0]\n{PRINT_X0}"
+        );
+        let (cpu, out) = run_with_stdin(&small_program("", "", &body), "5\n");
+        assert_eq!((out.as_str(), cpu.exit_code()), ("-14\n5\n", Some(0)), "{call}");
+    }
+}
+
+// The servers run no code outside .text and .rodata: a jump into .data,
+// .bss, the heap, the stack or nowhere is a segmentation fault even when
+// the bytes there spell instructions (here `mov w0, 3` and `ret`).
+#[test]
+fn a_jump_where_there_is_no_code_is_a_segmentation_fault() {
+    let words = "        .balign 4\ncode:           .word 0x52800060, 0xd65f03c0";
+    let spell = "        ldr     x10, =0xd65f03c052800060\n        str     x10, [x9]";
+    let jumps = [
+        "        bl      code".to_string(),
+        "        ldr     x9, =arr".to_string(),
+        format!("        add     x9, sp, 16\n{spell}"),
+        format!("        mov     x0, 64\n        bl      malloc\n        mov     x9, x0\n{spell}"),
+        "        mov     x9, 0".to_string(),
+        "        ldr     x9, =0x40000000".to_string(),
+    ];
+    for jump in jumps {
+        let call = if jump.contains("bl      code") { "" } else { "\n        blr     x9" };
+        let (cpu, message) = run_expect_halt_message(&small_program(words, "", &format!("{jump}{call}")));
+        let pc = cpu.regs.read_pc();
+        assert!(
+            message.starts_with(&format!("Segmentation fault\nthe program jumped to 0x{pc:x}, where there is no code. ")),
+            "{jump}: {message}"
+        );
+    }
+}
+
+// The linker puts .rodata in the segment that holds .text, so the servers
+// run what its bytes spell.
+#[test]
+fn a_jump_into_rodata_runs_the_bytes_there() {
+    let body = format!("        ldr     x9, =code\n        blr     x9\n{PRINT_X0}");
+    let source = small_program("        .section .rodata\n        .balign 4\ncode:           .word 0x52800060, 0xd65f03c0", "", &body);
+    assert_eq!(run_with_stdin(&source, "").1, "3\n");
 }
