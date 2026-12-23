@@ -329,7 +329,7 @@ describe("a crash that may come from a register a library call wiped", () => {
     ],
     [
       "a line that read a wiped register, went on, and met another bad address",
-      ["        ldr     x19, =nums", ...PRINT, "again:  ld1     {v0.2d}, [x19], x10", "        ldr     x19, nums", "        b       again"],
+      ["        ldr     x19, =nums", ...PRINT, "again:  ld1     {v0.2d}, [x19], x10", "        ldr     x19, =0x7000000000", "        b       again"],
       13,
     ],
   ])("says nothing new where the notes do not prove it: %s", async (_, body, line) => {
