@@ -205,15 +205,11 @@ m4 on each.
   links it. Write `getc` for `fgetc`; the
   [instruction reference](docs/instruction-reference.md#c-library-functions)
   lists the functions the playground has.
-- **The unscaled loads and stores by name**: `ldurb`, `sturb`, `ldurh`,
-  `sturh`, `ldursb`, `ldursh`, and `ldursw`. Write `ldrb`, `strb`, `ldrh`,
-  `strh`, `ldrsb`, `ldrsh`, and `ldrsw`, which take the same offsets in both
-  places (`ldrb w0, [x0, -1]`).
-- **Some instruction spellings.** The playground refuses `bic` with an
-  immediate (write `and` with the inverted mask), `lsrv` (write `lsr`),
-  `mov w22, w21, lsl 1` (write `lsl w22, w21, 1`), a shift amount written as
-  a sum such as `lsl 3-1` (write the number), `wsp` (it has no `wsp`, so
-  write `mov x0, sp`), and gcc's `:got:` operands (write `ldr x0, =stdin`).
+- **Some operands.** The playground refuses gcc's `:got:` operands (write
+  `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
+  `ldr x9, =5` and move or extend it from there), a load from a bare number
+  such as `ldr x0, 64`, and an `fmov` number written as its bits, such as
+  `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`).
 - **An operand left out of an expression**, such as `mov w0, 1 *`. The
   server's assembler builds it with a warning and takes the missing operand
   as 0. Write the whole expression.
@@ -262,11 +258,6 @@ m4 on each.
   argument it was not given may crash here and run on the server. Check
   `argc` (`x0` at `main`) before you read an argument, and set a register
   before you read it.
-- **`fcvt` with an `h` register.** On the server `fcvt h1, d1` and
-  `fcvt h1, s1` make a half-precision number. Here the first writes the
-  single-precision one, with no message, and the second stops the program with
-  `unknown instruction`. The other way, `fcvt d1, h1` and `fcvt s1, h1`, builds
-  only on the server. Keep values in `s` and `d` registers.
 - **A label where an instruction takes a number**, such as `mov x9, total` or
   `add x1, x1, total`. Neither place gives the label's address: both put in how
   far it is from the start of its section. On the server that is the part of
@@ -276,11 +267,6 @@ m4 on each.
   line may build in one place alone. Here `mov sp, total` always builds, and
   leaves `sp` as it was when the number is no mask. Load an address with
   `ldr x9, =total`.
-- **`add` or `sub` with `sp` and a `w` register but no extend**, such as
-  `add x0, sp, w1`. The server's assembler reads it as
-  `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
-  bits of `x1`. Write the extend (`add x0, sp, w1, uxtw`) or an `x` register
-  (`add x0, sp, x1`).
 - **Printed addresses.** Here each section starts at a fixed address (`.data`
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
