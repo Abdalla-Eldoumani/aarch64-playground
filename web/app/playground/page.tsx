@@ -13,7 +13,7 @@ import {
   type LaunchMode,
   type PlaygroundBoot,
 } from "@/lib/playground/playground-handoff";
-import { loadAutoSavedBuffer } from "@/lib/playground/auto-save";
+import { isEmbedAddress, loadAutoSavedBuffer } from "@/lib/playground/auto-save";
 import { useTheme } from "@/lib/hooks/use-theme";
 import type { Action } from "@/lib/playground/commands";
 import type { Shortcut } from "@/components/playground/ShortcutsHelp";
@@ -94,10 +94,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function subscribeEmbedParam(): () => void {
   return () => {};
 }
-function readEmbedParam(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get("embed") === "1";
-}
 
 /**
  * Apply a `?run=` override to an example payload. Absent leaves the
@@ -136,7 +132,7 @@ export default function Home() {
   const [boot] = useState(initialBoot);
   const isEmbed = useSyncExternalStore(
     subscribeEmbedParam,
-    readEmbedParam,
+    isEmbedAddress,
     () => false,
   );
   const chrome: EmbeddableChrome = isEmbed ? "embed" : "full";
