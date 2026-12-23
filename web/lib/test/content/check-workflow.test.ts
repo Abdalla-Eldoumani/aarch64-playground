@@ -1,24 +1,28 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // .github/workflows/check.yml says some things more than once, and GitHub
 // checks none of the copies against each other: the jobs ci waits for, the
 // two conditions that read the branch, the vitest shard count, the corpus
-// test the cargo job skips by name, and the skip on web-build's browser
-// smoke. The workflow is read as text one level above web/ (vitest's cwd),
-// as .github/scripts/check-pins.js reads it. The last blocks pin the
-// triggers of refresh-stars.yml, whose every run starts a production build,
-// and the npm directories dependabot.yml watches.
+// test the cargo job skips by name, the skip on web-build's browser smoke,
+// and the feature checks split over the features job's matrix. The workflow
+// is read as text one level above web/ (vitest's cwd), as
+// .github/scripts/check-pins.js reads it. The last blocks pin the triggers of
+// refresh-stars.yml, whose every run starts a production build, and the npm
+// directories dependabot.yml watches.
 const ROOT = path.join(process.cwd(), "..");
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
 const WORKFLOW = read(".github/workflows/check.yml").split(/\r?\n/);
 
 // A push to integration only warms caches, so the jobs that only test skip
-// it; the coverage floors run where the whole suite gates a landing; ci's
-// name marks the warm-up run with the skip's negation.
+// it; the coverage floors run where the whole suite gates a landing; the
+// feature checks run on every pull request into main; ci's name marks the
+// warm-up run with the skip's negation.
 const SKIP = "github.event_name != 'push' || github.ref_name != 'integration'";
 const GATE = "github.ref_name == 'main' || github.head_ref == 'integration'";
+const INTO_MAIN = "github.base_ref == 'main'";
 const WARM_UP = "github.event_name == 'push' && github.ref_name == 'integration'";
 
 /** Each job under `jobs:` with its own lines. */
@@ -97,6 +101,7 @@ describe("check.yml", () => {
       corpus: SKIP,
       "web-static": SKIP,
       "web-build": undefined,
+      features: INTO_MAIN,
       "web-test": SKIP,
       coverage: GATE,
       ci: "always()",
@@ -117,21 +122,56 @@ describe("check.yml", () => {
       "web-build's last step runs the smoke",
     ).toBe(true);
     for (const step of smoke) {
-      expect(key(step, "if", 8), `${key(step, "name", 8)}'s if:`).toBe(`steps.paths.outputs.web == 'true' && (${SKIP})`);
+      expect(key(step, "if", 8), `${key(step, "name", 8)}'s if:`).toBe(`steps.paths.outputs.build == 'true' && (${SKIP})`);
     }
   });
 
   it("writes each condition on the branch the same way everywhere", () => {
     const stray = WORKFLOW.flatMap((line, i) =>
-      /github\.(ref_name|head_ref)\b/.test(line.replaceAll(SKIP, "").replaceAll(GATE, "").replaceAll(WARM_UP, ""))
+      /github\.(ref_name|head_ref|base_ref)\b/.test(
+        [SKIP, GATE, INTO_MAIN, WARM_UP].reduce((rest, condition) => rest.replaceAll(condition, ""), line),
+      )
         ? [`line ${i + 1}: ${line.trim()}`]
         : [],
     );
     expect(stray, "a branch condition that differs from its other copies").toEqual([]);
     const copies = (condition: string) => WORKFLOW.filter((line) => line.includes(condition)).length;
     expect(copies(GATE), "copies of the coverage gate (the COVERAGE flag, the blob upload, the coverage job)").toBe(3);
+    expect(copies(INTO_MAIN), "copies of the pull request into main (the build's upload, the features job)").toBe(2);
     expect(copies(WARM_UP), "copies of the warm-up run's test in ci's name").toBe(1);
   });
+
+  it("gives every feature check to exactly one part of each browser", () => {
+    const lines = job("features");
+    const parts = [...lines.join("\n").matchAll(/^ {10}- browser: (\w+)\n {12}areas: (.+)$/gm)].map(([, browser, areas]) => ({
+      browser,
+      areas: areas.split(" "),
+    }));
+    expect(parts.length, "the parts read here, against the items of the matrix").toBe(
+      lines.filter((line) => line.startsWith("          - ")).length,
+    );
+    const areas = readdirSync(path.join(ROOT, "scripts/features/checks")).map((file) => file.replace(/\.mjs$/, ""));
+    /** How many checks the runner has for these areas, or for all of them. */
+    const count = (browser: string, only: string[]) => {
+      const env = { ...process.env, BROWSER: browser, ONLY: "", NEW: "" };
+      const args = [path.join(ROOT, "scripts/features/run.mjs"), "--list", ...only];
+      return Number(/^(\d+) checks/m.exec(execFileSync(process.execPath, args, { env, encoding: "utf8" }))?.[1]);
+    };
+    expect([...new Set(parts.map((part) => part.browser))].sort(), "the browsers").toEqual(["chromium", "firefox", "webkit"]);
+    for (const browser of ["chromium", "firefox", "webkit"]) {
+      const own = parts.filter((part) => part.browser === browser).map((part) => part.areas);
+      expect(own.flat().sort(), `the areas of ${browser}'s parts, each once`).toEqual([...areas].sort());
+      const counts = own.map((part) => count(browser, part));
+      expect(
+        counts.reduce((sum, checks) => sum + checks, 0),
+        `${browser}'s parts (${counts.join(" + ")}) against its whole list`,
+      ).toBe(count(browser, []));
+    }
+    const run = steps(lines).find((step) => key(step, "name", 8) === "feature checks") ?? [];
+    expect(key(run, "run", 8)).toBe("node scripts/features/run.mjs ${{ matrix.areas }}");
+    expect(key(run, "BROWSER", 10)).toBe("${{ matrix.browser }}");
+    // Each count starts a node process of its own.
+  }, 30_000);
 
   it("runs every vitest shard and divides the suite by the number of shards", () => {
     const lines = job("web-test");
