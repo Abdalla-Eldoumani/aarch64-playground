@@ -192,10 +192,6 @@ export function useEmulator(start = true): EmulatorState {
   // The clobber note rows the latest snapshot brought: the frames view words
   // a caller reading x19 to x28 at the step that read it.
   const [noteRows, setNoteRows] = useState<number[]>(NO_LINES);
-  // Every note since the assemble, for a fault met again after stepping back:
-  // the machine notes a register once. New input or a restored save can reach
-  // the same line by another call, so either one drops them.
-  const programNotesRef = useRef<number[]>([]);
   const [instructions, setInstructions] = useState<DecodedInstruction[]>([]);
   const [codeBase, setCodeBase] = useState(0x400000);
   const [memoryRegions, setMemoryRegions] = useState<MemoryRegion[]>([]);
@@ -229,7 +225,7 @@ export function useEmulator(start = true): EmulatorState {
   } = useConsoleOutput(backendRef);
   const {
     pushStdin: pushStdinToBackend,
-    closeStdin: closeBackendStdin,
+    closeStdin,
     setSnapshotsPaused,
     setRealTime,
     setWindowSize,
@@ -285,15 +281,10 @@ export function useEmulator(start = true): EmulatorState {
   const pushStdin = useCallback(
     (s: string, interactive?: boolean) => {
       stdinLogRef.current = (stdinLogRef.current + s).slice(-MAX_STDIN_BYTES);
-      programNotesRef.current = [];
       pushStdinToBackend(s, interactive);
     },
     [pushStdinToBackend],
   );
-  const closeStdin = useCallback(() => {
-    programNotesRef.current = [];
-    closeBackendStdin();
-  }, [closeBackendStdin]);
   const stdinGiven = useCallback(() => stdinLogRef.current, []);
 
   const applySnapshot = useCallback((snap: StateSnapshot) => {
@@ -333,7 +324,6 @@ export function useEmulator(start = true): EmulatorState {
     const rows = snap.clobberNotes?.length ? snap.clobberNotes : NO_LINES;
     setNoteRows(rows);
     if (rows.length) {
-      programNotesRef.current.push(...rows);
       appendNotes(clobberNoteTexts(rows, workspaceRef.current));
       // Rows for x19 to x28 are a caller reading what a call left changed,
       // worded in a chunk of their own.
@@ -520,9 +510,6 @@ export function useEmulator(start = true): EmulatorState {
       return backend
         .assemble(source, args)
         .then(async ({ result }): Promise<AssembleOutcome> => {
-          // Here and not before the assemble, so that a note still on its way
-          // from the old program's run goes too.
-          programNotesRef.current = [];
           if (!result.success) {
             // A non-positive line means "no line available" (a few linker
             // errors); Monaco clamps a 0 range to line 1, which paints the
@@ -640,7 +627,8 @@ export function useEmulator(start = true): EmulatorState {
     const cards = snap?.frames?.[5] ? frameCards : null;
     const ctx = snap && cards?.cardContext(snap.frames ?? null, frameLayoutRef.current, programLines);
     const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
-    const said = strayed || wipedFault(message, line, programNotesRef.current, workspaceRef.current);
+    // Only the notes that came with the fault: none is kept for a later one.
+    const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
     const text = said ? said.error : message;
     const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
     setError(shown);
@@ -727,7 +715,6 @@ export function useEmulator(start = true): EmulatorState {
     // Any error banner describes a run the restored state never took.
     void backend.loadState(name).then(({ ok }) => {
       if (ok) {
-        programNotesRef.current = [];
         setError(null);
         markProgramLoaded(true);
         // The counter goes back to the save's own count, and the replay
