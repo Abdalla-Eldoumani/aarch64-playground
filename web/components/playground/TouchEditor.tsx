@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
-import { KIND_CLASS, tokenizeLine } from "@/lib/asm/highlight-arm64";
+import { inCommentAt, KIND_CLASS, tokenizeLines } from "@/lib/asm/highlight-arm64";
 import { toggleLineComment } from "@/lib/asm/line-comment";
 
 export interface TouchEditorProps {
@@ -267,9 +267,9 @@ export function TouchEditor({
             paddingTop: `${first * LINE_H}px`,
           }}
         >
-          {shown.map((n) => (
-            <div key={n} className="h-6">
-              {tokenizeLine(lines[n - 1] ?? "").map((token, i) => (
+          {tokenizeLines(lines.slice(first, first + rows), inCommentAt(lines, first)).map((tokens, row) => (
+            <div key={first + row} className="h-6">
+              {tokens.map((token, i) => (
                 <span key={i} className={KIND_CLASS[token.kind]}>
                   {token.text}
                 </span>
