@@ -42,7 +42,7 @@ use simd::*;
 use simd_integer::*;
 use simd_float::*;
 use load_store::*;
-pub(crate) use shapes::{check_line, is_modifier};
+pub(crate) use shapes::{check_line, is_modifier, Named};
 use branch::*;
 
 /// Assemble ARM64 source text into a vector of 32-bit instruction words.
@@ -715,6 +715,24 @@ pub(crate) fn quote_as_written(mut error: EmuError, encoded: &str, named: &str, 
 /// playground's advice on a line of its own.
 fn gas_refusal(ln: usize, words: &str, mnemonic: &str, ops: &[&str], advice: &str) -> EmuError {
     asm_error(ln, &format!("{words} -- `{}'\n{advice}", gas_echo(mnemonic, &ops.join(","))))
+}
+
+/// `{x}` in a refusal made by a part of the crate that does not see the
+/// line's registers, as one the line does not name.
+pub(crate) fn name_spare(mut error: EmuError, line: &str) -> EmuError {
+    if let EmuError::ParseError { message, .. } = &mut error {
+        *message = message.replace("{x}", &spare_register(&split_operands(line), true));
+    }
+    error
+}
+
+/// The refusal of an `ldr d0, =value` whose value GAS cannot put in the
+/// literal pool.
+pub(crate) fn no_constant(line: &str, ln: usize) -> EmuError {
+    let (mnemonic, operands) = split_mnemonic(line);
+    let advice = "after the `=` goes a number the assembler knows on this line, or a label with a number added at \
+         most: load each address into an x register, as in `ldr x9, =label`, and do the arithmetic there";
+    gas_refusal(ln, "constant expression expected at operand 2", mnemonic, &split_operands(operands), advice)
 }
 
 /// A branch, address, literal-pool constant, or data slot naming a label
