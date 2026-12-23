@@ -19,29 +19,25 @@ import { monacoTheme } from "@/lib/theme/editor-themes";
 // should not download it.
 let monacoLoad: Promise<void> | null = null;
 
-// A page that is still here this long after it began to leave is staying.
-const LEAVE_MS = 10_000;
-let leaving = false;
+// shortcut: a page left for one that takes longer than this to answer still reports the error; revisit if a visitor meets one
+const HOLD_MS = 10_000;
 
 /** A browser calls off what a page still loads when the page is left, and
- *  Safari and Firefox tell the dying page that its worker failed. Such an
- *  error waits, and is reported only if the page is still here. */
-function holdErrorsWhileLeaving(worker: Worker): void {
+ *  Safari and Firefox tell the dying page that its worker failed, Safari
+ *  sometimes before any event says the page is going. So every error of the
+ *  worker waits, and is reported only if the page is still here. */
+function holdErrors(worker: Worker): void {
   worker.addEventListener("error", (event) => {
-    if (!leaving) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     setTimeout(() => {
       throw new Error("the editor's worker failed", { cause: event });
-    }, LEAVE_MS);
+    }, HOLD_MS);
   });
 }
 
 export function loadMonaco(): Promise<void> {
   monacoLoad ??= (async () => {
-    // Heard before the worker is made, since a page that has begun to leave can
-    // still make one, and not on pagehide, which comes after the error.
-    window.addEventListener("beforeunload", () => { leaving = true; });
     // Monaco reads this global lazily, when it first needs a worker. The
     // base editor worker is the only one to wire up (no language services),
     // and it is bundled from the package for the same offline reason.
@@ -55,7 +51,7 @@ export function loadMonaco(): Promise<void> {
           // change to the module graph.
           { name: "monaco-worker" },
         );
-        holdErrorsWhileLeaving(worker);
+        holdErrors(worker);
         return worker;
       },
     };
