@@ -12,7 +12,14 @@ import {
 import type { FullChromeBridge } from "@/components/playground/FullChromeSurface";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
-import { loadAutoSavedBuffer, useAutoSave, useRecentPrograms } from "@/lib/playground/auto-save";
+import {
+  loadSavedFiles,
+  loadSavedProgram,
+  useAutoSave,
+  useRecentPrograms,
+  type Filing,
+} from "@/lib/playground/auto-save";
+import { leavesBehind, nameForRecents, type OpenProgram } from "@/lib/playground/recent-programs";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseArgs } from "@/lib/playground/args";
@@ -32,7 +39,6 @@ import {
   combineSources,
   type SourceFile,
 } from "@/components/playground/MultiFileTabs";
-import { useSourceFiles } from "@/lib/hooks/use-source-files";
 import { FullChromeSurface } from "@/components/playground/lazy-full-chrome";
 import { MAIN_FILE, resolveLine } from "@/lib/playground/file-map";
 import { useEmbeddableState } from "@/components/playground/use-embeddable-state";
@@ -41,18 +47,6 @@ import type {
   EmbeddablePlaygroundHandle,
   EmbeddablePlaygroundProps,
 } from "@/components/playground/EmbeddablePlayground";
-
-// One naming rule for every recents entry: the program's first comment
-// line, or a timestamped snippet label when it has none.
-function nameForRecents(source: string): string {
-  const firstComment = source
-    .split("\n")
-    .map((l) => l.trim())
-    .find((l) => l.startsWith("//") || l.startsWith(";"));
-  return firstComment
-    ? firstComment.replace(/^(?:\/\/|;)\s*/, "").slice(0, 48)
-    : `snippet ${new Date().toLocaleTimeString()}`;
-}
 
 // ---------------------------------------------------------------------------
 // Inner core: mounted from the first render, so a press or text that engages a
@@ -139,11 +133,18 @@ export function EmbeddableCore({
   const [cursor, setCursor] = useState<{ line: number; column: number }>(
     startCursor ?? { line: 1, column: 1 },
   );
-  const [extraFiles, setExtraFiles, filesBackup] = useSourceFiles();
+  const [extraFiles, setFiles] = useState<SourceFile[]>(() => startFiles ?? loadSavedFiles());
+  // A change to the files is the student's own unless the caller says a
+  // program brought them; `typed` covers the text and the files together.
+  const setExtraFiles = useCallback((next: SourceFile[], typed = true) => {
+    setFiles(next);
+    if (typed) setBuffer((was) => (was.typed ? was : { ...was, typed }));
+  }, []);
   // Latest-value refs for the buffers, synced with the others further down.
   // Declared here because the effects and callbacks below already read them.
   const sourceRef = useRef(source);
   const extraFilesRef = useRef(extraFiles);
+  const argsRef = useRef(argsText);
   // The checks panel's list (full chrome only), never saved; every program
   // handoff replaces it with the payload's checks or none.
   const [checks, setChecks] = useState<ProgramCheck[]>(startChecks ?? []);
@@ -155,12 +156,6 @@ export function EmbeddableCore({
     main: string;
     extras: SourceFile[];
   } | null>(null);
-  const startFilesApplied = useRef(false);
-  useEffect(() => {
-    if (startFiles === undefined || startFilesApplied.current) return;
-    startFilesApplied.current = true;
-    setExtraFiles(startFiles);
-  }, [startFiles, setExtraFiles]);
 
   // Jump to the first error in the file that owns it. The nonce re-fires the
   // jump when the student re-assembles unchanged code.
@@ -225,8 +220,24 @@ export function EmbeddableCore({
   // Only the full playground persists to the shared auto-save buffer; embed
   // and checker surfaces carry host-supplied programs that must not overwrite
   // the user's saved playground work.
-  useAutoSave(source, chrome === "full", typed);
-  const recent = useRecentPrograms();
+  useAutoSave(source, chrome === "full", typed, extraFiles);
+  const recent = useRecentPrograms(chrome === "full");
+  // The program on screen as a recent entry holds it. No args is left unsaid:
+  // a phone's args box may not have restored this program's yet.
+  const openProgram = useCallback(
+    (): OpenProgram => ({
+      body: sourceRef.current,
+      files: extraFilesRef.current,
+      args: argsRef.current || undefined,
+      ...fullRef.current?.launch(),
+    }),
+    [],
+  );
+  const { push } = recent;
+  const fileProgram = useCallback(
+    (open: OpenProgram, how: Filing) => push(nameForRecents(open.body), open.body, open, how),
+    [push],
+  );
 
   // A boot buffer that arrived through a handoff (a share link or bundle
   // opened in a fresh tab) displaced the autosave before the first
@@ -235,9 +246,9 @@ export function EmbeddableCore({
   // autosave IS the start buffer, so nothing is pushed.
   useEffect(() => {
     if (chrome !== "full") return;
-    const prior = loadAutoSavedBuffer();
-    if (prior && prior.trim().length > 0 && prior !== (startSource ?? "")) {
-      recent.push(nameForRecents(prior), prior);
+    const prior = loadSavedProgram();
+    if (leavesBehind(prior, { source: startSource ?? "", files: startFiles ?? prior.files })) {
+      fileProgram(prior, "replaced");
     }
     // Mount-only: the boot buffer comparison is meaningful exactly once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,12 +269,10 @@ export function EmbeddableCore({
   const lastRunSourceRef = useRef<string | null>(null);
   const loadProgram = useCallback(
     (payload: HandoffPayload) => {
-      // The replaced buffer stays recoverable through recents; entries are
-      // keyed by content hash there, so repeats do not stack up.
-      const prev = sourceRef.current;
-      if (chrome === "full" && prev.trim().length > 0 && prev !== payload.source) {
-        recent.push(nameForRecents(prev), prev);
-      }
+      // The replaced program stays recoverable through recents, helper files
+      // and all; repeats do not stack up there.
+      const open = openProgram();
+      if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, "replaced");
       // A new program starts on a clean machine, breakpoints included: reset
       // keeps them for the same program, but a shorter new one could inherit
       // dots no click can reach.
@@ -273,11 +282,11 @@ export function EmbeddableCore({
       // set decides which reach the machine (the full playground drops stdin so
       // a reading program waits for the student at the console).
       seedFromPayload(payload);
-      setSource(payload.source);
+      setBuffer({ source: payload.source, typed: false });
       // A program handoff replaces the whole workspace: stale helper
       // files from earlier work must not concatenate into the new
       // program at its next assemble.
-      setExtraFiles(payload.files ?? []);
+      setExtraFiles(payload.files ?? [], false);
       setActiveFile(-1);
       setChecks(payload.checks ?? []);
       // The launch mode, the console watermark and the shared-program banner
@@ -287,7 +296,7 @@ export function EmbeddableCore({
       setCursor(payload.cursor ?? { line: 1, column: 1 });
       lastRunSourceRef.current = null;
     },
-    [chrome, recent, seedFromPayload, setExtraFiles, setSource],
+    [chrome, openProgram, fileProgram, seedFromPayload, setExtraFiles],
   );
 
   // Joins the helper files onto main so `bl func` resolves across files, and
@@ -297,10 +306,7 @@ export function EmbeddableCore({
     // The assemble resets the machine and empties the console, so a
     // previous session's watermark points at bytes that are gone.
     fullRef.current?.onAssemble();
-    const trimmed = source.trim();
-    if (trimmed.length > 0) {
-      recent.push(nameForRecents(source), source);
-    }
+    if (source.trim().length > 0) fileProgram(openProgram(), "assembled");
     const combined =
       extraFiles.length > 0 ? combineSources(source, extraFiles) : source;
     // Pin the workspace the machine is about to see BEFORE awaiting: every
@@ -316,7 +322,8 @@ export function EmbeddableCore({
     return ok;
   }, [
     source,
-    recent,
+    openProgram,
+    fileProgram,
     emu,
     extraFiles,
     argsText,
@@ -459,7 +466,6 @@ export function EmbeddableCore({
   // passive one, so a child's effect reads this render's hub. Synced in a
   // passive effect, they lagged the terminal's self-attach in the same
   // commit, which then missed the chunk that turned raw mode on.
-  const argsRef = useRef(argsText);
   const cursorRef = useRef(cursor);
   const checksRef = useRef(checks);
   const onStateChangeRef = useRef(onStateChange);
@@ -601,7 +607,9 @@ export function EmbeddableCore({
       reset: () => resetMachine(),
       notifyError: (message: string) => toast.error(message),
       loadSource: (next: string) => loadSource(next),
-      loadProgram: (payload: HandoffPayload) => loadProgramRef.current(payload),
+      loadProgram: (payload: HandoffPayload) => {
+        if (fullRef.current?.mayOpen(payload) ?? true) loadProgramRef.current(payload);
+      },
       getSource: () => sourceRef.current,
       getFiles: () => extraFilesRef.current,
       getArgs: () => argsRef.current,
@@ -853,7 +861,6 @@ export function EmbeddableCore({
         extraFiles={extraFiles}
         setExtraFiles={setExtraFiles}
         extraFilesRef={extraFilesRef}
-        filesBackup={filesBackup}
         activeFile={activeFile}
         setActiveFile={setActiveFile}
         argsText={argsText}
@@ -867,6 +874,8 @@ export function EmbeddableCore({
         assemble={assembleWithHistory}
         loadProgram={loadProgram}
         recent={recent}
+        openProgram={openProgram}
+        fileProgram={fileProgram}
         applySeeds={applySeeds}
         stageVfsFile={stageVfsFile}
         removeVfsFile={removeVfsFile}
