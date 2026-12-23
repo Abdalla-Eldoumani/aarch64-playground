@@ -176,12 +176,16 @@ fn arithmetic_on_an_address_is_refused_in_the_words_of_gnu_as() {
         ("b lab + lab", "operands (.text and .text sections) for `+'"),
         ("adr x1, lab*2", "operands (.text and *ABS* sections) for `*'"),
         ("adrp x1, buf*2", "operands (.data and *ABS* sections) for `*'"),
-        ("mov x1, SIZE - buf", "operands (*ABS* and .data sections) for `-'"),
     ] {
         assert_refused(line, &format!("invalid {sides}"), "`ldr x9, =label`");
     }
     for line in ["mov x1, lab+4", "mov x1, 4+lab", "mov x1, buf - lab", "mov x1, SIZE - lab", "mov x1, (lab - main)*2", "mov x1, lab - main + lab", "mov x1, ~(lab - main)"] {
         build(&program(line)).unwrap_or_else(|e| panic!("`{line}`: {e}"));
+    }
+    // A label of another section taken away: GNU as names a symbol of its own there, so no words of its.
+    for line in ["mov x1, SIZE - buf", "mov x1, lab - buf", "add x1, x2, 16 - buf", "adr x1, 8 - buf"] {
+        let message = build(&program(line)).err().unwrap_or_else(|| panic!("`{line}` must be refused"));
+        assert!(message.contains("`ldr x9, =label`") && !message.contains("invalid operand"), "`{line}`: {message}");
     }
 }
 
@@ -212,6 +216,10 @@ fn a_number_too_wide_for_its_register_is_refused() {
         let echo = line.replace(", ", ",");
         assert_refused(line, &format!("immediate out of range at operand {operand} -- `{echo}'"), "bits repeat");
     }
+    // In a register of the line's width that the line does not use.
+    let words = |echo: &str| format!("immediate out of range at operand 3 -- `{echo}'");
+    assert_refused("bic w1, w9, 5", &words("bic w1,w9,5"), "`ldr w10, =5`");
+    assert_refused("and x1, x2, 5", &words("and x1,x2,5"), "`ldr x9, =5`");
 }
 
 /// Lines with no address at all: a register where a label goes, which GNU as
