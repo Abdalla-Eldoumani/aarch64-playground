@@ -132,6 +132,29 @@ main:
         ret
 `;
 
+// The array's address waits in x9 while printf runs, and line 18 loads through it.
+const WIPED = `// keeps an address in x9 across a call
+
+define(fp, x29)
+define(lr, x30)
+
+        .data
+nums:   .dword  5, 6, 7
+
+        .text
+fmt:    .string "first: %ld\\n"
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x9, =nums
+        ldr     x0, =fmt
+        bl      printf
+        ldr     x1, [x9]
+        ldp     fp, lr, [sp], 16
+        ret
+`;
+
 const paused = (goal: string) =>
   `paused after 1,000,000 steps, before the ${goal} finished. ${goal} again to go on, ` +
   "or check for a loop whose exit condition never becomes true";
@@ -230,6 +253,33 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
     await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
     expect(view.result.current.paused).toBe(false);
+  });
+
+  it("blames a crash through a wiped register on the call, once", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    await act(async () => {
+      await expect(view.result.current.assemble(WIPED)).resolves.toBe(true);
+    });
+    act(() => {
+      view.result.current.run();
+    });
+    const note = /Line 18 reads x9, but the printf call on line 17 overwrote it/;
+    await waitFor(() => expect(view.result.current.error).toMatch(note));
+    expect(view.result.current.error).toMatch(/^line 18: memory fault: the program tried to read 0xdeadbeefdeadbeef, /);
+    expect(view.result.current.error).not.toContain("lost its `=`");
+    expect(view.result.current.errorCard?.cause).toBe("wiped");
+    expect(view.result.current.notes.filter((text) => note.test(text))).toHaveLength(1);
+
+    // The next program's crash is its own.
+    await act(async () => {
+      await expect(view.result.current.assemble(NULL_READ)).resolves.toBe(true);
+    });
+    act(() => {
+      view.result.current.run();
+    });
+    await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
+    expect(view.result.current.errorCard).toBeNull();
   });
 
   it("goes on the same way through gdb ni", async () => {
