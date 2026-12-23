@@ -182,7 +182,10 @@ fn a_name_for_a_label_is_an_address_and_one_for_a_number_is_not() {
     ] {
         assert_eq!(word_among_names(line).unwrap_or_else(|e| panic!("`{line}`: {e}")), word, "{line}");
     }
-    for line in ["adr x0, FAR", "b.eq FAR", "and x0, x1, MAIN", "adrp x0, 8 - near"] {
+    for line in [
+        "adr x0, FAR", "b.eq FAR", "and x0, x1, MAIN", "adrp x0, 8 - near", "adrp x0, near == near", "adrp x0, !NEAR",
+        "ldr w0, near < next", "ldr w0, near == near",
+    ] {
         word_among_names(line).expect_err(line);
     }
     let message = word_among_names("b nosuch + 4").unwrap_err();
@@ -198,6 +201,7 @@ fn a_number_from_further_down_cannot_be_a_shift_amount() {
         ("bfc x0, LATER, 3", 2), ("ubfx x0, x1, last-later, 3", 3), ("tbz x0, LATER, later", 2), ("extr x0, x1, x2, LATER", 4),
         ("ccmp x0, last-later, 0, eq", 2), ("shl v0.4s, v1.4s, LATER", 3), ("fcvtzs x0, d0, LATER", 3),
         ("lsl x0, x1, later - main + later", 3), ("lsl x0, x1, low - later", 3), ("lsl x0, x1, nosuch", 3),
+        ("lsl x0, x1, near==next", 3), ("tbz x0, !near, later", 2),
     ] {
         let message = word_among_names(line).expect_err(line);
         let words = format!("constant expression required at operand {operand} -- `{}'\n", line.replace(", ", ","));
@@ -226,7 +230,8 @@ fn a_number_from_further_down_cannot_be_a_shift_amount() {
 fn a_literal_for_an_fp_register_is_a_number_or_an_address() {
     for line in [
         "ldr d0, =NEAR*2", "ldr s0, =near*2", "ldr d0, =last-later", "ldr d0, =low - later", "ldr d0, =low - near",
-        "ldr d0, =-near", "ldr s0, =near + next", "ldr d0, =later == later",
+        "ldr d0, =-near", "ldr s0, =near + next", "ldr d0, =later == later", "ldr d0, =near == next",
+        "ldr d0, =!near", "ldr d0, =near + (last - later)", "ldr s0, =last - later + near",
     ] {
         let message = word_among_names(line).expect_err(line);
         let words = format!("constant expression expected at operand 2 -- `{}'\n", line.replace(", ", ",").replace(" - ", "-").replace(" + ", "+").replace(" == ", "=="));
@@ -234,7 +239,7 @@ fn a_literal_for_an_fp_register_is_a_number_or_an_address() {
     }
     for line in [
         "ldr d0, =next-near", "ldr d0, =NEAR+4", "ldr s0, =4+near", "ldr d0, =LATER", "ldr d0, =LATER+5", "ldr d0, =.",
-        "ldr d0, =(5 == 5)",
+        "ldr d0, =(5 == 5)", "ldr d0, =last+4", "ldr d0, =near + (next - near)",
         // GNU as refuses these two, and the README lists them.
         "ldr x1, =near*2", "ldr x1, =last-later",
     ] {
