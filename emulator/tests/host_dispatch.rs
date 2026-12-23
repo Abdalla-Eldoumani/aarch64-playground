@@ -90,7 +90,7 @@ fn read_fault(address: u64) -> String {
 /// Five printf calls of a million characters each: the fifth crosses the
 /// 4 MiB output wall.
 const PRINTF_FLOOD: &str = r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%1000000d"
         .text
         .global main
@@ -257,7 +257,7 @@ main:   stp     x29, x30, [sp, -16]!
 fn a_printf_percent_s_through_a_bad_pointer_says_which_pointer() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%s"
         .text
         .global main
@@ -448,7 +448,7 @@ fill:   mov     x0, x19
 fn a_library_call_with_sp_off_16_halts_with_the_bus_error() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "hi\n"
         .text
         .global main
@@ -483,7 +483,7 @@ fn a_forty_byte_frames_bus_error_names_no_other_frames_size() {
     // points at a frame it does not have.
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "hi\n"
         .text
         .global main
@@ -505,7 +505,7 @@ main:   stp     x29, x30, [sp, -40]!
 fn falling_off_main_after_a_library_call_halts_at_the_end_of_the_text() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "hi\n"
         .text
         .global main
@@ -633,7 +633,7 @@ fn a_two_second_sleep_raises_the_output_wall_by_its_refund() {
     // flood after it stops at 4,400,000 bytes instead of 4,200,000.
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%100000d"
         .text
         .global main
@@ -695,7 +695,7 @@ nap:    svc     0
 fn a_scanf_with_no_input_waits_on_the_stub_and_resumes_when_input_comes() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%d"
         .bss
 n:      .skip   4
@@ -798,7 +798,7 @@ quit:   svc     0
 
 /// A printf whose leftovers the program then uses: x9 after the call.
 const PRINTF_THEN_X9: &str = r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%d\n"
         .text
         .global main
