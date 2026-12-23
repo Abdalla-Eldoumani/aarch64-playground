@@ -136,8 +136,9 @@ m4 on each.
   code in `.text`, on the length of that code. The playground refuses such a
   line only when a `.balign` or `.align` above the label settles it: in `.data`,
   `.section .rodata`, or `.bss`, with no blank line, comment line, or section
-  line between the two. It builds the rest. Put `.balign 8` right above 8-byte
-  data, or load the address with `ldr x1, =total`.
+  line between the two. Most other lines of this kind build here. Put
+  `.balign 8` right above 8-byte data, or load the address with
+  `ldr x1, =total`.
 - **A program with its own `_start`.** Here it runs from `main` when it has
   one and from `_start` when it does not. gcc on the server adds its own
   startup code, which has a `_start` and calls `main`, so a `.global _start`
@@ -192,6 +193,13 @@ m4 on each.
   in `.data`. The playground places its sections too far apart for `adr`
   (`ADR/ADRP target out of +/-1MiB`). Write `ldr x0, =fmt`, or `adrp` with
   `add :lo12:`.
+- **A `:lo12:` load or store from data that is unaligned only here.** The
+  server aligns each file's part of a section on its own. The playground joins
+  a program's files first, so 8-byte data at the top of a second file can land
+  off a multiple of 8 here, and past the first 255 bytes of a 4096-byte page
+  no load reaches such an address (`is not at a multiple of 8`). Put
+  `.balign 8` right above the data, or load its address with
+  `ldr x1, =total`.
 - **Some directives.** The playground refuses `.long`, `.int`, `.fill`,
   `.lcomm`, `.extern`, `.end`, and `.section ".rodata"` with quotes. Write
   `.word` for `.long` and `.int`, `.skip` with the count times the size for
