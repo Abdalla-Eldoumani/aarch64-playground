@@ -191,13 +191,10 @@ fn a_name_is_no_floating_point_number() {
     }
     for line in [
         "fmov d0, 8", "fmov d0, -1.5", "fmov s0, +1", "fmov d0, 1e1", "fmov v0.2d, 1.0", "fmov d0, - 1", "fcmp d0, 0",
-        "fcmp d0, #0.0", "fcmp d0, + 0",
+        "fcmp d0, #0.0", "fcmp d0, + 0", "fmov d0, - 2.0",
     ] {
         build(&source(line)).unwrap();
     }
-    // GNU as takes the space before 2.0 and the playground does not: no words of the server's, then.
-    let message = build(&source("fmov d0, - 2.0")).unwrap_err();
-    assert!(!message.contains(" -- `"), "{message}");
 }
 
 /// GNU as says `operand mismatch` only of a line with no other mistake. Of
