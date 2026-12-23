@@ -160,9 +160,9 @@ fn a_broken_equate_reports_its_own_line_and_cause() {
     assert!(msg.contains("cont"), "message was: {msg}");
     assert!(msg.contains("line 3"), "message was: {msg}");
 
-    let src = ".text\nmain:\nsize = 1 / 0\nmov x0, 1\nret\n";
+    let src = ".text\nmain:\nsize = (1 + 2\nmov x0, 1\nret\n";
     let msg = assemble_err(src);
-    assert!(msg.contains("division by zero"), "message was: {msg}");
+    assert!(msg.contains("expected closing paren"), "message was: {msg}");
 }
 
 #[test]
@@ -348,14 +348,14 @@ fn a_typod_macro_name_in_an_operand_names_the_symbol() {
         msg.contains("is not defined anywhere in this program"),
         "message was: {msg}"
     );
-    // Division by zero keeps its own diagnosis on the same path.
+    // A missing number keeps its own diagnosis on the same path.
     let msg = assemble_err(".text
 .global main
 main:
-mov x0, #(5 / 0)
+mov x0, #(5 + )
 ret
 ");
-    assert!(msg.contains("zero"), "message was: {msg}");
+    assert!(msg.contains("unexpected `)` in this expression"), "message was: {msg}");
 }
 
 /// GNU as wants a comma after the name ("expected comma after \"FOO\"").
