@@ -95,6 +95,39 @@ describe("Editor fallback typing", () => {
   });
 });
 
+describe("a file dropped on a surface that opens programs", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("is handed over with its name, and refused before that when it is too large", async () => {
+    narrowViewport();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const onChange = vi.fn();
+    const onDropFile = vi.fn();
+    render(
+      <Editor
+        value="ret"
+        onChange={onChange}
+        onDropFile={onDropFile}
+        currentLine={null}
+        breakpoints={new Set<number>()}
+        onToggleBreakpoint={() => {}}
+        assemblyErrors={[]}
+      />,
+    );
+    const drop = (text: string, name: string) =>
+      fireEvent.drop(screen.getByLabelText("assembly source"), {
+        dataTransfer: { files: [new File([text], name)] },
+      });
+    drop("// far too long\n".repeat(80_000), "big.s");
+    drop("// dropped", "mine.s");
+    await waitFor(() => expect(onDropFile).toHaveBeenCalled());
+    expect(onDropFile.mock.calls).toEqual([["// dropped", "mine.s"]]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
 describe("Editor fallback gutter", () => {
   afterEach(() => {
     cleanup();
