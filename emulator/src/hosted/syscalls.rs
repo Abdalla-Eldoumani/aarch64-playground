@@ -35,6 +35,7 @@ const ENOENT: i64 = -2;
 const EBADF: i64 = -9;
 /// Returned by a non-blocking read on empty stdin.
 const EAGAIN: i64 = -11;
+const EFAULT: i64 = -14;
 const EINVAL: i64 = -22;
 const EMFILE: i64 = -24;
 const ENOTTY: i64 = -25;
@@ -101,9 +102,10 @@ const O_RDWR: u32 = 0o2;
 const O_CREAT: u32 = 0o100;
 const O_TRUNC: u32 = 0o1000;
 
-/// Dispatch a syscall. `number` is the value of `x8`.
+/// Dispatch a syscall. `number` is the value of `x8`. A call told to store
+/// where the program has no memory fails, and the program runs on.
 pub fn dispatch(number: u64, ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
-    match number {
+    let outcome = match number {
         SYS_WRITE => sys_write(ctx),
         SYS_READ => sys_read(ctx),
         SYS_EXIT | SYS_EXIT_GROUP => sys_exit(ctx),
@@ -123,7 +125,12 @@ pub fn dispatch(number: u64, ctx: &mut HostContext<'_>) -> Result<HostOutcome, E
                  getrandom(278); use `mov x8, 93` then `svc 0` to exit"
             ),
         }),
+    };
+    if let Err(EmuError::StoreFault { .. }) = outcome {
+        ctx.regs.write_gpr(0, true, EFAULT as u64);
+        return Ok(HostOutcome::Continue);
     }
+    outcome
 }
 
 /// ioctl(fd, request, argp). On the console TCGETS reports a cooked
