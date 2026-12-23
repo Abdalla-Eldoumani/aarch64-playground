@@ -118,6 +118,17 @@ describe("decodeFields", () => {
     expect(option?.meaning).toBe("lsl");
   });
 
+  it("names the register a load from a label fills", () => {
+    // Words from GNU as: ldr w9, ldr x9, ldr s1, ldr d1 and ldrsw x9.
+    const loads: [string, number][] = [
+      ["w9", 0x18000049], ["x9", 0x58000049], ["s1", 0x1c000041], ["d1", 0x5c000041], ["x9", 0x98000049],
+    ];
+    for (const [name, word] of loads) {
+      const decoded = decodeFields(word);
+      expect(decoded.fields[decoded.destIndex!].meaning).toBe(name);
+    }
+  });
+
   it("marks loads but not stores as register writes", () => {
     const [strWord, ldrWord] = assembleWords(
       ".text\n.global main\nmain:\n        str x1, [sp, 8]\n        ldr x2, [sp, 8]\n        mov x0, 0\n        mov x8, 93\n        svc 0\n",
