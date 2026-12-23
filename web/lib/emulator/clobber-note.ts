@@ -124,8 +124,9 @@ export function clobberNoteTexts(rows: readonly number[], ws: Workspace): string
   return notes;
 }
 
-/** A load or store: the x registers it uses are the ones in its brackets. */
-const MEMORY_ACCESS = /^(ld|st)(u?r|p|[1-4])(s?[bhw])?$/i;
+/** A load whose x registers are all in its brackets. `ld1 {v0.2d}, [x9], x10`
+ *  is left out: it reads x10 without making this address from it. */
+const LOAD = /^ld(u?r|p)(s?[bhw])?$/i;
 
 /**
  * A fault at an address made from what a library call left in a register,
@@ -135,8 +136,8 @@ const MEMORY_ACCESS = /^(ld|st)(u?r|p|[1-4])(s?[bhw])?$/i;
  * program at its first use, so that note is this fault's own and names the
  * last call to wipe the register. A note of another line can be about another
  * register, or older than a later call, since each register is noted once.
- * `rows` are the notes since the program was assembled. Null for any other
- * fault.
+ * `rows` are the notes of the run that met the fault. Null for any other
+ * fault, and for a store's, whose message guesses at no `=`.
  */
 export function wipedFault(
   message: string,
@@ -145,7 +146,7 @@ export function wipedFault(
   ws: Workspace,
 ): { error: string; card: ReturnCard } | null {
   if (!line || !message.includes("which no section covers")) return null;
-  if (!mnemonic(place(line, ws).text)?.match(MEMORY_ACCESS)) return null;
+  if (!mnemonic(place(line, ws).text)?.match(LOAD)) return null;
   for (let i = 0; i + 3 < rows.length; i += 4) {
     // x0 to x18: the flags and the d registers make no address, and x19 on is the frames view's.
     if (rows[i + 3] !== line || rows[i] > 18) continue;
