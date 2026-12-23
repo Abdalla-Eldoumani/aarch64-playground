@@ -185,8 +185,8 @@ rules stop the program with the bus error Linux gives: a load or store through
 `sp`, or a library call, while `sp` is not a multiple of 16, and a jump to an
 address that is not a multiple of 4, where no instruction can start. A load or
 store in the first page (a null pointer) stops it with a segmentation fault. So
-does any store, a library call's included, into the program's own code or
-outside its sections, heap and stack, and any jump outside `.text` and
+does any store, a library call's included, into `.text`, `.rodata` or outside
+the program's sections, heap and stack, and any jump outside `.text` and
 `.rodata`. A store just outside that memory may still land, because the course
 server keeps the linker's and the C library's own bytes there
 (`layout::writable`). A system call told to store where a store would fault
