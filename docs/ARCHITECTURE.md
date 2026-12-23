@@ -185,10 +185,12 @@ rules stop the program with the bus error Linux gives: a load or store through
 `sp`, or a library call, while `sp` is not a multiple of 16, and a jump to an
 address that is not a multiple of 4, where no instruction can start. A load or
 store in the first page (a null pointer) stops it with a segmentation fault. So
-does any store, a library call's included, into the program's own code or where
-no section, heap or stack is (`layout::writable`), and any jump outside `.text`
-and `.rodata`. A system call given such a buffer returns -14 (`EFAULT`), as on
-Linux, and the program runs on.
+does any store, a library call's included, into the program's own code or
+outside its sections, heap and stack, and any jump outside `.text` and
+`.rodata`. A store within a page of that memory still lands, because the
+course server keeps the linker's and the C library's own bytes there
+(`layout::writable`). A system call told to store where a store would fault
+returns -14 (`EFAULT`), as on Linux, and the program runs on.
 
 The `memoryMap` export in `lib.rs` lists the address bands, built from the
 same constants the loader uses, so the memory panel's labels cannot drift
@@ -220,14 +222,15 @@ while the program runs, because one jump serves every call to that function.
 
 The site runs programs from strangers, so the emulator enforces its limits
 itself, however the program arrived: at most 10 million instructions per run,
-32 MiB of mapped memory, an 8 MiB stack, and 4 MiB of output. Assembling has
+an 8 MiB stack, a 16 MiB heap, and 4 MiB of output. Assembling has
 its own: m4 stops once the text its rounds build, over the whole source,
 passes 32 MiB (in GNU m4's order, on the same budget, 1 KiB for each macro
 call plus the text it builds or, when longer, the body it reads, and 8 bytes
 for each token read), and filled `.space` and `.skip` lines are refused at
 the line that would take a section past its 1 MiB window. Each one stops
-the program with a plain message, never a crash. Three more caps keep the tab answering
-without stopping the program: the check that runs when a program loads keeps
+the program with a plain message, never a crash, except the heap's, where
+`malloc` returns NULL. Three more caps keep the tab answering without
+stopping the program: the check that runs when a program loads keeps
 at most 1,000 macro warnings, a run hands control back to the page once its
 library calls have done 16 MiB of work, and step back's records of large
 writes share 32 MiB. [security.md](security.md) lists them all.
