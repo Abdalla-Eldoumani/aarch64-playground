@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-breakpoint";
-import type { Filing, useRecentPrograms } from "@/lib/playground/auto-save";
-import type { OpenProgram } from "@/lib/playground/recent-programs";
+import type { useRecentPrograms } from "@/lib/playground/auto-save";
+import type { NextProgram, OpenProgram } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
@@ -116,9 +116,10 @@ export interface FullChromeSurfaceProps {
   assemble: () => Promise<boolean>;
   loadProgram: (payload: HandoffPayload) => void;
   recent: ReturnType<typeof useRecentPrograms>;
-  /** The program on screen as a recent entry holds it, and the way to file it. */
+  /** The program on screen as a recent entry holds it, and the way to file it
+   *  before `next` takes its place. */
   openProgram: () => OpenProgram;
-  fileProgram: (open: OpenProgram, how: Filing) => boolean;
+  fileProgram: (open: OpenProgram, next?: NextProgram) => boolean;
   applySeeds: WorkingSet["applySeeds"];
   stageVfsFile: WorkingSet["stageVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
@@ -246,6 +247,7 @@ export function FullChromeSurface({
     handleImportMany,
     handleDrop,
     fileBeforeRemoving,
+    fileBeforeUndo,
     loadProgramWithConfirm,
     mayOpen,
     openRecent,
@@ -256,11 +258,11 @@ export function FullChromeSurface({
     setExtraFiles,
     activeFile,
     checks,
-    recent,
     openProgram,
     fileProgram,
     setArgsText,
     toast,
+    onPhone: phone !== null,
     resetLaunch,
     loadProgram,
   });
@@ -269,7 +271,7 @@ export function FullChromeSurface({
   const fileProgramRef = useRef(fileProgram);
   useEffect(() => {
     const program = programFromBackup();
-    if (program && fileProgramRef.current(program, "found")) forgetBackup();
+    if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
@@ -411,6 +413,7 @@ export function FullChromeSurface({
     setActiveFile,
     lintWarnings,
     assembledLayout,
+    fileBeforeUndo,
   });
 
   const frameSlots = useMemo(() => parseFrameSlots(source), [source]);
@@ -819,7 +822,7 @@ export function FullChromeSurface({
           // seed, not an immediate push: the assemble the tutorial asks
           // for next resets the machine, which would wipe a pushed queue
           // and re-apply the previous program's inputs instead.
-          if (loadProgramWithConfirm({ source: src, label, args, stdin })) setTutorialOpen(false);
+          if (loadProgramWithConfirm({ source: src, label, args, stdin, site: true })) setTutorialOpen(false);
         }}
         onStartWalkthrough={() => {
           setTutorialOpen(false);
