@@ -85,8 +85,11 @@ the call, with a plain message instead of a crash:
 
 - At most 10,000,000 instructions (`cpu::MAX_TOTAL_STEPS`), counted until the
   next assemble or reset.
-- At most 8192 mapped 4 KiB pages, 32 MiB (`memory::MAX_MAPPED_PAGES`): enough
-  to fill the 8 MiB stack and the 16 MiB heap together.
+- An 8 MiB stack (`layout::STACK_FLOOR`) and a 16 MiB heap
+  (`layout::HEAP_LIMIT`), past which `malloc` returns NULL. A store outside
+  these and the sections stops the program, so the memory a program can take
+  stays under the cap behind them, 8192 mapped 4 KiB pages or 32 MiB
+  (`memory::MAX_MAPPED_PAGES`), which no program meets.
 - At most 4 MiB of output (`cpu::MAX_OUTPUT_BYTES`), and a cap on the field
   width and precision `printf` will pad to.
 - A program that sleeps (`nanosleep`, `usleep`) earns back one instruction per
@@ -103,10 +106,10 @@ the call, with a plain message instead of a crash:
   call past a limit fails as on a full Linux disk: a system call returns a
   negative error number, a library call -1 or NULL.
 - A load or store in the first page, a store into the program's own code or
-  where no section, heap or stack is, a jump to where no code is, or a memory
-  access through `sp` or a library call while `sp` is not a multiple of 16,
-  stops the program, as a segmentation fault or bus error would on the course
-  server.
+  well outside its memory (`layout::writable`), a jump to where no code is, or
+  a memory access through `sp` or a library call while `sp` is not a multiple
+  of 16, stops the program, as a segmentation fault or bus error would on the
+  course server.
 - While assembling: m4 stops at the line where the text its rounds have
   built, counting every round of every line, passes 32 MiB
   (`frontend::m4::MAX_EXPANSION_WORK_BYTES`). In GNU m4's order the same
