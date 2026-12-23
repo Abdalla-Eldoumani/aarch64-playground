@@ -429,10 +429,11 @@ jobs:
   # build above (scripts/features). It runs on every pull request into main,
   # whatever the pull request changes, so the build job builds for all of
   # them. A runner is taken only once the build is there.
-  # check-workflow.test.ts fails when a file of scripts/features/checks is in
-  # no part of a browser, or in two.
+  # A part without `areas` runs every file of scripts/features/checks. WebKit
+  # is the slow one, so its files are split; check-workflow.test.ts fails when
+  # one of them is in no part, or in two.
   features:
-    name: features ${{ matrix.browser }} (${{ matrix.areas }})
+    name: features ${{ matrix.browser }} ${{ matrix.areas }}
     needs: web-build
     if: github.base_ref == 'main'
     runs-on: ubuntu-latest
@@ -442,17 +443,13 @@ jobs:
       matrix:
         include:
           - browser: chromium
-            areas: editing frames input-output keeps machine
-          - browser: chromium
-            areas: program running site sizes tools
+          - browser: firefox
           - browser: webkit
             areas: editing frames input-output keeps machine
           - browser: webkit
-            areas: program running site sizes tools
-          - browser: firefox
-            areas: editing frames input-output keeps machine
-          - browser: firefox
-            areas: program running site sizes tools
+            areas: program running
+          - browser: webkit
+            areas: site sizes tools
     steps:
       - uses: actions/checkout@v7
 
@@ -478,7 +475,9 @@ jobs:
         timeout-minutes: 12
         env:
           BROWSER: ${{ matrix.browser }}
-          JOBS: "4"
+          # The runner has four cores. Four WebKits at once draw too slowly on
+          # them for what the checks wait for; four of the others do not.
+          JOBS: ${{ matrix.browser == 'webkit' && 2 || 4 }}
           OUT: ${{ runner.temp }}/features
         run: node scripts/features/run.mjs ${{ matrix.areas }}
 
