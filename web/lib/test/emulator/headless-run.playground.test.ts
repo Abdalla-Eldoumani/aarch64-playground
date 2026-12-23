@@ -327,10 +327,21 @@ describe("a crash that may come from a register a library call wiped", () => {
       ["        mov     x10, 3", ...PRINT, "        cmp     x10, 3", "        ldr     x19, nums", "        ldr     x1, [x19]"],
       15,
     ],
+    [
+      "a line that read a wiped register, went on, and met another bad address",
+      ["        ldr     x19, =nums", ...PRINT, "again:  ld1     {v0.2d}, [x19], x10", "        ldr     x19, nums", "        b       again"],
+      13,
+    ],
   ])("says nothing new where the notes do not prove it: %s", async (_, body, line) => {
     const { error, errorLine } = await crash(body);
     expect(errorLine).toBe(line);
     expect(error).toMatch(/lost its `=`|missing its `=`/);
     expect(error).not.toContain("overwrote it");
+  });
+
+  it("stops at the first store through one, so no later address on a line can be its doing", async () => {
+    const { error, errorLine } = await crash([...PRINT, "        str     x20, [x10]", "again:  ldr     x1, [x9]", "        ldr     x9, nums", "        b       again"]);
+    expect(errorLine).toBe(12);
+    expect(error).toMatch(/^Segmentation fault\nthis store tried to write to 0xdeadbeefdeadbeef, /);
   });
 });
