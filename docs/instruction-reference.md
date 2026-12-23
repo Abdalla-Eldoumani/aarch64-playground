@@ -630,10 +630,10 @@ An address in the unmapped first page faults here exactly as it does for
 
 | Directive     | Notes                                                 |
 | ------------- | ----------------------------------------------------- |
-| `.text` / `.data` / `.rodata` / `.bss` | Switch current section.      |
-| `.section <name>` | Named form; `.rodata` / `.bss` / etc.             |
+| `.text` / `.data` / `.bss` | Switch current section.                  |
+| `.section <name>` | Named form: `.section .rodata` for read-only data, which has no short form, as in GAS. |
 | `.global` / `.globl` | Mark a symbol as externally visible.           |
-| `.balign N`   | Pad to an N-byte boundary (byte count).               |
+| `.balign N`   | Pad to an N-byte boundary (byte count, a power of 2). |
 | `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. A fill value (the second argument) is refused. |
 | `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over equates defined above it (`.skip STACKSIZE * 4`). `.skip` and `.space` take an optional fill byte (`.space 4, 7`), ignored in `.bss` as GAS does; `.zero` takes the size alone. |
 | `.byte`       | One byte.                                             |
