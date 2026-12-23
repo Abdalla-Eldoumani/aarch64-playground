@@ -177,11 +177,11 @@ so the program stops on it instead of running some other instruction.
 
 Memory is a `HashMap<u64, Rc<Vec<u8>>>` of 4 KiB pages. The first write to an
 address maps its page, and `malloc` maps a block's pages when it hands the
-block out. Around the data sections, a page nothing has mapped reads as zeros
-as far as a store there would land. A named save shares pages with the live
-machine, and a page is copied only when it is written while a save still holds
-it. Step back does not copy pages at all: each step logs the bytes its writes
-replaced.
+block out. A load from a page nothing has mapped stops the program, except in a
+data section's own pages, which read as zeros. A named save shares pages with
+the live machine, and a page is copied only when it is written while a save
+still holds it. Step back does not copy pages at all: each step logs the bytes
+its writes replaced.
 
 Unaligned loads and stores work, as they do for Linux programs. Two alignment
 rules stop the program with the bus error Linux gives: a load or store through
