@@ -365,7 +365,10 @@ impl Line<'_> {
         // first, for the encoder to name.
         let after = self.ops.get(slots.len()).filter(|_| wrong_width.is_some() && !slots.ends_with('m'));
         if after.is_some_and(|op| match slots.len() {
-            1 => self.name.starts_with("adr") && self.kind(op) == Kind::Other && (self.label_offset)(op).is_none(),
+            1 => {
+                let is_name = op.bytes().all(|b| b.is_ascii_alphanumeric());
+                self.name.starts_with("adr") && self.kind(op) == Kind::Other && !is_name
+            }
             _ => parse_condition_allowing_nv(op, self.ln).is_err(),
         }) {
             return Ok(());
@@ -638,7 +641,8 @@ impl Line<'_> {
             return Ok(()); // for the encoder to read
         }
         // Of `1b`, which is named `.L1_fb1` by now, it has read the 1.
-        let first = first.strip_prefix(".L").and_then(|name| name.split_once("_fb")).map_or(first, |(number, _)| number);
+        let digit = first.strip_prefix(".L").and_then(|name| name.split_once("_fb"));
+        let first = digit.map_or(first, |(digit, _)| digit);
         let words = match first.trim_end().parse::<f64>().ok().filter(|_| digits) {
             Some(n) if compare && n == 0.0 && !negative => TRAILING,
             Some(n) if !compare && fmov_imm8(n).is_some() => TRAILING,
