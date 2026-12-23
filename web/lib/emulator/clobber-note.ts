@@ -5,6 +5,7 @@
  * `take_clobber_notes`), and the words live here, beside the source they
  * take function names from.
  */
+import type { ReturnCard } from "@/lib/emulator/frame-cards";
 import { MAIN_FILE, resolveLine, type Workspace } from "@/lib/playground/file-map";
 
 /** What a library call leaves in each 64 bits of a caller-saved register. */
@@ -121,4 +122,40 @@ export function clobberNoteTexts(rows: readonly number[], ws: Workspace): string
     );
   }
   return notes;
+}
+
+/** How far from a call's leftovers an address still counts as made from
+ *  them: an offset or a small index was added. */
+const NEAR = 1n << 20n;
+
+/**
+ * A fault at an address a library call's leftovers made, reworded: the
+ * register was loaded right and lost in the call, so its note stands in for
+ * the crate's guess about a missing `=`. The faulting line read the register,
+ * or the address is still the leftovers give or take an offset. `rows` are
+ * the notes since the program was assembled. Null for any other fault.
+ */
+export function wipedFault(
+  message: string,
+  line: number | null | undefined,
+  rows: readonly number[],
+  ws: Workspace,
+): { error: string; card: ReturnCard } | null {
+  const address = /\b0x([\da-f]+), which (?:no section covers|does not point)/.exec(message)?.[1];
+  if (!address) return null;
+  const off = BigInt.asIntN(64, BigInt(`0x${address}`) - BigInt(`0x${CLOBBER_HEX}`));
+  const latest: number[][] = [];
+  for (let i = 0; i + 3 < rows.length; i += 4) {
+    if (rows[i] !== FLAGS && !isCalleeSaved(rows[i])) latest.unshift(rows.slice(i, i + 4));
+  }
+  const near = off > -NEAR && off < NEAR;
+  // A library call reads all its arguments on one line, so its line alone does
+  // not say that the wiped one was the address.
+  const row = latest.find((r) => r[3] === line && (near || r[1] !== READ_BY_CALL)) ?? (near ? latest[0] : undefined);
+  if (!row) return null;
+  const [text] = clobberNoteTexts(row, ws);
+  return {
+    error: `${message.slice(0, message.indexOf(". ") + 1)} ${text}`,
+    card: { event: `register ${row[0]} read on line ${row[3]}`, text, cause: "wiped" },
+  };
 }
