@@ -9,9 +9,10 @@ pub(crate) const PAGE_SIZE: usize = 4096;
 const PAGE_MASK: u64 = !(PAGE_SIZE as u64 - 1);
 
 /// Most 4 KiB pages a program may have mapped at once. A write that would
-/// map one more faults with `MemoryFault { access: Write }`, so a runaway
-/// allocation or recursion stops calmly rather than growing the wasm heap
-/// until the tab dies. `map_page`, which maps the fixed baseline, is exempt.
+/// map one more faults with `MemoryFault { access: Write }` rather than grow
+/// the wasm heap until the tab dies. A loaded program never meets it: all it
+/// may store to (`layout::writable`) fits under it. `map_page`, which maps
+/// the fixed baseline, is exempt.
 ///
 /// 8192 pages is 32 MiB: the full 8 MiB stack (the course servers'
 /// `ulimit -s`) and the 16 MiB heap together, plus the sections. The stack
@@ -26,11 +27,12 @@ pub const MAX_MAPPED_PAGES: usize = 8192;
 /// cap, new ranges widen the last entry instead of appending.
 const MAX_DIRTY_RANGES: usize = 4096;
 
-/// Sparse memory in 4 KiB pages, mapped on first write unless the servers
-/// kill the store (`set_data_end`). Reads of unmapped addresses fault.
-/// Accesses are little-endian, and unaligned ones succeed byte by byte, as
-/// in Linux user space (SCTLR.A = 0). The stack-pointer alignment check
-/// (SA0) belongs to the executor, since it checks SP, not the address.
+/// Sparse memory in 4 KiB pages, mapped on first write unless the store is
+/// outside the program's memory (`set_data_end`). Reads of unmapped
+/// addresses fault. Accesses are little-endian, and unaligned ones succeed
+/// byte by byte, as in Linux user space (SCTLR.A = 0). The stack-pointer
+/// alignment check (SA0) belongs to the executor, since it checks SP, not
+/// the address.
 ///
 /// Every write is logged as an `(addr, len)` range that `take_dirty()`
 /// drains, so the UI can tint the bytes a step changed.
@@ -182,9 +184,9 @@ impl Memory {
         }
     }
 
-    /// From now on fault every store the servers kill, for a program whose
-    /// `.data` and `.bss` end at `end`. With None, while one loads, any
-    /// store maps its page.
+    /// From now on fault a store into the code or outside the program's
+    /// memory (`layout::writable`), for a program whose `.data` and `.bss`
+    /// end at `end`. With None, while one loads, any store maps its page.
     pub fn set_data_end(&mut self, end: Option<u64>) {
         self.data_end = end;
     }
