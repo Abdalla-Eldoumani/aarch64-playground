@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::layout::{CODE_BASE, RODATA_BASE};
+use crate::layout::RODATA_BASE;
 
 /// How a faulting memory access was attempted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,10 +59,12 @@ pub enum EmuError {
         access: MemAccess,
     },
     /// A store the course servers kill with a segmentation fault: into the
-    /// program's own code, or where it has no memory (`layout::writable`).
-    /// `call` is the library call that made it, None for an instruction.
+    /// program's own code or .rodata (`read_only`), or where it has no
+    /// memory (`layout::writable`). `call` is the library call that made
+    /// it, None for an instruction.
     StoreFault {
         address: u64,
+        read_only: bool,
         call: Option<&'static str>,
     },
     /// An SP-based load or store ran while SP was off the 16-byte
@@ -179,18 +181,31 @@ impl fmt::Display for EmuError {
                      after `ldr x19, =arr` overwrites the pointer)"
                 )
             }
-            Self::StoreFault { address, call } => write!(
+            Self::StoreFault { address, read_only, call } => write!(
                 f,
                 "Segmentation fault\n{} tried to write to 0x{address:x}, {}",
                 call.unwrap_or("this store"),
-                if (CODE_BASE..RODATA_BASE).contains(address) {
-                    "the program's own code: its label is in .text, or is the wrong one. \
-                     Put each variable the program changes under .data or .bss"
-                } else {
-                    "which no section, heap or stack covers: a loop ran outside its \
-                     array, or a register held a value where an address goes. Check the \
-                     first and last index, or load the address with `ldr x1, =var` \
-                     (`add x1, x29, offset` for a local)"
+                match (read_only, call) {
+                    (true, _) if *address < RODATA_BASE => {
+                        "the program's own code: its label is in .text, or is the wrong one. \
+                         Put each variable the program changes under .data or .bss"
+                    }
+                    (true, _) => {
+                        "read-only data: its label is in .rodata, or is the wrong one. \
+                         Put each string or variable the program changes under .data"
+                    }
+                    (_, None) => {
+                        "which no section, heap or stack covers: a loop ran outside its \
+                         array, or a register held a value where an address goes. Check the \
+                         first and last index, or load the address with `ldr x1, =var` \
+                         (`add x1, x29, offset` for a local)"
+                    }
+                    _ => {
+                        "which no section, heap or stack covers: it wrote more than the \
+                         array holds, or a register held a value where an address goes. Check \
+                         the count or the string's length, or load the address with \
+                         `ldr x1, =var` (`add x1, x29, offset` for a local)"
+                    }
                 }
             ),
             // "Bus error" is what the servers' shell prints for SIGBUS, the

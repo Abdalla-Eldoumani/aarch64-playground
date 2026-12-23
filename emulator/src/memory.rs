@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::errors::{EmuError, MemAccess};
-use crate::layout::{writable, RODATA_BASE};
+use crate::layout::{writable, DATA_BASE};
 
 pub(crate) const PAGE_SIZE: usize = 4096;
 const PAGE_MASK: u64 = !(PAGE_SIZE as u64 - 1);
@@ -184,8 +184,8 @@ impl Memory {
         }
     }
 
-    /// From now on fault a store into the code or outside the program's
-    /// memory (`layout::writable`), for a program whose data ends at `end`
+    /// From now on fault a store the program may not make
+    /// (`layout::writable`), for a program whose data ends at `end`
     /// (`layout::data_end`). With None, while one loads, any store maps its
     /// page.
     pub fn set_data_end(&mut self, end: Option<u64>) {
@@ -412,10 +412,11 @@ impl Memory {
     fn write_in_page(&mut self, addr: u64, bytes: &[u8]) -> Result<(), EmuError> {
         let base = addr & PAGE_MASK;
         let mapped = self.pages.contains_key(&base);
-        // The code's pages are mapped, but read-only on the servers.
-        // shortcut: so are .rodata's, which still take a store; compare with DATA_BASE to stop it too.
-        if self.data_end.is_some_and(|end| addr < RODATA_BASE || !mapped && !writable(addr, end)) {
-            return Err(EmuError::StoreFault { address: addr, call: None });
+        // .text and .rodata are mapped, but read-only on the servers.
+        // shortcut: not the last page below .data, where the linker's bytes take
+        // a store; split that page if a .rodata ever fills its 1 MiB.
+        if self.data_end.is_some_and(|end| addr < DATA_BASE - PAGE_SIZE as u64 || !mapped && !writable(addr, end)) {
+            return Err(EmuError::StoreFault { address: addr, read_only: self.is_mapped(addr), call: None });
         }
         // A write to an already-mapped page always succeeds. A write that
         // would map a NEW page is refused once the cap is reached, so a
