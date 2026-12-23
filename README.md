@@ -313,10 +313,6 @@ m4 on each.
   `Segmentation fault` for all three. A word that is not an instruction, in
   `.text` or `.rodata`, stops with `unknown instruction`, where the server
   says `Illegal instruction`.
-- **Reading numbers.** `scanf` with `%lf` and `atof` read no hexadecimal float
-  (`0x1p3` is 8 on the server and 0 here), `atof` reads neither `inf` nor
-  `nan`, and when `%d` meets a lone `-`, glibc takes the `-` while the
-  playground leaves it for the next read.
 - **Files.** `openat` with `O_CREAT` in a directory that does not exist
   creates the file here, because the playground's files have no directories;
   the server returns -2. A program that asks whether its output is a terminal
