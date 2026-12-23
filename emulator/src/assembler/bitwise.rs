@@ -210,13 +210,15 @@ fn encode_log_imm(ops: &[&str], opc: u32, ln: usize) -> Result<u32, EmuError> {
 /// The refusal of a number no logical instruction can hold, in GAS's words.
 fn not_a_pattern(name: &str, ops: &[&str], ln: usize) -> EmuError {
     let number = ops[ops.len() - 1].trim_start_matches('#');
-    let width = if parse_register(ops[0], ln).is_ok_and(|(_, x)| x) { 'x' } else { 'w' };
-    // A register the line does not use.
-    let spare = if ops[..ops.len() - 1].iter().any(|op| op.contains('9')) { 10 } else { 9 };
-    let advice = format!(
+    let spare = spare_register(ops, parse_register(ops[0], ln).is_ok_and(|(_, x)| x));
+    let mut advice = format!(
         "{name} takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and {number} is not one: put it \
-         in a register first, with `ldr {width}{spare}, ={number}`, and use that"
+         in a register first, with `ldr {spare}, ={number}`, and use that"
     );
+    // With a register last, no logical instruction writes sp.
+    if is_sp_name(ops[0]) {
+        advice.push_str(&format!(", with the result in it too, then `mov {}, {spare}`", ops[0]));
+    }
     gas_refusal(ln, &format!("immediate out of range at operand {}", ops.len()), name, ops, &advice)
 }
 
