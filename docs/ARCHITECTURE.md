@@ -187,8 +187,8 @@ address that is not a multiple of 4, where no instruction can start. A load or
 store in the first page (a null pointer) stops it with a segmentation fault. So
 does any store, a library call's included, into the program's own code or
 outside its sections, heap and stack, and any jump outside `.text` and
-`.rodata`. A store within a page of that memory still lands, because the
-course server keeps the linker's and the C library's own bytes there
+`.rodata`. A store just outside that memory may still land, because the course
+server keeps the linker's and the C library's own bytes there
 (`layout::writable`). A system call told to store where a store would fault
 returns -14 (`EFAULT`), as on Linux, and the program runs on.
 
