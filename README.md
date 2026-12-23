@@ -217,12 +217,14 @@ m4 on each.
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
   `ldr x9, =5` and move or extend it from there), a load from a bare number
   such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
-  stops with a memory fault), and an `fmov` number written as its bits, such as
-  `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server wraps the
-  offset of a load or store to 32 bits, so `[x1, 0xffffffff]` is `[x1, -1]`
-  there (write `-1`). It also takes a lane number that is a name, as in
-  `v0.s[LANE]` (write the number), and a lane after a whole arrangement, as in
-  `v1.4s[0]` (write `v1.s[0]`).
+  stops with a memory fault) or from a sum with its label last, such as
+  `ldr w0, 4+total` (write `ldr w0, total+4`), a branch to a place between two
+  instructions, such as `b main+2`, and an `fmov` number written as its bits,
+  such as `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server
+  wraps the offset of a load or store to 32 bits, so `[x1, 0xffffffff]` is
+  `[x1, -1]` there (write `-1`). It also takes a lane number that is a name, as
+  in `v0.s[LANE]` (write the number), and a lane after a whole arrangement, as
+  in `v1.4s[0]` (write `v1.s[0]`).
 - **An operand left out of an expression**, such as `mov w0, 1 *`. The
   server's assembler builds it with a warning and takes the missing operand
   as 0. Write the whole expression.
