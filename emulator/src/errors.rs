@@ -19,12 +19,9 @@ pub enum EmuError {
         address: u64,
         access: MemAccess,
     },
-    /// An instruction fetch from a pc that is not a multiple of `required`
-    /// (4), which the course servers kill with a bus error.
-    UnalignedAccess {
-        address: u64,
-        required: u8,
-    },
+    /// An instruction fetch the course servers kill: with a bus error from a
+    /// pc that is not a multiple of 4, else a segmentation fault.
+    JumpFault { address: u64 },
     /// SP moved below the stack floor (`cpu::STACK_FLOOR`).
     StackOverflow,
     /// The assembler could not parse the source.
@@ -124,11 +121,15 @@ impl fmt::Display for EmuError {
                      was meant"
                 )
             }
-            Self::UnalignedAccess { address, required } => {
+            Self::JumpFault { address } => {
+                let (signal, why) = if address.is_multiple_of(4) {
+                    ("Segmentation fault", "where there is no code")
+                } else {
+                    ("Bus error", "which is not a multiple of 4, so no instruction starts there")
+                };
                 write!(
                     f,
-                    "Bus error\nthe program jumped to 0x{address:x}, which is not a \
-                     multiple of {required}, so no instruction starts there. Usually a \
+                    "{signal}\nthe program jumped to 0x{address:x}, {why}. Usually a \
                      `ret` read a return address that a store overwrote on the stack, or \
                      a `br`/`blr` went through a register holding a number instead of a \
                      code address: keep each store inside its own variable, and load a \

@@ -973,13 +973,10 @@ impl Cpu {
         if self.in_program(pc) {
             self.last_program_pc = pc;
         }
-        // Checked before the read, so it wins over an unmapped address.
-        if !pc.is_multiple_of(4) {
-            return Ok(self.halt(EmuError::UnalignedAccess { address: pc, required: 4 }.to_string()));
-        }
+        // The servers run code from .text and .rodata, which they map together, and nowhere else.
         let word = match self.mem.read_u32(pc) {
-            Ok(w) => w,
-            Err(e) => return Ok(self.halt(e.to_string())),
+            Ok(w) if pc.is_multiple_of(4) && (CODE_BASE..DATA_BASE).contains(&pc) => w,
+            _ => return Ok(self.halt(EmuError::JumpFault { address: pc }.to_string())),
         };
         let instr = match decoder::decode(word) {
             Ok(i) => i,
