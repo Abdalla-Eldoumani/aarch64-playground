@@ -13,31 +13,28 @@ impl Cpu {
     /// the FIRST byte of an interactive run, the run's whole text goes to
     /// stdout. A submitted line then lands as one typed line ("Enter score
     /// 1: 10\n"), and the trailing "\n" a later scanf skips does not print
-    /// itself a second time. Raw mode echoes nothing: a termios program
-    /// paints its own screen and would fight the echo for the cursor.
+    /// itself a second time. A line also shows when the call read it and
+    /// waits for more, as `%d\n` does: a terminal shows it as it is typed.
+    /// Raw mode echoes nothing: a termios program paints its own screen and
+    /// would fight the echo for the cursor.
     pub(super) fn echo_consumed_stdin(&mut self, before: usize) {
         let mut left = before.saturating_sub(self.stdin.len());
-        while left > 0 {
-            let Some(segment) = self.stdin_segments.front_mut() else {
-                // Bytes nobody recorded a push for: plain input, no echo.
-                return;
-            };
-            let available = segment.bytes.len().saturating_sub(segment.consumed);
-            if available == 0 {
-                self.stdin_segments.pop_front();
-                continue;
+        for segment in &mut self.stdin_segments {
+            // A call that waits for more has read every line typed so far.
+            if left == 0 && !self.blocked {
+                break;
             }
             let first_touch = segment.consumed == 0;
             if first_touch && segment.interactive && !segment.echoed && !self.term.raw_mode {
                 segment.echoed = true;
                 self.stdout.extend_from_slice(&segment.bytes);
             }
-            let taken = available.min(left);
+            let taken = left.min(segment.bytes.len() - segment.consumed);
             segment.consumed += taken;
             left -= taken;
-            if segment.consumed == segment.bytes.len() {
-                self.stdin_segments.pop_front();
-            }
+        }
+        while self.stdin_segments.front().is_some_and(|run| run.consumed == run.bytes.len()) {
+            self.stdin_segments.pop_front();
         }
     }
 
