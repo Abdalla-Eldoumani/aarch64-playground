@@ -2361,6 +2361,41 @@ fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
     }
 }
 
+// The servers map .rodata read-only beside .text: a store into it, by an
+// instruction or a library call, is a segmentation fault (exit 139 from the
+// GNU toolchain's build of each), and what is there stays as written.
+#[test]
+fn a_store_into_rodata_is_a_segmentation_fault() {
+    let rodata = "        .section .rodata\nword:           .string \"hi,there\"\n                .skip 8192";
+    let call = |name: &str, x1: &str| format!("        mov     x0, x19\n        {x1}\n        mov     x2, 2\n        bl      {name}");
+    let stores = [
+        ("this store", 1, "        mov     w10, 73\n        strb    w10, [x19, 1]".to_string()),
+        ("this store", 4104, "        str     xzr, [x19, 4104]".to_string()),
+        ("strcpy", 0, call("strcpy", "ldr     x1, =fmt")),
+        ("strtok", 2, "        mov     w1, 44\n        str     w1, [sp, 16]\n        mov     x0, x19\n        add     x1, sp, 16\n        bl      strtok".to_string()),
+        ("memset", 0, call("memset", "mov     w1, 73")),
+        ("scanf", 0, "        ldr     x0, =infmt\n        mov     x1, x19\n        bl      scanf".to_string()),
+    ];
+    for (who, offset, store) in stores {
+        let body = format!("        ldr     x19, =word\n        mov     x0, 1\n{PRINT_X0}{store}");
+        let mut cpu = Cpu::new();
+        let image = assemble_hosted(&small_program(rodata, "", &body), &cpu.host).expect("assemble");
+        cpu.load_linked_image(&image).expect("load");
+        cpu.push_stdin(b"5\n");
+        assert!(cpu.run_until_break(2_000_000).expect("run").halted, "{store}: halts");
+        let message = cpu.abort_message.clone().unwrap_or_default();
+        let word = cpu.resolve_label("word").unwrap();
+        let address = word + offset;
+        assert!(
+            message.starts_with(&format!("Segmentation fault\n{who} tried to write to 0x{address:x}, read-only data: ")),
+            "{store}: {message}"
+        );
+        assert!(message.contains(".rodata") && message.ends_with("under .data"), "{store}: says what to write: {message}");
+        assert_eq!(cpu.mem.read_bytes(word, 9).unwrap(), b"hi,there\0", "{store}: the string stays");
+        assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "1\n", "{store}: the output stays");
+    }
+}
+
 // A loop that never stops filling an array, upwards or downwards, dies soon
 // after it leaves the program's memory, not at the playground's step ceiling.
 #[test]
@@ -2379,6 +2414,17 @@ fn a_loop_that_leaves_an_array_for_good_is_a_segmentation_fault() {
         );
         assert!(message.contains("a loop ran outside its array"), "{array}: {message}");
     }
+}
+
+// A library call given more than its array holds has no index to check, so
+// the message names the count and the string instead of a loop.
+#[test]
+fn a_library_call_that_runs_past_its_array_names_the_count() {
+    let body = "        ldr     x0, =arr\n        mov     w1, 0\n        ldr     x2, =40000\n        bl      memset";
+    let (_, message) = run_expect_halt_message(&small_program("", "", body));
+    assert!(message.starts_with("Segmentation fault\nmemset tried to write to 0x701000, "), "{message}");
+    assert!(message.contains("wrote more than the array holds") && message.contains("the count"), "{message}");
+    assert!(!message.contains("loop"), "{message}");
 }
 
 // What the servers map around what a program asked for, so a loop that goes
@@ -2419,6 +2465,40 @@ fn stores_into_memory_the_servers_map_still_run() {
     assert!(stopped.is_empty(), "stopped here and not on the servers:\n{}", stopped.join("\n\n"));
 }
 
+// Where each allowance in `layout::writable` ends: the last byte a first
+// store lands on, and the next one, which faults. The servers land no store
+// further out, but for two: past argv's page, since argv is on the stack
+// there, and past the page before a malloc block when glibc has put a stdio
+// buffer in front of it.
+#[test]
+fn each_allowance_outside_a_programs_memory_ends_where_the_layout_says() {
+    let malloc = "mov     x0, 40\n        bl      malloc\n        mov     x9, x0";
+    let edges = [
+        ("", "ldr     x9, =v", -512, -513),
+        ("", "ldr     x9, =arr", 4095, 4096),
+        // .data fills most of a page, so the servers' .bss ends in the next.
+        ("                .skip 4000", "ldr     x9, =arr", 8191, 8192),
+        ("", "mov     x9, x1", -4096, -4097),
+        ("", malloc, -4096, -4097),
+        ("", malloc, (16 << 20) - 1, 16 << 20),
+        ("", "add     x9, x29, 32", 8191, 8192),
+        ("", "add     x9, x29, 32", -(8 << 20) - 4096, -(8 << 20) - 4097),
+    ];
+    for (data, load, lands, faults) in edges {
+        let store = |offset: i32| {
+            let body = format!("        {load}\n        ldr     x10, ={offset}\n        strb    w10, [x9, x10]\n        mov     x0, 1\n{PRINT_X0}");
+            let mut cpu = Cpu::new();
+            let image = assemble_hosted(&small_program(data, "", &body), &cpu.host).expect("assemble");
+            cpu.load_linked_image(&image).expect("load");
+            cpu.run_until_break(2_000_000).expect("run");
+            (cpu.abort_message.clone().unwrap_or_default(), cpu.take_stdout())
+        };
+        assert_eq!(store(lands), (String::new(), b"1\n".to_vec()), "{load}, {lands} lands");
+        let (message, _) = store(faults);
+        assert!(message.starts_with("Segmentation fault\nthis store tried"), "{load}, {faults} faults: {message}");
+    }
+}
+
 // Linux fails a system call that would store where the program has no
 // memory: x0 is -14 (EFAULT), nothing is written or read, and the program
 // runs on, so the scanf after it still gets the 5.
@@ -2428,6 +2508,7 @@ fn a_system_call_storing_where_the_program_has_no_memory_returns_efault() {
     let calls = [
         read("mov     x1, 0"),
         read("adr     x1, main"),
+        read("ldr     x1, =fmt"),
         read("ldr     x1, =0x100000000"),
         "        mov     x0, 0\n        mov     x1, 8\n        mov     x2, 0\n        mov     x8, 278".to_string(), // getrandom
         "        mov     x0, 1\n        mov     x1, 0\n        mov     x8, 113".to_string(), // clock_gettime
