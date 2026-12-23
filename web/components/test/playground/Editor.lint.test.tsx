@@ -1,6 +1,7 @@
 // Pins what the Monaco editor does once it mounts: how soon a key's text comes
 // back to it (its wrapper overwrites newer text with a value that lags, which
-// lost letters on a slow computer), the lint squiggle at page
+// lost letters on a slow computer), which changes it calls typed (the only
+// ones saved when the page is left), the lint squiggle at page
 // load (the first lint of the default program often lands while Monaco is
 // still loading, and those warnings must still reach the model once the
 // editor mounts, not wait for the next edit), the site theme it follows,
@@ -8,7 +9,7 @@
 // and when the hover card fetches its C line.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useRef, useState } from "react";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Editor } from "@/components/playground/Editor";
 
 type HoverProvider = {
@@ -75,7 +76,7 @@ const fake = vi.hoisted(() => {
     monaco,
     options: null as null | Record<string, unknown>,
     value: "",
-    type: null as null | ((text: string) => void),
+    type: null as null | ((text: string, isFlush?: boolean) => void),
   };
 });
 
@@ -104,12 +105,12 @@ vi.mock("@monaco-editor/react", () => ({
     options,
   }: {
     value: string;
-    onChange: (text: string) => void;
+    onChange: (text: string, event: { isFlush: boolean }) => void;
     onMount: (editor: unknown, monaco: unknown) => void;
     options: Record<string, unknown>;
   }) {
     fake.value = value;
-    fake.type = onChange;
+    fake.type = (text, isFlush = false) => onChange(text, { isFlush });
     fake.options = options;
     // The real component keeps the first onMount and calls it once.
     const firstOnMount = useRef(onMount);
@@ -149,6 +150,22 @@ describe("Editor typing", () => {
     fake.type!("main: ret");
     vi.unstubAllGlobals();
     expect(fake.value).toBe("main: ret");
+  });
+
+  it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const onChange = vi.fn();
+    const { container } = render(<Editor {...base} onChange={onChange} />);
+    await waitFor(() => expect(fake.value).toBe(base.value));
+    fake.type!("main: ret");
+    fake.type!("another program", true);
+    fireEvent.drop(container.firstElementChild!, { dataTransfer: { files: [new File(["// dropped"], "mine.s")] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    expect(onChange.mock.calls.map(([text, typed]) => [text, Boolean(typed)])).toEqual([
+      ["main: ret", true],
+      ["another program", false],
+      ["// dropped", false],
+    ]);
   });
 });
 
