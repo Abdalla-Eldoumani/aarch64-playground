@@ -46,8 +46,7 @@ pub const CTYPE_CONV_BASE: u64 = STDIO_GLOBALS_BASE + PAGE_SIZE as u64;
 pub const HEAP_BASE: u64 = 0x0090_0000;
 /// One 16 MiB window: big enough for anything a course program allocates
 /// (a 1 MiB malloc succeeds the way it does on the servers), and bounded
-/// so a runaway allocator hits NULL returns, not the page cap. Pages back
-/// lazily, so an untouched allocation costs address space only.
+/// so a runaway allocator hits NULL returns, not the page cap.
 pub const HEAP_LIMIT: u64 = HEAP_BASE + 16 * 1024 * 1024;
 
 /// Initial stack pointer (grows downward).
