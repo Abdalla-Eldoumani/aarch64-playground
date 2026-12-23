@@ -168,14 +168,46 @@ describe("useAutoSave", () => {
       expect(saved()).toEqual(["an example, typed in", JSON.stringify(theirs)]);
     });
 
-    it("leaves files alone that another tab saved since this page opened", async () => {
+    it("saves its own files over another tab's, and lists the program that tab had saved", async () => {
       const { rerender } = open({ v: "saved work", files: mine });
-      localStorage.setItem(FILES_KEY, JSON.stringify(file("// the other tab's")));
+      localStorage.setItem(CURRENT_KEY, "the other tab's");
+      localStorage.setItem(FILES_KEY, JSON.stringify(file("// theirs")));
       rerender({ v: "saved work, typed in", files: mine, typed: true });
       await act(async () => {
         await flushDebounce();
       });
-      expect(saved()).toEqual(["saved work, typed in", JSON.stringify(file("// the other tab's"))]);
+      expect(saved()).toEqual(["saved work, typed in", JSON.stringify(mine)]);
+      expect(readRecents()).toMatchObject([{ body: "the other tab's", files: file("// theirs") }]);
+    });
+
+    it("tries again on leaving what found no room when it was typed", async () => {
+      const { rerender, unmount } = open({ v: "saved work", files: mine });
+      leaveRoomFor(5);
+      rerender({ v: "saved work, typed in", files: mine, typed: true });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()[0]).toBe("saved work");
+      vi.restoreAllMocks();
+      leave(unmount);
+      expect(saved()[0]).toBe("saved work, typed in");
+    });
+
+    it("saves both again when the store was emptied under the page", () => {
+      const { rerender, unmount } = open({ v: "saved work", files: mine });
+      localStorage.clear();
+      rerender({ v: "saved work, typed in", files: mine, typed: true });
+      leave(unmount);
+      expect(saved()).toEqual(["saved work, typed in", JSON.stringify(mine)]);
+    });
+
+    it("leaves another tab's program alone while nothing changes here", async () => {
+      open({ v: "saved work", files: mine });
+      localStorage.setItem(CURRENT_KEY, "the other tab's, newer");
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()[0]).toBe("the other tab's, newer");
     });
 
     it("keeps the saved program whole when the next one's main.asm does not fit", async () => {
@@ -298,21 +330,30 @@ describe("useRecentPrograms", () => {
     const { result } = renderHook(() => useRecentPrograms());
     act(() => void result.current.push("old", "o".repeat(300)));
     act(() => void result.current.push("new", "n".repeat(300)));
-    leaveRoomFor(50);
+    leaveRoomFor(150);
     act(() => expect(result.current.push("assembled", "a".repeat(300))).toBe(false));
     expect(readRecents().map((e) => e.name)).toEqual(["new", "old"]);
     expect(result.current.entries.map((e) => e.name)).toEqual(["assembled", "new", "old"]);
-    act(() => expect(result.current.push("replaced", "r".repeat(300), {}, "replaced")).toBe(true));
+    const next = { source: "next" };
+    act(() => expect(result.current.push("replaced", "r".repeat(300), { kept: true }, next)).toBe(true));
     expect(readRecents().map((e) => e.name)).toEqual(["replaced", "new"]);
   });
 
   it("stores what fits although an earlier program did not, and still lists that one", () => {
+    let now = 1;
+    vi.spyOn(Date, "now").mockImplementation(() => now++);
     const { result } = renderHook(() => useRecentPrograms());
     leaveRoomFor(400);
-    act(() => expect(result.current.push("huge", "h".repeat(900), {}, "replaced")).toBe(false));
+    const next = { source: "next" };
+    act(() => expect(result.current.push("huge", "h".repeat(900), { kept: true }, next)).toBe(false));
     act(() => expect(result.current.push("small", "s")).toBe(true));
     expect(readRecents().map((e) => e.name)).toEqual(["small"]);
+    expect(result.current.entries.map((e) => e.name)).toEqual(["small", "huge"]);
+    // Listed once when it is stored after all.
+    vi.restoreAllMocks();
+    act(() => expect(result.current.push("huge", "h".repeat(900))).toBe(true));
     expect(result.current.entries.map((e) => e.name)).toEqual(["huge", "small"]);
+    expect(readRecents()).toHaveLength(2);
   });
 
   it("writes nothing on a page opened with ?embed=1", () => {
