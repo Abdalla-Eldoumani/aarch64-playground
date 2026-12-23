@@ -288,10 +288,10 @@ m4 on each.
 - **Memory a program may not use.** A store into `.rodata` lands here, and so
   does one far past the end of a `malloc` block, up to the end of the 16 MiB
   heap. The server stops both with `Segmentation fault`, the second once it
-  passes the memory glibc took. A `write` or `openat` system call (`svc`)
-  that reads its text from an address nothing covers stops with a memory
-  fault here, where Linux returns -14 and the program goes on. Keep what the
-  program changes in `.data` or `.bss`, and stay inside the block.
+  passes the memory glibc took. A system call (`svc`) that reads from an
+  address nothing covers, such as a `write` from `0x100000000`, stops with a
+  memory fault here, where Linux returns -14 and the program goes on. Keep
+  what the program changes in `.data` or `.bss`, and stay inside the block.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
