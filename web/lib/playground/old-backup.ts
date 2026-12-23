@@ -39,7 +39,7 @@ export function programFromBackup(): OpenProgram | null {
   const { body, files: beside = [], args } =
     [saved, ...readRecents()].find((program) => needs(program.body, labels)) ?? saved;
   const taken = new Set(files.map((f) => f.name));
-  return { body, args, files: [...beside.filter((f) => !taken.has(f.name)), ...files] };
+  return { body, args, files: [...beside.filter((f) => !taken.has(f.name)), ...files], kept: true };
 }
 
 export function forgetBackup(): void {
