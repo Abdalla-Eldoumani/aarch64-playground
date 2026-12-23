@@ -9,6 +9,8 @@ const editorProps = vi.hoisted(() => ({
   current: null as null | {
     followCurrentLine?: boolean;
     onRunShortcut?: () => void;
+    onChange?: (value: string, typed?: boolean) => void;
+    onFormat?: () => void;
   },
 }));
 vi.mock("@/components/playground/lazy-editor", () => ({
@@ -386,6 +388,22 @@ describe("replacing the code in main.asm", () => {
 describe("leaving the page", () => {
   const SAVED = "aarch64-playground:auto-save:current";
 
+  it("saves an edit and a format of a moment ago, and no change that nobody says was typed", async () => {
+    window.localStorage.setItem(SAVED, "// my work\nret\n");
+    const { ref } = await mountFull(makeHub(), "// my work\nret\n");
+    act(() => editorProps.current!.onChange!("// my work, and more\nret\n", true));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(SAVED)).toBe("// my work, and more\nret\n");
+    act(() => editorProps.current!.onFormat!());
+    const formatted = ref.current!.getSource();
+    expect(formatted).not.toBe("// my work, and more\nret\n");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(SAVED)).toBe(formatted);
+    act(() => editorProps.current!.onChange!("// from a way in nobody has thought of\nret\n"));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(SAVED)).toBe(formatted);
+  });
+
   it("keeps the saved program under one that was loaded a moment ago and not touched", async () => {
     window.localStorage.setItem(SAVED, "// my work\nret\n");
     const { ref } = await mountFull(makeHub(), "// my work\nret\n");
@@ -400,8 +418,13 @@ describe("leaving the page", () => {
     const { ref } = await mountFull(makeHub(), "// my work\nret\n");
     vi.spyOn(window, "confirm").mockReturnValue(true);
     const input = document.querySelector<HTMLInputElement>('input[type="file"][data-import-input]')!;
-    fireEvent.change(input, { target: { files: [new File(["// imported\nret\n"], "main.s", { type: "text/plain" })] } });
-    await waitFor(() => expect(ref.current!.getSource()).toBe("// imported\nret\n"));
+    const file = new File([], "main.s", { type: "text/plain" });
+    vi.spyOn(file, "text").mockResolvedValue("// imported\nret\n");
+    // No clock runs, so the half second a save waits cannot pass before the page is left.
+    vi.useFakeTimers();
+    await act(async () => void fireEvent.change(input, { target: { files: [file] } }));
+    vi.useRealTimers();
+    expect(ref.current!.getSource()).toBe("// imported\nret\n");
     window.dispatchEvent(new Event("pagehide"));
     expect(window.localStorage.getItem(SAVED)).toBe("// my work\nret\n");
   });
