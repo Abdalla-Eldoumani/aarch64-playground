@@ -869,7 +869,8 @@ fn a_load_of_any_width_reads_to_the_end_of_a_sections_last_page() {
 
 // Slips that send a load far outside its array. Each stopped with exit 139
 // from the GNU toolchain's build, so none may find zeros between .data and
-// .bss here and print a sum, an element or a length.
+// .bss here and print a sum, an element or a length. Only strlen's sometimes
+// ended there: what lies 50000 bytes on changes from run to run.
 #[test]
 fn a_load_far_outside_an_array_stops_the_program() {
     let data = "nums:           .word 4, 8, 15, 16, 23, 42\ntable:          .skip 800";
