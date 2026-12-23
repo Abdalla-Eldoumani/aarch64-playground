@@ -135,6 +135,15 @@ describe("a refusal in the server's own words", () => {
   });
 });
 
+describe("a load the joined files put where no offset reaches", () => {
+  it("keeps the advice of its own message", () => {
+    const data = "        .data\n        .skip 301\nv:      .dword 5\n";
+    const message = messageFor(withBody("        adrp    x9, v\n        ldr     x1, [x9, :lo12:v]", data));
+    expect(message).toMatch(/^`v` is not at a multiple of 8.*put `\.balign 8` above `v`/);
+    expect(explainError(message)).toBeNull();
+  });
+});
+
 describe("error guidance for the messages the emulator really sends", () => {
   it("explains falling off the end as a missing ret", () => {
     const e = explained("        .text\n        .global main\nmain:   mov     x0, 1\n");
