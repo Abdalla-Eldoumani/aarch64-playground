@@ -2,6 +2,12 @@
 # [builds], or the error, where ... is the line itself. `lab` is a label in .text.
 # A shape GNU as takes and the playground does not yet is left out.
 [builds]
+Add x0, x1, x2
+B.EQ lab
+B.Eq lab
+Beq lab
+MoV x0, x1
+Mov x0, x1
 adc w2, w4, wzr
 adc w4, w2, w4
 adc w4, wzr, wzr
@@ -19,20 +25,54 @@ adcs x1, xzr, x3
 adcs x3, x3, x1
 adcs xzr, xzr, x1
 add sp, x1, lab, lsl 12
+add sp, x1, w2
 add sp, x1, w4
+add sp, x1, wzr
 add sp, x1, x3
+add sp, x3, w2
 add sp, x3, w4
+add sp, x3, wzr
 add sp, x3, x1
+add w0, w1, 0xffffffffffffffff
+add w0, w1, 5, lsl 0
+add w0, wsp, 16
+add w0, wsp, w1
+add w0, wsp, w1, lsl 2
+add w0, wsp, w1, uxtw
+add w0, wsp, w1, uxtx
+add w0, wsp, w3
+add w0, wsp, w3, lsl 2
+add w0, wsp, w3, uxtw
 add w1, w2, w3, asr31
 add w1, w3, :lo12:lab
 add w2, w2, 'a'
 add w2, w2, -3
 add w2, w2, 5
+add w2, w2, 5, lsl 0
+add w2, w2, lab, lsl 0
 add w2, w2, w2
 add w2, w2, wzr, uxtx 2
 add w2, w4, 'a'
 add w2, w4, 5
 add w2, w4, w4
+add w2, wsp, -3
+add w2, wsp, 5
+add w2, wsp, lab
+add w2, wsp, w2
+add w2, wsp, w2, lsl 0
+add w2, wsp, w2, lsl 2
+add w2, wsp, w2, sxtw 2
+add w2, wsp, w2, sxtx
+add w2, wsp, w2, uxtb
+add w2, wsp, w2, uxtw
+add w2, wsp, w2, uxtx 2
+add w2, wsp, w4
+add w2, wsp, wzr
+add w2, wsp, wzr, lsl 0
+add w2, wsp, wzr, lsl 2
+add w2, wsp, wzr, sxtx
+add w2, wsp, wzr, uxtb
+add w2, wsp, wzr, uxtw
 add w2, wzr, w2
 add w2, wzr, w4
 add w4, w2, -3
@@ -43,14 +83,67 @@ add w4, w4, -3
 add w4, w4, 5
 add w4, w4, w2
 add w4, w4, w4
+add w4, wsp, -3
+add w4, wsp, 5
+add w4, wsp, lab
+add w4, wsp, w2
+add w4, wsp, w4
+add w4, wsp, wzr
+add wsp, w1, wzr
+add wsp, w2, w2, sxtx
+add wsp, w2, w2, uxtb
+add wsp, w2, w2, uxtw
+add wsp, w2, wzr, sxtx
+add wsp, w2, wzr, uxtb
+add wsp, w2, wzr, uxtw
+add wsp, wsp, 16
+add wsp, wsp, w1
 add wzr, w2, w4
+add x0, sp, w1
+add x0, x1, -1, lsl 0
+add x0, x1, -1, lsl 12
+add x0, x1, -5, lsl 0
+add x0, x1, 0xffffffffffffffff
+add x0, x1, 1, lsl 0
+add x0, x1, 1, lsl 12
+add x0, x1, 1, lsl 6+6
+add x0, x1, 1, lsl12
+add x0, x1, 5, lsl 0
+add x0, x1, 5, lsl 12
+add x0, x1, :LO12:lab
+add x0, x1, :lo12:lab
+add x0, x1, w2, UXTW
+add x0, x1, w2, sxtw 1+1
+add x0, x1, w2, sxtw(2)
+add x0, x1, w2, sxtw2
+add x0, x1, w2, uxtw 1+1
+add x0, x1, w2, uxtw#3
+add x0, x1, x2, LSL 2
+add x0, x1, x2, lsl # 2
+add x0, x1, x2, lsl #(1 + 1)
+add x0, x1, x2, lsl #(1+1)
+add x0, x1, x2, lsl #1+1
+add x0, x1, x2, lsl (1+1)
+add x0, x1, x2, lsl 1+1
+add x0, x1, x2, lsl 3-1
+add x0, x1, x2, lsl#2
+add x0, x1, x2, lsl(2)
+add x0, x1, x2, lsl2
+add x1, sp, 5, lsl 0
+add x1, sp, lab, lsl 0
+add x1, sp, w2
+add x1, sp, w4
+add x1, sp, wzr
 add x1, sp, x3
 add x1, sp, xzr, sxtx
 add x1, x1, -3
 add x1, x1, 5
+add x1, x1, 5, lsl 0
+add x1, x1, lab, lsl 0
 add x1, x1, x1
 add x1, x1, x1, lsl 33
 add x1, x1, x3
+add x1, x2, lab+4
 add x1, x2, x3, LSL2
 add x1, x2, x3, lsl2
 add x1, x3, 5
@@ -59,6 +152,9 @@ add x1, x3, x1
 add x1, x3, x1, lsl 2
 add x1, xzr, x1
 add x3, sp, 5
+add x3, sp, w2
+add x3, sp, w4
+add x3, sp, wzr
 add x3, x1, -3
 add x3, x1, 5
 add x3, x1, x1
@@ -70,14 +166,35 @@ add x3, x3, 5
 add x3, x3, x1
 add xzr, x3, x1
 add xzr, xzr, x1, lsl 2
+adds w0, wsp, 1
 adds w2, w2, -3
 adds w2, w2, 5
+adds w2, w2, 5, lsl 0
+adds w2, w2, lab, lsl 0
 adds w2, w2, lab, lsl 12
 adds w2, w2, w2
 adds w2, w2, w4
 adds w2, w4, -3
 adds w2, w4, 5
 adds w2, w4, w2
+adds w2, wsp, -3
+adds w2, wsp, 5
+adds w2, wsp, lab
+adds w2, wsp, w2
+adds w2, wsp, w2, lsl 0
+adds w2, wsp, w2, lsl 2
+adds w2, wsp, w2, sxtw 2
+adds w2, wsp, w2, sxtx
+adds w2, wsp, w2, uxtb
+adds w2, wsp, w2, uxtw
+adds w2, wsp, w2, uxtx 2
+adds w2, wsp, w4
+adds w2, wsp, wzr
+adds w2, wsp, wzr, lsl 0
+adds w2, wsp, wzr, lsl 2
+adds w2, wsp, wzr, sxtx
+adds w2, wsp, wzr, uxtb
+adds w2, wsp, wzr, uxtw
 adds w4, w2, -3
 adds w4, w2, 5
 adds w4, w2, w4
@@ -85,21 +202,46 @@ adds w4, w4, -3
 adds w4, w4, 5
 adds w4, w4, w2
 adds w4, w4, w4
+adds w4, wsp, -3
+adds w4, wsp, 5
+adds w4, wsp, lab
+adds w4, wsp, w2
+adds w4, wsp, w4
+adds w4, wsp, wzr
 adds wzr, w4, 5
 adds wzr, w4, w4
+adds wzr, wsp, w2
+adds wzr, wsp, w2, sxtx
+adds wzr, wsp, w2, uxtb
+adds wzr, wsp, w2, uxtw
+adds wzr, wsp, w4
+adds wzr, wsp, wzr
+adds wzr, wsp, wzr, sxtx
+adds wzr, wsp, wzr, uxtb
+adds wzr, wsp, wzr, uxtw
 adds wzr, wzr, w4
+adds x0, x1, -1, lsl 0
+adds x0, x1, 5, lsl 0
+adds x1, sp, 5, lsl 0
+adds x1, sp, lab, lsl 0
 adds x1, sp, w2
 adds x1, sp, w4
+adds x1, sp, wzr
 adds x1, sp, wzr, uxtw
 adds x1, sp, x3
 adds x1, x1, -3
 adds x1, x1, 5
+adds x1, x1, 5, lsl 0
+adds x1, x1, lab, lsl 0
 adds x1, x1, w2, sxtx
 adds x1, x1, x1
 adds x1, x1, x3
 adds x1, x3, x3
 adds x1, xzr, x3
 adds x3, sp, 5
+adds x3, sp, w2
+adds x3, sp, w4
+adds x3, sp, wzr
 adds x3, sp, x1
 adds x3, sp, x3
 adds x3, x1, 'a'
@@ -110,17 +252,38 @@ adds x3, x3, -3
 adds x3, x3, 5
 adds x3, x3, x1
 adds x3, x3, x3
+adds xzr, sp, w2
+adds xzr, sp, w4
+adds xzr, sp, wzr
 adds xzr, x1, wzr, uxtb
 adds xzr, x3, -3
 adds xzr, xzr, xzr, lsl 5
+adr x1, #5
+adr x1, 'a'
+adr x1, -3
+adr x1, .
+adr x1, .+8
+adr x1, 1048575
+adr x1, 5
+adr x1, 70000
 adr x1, lab
 adr x1, lab+4
+adr x3, 'a'
+adr x3, -3
+adr x3, 5
+adr x3, 70000
 adr x3, lab
 adr x3, lab+4
+adr xzr, 'a'
+adr xzr, -3
+adr xzr, 5
+adr xzr, 70000
 adr xzr, lab
 adr xzr, lab+4
 adrp x1, 'a'
 adrp x1, -3
+adrp x1, 0x100000000
+adrp x1, 4096
 adrp x1, 5
 adrp x1, 70000
 adrp x1, lab
@@ -138,6 +301,9 @@ adrp xzr, lab
 adrp xzr, lab+4
 and sp, x1, -3
 and sp, x3, -3
+and w0, w1, -256
+and w0, w1, 0xffffff00
+and w0, w1, 0xffffffffffffff00
 and w1, w2, w3, ror2
 and w2, w2, -3
 and w2, w2, w4
@@ -149,13 +315,23 @@ and w4, w2, w2
 and w4, w4, w2
 and w4, w4, w4
 and w4, wzr, -3
+and wsp, w1, 0xf0
+and wsp, w2, -3
+and wsp, w2, lab
+and wsp, w4, -3
+and wsp, w4, lab
+and wsp, wzr, -3
+and wsp, wzr, lab
 and wzr, w2, wzr, lsl 2
 and wzr, w4, w2
 and wzr, w4, w4
+and x0, x1, 0x5555555555555555
+and x0, x1, x2, lsl 2*2
 and x1, x1, -3
 and x1, x1, lab
 and x1, x1, x1
 and x1, x1, x1, lsr 2
+and x1, x2, lab+4
 and x1, x3, -3
 and x1, x3, lab
 and x1, x3, x1
@@ -208,12 +384,26 @@ asr x3, x1, x1
 asr x3, x3, 5
 asr x3, x3, x1
 asr xzr, x3, xzr
+asrv w0, w1, w2
+asrv x0, x1, x2
+asrv x0, x1, x3
+b .
+b . + 8
+b .-4
 b 70000
 b 8
 b =lab
 b lab
+b lab+4
+b.Eq lab
 b.eq 8
 b.eq lab
+bfc w0, 0, 32
+bfc w0, 31, 1
+bfc x0, 0, 64
+bfc x0, 3, 4
+bfc x0, 4, 8
+bfc xzr, 3, 4
 bfi w2, w2, 3, 4
 bfi w4, w2, 3, 4
 bfi wzr, w2, 3, 4
@@ -227,18 +417,50 @@ bfxil wzr, w2, 3, 4
 bfxil x1, x1, 3, 4
 bfxil x3, x1, 3, 4
 bfxil xzr, x1, 3, 4
+bic sp, x1, 1
+bic sp, x1, 15
+bic w0, w1, -16
+bic w0, w1, 0xf0
+bic w0, w1, 0xffffffff00000001
+bic w0, w1, 1
+bic w1, w2, 0xfffffffffffffffe
+bic w1, w3, 1
+bic w2, w2, -3
+bic w2, w2, lab
 bic w2, w2, w2, lsl 5
+bic w2, w4, -3
+bic w2, w4, lab
+bic w2, wzr, -3
+bic w2, wzr, lab
 bic w2, wzr, wzr, lsr 2
+bic wsp, w1, 1
 bic wzr, w2, wzr, lsl 0
+bic x0, x1, -3
+bic x0, x1, 0xff
+bic x0, x1, 1
+bic x1, x1, -3
+bic x1, x1, lab
 bic x1, x1, x1
 bic x1, x1, xzr, asr 2
+bic x1, x2, lab
+bic x1, x3, -3
+bic x1, x3, 0xff
+bic x1, x3, lab
+bic x1, xzr, -3
+bic x1, xzr, lab
 bic x3, x3, x3
 bic xzr, xzr, x1, lsl 5
 bic xzr, xzr, xzr
+bics w0, w1, w2
+bics w0, w1, w2, lsl 3
+bics x0, x1, x1
+bics x0, x1, x2
+bics xzr, x1, x3
 bl 70000
 bl 8
 bl =lab
 bl lab
+bl lab+4
 blr =lab
 blr x1
 blr x3
@@ -272,8 +494,11 @@ cbz w4, 70000
 cbz w4, lab
 cbz wzr, 70000
 cbz wzr, lab
+cbz x1, .
 cbz x1, 70000
+cbz x1, 8
 cbz x1, lab
+cbz x1, lab+4
 cbz x3, 70000
 cbz x3, lab
 cbz xzr, 70000
@@ -336,10 +561,14 @@ clz x3, xzr
 clz xzr, x1
 clz xzr, x3
 clz xzr, xzr
+cmeq v0.4s, v1.4s, # 0
+cmeq v0.4s, v1.4s, 1-1
 cmn sp, 'a'
 cmn sp, -3
 cmn sp, 5
+cmn sp, 5, lsl 0
 cmn sp, lab
+cmn sp, lab, lsl 0
 cmn sp, w2
 cmn sp, w4
 cmn sp, wzr
@@ -350,11 +579,14 @@ cmn sp, xzr, uxtb
 cmn w2, 'a'
 cmn w2, -3
 cmn w2, 5
+cmn w2, 5, lsl 0
 cmn w2, lab
+cmn w2, lab, lsl 0
 cmn w2, w2
 cmn w2, w4
 cmn w2, wzr
 cmn w2, wzr, uxtx 2
+cmn w3, 5, lsl 0
 cmn w4, 'a'
 cmn w4, -3
 cmn w4, 5
@@ -362,14 +594,38 @@ cmn w4, lab
 cmn w4, w2
 cmn w4, w4
 cmn w4, wzr
+cmn wsp, 'a'
+cmn wsp, -3
+cmn wsp, 0
+cmn wsp, 4096
+cmn wsp, 5
+cmn wsp, lab
+cmn wsp, w1, sxtw 2
+cmn wsp, w2
+cmn wsp, w2, lsl 0
+cmn wsp, w2, lsl 2
+cmn wsp, w2, sxtw 2
+cmn wsp, w2, sxtx
+cmn wsp, w2, uxtb
+cmn wsp, w2, uxtw
+cmn wsp, w2, uxtx 2
+cmn wsp, w4
+cmn wsp, wzr
+cmn wsp, wzr, lsl 0
+cmn wsp, wzr, lsl 2
+cmn wsp, wzr, sxtx
+cmn wsp, wzr, uxtb
+cmn wsp, wzr, uxtw
 cmn wzr, w2
 cmn wzr, w4
 cmn wzr, wzr
 cmn x1, 'a'
 cmn x1, -3
 cmn x1, 5
+cmn x1, 5, lsl 0
 cmn x1, 5, lsl 12
 cmn x1, lab
+cmn x1, lab, lsl 0
 cmn x1, w2, uxtw
 cmn x1, x1
 cmn x1, x3
@@ -385,10 +641,13 @@ cmn xzr, x1
 cmn xzr, x3
 cmn xzr, xzr
 cmn xzr, xzr, lsr 2
+cmp WSP, 16
 cmp sp, 'a'
 cmp sp, -3
 cmp sp, 5
+cmp sp, 5, lsl 0
 cmp sp, lab
+cmp sp, lab, lsl 0
 cmp sp, w2
 cmp sp, w4
 cmp sp, wzr
@@ -396,10 +655,14 @@ cmp sp, x1
 cmp sp, x3
 cmp sp, xzr
 cmp sp, xzr, uxtb
+cmp w0, (1<<3+4)
+cmp w0, 0xffffffffffffffff
 cmp w2, 'a'
 cmp w2, -3
 cmp w2, 5
+cmp w2, 5, lsl 0
 cmp w2, lab
+cmp w2, lab, lsl 0
 cmp w2, w2
 cmp w2, w4
 cmp w2, w4, lsl 2
@@ -414,14 +677,44 @@ cmp w4, w2, lsl 2
 cmp w4, w4
 cmp w4, w4, lsl 2
 cmp w4, wzr
+cmp wsp, 'a'
+cmp wsp, -3
+cmp wsp, 0
+cmp wsp, 16
+cmp wsp, 4096
+cmp wsp, 5
+cmp wsp, lab
+cmp wsp, w1
+cmp wsp, w2
+cmp wsp, w2, lsl 0
+cmp wsp, w2, lsl 2
+cmp wsp, w2, sxtw 2
+cmp wsp, w2, sxtx
+cmp wsp, w2, uxtb
+cmp wsp, w2, uxtw
+cmp wsp, w2, uxtx 2
+cmp wsp, w4
+cmp wsp, wzr
+cmp wsp, wzr, lsl 0
+cmp wsp, wzr, lsl 2
+cmp wsp, wzr, sxtx
+cmp wsp, wzr, uxtb
+cmp wsp, wzr, uxtw
 cmp wzr, w2
 cmp wzr, w4
 cmp wzr, wzr
+cmp x0, -1, lsl 0
+cmp x0, -1, lsl 12
+cmp x0, 0xffffffffffffffff
+cmp x0, 1, lsl 0
+cmp x0, 1, lsl 12
 cmp x1, 'a'
 cmp x1, -3
 cmp x1, 5
+cmp x1, 5, lsl 0
 cmp x1, 5, lsl 12
 cmp x1, lab
+cmp x1, lab, lsl 0
 cmp x1, w2, uxtw
 cmp x1, x1
 cmp x1, x3
@@ -431,6 +724,7 @@ cmp x2, x3, lsr2
 cmp x3, 'a'
 cmp x3, -3
 cmp x3, 5
+cmp x3, 5, lsl 0
 cmp x3, lab
 cmp x3, x1
 cmp x3, x3
@@ -451,6 +745,7 @@ csel w2, w2, w2, eq
 csel w2, wzr, w2, eq
 csel wzr, w2, w2, eq
 csel wzr, wzr, w2, eq
+csel x0, x1, x2, EQ
 csel x1, x1, x1, eq
 csel x1, x3, x1, eq
 csel x1, xzr, x1, eq
@@ -521,6 +816,13 @@ eor w4, w2, w4
 eor w4, w4, -3
 eor w4, w4, w2
 eor w4, w4, w4
+eor wsp, w1, -3
+eor wsp, w2, -3
+eor wsp, w2, lab
+eor wsp, w4, -3
+eor wsp, w4, lab
+eor wsp, wzr, -3
+eor wsp, wzr, lab
 eor wzr, w2, wzr, lsl 2
 eor wzr, w4, w4
 eor x1, x1, -3
@@ -559,22 +861,57 @@ fabs v1.4s, v1.4s
 fadd d1, d1, d1
 fadd s1, s1, s1
 fadd v1.4s, v1.4s, v1.4s
+fcmeq d0, d1, # 0.0
+fcmeq d0, d1, .0
+fcmeq d0, d1, 0.0
+fcmeq v0.4s, v1.4s, + 0.0
+fcmeq v0.4s, v1.4s, .0
+fcmeq v0.4s, v1.4s, 0
+fcmeq v0.4s, v1.4s, 0.
+fcmgt v0.4s, v1.4s, 0.
+fcmp d0, # 0.0
+fcmp d0, #.0
+fcmp d0, #0.0
+fcmp d0, + 0.0
+fcmp d0, +0.0
+fcmp d0, .
+fcmp d0, .0
+fcmp d0, 0
+fcmp d0, 0.
+fcmp d0, 0.0
+fcmp d0, 00
+fcmp d0, 0e0
+fcmp d0, 0x0
+fcmp d1, # 0.0
+fcmp d1, .0
 fcmp d1, 0
+fcmp d1, 0.
 fcmp d1, 0.0
 fcmp d1, d1
+fcmp s0, 0.0
 fcmp s1, 0
 fcmp s1, 0.0
 fcmp s1, s1
+fcmp s2, + 0.0
+fcmpe d0, 0.
 fcmpe d1, 0
 fcmpe d1, 0.0
 fcmpe d1, d1
 fcmpe s1, 0
 fcmpe s1, 0.0
 fcmpe s1, s1
+fcvt d0, h3
+fcvt d0, s2
+fcvt d1, h1
 fcvt d1, s1
+fcvt h0, d1
+fcvt h0, s2
 fcvt h1, d1
 fcvt h1, s1
+fcvt s0, d1
+fcvt s0, h3
 fcvt s1, d1
+fcvt s1, h1
 fcvtas d1, d1
 fcvtas v1.4s, v1.4s
 fcvtas w2, d1
@@ -587,6 +924,7 @@ fcvtau w2, d1
 fcvtau wzr, d1
 fcvtau x1, d1
 fcvtau xzr, d1
+fcvtl v1.4s, v2.4h
 fcvtms d1, d1
 fcvtms v1.4s, v1.4s
 fcvtms w2, d1
@@ -599,6 +937,7 @@ fcvtmu w2, d1
 fcvtmu wzr, d1
 fcvtmu x1, d1
 fcvtmu xzr, d1
+fcvtn v1.4h, v2.4s
 fcvtns d1, d1
 fcvtns v1.4s, v1.4s
 fcvtns w2, d1
@@ -656,19 +995,57 @@ fdiv v1.4s, v1.4s, v1.4s
 fmax d1, d1, d1
 fmax s1, s1, s1
 fmax v1.4s, v1.4s, v1.4s
+fmov D0, 1.0
+fmov V0.4s, 1.0
+fmov d0, # 2.0
+fmov d0, #.5
+fmov d0, #2.
+fmov d0, + 2.0
+fmov d0, - 2.0
+fmov d0, -.5
+fmov d0, .5
+fmov d0, 2.
+fmov d0, 2.e0
+fmov d1, # - 2.0
+fmov d1, #-2.0
+fmov d1, + 2.0
+fmov d1, +.5
+fmov d1, - .5
+fmov d1, - 2.0
+fmov d1, -.5
+fmov d1, -2
+fmov d1, -2.0
 fmov d1, -3
+fmov d1, 010
+fmov d1, 02.0
+fmov d1, 2
+fmov d1, 2.0
+fmov d1, 2.0E0
+fmov d1, 2.e0
+fmov d1, 20e-1
+fmov d1, 2e0
 fmov d1, 5
 fmov d1, d1
 fmov d1, x1
 fmov d1, x3
 fmov d1, xzr
+fmov s0, - 1.5
+fmov s0, .125
 fmov s1, -3
+fmov s1, .125
 fmov s1, 5
 fmov s1, s1
 fmov s1, w2
 fmov s1, w4
 fmov s1, wzr
+fmov v0.2d, - 2.0
+fmov v0.4S, 1.0
+fmov v0.4s, .5
+fmov v1.2d, - 2.0
+fmov v1.4s, # 2.0
 fmov v1.4s, -3
+fmov v1.4s, .5
+fmov v1.4s, 2.
 fmov v1.4s, 5
 fmov v1.d[1], x1
 fmov w2, s1
@@ -717,12 +1094,44 @@ ldnp q1, q2, [sp]
 ldnp q1, q2, [x1]
 ldnp s1, s2, [sp]
 ldnp s1, s2, [x1]
+ldnp w0, w5, [x9, -8]
+ldnp w1, w2, [x3, 8]
+ldnp w2, w2, [sp, 16]
+ldnp w2, w2, [sp]
+ldnp w2, w2, [x1, 16]
+ldnp w2, w2, [x1]
+ldnp w2, wzr, [sp, 16]
+ldnp w2, wzr, [sp]
+ldnp w2, wzr, [x1, 16]
+ldnp w2, wzr, [x1]
+ldnp x0, x5, [x9]
+ldnp x1, x1, [sp, 16]
+ldnp x1, x1, [sp]
+ldnp x1, x1, [x1, 16]
+ldnp x1, x1, [x1]
+ldnp x1, x1, [x3]
+ldnp x1, x2, [x3, 504]
+ldnp x1, x2, [x3]
+ldnp x1, xzr, [sp, -512]
+ldnp x1, xzr, [sp, 16]
+ldnp x1, xzr, [sp]
+ldnp x1, xzr, [x1, 16]
+ldnp x1, xzr, [x1]
+ldnp xzr, x1, [sp, 16]
+ldnp xzr, x1, [sp]
+ldnp xzr, x1, [x1, 16]
+ldnp xzr, x1, [x1]
+ldnp xzr, xzr, [sp, 16]
+ldnp xzr, xzr, [sp]
+ldnp xzr, xzr, [x1, 16]
+ldnp xzr, xzr, [x1]
 ldp d1, d2, [x1, 16]!
 ldp s1, s2, [sp, 16]
 ldp w2, w2, [sp, 16]!
 ldp w2, w4, [x1]
 ldp wzr, w2, [sp], 16
 ldp x1, x1, [x1]
+ldp x1, x1, [x3]
 ldp x1, xzr, [x1]
 ldp x1, xzr, [x1], 16
 ldp x3, x1, [x1]
@@ -738,6 +1147,9 @@ ldpsw xzr, x1, [x1]
 ldpsw xzr, xzr, [sp]
 ldpsw xzr, xzr, [x1]
 ldr b1, [x1, 8]!
+ldr d1, =0x3ff0000000000000
+ldr d1, =5
+ldr d1, =lab
 ldr d1, [x1, 3]
 ldr d1, [x1, 8]
 ldr d1, [x1, 8]!
@@ -746,6 +1158,10 @@ ldr d1, [x1]
 ldr d1, [x1], 8
 ldr d1, lab
 ldr h1, [x1, x1, sxtx]
+ldr h1, [x1]
+ldr q1, lab
+ldr s1, =5
+ldr s1, =lab
 ldr s1, [sp, w4, sxtw]
 ldr s1, [x1, 3]
 ldr s1, [x1, 8]
@@ -755,7 +1171,16 @@ ldr s1, [x1, x2]
 ldr s1, [x1]
 ldr s1, [x1], 8
 ldr s1, lab
+ldr w0, =-1
+ldr w0, =-2147483649
+ldr w0, =-4294967297
+ldr w0, =0x1ffffffff
+ldr w0, =0xffffffff
+ldr w0, =4294967296
+ldr w0, =4294967297
+ldr w0, [x1, 18446744073709551612]
 ldr w1, [x3, :lo12:lab]
+ldr w1, lab
 ldr w2, =lab
 ldr w2, [sp, w4, sxtw]
 ldr w2, [x1, 3]
@@ -775,6 +1200,8 @@ ldr w4, [x1, x2]
 ldr w4, [x1]
 ldr w4, [x1], 8
 ldr w4, lab
+ldr wzr, =5
+ldr wzr, =lab
 ldr wzr, [x1, 3]
 ldr wzr, [x1, 8]
 ldr wzr, [x1, 8]!
@@ -782,14 +1209,31 @@ ldr wzr, [x1, w2, uxtw 2]
 ldr wzr, [x1, x2]
 ldr wzr, [x1]
 ldr wzr, [x1], 8
+ldr wzr, lab
+ldr x0, =0xffffffffffffffff
+ldr x0, [x1, w2, sxtw#3]
+ldr x0, [x1, w2, uxtw 1+2]
+ldr x0, [x1, x2, lsl 1+2]
+ldr x0, [x1, x2, lsl 3]
+ldr x0, [x1, x2, lsl#3]
+ldr x0, [x1, x2, lsl(3)]
+ldr x0, [x1, x2, lsl3]
+ldr x0, [x9, w4, uxtw #3]
+ldr x0, [x9, x4, lsl3]
 ldr x1, =lab
+ldr x1, =lab+4
 ldr x1, [x1, 3]
 ldr x1, [x1, 8]
 ldr x1, [x1, 8]!
 ldr x1, [x1, x2]
 ldr x1, [x1]
 ldr x1, [x1], 8
+ldr x1, [x2, lab+4]
+ldr x1, [x2, lab]
+ldr x1, [x2, lab]!
+ldr x1, [x2], lab
 ldr x1, lab
+ldr x1, lab+4
 ldr x3, =lab
 ldr x3, [x1, 3]
 ldr x3, [x1, 8]
@@ -798,6 +1242,8 @@ ldr x3, [x1, x2]
 ldr x3, [x1]
 ldr x3, [x1], 8
 ldr x3, lab
+ldr xzr, =5
+ldr xzr, =lab
 ldr xzr, [sp, w4, sxtw]
 ldr xzr, [x1, 3]
 ldr xzr, [x1, 8]
@@ -805,6 +1251,8 @@ ldr xzr, [x1, 8]!
 ldr xzr, [x1, x2]
 ldr xzr, [x1]
 ldr xzr, [x1], 8
+ldr xzr, lab
+ldrb w0, [x1, x2, lsl 1-1]
 ldrb w1, [x3, :lo12:lab]
 ldrb w2, [sp, 8]!
 ldrb w2, [x1, 3]
@@ -946,6 +1394,7 @@ ldrsw x1, [x1, w2, uxtw 2]
 ldrsw x1, [x1, x2]
 ldrsw x1, [x1]
 ldrsw x1, [x1], 8
+ldrsw x1, lab
 ldrsw x3, [sp, w4, sxtw]
 ldrsw x3, [x1, 3]
 ldrsw x3, [x1, 8]
@@ -955,6 +1404,7 @@ ldrsw x3, [x1, x2]
 ldrsw x3, [x1, xzr, sxtx]
 ldrsw x3, [x1]
 ldrsw x3, [x1], 8
+ldrsw x3, lab
 ldrsw xzr, [x1, 3]
 ldrsw xzr, [x1, 8]
 ldrsw xzr, [x1, 8]!
@@ -964,6 +1414,7 @@ ldrsw xzr, [x1, x1, lsl 0]
 ldrsw xzr, [x1, x2]
 ldrsw xzr, [x1]
 ldrsw xzr, [x1], 8
+ldrsw xzr, lab
 ldur b1, [x1]
 ldur d1, [x1]
 ldur h1, [sp]
@@ -972,6 +1423,28 @@ ldur w2, [sp]
 ldur w4, [x1]
 ldur x1, [x1]
 ldur xzr, [sp]
+ldurb w0, [x1, -1]
+ldurb w0, [x1, 255]
+ldurb w0, [x1, lab]
+ldurb w0, [x1]
+ldurb w0, [x9, -1]
+ldurb w0, [x9, 3]
+ldurb w0, [x9]
+ldurh w0, [x1, 2]
+ldurh w0, [x9, -2]
+ldurh w0, [x9, 5]
+ldursb w0, [x1, -1]
+ldursb w0, [x9, -1]
+ldursb x0, [x1, -1]
+ldursb x0, [x9, -1]
+ldursb x0, [x9, 9]
+ldursh w0, [x1, 2]
+ldursh w0, [x9, -2]
+ldursh x0, [x1, 2]
+ldursh x0, [x9, -2]
+ldursw x0, [x1, 4]
+ldursw x0, [x9, -4]
+ldursw x0, [x9, 7]
 lsl w2, w2, 5
 lsl w2, w2, w2
 lsl w2, w2, w4
@@ -1005,6 +1478,8 @@ lsl x3, x3, x3
 lsl x3, x3, xzr
 lsl xzr, x3, x1
 lsl xzr, x3, xzr
+lslv w0, w1, w2
+lslv x0, x1, x3
 lsr w2, w2, 5
 lsr w2, w2, w4
 lsr w2, w4, w2
@@ -1035,6 +1510,9 @@ lsr x3, x3, x3
 lsr xzr, x1, 5
 lsr xzr, x3, x3
 lsr xzr, x3, xzr
+lsrv w0, w1, w2
+lsrv x0, x1, x2
+lsrv x0, x1, x3
 madd w2, w2, w2, w2
 madd w2, wzr, w2, w2
 madd w4, w2, w4, w2
@@ -1060,11 +1538,29 @@ mneg x3, x3, x1
 mneg xzr, xzr, x1
 mov sp, -16
 mov sp, -3
+mov sp, 0xf0
 mov sp, lab
 mov sp, sp
 mov sp, x1
 mov sp, x3
+mov v1.h[0], w1
 mov v1.s[1], v2.s[1]
+mov w0, -2147483648
+mov w0, -2147483649
+mov w0, -4294967295
+mov w0, -4294967296
+mov w0, 0x55555555
+mov w0, 0xffffffff
+mov w0, 0xffffffff00000001
+mov w0, 0xffffffff55555555
+mov w0, 0xffffffff7fffffff
+mov w0, 0xffffffff80000000
+mov w0, 0xfffffffffffffffe
+mov w0, 0xffffffffffffffff
+mov w0, 4294967295
+mov w0, w1, lsl 2
+mov w0, wsp
+mov w1, wsp
 mov w2, 'a'
 mov w2, -3
 mov w2, 4096
@@ -1072,6 +1568,7 @@ mov w2, 5
 mov w2, lab
 mov w2, w2
 mov w2, w4
+mov w2, wsp
 mov w2, wzr
 mov w4, 'a'
 mov w4, -3
@@ -1079,19 +1576,60 @@ mov w4, 5
 mov w4, lab
 mov w4, w2
 mov w4, w4
+mov w4, wsp
 mov w4, wzr
+mov wsp, -3
+mov wsp, 0xf0
+mov wsp, 1
+mov wsp, 4096
+mov wsp, 858993459
+mov wsp, lab
+mov wsp, w1
+mov wsp, w2
+mov wsp, w4
+mov wsp, wsp
 mov wzr, 'a'
+mov wzr, -1
 mov wzr, -3
+mov wzr, 0x12340000
 mov wzr, 5
 mov wzr, lab
 mov wzr, w2
 mov wzr, w4
 mov wzr, wzr
+mov x0, -18446744073709551615
+mov x0, -4294967297
+mov x0, -9223372036854775808
+mov x0, -9223372036854775809
+mov x0, 0x5555555555555555
+mov x0, 0xffffffffffffffff
+mov x0, 18446744073709551615
+mov x0, FP
+mov x0, LR
+mov x0, SP
+mov x0, X1
+mov x0, XZR
+mov x0, x1, asr 3
+mov x0, x1, lsl 0
+mov x0, x1, lsl 2
+mov x0, x1, lsl 2*2
+mov x0, x1, lsr 63
+mov x0, x1, ror 2
+mov x0, x1, ror 4
+mov x0, xzr, lsl 2
+mov x0, xzr, lsl 3
 mov x1, 'a'
+mov x1, (lab)
 mov x1, -3
+mov x1, .
+mov x1, .-lab
+mov x1, 1<<3+4
+mov x1, 4+lab
 mov x1, 4096
 mov x1, 5
 mov x1, lab
+mov x1, lab+4
+mov x1, lab-4
 mov x1, sp
 mov x1, x1
 mov x1, x3
@@ -1106,11 +1644,18 @@ mov x3, x3
 mov x3, xzr
 mov xzr, 'a'
 mov xzr, -3
+mov xzr, 0x10000
 mov xzr, 5
 mov xzr, lab
 mov xzr, x1
+mov xzr, x1, asr 3
+mov xzr, x1, lsl 2
+mov xzr, x1, lsl 3
 mov xzr, x3
 mov xzr, xzr
+movi v0.4s, 1, MSL 8
+movi v0.4s, 1, lsl 8
+movi v0.4s, 1, msl 8
 movk w2, 'a'
 movk w2, 5
 movk w2, lab
@@ -1120,6 +1665,9 @@ movk w4, lab
 movk wzr, 'a'
 movk wzr, 5
 movk wzr, lab
+movk x0, 1, lsl 16*3
+movk x0, 1, lsl#16
+movk x0, 1, lsl16
 movk x1, 'a'
 movk x1, 5
 movk x1, 5, lsl 32
@@ -1131,6 +1679,7 @@ movk xzr, 'a'
 movk xzr, 5
 movk xzr, 5, lsl 16
 movk xzr, lab
+movn w0, 65535
 movn w2, 5
 movn w4, 5
 movn wzr, 5
@@ -1146,6 +1695,8 @@ movz w4, lab
 movz wzr, 'a'
 movz wzr, 5
 movz wzr, lab
+movz x0, 1, lsl 16
+movz x0, 1, lsl 8+8
 movz x1, 'a'
 movz x1, 5
 movz x1, 5, lsl 32
@@ -1255,6 +1806,19 @@ negs x1, x1, lsl 2
 negs x1, xzr, lsl 5
 negs xzr, x1, lsl 0
 negs xzr, xzr, lsr 2
+ngc w0, w1
+ngc w0, w2
+ngc x0, x1
+ngc x0, x2
+ngc x0, xzr
+ngcs w0, w1
+ngcs w0, w2
+ngcs w0, wzr
+ngcs x0, x1
+ngcs x0, x2
+ngcs x0, x4
+ngcs x0, xzr
+nop
 orn w2, w4, wzr
 orn w4, w2, w4
 orn w4, wzr, wzr
@@ -1264,6 +1828,7 @@ orn x1, xzr, x3
 orn x3, x3, x1
 orn xzr, xzr, x1
 orr sp, x1, -3
+orr w0, w1, 0xffffffff0000ff00
 orr w2, w2, -3
 orr w2, w2, w2
 orr w2, w4, -3
@@ -1277,6 +1842,14 @@ orr w4, w4, -3
 orr w4, w4, lab
 orr w4, w4, w2
 orr w4, w4, w4
+orr wsp, w1, 1
+orr wsp, w2, -3
+orr wsp, w2, lab
+orr wsp, w4, -3
+orr wsp, w4, lab
+orr wsp, wzr, -3
+orr wsp, wzr, 1
+orr wsp, wzr, lab
 orr wzr, w2, wzr, lsl 2
 orr wzr, w4, w2
 orr wzr, wzr, w4
@@ -1317,6 +1890,7 @@ rbit xzr, x3
 rbit xzr, xzr
 ret
 ret =lab
+ret lr
 ret x1
 ret x3
 ret xzr
@@ -1345,6 +1919,8 @@ ror x1, x1, x1
 ror x1, xzr, x3
 ror x3, x1, 5
 ror xzr, x3, xzr
+rorv w0, w1, w2
+rorv x0, x1, x3
 sbc w2, w4, wzr
 sbc w4, w2, w4
 sbc w4, wzr, wzr
@@ -1417,6 +1993,7 @@ sdiv x3, x3, x3
 sdiv x3, x3, xzr
 sdiv xzr, x3, x1
 sdiv xzr, xzr, x1
+shl v0.4s, v1.4s, 3-1
 smaddl x1, w2, w2, x1
 smaddl x1, w2, wzr, x1
 smaddl x1, wzr, w2, x1
@@ -1460,6 +2037,7 @@ smull x3, wzr, w4
 smull xzr, w2, wzr
 smull xzr, wzr, w2
 smull xzr, wzr, wzr
+sqshl v0.4s, v1.4s, v2.4s
 st1 {v1.4s}, [sp], 16
 st1 {v1.4s}, [x1]
 st1 {v1.4s}, [x1], x1
@@ -1467,10 +2045,40 @@ st1 {v1.s}[1], [sp]
 st1 {v1.s}[1], [x1], 4
 stnp d1, d2, [sp]
 stnp d1, d2, [x1]
+stnp d1, d2, [x3]
 stnp q1, q2, [sp]
 stnp q1, q2, [x1]
 stnp s1, s2, [sp]
 stnp s1, s2, [x1]
+stnp w1, w2, [x9, -4]
+stnp w1, wzr, [x3, 4]
+stnp w2, w2, [sp, 16]
+stnp w2, w2, [sp]
+stnp w2, w2, [x1, 16]
+stnp w2, w2, [x1]
+stnp w2, wzr, [sp, 16]
+stnp w2, wzr, [sp]
+stnp w2, wzr, [x1, 16]
+stnp w2, wzr, [x1]
+stnp x1, x1, [sp, 16]
+stnp x1, x1, [sp]
+stnp x1, x1, [x1, 16]
+stnp x1, x1, [x1]
+stnp x1, x2, [x3, 16]
+stnp x1, x2, [x9]
+stnp x1, xzr, [sp, 16]
+stnp x1, xzr, [sp]
+stnp x1, xzr, [x1, 16]
+stnp x1, xzr, [x1]
+stnp x1, xzr, [x9, -8]
+stnp xzr, x1, [sp, 16]
+stnp xzr, x1, [sp]
+stnp xzr, x1, [x1, 16]
+stnp xzr, x1, [x1]
+stnp xzr, xzr, [sp, 16]
+stnp xzr, xzr, [sp]
+stnp xzr, xzr, [x1, 16]
+stnp xzr, xzr, [x1]
 stp d1, d2, [x1, 16]!
 stp s1, s2, [sp, 16]
 stp w2, w2, [sp, 16]!
@@ -1499,6 +2107,7 @@ str d1, [x1, x2]
 str d1, [x1, xzr, lsl 0]
 str d1, [x1]
 str d1, [x1], 8
+str h1, [x1]
 str q1, [x1, lab]
 str s1, [x1, 3]
 str s1, [x1, 8]
@@ -1550,6 +2159,7 @@ str xzr, [x1, 8]!
 str xzr, [x1, x2]
 str xzr, [x1]
 str xzr, [x1], 8
+strb w1, [x9, x4, lsl 1-1]
 strb w2, [sp, 8]!
 strb w2, [x1, 3]
 strb w2, [x1, 8]
@@ -1606,19 +2216,52 @@ stur w2, [sp]
 stur w4, [x1]
 stur x1, [x1]
 stur xzr, [sp]
+sturb w1, [x9, -1]
+sturb wzr, [sp, 3]
+sturb wzr, [x9]
+sturh w0, [x1, -2]
+sturh w1, [x9, -2]
+sturh w2, [x9, 1]
 sub sp, sp, -16
 sub sp, x1, lab, lsl 12
+sub sp, x1, w2
 sub sp, x1, w4
+sub sp, x1, wzr
 sub sp, x1, x3
 sub sp, x3, 5
+sub sp, x3, w2
 sub sp, x3, w4
 sub sp, x3, x1
 sub sp, x3, x3
+sub w0, w1, 0xffffffffffffffff
+sub w0, wsp, -3
+sub w0, wsp, 16
+sub w0, wsp, w3, sxtw 2
 sub w2, w2, -3
+sub w2, w2, 5, lsl 0
+sub w2, w2, lab, lsl 0
 sub w2, w2, wzr, uxtx 2
 sub w2, w4, -3
 sub w2, w4, 5
 sub w2, w4, w4
+sub w2, wsp, -3
+sub w2, wsp, 5
+sub w2, wsp, lab
+sub w2, wsp, w2
+sub w2, wsp, w2, lsl 0
+sub w2, wsp, w2, lsl 2
+sub w2, wsp, w2, sxtw 2
+sub w2, wsp, w2, sxtx
+sub w2, wsp, w2, uxtb
+sub w2, wsp, w2, uxtw
+sub w2, wsp, w2, uxtx 2
+sub w2, wsp, w4
+sub w2, wsp, wzr
+sub w2, wsp, wzr, lsl 0
+sub w2, wsp, wzr, lsl 2
+sub w2, wsp, wzr, sxtx
+sub w2, wsp, wzr, uxtb
+sub w2, wsp, wzr, uxtw
 sub w2, wzr, w4
 sub w4, w2, -3
 sub w4, w2, w2
@@ -1628,11 +2271,36 @@ sub w4, w4, 5
 sub w4, w4, lab
 sub w4, w4, w2
 sub w4, w4, w4
+sub w4, wsp, -3
+sub w4, wsp, 5
+sub w4, wsp, lab
+sub w4, wsp, w2
+sub w4, wsp, w4
+sub w4, wsp, wzr
+sub wsp, w1, w2
+sub wsp, w2, w2, sxtx
+sub wsp, w2, w2, uxtb
+sub wsp, w2, w2, uxtw
+sub wsp, w2, wzr, sxtx
+sub wsp, w2, wzr, uxtb
+sub wsp, w2, wzr, uxtw
+sub wsp, w4, 5
+sub wsp, w4, w4
+sub wsp, wsp, 4096
 sub wzr, w4, w2
+sub x0, sp, w3
+sub x0, x1, 5, lsl #0
 sub x1, sp, 5
+sub x1, sp, 5, lsl 0
+sub x1, sp, lab, lsl 0
+sub x1, sp, w2
+sub x1, sp, w4
+sub x1, sp, wzr
 sub x1, sp, xzr, sxtx
 sub x1, x1, -3
 sub x1, x1, 5
+sub x1, x1, 5, lsl 0
+sub x1, x1, lab, lsl 0
 sub x1, x1, x1
 sub x1, x1, x1, lsl 33
 sub x1, x1, x3
@@ -1642,6 +2310,9 @@ sub x1, x3, x3
 sub x1, xzr, x1
 sub x1, xzr, x3
 sub x3, sp, 5
+sub x3, sp, w2
+sub x3, sp, w4
+sub x3, sp, wzr
 sub x3, sp, x1
 sub x3, x1, x1
 sub x3, x1, x3
@@ -1651,11 +2322,60 @@ sub x3, x3, x1
 sub x3, x3, x3
 sub xzr, x3, x3
 sub xzr, xzr, x1, lsl 2
+subs w0, w1, 5, lsl 0
+subs w2, w2, 5, lsl 0
+subs w2, w2, lab, lsl 0
 subs w2, w2, lab, lsl 12
+subs w2, wsp, -3
+subs w2, wsp, 5
+subs w2, wsp, lab
+subs w2, wsp, w2
+subs w2, wsp, w2, lsl 0
+subs w2, wsp, w2, lsl 2
+subs w2, wsp, w2, sxtw 2
+subs w2, wsp, w2, sxtx
+subs w2, wsp, w2, uxtb
+subs w2, wsp, w2, uxtw
+subs w2, wsp, w2, uxtx 2
+subs w2, wsp, w4
+subs w2, wsp, wzr
+subs w2, wsp, wzr, lsl 0
+subs w2, wsp, wzr, lsl 2
+subs w2, wsp, wzr, sxtx
+subs w2, wsp, wzr, uxtb
+subs w2, wsp, wzr, uxtw
+subs w4, wsp, -3
+subs w4, wsp, 5
+subs w4, wsp, lab
+subs w4, wsp, w2
+subs w4, wsp, w4
+subs w4, wsp, wzr
+subs wzr, wsp, w2
+subs wzr, wsp, w2, sxtx
+subs wzr, wsp, w2, uxtb
+subs wzr, wsp, w2, uxtw
+subs wzr, wsp, w4
+subs wzr, wsp, wzr
+subs wzr, wsp, wzr, sxtx
+subs wzr, wsp, wzr, uxtb
+subs wzr, wsp, wzr, uxtw
+subs x1, sp, 5, lsl 0
+subs x1, sp, lab, lsl 0
+subs x1, sp, w2
+subs x1, sp, w4
+subs x1, sp, wzr
 subs x1, sp, wzr, uxtw
+subs x1, x1, 5, lsl 0
+subs x1, x1, lab, lsl 0
 subs x1, x1, w2, sxtx
 subs x1, x1, x1
+subs x3, sp, w2
+subs x3, sp, w4
+subs x3, sp, wzr
 subs x3, x1, lab
+subs xzr, sp, w2
+subs xzr, sp, w4
+subs xzr, sp, wzr
 subs xzr, x1, wzr, uxtb
 subs xzr, x3, -3
 subs xzr, xzr, xzr, lsl 5
@@ -1707,6 +2427,7 @@ tbnz xzr, 3, lab
 tbz w2, 3, lab
 tbz wzr, 3, lab
 tbz x1, 3, lab
+tbz x1, 5, 8
 tbz x1, 5, lab
 tbz x3, 40, lab
 tbz xzr, 3, lab
@@ -1795,6 +2516,7 @@ umnegl x3, w4, w2
 umnegl x3, wzr, w4
 umnegl xzr, w2, wzr
 umnegl xzr, wzr, w2
+umov w1, v1.h[0]
 umov w2, v1.b[1]
 umov w2, v1.h[2]
 umov w2, v1.s[1]
@@ -1831,6 +2553,7 @@ umull x3, wzr, w4
 umull xzr, w2, w4
 umull xzr, w2, wzr
 umull xzr, wzr, w2
+ushr v0.2d, v1.2d, 64
 uxtb w2, w2
 uxtb w2, w4
 uxtb w2, wzr
@@ -1853,8 +2576,14 @@ uxth w2, w2
 uxth w4, w2
 uxth wzr, w2
 uxth x1, w2
+uxth x1, w4
+uxth x1, wzr
 uxth x3, w2
+uxth x3, w4
+uxth x3, wzr
 uxth xzr, w2
+uxth xzr, w4
+uxth xzr, wzr
 uxtw w2, w2
 uxtw w2, w4
 uxtw w2, wzr
@@ -1875,6 +2604,7 @@ uxtw xzr, w4
 uxtw xzr, wzr
 [operand mismatch -- `...']
 add sp, w2, x1
+add w0, wsp, x1
 add w1, x2, w3, lsl2
 add w2, sp, lab
 add w2, w2, x1
@@ -2152,6 +2882,7 @@ bfi x1, w4, 3, 4
 bfi x1, w4, 5, 5
 bfxil x1, w2, 3, 4
 bfxil x1, w4, 3, 4
+bic x1, w1, 1
 bic x1, x1, w2
 bic x1, x1, w4
 bic x1, x2, w3, lsr2
@@ -2188,6 +2919,7 @@ cmp w2, xzr
 cmp w4, x1
 cmp w4, x3
 cmp w4, xzr
+cmp wsp, x1
 cmp wzr, x1
 cmp wzr, x3
 cmp wzr, xzr
@@ -2264,8 +2996,18 @@ eor xzr, w2, x3
 eor xzr, w4, w2
 eor xzr, w4, w4
 eor xzr, w4, x3
+fcvt b1, s1
+fcvt d1, b1
+fcvt d1, d1
+fcvt d1, q1
+fcvt h1, h1
 fcvt q1, d1
 fcvt q1, s1
+ldnp x1, w2, [x3]
+ldr b1, lab
+ldr h1, =5
+ldr h1, =lab
+ldr h1, lab
 ldrb x1, [x1, 3]
 ldrb x1, [x1, 8]
 ldrb x1, [x1, 8]!
@@ -2302,6 +3044,8 @@ ldrh xzr, [x1, 8]!
 ldrh xzr, [x1, x2]
 ldrh xzr, [x1]
 ldrh xzr, [x1], 8
+ldurb x0, [x1]
+ldursw w0, [x1, 4]
 lsl w2, w2, x1
 lsl w2, w4, x3
 lsl w2, w4, xzr
@@ -2361,6 +3105,7 @@ lsl x3, x3, w2
 lsl x3, x3, w4
 lsl xzr, w2, x1
 lsl xzr, w2, x3
+lslv x0, x1, w2
 lsr w2, w2, x1
 lsr w2, w2, x3
 lsr w2, w4, x1
@@ -2460,8 +3205,14 @@ madd x3, x3, w4, x3
 madd x3, x3, x3, w4
 mneg x1, x1, w2
 mneg x1, x1, w4
+mov sp, w1
+mov sp, wsp
 mov w2, v1.b[1]
 mov w2, v1.h[2]
+mov wsp, x1
+mov x0, w1, lsl 2
+mov x0, wsp
+mov x1, wsp
 msub w2, w2, w4, x1
 msub w2, w4, w4, x3
 msub w2, x1, w2, w4
@@ -2598,6 +3349,7 @@ neg xzr, wzr
 negs w1, x3, lsr2
 negs x1, w2
 negs x1, w4
+ngc x0, w1
 orn x1, x1, w2
 orn x1, x1, w4
 orn x1, x2, w3, ror2
@@ -2662,6 +3414,7 @@ orr x3, x1, wzr
 orr x3, x3, w2
 orr x3, x3, w4
 orr xzr, w2, w4
+ret w1
 ret w2
 ret w4
 ret wzr
@@ -2761,6 +3514,7 @@ strh xzr, [x1, 8]!
 strh xzr, [x1, x2]
 strh xzr, [x1]
 strh xzr, [x1], 8
+sturh x0, [x1, -2]
 sub sp, w2, 5
 sub sp, w4, 5
 sub sp, w4, w2
@@ -2968,11 +3722,13 @@ adds sp, w4, 5
 adds sp, x1, -3
 adds sp, x1, 5
 adds sp, x3, -3
+adds wsp, w0, 1
 adrp sp, 'a'
 adrp sp, -3
 adrp sp, 5
 adrp sp, 70000
 adrp sp, lab
+bfc sp, 3, 4
 bfi sp, x1, 3, 4
 bfi sp, x1, 3, lab
 bfxil sp, x1, 3, 4
@@ -3045,6 +3801,8 @@ ldrsw sp, [x1, w2, uxtw 2]
 ldrsw sp, [x1, x2]
 ldrsw sp, [x1]
 ldrsw sp, [x1], 8
+ldurb d0, [x1]
+lslv sp, x1, x2
 movk sp, 'a'
 movk sp, 5
 movk sp, lab
@@ -3055,6 +3813,7 @@ movz sp, 5
 movz sp, lab
 negs sp, -3
 negs sp, 5
+ngc sp, x1
 ret sp
 sbfiz sp, x1, 3, 4
 sbfiz sp, x1, 3, lab
@@ -3076,6 +3835,7 @@ strh sp, [x1, 8]!
 strh sp, [x1, x2]
 strh sp, [x1]
 strh sp, [x1], 8
+sturb wsp, [x1]
 subs sp, x1, -3
 subs sp, x1, 5
 tbnz sp, 3, lab
@@ -3084,6 +3844,7 @@ tbz sp, 3, lab
 tbz sp, 40, lab
 tst sp, -3
 tst sp, lab
+tst wsp, 1
 ubfiz sp, x1, 3, 4
 ubfiz sp, x1, 3, lab
 ubfx sp, x1, 3, 4
@@ -3093,6 +3854,7 @@ umov sp, v1.d[1]
 ldr d1, [w1]
 ldr s1, [w1]
 ldr w1, [w3, :lo12:lab]
+ldr w1, [wsp]
 ldr w19, [w19]
 ldr w2, [w1]
 ldr w4, [w1]
@@ -3141,6 +3903,7 @@ ldrsw x3, [w1]
 ldrsw xzr, [w1]
 ldur x1, [w2, 8]
 ldur x1, [w2]
+ldurb w0, [w1]
 str d1, [w1]
 str s1, [w1]
 str w2, [w1]
@@ -3172,6 +3935,7 @@ stur x1, [w2]
 [expected an integer or zero register at operand 2 -- `...']
 add xzr, sp, w2
 add xzr, sp, x1
+and w1, wsp, 0xf0
 and x1, sp, -3
 and x1, sp, lab
 ands x1, sp, -3
@@ -3180,12 +3944,15 @@ bfi x1, sp, 3, 4
 bfi x1, sp, 3, lab
 bfxil x1, sp, 3, 4
 bfxil x1, sp, 3, lab
+bic x1, sp, 1
+bics x1, sp, 1
 cinc w2, sp, eq
 cinc x1, sp, eq
 cinv w2, sp, eq
 cinv x1, sp, eq
 cneg w2, sp, eq
 cneg x1, sp, eq
+csel w1, wsp, w2, eq
 csel x1, sp, x1, al
 csel x1, sp, x1, eq
 csinc x1, sp, x1, al
@@ -3204,10 +3971,14 @@ ldp x1, sp, [x1, 16]
 ldp x1, sp, [x1]
 ldpsw x1, sp, [x1, 16]
 ldpsw x1, sp, [x1]
+mul w1, wsp, w2
+neg w1, wsp
+ngc x0, sp
 orr w2, sp, -3
 orr w2, sp, lab
 orr x1, sp, -3
 orr x1, sp, lab
+rorv x0, sp, x2
 sbfiz x1, sp, 3, 4
 sbfiz x1, sp, 3, lab
 sbfx x1, sp, 3, 4
@@ -3243,6 +4014,54 @@ uxtb x3, sp
 uxtb xzr, sp
 uxth w2, sp
 uxth x1, sp
+[constant expression required at operand 3 -- `...']
+asr x1, w2, lab
+asr x1, x1, lab
+bfc x0, 1, lab
+bfi x1, x1, lab, 4
+bfi x1, x1, lab, lab
+bfxil x1, x1, lab, 4
+bfxil x1, x1, lab, lab
+ccmn x1, w2, lab, eq
+ccmn x1, x1, lab, eq
+ccmp x1, w2, lab, eq
+ccmp x1, x1, lab, eq
+fcvtzs x1, d1, lab
+fcvtzs x1, s1, lab
+fcvtzu x1, d1, lab
+fcvtzu x1, s1, lab
+lsl w4, w2, lab
+lsl w4, x3, lab
+lsl x1, w2, lab
+lsl x1, x1, lab
+lsl x1, x2, lab*2
+lsl x1, x3, :lo12:lab
+lsl x3, x1, lab
+lsl xzr, x3, lab
+lsr w2, x1, lab
+lsr w4, w4, lab
+lsr x1, w2, lab
+lsr x1, x1, lab
+ror x1, w2, lab
+ror x1, x1, lab
+sbfiz x1, x1, lab, 4
+sbfiz x1, x1, lab, lab
+sbfx x1, x1, lab, 4
+sbfx x1, x1, lab, lab
+scvtf d1, w2, lab
+scvtf d1, x1, lab
+shll v0.8h, v1.8b, lab
+shrn v0.8b, v1.8h, lab+4
+sqshl v0.4s, v1.4s, lab
+sshll v0.8h, v1.8b, lab
+sshr d0, d1, lab
+sshr v0.4s, v1.4s, lab
+ubfiz x1, x1, lab, 4
+ubfiz x1, x1, lab, lab
+ubfx x1, x1, lab, 4
+ubfx x1, x1, lab, lab
+ucvtf d1, w2, lab
+ucvtf d1, x1, lab
 [integer register expected in the extended/shifted operand register at operand 2 -- `...']
 cmn wzr, 'a'
 cmn wzr, -3
@@ -3260,6 +4079,7 @@ cmp xzr, 'a'
 cmp xzr, -3
 cmp xzr, 5
 cmp xzr, lab
+mvn x1, 1
 neg w2, 'a'
 neg w2, -3
 neg w2, 5
@@ -3286,46 +4106,6 @@ neg xzr, 5
 neg xzr, lab
 negs x1, -3
 negs x1, 5
-[constant expression required at operand 3 -- `...']
-asr x1, w2, lab
-asr x1, x1, lab
-bfi x1, x1, lab, 4
-bfi x1, x1, lab, lab
-bfxil x1, x1, lab, 4
-bfxil x1, x1, lab, lab
-ccmn x1, w2, lab, eq
-ccmn x1, x1, lab, eq
-ccmp x1, w2, lab, eq
-ccmp x1, x1, lab, eq
-fcvtzs x1, d1, lab
-fcvtzs x1, s1, lab
-fcvtzu x1, d1, lab
-fcvtzu x1, s1, lab
-lsl w4, w2, lab
-lsl w4, x3, lab
-lsl x1, w2, lab
-lsl x1, x1, lab
-lsl x1, x3, :lo12:lab
-lsl x3, x1, lab
-lsl xzr, x3, lab
-lsr w2, x1, lab
-lsr w4, w4, lab
-lsr x1, w2, lab
-lsr x1, x1, lab
-ror x1, w2, lab
-ror x1, x1, lab
-sbfiz x1, x1, lab, 4
-sbfiz x1, x1, lab, lab
-sbfx x1, x1, lab, 4
-sbfx x1, x1, lab, lab
-scvtf d1, w2, lab
-scvtf d1, x1, lab
-ubfiz x1, x1, lab, 4
-ubfiz x1, x1, lab, lab
-ubfx x1, x1, lab, 4
-ubfx x1, x1, lab, lab
-ucvtf d1, w2, lab
-ucvtf d1, x1, lab
 [unexpected register type at operand 1 -- `...']
 fcvtas sp, d1
 fcvtas sp, s1
@@ -3348,8 +4128,14 @@ fcvtzs sp, s1
 fcvtzu sp, d1
 fcvtzu sp, s1
 fmov sp, v1.d[1]
+ldnp sp, x2, [x3]
 ldp sp, x1, [x1, 16]
 ldp sp, x1, [x1]
+ldr sp, =lab
+ldr sp, [x1]
+ldr sp, lab
+ldr wsp, =lab
+ldr wsp, [x1]
 neg sp, 'a'
 neg sp, -3
 neg sp, 5
@@ -3362,6 +4148,7 @@ neg sp, x3
 neg sp, xzr
 stp sp, x1, [x1, 16]
 stp sp, x1, [x1]
+str wsp, [x1]
 [integer register expected in the extended/shifted operand register at operand 3 -- `...']
 add w4, wzr, 5
 add w4, xzr, lab
@@ -3381,9 +4168,16 @@ and wzr, x1, -3
 and xzr, w2, -3
 and xzr, x1, -3
 and xzr, x1, lab
+bic xzr, x1, 1
+bics w0, w1, -2
+bics x0, x1, 5
+bics xzr, x1, 1
+eon x1, x2, 1
 eor xzr, w2, -3
 eor xzr, x1, -3
 eor xzr, x1, lab
+orn w1, w2, 0xfe
+orn x1, x2, 1
 orr xzr, x1, -3
 orr xzr, x1, lab
 sub w2, wzr, 5
@@ -3415,6 +4209,7 @@ ldrsw x1, [xzr, 8]
 ldrsw x1, [xzr]
 ldur x1, [xzr, 8]
 ldur x1, [xzr]
+ldurb w0, [xzr]
 st1 {v1.4s}, [xzr]
 st1 {v1.4s}, [xzr], 16
 str x1, [xzr, 8]
@@ -3425,9 +4220,40 @@ strh x1, [xzr, 8]
 strh x1, [xzr]
 stur x1, [xzr, 8]
 stur x1, [xzr]
+[unexpected characters following instruction at operand 2 -- `...']
+fcmp d1, (0)
+fcmpe s1, (0)
+fmov d1, 1+1
+fmov s1, 4-2
+mov sp, x1, lsl 0
+mov sp, x1, lsl 2
+mov sp, x1, uxtx
+mov w0, w1, uxtw
+mov w0, wsp, lsl 1
+mov w1, w2, lsl
+mov w1, w2, w3
+mov x0, 5, lsl 0
+mov x0, 5, lsl 16
+mov x0, 5, lsl 2
+mov x0, 5, uxtx
+mov x0, d1, lsl 2
+mov x0, lab, lsl 2
+mov x0, sp, lsl 0
+mov x0, sp, lsl 2
+mov x0, sp, uxtx
+mov x0, w1, sxtw
+mov x0, w1, uxtw
+mov x0, x1, 5
+mov x0, x1, lsl
+mov x0, x1, lsl 2, 3
+mov x0, x1, sxtw
+mov x0, x1, sxtw 2
+mov x0, x1, uxtx
+mov x0, x1, x2
 [expected an integer register or SVE vector register at operand 1 -- `...']
 adr sp, lab
 adr sp, lab+4
+eon sp, x1, 1
 sxtb sp, sp
 sxtb sp, w2
 sxtb sp, w4
@@ -3481,6 +4307,8 @@ sub x3, x3, w4
 subs x1, x1, w2
 subs x1, x1, w4
 [invalid offset register at operand 2 -- `...']
+ldr w1, [x1, wsp, uxtw]
+ldr w1, [x1, wsp]
 ldr x1, [x1, sp, lsl 3]
 ldr x1, [x1, sp]
 ldrb x1, [x1, sp, lsl 0]
@@ -3499,6 +4327,38 @@ strb x1, [x1, sp, lsl 0]
 strb x1, [x1, sp]
 strh x1, [x1, sp, lsl 0]
 strh x1, [x1, sp]
+[constant expression required at operand 4 -- `...']
+bfi x1, w2, 3, lab
+bfi x1, x1, 3, lab
+bfxil x1, w2, 3, lab
+bfxil x1, x1, 3, lab
+ext v0.8b, v1.8b, v2.8b, lab
+extr x1, x1, x1, lab
+extr x1, x1, xzr, lab
+sbfiz x1, w2, 3, lab
+sbfiz x1, x1, 3, lab
+sbfx x1, w2, 3, lab
+sbfx x1, x1, 3, lab
+ubfiz x1, w2, 3, lab
+ubfiz x1, x1, 3, lab
+ubfx x1, w2, 3, lab
+ubfx x1, x1, 3, lab
+[immediate cannot be moved by a single instruction]
+mov sp, 'a'
+mov sp, 0
+mov sp, 5
+mov w0, -4294967297
+mov w0, 0x100000001
+mov w0, 0x1ffffffff
+mov w0, 0x5555555555555555
+mov w0, 4294967296
+mov w0, 4294967297
+mov wsp, -1
+mov wsp, 0
+mov wsp, 5
+mov wzr, 858993459
+mov xzr, 0x5555555555555555
+mov xzr, 67108863
 ['LSL' operator not allowed at operand 3 -- `...']
 add x1, x1, w2, lsl 0
 add x1, x1, w2, lsl 2
@@ -3514,21 +4374,6 @@ sub x1, x1, w2, lsl 0
 sub x1, x1, w2, lsl 2
 subs x1, x1, w2, lsl 0
 subs x1, x1, w2, lsl 2
-[constant expression required at operand 4 -- `...']
-bfi x1, w2, 3, lab
-bfi x1, x1, 3, lab
-bfxil x1, w2, 3, lab
-bfxil x1, x1, 3, lab
-extr x1, x1, x1, lab
-extr x1, x1, xzr, lab
-sbfiz x1, w2, 3, lab
-sbfiz x1, x1, 3, lab
-sbfx x1, w2, 3, lab
-sbfx x1, x1, 3, lab
-ubfiz x1, w2, 3, lab
-ubfiz x1, x1, 3, lab
-ubfx x1, w2, 3, lab
-ubfx x1, x1, 3, lab
 [expected a 64-bit base register at operand 3 -- `...']
 ldnp d1, d2, [w2, 16]
 ldnp d1, d2, [w2]
@@ -3544,6 +4389,34 @@ stp x1, x1, [w1]
 stp x1, x1, [w2, 16]
 stp x1, x1, [w2]
 stp x3, x3, [w1]
+[extending shift is not permitted at operand 2 -- `...']
+cmn xzr, x1, sxtw 2
+cmn xzr, x1, uxtw
+cmp xzr, x1, sxtw 2
+cmp xzr, x1, uxtw
+mov w6, xzr, uxtw 2
+mov wzr, w1, sxtw
+mov wzr, w1, uxtb
+mov xzr, x1, sxtx 1
+mov xzr, x1, uxtx
+neg x1, x1, sxtw 2
+neg x1, x1, uxtw
+negs x1, x1, sxtw 2
+negs x1, x1, uxtw
+[immediate out of range at operand 3 -- `...']
+and w0, w1, -4294967297
+and w0, w1, 0x00000001000000ff
+and w0, w1, 0x1ffffff00
+and w0, w1, 0xff000000ff
+ands w0, w1, 0x100000001
+bic w0, w1, 0x100000001
+bic w1, w2, 0xffffffff
+bic w1, w3, 'a'
+bic w1, w3, 5
+bic x1, x2, -1
+bic x1, x2, 0
+eor w0, w1, 0x100000001
+orr w0, w1, 0x100000001
 [missing extend operator at operand 2 -- `...']
 cmn x1, w2
 cmn x1, w4
@@ -3558,6 +4431,19 @@ cmp x3, w2
 cmp x3, w21
 cmp x3, w4
 cmp x3, wzr
+[invalid operands (.text and *ABS* sections) for `*']
+add x1, x2, lab*2
+cmp x1, lab*2
+ldp x1, x2, [x3, lab*2]
+ldr x1, [x2, lab*2]
+ldrb w1, [x2, lab*2]
+mov w1, lab*2
+mov x1, (lab)*2
+mov x1, .*2
+mov x1, lab*2
+movz x1, lab*2
+sub x1, x2, lab*2
+svc lab*2
 [extend operator expected at operand 3 -- `...']
 add x1, x1, w2, asr 2
 add x1, x1, w2, lsr 2
@@ -3573,6 +4459,7 @@ subs x1, x1, w2, lsr 2
 [invalid base register at operand 3 -- `...']
 ldnp d1, d2, [xzr, 16]
 ldnp d1, d2, [xzr]
+ldnp x1, x2, [xzr]
 ldp x1, x1, [xzr, 16]
 ldp x1, x1, [xzr]
 ldpsw x1, x1, [xzr, 16]
@@ -3600,15 +4487,36 @@ csinv x1, x1, sp, al
 csinv x1, x1, sp, eq
 csneg x1, x1, sp, al
 csneg x1, x1, sp, eq
-[extending shift is not permitted at operand 2 -- `...']
-cmn xzr, x1, sxtw 2
-cmn xzr, x1, uxtw
-cmp xzr, x1, sxtw 2
-cmp xzr, x1, uxtw
-neg x1, x1, sxtw 2
-neg x1, x1, uxtw
-negs x1, x1, sxtw 2
-negs x1, x1, uxtw
+lsrv x0, x1, sp
+[invalid floating-point constant at operand 2 -- `...']
+fmov d0, Xzr
+fmov d1, 'a'
+fmov d1, (1+1)
+fmov d1, inf
+fmov d1, lab
+fmov s1, lab
+fmov s1, wsp
+fmov v1.2d, (1+1)
+fmov v1.4s, lab
+[unexpected register in the immediate operand at operand 3 -- `...']
+add x0, sp, wsp
+add x0, x1, w2, Sxtw 2
+add x0, x1, w2, Uxtb
+add x0, x1, w2, uXtw
+add x0, x1, wsp
+add x0, x1, wsp, uxtw
+add x0, x1, x2, Lsl 2
+add x0, x1, x2, lSl 2
+and x0, x1, x2, Ror 2
+[expected an integer or stack pointer register at operand 2 -- `...']
+add sp, xzr, w2
+add sp, xzr, x1
+add wsp, wzr, 1
+mov sp, v1.d[1]
+mov sp, xzr
+mov wsp, wzr
+sub sp, xzr, w2
+sub sp, xzr, x1
 [extending shift is not permitted at operand 3 -- `...']
 add x1, xzr, x1, sxtw 2
 add x1, xzr, x1, uxtw
@@ -3618,55 +4526,70 @@ sub x1, xzr, x1, sxtw 2
 sub x1, xzr, x1, uxtw
 subs x1, xzr, x1, sxtw 2
 subs x1, xzr, x1, uxtw
-[expected an integer or stack pointer register at operand 2 -- `...']
-add sp, xzr, w2
-add sp, xzr, x1
-mov sp, v1.d[1]
-mov sp, xzr
-sub sp, xzr, w2
-sub sp, xzr, x1
+[unexpected characters following instruction at operand 1 -- `...']
+ret lr, x1
+ret x1,
+ret x1, 5
+ret x1, x2
+svc 0,
+svc 0, 1
+svc 0, x1
+[constant expression required at operand 2 -- `...']
+bfc x0, lab, 1
+ccmn x1, sp, 3, eq
+ccmn x1, sp, lab, eq
+ccmp x1, lab*2, 0, eq
+ccmp x1, sp, 3, eq
+ccmp x1, sp, lab, eq
+[expected an integer or predicate register at operand 1 -- `...']
+ands sp, x1, -3
+ands sp, x1, lab
+ands wsp, w1, 1
+bics sp, x1, 1
+bics sp, x1, x2
+[expected an integer register or Advanced SIMD vector register at operand 2 -- `...']
+dup v1.2d, sp
+ins v1.d[1], sp
+mov v1.d[1], sp
+mov wzr, wsp
+mov xzr, sp
 [extend operator expected at operand 2 -- `...']
 cmn x1, w2, asr 2
 cmn x1, w2, lsr 2
 cmp x1, w2, asr 2
 cmp x1, w2, lsr 2
 cmp x2, w3, lsr2
-[invalid floating-point constant at operand 2 -- `...']
-fmov d1, (1+1)
-fmov d1, lab
-fmov s1, lab
-fmov v1.2d, (1+1)
-fmov v1.4s, lab
-[constant expression required at operand 2 -- `...']
-ccmn x1, sp, 3, eq
-ccmn x1, sp, lab, eq
-ccmp x1, sp, 3, eq
-ccmp x1, sp, lab, eq
-[expected an integer register or Advanced SIMD vector register at operand 2 -- `...']
-dup v1.2d, sp
-ins v1.d[1], sp
-mov v1.d[1], sp
-mov xzr, sp
 [immediate value out of range 0 to 65535 at operand 1 -- `...']
 svc -1
 svc -3
+svc 4294967296
 svc 65536
 svc 70000
+[invalid condition at operand 4 -- `...']
+ccmp x1, 1, 0, Eq
+csel x0, x1, x2, Eq
+fccmp d0, d1, 0, Gt
+fcsel d0, d1, d2, Gt
 [invalid expression in the address at operand 2 -- `...']
 ldr d1, [x3], :lo12:lab
 ldr x1, [x3], :lo12:lab
 ldrb w2, [x3], #:lo12:lab
 str w2, [x3], :lo12:lab
+[relocation not allowed at operand 2 -- `...']
+ldr x1, [x3, :lo12:lab]!
+ldur x1, [x3, :lo12:lab]
+ldurb w0, [x1, :lo12:lab]
+stur w1, [x3, :lo12:lab]
 [shift amount out of range 0 to 16 at operand 2 -- `...']
 movk w2, 5, lsl 32
 movk wzr, 5, lsl 32
 movz w2, 5, lsl 32
 movz wzr, 5, lsl 32
-[unexpected characters following instruction at operand 2 -- `...']
-fcmp d1, (0)
-fcmpe s1, (0)
-fmov d1, 1+1
-fmov s1, 4-2
+[shift operator expected at operand 2 -- `...']
+ldr x0, [x1, w2, Sxtw]
+ldr x0, [x1, x2, Lsl 3]
+movi v0.4s, 1, Lsl 8
+movz x0, 1, Lsl 16
 [unexpected register type at operand 2 -- `...']
 scvtf d1, sp
 scvtf s1, sp
@@ -3676,25 +4599,44 @@ ucvtf s1, sp
 adds x1, x3, :lo12:lab
 and x1, x3, :lo12:lab
 sub x1, x3, :lo12:lab
-[relocation not allowed at operand 2 -- `...']
-ldr x1, [x3, :lo12:lab]!
-ldur x1, [x3, :lo12:lab]
-stur w1, [x3, :lo12:lab]
+[immediate zero expected at operand 2 -- `...']
+fcmp d0, -0.0
+fcmp d0, 1.0
+fcmp d1, 1-1
 [bad expression at operand 2 -- `...']
 cmp x3, :lo12:lab
 mov x1, :lo12:lab
-[expected an integer or predicate register at operand 1 -- `...']
-ands sp, x1, -3
-ands sp, x1, lab
-[immediate cannot be moved by a single instruction]
-mov sp, 'a'
-mov sp, 5
+[immediate out of range at operand 2 -- `...']
+tst w0, 0x100000001
+tst w0, 0x5555555555555555
+[invalid condition at operand 2 -- `...']
+cset x0, Ne
+csetm x0, Eq
+[invalid condition at operand 3 -- `...']
+cinc x0, x1, Eq
+cneg x0, x1, Eq
+[invalid operand (.text section) for `-']
+add x1, x2, -lab
+mov x1, -lab
 [relocation not allowed at operand 3 -- `...']
 ldp x1, x2, [x3, :lo12:lab]
 stp x1, x2, [x3, :lo12:lab]
-[immediate zero expected at operand 2 -- `...']
-fcmp d1, 1-1
+[unexpected characters following instruction -- `...']
+nop 5
+nop x1
 [invalid expression in the address at operand 3 -- `...']
 ldp x1, x3, [x3], :lo12:lab
+[invalid operand (.text section) for `~']
+mov x1, ~lab
+[invalid operands (.text and *ABS* sections) for `<<']
+mov x1, lab<<1
+[missing immediate expression at operand 1 -- `...']
+svc
+[shift operator expected at operand 3 -- `...']
+add x0, x1, 1, Lsl 12
 [this relocation modifier is not allowed on this instruction at operand 2 -- `...']
 movz x1, :lo12:lab
+[unexpected register in the immediate operand at operand 2 -- `...']
+cmp w1, wsp
+[unknown mnemonic `wsp' -- `...']
+wsp
