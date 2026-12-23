@@ -466,7 +466,7 @@ fn fp_to_int_saturates_at_the_destination_width() {
     // zero in every mode, signed or not. Values from csarm's fp_to_int
     // probe; 5e9 needs a `.double` because no FMOV immediate reaches it.
     let src = r#"
-.rodata
+.section .rodata
 big:    .double 5e9
 huge:   .double 1e30
 
