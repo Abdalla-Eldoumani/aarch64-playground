@@ -67,6 +67,7 @@ describe("RecentPrograms", () => {
       { id: "f", name: "same minute", body: "f", savedAt: at },
       { id: "g", name: "same minute", body: "g", savedAt: at + 1 },
       { id: "h", name: "x".repeat(48), body: "h", savedAt: at, files: [file(`${"y".repeat(60)}.s`)] },
+      { id: "i", name: "word ".repeat(9).trim(), body: "i", savedAt: at, files: [file("any.s")] },
     ];
     render(<RecentPrograms entries={entries} onLoad={() => {}} onClear={() => {}} />);
     openList();
@@ -76,6 +77,7 @@ describe("RecentPrograms", () => {
     expect(labels[4]).toMatch(/^x+, .*11.09/);
     expect(labels[5]).toMatch(/^same minute, .* #6$/);
     expect(labels[7]).toMatch(/^x+ \+ 1 file$/);
+    expect(labels[8]).toMatch(/^(word )+\+ any\.s$/);
     expect(new Set(labels).size).toBe(labels.length);
     // One line of a 375px phone's list.
     expect(Math.max(...labels.map((label) => label.length))).toBeLessThanOrEqual(48);
