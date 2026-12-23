@@ -210,9 +210,12 @@ fn encode_log_imm(ops: &[&str], opc: u32, ln: usize) -> Result<u32, EmuError> {
 /// The refusal of a number no logical instruction can hold, in GAS's words.
 fn not_a_pattern(name: &str, ops: &[&str], ln: usize) -> EmuError {
     let number = ops[ops.len() - 1].trim_start_matches('#');
+    let width = if parse_register(ops[0], ln).is_ok_and(|(_, x)| x) { 'x' } else { 'w' };
+    // A register the line does not use.
+    let spare = if ops[..ops.len() - 1].iter().any(|op| op.contains('9')) { 10 } else { 9 };
     let advice = format!(
         "{name} takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and {number} is not one: put it \
-         in a register first (`ldr x9, ={number}`, or w9 beside w registers)"
+         in a register first, with `ldr {width}{spare}, ={number}`, and use that"
     );
     gas_refusal(ln, &format!("immediate out of range at operand {}", ops.len()), name, ops, &advice)
 }
@@ -581,7 +584,7 @@ mod tests {
         assert_eq!(x, 0x927F_F820);
         // A genuinely invalid pattern names the remedy.
         let err = assemble("AND W0, W1, #0x12345").unwrap_err();
-        assert!(err.to_string().contains("ldr x9, =0x12345"), "was: {err}");
+        assert!(err.to_string().contains("ldr w9, =0x12345"), "was: {err}");
     }
 
     // -- sign / zero extension --
