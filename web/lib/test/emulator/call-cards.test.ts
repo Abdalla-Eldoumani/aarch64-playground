@@ -490,6 +490,40 @@ main:
   });
 });
 
+describe("scanf in every size, and text the input cuts short (scanf-sizes.s)", () => {
+  it("%hhd, %hd and %zd in their own widths, %o in decimal, %p in hex", () => {
+    const card = after(load(fixture("scanf-sizes.s"), "-3 -300 5 17 0x1f abc12345\n"), 36);
+    expect(texts(card)).toEqual([
+      "%hhd stored -3 at byte_m, the address in x1",
+      "%hd stored -300 at half_m, the address in x2",
+      "%zd stored 5 at size_m, the address in x3",
+      "%o stored 15 at octal_m, the address in x4",
+      "%p stored 0x1f at ptr_m, the address in x5",
+    ]);
+  });
+
+  it("a %[ by its letters, %n by its count, and a %5c the input ends in", () => {
+    const p = load(fixture("scanf-sizes.s"), "-3 -300 5 17 0x1f abc12");
+    p.emu.close_stdin();
+    const card = after(p, 43);
+    expect(card.rows).toEqual([
+      { text: '%[a-z] stored "abc" at word_m, the address in x1', problem: null },
+      { text: "%n stored 4 at count_m, the address in x2", problem: null },
+      {
+        text: '%5c stored "12" at after_m, the address in x3',
+        problem: "The input ended before the field was full, so scanf does not count it.",
+      },
+    ]);
+    expect(card.outcome).toBe("returned 1 in w0");
+  });
+
+  it("a -1 after input that was read says there was no value to count", () => {
+    const p = load(LOCALS.replace('"%d %d"', '"%*d%d"'), "7\n");
+    p.emu.close_stdin();
+    expect(after(p, 36).outcome).toBe("returned -1 in w0: the input ended before there was a value to count");
+  });
+});
+
 describe("where a stored value went", () => {
   // read_one(x0 = &n) is handed main's local; its own frame is the innermost,
   // so the slot is named with its owner instead of an fp offset.
