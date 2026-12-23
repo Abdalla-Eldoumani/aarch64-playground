@@ -383,6 +383,30 @@ describe("replacing the code in main.asm", () => {
   });
 });
 
+describe("leaving the page", () => {
+  const SAVED = "aarch64-playground:auto-save:current";
+
+  it("keeps the saved program under one that was loaded a moment ago and not touched", async () => {
+    window.localStorage.setItem(SAVED, "// my work\nret\n");
+    const { ref } = await mountFull(makeHub(), "// my work\nret\n");
+    act(() => ref.current!.loadProgram({ source: "// an example\nret\n" }));
+    expect(ref.current!.getSource()).toBe("// an example\nret\n");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(SAVED)).toBe("// my work\nret\n");
+  });
+
+  it("keeps the saved program under a file imported a moment ago", async () => {
+    window.localStorage.setItem(SAVED, "// my work\nret\n");
+    const { ref } = await mountFull(makeHub(), "// my work\nret\n");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const input = document.querySelector<HTMLInputElement>('input[type="file"][data-import-input]')!;
+    fireEvent.change(input, { target: { files: [new File(["// imported\nret\n"], "main.s", { type: "text/plain" })] } });
+    await waitFor(() => expect(ref.current!.getSource()).toBe("// imported\nret\n"));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(SAVED)).toBe("// my work\nret\n");
+  });
+});
+
 describe("replacing the code in a helper tab", () => {
   const HELPER = "// my helper\nret\n";
 
