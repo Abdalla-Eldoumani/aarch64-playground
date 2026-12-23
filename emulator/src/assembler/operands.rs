@@ -340,7 +340,7 @@ pub(super) enum AddressingMode {
     },
 }
 
-fn looks_like_register(s: &str) -> bool {
+pub(super) fn looks_like_register(s: &str) -> bool {
     let s = s.trim();
     if s.is_empty() {
         return false;
