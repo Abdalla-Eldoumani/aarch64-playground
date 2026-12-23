@@ -284,7 +284,8 @@ export function EmbeddableCore({
       // and all; repeats do not stack up there.
       const open = openProgram();
       if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, payload);
-      siteProgramRef.current = payload.site ? payload : null;
+      const isSites = payload.site || (payload.stem !== undefined && !payload.kept);
+      siteProgramRef.current = isSites ? payload : null;
       // A new program starts on a clean machine, breakpoints included: reset
       // keeps them for the same program, but a shorter new one could inherit
       // dots no click can reach.
