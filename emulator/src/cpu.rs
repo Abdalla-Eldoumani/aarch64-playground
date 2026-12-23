@@ -62,11 +62,10 @@ pub use crate::layout::{
 pub const MAX_TOTAL_STEPS: u64 = 10_000_000;
 
 /// Calm, plain-language abort surfaced through the result `error` field
-/// when a store would allocate past `memory::MAX_MAPPED_PAGES`.
+/// when a store would allocate past `memory::MAX_MAPPED_PAGES`. No loaded
+/// program meets that, so the text gives no advice.
 pub const MEMORY_CAP_MESSAGE: &str = "stopped: the program asked for more memory than \
-     the playground gives it (8 MiB of stack and 16 MiB of heap). Check for a loop that \
-     stores past the end of an array, a malloc inside a loop with no free, or a frame \
-     size computed from a value that was never initialized";
+     the playground gives it (8 MiB of stack and 16 MiB of heap)";
 
 // The ceiling is reported in millions because ten million printed in
 // full is a digit string a student has to count. This keeps the division

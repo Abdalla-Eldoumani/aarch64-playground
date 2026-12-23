@@ -998,9 +998,7 @@ fn the_memory_cap_message_reads_in_full_and_quotes_the_layout_sizes() {
     assert_eq!(
         MEMORY_CAP_MESSAGE,
         "stopped: the program asked for more memory than the playground gives it (8 MiB of \
-         stack and 16 MiB of heap). Check for a loop that stores past the end of an array, a \
-         malloc inside a loop with no free, or a frame size computed from a value that was \
-         never initialized"
+         stack and 16 MiB of heap)"
     );
     // The text spells the sizes out rather than formatting them, so this keeps it true.
     use crate::hosted::heap::{HEAP_BASE, HEAP_LIMIT};
