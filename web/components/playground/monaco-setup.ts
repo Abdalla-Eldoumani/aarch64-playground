@@ -21,29 +21,27 @@ let monacoLoad: Promise<void> | null = null;
 
 // A page that is still here this long after it began to leave is staying.
 const LEAVE_MS = 10_000;
+let leaving = false;
 
-/** A browser calls off what a page still loads as soon as the page begins to
- *  leave, and Safari and Firefox tell the dying page that its worker failed.
- *  Such an error waits, and is reported only if the page is still here. */
+/** A browser calls off what a page still loads when the page is left, and
+ *  Safari and Firefox tell the dying page that its worker failed. Such an
+ *  error waits, and is reported only if the page is still here. */
 function holdErrorsWhileLeaving(worker: Worker): void {
-  const loading = new AbortController();
-  const { signal } = loading;
-  let leaving = false;
-  // pagehide comes after the error, so only beforeunload is early enough.
-  window.addEventListener("beforeunload", () => { leaving = true; }, { signal });
-  worker.addEventListener("message", () => loading.abort(), { signal });
   worker.addEventListener("error", (event) => {
     if (!leaving) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     setTimeout(() => {
-      throw new Error("the editor's worker did not load", { cause: event });
+      throw new Error("the editor's worker failed", { cause: event });
     }, LEAVE_MS);
-  }, { signal });
+  });
 }
 
 export function loadMonaco(): Promise<void> {
   monacoLoad ??= (async () => {
+    // Heard before the worker is made, since a page that has begun to leave can
+    // still make one, and not on pagehide, which comes after the error.
+    window.addEventListener("beforeunload", () => { leaving = true; });
     // Monaco reads this global lazily, when it first needs a worker. The
     // base editor worker is the only one to wire up (no language services),
     // and it is bundled from the package for the same offline reason.
