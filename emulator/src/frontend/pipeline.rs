@@ -1317,6 +1317,9 @@ fn lower_operands(line: &str, pc: u64, layout: &Layout, ln: usize) -> Result<Str
 /// `None` for a number it knows by then.
 fn named_operand(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: usize) -> Option<Named> {
     let tokens = lex(operand.trim_start_matches('#'), line).ok()?;
+    if tokens.iter().any(|t| matches!(t.kind, TokenKind::FloatLit(_))) {
+        return None; // the encoder's to read
+    }
     let addresses: Vec<&Token> = tokens.iter().filter(|t| is_address(t, layout, line)).collect();
     if addresses.is_empty() {
         return (!layout.knows(&tokens, line)).then_some(Named::Later);
