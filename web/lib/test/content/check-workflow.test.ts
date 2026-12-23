@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -155,7 +156,16 @@ describe("check.yml", () => {
     const count = (browser: string, only: string[]) => {
       const env = { ...process.env, BROWSER: browser, ONLY: "", NEW: "" };
       const args = [path.join(ROOT, "scripts/features/run.mjs"), "--list", ...only];
-      return Number(/^(\d+) checks/m.exec(execFileSync(process.execPath, args, { env, encoding: "utf8" }))?.[1]);
+      const dir = mkdtempSync(path.join(tmpdir(), "features-"));
+      const list = openSync(path.join(dir, "list"), "w");
+      try {
+        // Into a file: the runner exits on its last line, the count, and a pipe that is full by then drops it.
+        execFileSync(process.execPath, args, { env, stdio: ["ignore", list, "inherit"] });
+        return Number(/^(\d+) checks/m.exec(readFileSync(path.join(dir, "list"), "utf8"))?.[1]);
+      } finally {
+        closeSync(list);
+        rmSync(dir, { recursive: true, force: true });
+      }
     };
     expect([...new Set(parts.map((part) => part.browser))].sort(), "the browsers").toEqual(["chromium", "firefox", "webkit"]);
     for (const browser of ["chromium", "firefox", "webkit"]) {

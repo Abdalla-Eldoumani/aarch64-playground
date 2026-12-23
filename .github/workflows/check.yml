@@ -475,9 +475,9 @@ jobs:
         timeout-minutes: 12
         env:
           BROWSER: ${{ matrix.browser }}
-          # The runner has four cores. Four WebKits at once draw too slowly on
-          # them for what the checks wait for; four of the others do not.
-          JOBS: ${{ matrix.browser == 'webkit' && 2 || 4 }}
+          # Half the runner's cores: with a browser on each of the four, some
+          # pages were too slow for what the checks wait for.
+          JOBS: "2"
           OUT: ${{ runner.temp }}/features
         run: node scripts/features/run.mjs ${{ matrix.areas }}
 
