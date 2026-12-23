@@ -9,16 +9,16 @@
 
 use std::collections::HashMap;
 
-use crate::assembler;
+use crate::assembler::{self, Named};
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
 use crate::errors::EmuError;
-use crate::frontend::expr::evaluate;
+use crate::frontend::expr::{evaluate, evaluate_placed, Placed};
 use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
 use crate::frontend::parser::parse;
 use crate::frontend::sections::{align_padding, Item, Program, SectionKind};
 use crate::hosted::HostTable;
-use crate::layout::{ARGV_BASE, HOST_STUB_WINDOW};
+use crate::layout::HOST_STUB_WINDOW;
 
 /// Result of a hosted-assembly run. `writes` is an ordered list of
 /// (address, bytes) pairs that the loader applies verbatim.
@@ -71,8 +71,9 @@ type PoolKey = (String, Option<u64>);
 /// positional: a use takes the nearest definition above it, or the first
 /// one when it sits above them all (verified against aarch64-linux-gnu-as).
 /// So two files in one workspace can each write `len = . - msg`. Labels
-/// stay file-wide, as in GAS.
-type EquateDefs = HashMap<String, Vec<Vec<(usize, u64)>>>;
+/// stay file-wide, as in GAS. The value of `p = label` is an address, as the
+/// label is.
+type EquateDefs = HashMap<String, Vec<Vec<(usize, Placed)>>>;
 
 /// The value `name` holds at 1-based source `line`. Equates resolve
 /// positionally; labels, host stubs and trampolines come from the flat
@@ -83,12 +84,17 @@ fn symbol_at(
     symbols: &HashMap<String, u64>,
     equates: &EquateDefs,
 ) -> Option<i64> {
-    let Some(runs) = equates.get(name) else {
-        return symbols.get(name).map(|v| *v as i64);
-    };
+    match equates.get(name) {
+        Some(runs) => equate_at(runs, line).map(|(value, _)| value),
+        None => symbols.get(name).map(|v| *v as i64),
+    }
+}
+
+/// What the definitions of one equate make of it at 1-based source `line`.
+fn equate_at(runs: &[Vec<(usize, Placed)>], line: usize) -> Option<Placed> {
     // The last definition at or above `line` in each run; among runs, the
     // nearest line, and on a tie the later run, as it was recorded later.
-    let mut best: Option<(usize, u64)> = None;
+    let mut best: Option<(usize, Placed)> = None;
     for run in runs {
         let i = run.partition_point(|(at, _)| *at <= line);
         if let Some(&(at, value)) = i.checked_sub(1).map(|i| &run[i]) {
@@ -97,17 +103,30 @@ fn symbol_at(
             }
         }
     }
-    match best {
-        Some((_, value)) => Some(value as i64),
-        // Above every definition: GAS resolves a forward reference to the
-        // first binding the symbol receives.
-        None => first_equate(runs).map(|v| v as i64),
-    }
+    // Above every definition: GAS resolves a forward reference to the
+    // first binding the symbol receives.
+    best.or_else(|| first_equate(runs)).map(|(_, value)| value)
 }
 
-/// The value recorded first on the lowest line a name is defined on.
-fn first_equate(runs: &[Vec<(usize, u64)>]) -> Option<u64> {
-    runs.iter().map(|run| run[0]).min_by_key(|(at, _)| *at).map(|(_, v)| v)
+/// The definition recorded first on the lowest line a name is defined on.
+fn first_equate(runs: &[Vec<(usize, Placed)>]) -> Option<(usize, Placed)> {
+    runs.iter().map(|run| run[0]).min_by_key(|(at, _)| *at)
+}
+
+/// What a name stands for at 1-based source `line`: a number, or an address
+/// with the start of its section.
+fn place(
+    name: &str,
+    line: usize,
+    symbols: &HashMap<String, u64>,
+    equates: &EquateDefs,
+    label_offsets: &HashMap<String, u64>,
+) -> Option<Placed> {
+    if let Some(runs) = equates.get(name) {
+        return equate_at(runs, line);
+    }
+    let at = *symbols.get(name)? as i64;
+    Some((at, label_offsets.get(name).map_or(0, |offset| at - *offset as i64)))
 }
 
 /// Record one resolved equate definition. The flat table keeps the FIRST
@@ -117,11 +136,11 @@ fn first_equate(runs: &[Vec<(usize, u64)>]) -> Option<u64> {
 fn record_equate(
     name: &str,
     line: usize,
-    value: u64,
+    value: Placed,
     symbols: &mut HashMap<String, u64>,
     equates: &mut EquateDefs,
 ) {
-    symbols.entry(name.to_string()).or_insert(value);
+    symbols.entry(name.to_string()).or_insert(value.0 as u64);
     let runs = equates.entry(name.to_string()).or_default();
     match runs.last_mut() {
         Some(run) if run.last().is_some_and(|(at, _)| *at <= line) => run.push((line, value)),
@@ -214,6 +233,44 @@ struct Layout {
     /// `name = expr` assignments still waiting on a symbol, as
     /// (name, body, the address the line sits at, 1-based source line).
     assignments: Vec<(String, String, u64, usize)>,
+}
+
+impl Layout {
+    fn place(&self, name: &str, line: usize) -> Option<Placed> {
+        place(name, line, &self.symbols, &self.equates, &self.label_offsets)
+    }
+
+    /// The value of an expression in the instruction at `pc`.
+    fn evaluate(&self, tokens: &[Token], pc: u64, line: usize) -> Result<Placed, EmuError> {
+        evaluate_placed(tokens, &|name| self.place(name, line), (pc as i64, CODE_BASE as i64), line)
+    }
+
+    /// Whether every name in an expression is defined on `line` or above it.
+    /// GAS needs a shift amount that early, and leaves other numbers for later.
+    fn knows(&self, tokens: &[Token], line: usize) -> bool {
+        tokens.iter().filter_map(name_of).all(|name| {
+            let label = self.label_lines.get(name).copied();
+            let defined = label.or_else(|| first_equate(self.equates.get(name)?).map(|(at, _)| at));
+            defined.is_some_and(|at| at <= line)
+        })
+    }
+}
+
+/// The number GAS puts in where an instruction takes one. No relocation
+/// exists for those bits, so an address is its distance from its section's
+/// start (verified against the course servers). A label of another section
+/// less one of this is counted from the line, which is at `pc`.
+fn in_place((value, base): Placed, pc: u64) -> i64 {
+    let from_line = if (1..CODE_BASE as i64).contains(&base) { pc - CODE_BASE } else { 0 };
+    value - base + from_line as i64
+}
+
+/// The name a token of an expression is, dotted (`.L2`) or not.
+fn name_of(token: &Token) -> Option<&str> {
+    match &token.kind {
+        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) => Some(name),
+        _ => None,
+    }
 }
 
 /// The literal pool and the libc trampolines, sized and placed. A slot is
@@ -311,10 +368,10 @@ fn collect_and_place(prog: &Program) -> Result<Layout, EmuError> {
                     // each use takes the one above it. Folding here rather
                     // than waiting for pass 1c is what lets `.skip
                     // STACKSIZE * 4` size during this very walk.
-                    if let Some(v) =
-                        try_evaluate_at(body, base + offset, &symbols, &equates, *original_line)
+                    let here = base + offset;
+                    if let Some(v) = try_evaluate_at(body, here, &symbols, &equates, &label_offsets, *original_line)
                     {
-                        record_equate(name, *original_line, v as u64, &mut symbols, &mut equates);
+                        record_equate(name, *original_line, v, &mut symbols, &mut equates);
                         continue;
                     }
                     assignments.push((name.clone(), body.clone(), base + offset, *original_line));
@@ -425,12 +482,12 @@ fn resolve_equates(layout: &mut Layout) -> Result<(), EmuError> {
                 });
             }
             if let Some(v) =
-                try_evaluate_at(body, *here, &layout.symbols, &layout.equates, *line)
+                try_evaluate_at(body, *here, &layout.symbols, &layout.equates, &layout.label_offsets, *line)
             {
                 record_equate(
                     name,
                     *line,
-                    v as u64,
+                    v,
                     &mut layout.symbols,
                     &mut layout.equates,
                 );
@@ -446,7 +503,7 @@ fn resolve_equates(layout: &mut Layout) -> Result<(), EmuError> {
     }
 
     // Whatever is still pending is permanently broken: a typo'd symbol,
-    // a division by zero, a cycle. Re-run the evaluation WITHOUT the
+    // a missing parenthesis, a cycle. Re-run the evaluation WITHOUT the
     // `.ok()` so its own error (which names the cause at the assignment's
     // line) surfaces. Dropping it silently blames the USE site with
     // "invalid immediate".
@@ -467,8 +524,8 @@ fn resolve_equates(layout: &mut Layout) -> Result<(), EmuError> {
     // order, and the readers that ignore position (`LinkedImage.symbols`,
     // the older encoder's label lookup) read only this table.
     for (name, runs) in &layout.equates {
-        if let Some(value) = first_equate(runs) {
-            layout.symbols.insert(name.clone(), value);
+        if let Some((_, (value, _))) = first_equate(runs) {
+            layout.symbols.insert(name.clone(), value as u64);
         }
     }
 
@@ -495,7 +552,10 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                 let pc = *text_pcs
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
-                if let Some((target_text, dot_relative, _)) = extract_ldr_eq_operand(tokens) {
+                if let Some((target_text, dot_relative, dest)) = extract_ldr_eq_operand(tokens) {
+                    if dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line) {
+                        return Err(no_literal(prog, tokens, *original_line));
+                    }
                     let here = if dot_relative { Some(pc) } else { None };
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         pool_slots.entry((target_text, here))
@@ -519,13 +579,13 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         pool_slots.entry((label_text, None))
                     {
-                        let Layout { symbols, equates, label_offsets, .. } = &layout;
                         // For its refusals: no linker can double an address.
-                        try_evaluate_operand(&slot.key().0, 0, symbols, equates, label_offsets, *original_line)?;
+                        try_evaluate_operand(&slot.key().0, pc, layout, *original_line)
+                            .map_err(|e| assembler::name_spare(e, &stringify_tokens(tokens)))?;
                         let value = resolve_relocatable_operand(
                             &slot.key().0,
-                            symbols,
-                            equates,
+                            &layout.symbols,
+                            &layout.equates,
                             0,
                             *original_line,
                         )?;
@@ -609,7 +669,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
 fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, EmuError> {
     // Name the pieces this pass reads, so the emission below says
     // `symbols` and `pool_base` the way the passes that produced them do.
-    let Layout { symbols, equates, label_offsets, reserve_sizes, .. } = layout;
+    let Layout { symbols, equates, reserve_sizes, .. } = layout;
     let Pool {
         slots: pool_slots,
         values: pool_values,
@@ -783,9 +843,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             assembler::encode_line_absolute(line, pc, symbols, *original_line)
                         };
                         let as_written = |e: EmuError, encoded: &str| {
-                            let written = prog.written_source.lines().nth(tokens[0].line - 1);
-                            let written = strip_leading_labels(written.unwrap_or(""));
-                            assembler::quote_as_written(e, encoded, &stripped, &written)
+                            assembler::quote_as_written(e, encoded, &stripped, &written_line(prog, tokens))
                         };
                         // Resolve aliases and constant expressions into
                         // plain numeric literals so the legacy encoder
@@ -815,21 +873,18 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             // pc - CODE_BASE.
                             assembler::check_line(
                                 &stripped,
-                                &|operand| label_offset(operand, prog, layout, pc, *original_line),
+                                &|operand| named_operand(operand, prog, layout, pc, *original_line),
                                 *original_line,
                             )
                             .map_err(|e| as_written(e, &stripped))?;
-                            lower_operands(
-                                &stripped,
-                                pc - crate::cpu::CODE_BASE,
-                                symbols,
-                                equates,
-                                label_offsets,
-                                *original_line,
-                            )?
+                            lower_operands(&stripped, pc, layout, *original_line)
+                                .map_err(|e| assembler::name_spare(e, &stripped))?
                         };
-                        encode(&line_text)
-                            .or_else(|e| match address_as_zero(&line_text, tokens, prog, layout) {
+                        // Linux ignores svc's number, and here one other than 0 stops the program.
+                        let is_svc = line_text.get(..4).is_some_and(|name| name.eq_ignore_ascii_case("svc "));
+                        let svc = is_svc.then(|| address_as_zero(&line_text, tokens, layout, *original_line)).flatten();
+                        encode(svc.as_ref().unwrap_or(&line_text))
+                            .or_else(|e| match address_as_zero(&line_text, tokens, layout, *original_line) {
                                 Some(line) => encode(&line),
                                 None => Err(e),
                             })
@@ -1096,6 +1151,8 @@ fn stringify_tokens(tokens: &[crate::frontend::lexer::Token]) -> String {
             TokenKind::Bang => out.push('!'),
             TokenKind::LShift => out.push_str("<<"),
             TokenKind::RShift => out.push_str(">>"),
+            TokenKind::Less => out.push('<'),
+            TokenKind::Greater => out.push('>'),
             TokenKind::LParen => out.push('('),
             TokenKind::RParen => out.push(')'),
             TokenKind::LBracket => out.push('['),
@@ -1189,22 +1246,20 @@ fn is_bare_identifier(s: &str) -> bool {
 /// Evaluate an assignment body at a specific point in the section walk,
 /// using the symbol table accumulated so far. `here` is the absolute
 /// address the assignment line appears at; expressions using `.` resolve
-/// against that.
+/// against that. Arithmetic GAS would refuse on an address leaves a number.
 fn try_evaluate_at(
     body: &str,
     here: u64,
     symbols: &HashMap<String, u64>,
     equates: &EquateDefs,
+    label_offsets: &HashMap<String, u64>,
     line: usize,
-) -> Option<i64> {
+) -> Option<Placed> {
     let tokens = lex(body, line).ok()?;
-    evaluate(
-        &tokens,
-        &|name| symbol_at(name, line, symbols, equates),
-        here as i64,
-        line,
-    )
-    .ok()
+    let start = here & !(SECTION_WINDOW - 1);
+    let names = |name: &str| place(name, line, symbols, equates, label_offsets);
+    let number = || evaluate(&tokens, &|name| names(name).map(|(value, _)| value), here as i64, line);
+    evaluate_placed(&tokens, &names, (here as i64, start as i64), line).or_else(|_| number().map(|n| (n, 0))).ok()
 }
 
 /// How deep `[`...`]` nesting may go before an operand is refused.
@@ -1217,14 +1272,7 @@ const MAX_OPERAND_DEPTH: usize = 32;
 /// Rewrite each operand expression that resolves to a constant as a plain
 /// number, so the older assembler's `parse_immediate` can read it.
 /// Registers and shift keywords (LSL, SXTW) pass through unchanged.
-fn lower_operands(
-    line: &str,
-    pc: u64,
-    symbols: &HashMap<String, u64>,
-    equates: &EquateDefs,
-    label_offsets: &HashMap<String, u64>,
-    ln: usize,
-) -> Result<String, EmuError> {
+fn lower_operands(line: &str, pc: u64, layout: &Layout, ln: usize) -> Result<String, EmuError> {
     let trimmed = line.trim();
     let split = trimmed
         .find(|c: char| c.is_whitespace())
@@ -1244,51 +1292,50 @@ fn lower_operands(
         let (head, last) = tail.rsplit_once(',').unwrap_or(("", tail));
         let last = last.trim();
         let mut target = last.to_string();
-        let is_label = is_bare_identifier(last) && last != "." && !equates.contains_key(last);
+        let is_label = is_bare_identifier(last) && last != "." && !layout.equates.contains_key(last);
         // An address or a shift there is the encoder's to refuse.
         if !is_label && !tail.contains('[') && !assembler::is_modifier(last, false) {
-            let here = pc + CODE_BASE;
             let number = if adrp { last } else { last.trim_start_matches('#') };
-            // For its refusals: no linker can double an address.
-            try_evaluate_operand(number, pc, symbols, equates, label_offsets, ln)?;
-            let value = resolve_relocatable_operand(number, symbols, equates, here, ln)? as i64;
-            // Every address is at or past the start of the code.
-            let is_address = !adrp && value >= CODE_BASE as i64;
-            target = (if is_address { value - here as i64 } else { value }).to_string();
+            let value = resolve_relocatable_operand(number, &layout.symbols, &layout.equates, pc, ln)? as i64;
+            let base = try_evaluate_operand(number, pc, layout, ln)?.map_or(0, |(_, base)| base);
+            if adrp && base < 0 {
+                return Err(err(ln, &format!("`{number}` takes a label from a number, and adrp needs an address: write a label")));
+            }
+            target = (if base >= CODE_BASE as i64 && !adrp { value - pc as i64 } else { value }).to_string();
         }
         if head.is_empty() {
             return Ok(format!("{mnemonic} {target}"));
         }
-        let head = rewrite_operand_list(head, pc, symbols, equates, label_offsets, ln, 0)?;
+        let head = rewrite_operand_list(head, pc, layout, ln, 0)?;
         return Ok(format!("{mnemonic} {head}, {target}"));
     }
-    let rewritten = rewrite_operand_list(tail, pc, symbols, equates, label_offsets, ln, 0)?;
+    let rewritten = rewrite_operand_list(tail, pc, layout, ln, 0)?;
     Ok(format!("{mnemonic} {rewritten}"))
 }
 
-/// The number GNU as puts in for an operand that is an address, a label or
-/// `.`, alone or with a number: how far it is from the start of its section.
-/// For a global label it puts 0, since filling that in is left to ld. `None`
-/// for an operand that is no address: the distance between two labels is not.
-fn label_offset(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: usize) -> Option<u64> {
-    let operand = operand.trim_start_matches('#');
-    let tokens = lex(operand, line).ok()?;
-    let mut addresses = tokens.iter().filter_map(|t| match &t.kind {
-        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) if layout.label_offsets.contains_key(name) => {
-            Some(prog.globals.contains(name))
-        }
-        TokenKind::Dot => Some(false),
-        _ => None,
-    });
-    let (is_global, None) = (addresses.next()?, addresses.next()) else {
-        return None;
-    };
-    if is_global {
-        return Some(0);
+/// What an operand that names something is to GNU as while it reads the line,
+/// `None` for a number it knows by then.
+fn named_operand(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: usize) -> Option<Named> {
+    let tokens = lex(operand.trim_start_matches('#'), line).ok()?;
+    let addresses: Vec<&Token> = tokens.iter().filter(|t| is_address(t, layout, line)).collect();
+    if addresses.is_empty() {
+        return (!layout.knows(&tokens, line)).then_some(Named::Later);
     }
-    let Layout { symbols, equates, label_offsets, .. } = layout;
-    let value = try_evaluate_operand(operand, pc - CODE_BASE, symbols, equates, label_offsets, line);
-    Some(value.ok().flatten().map_or(0, |(value, _)| value as u64))
+    let value = layout.evaluate(&tokens, pc, line).ok();
+    if value.is_some_and(|(_, base)| base == 0) {
+        return (!layout.knows(&tokens, line)).then_some(Named::Later);
+    }
+    // Where a global label is, only ld says.
+    let is_global = matches!(addresses[..], [label] if name_of(label).is_some_and(|name| prog.globals.contains(name)));
+    Some(Named::Address(value.map(|value| if is_global { 0 } else { in_place(value, pc) as u64 })))
+}
+
+/// Whether a token of an expression is a label, a name for one, or `.`.
+fn is_address(token: &Token, layout: &Layout, line: usize) -> bool {
+    match name_of(token) {
+        Some(name) => layout.place(name, line).is_some_and(|(_, base)| base != 0),
+        None => matches!(token.kind, TokenKind::Dot),
+    }
 }
 
 /// A line whose last operand is an address that became a number, with 0 in
@@ -1297,35 +1344,40 @@ fn label_offset(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: u
 /// then leaves sp alone. The number is a distance from the start of the
 /// section, which the program's joined files may move here, so it is no
 /// reason to refuse the line.
-fn address_as_zero(line: &str, tokens: &[Token], prog: &Program, layout: &Layout) -> Option<String> {
+fn address_as_zero(line: &str, tokens: &[Token], layout: &Layout, ln: usize) -> Option<String> {
     let (head, number) = line.rsplit_once(' ')?;
     number.parse::<i64>().ok()?;
     let head = head.to_ascii_lowercase();
-    let is_address = |t: &Token| match &t.kind {
-        TokenKind::Dot => true,
-        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) => {
-            layout.label_offsets.contains_key(name) || head == "svc" && equate_of_label(name, prog, layout)
-        }
-        _ => false,
-    };
     match head.as_str() {
-        _ if !tokens.iter().any(is_address) => None,
+        _ if !tokens.iter().any(|t| is_address(t, layout, ln)) => None,
         "mov sp," => Some("mov xzr, 0".to_string()),
         _ => (head == "svc" || head.starts_with("fcmp")).then(|| format!("{head} 0")),
     }
 }
 
-/// Whether `name = expr` gives a name to an address: its value is one, and
-/// `expr` is more than a number.
-fn equate_of_label(name: &str, prog: &Program, layout: &Layout) -> bool {
-    let is_address = layout.symbols.get(name).is_some_and(|at| (CODE_BASE..ARGV_BASE).contains(at));
-    is_address
-        && prog.sections.iter().flat_map(|section| &section.items).any(|item| match item {
-            Item::SymbolAssignment { name: defined, body, .. } => {
-                defined == name && body.contains(|c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '.'))
-            }
-            _ => false,
-        })
+/// Whether GNU as can put a value in the literal pool: a number it knows by
+/// this line, or one name with a number added.
+fn is_literal(tokens: &[Token], pc: u64, layout: &Layout, line: usize) -> bool {
+    match layout.evaluate(tokens, pc, line) {
+        // A number that has a label in it is a distance.
+        Ok((_, 0)) => layout.knows(tokens, line) || !tokens.iter().any(|t| is_address(t, layout, line)),
+        Ok((_, base)) => base >= CODE_BASE as i64,
+        // A name nothing defines, which ld refuses.
+        Err(_) => tokens.iter().filter_map(name_of).any(|name| layout.place(name, line).is_none()),
+    }
+}
+
+/// The refusal of any other. GNU as has the same words for an x register,
+/// where the playground still puts the value it works out.
+fn no_literal(prog: &Program, tokens: &[Token], line: usize) -> EmuError {
+    let checked = strip_leading_labels(prog.expanded_source.lines().nth(tokens[0].line - 1).unwrap_or(""));
+    let e = assembler::no_constant(&checked, line);
+    assembler::quote_as_written(e, &checked, &checked, &written_line(prog, tokens))
+}
+
+/// An instruction as it stands in the source, which GNU as quotes back.
+fn written_line(prog: &Program, tokens: &[Token]) -> String {
+    strip_leading_labels(prog.written_source.lines().nth(tokens[0].line - 1).unwrap_or(""))
 }
 
 pub(super) fn is_branch_mnemonic(mn: &str) -> bool {
@@ -1355,16 +1407,14 @@ fn is_dotless_bcond(lower: &str) -> bool {
 fn rewrite_operand_list(
     s: &str,
     pc: u64,
-    symbols: &HashMap<String, u64>,
-    equates: &EquateDefs,
-    label_offsets: &HashMap<String, u64>,
+    layout: &Layout,
     ln: usize,
     depth: usize,
 ) -> Result<String, EmuError> {
     let mut out: Vec<String> = Vec::new();
     let segments = split_top_level_commas(s);
     for seg in segments {
-        out.push(rewrite_operand(seg.trim(), pc, symbols, equates, label_offsets, ln, depth)?);
+        out.push(rewrite_operand(seg.trim(), pc, layout, ln, depth)?);
     }
     Ok(out.join(", "))
 }
@@ -1402,9 +1452,7 @@ fn split_top_level_commas(s: &str) -> Vec<&str> {
 fn rewrite_operand(
     s: &str,
     pc: u64,
-    symbols: &HashMap<String, u64>,
-    equates: &EquateDefs,
-    label_offsets: &HashMap<String, u64>,
+    layout: &Layout,
     ln: usize,
     depth: usize,
 ) -> Result<String, EmuError> {
@@ -1429,7 +1477,7 @@ fn rewrite_operand(
     {
         let name = sym.trim();
         if is_bare_identifier(name) {
-            return match symbols.get(name) {
+            return match layout.symbols.get(name) {
                 Some(addr) => Ok(format!("{}", addr & 0xFFF)),
                 None => Err(assembler::undefined_label(ln, name)),
             };
@@ -1438,7 +1486,7 @@ fn rewrite_operand(
         // `:lo12:.LC0+19` when it addresses the middle of an object. The
         // addend folds into the address BEFORE the low-12 mask, which is
         // the whole reason this cannot be a lookup plus an add.
-        let value = resolve_relocatable_operand(name, symbols, equates, pc, ln)?;
+        let value = resolve_relocatable_operand(name, &layout.symbols, &layout.equates, pc, ln)?;
         return Ok(format!("{}", value & 0xFFF));
     }
     // A brace register list (`{v3.16b, v4.16b}`, the range form, and the
@@ -1463,37 +1511,39 @@ fn rewrite_operand(
         let inside = &trimmed[1..close];
         let trailer = &trimmed[close..];
         let rewritten_inside =
-            rewrite_operand_list(inside, pc, symbols, equates, label_offsets, ln, depth + 1)?;
+            rewrite_operand_list(inside, pc, layout, ln, depth + 1)?;
         return Ok(format!("[{rewritten_inside}{trailer}"));
     }
     // `lsl SIZE - 1`, `sxtw #ONE`: the amount is an expression of its own.
-    // The encoder refuses one that is an address, as it stands.
     let (keyword, amount) = assembler::split_keyword(trimmed);
     if !amount.is_empty()
         && (keyword.eq_ignore_ascii_case("msl") || assembler::is_modifier(keyword, true))
-        && !symbols.contains_key(trimmed)
+        && !layout.symbols.contains_key(trimmed)
     {
         let amount = amount.strip_prefix('#').unwrap_or(amount).trim();
-        let value = if looks_like_expression(amount, symbols) {
-            try_evaluate_operand(amount, pc, symbols, equates, label_offsets, ln)?
-        } else {
-            None
+        if !looks_like_expression(amount, &layout.symbols) {
+            return Ok(trimmed.to_string());
+        }
+        return match try_evaluate_operand(amount, pc, layout, ln)? {
+            Some((value, 0)) if layout.knows(&lex(amount, ln)?, ln) => Ok(format!("{keyword} {value}")),
+            Some(_) => Err(err(
+                ln,
+                &format!(
+                    "`{amount}` cannot be a shift amount: the assembler needs a number it knows on this line, so \
+                     write the number, or a name set to one with `name = 8` above this line"
+                ),
+            )),
+            None => Ok(trimmed.to_string()),
         };
-        return Ok(match value {
-            Some((value, false)) => format!("{keyword} {value}"),
-            _ => trimmed.to_string(),
-        });
     }
     // Strip a leading `#` while evaluating; the legacy encoder accepts
     // either form, so we emit the decimal literal without the hash.
     let body = trimmed.strip_prefix('#').unwrap_or(trimmed).trim();
-    if !looks_like_expression(body, symbols) {
+    if !looks_like_expression(body, &layout.symbols) {
         return Ok(trimmed.to_string());
     }
-    match try_evaluate_operand(body, pc, symbols, equates, label_offsets, ln)? {
-        Some((value, _)) => Ok(format!("{value}")),
-        None => Ok(trimmed.to_string()),
-    }
+    let value = try_evaluate_operand(body, pc, layout, ln)?;
+    Ok(value.map_or(trimmed.to_string(), |value| in_place(value, pc).to_string()))
 }
 
 fn find_matching_bracket(s: &str) -> Option<usize> {
@@ -1521,10 +1571,12 @@ fn looks_like_expression(body: &str, symbols: &HashMap<String, u64>) -> bool {
     if body.is_empty() {
         return false;
     }
-    // Contains any expression operator or `.`-current-address.
-    let has_op = body
-        .chars()
-        .any(|c| matches!(c, '+' | '-' | '*' | '/' | '&' | '|' | '^' | '~' | '(' | ')' | '.' | '<' | '>' | '%'));
+    // Contains any expression operator or `.`-current-address. A `=` that
+    // comes first is a literal's.
+    let has_op = body.char_indices().any(|(i, c)| {
+        matches!(c, '+' | '-' | '*' | '/' | '&' | '|' | '^' | '~' | '!' | '(' | ')' | '.' | '<' | '>' | '%')
+            || c == '=' && i > 0
+    });
     if has_op {
         return true;
     }
@@ -1589,16 +1641,9 @@ fn is_register_or_shift_keyword(s: &str) -> bool {
 /// immediates, shift-modifier operands); a genuine broken expression
 /// propagates its own diagnosis: swallowing it into the encoder's
 /// "invalid immediate" hides `unknown symbol \`SZIE\`` behind a message
-/// about immediate ranges when a macro name is typo'd. The value comes with
-/// whether it is an address, given as its distance from its section's start.
-fn try_evaluate_operand(
-    body: &str,
-    pc: u64,
-    symbols: &HashMap<String, u64>,
-    equates: &EquateDefs,
-    label_offsets: &HashMap<String, u64>,
-    ln: usize,
-) -> Result<Option<(i64, bool)>, EmuError> {
+/// about immediate ranges when a macro name is typo'd. `pc` is where the
+/// instruction is, which is what `.` stands for.
+fn try_evaluate_operand(body: &str, pc: u64, layout: &Layout, ln: usize) -> Result<Option<Placed>, EmuError> {
     // A shift modifier's keyword-plus-amount shape (`lsl #(1 + 1)`) is an
     // encoder operand, never an expression.
     let first_word = body.split_whitespace().next().unwrap_or("");
@@ -1616,109 +1661,7 @@ fn try_evaluate_operand(
     {
         return Ok(None);
     }
-    // A defined label names its section-relative offset here, the way GAS
-    // resolves a label inside an instruction's immediate field (no
-    // relocation exists for those bits, so GAS folds the symbol's raw
-    // section offset, verified against the course servers). Equates and
-    // everything else keep their absolute values from `symbol_at`.
-    let value = evaluate(
-        &tokens,
-        &|name| match label_offsets.get(name) {
-            Some(off) => Some(*off as i64),
-            None => symbol_at(name, ln, symbols, equates),
-        },
-        pc as i64,
-        ln,
-    )?;
-    let section = |t: &Token| match &t.kind {
-        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) if label_offsets.contains_key(name) => {
-            symbols.get(name).map(|at| at & !(SECTION_WINDOW - 1))
-        }
-        TokenKind::Dot => Some(CODE_BASE),
-        _ => None,
-    };
-    // An equate of a label holds the address itself, so a sum with one in it
-    // says nothing here.
-    let equate_of_address = |t: &Token| match &t.kind {
-        TokenKind::Ident(name) if equates.contains_key(name) => {
-            symbol_at(name, ln, symbols, equates).is_some_and(|at| at >= CODE_BASE as i64)
-        }
-        _ => false,
-    };
-    if !tokens.iter().any(|t| section(t).is_some()) || tokens.iter().any(equate_of_address) {
-        return Ok(Some((value, false)));
-    }
-    // With the addresses themselves in place of the distances, an address
-    // moves by its section's base. GAS can take away a label of the same
-    // section as what stands before it, or one of this section, and has a
-    // number then. Anything else did arithmetic on an address that no linker
-    // can finish.
-    let placed = evaluate(&tokens, &|name| symbol_at(name, ln, symbols, equates), (pc + CODE_BASE) as i64, ln)?;
-    let moved = placed.wrapping_sub(value);
-    // `8 - lab` or `end - lab`, but not `-lab`: the minus stands after a value.
-    let less_address = || {
-        let bare: Vec<&Token> = tokens.iter().filter(|t| !matches!(t.kind, TokenKind::LParen)).collect();
-        bare.windows(3).any(|t| {
-            let after_value = matches!(
-                t[0].kind,
-                TokenKind::Ident(_) | TokenKind::IntLit(_) | TokenKind::CharLit(_) | TokenKind::RParen
-            );
-            after_value && matches!(t[1].kind, TokenKind::Minus) && section(t[2]).is_some()
-        })
-    };
-    let base = |moved: i64| SECTIONS.iter().any(|kind| kind.default_base() as i64 == moved);
-    let is_number = moved == 0 || base(moved + CODE_BASE as i64) || moved == -(CODE_BASE as i64) && less_address();
-    if is_number || base(moved) {
-        return Ok(Some((value, !is_number)));
-    }
-    if moved < 0 && less_address() {
-        // GAS says it "can't resolve" a symbol of its own making here.
-        return Err(err(
-            ln,
-            "an address in another section cannot be taken away here: load it with `ldr x9, =label` and \
-             subtract in registers",
-        ));
-    }
-    Err(address_arithmetic(&tokens, &section, ln))
-}
-
-const SECTIONS: [SectionKind; 4] =
-    [SectionKind::Text, SectionKind::Data, SectionKind::Rodata, SectionKind::Bss];
-
-/// GAS's words for an operator with an address on one side or on both.
-fn address_arithmetic(tokens: &[Token], section: &dyn Fn(&Token) -> Option<u64>, ln: usize) -> EmuError {
-    let is_operator = |t: &Token| {
-        !matches!(
-            t.kind,
-            TokenKind::Ident(_) | TokenKind::DirectiveIdent(_) | TokenKind::Dot | TokenKind::IntLit(_)
-                | TokenKind::CharLit(_) | TokenKind::LParen | TokenKind::RParen
-        )
-    };
-    let sums = |t: &Token| matches!(t.kind, TokenKind::Plus | TokenKind::Minus);
-    let at = tokens
-        .iter()
-        .position(|t| is_operator(t) && !sums(t))
-        .or_else(|| tokens.iter().rposition(is_operator))
-        .unwrap_or(0);
-    let name = |side: Option<u64>| {
-        let kind = SECTIONS.iter().find(|kind| Some(kind.default_base()) == side);
-        kind.map_or("*ABS*", |kind| kind.name())
-    };
-    let (before, after) = (&tokens[..at], &tokens[at + 1..]);
-    let right = name(after.iter().find_map(section));
-    let sides = if before.is_empty() {
-        format!("operand ({right} section)")
-    } else {
-        format!("operands ({} and {right} sections)", name(before.iter().rev().find_map(section)))
-    };
-    let operator = stringify_tokens(&tokens[at..=at]);
-    err(
-        ln,
-        &format!(
-            "invalid {sides} for `{operator}'\nonly a number can be added to an address or taken from it \
-             here: load the address with `ldr x9, =label` and do the arithmetic in registers"
-        ),
-    )
+    layout.evaluate(&tokens, pc, ln).map(Some)
 }
 
 /// If this instruction is `bl <ident>`, return the target identifier.
