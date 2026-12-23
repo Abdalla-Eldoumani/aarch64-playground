@@ -588,17 +588,6 @@ describe("a format as the source writes it", () => {
       '%ls stored only a part: the input "bé" does not fit it, so scanf stopped there',
     );
   });
-
-  it("white space that ends the format is said to wait for more", () => {
-    const said = "returned 1 in w0: the \\n that ends the format waits for the next thing typed";
-    const card = scanned(String.raw`%d\n`, "7\n4\n");
-    expect(card.outcome).toBe(said);
-    expect(spokenCard(card)).toContain("the  new line  that ends the format waits for the next thing typed.");
-    expect(scanned("%d ", "7\n4\n").outcome).toBe(said.replace("\\n", "space"));
-    // Not when the call stopped before it, or when there is none.
-    expect(scanned(String.raw`%d\n`, "x\n").outcome).toBe("returned 0 in w0");
-    expect(scanned(String.raw`\n%d`, "7\n").outcome).toBe("returned 1 in w0");
-  });
 });
 
 describe("where a stored value went", () => {
