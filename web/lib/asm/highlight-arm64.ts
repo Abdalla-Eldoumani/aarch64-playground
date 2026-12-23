@@ -40,8 +40,11 @@ const ARM64_MNEMONICS: ReadonlySet<string> = new Set(ARM64_MNEMONIC_NAMES);
  * Every register name: x/w, the SIMD&FP scalar views (b, h, s, d, q), and v
  * with an arrangement (`v3.16b`) or one lane (`v3.b[15]`).
  */
-export const REGISTER_RE =
-  /^(?:[xw](?:30|[12]?\d)|sp|[xw]zr|[bhsdq](?:3[01]|[12]?\d)|v(?:3[01]|[12]?\d)(?:\.(?:16b|8[bh]|4[hs]|2[sd]|1d|[bhsd]\[\d+\]))?)$/i;
+const REGISTER_BODY =
+  "(?:[xw](?:30|[12]\\d|\\d)|sp|xzr|wzr|[bhsdq](?:3[01]|[12]\\d|\\d)" +
+  "|v(?:3[01]|[12]\\d|\\d)(?:\\.(?:16b|8b|8h|4h|4s|2s|2d|1d|[bhsd]\\[\\d+\\]))?)";
+
+export const REGISTER_RE = new RegExp(`^${REGISTER_BODY}$`, "i");
 
 // A directive, which reads as a keyword, or a conditional branch: the
 // assembler takes `b.eq` and `beq` alike, but `b.nv` only with its dot.
