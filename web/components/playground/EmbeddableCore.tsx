@@ -13,13 +13,18 @@ import type { FullChromeBridge } from "@/components/playground/FullChromeSurface
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import {
+  loadAutoSavedBuffer,
   loadSavedFiles,
   loadSavedProgram,
   useAutoSave,
   useRecentPrograms,
-  type Filing,
 } from "@/lib/playground/auto-save";
-import { leavesBehind, nameForRecents, type OpenProgram } from "@/lib/playground/recent-programs";
+import {
+  leavesBehind,
+  nameForRecents,
+  type NextProgram,
+  type OpenProgram,
+} from "@/lib/playground/recent-programs";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseArgs } from "@/lib/playground/args";
@@ -222,20 +227,27 @@ export function EmbeddableCore({
   // the user's saved playground work.
   useAutoSave(source, chrome === "full", typed, extraFiles);
   const recent = useRecentPrograms(chrome === "full");
+  // The site's own program as it was opened. Null when what is open came from
+  // anywhere else, the last visit included: it may be the student's work.
+  const [startedOnSite] = useState(() => !fromShare && loadAutoSavedBuffer() !== startSource);
+  const siteProgramRef = useRef<NextProgram | null>(
+    startedOnSite ? { source: startSource ?? "", files: startFiles } : null,
+  );
   // The program on screen as a recent entry holds it. No args is left unsaid:
   // a phone's args box may not have restored this program's yet.
-  const openProgram = useCallback(
-    (): OpenProgram => ({
-      body: sourceRef.current,
-      files: extraFilesRef.current,
+  const openProgram = useCallback((): OpenProgram => {
+    const open = { body: sourceRef.current, files: extraFilesRef.current };
+    return {
+      ...open,
       args: argsRef.current || undefined,
       ...fullRef.current?.launch(),
-    }),
-    [],
-  );
+      kept: !siteProgramRef.current || leavesBehind(open, siteProgramRef.current),
+    };
+  }, []);
   const { push } = recent;
+  // `next` is what takes its place; an assemble has none.
   const fileProgram = useCallback(
-    (open: OpenProgram, how: Filing) => push(nameForRecents(open.body), open.body, open, how),
+    (open: OpenProgram, next?: NextProgram) => push(nameForRecents(open.body), open.body, open, next),
     [push],
   );
 
@@ -247,9 +259,8 @@ export function EmbeddableCore({
   useEffect(() => {
     if (chrome !== "full") return;
     const prior = loadSavedProgram();
-    if (leavesBehind(prior, { source: startSource ?? "", files: startFiles ?? prior.files })) {
-      fileProgram(prior, "replaced");
-    }
+    const start = { source: startSource ?? "", files: startFiles ?? prior.files };
+    if (leavesBehind(prior, start)) fileProgram(prior, start);
     // Mount-only: the boot buffer comparison is meaningful exactly once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -272,7 +283,8 @@ export function EmbeddableCore({
       // The replaced program stays recoverable through recents, helper files
       // and all; repeats do not stack up there.
       const open = openProgram();
-      if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, "replaced");
+      if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, payload);
+      siteProgramRef.current = payload.site ? payload : null;
       // A new program starts on a clean machine, breakpoints included: reset
       // keeps them for the same program, but a shorter new one could inherit
       // dots no click can reach.
@@ -306,7 +318,7 @@ export function EmbeddableCore({
     // The assemble resets the machine and empties the console, so a
     // previous session's watermark points at bytes that are gone.
     fullRef.current?.onAssemble();
-    if (source.trim().length > 0) fileProgram(openProgram(), "assembled");
+    if (source.trim().length > 0) fileProgram({ ...openProgram(), kept: false });
     const combined =
       extraFiles.length > 0 ? combineSources(source, extraFiles) : source;
     // Pin the workspace the machine is about to see BEFORE awaiting: every
