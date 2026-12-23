@@ -117,6 +117,7 @@ describe("wipedFault", () => {
       "        ldp     x2, x3, [x19, 16]", // 5
       "        LDRSW   x1, [x19, x10, lsl 2]", // 6
       "        STEP(x10)", // 7, a macro that compares x10, then loads through x19
+      "        ld1     {v0.2d}, [x19], x10", // 8
     ].join("\n"),
     extras: [],
   };
@@ -154,9 +155,11 @@ describe("wipedFault", () => {
     expect(said("0x0000000100000000", 5, [31, 0, 1, 5, 32, 0, 1, 5, 19, 0, 1, 5])).toBeNull();
   });
 
-  it("takes a note only from a line that is a load or a store itself", () => {
+  it("takes a note only from a line that is itself a load through every register it reads", () => {
     // Every instruction of a macro is on the line that used it.
     expect(said("0x0000000100000000", 7, [10, 0, 1, 7])).toBeNull();
+    // x10 only moves x19 on, for the next time round.
+    expect(said("0x0000000100000000", 8, [10, 0, 1, 8])).toBeNull();
   });
 
   it("leaves every other fault alone, a pointer handed to printf included", () => {
