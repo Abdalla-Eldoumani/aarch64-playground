@@ -23,7 +23,7 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
     // Tokens keep the output line, which is how the linker finds the text.
     let map = expanded.line_map;
     let editor_line = |line: usize| map.get(line.wrapping_sub(1)).copied().unwrap_or(line);
-    let mut prog = parse_expanded(&expanded.text, expanded.defines).map_err(|mut e| {
+    let mut prog = parse_expanded(&expanded.text, expanded.defines, &editor_line).map_err(|mut e| {
         if let EmuError::ParseError { line, .. } | EmuError::PreprocError { line, .. } = &mut e {
             *line = editor_line(*line);
         }
@@ -39,10 +39,13 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
             *original_line = editor_line(*original_line);
         }
     }
+    prog.written_source = expanded.text;
     Ok(prog)
 }
 
-fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Program, EmuError> {
+fn parse_expanded(
+    text: &str, defines: HashMap<String, String>, editor_line: &dyn Fn(usize) -> usize,
+) -> Result<Program, EmuError> {
     let (text, req_aliases) = apply_req_aliases(text)?;
     let text = name_local_labels(&text)?;
     let mut prog = Program::new();
@@ -62,7 +65,17 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Progra
     // a program's files joined into one text, where GNU as starts each file
     // in .text, hence the message.
     let mut in_stack_note = false;
+    // `Program::aligned` for a label on the line in hand. The gaps are the
+    // editor's: a `dnl` that ends a file takes the line after it out of m4's
+    // output.
+    let mut aligned = 1;
+    let mut last_line = 0;
     for line_tokens in group_by_line(&tokens) {
+        let line = editor_line(line_tokens[0].line);
+        if line > last_line + 1 {
+            aligned = 1;
+        }
+        last_line = line;
         if is_stack_note(line_tokens) {
             in_stack_note = true;
             continue;
@@ -81,7 +94,26 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Progra
                 }
             }
         }
+        let section = current;
+        let placed = prog.section_or_insert(section).items.len();
         parse_line(line_tokens, &mut prog, &mut current, &mut filled)?;
+        if current != section {
+            aligned = 1;
+            continue;
+        }
+        let Program { sections, aligned: labels, .. } = &mut prog;
+        let section = sections.iter().find(|s| s.kind == section);
+        for item in section.map_or(&[][..], |s| &s.items[placed..]) {
+            match item {
+                Item::Label { name, .. } if aligned > 1 => {
+                    labels.insert(name.clone(), aligned);
+                }
+                Item::AlignToBytes { bytes, max_skip: None } => aligned = aligned.max(*bytes),
+                // Skipped or not by where the file starts.
+                Item::AlignToBytes { .. } => aligned = 1,
+                _ => {}
+            }
+        }
     }
     Ok(prog)
 }
