@@ -15,7 +15,7 @@ const MAX_FILE_NAME_SHOWN = 24;
 
 /** `text` with `ending` after it, the text cut short when the two are too long. */
 const withEnding = (text: string, ending: string) =>
-  `${text.slice(0, LABEL_CHARS - ending.length)}${ending}`;
+  `${text.slice(0, LABEL_CHARS - ending.length).trimEnd()}${ending}`;
 
 function savedWhen(savedAt: number): string {
   const when = new Date(savedAt);
