@@ -42,7 +42,9 @@ const ROUTES = [
     // request, the largest growth measured: +96 to +125 B by checkout path
     // (212,000 -> 212,125 B at one), 212.05 -> 212.16 kB in CI. Raised 223 B
     // (2026-11-22) for gdb's n and s in the hub: 211,999 -> 212,222 B locally.
-    limit: 212_410,
+    // Raised 1,087 B (2026-12-22) for next 16.5.3, 1,065 of it in Next's own
+    // router, React and link chunks: 212,222 -> 213,309 B locally.
+    limit: 213_497,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -52,8 +54,9 @@ const ROUTES = [
     // window-size request, the largest growth measured: +96 to +125 B by
     // checkout path (225,939 -> 226,064 B at one), 225.99 -> 226.10 kB in CI.
     // Raised 223 B (2026-11-22) for gdb's n and s in the hub: 226,028 ->
-    // 226,251 B locally.
-    limit: 226_348,
+    // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
+    // 226,256 -> 227,343 B locally.
+    limit: 227_435,
   },
 ];
 
