@@ -167,7 +167,8 @@ export interface EmulatorState {
   saveState: (name: string) => void;
   loadState: (name: string) => void;
   deleteState: (name: string) => void;
-  run: () => void;
+  /** Resolves once the program has stopped, for whatever reason. */
+  run: () => Promise<string | null>;
   /** Step over, step out, run to cursor, or `lines` editor lines of gdb's n
    *  or s (stopping sooner at a breakpoint, an input wait or the end), at run
    *  speed. Resolves to the words for why it stopped (also `stopReason`), null
