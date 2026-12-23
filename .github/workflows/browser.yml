@@ -3,7 +3,7 @@ name: browser
 # The browser suite every night on main. check.yml already ran Chromium on
 # each push there; this catches what breaks with no new commit (the runner
 # image and the Node 24 it carries, the system libraries playwright installs),
-# and adds Firefox, which check.yml never runs.
+# and adds the Firefox smoke, which check.yml never runs.
 on:
   schedule:
     - cron: "23 5 * * *"
