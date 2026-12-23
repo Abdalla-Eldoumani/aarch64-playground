@@ -47,9 +47,9 @@ function readAll(): NamedSave[] {
 
 function writeAll(saves: NamedSave[]): boolean {
   // Quota / private mode: report it. Swallowing the failure let an overwrite
-  // render the STALE record as if the update landed. Readers re-read storage,
-  // so the change event a failed write still sends shows nothing new.
-  return storeWork(() => writeStored(STORAGE_KEY, JSON.stringify(saves)));
+  // render the STALE record as if the update landed.
+  const text = JSON.stringify(saves);
+  return storeWork({ [STORAGE_KEY]: text }) && writeStored(STORAGE_KEY, text);
 }
 
 function isValidSave(v: unknown): v is NamedSave {
