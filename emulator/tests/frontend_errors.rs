@@ -59,7 +59,7 @@ fn bl_printf_outside_text_is_rejected_not_truncated() {
 
 #[test]
 fn instructions_in_rodata_are_rejected_with_the_section_name() {
-    let src = ".rodata\n\
+    let src = ".section .rodata\n\
                mov x0, 1\n";
     let msg = assemble_err(src);
     assert!(msg.contains(".rodata"), "message was: {msg}");
