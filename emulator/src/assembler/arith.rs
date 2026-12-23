@@ -29,10 +29,12 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         // reaches sp, so any other number would leave sp as it was.
         if is_sp_name(ops[0]) {
             return encode_log_imm_fields(31, rd, imm as u64, sf, 0b01, ln).or_else(|_| {
+                // mov takes 16 bits, and `=` any number.
+                let (load, sign) = if imm.unsigned_abs() < 0x1_0000 { ("mov", "") } else { ("ldr", "=") };
                 asm_err(
                     ln,
                     &format!(
-                        "{}\nsp takes a number through another register: write `mov x9, {op2}`, \
+                        "{}\nsp takes a number through another register: write `{load} x9, {sign}{imm}`, \
                          then `mov sp, x9`",
                         shapes::SP_NUMBER
                     ),
