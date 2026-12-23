@@ -82,6 +82,8 @@ export function useFocusTrap(
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // An open list inside the dialog took this press to close itself.
+        if (e.defaultPrevented) return;
         e.preventDefault();
         onClose();
         return;
