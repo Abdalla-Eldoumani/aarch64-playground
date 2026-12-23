@@ -6,7 +6,7 @@
 //! number-waiting.txt holds what it had printed while the input was still
 //! open: a line typed at a prompt is answered without another.
 //! scanf-formats.txt holds both for the length modifiers, the text and
-//! character conversions, and the white space in a format.
+//! character conversions, plain and wide, and the white space in a format.
 
 use aarch64_emulator::cpu::Cpu;
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
@@ -39,7 +39,7 @@ fn run(args: &[&str], input: &str, typed: bool) -> String {
     }
     cpu.close_stdin();
     assert!(cpu.run_until_break(100_000).expect("run").halted, "{args:?} did not finish");
-    String::from_utf8(cpu.take_stdout()).expect("the probe prints ASCII")
+    printed(&mut cpu)
 }
 
 /// What the probe has printed once `text` is typed and the input stays open.
@@ -49,7 +49,12 @@ fn run_open(args: &[&str], text: &str) -> String {
     cpu.push_stdin(text.as_bytes());
     cpu.run_until_break(100_000).expect("run");
     assert!(cpu.is_blocked(), "{args:?} reads on until its input ends");
-    String::from_utf8(cpu.take_stdout()).expect("the probe prints ASCII")
+    printed(&mut cpu)
+}
+
+/// The probe's output, half a letter it left unread shown as the tables show it.
+fn printed(cpu: &mut Cpu) -> String {
+    String::from_utf8_lossy(&cpu.take_stdout()).into_owned()
 }
 
 /// A table's rows: the mode, the format or text, the input, and the output
