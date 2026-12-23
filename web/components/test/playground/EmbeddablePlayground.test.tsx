@@ -1092,8 +1092,9 @@ describe("terminal context", () => {
     // false and report the output from before the run.
     let phase: "idle" | "running" | "done" = "idle";
     const assemble = vi.fn(async () => true);
-    const run = vi.fn(() => {
+    const run = vi.fn(async () => {
       phase = "running";
+      return null;
     });
     useEmulatorMock.mockImplementation(() => ({
       ...makeHub(),

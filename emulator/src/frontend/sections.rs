@@ -155,6 +155,9 @@ pub struct Program {
     /// Post-m4-expansion source text, kept so the linker can reconstruct
     /// each instruction's original line for the legacy encoder.
     pub expanded_source: String,
+    /// The same lines before `.req` names became registers and `1b` a label
+    /// with a name, which is how GAS quotes them.
+    pub written_source: String,
 }
 
 impl Program {
@@ -165,6 +168,7 @@ impl Program {
             aliases: HashMap::new(),
             globals: HashSet::new(),
             expanded_source: String::new(),
+            written_source: String::new(),
         }
     }
 

@@ -14,7 +14,7 @@ use aarch64_emulator::host_call_context;
 const TWO_CALLS_SRC: &str = r#"define(fp, x29)
 define(lr, x30)
 
-.rodata
+.section .rodata
 first_m:
     .string "first\n"
 second_m:
@@ -39,7 +39,7 @@ main:
 const BLOCKING_SCANF_SRC: &str = r#"define(fp, x29)
 define(lr, x30)
 
-.rodata
+.section .rodata
 fmt_m:
     .string "%d"
 

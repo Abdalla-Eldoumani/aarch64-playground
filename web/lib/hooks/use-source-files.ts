@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isEmbedAddress } from "@/lib/playground/auto-save";
 import type { SourceFile } from "@/lib/playground/file-map";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 
@@ -38,7 +39,7 @@ function loadBackup(): SourceFile[] {
 }
 
 function writeStore(key: string, files: SourceFile[]): void {
-  safeSetItem(key, JSON.stringify(files));
+  if (!isEmbedAddress()) safeSetItem(key, JSON.stringify(files));
 }
 
 /**

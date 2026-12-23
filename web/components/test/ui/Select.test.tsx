@@ -113,6 +113,15 @@ describe("Select", () => {
     expect(onSelect).toHaveBeenCalledWith("charlie");
   });
 
+  it("takes the focus when a press opens it, which Safari leaves elsewhere, so its keys work", () => {
+    renderSelect();
+    const focus = vi.spyOn(trigger(), "focus");
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(trigger());
+    // A button half out of its pane would pull the pane along.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
   it("closes on Escape without selecting", () => {
     const onSelect = renderSelect();
     fireEvent.click(trigger());

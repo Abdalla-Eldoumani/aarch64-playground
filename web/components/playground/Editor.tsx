@@ -2,6 +2,7 @@
 
 import MonacoEditor, { type OnMount } from "@monaco-editor/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
@@ -13,7 +14,9 @@ import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/compone
 
 interface EditorProps {
   value: string;
-  onChange: (value: string) => void;
+  /** `typed` marks an edit made in the editor: a key, a paste, an undo, a
+   *  completion. A file dropped on it, or a value set on it, is not one. */
+  onChange: (value: string, typed?: boolean) => void;
   currentLine: number | null;
   /** The pc is inside a libc call and `currentLine` is the call site, so the
    *  marker goes quieter: three steps inside printf should not read as three
@@ -176,7 +179,7 @@ export function Editor({
   // change that would push the buffer over MAX_SOURCE_BYTES is rejected and
   // the last in-bounds buffer is kept.
   const handleChange = useCallback(
-    (next: string) => {
+    (next: string, typed?: boolean) => {
       const error = validateSource(next);
       if (error) {
         toast.error(error);
@@ -185,7 +188,7 @@ export function Editor({
         console.warn(`rejected over-cap source: ${error}`);
         return;
       }
-      onChange(next);
+      onChange(next, typed);
     },
     [onChange, toast],
   );
@@ -421,7 +424,7 @@ export function Editor({
     return (
       <TouchEditor
         value={value}
-        onChange={handleChange}
+        onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
         currentLineInCall={currentLineInCall}
         breakpoints={breakpoints}
@@ -466,7 +469,9 @@ export function Editor({
           language="arm64"
           theme="arm64-dark"
           value={value}
-          onChange={(v) => handleChange(v ?? "")}
+          // Committed at once: a render that lands a key late hands the editor
+          // its older text back, which drops the keys typed since.
+          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush))}
           onMount={handleMount}
           options={{
             // 16px font on mobile kills iOS's focus-zoom behavior; keep
@@ -503,6 +508,10 @@ export function Editor({
             // who wants more contrast. On, Monaco re-checks forced colours at
             // every options update and can swap that theme for its stock one.
             autoDetectHighContrast: false,
+            // The suggestion list opens on Ctrl+Space and not by itself: open,
+            // it takes the Tab and arrow keys from someone who is just typing.
+            quickSuggestions: false,
+            suggestOnTriggerCharacters: false,
             // Enter always ends the line. With the stock setting, `mov x0, x1`
             // then Enter accepted `x1` from the open list and the next
             // instruction landed on the same line.

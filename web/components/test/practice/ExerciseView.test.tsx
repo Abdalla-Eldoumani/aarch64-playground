@@ -76,7 +76,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       startStdin?: string;
       showArgs?: boolean;
       onCheck?: (snapshot: unknown) => void;
-      onSourceChange?: (source: string) => void;
+      onSourceChange?: (source: string, typed: boolean) => void;
     },
     ref: Ref<{ getSource: () => string; loadSource: (source: string) => void }>,
   ) {
@@ -94,7 +94,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
     const echo = props.onSourceChange;
     const start = props.startSource ?? "";
     useEffect(() => {
-      echo?.(start);
+      echo?.(start, false);
     }, [echo, start]);
     return (
       <div
@@ -108,8 +108,11 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
         <button type="button" onClick={() => props.onCheck?.(ANSWER.snapshot)}>
           check
         </button>
-        <button type="button" onClick={() => props.onSourceChange?.(TYPED_SOURCE)}>
+        <button type="button" onClick={() => props.onSourceChange?.(TYPED_SOURCE, true)}>
           type
+        </button>
+        <button type="button" onClick={() => props.onSourceChange?.("// a dropped file", false)}>
+          drop
         </button>
       </div>
     );
@@ -132,6 +135,7 @@ const runHeadlessMock = vi.mocked(runHeadless);
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   window.localStorage.clear();
   LOADED.length = 0;
@@ -334,6 +338,57 @@ describe("ExerciseView saved answers", () => {
     expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
   });
 
+  it("flushes a pending edit when the tab is closed or reloaded", () => {
+    vi.useFakeTimers();
+    render(<ExerciseView exercise={writeExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "type" }));
+    window.dispatchEvent(new Event("pagehide"));
+
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+  });
+
+  it.each([
+    ["the first", () => window.dispatchEvent(new Event("pagehide"))],
+    ["the save after half a second", () => vi.advanceTimersByTime(500)],
+  ])("saves a pending edit on the next leave event when %s is cut off at the write", (_name, save) => {
+    vi.useFakeTimers();
+    render(<ExerciseView exercise={writeExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "type" }));
+    // Firefox can end a closing tab's listener at the write: nothing lands, and the next leave event comes.
+    vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    save();
+
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+  });
+
+  it("keeps the saved answer on leaving when nobody typed what replaced it, and saves that once it stays", () => {
+    saveSource("write-exercise", MY_WORK, 5);
+    vi.useFakeTimers();
+    render(<ExerciseView exercise={writeExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "drop" }));
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: MY_WORK });
+
+    // The page was only in the background: the save it had waiting still comes.
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: "// a dropped file" });
+
+    fireEvent.click(screen.getByRole("button", { name: "type" }));
+    fireEvent.click(screen.getByRole("button", { name: "drop" }));
+    cleanup();
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+    vi.advanceTimersByTime(500);
+    expect(storedAnswer("write-exercise")).toMatchObject({ source: TYPED_SOURCE });
+  });
+
   it("leaves the saved answer alone when the embed echoes it back on mount", () => {
     saveSource("write-exercise", MY_WORK, 5);
     vi.useFakeTimers();
@@ -372,6 +427,7 @@ describe("ExerciseView saved answers", () => {
     act(() => {
       vi.advanceTimersByTime(500);
     });
+    window.dispatchEvent(new Event("pagehide"));
     expect(storedAnswer("write-exercise")).toBeNull();
   });
 

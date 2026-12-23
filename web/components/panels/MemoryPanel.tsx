@@ -128,7 +128,7 @@ export function MemoryPanel({
     observer.observe(root);
     return () => observer.disconnect();
   }, []);
-  const zoom = useZoom("memory");
+  const zoom = useZoom("memory", rootRef);
 
   const parsed = parseAddress(baseAddr);
   const addr = parsed ?? lastGoodAddr;
@@ -160,12 +160,6 @@ export function MemoryPanel({
       ref={rootRef}
       className="p-3"
       style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
-      onWheel={(e) => {
-        if (!e.ctrlKey) return;
-        e.preventDefault();
-        if (e.deltaY < 0) zoom.zoomIn();
-        else zoom.zoomOut();
-      }}
     >
       <div className="flex items-center flex-wrap gap-2 mb-2">
         <label htmlFor="memory-base-addr" className="text-[var(--text-secondary)] text-[12px] uppercase tracking-wider">

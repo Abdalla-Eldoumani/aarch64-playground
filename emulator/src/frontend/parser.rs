@@ -39,6 +39,7 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
             *original_line = editor_line(*original_line);
         }
     }
+    prog.written_source = expanded.text;
     Ok(prog)
 }
 
@@ -69,13 +70,13 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Progra
         }
         if in_stack_note {
             match line_directive(line_tokens) {
-                Some(".text" | ".data" | ".bss" | ".rodata" | ".section") => in_stack_note = false,
+                Some(".text" | ".data" | ".bss" | ".section") => in_stack_note = false,
                 Some(".global" | ".globl" | ".type" | ".size" | ".arch" | ".ltorg") => {}
                 _ => {
                     return Err(err(
                         line_tokens[0].line,
                         "this line follows `.section .note.GNU-stack`, which the linker throws \
-                         away: put `.text` (or `.data`, `.bss`, `.rodata`) above it. A program's \
+                         away: put `.text` (or `.data`, `.bss`, `.section .rodata`) above it. A program's \
                          files are joined here, so each file should open with its own section line",
                     ))
                 }
@@ -433,7 +434,7 @@ fn parse_line(
 /// `every_directive_reaches_an_arm` checks no entry falls through.
 pub const DIRECTIVES: &[&str] = &[
     // sections
-    ".text", ".data", ".bss", ".rodata", ".section",
+    ".text", ".data", ".bss", ".section",
     // symbol attributes
     ".global", ".globl", ".type", ".size",
     // alignment and reservation
@@ -476,12 +477,12 @@ fn parse_directive(
             prog.section_or_insert(SectionKind::Bss);
             Ok(())
         }
-        ".rodata" => {
-            require_no_args(rest, line, name)?;
-            *current = SectionKind::Rodata;
-            prog.section_or_insert(SectionKind::Rodata);
-            Ok(())
-        }
+        // GAS names .text, .data and .bss for you, and no other section.
+        ".rodata" => Err(err(
+            line,
+            "unknown pseudo-op: `.rodata'\nonly .text, .data and .bss stand alone: write \
+             `.section .rodata`",
+        )),
         ".section" => {
             let kind = parse_section_name(rest, line)?;
             *current = kind;
@@ -501,6 +502,13 @@ fn parse_directive(
             let value = eval_const(rest, line)?;
             if value <= 0 {
                 return Err(err(line, ".balign needs a positive byte count"));
+            }
+            if value & (value - 1) != 0 {
+                return Err(err(
+                    line,
+                    "alignment not a power of 2\n`.balign` counts bytes, in powers of 2: write \
+                     2, 4, 8 or 16",
+                ));
             }
             prog.section_or_insert(*current)
                 .items
@@ -1179,7 +1187,7 @@ mod tests {
 
     #[test]
     fn space_fills_may_fill_each_section_window_exactly() {
-        let p = parse_ok(".data\n.space 524288, 1\n.space 524288, 2\n.rodata\n.space 1048576, 3\n");
+        let p = parse_ok(".data\n.space 524288, 1\n.space 524288, 2\n.section .rodata\n.space 1048576, 3\n");
         for kind in [SectionKind::Data, SectionKind::Rodata] {
             assert_eq!(filled_bytes(&p.section(kind).unwrap().items), 1 << 20, "{kind:?}");
         }
@@ -1397,16 +1405,11 @@ mod tests {
     }
 
     #[test]
-    fn bare_rodata_directive_switches_current_section() {
-        // The plain `.rodata` switcher must work the same as `.data` /
-        // `.bss`, not only the `.section .rodata` named form.
-        let p = parse_ok(".rodata\nro: .word 100\n.text\nmov x0, #1\n");
+    fn rodata_switches_section_by_its_full_line_only() {
+        let source = |section: &str| format!("{section}\nro: .word 100\n.text\nmov x0, #1\n");
+        crate::test_support::rejects(parse(&source(".rodata")), "write `.section .rodata`");
+        let p = parse_ok(&source(".section .rodata"));
         assert_eq!(section_bytes(&p, SectionKind::Rodata), vec![100, 0, 0, 0]);
-        let text = p.section(SectionKind::Text).unwrap();
-        assert!(text
-            .items
-            .iter()
-            .any(|i| matches!(i, Item::Instruction { .. })));
     }
 
     #[test]

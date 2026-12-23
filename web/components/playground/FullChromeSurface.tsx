@@ -85,7 +85,8 @@ export interface FullChromeSurfaceProps {
   emu: EmulatorState;
   emuRef: React.RefObject<EmulatorState>;
   source: string;
-  setSource: (next: string) => void;
+  /** `typed` marks the student's own edit, which leaving the page saves. */
+  setSource: (next: string, typed?: boolean) => void;
   sourceRef: React.RefObject<string>;
   extraFiles: SourceFile[];
   setExtraFiles: (next: SourceFile[]) => void;
@@ -445,7 +446,7 @@ export function FullChromeSurface({
           onFormat={() => {
             if (!isMain) return;
             const next = formatAsm(source);
-            if (next !== source) setSource(next);
+            setSource(next, true);
             toast.show("source formatted");
           }}
         />

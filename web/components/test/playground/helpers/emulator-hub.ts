@@ -66,7 +66,7 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     saveState: vi.fn(),
     loadState: vi.fn(),
     deleteState: vi.fn(),
-    run: vi.fn(),
+    run: vi.fn(async () => null),
     runUntil: vi.fn(async () => null),
     stopReason: null,
     pause: vi.fn(),

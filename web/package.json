@@ -70,12 +70,12 @@
     {
       "name": "lazy call card (loaded when a console first shows a program in hosted mode, the landing hero's included; carries the frame drawing it names stack slots by)",
       "path": ".next/static/chunks/call-cards.*.js",
-      "limit": "5.5 KB"
+      "limit": "5.59 KB"
     },
     {
       "name": "wasm emulator (lazy on first assemble)",
       "path": ".next/static/media/aarch64_emulator_bg.*.wasm",
-      "limit": "239.120 KB"
+      "limit": "248.389 KB"
     },
     {
       "name": "stylesheets (tailwind + fonts + monaco/xterm)",

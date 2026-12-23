@@ -218,8 +218,17 @@ pub(super) fn encode_svc(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     let imm = if ops.is_empty() || ops[0].is_empty() {
         0
     } else {
-        parse_immediate(ops[0], ln)? as u16
+        parse_immediate(ops[0], ln)?
     };
+    if !(0..=0xFFFF).contains(&imm) {
+        return Err(gas_refusal(
+            ln,
+            "immediate value out of range 0 to 65535 at operand 1",
+            "svc",
+            ops,
+            "Linux ignores this number: write `svc 0`, and put the system call's number in x8",
+        ));
+    }
     Ok(0xD400_0001 | ((imm as u32) << 5))
 }
 

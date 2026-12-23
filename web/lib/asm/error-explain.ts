@@ -52,6 +52,14 @@ export function explainError(located: string, card?: ReturnCard | null): ErrorEx
       styleSection: "general",
     };
   }
+  if (card?.cause === "wiped") {
+    return {
+      what: "The program used a value as an address after a library call had wiped the register it was in.",
+      why: card.text,
+      fix: "Pick a free register from x19 to x28 for it. If it has a name from `define`, that one line is all that changes; then save the new register in the function's prologue and put it back before `ret`.",
+      styleSection: "C library and system calls",
+    };
+  }
   // A stop the frames explained: the hub hands over the card it put where
   // the crate guessed at a base register (frame-cards.ts), with the cause
   // the frame shows. The step ceiling keeps its own explanation.
@@ -176,10 +184,10 @@ export function explainError(located: string, card?: ReturnCard | null): ErrorEx
   const inner = message.match(/^(?:assembly|preprocess|parse|link) error at line \d+: (.*)$/i);
   const detail = inner ? inner[1].toLowerCase() : lower;
 
-  // GAS's own refusal of a movi or fcmp operand, with the emulator's advice
-  // on the line below it; the generic immediate and operand advice further
-  // down would contradict that line.
-  if (/^immediate (value out of range|zero expected)\b.* at operand \d+ -- `/.test(detail)) return null;
+  // GAS's own refusal of an operand, which quotes the line, with the
+  // emulator's advice on the line below it; the generic immediate and operand
+  // advice further down would contradict that advice.
+  if (/^[^\n]* -- `[^\n]*'\n/.test(detail)) return null;
 
   if (detail.includes("unsupported m4 construct")) {
     return {
@@ -294,15 +302,15 @@ export function explainError(located: string, card?: ReturnCard | null): ErrorEx
     return {
       what: "A .section directive names a section the playground does not lay out (only .text/.data/.rodata/.bss have addresses here).",
       why: "gcc -S output carries linker-metadata sections like `.comment` or `.init_array` that only matter to a real ELF linker; the dot-separated name means the message may show just the first word of it.",
-      fix: "If the line is compiler metadata (`.comment`, `.init_array`), delete it: nothing references it. If you meant program data, use the plain `.data` or `.rodata` directive.",
+      fix: "If the line is compiler metadata (`.comment`, `.init_array`), delete it: nothing references it. If you meant program data, use `.data` or `.section .rodata`.",
       styleSection: "section directives",
     };
   }
   if (detail.includes("section") && detail.includes("directive")) {
     return {
       what: "A section directive was used in a position the assembler does not accept.",
-      why: "The playground recognizes only the section directives the course uses (.text, .data, .rodata, .bss, .section). Other forms surface as unknown directives.",
-      fix: "If you see a `.section .data.rel.ro,...` or similar, replace it with the plain `.data` (or `.rodata`) variant from the style guide.",
+      why: "The playground recognizes only the section directives the course uses (.text, .data, .bss, .section .rodata). Other forms surface as unknown directives.",
+      fix: "If you see a `.section .data.rel.ro,...` or similar, replace it with `.data` (or `.section .rodata`), as in the style guide.",
       styleSection: "section directives",
     };
   }

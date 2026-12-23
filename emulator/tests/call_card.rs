@@ -277,6 +277,55 @@ fn every_scanf_family_names_its_pointer_what_it_stored_and_where() {
 }
 
 #[test]
+fn a_scanf_row_keeps_the_bytes_its_length_modifier_names() {
+    let mut p = load(&fixture("scanf-sizes.s"));
+    p.cpu.push_stdin(b"-3 -300 5 17 0x1f abc12");
+    p.cpu.close_stdin();
+    let numbers = p.after_call(36);
+    let text = p.after_call(43);
+    let at = |name: &str| p.label(name);
+    assert_eq!(numbers.result, 5);
+    assert_eq!(
+        numbers.rows,
+        [
+            labelled(stored("%hhd", 1, at("byte_m"), 0xFD, 1, "-3"), "byte_m"),
+            labelled(stored("%hd", 2, at("half_m"), 0xFED4, 2, "-300"), "half_m"),
+            labelled(stored("%zd", 3, at("size_m"), 5, 8, "5"), "size_m"),
+            labelled(stored("%o", 4, at("octal_m"), 0o17, 4, "17"), "octal_m"),
+            labelled(stored("%p", 5, at("ptr_m"), 0x1f, 8, "0x1f"), "ptr_m"),
+        ]
+    );
+    // The input ends two characters into %5c, which stores them all the same.
+    let cut = Row { code: CALL_NO_INPUT, ..stored("%5c", 3, at("after_m"), 0x3231, 2, "12") };
+    assert_eq!((text.result, text.text.as_str()), (1, " abc12"));
+    assert_eq!(
+        text.rows,
+        [
+            labelled(stored("%[a-z]", 1, at("word_m"), 0x63_6261, 4, "abc"), "word_m"),
+            labelled(stored("%n", 2, at("count_m"), 4, 4, ""), "count_m"),
+            labelled(cut, "after_m"),
+        ]
+    );
+}
+
+#[test]
+fn a_wide_row_keeps_4_bytes_a_character_and_what_did_not_fit() {
+    let source = read("web/public/examples/cpsc355/locals.s").replace("\"%d %d\"", "\"%lc %ls\"");
+    let mut p = load(&source);
+    p.cpu.push_stdin(b"a b\n");
+    let c = p.after_call(36);
+    let fp = p.fp();
+    assert_eq!(c.result, 2);
+    assert_eq!(c.rows, [stored("%lc", 1, fp + 16, 0x61, 4, "a"), stored("%ls", 2, fp + 20, 0x62, 8, "b")]);
+    // Half of an e with an accent is no character: the b before it is stored, and nothing is counted.
+    let mut p = load(&source);
+    p.cpu.push_stdin("a b\u{e9}\n".as_bytes());
+    let c = p.after_call(36);
+    assert_eq!(c.result, 1);
+    assert_eq!(c.rows[1], Row { code: CALL_NO_MATCH, ..stored("%ls", 2, fp + 20, 0x62, 4, "b\u{e9}") });
+}
+
+#[test]
 fn a_label_part_way_into_an_array_is_named_with_the_distance() {
     let src = "define(fp, x29)\ndefine(lr, x30)\n\n.data\nfmt_in:     .string \"%d\"\n\n.bss\n.align 4\nlist_m:     .skip 16\n\n.text\n        .balign 4\n        .global main\nmain:\n        stp     fp, lr, [sp, -16]!\n        mov     fp, sp\n        ldr     x0, =fmt_in\n        ldr     x1, =list_m\n        add     x1, x1, 8                   // &list_m[2]\n        bl      scanf\n        mov     w0, 0\n        ldp     fp, lr, [sp], 16\n        ret\n";
     let mut p = load(src);
@@ -424,6 +473,20 @@ fn input_that_does_not_fit_stops_scanf_at_that_conversion() {
     let mut p = load(&read("web/public/examples/cpsc355/locals.s"));
     p.cpu.push_stdin(b"  x 4\n");
     assert_eq!(p.after_call(36).rows, [Row { code: CALL_NO_MATCH, ..printed("%d", -1, 0, "x") }]);
+    // %[ skips nothing, and only the byte it met is the one that did not fit.
+    let set = read("web/public/examples/cpsc355/locals.s").replace("\"%d %d\"", "\"%[0-9]\"");
+    let mut p = load(&set);
+    p.cpu.push_stdin(b" 5\n");
+    assert_eq!(p.after_call(36).rows, [Row { code: CALL_NO_MATCH, ..printed("%[0-9]", -1, 0, " ") }]);
+    // That byte's whole letter, when it is only the first half of one.
+    let mut p = load(&set);
+    p.cpu.push_stdin("\u{e9}t\u{e9}\n".as_bytes());
+    assert_eq!(p.after_call(36).rows, [Row { code: CALL_NO_MATCH, ..printed("%[0-9]", -1, 0, "\u{e9}") }]);
+    // A word goes to its end.
+    let mut p = load(&read("web/public/examples/cpsc355/locals.s"));
+    let long = "x".repeat(100);
+    p.cpu.push_stdin(format!("{long} 4\n").as_bytes());
+    assert_eq!(p.after_call(36).rows, [Row { code: CALL_NO_MATCH, ..printed("%d", -1, 0, &long) }]);
 }
 
 #[test]
@@ -584,4 +647,23 @@ fn a_format_past_the_limits_is_counted_but_not_kept() {
     let c = p.after_call(10);
     assert_eq!((c.rows.len(), c.conversions), (32, 40));
     assert_eq!((c.fmt.len(), c.fmt_len, c.text.len(), c.text_len), (256, 380, 256, 340));
+}
+
+#[test]
+fn a_conversion_past_the_kept_format_is_kept_after_it_with_its_letter() {
+    // 260 characters, then two conversions; and a set 300 long, which keeps
+    // its first 256 bytes and its bracket.
+    let words = "a".repeat(260);
+    for (fmt, input, kept) in [
+        (format!("{words}%d %5c"), format!("{words}7 bcdef\n"), ["%d".to_string(), "%5c".to_string()]),
+        (format!("%[{}]%n", "a-z".repeat(100)), "bc\n".to_string(), [format!("%[{}a-\u{2026}]", "a-z".repeat(84)), "%n".to_string()]),
+    ] {
+        let source = read("web/public/examples/cpsc355/locals.s").replace("\"%d %d\"", &format!("\"{fmt}\""));
+        let mut p = load(&source);
+        p.cpu.push_stdin(input.as_bytes());
+        let c = p.after_call(36);
+        assert_eq!(c.rows.iter().map(|row| row.conv.clone()).collect::<Vec<_>>(), kept);
+        assert_eq!(c.fmt_len, fmt.len());
+        assert!(c.fmt.starts_with(&fmt[..256]));
+    }
 }

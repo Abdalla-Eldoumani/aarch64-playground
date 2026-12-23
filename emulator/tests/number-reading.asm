@@ -50,6 +50,7 @@ scan:   ldr     x9, =unread
         str     x9, [value_r]
         mov     x0, text_r
         mov     x1, value_r
+        add     x2, value_r, 4          // where a second conversion stores
         bl      scanf
 
         mov     w1, w0

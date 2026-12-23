@@ -26,6 +26,7 @@ import {
 import { markSolved } from "@/lib/playground/solved-state";
 import { clearAnswer, readAnswer, saveAnswer } from "@/lib/playground/exercise-answers";
 import { validateStdin } from "@/lib/playground/upload-guard";
+import { useOnLeave } from "@/lib/hooks/use-on-leave";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { Callout } from "@/components/ui/Callout";
 import { CheckSquare } from "@/components/ui/CheckSquare";
@@ -258,17 +259,19 @@ export function ExerciseView({
   // cannot mismatch the hydrated DOM.
   const [startSource] = useState(() => openingSource(exercise.slug, exercise.starter));
   const lastSavedRef = useRef(startSource);
-  const pendingRef = useRef<string | null>(null);
+  // What the student typed and no save has taken yet.
+  const typedRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const persist = useCallback(
     (next: string) => {
       if (next === lastSavedRef.current) return;
-      lastSavedRef.current = next;
       // An untouched buffer is nothing to remember, and a student back at the
       // starter has asked for the slot to be empty.
       if (next === exercise.starter) clearAnswer(exercise.slug);
       else saveAnswer(exercise.slug, { kind: "write", source: next });
+      // Noted last: Firefox can cut a closing tab off at the write, and the next leave event must still save it.
+      lastSavedRef.current = next;
     },
     [exercise.slug, exercise.starter],
   );
@@ -276,31 +279,29 @@ export function ExerciseView({
   // Debounced through refs rather than state: a keystroke that re-rendered
   // this view would re-render the prompt and the whole specification table.
   const handleSourceChange = useCallback(
-    (next: string) => {
-      pendingRef.current = next;
+    (next: string, typed: boolean) => {
+      if (typed) typedRef.current = next;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        pendingRef.current = null;
         persist(next);
+        typedRef.current = null;
       }, ANSWER_SAVE_DEBOUNCE_MS);
     },
     [persist],
   );
 
-  // Leaving mid-edit must not cost the student the debounce window.
-  useEffect(
-    () => () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      if (pendingRef.current !== null) persist(pendingRef.current);
-    },
-    [persist],
+  // Leaving mid-edit must not cost the student the debounce window. A file
+  // dropped on the editor is no edit: the saved answer it would replace stays.
+  useOnLeave(
+    useCallback(() => {
+      if (typedRef.current !== null) persist(typedRef.current);
+    }, [persist]),
   );
+  useEffect(() => () => clearTimeout(saveTimerRef.current ?? undefined), []);
 
   const restoreStarter = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    pendingRef.current = null;
+    typedRef.current = null;
     lastSavedRef.current = exercise.starter;
     clearAnswer(exercise.slug);
     embedRef.current?.loadSource(exercise.starter);

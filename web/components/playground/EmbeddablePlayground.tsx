@@ -13,6 +13,7 @@ import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import type { WalkCommand, WalkState } from "@/lib/playground/use-autoplay";
 import type { Action } from "@/lib/playground/commands";
+import { answerPress, takeEarlyPresses } from "@/lib/playground/early-press";
 import type { SourceFile } from "@/components/playground/MultiFileTabs";
 import { EmbeddableCore } from "@/components/playground/EmbeddableCore";
 
@@ -137,9 +138,10 @@ export type EmbeddablePlaygroundProps = {
    *  use what it holds; Check always uses `startArgs`. */
   showArgs?: boolean;
   onStateChange?: (state: EmbeddableState) => void;
-  /** Every editor buffer value, including the first. The practice checker
-   *  persists the student's work from here; nothing else listens. */
-  onSourceChange?: (source: string) => void;
+  /** Every editor buffer value, including the first, and whether the student
+   *  typed it. The practice checker persists the student's work from here;
+   *  nothing else listens. */
+  onSourceChange?: (source: string, typed: boolean) => void;
   /** Checker's Check button: gets the machine state after a run of the
    *  current source. */
   onCheck?: (state: EmbeddableState) => void;
@@ -175,6 +177,15 @@ export const EmbeddablePlayground = forwardRef<
   // A click, a tap, a key, or focus is a user asking for the machine now. The
   // controls stay mounted through it, so the press itself still lands.
   const engage = useCallback(() => setEngaged(true), []);
+
+  // After the current task: a press that lands while React is still starting
+  // is one React goes on to answer itself, and that must not count twice.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      if (wrapperRef.current) for (const button of takeEarlyPresses(wrapperRef.current)) button.click();
+    });
+    return () => clearTimeout(id);
+  }, []);
 
   // An autoplay frame keeps its scroll boxes out of the reader's way until the
   // reader reaches in with a click, a tap, or focus (globals.css,
@@ -303,6 +314,8 @@ export const EmbeddablePlayground = forwardRef<
       ref={wrapperRef}
       data-embed={chrome === "embed" ? "1" : undefined}
       data-hands-off={handsOff || undefined}
+      data-asleep=""
+      onClickCapture={answerPress}
       className={joinClasses("flex flex-col flex-1 min-h-0", className)}
     >
       <EmbeddableCore {...props} engaged={engaged} registerHandle={registerHandle} frameRef={wrapperRef} />

@@ -128,27 +128,6 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
   here. The playground gives no warning, and some of its error messages still
   suggest `;` for comments. Write comments with `//`.
-- **`w` and `x` registers mixed where the server refuses them.** These build
-  here: `cmp x3, w21`, `cmp w1, x22`, and `add x1, x0, w21` with no extend,
-  `add x24, x21, w20, lsl 3`, `ldr w19, [w19]`, `ldrb x1, [x0]`,
-  `strb x1, [x0]`, and `mul x5, w0, x4`. Name the extend when an `x` register
-  meets a `w` one (`cmp x3, w21, sxtw`, `add x24, x21, w20, sxtw 3`, or `uxtw`
-  for an unsigned value), make the second register of a `cmp` a `w`
-  register when the first is one (`cmp w1, w22`), use an `x` register for
-  every address (`ldr w19, [x19]`), a `w` register for a byte
-  (`ldrb w1, [x0]`), and one width across a `mul`.
-- **`sp` and `xzr` where the server's assembler does not allow them.**
-  `and sp, sp, -16`, `mov sp, xzr`, `mov xzr, sp`, `sxtw sp, w0`,
-  `add w0, sp, w1`, `add xzr, sp, x1`, `add sp, xzr, x1`, and
-  `ldr x0, [xzr]` build here, and `and sp, sp, -16` then stops the program
-  with `stack overflow`. Give an instruction that uses `sp` an `x` register
-  to write, keep `xzr` out of it, load and store through a base register you
-  have set, and round `sp` through another register: `mov x9, sp`,
-  `and x9, x9, -16`, `mov sp, x9`.
-- **`.balign` with a number that is not a power of 2**, such as `.balign 3`.
-  The server stops with `alignment not a power of 2`. Use 2, 4, 8, or 16.
-- **`.rodata` on a line of its own.** The server's assembler does not know it
-  (`unknown pseudo-op`). Write `.section .rodata`.
 - **A `:lo12:` load or store at an address that is not a multiple of its
   size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
   boundary. The server's linker refuses it with `relocation truncated to fit`.
@@ -208,6 +187,13 @@ m4 on each.
   in `.data`. The playground places its sections too far apart for `adr`
   (`ADR/ADRP target out of +/-1MiB`). Write `ldr x0, =fmt`, or `adrp` with
   `add :lo12:`.
+- **A `:lo12:` load or store from data that is unaligned only here.** The
+  server aligns each file's part of a section on its own. The playground joins
+  a program's files first, so 8-byte data at the top of a second file can land
+  off a multiple of 8 here, and past the first 255 bytes of a 4096-byte page
+  no load reaches such an address, so the playground refuses the line. Put
+  `.balign 8` right above the data, or load its address with
+  `ldr x1, =total`.
 - **Some directives.** The playground refuses `.long`, `.int`, `.fill`,
   `.lcomm`, `.extern`, `.end`, and `.section ".rodata"` with quotes. Write
   `.word` for `.long` and `.int`, `.skip` with the count times the size for
@@ -277,6 +263,20 @@ m4 on each.
   argument it was not given may crash here and run on the server. Check
   `argc` (`x0` at `main`) before you read an argument, and set a register
   before you read it.
+- **`fcvt` with an `h` register.** On the server `fcvt h1, d1` and
+  `fcvt h1, s1` make a half-precision number. Here the first writes the
+  single-precision one, with no message, and the second stops the program with
+  `unknown instruction`. The other way, `fcvt d1, h1` and `fcvt s1, h1`, builds
+  only on the server. Keep values in `s` and `d` registers.
+- **A label where an instruction takes a number**, such as `mov x9, total` or
+  `add x1, x1, total`. Neither place gives the label's address: both put in how
+  far it is from the start of its section. On the server that is the part of
+  the section the label's own file wrote, and 0 for a label marked `.global`;
+  here it is the whole section. `and`, `orr`, `eor`, and `tst` build only when
+  that number is a valid mask, and so does `mov sp, total` on the server, so a
+  line may build in one place alone. Here `mov sp, total` always builds, and
+  leaves `sp` as it was when the number is no mask. Load an address with
+  `ldr x9, =total`.
 - **`add` or `sub` with `sp` and a `w` register but no extend**, such as
   `add x0, sp, w1`. The server's assembler reads it as
   `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
@@ -286,6 +286,12 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
+- **A few `scanf` conversions.** Here `scanf` stops at a long double (`%Lf`),
+  a binary number (`%b`), a string it allocates (`%ms`), the old names for a
+  wide character and string (`%C`, `%S`), a flag or a size in bits (`%'d`,
+  `%w16d`), or a numbered argument (`%1$d`), and returns how many fields it
+  read before that one. The server reads them. Read a number with `%d`,
+  `%ld`, `%x` or `%lf`, and text with `%s` or `%c`.
 - **Memory a program may not use.** Some stores just outside the program's data
   or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C

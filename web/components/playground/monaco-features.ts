@@ -65,6 +65,8 @@ export const MONACO_FEATURES: ReadonlyArray<() => Promise<unknown>> = [
   () => import(/* webpackChunkName: "monaco" */ "monaco-editor/features/snippet/register"),
   () => import(/* webpackChunkName: "monaco" */ "monaco-editor/features/stickyScroll/register"),
   () => import(/* webpackChunkName: "monaco" */ "monaco-editor/features/suggest/register"),
+  // The suggestion list. register.all reaches it only through inlineCompletions, left out above.
+  () => import(/* webpackChunkName: "monaco" */ "monaco-editor/editor/contrib/suggest/browser/suggestController"),
   () => import(/* webpackChunkName: "monaco" */ "monaco-editor/features/toggleHighContrast/register"),
   () => import(/* webpackChunkName: "monaco" */ "monaco-editor/features/toggleTabFocusMode/register"),
   () => import(/* webpackChunkName: "monaco" */ "monaco-editor/features/tokenization/register"),
