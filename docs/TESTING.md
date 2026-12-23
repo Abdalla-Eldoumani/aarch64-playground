@@ -327,8 +327,8 @@ request open runs no tests.
   whose files match nothing passes, and `npm run size`. Then, on the same
   build, `next start` and `scripts/browser-smoke.mjs` in Chromium, so any
   change that runs the build runs the smoke too. The smoke stays on its last
-  page for 11 seconds after the editor's worker was asked for, because the
-  page reports a worker that failed only after 10.
+  page for 13 seconds after the file of the editor's worker was last asked for
+  or answered, because the page reports a worker that failed only after 10.
 - `features`: on a pull request into `main` only, every
   [feature check](CONTRIBUTING.md#feature-checks) in Chromium, WebKit, and
   Firefox. It starts when `web-build` is done and opens the build that job
