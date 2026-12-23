@@ -8,7 +8,6 @@
  */
 
 import { ARM64_MNEMONIC_NAMES } from "@/lib/asm/mnemonics";
-import { escapeRegExp } from "@/lib/asm/escape-regexp";
 
 export type TokenKind =
   | "keyword"
@@ -46,12 +45,6 @@ const REGISTER_BODY =
   "|v(?:3[01]|[12]\\d|\\d)(?:\\.(?:16b|8b|8h|4h|4s|2s|2d|1d|[bhsd]\\[\\d+\\]))?)";
 
 export const REGISTER_RE = new RegExp(`^${REGISTER_BODY}$`, "i");
-
-/** The register names for monaco-setup.ts's Monaco rule, which scans a line. */
-export const REGISTER_PATTERN = `\\b${REGISTER_BODY}(?![\\w.[])`;
-
-/** The mnemonics as one regex alternation, for monaco-setup.ts's keyword rule. */
-export const MNEMONIC_ALTERNATION: string = [...ARM64_MNEMONICS].map(escapeRegExp).join("|");
 
 // The assembler takes `b.eq` and `beq` alike, but `b.nv` only with its dot.
 const CONDITIONAL_BRANCH_RE =
