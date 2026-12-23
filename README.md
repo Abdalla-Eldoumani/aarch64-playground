@@ -191,7 +191,7 @@ m4 on each.
   server aligns each file's part of a section on its own. The playground joins
   a program's files first, so 8-byte data at the top of a second file can land
   off a multiple of 8 here, and past the first 255 bytes of a 4096-byte page
-  no load reaches such an address (`offset must be scaled and positive`). Put
+  no load reaches such an address, so the playground refuses the line. Put
   `.balign 8` right above the data, or load its address with
   `ldr x1, =total`.
 - **Some directives.** The playground refuses `.long`, `.int`, `.fill`,
@@ -275,7 +275,7 @@ m4 on each.
   that number is a valid mask, and so does `mov sp, total` on the server, so a
   line may build in one place alone. Here `mov sp, total` always builds, and
   leaves `sp` as it was when the number is no mask. Load an address with
-  `ldr x9, =total`, and set `sp` from that with `mov sp, x9`.
+  `ldr x9, =total`.
 - **`add` or `sub` with `sp` and a `w` register but no extend**, such as
   `add x0, sp, w1`. The server's assembler reads it as
   `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
