@@ -162,6 +162,7 @@ describe("REGISTER_PATTERN (the editor's register rule)", () => {
       ["v3.b[15], w7", "v3.b[15]"],
       ["q0, [x7]", "q0"],
       ["sp, -16", "sp"],
+      ["wsp, w0", "wsp"],
       ["x30, x29", "x30"],
       ["v31.2d", "v31.2d"],
       ["d15", "d15"],
