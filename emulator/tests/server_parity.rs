@@ -2331,8 +2331,8 @@ main:
 const PRINT_X0: &str = "        mov     x1, x0\n        ldr     x0, =fmt\n        bl      printf\n";
 
 // A store where the program has no memory is a segmentation fault (exit 139
-// from the GNU toolchain's build of each address; recorded server runs of
-// two programs stop the same way past the end of .bss).
+// from the GNU toolchain's build of each address, and from the course server
+// for the three that lie two pages outside .bss, .data and the heap).
 #[test]
 fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
     let at = |value: &str| format!("        ldr     x9, ={value}");
@@ -2344,6 +2344,8 @@ fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
         (at("0x7000000000"), 0x70_0000_0000),
         (at("0xdeadbeefdeadbeef"), 0xdead_beef_dead_beef),
         ("        ldr     x9, =arr\n        add     x9, x9, 8192".to_string(), 0x70_2000),
+        ("        ldr     x9, =v\n        sub     x9, x9, 8192".to_string(), 0x5f_e000),
+        ("        mov     x0, 40\n        bl      malloc\n        sub     x9, x0, 8192".to_string(), 0x8f_e000),
     ];
     for (load, address) in targets {
         let body = format!("        mov     x0, 1\n{PRINT_X0}{load}\n        mov     w10, 7\nstore:  strb    w10, [x9]");
@@ -2359,40 +2361,62 @@ fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
     }
 }
 
-// A loop that never stops filling an array dies at the end of the last page
-// the servers map for .bss, or at the top of the stack, not at the
-// playground's step ceiling.
+// A loop that never stops filling an array, upwards or downwards, dies soon
+// after it leaves the program's memory, not at the playground's step ceiling.
 #[test]
-fn a_loop_past_the_end_of_an_array_is_a_segmentation_fault() {
-    for (array, end) in [("ldr     x9, =arr", 0x70_1000u64), ("mov     x9, sp", 0x8000_2000)] {
-        let body = format!(
-            "        {array}\n        mov     x10, 0\nfill:   str     x10, [x9, x10, lsl 3]\n        \
-             add     x10, x10, 1\n        b       fill"
-        );
+fn a_loop_that_leaves_an_array_for_good_is_a_segmentation_fault() {
+    let loops = [
+        ("ldr     x9, =arr", 8, 0x70_2000u64),
+        ("mov     x9, sp", 8, 0x8000_2000),
+        ("ldr     x9, =v", -8, 0x5f_eff8),
+    ];
+    for (array, step, end) in loops {
+        let body = format!("        {array}\nfill:   str     x10, [x9], {step}\n        b       fill");
         let (_, message) = run_expect_halt_message(&small_program("", "", &body));
         assert!(
             message.starts_with(&format!("Segmentation fault\nthis store tried to write to 0x{end:x}, ")),
             "{array}: {message}"
         );
-        assert!(message.contains("past the end of its array"), "{array}: {message}");
+        assert!(message.contains("a loop ran outside its array"), "{array}: {message}");
     }
 }
 
-// What the servers map past what a program asked for: a store past the end
-// of .data lands in the .bss after it, and one above main's frame lands in
-// the C runtime's part of the stack.
+// What the servers map around what a program asked for, so a loop that goes
+// one element too far, up or down, finishes there: .bss follows .data, the
+// linker keeps words of its own before .data and so moves the end of .bss off
+// its page's end, malloc keeps a header before each block, argc sits before
+// argv, and the C runtime's frames sit above main's.
 #[test]
 fn stores_into_memory_the_servers_map_still_run() {
+    let at = |label: &str, offset: i32| {
+        format!("        ldr     x9, ={label}\n        ldr     x10, ={offset}\n        add     x9, x9, x10")
+    };
+    let store = |load: &str| {
+        format!("{load}\n        mov     x10, 77\n        str     x10, [x9]\n        ldr     x0, [x9]\n{PRINT_X0}")
+    };
+    let mut stopped = Vec::new();
     let targets = [
-        "        ldr     x9, =v\n        ldr     x10, =9000\n        add     x9, x9, x10",
-        "        add     x9, sp, 4000",
-        "        sub     x9, sp, 256, lsl 12",
+        at("v", 9000),
+        at("v", -8),
+        at("arr", 16384),
+        "        mov     x0, 40\n        bl      malloc\n        sub     x9, x0, 8".to_string(),
+        "        sub     x9, x1, 8".to_string(),
+        "        add     x9, sp, 4000".to_string(),
+        "        sub     x9, sp, 256, lsl 12".to_string(),
     ];
     for load in targets {
-        let body = format!("{load}\n        mov     x10, 77\n        str     x10, [x9]\n        ldr     x0, [x9]\n{PRINT_X0}");
-        let (_, out) = run_with_stdin(&small_program("", "big:            .skip 16384", &body), "");
-        assert_eq!(out, "77\n", "{load}");
+        // arr and big fill .bss to the end of its fourth page.
+        let source = small_program("", "big:            .skip 16344", &store(&load));
+        if run_with_stdin(&source, "").1 != "77\n" {
+            stopped.push(load);
+        }
     }
+    // With arr in .data too, .data fills one page and there is no .bss.
+    let source = small_program("big:            .skip 4048", "", &store(&at("v", 4096))).replace(".bss", ".data");
+    if run_with_stdin(&source, "").1 != "77\n" {
+        stopped.push("past a .data of one page".to_string());
+    }
+    assert!(stopped.is_empty(), "stopped here and not on the servers:\n{}", stopped.join("\n\n"));
 }
 
 // Linux fails a system call that would store where the program has no
