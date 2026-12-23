@@ -447,15 +447,22 @@ impl Memory {
         Ok(page[Self::page_offset(addr)])
     }
 
-    /// Read a 16-bit little-endian value at any address, page-crossing ones
-    /// included. Built from two smaller reads, like `read_u128`, for the
-    /// size of the wasm: neither is on a hot path.
+    /// Read a 16-bit little-endian value. Tolerates unaligned addresses
+    /// (including page-crossing ones) by falling back to byte access.
     pub fn read_u16(&self, addr: u64) -> Result<u16, EmuError> {
-        Ok(u16::from_le_bytes([self.read_u8(addr)?, self.read_u8(addr.wrapping_add(1))?]))
+        if Self::spans_page(addr, 2) {
+            let mut bytes = [0u8; 2];
+            for (i, b) in bytes.iter_mut().enumerate() {
+                *b = self.read_u8(addr.wrapping_add(i as u64))?;
+            }
+            return Ok(u16::from_le_bytes(bytes));
+        }
+        let off = Self::page_offset(addr);
+        let page = self.get_page(addr)?;
+        Ok(u16::from_le_bytes([page[off], page[off + 1]]))
     }
 
-    /// Read a 32-bit little-endian value. Tolerates unaligned addresses
-    /// (including page-crossing ones) by falling back to byte access.
+    /// Read a 32-bit little-endian value; see `read_u16`.
     pub fn read_u32(&self, addr: u64) -> Result<u32, EmuError> {
         if Self::spans_page(addr, 4) {
             let mut bytes = [0u8; 4];
@@ -474,7 +481,7 @@ impl Memory {
         ]))
     }
 
-    /// Read a 64-bit little-endian value; see `read_u32`.
+    /// Read a 64-bit little-endian value; see `read_u16`.
     pub fn read_u64(&self, addr: u64) -> Result<u64, EmuError> {
         if Self::spans_page(addr, 8) {
             let mut bytes = [0u8; 8];
@@ -500,8 +507,18 @@ impl Memory {
     /// Read a 128-bit little-endian value; see `read_u16`. Used by the
     /// Q-width SIMD&FP loads.
     pub fn read_u128(&self, addr: u64) -> Result<u128, EmuError> {
-        let low = self.read_u64(addr)?;
-        Ok(u128::from(low) | u128::from(self.read_u64(addr.wrapping_add(8))?) << 64)
+        if Self::spans_page(addr, 16) {
+            let mut bytes = [0u8; 16];
+            for (i, b) in bytes.iter_mut().enumerate() {
+                *b = self.read_u8(addr.wrapping_add(i as u64))?;
+            }
+            return Ok(u128::from_le_bytes(bytes));
+        }
+        let off = Self::page_offset(addr);
+        let page = self.get_page(addr)?;
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&page[off..off + 16]);
+        Ok(u128::from_le_bytes(bytes))
     }
 
     /// Write a single byte (auto-maps the page).
