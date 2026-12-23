@@ -299,10 +299,6 @@ m4 on each.
   address nothing covers stops with a memory fault that names a read, and a
   recursion that runs out of stack stops with `stack overflow`. The server
   says `Segmentation fault` for each.
-- **Reading numbers.** `scanf` with `%lf` and `atof` read no hexadecimal float
-  (`0x1p3` is 8 on the server and 0 here), `atof` reads neither `inf` nor
-  `nan`, and when `%d` meets a lone `-`, glibc takes the `-` while the
-  playground leaves it for the next read.
 - **Files.** `openat` with `O_CREAT` in a directory that does not exist
   creates the file here, because the playground's files have no directories;
   the server returns -2. A program that asks whether its output is a terminal
