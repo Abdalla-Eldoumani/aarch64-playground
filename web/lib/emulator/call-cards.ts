@@ -142,12 +142,9 @@ export function callCard(numbers: readonly number[], input: CallCardInput): Call
   const piece = (bytes: readonly number[], from: number, to: number) => bytes.slice(Math.min(from, bytes.length), to);
   const name = kind === SCANF ? "scanf" : "printf";
   const rows: CallRow[] = [];
-  // The call got to the end of its format, and the card has that end.
-  let ended = fmtLen <= KEPT;
   for (let i = 0; i < rowCount; i++) {
     const r = numbers.slice(HEADER + i * ROW, HEADER + (i + 1) * ROW);
     const [from, to, source, code, argLo, argHi, storedLo, storedHi, size, textFrom, textTo, labelLen, into] = r;
-    ended &&= code === 0;
     const label = labelLen ? UTF8.decode(Uint8Array.from(numbers.slice(names, (names += labelLen)))) : null;
     // A printf row's size is how many bytes its %s read; they follow its label.
     const read = kind === SCANF ? [] : numbers.slice(names, (names += Math.min(size, KEPT)));
@@ -177,20 +174,11 @@ export function callCard(numbers: readonly number[], input: CallCardInput): Call
     );
   }
   if (conversions > rowCount) rows.push({ text: `and ${conversions - rowCount} more conversions`, problem: null });
-  // White space that ends the format reads on to the next thing typed, so
-  // the student was asked for a second answer.
-  const end = ended ? fmt[fmtLen - 1] : 0;
-  const why =
-    result < 0
-      ? `: the input ended before ${text.some((b) => b > 0x20) ? "there was a value to count" : "anything was read"}`
-      : end === 0x20 || (end >= 0x09 && end <= 0x0d)
-        ? `: the ${end === 0x20 ? "space" : escaped([end])} that ends the format waits for the next thing typed`
-        : "";
   const outcome =
     kind === SCANF
       ? failed
         ? "stopped the program before it returned"
-        : `returned ${result} in w0${why}`
+        : `returned ${result} in w0${result < 0 ? `: the input ended before ${text.some((b) => b > 0x20) ? "there was a value to count" : "anything was read"}` : ""}`
       : failed
         ? "stopped the program, so nothing was printed"
         : `printed ${literal(text, textLen > text.length)}`;
