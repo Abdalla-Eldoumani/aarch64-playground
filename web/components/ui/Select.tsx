@@ -104,7 +104,7 @@ export function Select({
     setActiveIndex(start);
     setOpen(true);
     // Safari does not focus a pressed button, and the open list's keys are read here.
-    triggerRef.current?.focus();
+    triggerRef.current?.focus({ preventScroll: true });
   }, [disabled, flat, value]);
 
   const close = useCallback(() => setOpen(false), []);
