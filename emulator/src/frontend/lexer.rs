@@ -196,16 +196,18 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                 });
                 continue;
             }
-            tokens.push(Token {
-                kind: TokenKind::Dot,
-                line,
-                col,
-            });
-            i += 1;
-            continue;
+            if !after.first().is_some_and(u8::is_ascii_digit) {
+                tokens.push(Token {
+                    kind: TokenKind::Dot,
+                    line,
+                    col,
+                });
+                i += 1;
+                continue;
+            }
         }
         // Numeric literal: integer (decimal/hex/binary/octal) or GAS float.
-        if b.is_ascii_digit() {
+        if b.is_ascii_digit() || b == b'.' {
             let start = i;
             // Check for `0r` float radix prefix.
             if b == b'0' && i + 1 < bytes.len() && (bytes[i + 1] == b'r' || bytes[i + 1] == b'R') {
@@ -230,16 +232,11 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                 i += 1;
             }
             let text = &source[start..i];
-            // A plain decimal run followed by `.digit` is a float literal
-            // the way the real assembler reads it (`.double 3.14`); the
-            // lone `.` current-address symbol never has digits on both
-            // sides, so this stays unambiguous.
+            // A plain decimal run beside a `.` is a float literal the way
+            // the real assembler reads it: `3.14`, `.5`, `2.`. The lone `.`
+            // current-address symbol never touches a digit.
             let plain_decimal = text.bytes().all(|c| c.is_ascii_digit());
-            if plain_decimal
-                && i + 1 < bytes.len()
-                && bytes[i] == b'.'
-                && bytes[i + 1].is_ascii_digit()
-            {
+            if plain_decimal && bytes.get(i) == Some(&b'.') {
                 i += 1;
                 while i < bytes.len() && bytes[i].is_ascii_digit() {
                     i += 1;
