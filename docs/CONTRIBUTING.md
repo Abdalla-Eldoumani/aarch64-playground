@@ -169,7 +169,7 @@ each failure. The comment at the top of `run.mjs` lists the other settings.
   leave the checks as they are. A function there does only what a visitor can:
   it clicks, types, presses keys, and reads what is on the screen.
 - A new feature comes with its check, in a new file under `checks/`. Add the
-  file's name to each browser in the `features` job of
+  file's name to one of the WebKit parts of the `features` job in
   `.github/workflows/check.yml`; a test fails until you do.
 - The checks that are there say what students can already do, so do not change
   or remove one to make a pull request pass.
