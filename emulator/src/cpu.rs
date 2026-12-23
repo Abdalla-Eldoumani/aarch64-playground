@@ -770,10 +770,12 @@ impl Cpu {
             {
                 self.libc_read_fault(pc, address)
             }
-            Err(EmuError::StoreFault { address, .. }) => {
-                EmuError::StoreFault { address, call: self.host.stub_at(pc).map(|stub| stub.name) }
+            Err(mut e) => {
+                if let EmuError::StoreFault { call, .. } = &mut e {
+                    *call = self.host.stub_at(pc).map(|stub| stub.name);
+                }
+                map_write_fault(e)
             }
-            Err(e) => map_write_fault(e),
         };
         Some(self.halt(e.to_string()))
     }
