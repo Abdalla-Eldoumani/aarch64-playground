@@ -2366,7 +2366,7 @@ fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
 #[test]
 fn a_loop_that_leaves_an_array_for_good_is_a_segmentation_fault() {
     let loops = [
-        ("ldr     x9, =arr", 8, 0x70_2000u64),
+        ("ldr     x9, =arr", 8, 0x70_1000u64),
         ("mov     x9, sp", 8, 0x8000_2000),
         ("ldr     x9, =v", -8, 0x5f_eff8),
     ];
