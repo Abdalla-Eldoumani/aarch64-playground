@@ -29,6 +29,7 @@ export function useActiveFile({
   setActiveFile,
   lintWarnings,
   assembledLayout,
+  fileBeforeUndo,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
@@ -42,13 +43,14 @@ export function useActiveFile({
   | "setActiveFile"
   | "lintWarnings"
   | "assembledLayout"
->) {
+> & { fileBeforeUndo: (text: string) => void }) {
   // Editor wiring: main buffer vs an extra file tab.
   const isMain = activeFile === -1;
   const editorValue = isMain ? source : extraFiles[activeFile]?.body ?? "";
   const onEditorChange = useCallback(
-    (next: string, typed?: boolean) => {
+    (next: string, typed?: boolean, undone?: boolean) => {
       if (isMain) {
+        if (undone) fileBeforeUndo(next);
         setSource(next, typed);
       } else {
         setExtraFiles(
@@ -57,7 +59,7 @@ export function useActiveFile({
         );
       }
     },
-    [isMain, activeFile, extraFiles, setExtraFiles, setSource],
+    [isMain, activeFile, extraFiles, setExtraFiles, setSource, fileBeforeUndo],
   );
   // Machine-produced lines resolve against the ASSEMBLED workspace; only the
   // gutter (which the student clicks in the buffer on screen) uses the live
