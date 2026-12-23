@@ -123,7 +123,7 @@ describe("a refusal in the server's own words", () => {
     ["an alignment of 3", `        .data\n        .balign 3\n${withBody("        nop")}`, "alignment not a power of 2"],
     [
       "a load off its size",
-      withBody("        adrp    x9, v\n        ldr     x1, [x9, :lo12:v]", "        .data\n        .byte 1\nv:      .dword 5\n"),
+      withBody("        adrp    x9, v\n        ldr     x1, [x9, :lo12:v]", "        .data\n        .balign 8\n        .byte 1\nv:      .dword 5\n"),
       "relocation truncated to fit: R_AARCH64_LDST64_ABS_LO12_NC against `.data'",
     ],
   ])("%s keeps the advice of its own message", (_, source, words) => {
