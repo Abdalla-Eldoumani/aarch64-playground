@@ -170,7 +170,7 @@ export function callCard(numbers: readonly number[], input: CallCardInput): Call
     kind === SCANF
       ? failed
         ? "stopped the program before it returned"
-        : `returned ${result} in w0${result < 0 ? ": the input ended before anything was read" : ""}`
+        : `returned ${result} in w0${result < 0 ? `: the input ended before ${text.some((b) => b > 0x20) ? "there was a value to count" : "anything was read"}` : ""}`
       : failed
         ? "stopped the program, so nothing was printed"
         : `printed ${literal(text, textLen > text.length)}`;
@@ -260,13 +260,22 @@ interface ScanfArg {
 function scanfRow(conv: string, a: ScanfArg, input: CallCardInput): CallRow {
   const { letter } = letterOf(conv);
   if (a.code === NO_MATCH) return { text: `${conv} stored nothing: the input ${a.word} does not fit it, so scanf stopped there`, problem: null };
-  if (a.code === NO_INPUT) return { text: `${conv} stored nothing: the input ended first`, problem: null };
+  // A %5c the input cut short keeps the characters it stored.
+  const cutShort = a.code === NO_INPUT && a.size > 0;
+  if (a.code === NO_INPUT && !cutShort) return { text: `${conv} stored nothing: the input ended first`, problem: null };
   if (a.code === STOPPED) return { text: `scanf stopped at ${conv}`, problem: null };
   if (a.source < 0) return { text: `${conv} read ${a.word}`, problem: null };
-  const value = letter === "s" || letter === "c" ? a.word : numberText(letter, a.stored, a.size);
+  // %o is unsigned and %p is hex; a %[...] ends in its bracket.
+  const kind = { o: "u", p: "x" }[letter] ?? letter;
+  const value = "sc]".includes(letter) ? a.word : numberText(kind, a.stored, a.size);
   const from = fromSource(a.source, 8);
   const place = placeOf(a.arg, a.label, input);
-  if (place) return { text: `${conv} stored ${value} at ${place}, the address ${from}`, problem: null };
+  if (place) {
+    return {
+      text: `${conv} stored ${value} at ${place}, the address ${from}`,
+      problem: cutShort ? "The input ended before the field was full, so scanf does not count it." : null,
+    };
+  }
   const reg = sourceName(a.source, 8);
   return {
     text: `${conv} stored ${value} at ${hex(a.arg)}, which is not one of your variables`,
