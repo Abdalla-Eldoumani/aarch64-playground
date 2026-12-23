@@ -409,7 +409,7 @@ mod tests {
         // Both are register-only aliases; the shifted-register arity fix
         // must not have opened a door to an immediate GAS would refuse.
         rejects(assemble("BIC X0, X1, #1"), "use AND with the inverted mask");
-        rejects(assemble("MVN X0, #1"), "mvn takes a register, not a number");
+        rejects(assemble("MVN X0, #1"), "write `mov x9, 1`, then `mvn X0, x9`");
         assert!(assemble("BIC X0, X1, X2, LSL #1").is_ok());
         assert!(assemble("MVN X0, X1, LSL #2").is_ok());
     }
@@ -623,7 +623,7 @@ mod tests {
             assert_eq!(encode_line(src, 0, &labels, 1).unwrap(), want, "{src}");
         }
         let err = encode_line("uxtw x0, x0", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("uxtw takes a w register there: write `w0`"), "{err}");
+        assert!(err.contains("write `uxtw x0, w0`"), "{err}");
         let source = r#"
             MOV X1, #-1
             UXTW X2, W1
