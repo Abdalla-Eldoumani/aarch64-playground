@@ -143,14 +143,14 @@ describe("check.yml", () => {
 
   it("gives every feature check to exactly one part of each browser", () => {
     const lines = job("features");
-    const parts = [...lines.join("\n").matchAll(/^ {10}- browser: (\w+)\n {12}areas: (.+)$/gm)].map(([, browser, areas]) => ({
-      browser,
-      areas: areas.split(" "),
-    }));
+    const areas = readdirSync(path.join(ROOT, "scripts/features/checks")).map((file) => file.replace(/\.mjs$/, ""));
+    // A part that names no areas runs them all, as the runner does without arguments.
+    const parts = [...lines.join("\n").matchAll(/^ {10}- browser: (\w+)$(?:\n {12}areas: (.+)$)?/gm)].map(
+      ([, browser, named]) => ({ browser, areas: named?.split(" ") ?? areas }),
+    );
     expect(parts.length, "the parts read here, against the items of the matrix").toBe(
       lines.filter((line) => line.startsWith("          - ")).length,
     );
-    const areas = readdirSync(path.join(ROOT, "scripts/features/checks")).map((file) => file.replace(/\.mjs$/, ""));
     /** How many checks the runner has for these areas, or for all of them. */
     const count = (browser: string, only: string[]) => {
       const env = { ...process.env, BROWSER: browser, ONLY: "", NEW: "" };
