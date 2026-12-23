@@ -71,7 +71,7 @@ jobs:
       # Nothing is built when no job in this run uses the bundles.
       - name: look up wasm bundles
         id: bundles
-        if: steps.paths.outputs.web == 'true' || steps.paths.outputs.static == 'true'
+        if: steps.paths.outputs.build == 'true' || steps.paths.outputs.static == 'true'
         uses: ./.github/actions/wasm-bundles
         with:
           lookup-only: "true"
@@ -340,7 +340,7 @@ jobs:
         id: paths
         uses: ./.github/actions/changed-paths
 
-      - if: steps.paths.outputs.web == 'true'
+      - if: steps.paths.outputs.build == 'true'
         uses: ./.github/actions/node-setup
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -351,7 +351,7 @@ jobs:
       # bundles so a run still building them has it in place when they land.
       - name: restore next build cache
         id: next-cache
-        if: steps.paths.outputs.web == 'true'
+        if: steps.paths.outputs.build == 'true'
         uses: actions/cache/restore@v6
         with:
           path: web/.next/cache
@@ -360,31 +360,48 @@ jobs:
             ${{ runner.os }}-next-${{ hashFiles('web/package-lock.json') }}-
             ${{ runner.os }}-next-
 
-      - if: steps.paths.outputs.web == 'true'
+      - if: steps.paths.outputs.build == 'true'
         uses: ./.github/actions/wasm-bundles
 
       - name: build
-        if: steps.paths.outputs.web == 'true'
+        if: steps.paths.outputs.build == 'true'
         working-directory: web
         run: npm run build
 
       - name: save next build cache
-        if: steps.paths.outputs.web == 'true' && github.event_name != 'pull_request'
+        if: steps.paths.outputs.build == 'true' && github.event_name != 'pull_request'
         uses: actions/cache/save@v6
         with:
           path: web/.next/cache
           key: ${{ steps.next-cache.outputs.cache-primary-key }}
 
+      # What next start serves, sw.js included, for the features job below.
+      # .next is a dot-directory, which upload-artifact skips unless told
+      # otherwise.
+      - name: upload the build
+        if: github.base_ref == 'main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-build
+          path: |
+            web/.next/
+            web/public/sw.js
+            !web/.next/cache/
+          include-hidden-files: true
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
       # size-limit sums whatever its globs match, and an empty match sums to
       # zero and passes: a renamed chunk would un-measure itself silently.
       # Assert the named lazy chunks exist before trusting the budgets.
       - name: assert budget globs match real chunks
-        if: steps.paths.outputs.web == 'true'
+        if: steps.paths.outputs.build == 'true'
         working-directory: web
         run: node -e "const fs=require('fs');const files=fs.readdirSync('.next/static/chunks');const need=[/^monaco\..*\.js$/,/^monaco-worker\..*\.js$/,/^terminal\..*\.js$/,/^xterm\..*\.js$/,/^frames\..*\.js$/,/^frame-cards\..*\.js$/,/^call-cards\..*\.js$/];const missing=need.filter(re=>!files.some(f=>re.test(f)));if(missing.length){console.error('budget glob matched nothing:',missing.map(String).join(' '));process.exit(1)}"
 
       - name: size-limit
-        if: steps.paths.outputs.web == 'true'
+        if: steps.paths.outputs.build == 'true'
         working-directory: web
         run: npm run size
 
@@ -395,18 +412,84 @@ jobs:
       # warm-up push skips them; browser.yml runs the same smoke nightly.
       # The browser that matches web/'s pinned playwright.
       - name: install chromium
-        if: steps.paths.outputs.web == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
+        if: steps.paths.outputs.build == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
         working-directory: web
         run: npx playwright install --with-deps chromium
 
       - name: start the production server
-        if: steps.paths.outputs.web == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
+        if: steps.paths.outputs.build == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
         uses: ./.github/actions/next-start
 
       - name: browser smoke
-        if: steps.paths.outputs.web == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
+        if: steps.paths.outputs.build == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
         timeout-minutes: 5
         run: node scripts/browser-smoke.mjs
+
+  # Everything a student does on the site, done in a browser against the
+  # build above (scripts/features). It runs on every pull request into main,
+  # whatever the pull request changes, so the build job builds for all of
+  # them. A runner is taken only once the build is there.
+  # check-workflow.test.ts fails when a file of scripts/features/checks is in
+  # no part of a browser, or in two.
+  features:
+    name: features ${{ matrix.browser }} (${{ matrix.areas }})
+    needs: web-build
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - browser: chromium
+            areas: editing frames input-output keeps machine
+          - browser: chromium
+            areas: program running site sizes tools
+          - browser: webkit
+            areas: editing frames input-output keeps machine
+          - browser: webkit
+            areas: program running site sizes tools
+          - browser: firefox
+            areas: editing frames input-output keeps machine
+          - browser: firefox
+            areas: program running site sizes tools
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build
+          path: web
+
+      # The browser that matches web/'s pinned playwright.
+      - name: install ${{ matrix.browser }}
+        working-directory: web
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      - name: start the production server
+        uses: ./.github/actions/next-start
+
+      - name: feature checks
+        timeout-minutes: 12
+        env:
+          BROWSER: ${{ matrix.browser }}
+          JOBS: "4"
+          OUT: ${{ runner.temp }}/features
+        run: node scripts/features/run.mjs ${{ matrix.areas }}
+
+      - name: upload the pictures of what failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: features-${{ matrix.browser }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/features/
+          retention-days: 7
+          overwrite: true
 
   # Six shards because vitest splits by file count, not cost, and four left
   # the slowest at 80 s holding up the whole run. Coverage runs only where
@@ -494,12 +577,12 @@ jobs:
 
   # The one required status check. It waits for every job above and fails
   # if any of them failed or was cancelled; a skipped job passes (coverage
-  # on a pull request). A push to integration names it apart: that run skips
-  # the tests, so its pass must never stand in for the pull request's ci on
-  # the same commit.
+  # and features on a pull request into integration). A push to integration
+  # names it apart: that run skips the tests, so its pass must never stand in
+  # for the pull request's ci on the same commit.
   ci:
     name: ${{ github.event_name == 'push' && github.ref_name == 'integration' && 'ci (cache warm-up)' || 'ci' }}
-    needs: [wasm, rust, corpus, web-static, web-build, web-test, coverage]
+    needs: [wasm, rust, corpus, web-static, web-build, features, web-test, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
