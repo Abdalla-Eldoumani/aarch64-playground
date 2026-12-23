@@ -135,9 +135,10 @@ export function TutorialRunner({
       role="dialog"
       aria-modal="false"
       aria-label="tutorials"
-      // Escape inside the panel closes it; the editor keeps its own Escape.
+      // Escape inside the panel closes it, but for the press an open list took
+      // to close itself; the editor keeps its own Escape.
       onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape" && !e.defaultPrevented) onClose();
       }}
       className="fixed inset-x-2 top-[calc(3rem+var(--safe-top))] z-50 flex max-h-[45dvh] flex-col rounded-md border border-[var(--border)] bg-[var(--bg-sunken)] shadow-2xl sm:inset-x-auto sm:bottom-20 sm:right-4 sm:top-auto sm:max-h-[60vh] sm:w-[28rem]"
     >
