@@ -33,7 +33,7 @@ export interface Suggestion {
 }
 
 const DIRECTIVES: Suggestion[] = [
-  ".text", ".data", ".rodata", ".bss",
+  ".text", ".data", ".section .rodata", ".bss",
   ".section", ".global", ".globl",
   ".string", ".asciz", ".ascii",
   ".byte", ".hword", ".short", ".word", ".quad",
