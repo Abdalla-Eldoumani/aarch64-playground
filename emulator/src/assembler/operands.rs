@@ -99,6 +99,16 @@ pub(super) fn parse_register(s: &str, line_num: usize) -> Result<(u8, bool), Emu
     Ok((num, sf))
 }
 
+/// A register for an advice to work in: one of those a function may change
+/// without saving it, that the line does not name in either width. x16 to
+/// x18 are left to the linker and the platform.
+pub(super) fn spare_register(ops: &[&str], x: bool) -> String {
+    let words = || ops.iter().flat_map(|op| op.split(|c: char| !c.is_ascii_alphanumeric()));
+    let named = |number: u8| words().any(|word| parse_register(word, 0).is_ok_and(|(n, _)| n == number));
+    let number = (9..16).find(|n| !named(*n)).unwrap_or(9);
+    format!("{}{number}", if x { 'x' } else { 'w' })
+}
+
 /// Whether an operand is a number or a character rather than a name.
 pub(super) fn is_immediate(op: &str) -> bool {
     op.trim_start().starts_with(|c: char| c.is_ascii_digit() || matches!(c, '#' | '-' | '\''))
@@ -215,8 +225,9 @@ fn condition_code_list() -> String {
 
 /// The condition operand of the instructions GAS lets carry `nv`.
 /// `CONDITIONS` leaves NV out because GAS refuses the dotless `bnv` and
-/// the cset family, but `ccmp`, `ccmn` and `fcsel` all take it, and
-/// the hardware runs condition 1111 as always, exactly like AL.
+/// the cset family, but `ccmp`, `ccmn`, `fcsel` and the four conditional
+/// selects all take it, and the hardware runs condition 1111 as always,
+/// exactly like AL.
 pub(super) fn parse_condition_allowing_nv(s: &str, line_num: usize) -> Result<u8, EmuError> {
     if one_case_eq(s.trim(), "NV") {
         return Ok(0b1111);
