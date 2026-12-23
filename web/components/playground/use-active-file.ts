@@ -47,9 +47,9 @@ export function useActiveFile({
   const isMain = activeFile === -1;
   const editorValue = isMain ? source : extraFiles[activeFile]?.body ?? "";
   const onEditorChange = useCallback(
-    (next: string) => {
+    (next: string, typed?: boolean) => {
       if (isMain) {
-        setSource(next);
+        setSource(next, typed);
       } else {
         setExtraFiles(
           extraFiles.map((f, i) => (i === activeFile ? { ...f, body: next } : f)),
