@@ -392,6 +392,16 @@ describe("a full store and a recent program", () => {
     expect(window.localStorage.getItem(KEY.current)).toBe(handle.getSource());
   });
 
+  it("keeps both when something was typed just before and the page is left just after", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await start([entry("other", 3000)], 60);
+    act(() => editorProps.current!.onChange(`${mine}// edited again\n`, true));
+    pick("other");
+    cleanup();
+    expect(window.localStorage.getItem(KEY.current)).toBe(entry("other", 3000).body);
+    expect(read("recent").map((e: { body: string }) => e.body)).toEqual([`${mine}// edited again\n`]);
+  });
+
   it("keeps the opened one too when Ctrl+Z then brings back the text before it", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     await start([entry("other", 3000)], 60);
