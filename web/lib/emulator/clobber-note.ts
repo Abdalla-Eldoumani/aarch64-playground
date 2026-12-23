@@ -124,16 +124,19 @@ export function clobberNoteTexts(rows: readonly number[], ws: Workspace): string
   return notes;
 }
 
-/** How far from a call's leftovers an address still counts as made from
- *  them: an offset or a small index was added. */
-const NEAR = 1n << 20n;
+/** A load or store: the x registers it uses are the ones in its brackets. */
+const MEMORY_ACCESS = /^(ld|st)(u?r|p|[1-4])(s?[bhw])?$/i;
 
 /**
- * A fault at an address a library call's leftovers made, reworded: the
- * register was loaded right and lost in the call, so its note stands in for
- * the crate's guess about a missing `=`. The faulting line read the register,
- * or the address is still the leftovers give or take an offset. `rows` are
- * the notes since the program was assembled. Null for any other fault.
+ * A fault at an address made from what a library call left in a register,
+ * reworded: the register was loaded right and lost in the call, so its note
+ * stands in for the crate's guess about a missing `=`. Only a note of the
+ * faulting line itself is proof: an address made from the leftovers stops the
+ * program at its first use, so that note is this fault's own and names the
+ * last call to wipe the register. A note of another line can be about another
+ * register, or older than a later call, since each register is noted once.
+ * `rows` are the notes since the program was assembled. Null for any other
+ * fault.
  */
 export function wipedFault(
   message: string,
@@ -141,21 +144,16 @@ export function wipedFault(
   rows: readonly number[],
   ws: Workspace,
 ): { error: string; card: ReturnCard } | null {
-  const address = /\b0x([\da-f]+), which (?:no section covers|does not point)/.exec(message)?.[1];
-  if (!address) return null;
-  const off = BigInt.asIntN(64, BigInt(`0x${address}`) - BigInt(`0x${CLOBBER_HEX}`));
-  const latest: number[][] = [];
+  if (!line || !message.includes("which no section covers")) return null;
+  if (!mnemonic(place(line, ws).text)?.match(MEMORY_ACCESS)) return null;
   for (let i = 0; i + 3 < rows.length; i += 4) {
-    if (rows[i] !== FLAGS && !isCalleeSaved(rows[i])) latest.unshift(rows.slice(i, i + 4));
+    // x0 to x18: the flags and the d registers make no address, and x19 on is the frames view's.
+    if (rows[i + 3] !== line || rows[i] > 18) continue;
+    const [text] = clobberNoteTexts(rows.slice(i, i + 4), ws);
+    return {
+      error: `${message.slice(0, message.indexOf(". ") + 1)} ${text}`,
+      card: { event: `register ${rows[i]} read on line ${line}`, text, cause: "wiped" },
+    };
   }
-  const near = off > -NEAR && off < NEAR;
-  // A library call reads all its arguments on one line, so its line alone does
-  // not say that the wiped one was the address.
-  const row = latest.find((r) => r[3] === line && (near || r[1] !== READ_BY_CALL)) ?? (near ? latest[0] : undefined);
-  if (!row) return null;
-  const [text] = clobberNoteTexts(row, ws);
-  return {
-    error: `${message.slice(0, message.indexOf(". ") + 1)} ${text}`,
-    card: { event: `register ${row[0]} read on line ${row[3]}`, text, cause: "wiped" },
-  };
+  return null;
 }
