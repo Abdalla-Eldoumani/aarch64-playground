@@ -126,11 +126,10 @@ export function TouchEditor({
     const above = top < ta.scrollTop;
     const below = top + LINE_H > ta.scrollTop + ta.clientHeight;
     if (!above && !below) return;
-    const next = Math.max(0, above ? top : top + LINE_H - ta.clientHeight);
-    ta.scrollTop = next;
+    ta.scrollTop = Math.max(0, above ? top : top + LINE_H - ta.clientHeight);
     // The scroll event this write raises carries the new offset into state
     // and re-picks the window; this paint keeps the layers aligned meanwhile.
-    paint(next, ta.scrollLeft);
+    paint(ta.scrollTop, ta.scrollLeft);
   }, [currentLine, followCurrentLine, paint]);
 
   // Jump to an error: the line centred, the caret at its start, the focus in
