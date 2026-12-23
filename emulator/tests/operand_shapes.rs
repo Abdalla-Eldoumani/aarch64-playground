@@ -290,9 +290,9 @@ fn a_low12_access_is_never_refused_for_its_alignment() {
     ] {
         assert_eq!(exit_code(&[&first, &helper]), Some(42), "{first}\n{helper}");
     }
-    // Refused by ld, and let through here.
-    let off = "        .data\n        .balign 8\n        .byte 1\ntotal:  .dword 42\n";
-    assert_eq!(exit_code(&[&main(off), &load("x0")]), Some(42));
+    // In one file, ld refuses this one: relocation truncated to fit.
+    let off = main("        .data\n        .balign 8\n        .byte 1\ntotal:  .dword 42\n") + &load("x0");
+    assert_eq!(exit_code(&[&off]), Some(42));
 }
 
 /// Eight bytes from an even start, and less or more from an odd one.
