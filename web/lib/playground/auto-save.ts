@@ -49,10 +49,12 @@ export function useAutoSave(value: string, enabled: boolean = true, typed: boole
   const lastSavedRef = useRef<string | null>(null);
   const typedRef = useRef<string | null>(null);
   const save = useCallback((text: string | null) => {
+    if (text !== null && text !== lastSavedRef.current && !isEmbedAddress()) {
+      safeSetItem(KEY_CURRENT, text);
+      lastSavedRef.current = text;
+    }
+    // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
     typedRef.current = null;
-    if (text === null || text === lastSavedRef.current || isEmbedAddress()) return;
-    lastSavedRef.current = text;
-    safeSetItem(KEY_CURRENT, text);
   }, []);
   useEffect(() => {
     if (!enabled) return;
