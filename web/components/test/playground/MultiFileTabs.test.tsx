@@ -37,6 +37,20 @@ function renderTabs(activeIndex = -1) {
 }
 
 describe("MultiFileTabs", () => {
+  it("gives the focus of a removed file's button to the open file's tab, and only then", () => {
+    const show = (files: typeof FILES) => (
+      <MultiFileTabs files={files} activeIndex={-1} onSelect={() => {}} onAdd={() => {}} onRemove={() => {}} onRename={() => {}} />
+    );
+    const { rerender } = render(show(FILES));
+    screen.getByLabelText("remove lib.asm").focus();
+    fireEvent.click(screen.getByLabelText("remove lib.asm"));
+    rerender(show(FILES.slice(1)));
+    expect(document.activeElement).toBe(screen.getByText("main.asm"));
+    (document.activeElement as HTMLElement).blur();
+    rerender(show([]));
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("always leads with main.asm and lists every extra file", () => {
     renderTabs();
     const strip = screen.getByRole("group", { name: "source files" });
