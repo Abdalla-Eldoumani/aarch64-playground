@@ -96,6 +96,8 @@ fn the_advice_says_what_to_write_instead() {
         ("cmp x3, w21", "write `cmp x3, w21, sxtw`"),
         ("add x24, x21, w20, lsl 3", "write `add x24, x21, w20, sxtw 3`"),
         ("add x1, x2, w3, lsl 5", "then `lsl x9, x9, 5`, then `add x1, x2, x9`"),
+        ("add x1, x2, w3, lsl5", "then `lsl x9, x9, 5`, then `add x1, x2, x9`"),
+        ("cmp x2, w3, LSL2", "write `cmp x2, w3, sxtw 2`"),
         ("add x1, x9, w3, lsr 2", "write `sxtw x10, w3`"),
         ("cmp w1, x22", "`sxtw x9, w9` first widens a signed value), or all as w registers"),
         ("ldr w19, [w19]", "write `[x19]`, not `[w19]`"),
@@ -163,7 +165,7 @@ fn a_req_name_of_several_words_is_refused_calmly() {
 /// fmov and fcmp read a number as it stands. The words are GNU as 2.42's.
 #[test]
 fn a_name_is_no_floating_point_number() {
-    let source = |line: &str| format!("SIZE = 8\n        .text\n        .global main\nmain:   {line}\n        ret\n");
+    let source = |line: &str| format!("SIZE = 8\n        .text\n        .global main\nmain:\n1:      {line}\n1:      ret\n");
     for line in ["fmov d0, SIZE", "fmov s0, -SIZE", "fmov v0.2d, SIZE"] {
         let words = format!("invalid floating-point constant at operand 2 -- `{}'", quoted(line));
         assert_refused(&source(line), &words, "a number written out");
@@ -178,6 +180,14 @@ fn a_name_is_no_floating_point_number() {
             let advice = if line.starts_with("fcmp") { "with zero, written `0.0`" } else { "" };
             assert_refused(&source(line), &format!("{words} at operand 2 -- `{echo}'"), advice);
         }
+    }
+    // GNU as reads the 1 of a numeric label, and stops at its letter.
+    for (line, words) in [
+        ("fcmp d0, 1b", "immediate zero expected"),
+        ("fcmp d0, 1f", "immediate zero expected"),
+        ("fmov d0, 1b", "unexpected characters following instruction"),
+    ] {
+        assert_refused(&source(line), &format!("{words} at operand 2 -- `{}'", quoted(line)), "");
     }
     for line in [
         "fmov d0, 8", "fmov d0, -1.5", "fmov s0, +1", "fmov d0, 1e1", "fmov v0.2d, 1.0", "fmov d0, - 1", "fcmp d0, 0",
@@ -201,6 +211,37 @@ fn a_line_with_a_second_mistake_quotes_no_words() {
     ] {
         let message = build(&program(line)).expect_err(line);
         assert!(!message.contains(" -- `") && !message.starts_with("invalid immediate\n"), "`{line}`: {message}");
+    }
+}
+
+/// `ret` reads one operand, and nothing after it hides that one's width.
+#[test]
+fn a_ret_from_a_w_register_is_refused_whatever_follows() {
+    for line in ["ret w2, lsl 2", "ret w2, [x1]", "ret w2, sxtw 3", "ret w2, =lab"] {
+        build(&program(line)).expect_err(line);
+    }
+}
+
+/// After the registers `lsl2` is the shift `lsl 2`. In a register's, a
+/// number's or a label's place it is a name, as `lsl` is. The verdicts and
+/// words are GNU as 2.42's.
+#[test]
+fn a_name_spelled_like_a_shift_is_still_a_name() {
+    let source = |line: &str| {
+        format!(
+            "lsl2 = 5\nror3    .req x3\n        .text\n        .balign 4\n        .global main\nmain:   {line}\n\
+             lsr1:   nop\nasr_t:  nop\nlsl:    ret\n"
+        )
+    };
+    for line in ["add x1, x2, lsl2", "cmp w1, lsl2", "lsr w1, w2, lsl2", "add x1, x2, ror3", "adr x2, lsr1", "adr x2, asr_t", "adr x2, lsl"] {
+        build(&source(line)).unwrap_or_else(|e| panic!("`{line}`: {e}"));
+    }
+    for line in ["add x1, w2, lsl2", "lsr w1, x2, lsl2", "add w1, x2, ror3", "adr w2, lsr1", "adr w2, asr_t", "adr w2, lsl"] {
+        assert_refused(&source(line), &format!("operand mismatch -- `{}'", quoted(line)), "");
+    }
+    let words = |line: &str| format!("'LSL' operator not allowed at operand 3 -- `{}'", quoted(line));
+    for line in ["add x1, x2, w3, lsl2", "add x1, x2, w3, lsl lsl2"] {
+        assert_refused(&source(line), &words(line), "widen");
     }
 }
 
