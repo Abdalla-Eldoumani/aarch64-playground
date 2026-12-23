@@ -139,6 +139,14 @@ m4 on each.
   fails with ``multiple definition of `_start'`` and a program with no `main`
   fails with ``undefined reference to `main'``. In a program you build with
   gcc, write `.global main` and `main:`.
+- **Arithmetic on a label in data or after `ldr x1, =`**, such as
+  `.dword total*2` or `ldr x1, =end-start` with `end` further down. The
+  server's assembler refuses both (`constant expression expected` for the
+  `ldr`). Load each address, and do the arithmetic in registers.
+- **A distance with `.balign` in it as a shift amount**, such as
+  `lsl x0, x1, end-start` with a `.balign` between the two labels. The
+  server's assembler does not know that distance yet when it reads the line
+  (`constant expression required`). Write the number.
 - **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `log`, and the rest link
   here with no flag. On the server gcc needs `-lm` at the end of the line
   (`gcc calc.s -o calc -lm`), or the link fails with
@@ -208,8 +216,13 @@ m4 on each.
 - **Some operands.** The playground refuses gcc's `:got:` operands (write
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
   `ldr x9, =5` and move or extend it from there), a load from a bare number
-  such as `ldr x0, 64`, and an `fmov` number written as its bits, such as
-  `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`).
+  such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
+  stops with a memory fault), and an `fmov` number written as its bits, such as
+  `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server wraps the
+  offset of a load or store to 32 bits, so `[x1, 0xffffffff]` is `[x1, -1]`
+  there (write `-1`). It also takes a lane number that is a name, as in
+  `v0.s[LANE]` (write the number), and a lane after a whole arrangement, as in
+  `v1.4s[0]` (write `v1.s[0]`).
 - **An operand left out of an expression**, such as `mov w0, 1 *`. The
   server's assembler builds it with a warning and takes the missing operand
   as 0. Write the whole expression.
@@ -272,6 +285,10 @@ m4 on each.
   line may build in one place alone. Here `mov sp, total` always builds, and
   leaves `sp` as it was when the number is no mask. Load an address with
   `ldr x9, =total`.
+- **`sub wsp, wsp, 16`** and any other line that writes `wsp`. It clears the
+  top half of `sp`, which is 0 here already and is not on the server, so the
+  next load or store on the stack stops there with `Segmentation fault`. Write
+  `sp`.
 - **Printed addresses.** Here each section starts at a fixed address (`.data`
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
