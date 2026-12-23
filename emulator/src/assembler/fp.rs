@@ -230,6 +230,13 @@ pub(super) fn encode_fp_binary(ops: &[&str], name: &str, ln: usize) -> Result<u3
         | (fd as u32))
 }
 
+/// The 8-bit form of a number fmov can hold. 256 candidates; exact bit match
+/// is the correctness test. Every VFP immediate is exact in f32, so one f64
+/// table serves S too.
+pub(super) fn fmov_imm8(value: f64) -> Option<u8> {
+    (0..=255).find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits())
+}
+
 pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 2 {
         return asm_err(ln, "fmov requires 2 operands");
@@ -278,12 +285,7 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         let value: f64 = imm_text.parse().map_err(|_| {
             asm_error(ln, &format!("cannot parse '{op2}' as an FMOV float immediate"))
         })?;
-        // 256 candidates; exact bit match is the correctness test. Every
-        // VFP immediate is exact in f32, so one f64 table serves S too.
-        let imm8 = (0u16..=255)
-            .map(|c| c as u8)
-            .find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits());
-        let Some(imm8) = imm8 else {
+        let Some(imm8) = fmov_imm8(value) else {
             let fallback = if wd == FpWidth::D { ".double" } else { ".float" };
             return asm_err(
                 ln,
