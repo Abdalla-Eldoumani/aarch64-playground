@@ -176,17 +176,20 @@ so the program stops on it instead of running some other instruction.
 </picture>
 
 Memory is a `HashMap<u64, Rc<Vec<u8>>>` of 4 KiB pages. The first write to an
-address maps its page. A named save shares pages with the live machine, and a
-page is copied only when it is written while a save still holds it. Step back
-does not copy pages at all: each step logs the bytes its writes replaced.
+address maps its page, and `malloc` maps a block's pages when it hands the
+block out. A load from a page nothing has mapped stops the program, except in a
+data section's own pages, which read as zeros. A named save shares pages with
+the live machine, and a page is copied only when it is written while a save
+still holds it. Step back does not copy pages at all: each step logs the bytes
+its writes replaced.
 
 Unaligned loads and stores work, as they do for Linux programs. Two alignment
 rules stop the program with the bus error Linux gives: a load or store through
 `sp`, or a library call, while `sp` is not a multiple of 16, and a jump to an
 address that is not a multiple of 4, where no instruction can start. A load or
 store in the first page (a null pointer) stops it with a segmentation fault. So
-does any store, a library call's included, into the program's own code or
-outside its sections, heap and stack, and any jump outside `.text` and
+does any store, a library call's included, into `.text`, `.rodata` or outside
+the program's sections, heap and stack, and any jump outside `.text` and
 `.rodata`. A store just outside that memory may still land, because the course
 server keeps the linker's and the C library's own bytes there
 (`layout::writable`). A system call told to store where a store would fault

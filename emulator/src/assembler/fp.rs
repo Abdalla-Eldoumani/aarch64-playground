@@ -230,6 +230,13 @@ pub(super) fn encode_fp_binary(ops: &[&str], name: &str, ln: usize) -> Result<u3
         | (fd as u32))
 }
 
+/// The 8-bit form of a number fmov can hold. 256 candidates; exact bit match
+/// is the correctness test. Every VFP immediate is exact in f32, so one f64
+/// table serves S too.
+pub(super) fn fmov_imm8(value: f64) -> Option<u8> {
+    (0..=255).find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits())
+}
+
 pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 2 {
         return asm_err(ln, "fmov requires 2 operands");
@@ -253,9 +260,6 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // General destination is the FP -> GP direction: `fmov x0, d0`,
     // `fmov w0, s0`. Raw bits move; no conversion.
     if let Ok((rd, sf)) = parse_register(ops[0], ln) {
-        if ops[0].trim().eq_ignore_ascii_case("sp") {
-            return asm_err(ln, "fmov cannot target sp");
-        }
         let FpReg { idx: fn_, width: wn } = parse_fp_register(ops[1], ln).map_err(|_| {
             asm_error(
                 ln,
@@ -281,12 +285,7 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         let value: f64 = imm_text.parse().map_err(|_| {
             asm_error(ln, &format!("cannot parse '{op2}' as an FMOV float immediate"))
         })?;
-        // 256 candidates; exact bit match is the correctness test. Every
-        // VFP immediate is exact in f32, so one f64 table serves S too.
-        let imm8 = (0u16..=255)
-            .map(|c| c as u8)
-            .find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits());
-        let Some(imm8) = imm8 else {
+        let Some(imm8) = fmov_imm8(value) else {
             let fallback = if wd == FpWidth::D { ".double" } else { ".float" };
             return asm_err(
                 ln,
@@ -378,6 +377,10 @@ pub(super) fn encode_fcvt(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             "fcvt converts between widths: one operand must be an S register and the other a D register (use fmov to copy at the same width)",
         );
     }
+    if matches!(wd, FpWidth::B | FpWidth::Q) {
+        let advice = "fcvt converts between s and d registers: write one of each";
+        return Err(gas_refusal(ln, "operand mismatch", "fcvt", ops, advice));
+    }
     // 1-source with opcode 0b0001 followed by dest-type; ftype = source width.
     let opcode: u32 = if wd == FpWidth::D { 0b000101 } else { 0b000100 };
     Ok(0x1E20_4000 | fp_ftype(wn, ln)? | (opcode << 15) | ((fn_ as u32) << 5) | (fd as u32))
@@ -400,14 +403,11 @@ pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u3
         (0, 0b01000)
     } else if imm.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
         let name = if signaling { "fcmpe" } else { "fcmp" };
-        return asm_err(
-            ln,
-            &format!(
-                "immediate zero expected at operand 2 -- `{}'\n{name} compares with a register \
-                 or with zero only: put {imm} in another register with fmov and compare with that",
-                gas_echo(name, &ops.join(","))
-            ),
+        let advice = format!(
+            "{name} compares with a register or with zero only: put {imm} in another register with \
+             fmov and compare with that"
         );
+        return Err(gas_refusal(ln, "immediate zero expected at operand 2", name, ops, &advice));
     } else {
         let FpReg { idx, width: wm } = parse_fp_register(ops[1], ln)?;
         require_same_fp_width("fcmp", &[wn, wm], ln)?;

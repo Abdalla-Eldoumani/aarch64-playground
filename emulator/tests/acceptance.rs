@@ -140,7 +140,7 @@ fn sections_and_base_addresses() {
 scratch:    .skip 8
 counter:    .skip 4
 
-.rodata
+.section .rodata
 ro_val:     .word 100
 
 .data

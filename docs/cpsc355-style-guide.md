@@ -98,8 +98,8 @@ servers, in m4 and elsewhere.
 ## section directives
 
 ```
-.text / .data / .rodata / .bss           // section switchers
-.section .rodata                         // named form also accepted
+.text / .data / .bss                     // section switchers
+.section .rodata                         // read-only data; `.rodata` alone is refused
 .global name / .globl name               // mark for linker visibility
 .balign 4 / .align 4                     // byte count vs 2^N
 .skip 40 / .zero 40                      // reserve zero bytes

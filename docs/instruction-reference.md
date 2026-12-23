@@ -196,7 +196,7 @@ The `FCVT` conversion family names its rounding mode in the mnemonic: `N` neares
 | `FCMPE`  | same                              | The signaling form; here it sets the same flags (the emulator raises no FP exceptions). |
 | `FCCMP`  | `FCCMP Dn, Dm, #nzcv, cond` / S form | The FP `CCMP`: when `cond` holds, set NZCV as `FCMP Dn, Dm` would; otherwise set it to the 4-bit literal. GCC builds `&&` and `\|\|` chains of float compares out of these. Takes `AL` and `NV`, as GAS does. |
 | `FCCMPE` | same                              | The signaling form; the same flags here. |
-| `FCVT`   | `FCVT Dd, Sn` / `FCVT Sd, Dn`     | Precision convert: widening is exact, narrowing rounds. Widen before `printf` (it takes doubles). A NaN keeps its sign and payload, quieted. |
+| `FCVT`   | `FCVT Dd, Sn` / `FCVT Sd, Dn`     | Precision convert between `s` and `d` registers: widening is exact, narrowing rounds. Widen before `printf` (it takes doubles). A NaN keeps its sign and payload, quieted. The half-precision forms (an `h` register) are not implemented. |
 | `FRINTM` | `FRINTM Dd, Dn` / S form          | Round to an integral float toward minus infinity (C's `floor`). `FRINTP` (ceil), `FRINTZ` (trunc), `FRINTA` (round), `FRINTN`, `FRINTX` and `FRINTI` (rint, nearbyint) take the same scalar shapes; their rounding modes are in the [Vector floating point](#vector-floating-point) table. |
 | `SCVTF`  | `SCVTF Dd, Xn` / `SCVTF Sd, Wn` / `SCVTF Dd, Xn, #fbits` / `SCVTF Sd, Sn` / `SCVTF Dd, Dn` | Signed integer to float. The FP-source forms convert integer bits already sitting in the register (how gcc converts an int it loaded with `ldr s31, [...]`). The three-operand form is the fixed-point one: it divides by `2^fbits`, so `scvtf d0, x0, #2` on `6` gives `1.5`. `fbits` runs 1 to 32 for a W source and 1 to 64 for an X one. |
 | `UCVTF`  | `UCVTF Dd, Xn` / `UCVTF Sd, Wn` (and the other width pairs) | Unsigned integer to float. `SCVTF` reads the same bits as signed, so the two differ on any value with the top bit set. |
@@ -630,10 +630,10 @@ An address in the unmapped first page faults here exactly as it does for
 
 | Directive     | Notes                                                 |
 | ------------- | ----------------------------------------------------- |
-| `.text` / `.data` / `.rodata` / `.bss` | Switch current section.      |
-| `.section <name>` | Named form; `.rodata` / `.bss` / etc.             |
+| `.text` / `.data` / `.bss` | Switch current section.                  |
+| `.section <name>` | Named form: `.section .rodata` for read-only data, which has no short form, as in GAS. |
 | `.global` / `.globl` | Mark a symbol as externally visible.           |
-| `.balign N`   | Pad to an N-byte boundary (byte count).               |
+| `.balign N`   | Pad to an N-byte boundary (byte count, a power of 2). |
 | `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. A fill value (the second argument) is refused. |
 | `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over equates defined above it (`.skip STACKSIZE * 4`). `.skip` and `.space` take an optional fill byte (`.space 4, 7`), ignored in `.bss` as GAS does; `.zero` takes the size alone. |
 | `.byte`       | One byte.                                             |
