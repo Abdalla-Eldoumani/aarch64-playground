@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::layout::{CODE_BASE, RODATA_BASE};
+
 /// How a faulting memory access was attempted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemAccess {
@@ -17,12 +19,9 @@ pub enum EmuError {
         address: u64,
         access: MemAccess,
     },
-    /// An instruction fetch from a pc that is not a multiple of `required`
-    /// (4), which the course servers kill with a bus error.
-    UnalignedAccess {
-        address: u64,
-        required: u8,
-    },
+    /// An instruction fetch the course servers kill: with a bus error from a
+    /// pc that is not a multiple of 4, else a segmentation fault.
+    JumpFault { address: u64 },
     /// SP moved below the stack floor (`cpu::STACK_FLOOR`).
     StackOverflow,
     /// The assembler could not parse the source.
@@ -60,11 +59,10 @@ pub enum EmuError {
         access: MemAccess,
     },
     /// A store the course servers kill with a segmentation fault: into the
-    /// program's own code (`code`), or by the library call `call` into page
-    /// 0 or the host stub window. `call` is None for an instruction.
+    /// program's own code, or where it has no memory (`layout::writable`).
+    /// `call` is the library call that made it, None for an instruction.
     StoreFault {
         address: u64,
-        code: bool,
         call: Option<&'static str>,
     },
     /// An SP-based load or store ran while SP was off the 16-byte
@@ -123,11 +121,15 @@ impl fmt::Display for EmuError {
                      was meant"
                 )
             }
-            Self::UnalignedAccess { address, required } => {
+            Self::JumpFault { address } => {
+                let (signal, why) = if address.is_multiple_of(4) {
+                    ("Segmentation fault", "where there is no code")
+                } else {
+                    ("Bus error", "which is not a multiple of 4, so no instruction starts there")
+                };
                 write!(
                     f,
-                    "Bus error\nthe program jumped to 0x{address:x}, which is not a \
-                     multiple of {required}, so no instruction starts there. Usually a \
+                    "{signal}\nthe program jumped to 0x{address:x}, {why}. Usually a \
                      `ret` read a return address that a store overwrote on the stack, or \
                      a `br`/`blr` went through a register holding a number instead of a \
                      code address: keep each store inside its own variable, and load a \
@@ -177,17 +179,18 @@ impl fmt::Display for EmuError {
                      after `ldr x19, =arr` overwrites the pointer)"
                 )
             }
-            Self::StoreFault { address, code, call } => write!(
+            Self::StoreFault { address, call } => write!(
                 f,
                 "Segmentation fault\n{} tried to write to 0x{address:x}, {}",
                 call.unwrap_or("this store"),
-                if *code {
+                if (CODE_BASE..RODATA_BASE).contains(address) {
                     "the program's own code: its label is in .text, or is the wrong one. \
                      Put each variable the program changes under .data or .bss"
                 } else {
-                    "memory the program never set up: it was given a value, not an \
-                     address. Load the address with `ldr x1, =var`, or `add x1, x29, \
-                     offset` for a local"
+                    "which no section, heap or stack covers: a loop ran outside its \
+                     array, or a register held a value where an address goes. Check the \
+                     first and last index, or load the address with `ldr x1, =var` \
+                     (`add x1, x29, offset` for a local)"
                 }
             ),
             // "Bus error" is what the servers' shell prints for SIGBUS, the

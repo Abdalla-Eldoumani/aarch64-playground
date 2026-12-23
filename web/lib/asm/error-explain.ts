@@ -68,8 +68,8 @@ export function explainError(located: string, card?: ReturnCard | null): ErrorEx
   if (lower.startsWith("unknown instruction")) {
     return {
       what: "The emulator's decoder did not recognize this 32-bit word as any AArch64 instruction it implements.",
-      why: "Execution usually got here by branching somewhere that holds data, not code: a branch to a data label, a `br` through a register holding the wrong address, or a return address that was overwritten on the stack. (An instruction from an extension the playground does not implement reports this too.)",
-      fix: "Check where the shown address falls: if it is in .data/.rodata, find the branch that took you there; if it is in .text, compare the mnemonic against the instruction reference.",
+      why: "Execution usually got here by running into data that sits beside the code: a constant or a string in .text with no branch around it, or a branch to a .rodata label. (An instruction from an extension the playground does not implement reports this too.)",
+      fix: "Check where the shown address falls: if it is in .rodata, find the branch that took you there; if it is in .text, move data out of the way of the code, or compare the mnemonic against the instruction reference.",
       styleSection: "general",
     };
   }

@@ -848,7 +848,7 @@ fn bulk_stub_work_is_charged_against_the_step_budget() {
     // its own workload per step and the runaway wall never sees it.
     fn fills_a_page(ctx: &mut HostContext<'_>) -> Result<HostOutcome, crate::errors::EmuError> {
         for i in 0..4096u64 {
-            ctx.mem.write_u8(0x1000_0000 + i, 0xAB)?;
+            ctx.mem.write_u8(DATA_BASE + i, 0xAB)?;
         }
         Ok(HostOutcome::Continue)
     }
@@ -998,9 +998,7 @@ fn the_memory_cap_message_reads_in_full_and_quotes_the_layout_sizes() {
     assert_eq!(
         MEMORY_CAP_MESSAGE,
         "stopped: the program asked for more memory than the playground gives it (8 MiB of \
-         stack and 16 MiB of heap). Check for a loop that stores past the end of an array, a \
-         malloc inside a loop with no free, or a frame size computed from a value that was \
-         never initialized"
+         stack and 16 MiB of heap)"
     );
     // The text spells the sizes out rather than formatting them, so this keeps it true.
     use crate::hosted::heap::{HEAP_BASE, HEAP_LIMIT};
@@ -1026,7 +1024,7 @@ fn syscall_write_past_page_cap_aborts_calmly() {
     }
     cpu.regs.write_gpr(8, true, 63); // SYS_READ
     cpu.regs.write_gpr(0, true, 0); // fd 0 (stdin)
-    cpu.regs.write_gpr(1, true, 0x2000_0000); // unmapped buffer at the cap
+    cpu.regs.write_gpr(1, true, crate::layout::HEAP_BASE); // unmapped buffer at the cap
     cpu.regs.write_gpr(2, true, 4); // count
     let r = cpu.step().unwrap();
     assert!(r.halted, "a cap hit in a syscall must halt");

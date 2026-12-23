@@ -294,7 +294,7 @@ round_up:
     mistake:
       "`stp fp, lr, [sp, -16]!` puts fp at the lower address and lr 8 bytes above. `ldp` must name them in the same order, `ldp fp, lr, [sp], 16`. Swapped, lr gets the caller's frame pointer, a stack address, and `ret` jumps there.",
     server: "prints nothing and stops with `Segmentation fault`: `ret` jumped into the stack, which holds no code.",
-    playground: "stops right after the `ret`: the next instruction would come from the stack, and the error says execution branched into data rather than code.",
+    playground: "stops right after the `ret` with a segmentation fault, and the error names the stack address it jumped to, where there is no code.",
     fix: "Mirror the `stp`: `ldp fp, lr, [sp], 16`. The fixed program prints `average = 6`.",
     wrong: `stp     fp, lr, [sp, -16]!
 ...

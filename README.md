@@ -86,8 +86,8 @@ steps in [Run it locally](#run-it-locally).
 - It counts instructions, not clock cycles, so it cannot tell you how fast code
   runs on a real chip.
 - Limits stop a runaway program instead of freezing the tab: 10 million
-  instructions per run, 32 MiB of memory in use (an 8 MiB stack and a 16 MiB
-  heap), 4 MiB of output, and 32 MiB of text built by m4, counting every
+  instructions per run, an 8 MiB stack, a 16 MiB heap (`malloc` returns 0
+  past it), 4 MiB of output, and 32 MiB of text built by m4, counting every
   round of every line (in GNU m4's order, on the same budget, 1 KiB for each
   macro call plus the text it builds or, when longer, the body it reads, and
   8 bytes for each token m4 reads or text it puts back). Step back reaches
@@ -252,8 +252,9 @@ m4 on each.
   the `x` registers, and its console notes the first read of each. On the
   server they hold whatever the library left there, which can change with the
   input. The same program may print another number there, crash, never
-  finish, or seem to work. Keep a value you need after a call in `x19` to
-  `x28`, or on the stack.
+  finish, or seem to work, while a load or store at the pattern's address
+  always stops here. Keep a value you need after a call in `x19` to `x28`, or
+  on the stack.
 - **Memory nothing has written.** On the server a read of it goes through and
   gives whatever was there. Here a local in a small frame reads 0, but a read
   from a page nothing has stored to yet stops with a memory fault: a large
@@ -288,25 +289,34 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
-- **A store outside the program's memory.** A store to an address that no
-  section, the heap, or the stack covers, such as `0x100000000`, lands here
-  and the program goes on. The server stops it with `Segmentation fault`. A
-  store to address 0 or into the program's code stops here too, but a `read`
-  system call (`svc`) into either one writes there here, where Linux returns
-  -14 and writes nothing.
+- **Memory a program may not use.** Some stores just outside the program's
+  data or its first `malloc` block land here and stop on the server with
+  `Segmentation fault`. The server keeps bytes of the linker's and the C
+  library's own there, and how many depends on the program: about 32 before
+  the first variable in `.data`, plus 8 for each library function the program
+  calls, and at least 16 before the first `malloc` block. Here a store may
+  land up to a page (4,096 bytes) before either. Past the last variable a
+  store lands to the end of a page in both places, which can be one page later
+  here. A store that lands there can break a later library call on the server.
+  A store into `.rodata` lands here too, and so does one far past the end of a
+  `malloc` block, up to the end of the 16 MiB heap. The server stops both with
+  `Segmentation fault`, the second once it passes the memory glibc took. The
+  other way round, a store more than a page before `argv` stops here and lands
+  on the server, whose `argv` is on the stack. A system call (`svc`) that
+  reads from an address nothing covers, such as a `write` from `0x100000000`,
+  stops with a memory fault here, where Linux returns -14 and the program goes
+  on. Keep what the program changes in `.data` or `.bss`, and stay inside each
+  array and block.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
-- **Some faults have other words here.** A jump into data or onto the stack
-  runs any instructions the bytes there spell and stops with
-  `unknown instruction` at the first word that is not one, a jump to an
-  address nothing covers stops with a memory fault that names a read, and a
-  recursion that runs out of stack stops with `stack overflow`. The server
-  says `Segmentation fault` for each.
-- **Reading numbers.** `scanf` with `%lf` and `atof` read no hexadecimal float
-  (`0x1p3` is 8 on the server and 0 here), `atof` reads neither `inf` nor
-  `nan`, and when `%d` meets a lone `-`, glibc takes the `-` while the
-  playground leaves it for the next read.
+- **Some faults have other words here.** A load from an address nothing
+  covers stops with `memory fault`, a load or store in the first 4,096 bytes
+  of memory, where a null pointer points, with `stopped`, and a recursion that
+  runs out of stack with `stack overflow`, where the server says
+  `Segmentation fault` for all three. A word that is not an instruction, in
+  `.text` or `.rodata`, stops with `unknown instruction`, where the server
+  says `Illegal instruction`.
 - **Files.** `openat` with `O_CREAT` in a directory that does not exist
   creates the file here, because the playground's files have no directories;
   the server returns -2. A program that asks whether its output is a terminal
