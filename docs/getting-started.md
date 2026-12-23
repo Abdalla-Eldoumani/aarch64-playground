@@ -94,6 +94,21 @@ onward. The program still gets `./program` as `argv[0]`, the way Linux runs
 it, so `argc` is 1 when the box is empty. The box remembers what you typed for
 each program.
 
+## Get an earlier program back
+
+What you type is saved in your browser as you go. When something takes the
+place of the program you have open (an example, a link, a dropped or imported
+file, another recent program), the playground first puts yours in the
+**recent...** menu: `main.asm`, every file beside it, and the args. Pick it
+there to have all of it back. Removing a file puts the program there too, with
+the file still in it.
+
+The menu names each program by the first comment line of its `main.asm`, so
+start your programs with one. It holds the last ten programs, and beside them
+the last ten that had more than one file when something replaced them. If your
+browser's storage for the site is full, the oldest go first. When there is no
+room for even one, the playground asks before it replaces what you have open.
+
 ## Share a program
 
 Press **share**. The dialog shows a link with the whole program compressed
@@ -144,8 +159,8 @@ and memory, and copies it or a link that reopens the program.
   program loses them; only a share link carries them. Reloading a tab opened
   from a share link brings back the checks the link was sent with. Loading an
   example, a recent program, a bookmark, or a tutorial asks first. Opening a
-  link in the same tab, or going back to one, replaces the program, its
-  unsaved edits, and its checks without asking.
+  link in the same tab, or going back to one, asks only before it removes
+  checks you wrote.
 - The **+** beside the file tab adds more source files. They are assembled
   together with `main.asm`.
 - The register panel switches between the integer (`x`), floating-point (`d`),
