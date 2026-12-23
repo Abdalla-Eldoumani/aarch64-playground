@@ -249,13 +249,17 @@ m4 on each.
   finish, or seem to work, while a load or store at the pattern's address
   always stops here. Keep a value you need after a call in `x19` to `x28`, or
   on the stack.
-- **Memory nothing has written.** On the server a read of it goes through and
-  gives whatever was there. Here a local in a small frame, a new `malloc` block,
-  and the bytes just before `.data` and past the last variable read 0. A read
-  from any other page nothing has stored to yet stops with a memory fault: a
-  large local array on the stack, the bytes past `main`'s frame or before the
-  first `malloc` block, or well past the end of a block. Store a value before
-  you load it.
+- **Memory nothing has written.** On the server a load from it goes through and
+  gives whatever was there. Here it gives 0 in a small frame, in a new `malloc`
+  block, and in `.data`, `.bss` and `.rodata` up to the end of the section's
+  last page (4,096 bytes). These loads go through on the server and stop here
+  with a memory fault: from a large local array, past `main`'s frame, just
+  before the first variable in `.data` or the first `malloc` block, well past
+  the end of a block, and one element past an array that ends where a page
+  does, such as 4,096 bytes at the start of `.data` or `.bss`. A load past the
+  last variable can also go through here and stop there, where the page may end
+  sooner. Store a value before you load it, and stay inside each array and
+  block.
 - **What `main` starts with.** Past the null after the last argument, the
   server's `argv` runs on into the environment, and `x2` to `x18` hold what
   the startup code left there. Here the words after the null are the
@@ -298,18 +302,20 @@ m4 on each.
   library's own there, and how many depends on the program: about 32 before the
   first variable in `.data`, plus 8 for each library function the program
   calls, and at least 16 before the first `malloc` block. Here a store may land
-  up to a page (4,096 bytes) before either. Past the last variable a load or a
-  store lands to the end of a page in both places, which can be up to two pages
-  later here. A store that lands there can break a later library call on the
-  server. A store far past the end of a `malloc` block lands here, up to the end
-  of the 16 MiB heap, and stops on the server once it passes the memory glibc
-  took. The other way round, two stores stop here and land on the server: one
-  more than a page before `argv`, which is on the stack there, and one 4,097 to
-  4,128 bytes before the first `malloc` block once `printf` has written to a
-  pipe or a file. A system call (`svc`) that reads from an address nothing
-  covers, such as a `write` from `0x100000000`, stops with a memory fault here,
-  where Linux returns -14 and the program goes on. Keep what the program
-  changes in `.data` or `.bss`, and stay inside each array and block.
+  up to a page (4,096 bytes) before either. Past the last variable a store
+  lands to the end of a page in both places, about two pages later here at
+  most. In a program with a `.bss`, every store between the end of `.data` and
+  `.bss` lands here too, up to 1 MiB on. A store that lands there can break a
+  later library call on the server. A store far past the end of a `malloc`
+  block lands here, up to the end of the 16 MiB heap, and stops on the server
+  once it passes the memory glibc took. The other way round, two stores stop
+  here and can land on the server: one more than a page before `argv`, which is
+  on the stack there, and one more than a page before the first `malloc` block,
+  once `printf` or `scanf` has used a pipe or a file. A system call (`svc`)
+  that reads from an address nothing covers, such as a `write` from
+  `0x100000000`, stops with a memory fault here, where Linux returns -14 and
+  the program goes on. Keep what the program changes in `.data` or `.bss`, and
+  stay inside each array and block.
 - **`.rodata` the program changes.** A store into it stops the program in both
   places, with two exceptions. `.section .rodata, "aw"` makes it writable on the
   server, whose assembler only warns about the flags; here the flags change
