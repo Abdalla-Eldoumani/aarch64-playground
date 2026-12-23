@@ -33,6 +33,7 @@ mod simd_float;
 mod load_store;
 mod branch;
 
+pub(crate) use operands::split_keyword;
 use operands::*;
 use arith::*;
 use bitwise::*;
@@ -41,7 +42,7 @@ use simd::*;
 use simd_integer::*;
 use simd_float::*;
 use load_store::*;
-pub(crate) use shapes::check_line;
+pub(crate) use shapes::{check_line, is_modifier};
 use branch::*;
 
 /// Assemble ARM64 source text into a vector of 32-bit instruction words.
@@ -209,17 +210,17 @@ pub const SUPPORTED_MNEMONICS: &[&str] = &[
     // arithmetic immediate / register
     "ADD", "ADDS", "SUB", "SUBS",
     // arithmetic with carry (register only)
-    "ADC", "ADCS", "SBC", "SBCS",
+    "ADC", "ADCS", "SBC", "SBCS", "NGC", "NGCS",
     // compare (aliases) and the conditional compares
     "CMP", "CMN", "CCMP", "CCMN",
     // logical
-    "AND", "ANDS", "ORR", "EOR", "BIC", "ORN", "EON", "MVN", "TST",
+    "AND", "ANDS", "ORR", "EOR", "BIC", "BICS", "ORN", "EON", "MVN", "TST",
     // shifts, rotate, and the funnel shift
-    "LSL", "LSR", "ASR", "ROR", "EXTR",
+    "LSL", "LSR", "ASR", "ROR", "LSLV", "LSRV", "ASRV", "RORV", "EXTR",
     // sign / zero extension
     "SXTB", "SXTH", "SXTW", "UXTB", "UXTH", "UXTW",
     // bitfield extract / insert
-    "UBFX", "SBFX", "BFI", "BFXIL", "UBFIZ", "SBFIZ",
+    "UBFX", "SBFX", "BFI", "BFC", "BFXIL", "UBFIZ", "SBFIZ",
     // bit and byte reversal, leading-bit counts
     "CLZ", "CLS", "RBIT", "REV", "REV16", "REV32",
     // multiply / divide
@@ -228,8 +229,9 @@ pub const SUPPORTED_MNEMONICS: &[&str] = &[
     "SMADDL", "SMSUBL", "UMADDL", "UMSUBL", "SMNEGL", "UMNEGL",
     // memory
     "LDR", "STR", "LDRB", "STRB", "LDRH", "STRH", "LDRSB", "LDRSH", "LDRSW",
-    // the unscaled spellings, and the no-allocate pairs (SIMD&FP registers only)
-    "LDUR", "STUR", "LDNP", "STNP",
+    // the unscaled spellings, and the no-allocate pairs
+    "LDUR", "STUR", "LDURB", "STURB", "LDURH", "STURH", "LDURSB", "LDURSH", "LDURSW",
+    "LDNP", "STNP",
     // floating-point
     "FADD", "FSUB", "FMUL", "FDIV", "FNMUL", "FMOV", "FNEG", "FABS", "FSQRT", "FCMP", "FCMPE",
     "FCCMP", "FCCMPE",
@@ -385,6 +387,8 @@ fn encode_checked(
         "ADCS" => encode_carry(&ops, false, true, line_num),
         "SBC" => encode_carry(&ops, true, false, line_num),
         "SBCS" => encode_carry(&ops, true, true, line_num),
+        "NGC" => encode_ngc(&ops, false, line_num),
+        "NGCS" => encode_ngc(&ops, true, line_num),
 
         // -- compare (aliases) --
         "CMP" => encode_cmp(&ops, 1, line_num),
@@ -398,6 +402,7 @@ fn encode_checked(
         "ORR" => encode_orr(&ops, line_num),
         "EOR" => encode_log_dispatch(&ops, 0b10, line_num),
         "BIC" => encode_bic(&ops, line_num),
+        "BICS" => encode_log_reg(&ops, 0b11, true, line_num),
         "ORN" => encode_log_reg(&ops, 0b01, true, line_num),
         "EON" => encode_log_reg(&ops, 0b10, true, line_num),
         "MVN" => encode_mvn(&ops, line_num),
@@ -408,6 +413,10 @@ fn encode_checked(
         "LSR" => encode_shift(&ops, 1, line_num),
         "ASR" => encode_shift(&ops, 2, line_num),
         "ROR" => encode_ror(&ops, line_num),
+        "LSLV" => encode_shift_by_register(&ops, 0, line_num),
+        "LSRV" => encode_shift_by_register(&ops, 1, line_num),
+        "ASRV" => encode_shift_by_register(&ops, 2, line_num),
+        "RORV" => encode_shift_by_register(&ops, 3, line_num),
         "EXTR" => encode_extr(&ops, line_num),
 
         // -- sign / zero extension (SBFM / UBFM extract-and-extend aliases) --
@@ -422,6 +431,7 @@ fn encode_checked(
         "UBFX" => encode_bitfield_alias(&ops, "UBFX", 0b10, BitfieldForm::Extract, line_num),
         "SBFX" => encode_bitfield_alias(&ops, "SBFX", 0b00, BitfieldForm::Extract, line_num),
         "BFI"  => encode_bitfield_alias(&ops, "BFI",  0b01, BitfieldForm::Insert,  line_num),
+        "BFC" => encode_bfc(&ops, line_num),
         "BFXIL" => encode_bitfield_alias(&ops, "BFXIL", 0b01, BitfieldForm::Extract, line_num),
         "UBFIZ" => encode_bitfield_alias(&ops, "UBFIZ", 0b10, BitfieldForm::Insert,  line_num),
         "SBFIZ" => encode_bitfield_alias(&ops, "SBFIZ", 0b00, BitfieldForm::Insert,  line_num),
@@ -466,6 +476,13 @@ fn encode_checked(
         "LDRSW" => encode_ldrs(&ops, 0b10, line_num),
         "LDUR" => encode_ldur_stur(&ops, 1, line_num),
         "STUR" => encode_ldur_stur(&ops, 0, line_num),
+        "LDURB" => encode_unscaled(&ops, 0b00, 0b01, line_num),
+        "STURB" => encode_unscaled(&ops, 0b00, 0b00, line_num),
+        "LDURH" => encode_unscaled(&ops, 0b01, 0b01, line_num),
+        "STURH" => encode_unscaled(&ops, 0b01, 0b00, line_num),
+        "LDURSB" => encode_unscaled(&ops, 0b00, 0b10, line_num),
+        "LDURSH" => encode_unscaled(&ops, 0b01, 0b10, line_num),
+        "LDURSW" => encode_unscaled(&ops, 0b10, 0b10, line_num),
 
         // -- floating-point --
         "FADD" => encode_fp_binary(&ops, "fadd", line_num),
@@ -705,6 +722,10 @@ fn gas_refusal(ln: usize, words: &str, mnemonic: &str, ops: &[&str], advice: &st
 /// with the first line below. A label line that lost its `:` reads as an
 /// instruction, so the guidance names both causes.
 pub(crate) fn undefined_label(ln: usize, target: &str) -> EmuError {
+    // An address or a shift where the label goes is no name to look for.
+    if target.contains([' ', '[']) {
+        return asm_error(ln, &format!("`{target}` is not a label: write the name of the line to use, such as `loop`"));
+    }
     asm_error(
         ln,
         &format!(
