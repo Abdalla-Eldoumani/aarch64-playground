@@ -48,9 +48,13 @@ function labelsFor(entries: RecentEntry[]): string[] {
 function mayClear(entries: RecentEntry[]): boolean {
   const pairs = entries.filter((entry) => entry.files).length;
   if (pairs === 0) return true;
-  const which = pairs === 1 ? "One of them has" : `${pairs} of them have`;
+  const what =
+    entries.length === 1
+      ? "the program in it and its helper files"
+      : `all ${entries.length} programs in it, ${pairs === 1 ? "one" : pairs} of them with helper files`;
   return window.confirm(
-    `Clear the recent programs? ${which} helper files, and you cannot get them back.`,
+    `Clear the recent list? It deletes ${what}, and you cannot get them back. ` +
+      "Press OK to delete them, or Cancel to keep the list.",
   );
 }
 
