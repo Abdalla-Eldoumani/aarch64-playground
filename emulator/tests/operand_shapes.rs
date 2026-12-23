@@ -2,8 +2,9 @@
 //! groups a few thousand lines under the answer GNU as gives each one:
 //! `[builds]`, or its error. A line GNU as takes must build here, and a line
 //! it refuses must be refused here with the same words, followed by one line
-//! of advice. The refusals the table cannot hold, which come from the linker
-//! or a directive, are the tests below it.
+//! of advice, and the code that line says to write must build. The refusals
+//! the table cannot hold, which come from the linker or a directive or turn on
+//! a name, are the tests below it.
 
 use aarch64_emulator::cpu::Cpu;
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
@@ -19,6 +20,15 @@ fn build(source: &str) -> Result<(), String> {
 /// One line of the table as a program of its own, where `lab` is a label.
 fn program(line: &str) -> String {
     format!("        .text\n        .balign 4\n        .global main\nmain:   {line}\nlab:    ret\n")
+}
+
+/// The instructions a line of advice says to write, in the order it has them.
+/// An address (`[x9]`), a name (`name = 8`) and a label that stands for the
+/// student's own are left out.
+fn suggested(advice: &str) -> String {
+    let quoted = advice.split('`').skip(1).step_by(2);
+    let code = quoted.filter(|c| c.contains(' ') && !c.starts_with('[') && !c.contains(" = ") && !c.ends_with("=label"));
+    code.collect::<Vec<_>>().join("\n        ")
 }
 
 /// The line as GNU as quotes it: no space after a comma, a character as its
@@ -67,6 +77,10 @@ fn every_operand_shape_gets_the_answer_gnu_as_gives() {
                 if !first.ends_with(&format!(": {words}")) || advice.is_empty() || lines.next().is_some() {
                     wrong.push(format!("`{line}`: the server says: {words}\n    here: {message}"));
                 }
+                let instead = suggested(advice);
+                if let (false, Err(e)) = (instead.is_empty(), assemble_hosted(&program(&instead), &host)) {
+                    wrong.push(format!("`{line}`: what the advice says to write does not build: {advice}\n    {e}"));
+                }
             }
         }
     }
@@ -79,23 +93,33 @@ fn every_operand_shape_gets_the_answer_gnu_as_gives() {
 #[test]
 fn the_advice_says_what_to_write_instead() {
     for (line, advice) in [
-        ("cmp x3, w21", "as in `cmp x3, w21, sxtw`"),
-        ("add x24, x21, w20, lsl 3", "as in `add x24, x21, w20, sxtw 3`"),
-        ("cmp w1, x22", "write them all as x registers, or all as w registers"),
-        ("ldr w19, [w19]", "write `x19`, not `w19`"),
-        ("ldrb x1, [x0]", "write `w1`, not `x1`"),
+        ("cmp x3, w21", "write `cmp x3, w21, sxtw`"),
+        ("add x24, x21, w20, lsl 3", "write `add x24, x21, w20, sxtw 3`"),
+        ("add x1, x2, w3, lsl 5", "then `lsl x9, x9, 5`, then `add x1, x2, x9`"),
+        ("add x1, x9, w3, lsr 2", "write `sxtw x10, w3`"),
+        ("cmp w1, x22", "`sxtw x9, w9` first widens a signed value), or all as w registers"),
+        ("ldr w19, [w19]", "write `[x19]`, not `[w19]`"),
+        ("ldrb x1, [x0]", "takes a w one there: write `ldrb w1, [x0]`"),
+        ("ldrb d1, [x1]", "`ldrb` takes a w register there, such as w9"),
         ("str x1, [xzr]", "`ldr x9, =label`"),
-        ("br w2", "write `x2`, not `w2`"),
-        ("sxtw x1, xzr", "write `wzr`, not `xzr`"),
-        ("sxtw w1, w2", "takes an x register there: write `x1`, not `w1`"),
+        ("br w2", "write `br x2`"),
+        ("sxtw x1, xzr", "write `sxtw x1, wzr`"),
+        ("sxtw w1, w1", "write `sxtw x1, w1`"),
+        ("smull w1, x2, x3", "write `smull x1, w2, w3`"),
         ("add w0, sp, w1", "write them all as x registers"),
         ("and sp, sp, -16", "`mov x9, sp` to read sp, `mov sp, x9` to set it"),
         ("mov sp, 5", "write `mov x9, 5`, then `mov sp, x9`"),
         ("add x1, xzr, 5", "`mov x9, 0`"),
-        ("neg x1, 5", "takes a register, not a number"),
+        ("neg x1, 5", "write `mov x9, 5`, then `neg x1, x9`"),
+        ("mvn w1, 123456789", "write `ldr w9, =123456789`, then `mvn w1, w9`"),
+        ("orn x1, x9, lab", "write `ldr x10, =lab`, then `orn x1, x9, x10`"),
+        ("mov sp, main", "`ldr x9, =main`, then write `mov sp, x9`"),
+        ("fcmp d1, 1-1", "with zero, written `0.0`"),
         ("svc 70000", "write `svc 0`"),
         ("lsl x1, x2, lab", "`lab` is an address"),
         ("mov w2, v1.b[1]", "write `umov w2, v1.b[1]`"),
+        ("mov x2, v1.b[1]", "write `umov w2, v1.b[1]`"),
+        ("ldp x1, x2, [x3, :lo12:lab]", "with `adrp x9, lab` and then `add x9, x9, :lo12:lab`"),
     ] {
         let message = build(&program(line)).expect_err(line);
         let given = message.lines().nth(1).unwrap_or_default();
@@ -103,12 +127,52 @@ fn the_advice_says_what_to_write_instead() {
     }
 }
 
-/// The echo quotes the line as the student wrote it, not the number a name
-/// stands for.
+/// The echo is the line as it was written, spaced as GNU as spaces it, and
+/// the advice uses the same words: an equate, a `.req` name and a numeric
+/// label, but the register an m4 name became, since GNU as never sees that.
 #[test]
-fn a_refusal_quotes_the_names_the_line_was_written_with() {
-    let source = "SIZE = 8\ndefine(count, w19)\n        .text\n        .global main\nmain:   add x1, count, SIZE\n        ret\n";
-    assert_refused(source, "operand mismatch -- `add x1,w19,SIZE'", "`x1` is a 64-bit register and `w19` a 32-bit one");
+fn a_refusal_quotes_the_line_as_it_was_written() {
+    let source = |line: &str| {
+        format!(
+            "SIZE = 8\ndefine(count, w19)\nindex   .req w20\n        .text\n        .global main\nmain:   {line}\n1:      ret\n"
+        )
+    };
+    for (line, words, advice) in [
+        ("add x1, count, SIZE * 2", "operand mismatch -- `add x1,w19,SIZE*2'", "`w19` a 32-bit one"),
+        ("add x1, index, x2", "operand mismatch -- `add x1,index,x2'", "`index` a 32-bit one"),
+        ("ldrb x1, [ index , 8 ]", "expected a 64-bit base register at operand 2 -- `ldrb x1,[index,8]'", "write `[ x20 , 8 ]`"),
+        ("svc SIZE * 10000", "immediate value out of range 0 to 65535 at operand 1 -- `svc SIZE*10000'", "write `svc 0`"),
+        ("lsl x1, x2, 1f", "constant expression required at operand 3 -- `lsl x1,x2,1f'", "`1f` is an address"),
+        ("cmp x1, w20, lsl #SIZE", "'LSL' operator not allowed at operand 2 -- `cmp x1,index,lsl#SIZE'", ""),
+    ] {
+        let line = line.replace("w20", "index");
+        assert_refused(&source(&line), words, advice);
+        let message = build(&source(&line)).unwrap_err();
+        build(&source(&suggested(message.lines().nth(1).unwrap()).replace("\n", "\n        "))).unwrap();
+    }
+}
+
+/// A `.req` name can stand for more than one word, and then the line that
+/// was written has fewer of them than the one that is checked.
+#[test]
+fn a_req_name_of_several_words_is_refused_calmly() {
+    let source = "pair    .req x1,x2\n        .text\n        .global main\nmain:   add pair, w3\n        ret\n";
+    assert_refused(source, "missing extend operator at operand 3 -- `add pair,w3'", "write `add x1, x2, w3, sxtw`");
+}
+
+/// fmov and fcmp read a number as it stands. The words are GNU as 2.42's.
+#[test]
+fn a_name_is_no_floating_point_number() {
+    let source = |line: &str| format!("SIZE = 8\n        .text\n        .global main\nmain:   {line}\n        ret\n");
+    for line in ["fmov d0, SIZE", "fmov s0, -SIZE", "fmov v0.2d, SIZE"] {
+        let words = format!("invalid floating-point constant at operand 2 -- `{}'", quoted(line));
+        assert_refused(&source(line), &words, "a number written out");
+    }
+    let words = "unexpected characters following instruction at operand 2 -- `fcmp d0,SIZE'";
+    assert_refused(&source("fcmp d0, SIZE"), words, "with zero, written `0.0`");
+    for line in ["fmov d0, 8", "fmov d0, -1.5", "fmov s0, +1", "fmov d0, 1e1", "fmov v0.2d, 1.0", "fcmp d0, 0", "fcmp d0, #0.0"] {
+        build(&source(line)).unwrap();
+    }
 }
 
 /// The distance between two labels is a plain number; a label alone is not.
@@ -171,11 +235,14 @@ fn a_low12_access_off_its_size_is_refused_as_ld_refuses_it() {
         (2, "ldrsw x1, [x9, :lo12:v]", 32),
         (1, "ldrh w1, [x9, :lo12:v]", 16),
         (8, "ldr q1, [x9, :lo12:v]", 128),
+        (4, "ldrh w1, [x9, :lo12:v+1]", 16),
         (0, "ldr x1, [x9, :lo12:v+4]", 64),
     ] {
         for (section, name) in [(".data", ".data"), (".section .rodata", ".rodata"), (".bss", ".bss")] {
             let words = format!("relocation truncated to fit: R_AARCH64_LDST{bits}_ABS_LO12_NC against `{name}'");
-            assert_refused(&low12(section, aligned, before, access), &words, &format!("`.balign {}`", bits / 8));
+            // No `.balign` moves an odd addend.
+            let advice = if access.contains('+') { "`ldr x9, =v+".into() } else { format!("put `.balign {}` above `v`", bits / 8) };
+            assert_refused(&low12(section, aligned, before, access), &words, &advice);
         }
     }
     for (before, access) in [(8, "ldr x1, [x9, :lo12:v]"), (4, "ldr w1, [x9, :lo12:v]"), (1, "ldrb w1, [x9, :lo12:v]"), (1, "add x1, x9, :lo12:v")] {
@@ -190,15 +257,66 @@ fn a_global_label_is_named_in_the_linkers_words() {
     assert_refused(&source, words, "`ldr x9, =v`");
 }
 
-/// With nothing to align it, .data starts on 8 bytes on the server, .rodata on
-/// 4 or 8 by the length of the code, and .bss anywhere: only a remainder no
-/// start could make up for is refused.
+/// Each file's part of a section is aligned on its own, so only a `.balign`
+/// that is surely in the label's own file says where the label lands. gcc
+/// builds each of these, or may, by what comes before it.
 #[test]
 fn a_low12_access_that_may_link_on_the_server_builds() {
     let load = "ldr x1, [x9, :lo12:v]";
-    build(&low12(".section .rodata", "", 4, load)).unwrap();
-    build(&low12(".bss", "", 1, load)).unwrap();
-    for (section, before) in [(".data", 4), (".section .rodata", 1)] {
-        assert!(build(&low12(section, "", before, load)).is_err(), "{section} {before}");
+    for section in [".data", ".section .rodata", ".bss"] {
+        for before in [1, 4] {
+            build(&low12(section, "", before, load)).unwrap();
+            build(&low12(section, "        .balign 8\n        .skip 1\n\n", before, load)).unwrap();
+        }
+    }
+    let after_code = "        .text\n        .balign 8\n        .global main\nmain:   adrp x9, k\n        ldr x1, [x9, :lo12:k]\n        ret\nk:      .dword 5\n";
+    build(after_code).unwrap();
+}
+
+/// The files of a program as the web joins them: one line between two.
+fn joined(files: [&str; 2]) -> String {
+    files.join("\n// ---- helper.s ----\n")
+}
+
+/// gcc 13.3 with ld 2.42 builds each pair, and the first one prints 42.
+#[test]
+fn a_low12_access_in_a_program_of_two_files_is_judged_by_its_own_file() {
+    let main = |data: &str| format!("{data}        .text\n        .balign 4\n        .global main\nmain:   ret\n");
+    let load = "        .balign 4\n        .global get\nget:    adrp x9, total\n        ldr x0, [x9, :lo12:total]\n        ret\n";
+    for (section, value) in [(".data", ".dword 42"), (".section .rodata", ".dword 42"), (".bss", ".skip 8")] {
+        let helper = format!("        {section}\ntotal:  {value}\n        .balign 8\nlist:   .skip 24\n        .text\n{load}");
+        build(&joined([&main(&format!("        {section}\n        .balign 8\nflag:   .skip 1\n")), &helper])).unwrap();
+    }
+    // GNU as starts a file in .text, whatever section the last one ended in.
+    let no_section = format!("total:  .dword 42\n        .text\n{load}");
+    build(&joined([&format!("{}        .data\n        .balign 8\nflag:   .byte 1", main("")), &no_section])).unwrap();
+    // m4 drops the line break after `dnl`, and with it the line between the files.
+    let dnl = format!("dnl the program\n{}        .data\n        .balign 8\nflag:   .byte 1 dnl one byte", main(""));
+    build(&joined([&dnl, &no_section])).unwrap();
+    // Its own `.balign 8` leaves no doubt.
+    let sure = format!("        .data\n        .balign 8\n        .byte 1\ntotal:  .dword 42\n        .text\n{load}");
+    assert_refused(
+        &joined([&main(""), &sure]),
+        "relocation truncated to fit: R_AARCH64_LDST64_ABS_LO12_NC against `.data'",
+        "put `.balign 8` above `total`",
+    );
+}
+
+/// In a number's place GNU as puts a label's distance from the start of its
+/// section, so a logical instruction takes the label when that distance is a
+/// mask. A global label has none until ld runs, and ld cannot fill it in.
+#[test]
+fn a_label_is_a_mask_when_its_offset_is_one() {
+    let source = |before: u32, global: &str, line: &str| {
+        format!("        .data\n{global}        .skip {before}\nm:      .dword 1\n        .text\n        .global main\nmain:   {line}\n        ret\n")
+    };
+    for line in ["and x1, x3, m", "ands w1, w3, m", "orr sp, x3, m", "eor x1, x3, m", "tst x3, m", "mov sp, m", "and w1, w3, m-16"] {
+        build(&source(8, "", line)).unwrap();
+        let words = if line.starts_with("mov") { "immediate cannot be moved by a single instruction" } else { "invalid immediate" };
+        for (before, global) in [(0, ""), (20, ""), (8, "        .global m\n")] {
+            if !(line.ends_with("16") && global.is_empty()) {
+                assert_refused(&source(before, global, line), words, "is an address");
+            }
+        }
     }
 }
