@@ -150,8 +150,8 @@ export default (check) => {
     await page.goto(`${site}/reference`);
     await page.waitForTimeout(500);
     await is(async () => (await where.instructions(page)).length, 90, "used in the course");
-    await page.getByRole("button", { name: /show all 370/i }).click();
-    await is(async () => (await where.instructions(page)).length, 370, "all");
+    await page.getByRole("button", { name: /show all 385/i }).click();
+    await is(async () => (await where.instructions(page)).length, 385, "all");
     await has(async () => page.url(), "show=all", "the address");
     await page.goto(`${site}/reference?group=float`);
     await until(async () => (await where.instructions(page)).length, (n) => n >= 14 && n < 90, "one group", "a part");
