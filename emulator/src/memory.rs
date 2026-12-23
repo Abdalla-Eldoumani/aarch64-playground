@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::errors::{EmuError, MemAccess};
-use crate::layout::{near_data, writable, DATA_BASE};
+use crate::layout::{writable, DATA_BASE};
 
 pub(crate) const PAGE_SIZE: usize = 4096;
 const PAGE_MASK: u64 = !(PAGE_SIZE as u64 - 1);
@@ -29,7 +29,7 @@ const MAX_DIRTY_RANGES: usize = 4096;
 
 /// Sparse memory in 4 KiB pages, mapped on first write unless the store is
 /// outside the program's memory (`set_data_end`). Reads of unmapped
-/// addresses fault, but in and around the data sections (`get_page`).
+/// addresses fault, but for the data sections' own pages (`zero_fill`).
 /// Accesses are little-endian, and unaligned ones succeed byte by byte, as
 /// in Linux user space (SCTLR.A = 0). The stack-pointer alignment check
 /// (SA0) belongs to the executor, since it checks SP, not the address.
@@ -360,9 +360,9 @@ impl Memory {
         })
     }
 
-    /// Check whether the page containing `addr` is mapped, or holds part of
-    /// a data section. The zeros a load reads around the sections do not
-    /// count: the watch panel calls those addresses unmapped.
+    /// Whether a load of the byte at `addr` goes through: its page is mapped
+    /// or holds part of a data section. The watch panel asks this, so it
+    /// must stay the test `get_page` makes.
     pub fn is_mapped(&self, addr: u64) -> bool {
         self.pages.contains_key(&(addr & PAGE_MASK)) || self.in_zero_fill(addr)
     }
@@ -402,7 +402,7 @@ impl Memory {
         let base = addr & PAGE_MASK;
         match self.pages.get(&base) {
             Some(page) => Ok(page.as_slice()),
-            None if self.in_zero_fill(addr) || self.data_end.is_some_and(|end| near_data(addr, end)) => Ok(&ZERO_PAGE),
+            None if self.in_zero_fill(addr) => Ok(&ZERO_PAGE),
             None => Err(EmuError::MemoryFault {
                 address: addr,
                 access: MemAccess::Read,
