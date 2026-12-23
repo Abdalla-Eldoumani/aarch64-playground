@@ -5,7 +5,8 @@ import { decodeLaunch, type HandoffPayload } from "@/lib/playground/playground-h
 import type { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import { describeTarget, type ImportTarget } from "@/lib/hooks/use-import-target";
 import { definesMain, type SourceFile } from "@/lib/playground/file-map";
-import { isListed, readRecents, type NextProgram, type RecentEntry } from "@/lib/playground/recent-programs";
+import { readRecents, type NextProgram, type RecentEntry } from "@/lib/playground/recent-programs";
+import { isWithin } from "@/lib/playground/saved-work";
 import { canReplace } from "@/lib/playground/room-to-file";
 import { saveArgs, savedArgs } from "@/components/playground/ArgsInput";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
@@ -92,6 +93,12 @@ export function useWorkspaceImport({
   // The main buffer as the last program load or import left it: anything
   // else in there is the student's own edit.
   const loadedSourceRef = useRef(source);
+  // Every main.asm that came in whole, which is how far back an undo can go.
+  const loadedSourcesRef = useRef(new Set([source]));
+  const noteLoaded = useCallback((text: string) => {
+    loadedSourceRef.current = text;
+    loadedSourcesRef.current.add(text);
+  }, []);
   // The helper tabs as the last load or import left them, by name.
   const loadedFilesRef = useRef(new Map(extraFiles.map((f) => [f.name, f.body])));
   // The checks a program brought with it: any other list is the student's.
@@ -119,7 +126,7 @@ export function useWorkspaceImport({
       switch (target.kind) {
         case "main":
           setSource(body);
-          loadedSourceRef.current = body;
+          noteLoaded(body);
           toast.show("imported into main.asm");
           return;
         case "extra":
@@ -129,7 +136,7 @@ export function useWorkspaceImport({
           return;
       }
     },
-    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits],
+    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits, noteLoaded],
   );
 
   // Multi-select import: the program replaces the main buffer; every other
@@ -165,13 +172,13 @@ export function useWorkspaceImport({
       resetLaunch();
       if (mainIdx >= 0) {
         setSource(next.source);
-        loadedSourceRef.current = next.source;
+        noteLoaded(next.source);
       }
       for (const { name, body } of rest) loadedFilesRef.current.set(name, body);
       setExtraFiles(next.files, mainIdx < 0);
       toast.show(`imported ${what}`);
     },
-    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits],
+    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits, noteLoaded],
   );
 
   // A file dropped on the editor takes the place of the open file's text; the
@@ -193,29 +200,30 @@ export function useWorkspaceImport({
         loadedFilesRef.current.set(name, body);
         setExtraFiles(files);
       } else {
-        loadedSourceRef.current = body;
+        noteLoaded(body);
         setSource(body);
       }
     },
-    [source, extraFiles, activeFile, setExtraFiles, setSource, openProgram, fileProgram, isEdited, fits],
+    [source, extraFiles, activeFile, setExtraFiles, setSource, openProgram, fileProgram, isEdited, fits, noteLoaded],
   );
 
   // A helper file goes with its tab, so the program that had it is filed
-  // first, unless one that stays in the list has all of it already: closing ten
+  // first. One in the list that has all of it moves up instead: closing ten
   // tabs in a row must not fill the list. False when there is no room and the
   // student keeps the file.
   const fileBeforeRemoving = useCallback(
     (tab: SourceFile): boolean => {
       const { name, body } = tab;
       if (body.trim() === "" || body === fileStub(name)) return true;
-      const open = { ...openProgram(), kept: true };
+      const open = openProgram();
       const next = { source, files: extraFiles.filter((f) => f !== tab) };
-      const filed = isListed(open, readRecents().filter((e) => e.kept));
-      const room = filed || canReplace(open, next);
+      const listed = readRecents().find((e) => e.kept && isWithin(open, e));
+      const filed = { ...(listed ?? open), kept: true };
+      const room = canReplace(filed, next);
       if (!room && !window.confirm(`Remove ${name}? ${NO_ROOM} To keep it, press Cancel and export the program first.`)) {
         return false;
       }
-      if (!filed) fileProgram(open, next);
+      fileProgram(filed, next);
       if (room) toast.show(`removed ${name}. the program with it is under "recent"`, onPhone);
       return true;
     },
@@ -227,7 +235,7 @@ export function useWorkspaceImport({
   const fileBeforeUndo = useCallback(
     (text: string) => {
       const open = openProgram();
-      if (!open.kept || source !== loadedSourceRef.current) return;
+      if (!open.kept || !loadedSourcesRef.current.has(source)) return;
       if (readRecents().some((e) => e.kept && e.body === source)) return;
       fileProgram(open, { source: text, files: extraFiles });
     },
@@ -277,7 +285,7 @@ export function useWorkspaceImport({
     [loadProgramWithConfirm, setArgsText],
   );
   return {
-    loadedSourceRef,
+    noteLoaded,
     loadedFilesRef,
     loadedChecksRef,
     handleImport,
