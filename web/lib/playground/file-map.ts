@@ -10,6 +10,14 @@ export interface SourceFile {
   body: string;
 }
 
+/** The shape alone, for a list read back from storage. */
+export function isSourceFiles(v: unknown): v is SourceFile[] {
+  return (
+    Array.isArray(v) &&
+    v.every((f) => f != null && typeof f.name === "string" && typeof f.body === "string")
+  );
+}
+
 /** `file` value meaning the implicit main.asm buffer. */
 export const MAIN_FILE = -1;
 
