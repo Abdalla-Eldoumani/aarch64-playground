@@ -110,38 +110,37 @@ pub(super) const SP_NUMBER: &str = "immediate cannot be moved by a single instru
 const LOGICAL_LABEL: &str = "invalid immediate";
 
 // The advice under them. `{name}` is the mnemonic, `{a}` and `{b}` what
-// `Line::refuse` is given beside it.
+// `Line::refuse` is given beside it. A line it says to write has to build and
+// do what the refused one meant.
 const NO_SP: &str = "{name} cannot use sp here: work in another register, and copy with mov \
      (`mov x9, sp` to read sp, `mov sp, x9` to set it)";
 const NO_ZERO: &str = "beside a number or an extend, {name} reads register 31 as sp, so `{a}` cannot \
      stand there: use a numbered register, after `mov x9, 0` if you need the 0";
 const NO_LABEL: &str = "`{a}` is an address, and {name} needs a plain number here: write the number, \
      or a name set to one with `name = 8`";
-const NO_NUMBER: &str =
-    "{name} takes a register, not a number: put the number in one first, as in `mov x9, -5`";
 
 /// The second column of the row whose space-separated names hold `name`.
 fn row(table: &[(&'static str, &'static str)], name: &str) -> Option<&'static str> {
     table.iter().find(|(names, _)| names.split(' ').any(|n| n == name)).map(|(_, value)| *value)
 }
 
-/// Refuse a line whose operands GNU as refuses. `is_label` says whether an
-/// operand's text is an address. The hosted pipeline calls this before it
-/// turns names into numbers, since it holds the labels and the echo has to
-/// quote the line as it was written.
+/// Refuse a line whose operands GNU as refuses. `label_offset` gives the
+/// number GNU as puts in for an operand that is an address, and `None` for
+/// any other. The hosted pipeline calls this before it turns names into
+/// numbers, while a label is still known to be one.
 pub(crate) fn check_line(
-    line: &str, is_label: &dyn Fn(&str) -> bool, ln: usize,
+    line: &str, label_offset: &dyn Fn(&str) -> Option<u64>, ln: usize,
 ) -> Result<(), EmuError> {
     let (mnemonic, operands) = split_mnemonic(line);
     // Folded as `encode_line` folds it, so no spelling it takes slips past.
     let name = mnemonic.to_uppercase().to_ascii_lowercase();
-    let line = Line { ops: split_operands(operands), name, is_label, ln };
+    let line = Line { ops: split_operands(operands), name, label_offset, ln };
     line.low12()?;
     match line.name.as_str() {
         "add" | "adds" | "sub" | "subs" | "cmp" | "cmn" | "neg" | "negs" => line.arithmetic(),
         "and" | "ands" | "tst" | "orr" | "eor" | "bic" | "orn" | "eon" | "mvn" => line.logical(),
         "mov" => line.mov(),
-        "fmov" => line.fmov(),
+        "fmov" | "fcmp" | "fcmpe" => line.float(),
         name => row(SLOTS, name).map_or(Ok(()), |slots| line.slots(slots)),
     }
 }
@@ -150,7 +149,7 @@ struct Line<'a> {
     /// Lowercase, as GNU as quotes it.
     name: String,
     ops: Vec<&'a str>,
-    is_label: &'a dyn Fn(&str) -> bool,
+    label_offset: &'a dyn Fn(&str) -> Option<u64>,
     ln: usize,
 }
 
@@ -173,7 +172,7 @@ impl Line<'_> {
         }
         if op.trim_start_matches(['#', '-']).bytes().all(|b| b.is_ascii_digit()) {
             Kind::Value
-        } else if (self.is_label)(op) {
+        } else if (self.label_offset)(op).is_some() {
             Kind::Label
         } else if register || op.starts_with(['[', '{', '=']) || parse_vec_operand(op).is_some() {
             Kind::Other
@@ -186,12 +185,42 @@ impl Line<'_> {
     /// The one place that builds a refusal: a `format!` at each would add
     /// kilobytes to the wasm.
     fn refuse(&self, words: &str, operand: usize, advice: &str, a: &str, b: &str) -> Result<(), EmuError> {
-        let advice = advice.replace("{name}", &self.name).replace("{a}", a).replace("{b}", b);
+        let advice = advice.replace("{name}", &format!("`{}`", self.name)).replace("{a}", a).replace("{b}", b);
         if words == SP_NUMBER || words == LOGICAL_LABEL {
             return asm_err(self.ln, &format!("{words}\n{advice}"));
         }
         let at = if operand > 0 { format!(" at operand {operand}") } else { String::new() };
         Err(gas_refusal(self.ln, &format!("{words}{at}"), &self.name, &self.ops, &advice))
+    }
+
+    /// A register the line does not use, for the advice to work in.
+    fn spare(&self, x: bool) -> &'static str {
+        match (x, self.ops.iter().any(|op| self.kind(op).is_x().is_some() && op.contains('9'))) {
+            (true, false) => "x9",
+            (true, true) => "x10",
+            (false, false) => "w9",
+            (false, true) => "w10",
+        }
+    }
+
+    /// Whether the number GNU as puts in for a label is one a logical
+    /// instruction can hold.
+    fn is_mask(&self, label: &str, x: bool) -> bool {
+        (self.label_offset)(label).is_some_and(|n| encode_log_imm_fields(0, 0, n, x, 0, self.ln).is_ok())
+    }
+
+    /// A number or an address as operand `i`, which has to be a register.
+    fn no_number(&self, i: usize, x: bool) -> Result<(), EmuError> {
+        let number = self.ops[i].trim_start_matches('#');
+        let spare = self.spare(x);
+        // mov takes 16 bits, and `=` any number or address.
+        let fits_mov = self.kind(number) != Kind::Label
+            && parse_immediate(number, self.ln).map_or(true, |n| (-0x1_0000..0x1_0000).contains(&n));
+        let (load, sign) = if fits_mov { ("mov", "") } else { ("ldr", "=") };
+        let advice = "{name} takes a register, not a number: write `{a}`, then `{b}`";
+        let operands = [&self.ops[..i], &[spare], &self.ops[i + 1..]].concat().join(", ");
+        let first = format!("{load} {spare}, {sign}{number}");
+        self.refuse(NUMBER_FOR_REGISTER, i + 1, advice, &first, &format!("{} {operands}", self.name))
     }
 
     /// `sp` where the instruction has no form for it.
@@ -207,10 +236,11 @@ impl Line<'_> {
         // sp has no 32-bit spelling here, so only x registers go beside it.
         let advice = if self.kind(x).is_sp() {
             "`{a}` is 64 bits wide and `{b}` 32, and {name} works on registers of one width: write \
-             them all as x registers"
+             them all as x registers (`sxtw x9, w9` first widens a signed value)"
         } else {
             "`{a}` is a 64-bit register and `{b}` a 32-bit one, and {name} works on registers of \
-             one width: write them all as x registers, or all as w registers"
+             one width: write them all as x registers (`sxtw x9, w9` first widens a signed value), \
+             or all as w registers"
         };
         self.refuse(MISMATCH, 0, advice, x, w)
     }
@@ -231,7 +261,12 @@ impl Line<'_> {
         let Some(at) = self.ops.iter().position(|op| op.contains(":lo12:")) else {
             return Ok(());
         };
+        let mut operand = at + 1;
         let words = match self.name.as_str() {
+            _ if at > 0 && self.ops[at - 1].starts_with('[') => {
+                operand = at;
+                "invalid expression in the address"
+            }
             "ldp" | "stp" | "ldpsw" | "ldnp" | "stnp" | "ldur" | "stur" => "relocation not allowed",
             _ if self.ops[at].ends_with('!') => "relocation not allowed",
             "movz" | "movk" | "movn" => "this relocation modifier is not allowed on this instruction",
@@ -239,9 +274,10 @@ impl Line<'_> {
             "and" | "ands" | "orr" | "eor" | "tst" => "bad expression",
             _ => return Ok(()),
         };
-        let advice = "{name} cannot take :lo12: here: make the whole address first, as in \
-             `add x9, x9, :lo12:label`, and use x9";
-        self.refuse(words, at + 1, advice, "", "")
+        let advice = "{name} cannot take :lo12: here: put the whole address in a register first, \
+             with `adrp x9, {a}` and then `add x9, x9, :lo12:{a}`, and use x9";
+        let label = self.ops[at].split_once(":lo12:").map_or("", |(_, label)| label);
+        self.refuse(words, operand, advice, label.split(']').next().unwrap_or_default().trim(), "")
     }
 
     /// The walk over `SLOTS`. As in GNU as, an operand of the wrong kind is
@@ -283,8 +319,13 @@ impl Line<'_> {
                 ('z' | 'a' | 'x' | 'w' | 'r', Kind::Sp { .. }) => return self.no_sp(i + 1),
                 ('x' | 'w' | 'a', Kind::Fp) => {
                     let first = if i == 0 { row(FIRST_REGISTER, &self.name) } else { None };
-                    let advice = "{name} works on x and w registers, and `{a}` is a floating-point one";
-                    return self.refuse(first.unwrap_or(INTEGER_REGISTER), i + 1, advice, op, "");
+                    let advice = "`{a}` is a floating-point register, and {name} takes {b}";
+                    let takes = match slot {
+                        'x' => "an x register there, such as x9",
+                        'w' => "a w register there, such as w9",
+                        _ => "an x or w register there, such as x9",
+                    };
+                    return self.refuse(first.unwrap_or(INTEGER_REGISTER), i + 1, advice, op, takes);
                 }
                 // Below 0 is out of a shift's range, which its encoder says.
                 ('s', Kind::Value) if !op.trim_start_matches('#').starts_with('-') => continue,
@@ -308,11 +349,19 @@ impl Line<'_> {
             Some((op, Some(first))) => self.mixed(first, op),
             Some((op, None)) => {
                 let advice = if self.kind(op).is_x() == Some(true) {
-                    "{name} takes a w register there: write `{b}`, not `{a}`"
+                    "`{a}` is a 64-bit register, and {name} takes a w one there: write `{b}`"
                 } else {
-                    "{name} takes an x register there: write `{b}`, not `{a}`"
+                    "`{a}` is a 32-bit register, and {name} takes an x one there: write `{b}`"
                 };
-                self.refuse(MISMATCH, 0, advice, op, &self.other_width(op))
+                let mut right = self.name.clone();
+                for (i, op) in self.ops.iter().enumerate() {
+                    right.push_str(if i == 0 { " " } else { ", " });
+                    match (slots.as_bytes().get(i), self.kind(op).is_x()) {
+                        (Some(b'x'), Some(false)) | (Some(b'w'), Some(true)) => right.push_str(&self.other_width(op)),
+                        _ => right.push_str(op),
+                    }
+                }
+                self.refuse(MISMATCH, 0, advice, op, &right)
             }
             None => Ok(()),
         }
@@ -336,8 +385,8 @@ impl Line<'_> {
             Kind::Gpr { x: false } | Kind::Sp { x: false } => {
                 let advice = "an address is 64 bits, so its base is an x register or sp: write \
                      `{b}`, not `{a}`";
-                let right = self.other_width(base);
-                self.refuse("expected a 64-bit base register", i + 1, advice, base, &right)?;
+                let right = self.ops[i].replacen(base, &self.other_width(base), 1);
+                self.refuse("expected a 64-bit base register", i + 1, advice, self.ops[i], &right)?;
             }
             Kind::Gpr { .. } | Kind::Sp { .. } => {}
             _ => return Ok(false),
@@ -396,9 +445,10 @@ impl Line<'_> {
             };
         }
         if rm.is_number() {
-            return if !sp_form {
-                let advice = if negate { NO_NUMBER } else { NO_ZERO };
-                self.refuse(NUMBER_FOR_REGISTER, last, advice, zero, "")
+            return if negate {
+                self.no_number(last - 1, rd_x)
+            } else if !sp_form {
+                self.refuse(NUMBER_FOR_REGISTER, last, NO_ZERO, zero, "")
             } else if rd_x != rn_x && matches!(keyword.as_str(), "" | "lsl") {
                 self.mixed(to, source)
             } else {
@@ -411,8 +461,8 @@ impl Line<'_> {
         };
         if extend && !sp_form {
             let advice = if negate {
-                "{name} takes lsl, lsr or asr after its register, not an extend: widen it first, as \
-                 in `sxtw x9, w1`"
+                "{name} takes lsl, lsr or asr after its register, not an extend: widen the register \
+                 on a line of its own first, as in `sxtw x9, w1`, and use x9"
             } else {
                 NO_ZERO
             };
@@ -436,13 +486,20 @@ impl Line<'_> {
             "lsr" | "asr" => "extend operator expected",
             _ => return Ok(()), // no modifier of add's: the encoder names it
         };
-        let advice = "the last register is 32 bits and the others are 64, so say how to widen it: sxtw \
-             for a signed value, uxtw for an unsigned one, then a shift of 0 to 4 if you need it, as \
-             in `{name} {a}, sxtw{b}`";
-        // An lsl keeps its amount when an extend can carry it.
-        let amount = if keyword == "lsl" { &modifier[3..] } else { "" };
-        let amount = if matches!(parse_immediate(amount, self.ln), Ok(0..=4)) { amount } else { "" };
-        self.refuse(words, last, advice, &self.ops[..last].join(", "), amount)
+        // An extend carries a left shift of 0 to 4 and no other.
+        let amount = modifier.get(3..).unwrap_or_default();
+        let operands = self.ops[..last - 1].join(", ");
+        if amount.is_empty() || keyword == "lsl" && matches!(parse_immediate(amount, self.ln), Ok(0..=4)) {
+            let advice = "the last register is 32 bits and the others are 64, so say how to widen it: write \
+                 `{a}`, or uxtw in place of sxtw if the value is unsigned";
+            let widened = format!("{} {operands}, {register}, sxtw{amount}", self.name);
+            return self.refuse(words, last, advice, &widened, "");
+        }
+        let advice = "the last register is 32 bits and the others are 64, so widen it and shift it first: \
+             write `sxtw {a}`, or uxtw in place of sxtw if the value is unsigned, then `{b}`";
+        let spare = self.spare(true);
+        let shifted = format!("{keyword} {spare}, {spare},{amount}`, then `{} {operands}, {spare}", self.name);
+        self.refuse(words, last, advice, &format!("{spare}, {register}"), &shifted)
     }
 
     /// and, orr, eor and their aliases: with a number last the destination
@@ -467,8 +524,11 @@ impl Line<'_> {
         }
         let number_form = takes_number && (sets_flags || !rd.is_zero());
         if rm.is_number() && !number_form {
-            let advice = if takes_number { NO_ZERO } else { NO_NUMBER };
-            return self.refuse(NUMBER_FOR_REGISTER, last, advice, to, "");
+            return if takes_number {
+                self.refuse(NUMBER_FOR_REGISTER, last, NO_ZERO, to, "")
+            } else {
+                self.no_number(last - 1, rd_x)
+            };
         }
         if number_form && (rm.is_sp() || (rd.is_sp() && rm.is_x().is_some())) {
             return self.refuse(REGISTER_FOR_NUMBER, last, NO_SP, "", "");
@@ -490,7 +550,7 @@ impl Line<'_> {
         if rm.is_x().is_some_and(|x| x != rd_x) {
             return self.mixed(to, register);
         }
-        if rm == Kind::Label {
+        if rm == Kind::Label && !self.is_mask(register, rd_x) {
             return self.refuse(LOGICAL_LABEL, 0, NO_LABEL, register, "");
         }
         Ok(())
@@ -502,8 +562,9 @@ impl Line<'_> {
         };
         let (rd, rm) = (self.kind(to), self.kind(from));
         let lane = parse_vec_operand(from);
-        if rd.is_sp() && rm == Kind::Label {
-            return self.refuse(SP_NUMBER, 0, NO_LABEL, from, "");
+        if rd.is_sp() && rm == Kind::Label && !self.is_mask(from, true) {
+            let advice = "`{a}` is an address: load it with `ldr x9, ={a}`, then write `mov sp, x9`";
+            return self.refuse(SP_NUMBER, 0, advice, from, "");
         }
         let to_lane = parse_vec_operand(to).is_some_and(|to| to.lane.is_some());
         let words = if rd.is_sp() && (rm.is_zero() || lane.is_some()) {
@@ -513,7 +574,8 @@ impl Line<'_> {
         } else if rd.is_x().is_some() && lane.is_some_and(|lane| lane.lane.is_some() && lane.esize < 4) {
             // umov reads a b or h lane; its alias mov stops at s and d.
             let advice = "mov reads only an s or a d lane: write `umov {a}, {b}`";
-            return self.refuse(MISMATCH, 0, advice, to, from);
+            let to = if rd.is_x() == Some(true) { self.other_width(to) } else { to.to_string() };
+            return self.refuse(MISMATCH, 0, advice, &to, from);
         } else {
             return Ok(());
         };
@@ -521,23 +583,45 @@ impl Line<'_> {
         self.refuse(words, 2, advice, to, from)
     }
 
-    fn fmov(&self) -> Result<(), EmuError> {
+    /// fmov and fcmp, whose number is a literal: neither a name nor a sum.
+    fn float(&self) -> Result<(), EmuError> {
         let [to, from] = self.ops[..] else {
             return Ok(());
         };
-        if self.kind(to).is_sp() {
+        let (rd, rm) = (self.kind(to), self.kind(from));
+        let compare = self.name != "fmov";
+        let vector = parse_vec_operand(to).filter(|_| !compare);
+        if rd.is_sp() && !compare {
             return self.refuse(UNEXPECTED_REGISTER, 1, NO_SP, "", "");
         }
-        let vector = parse_vec_operand(to);
-        if self.kind(from).is_sp() && vector.is_some_and(|to| to.lane.is_some() && to.esize == 8) {
+        if rm.is_sp() && vector.is_some_and(|to| to.lane.is_some() && to.esize == 8) {
             return self.no_sp(2);
         }
-        let takes_number = self.kind(to) == Kind::Fp || vector.is_some_and(|to| to.lane.is_none());
-        if takes_number && self.kind(from) == Kind::Label {
-            let advice = "`{a}` is an address: to load the number stored there, write `ldr x9, ={a}` \
-                 and then `ldr d0, [x9]`";
-            return self.refuse("invalid floating-point constant", 2, advice, from, "");
+        if !rm.is_number() || !(rd == Kind::Fp || vector.is_some_and(|to| to.lane.is_none())) {
+            return Ok(());
         }
-        Ok(())
+        let number = from.trim_start_matches(['#', '-']).trim_start_matches('+');
+        let digits = number.starts_with(|c: char| c.is_ascii_digit() || c == '.');
+        let is_name = !digits || rm == Kind::Label;
+        let is_sum = number.bytes().any(|c| b"+-*/<>&|".contains(&c));
+        // `.5` reads as an address, since a lone `.` is one.
+        if digits && number.parse::<f64>().is_ok() || !is_name && !is_sum {
+            return Ok(()); // one number, for the encoder to read
+        }
+        let words = match (compare, is_name) {
+            (false, true) => "invalid floating-point constant",
+            (true, false) => "immediate zero expected",
+            _ => "unexpected characters following instruction",
+        };
+        let advice = if compare {
+            "{name} compares with a register or with zero, written `0.0`: put any other number in a \
+             register first"
+        } else if rm == Kind::Label {
+            "`{a}` is an address: to load the number stored there, write `ldr x9, ={a}`, then load \
+             from `[x9]` with ldr"
+        } else {
+            "{name} takes a number written out, as in `8.0`, not a name or a sum"
+        };
+        self.refuse(words, 2, advice, from, "")
     }
 }

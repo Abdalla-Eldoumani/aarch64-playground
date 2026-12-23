@@ -329,7 +329,7 @@ fn encode_line(
     labels: &HashMap<String, u64>,
     line_num: usize,
 ) -> Result<u32, EmuError> {
-    check_line(line, &|_| false, line_num)?;
+    check_line(line, &|_| None, line_num)?;
     encode_checked(line, pc, labels, line_num)
 }
 

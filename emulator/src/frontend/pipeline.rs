@@ -16,7 +16,7 @@ use crate::frontend::expr::evaluate;
 use crate::frontend::lexer::{lex, parse_char_literal, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
 use crate::frontend::parser::parse;
-use crate::frontend::sections::{align_padding, Item, Program, SectionKind};
+use crate::frontend::sections::{align_padding, Item, Program, SectionKind, SymbolValue};
 use crate::hosted::HostTable;
 use crate::layout::HOST_STUB_WINDOW;
 
@@ -788,6 +788,11 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                                     .into(),
                             });
                         }
+                        let as_written = |e: EmuError, encoded: &str| {
+                            let written = prog.written_source.lines().nth(tokens[0].line - 1);
+                            let written = strip_leading_labels(written.unwrap_or(""));
+                            assembler::quote_as_written(e, encoded, &stripped, &written)
+                        };
                         // Resolve aliases and constant expressions into
                         // plain numeric literals so the legacy encoder
                         // sees `[sp, -32]!` instead of `[sp, alloc]!`.
@@ -825,10 +830,11 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             // pc - CODE_BASE.
                             assembler::check_line(
                                 &stripped,
-                                &|operand| names_address(operand, label_offsets, *original_line),
+                                &|operand| label_offset(operand, prog, layout, pc, *original_line),
                                 *original_line,
-                            )?;
-                            check_low12_alignment(&stripped, prog, layout, *original_line)?;
+                            )
+                            .and_then(|()| check_low12_alignment(&stripped, prog, layout, *original_line))
+                            .map_err(|e| as_written(e, &stripped))?;
                             lower_operands(
                                 &stripped,
                                 pc - crate::cpu::CODE_BASE,
@@ -843,7 +849,8 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             pc,
                             symbols,
                             *original_line,
-                        )?
+                        )
+                        .map_err(|e| as_written(e, &line_text))?
                     };
                     writes.push((pc, word.to_le_bytes().to_vec()));
                     // Record the authoritative pc -> editor-line entry for
@@ -1290,12 +1297,10 @@ fn lower_operands(
 }
 
 /// ld's refusal of a `:lo12:` load or store at an address that is not a
-/// multiple of its size: the instruction has no bits for the remainder.
-///
-/// shortcut: a section with no alignment of its own starts where gcc's
-/// startup files leave it (measured: .data on 8 bytes, .rodata on 4 by the
-/// length of the code, .bss on 1), so an access wider than that is refused
-/// only for the part that is certain; revisit if the sections move.
+/// multiple of its size: the instruction has no bits for the remainder. Where
+/// a label lands on the server is known only as far as its own file aligns it
+/// (`Program::aligned`), and not at all in .text, where `ldr x0, label` takes
+/// one word there and two here. Whatever is not sure is let through.
 fn check_low12_alignment(line: &str, prog: &Program, layout: &Layout, ln: usize) -> Result<(), EmuError> {
     let Some((_, target)) = line.split_once(":lo12:") else {
         return Ok(());
@@ -1304,55 +1309,59 @@ fn check_low12_alignment(line: &str, prog: &Program, layout: &Layout, ln: usize)
         return Ok(());
     };
     let target = target.split(']').next().unwrap_or_default().trim();
-    let address = resolve_relocatable_operand(target, &layout.symbols, &layout.equates, 0, ln)?;
-    // Every section starts on a multiple of its window.
-    let base = address & !(SECTION_WINDOW - 1);
-    let Some(section) = prog.sections.iter().find(|s| s.kind.default_base() == base) else {
+    let (label, addend) = target.split_at(target.find(['+', '-', ' ']).unwrap_or(target.len()));
+    let (Some(aligned), Some(SymbolValue::Address { section, .. })) =
+        (prog.aligned.get(label), prog.symbols.get(label))
+    else {
         return Ok(());
     };
-    let start = match section.kind {
-        SectionKind::Data => 8,
-        SectionKind::Text | SectionKind::Rodata => 4,
-        SectionKind::Bss => 1,
-    };
-    let aligned = section.items.iter().fold(start, |most, item| match item {
-        Item::AlignToBytes { bytes, .. } => most.max(*bytes),
-        _ => most,
-    });
-    if address.is_multiple_of(size.min(aligned)) {
+    let address = resolve_relocatable_operand(target, &layout.symbols, &layout.equates, 0, ln)?;
+    // A name in the addend may be a distance across code.
+    let sure = *section != SectionKind::Text && !addend.contains(|c: char| c.is_ascii_alphabetic());
+    if !sure || address.is_multiple_of(size.min(*aligned)) {
         return Ok(());
     }
-    let label = target.split(['+', '-', ' ']).next().unwrap_or_default();
-    let section = section.kind.name();
+    let section = section.name();
     let named = if prog.globals.contains(label) {
         format!("symbol `{label}' defined in {section} section")
     } else {
         format!("`{section}'")
     };
+    let align = if addend.is_empty() { format!("put `.balign {size}` above `{label}`, or ") } else { String::new() };
     Err(EmuError::LinkError {
         line: ln,
         message: format!(
             "relocation truncated to fit: R_AARCH64_LDST{}_ABS_LO12_NC against {named}\n\
-             `{target}` is not at a multiple of {size}, the bytes this moves: put `.balign {size}` \
-             above the label, or load the address with `ldr x9, ={label}`",
+             `{target}` is not at a multiple of {size}, the bytes this moves: {align}load the \
+             address with `ldr x9, ={target}` and use `[x9]`",
             size * 8
         ),
     })
 }
 
-/// Whether an operand's value is an address, which GNU as takes only where
-/// a relocation can carry it: a label or `.`, alone or with a number. The
-/// distance between two labels is a plain number, so it is not one.
-fn names_address(operand: &str, label_offsets: &HashMap<String, u64>, line: usize) -> bool {
-    let Ok(tokens) = lex(operand.trim_start_matches('#'), line) else {
-        return false;
-    };
-    let addresses = tokens.iter().filter(|t| match &t.kind {
-        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) => label_offsets.contains_key(name),
-        TokenKind::Dot => true,
-        _ => false,
+/// The number GNU as puts in for an operand that is an address, a label or
+/// `.`, alone or with a number: how far it is from the start of its section.
+/// For a global label it puts 0, since filling that in is left to ld. `None`
+/// for an operand that is no address: the distance between two labels is not.
+fn label_offset(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: usize) -> Option<u64> {
+    let operand = operand.trim_start_matches('#');
+    let tokens = lex(operand, line).ok()?;
+    let mut addresses = tokens.iter().filter_map(|t| match &t.kind {
+        TokenKind::Ident(name) | TokenKind::DirectiveIdent(name) if layout.label_offsets.contains_key(name) => {
+            Some(prog.globals.contains(name))
+        }
+        TokenKind::Dot => Some(false),
+        _ => None,
     });
-    addresses.count() == 1
+    let (is_global, None) = (addresses.next()?, addresses.next()) else {
+        return None;
+    };
+    if is_global {
+        return Some(0);
+    }
+    let Layout { symbols, equates, label_offsets, .. } = layout;
+    let value = try_evaluate_operand(operand, pc - CODE_BASE, symbols, equates, label_offsets, line);
+    Some(value.ok().flatten().unwrap_or(0) as u64)
 }
 
 pub(super) fn is_branch_mnemonic(mn: &str) -> bool {
