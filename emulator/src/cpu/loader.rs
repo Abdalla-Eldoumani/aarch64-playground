@@ -104,7 +104,7 @@ impl Cpu {
         self.regs.write_gpr(30, true, MAIN_RETURN_ADDR);
         crate::argv::setup_argv(&mut self.regs, &mut self.mem, args).map_err(map_write_fault)?;
         crate::hosted::stdio::write_stdio_globals(&mut self.mem).map_err(map_write_fault)?;
-        self.mem.set_data_end(Some(image.data_spans.iter().map(|&(_, end)| end).max().unwrap_or(0)));
+        self.mem.set_data_end(Some(crate::layout::data_end(&image.data_spans)));
         self.frames.start(image.entry_point, &self.regs.snapshot());
         self.halted = false;
         // Refresh the symbol table from the linker so debugger
