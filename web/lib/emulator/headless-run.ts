@@ -7,11 +7,13 @@
  * `runToPause` stops a frame exercise's program where its frame is to be drawn.
  */
 
+import { wipedFault } from "@/lib/emulator/clobber-note";
 import type { EmulatorInstance } from "@/lib/emulator/emulator";
 import { FRAME_NOTES_COUNT, type FrameNote, type HiddenRunOutcome } from "@/lib/content/exercise-checker";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { parseLineMap, pcToSourceLineFromMap } from "@/lib/emulator/line-map";
 import { decodeFrameLayout, decodeFrames, hex, type FrameRow } from "@/lib/emulator/stack-frames";
+import type { Workspace } from "@/lib/playground/file-map";
 
 /** The machine methods a headless run needs; EmulatorInstance has them all. */
 export type HeadlessMachine = Pick<
@@ -23,6 +25,7 @@ export type HeadlessMachine = Pick<
   | "runUntilBreak"
   | "isHalted"
   | "takeStdout"
+  | "takeClobberNotes"
   | "getExitCode"
   | "getSp"
   | "getPc"
@@ -204,6 +207,7 @@ function watchFrames(machine: HeadlessMachine) {
 /**
  * `files` (name to text) go into the file system after the load, as a normal
  * run's seed files do. `notes` collects frame notes (a test can turn it on).
+ * `ws` holds the files `source` was joined from, for a fault that names a line.
  */
 export async function runHeadless(
   machine: HeadlessMachine,
@@ -212,6 +216,7 @@ export async function runHeadless(
   stdin: string | undefined,
   files: Record<string, string> = {},
   notes: boolean = FRAME_NOTES_COUNT,
+  ws: Workspace = { main: source, extras: [] },
 ): Promise<HiddenRunOutcome> {
   const loaded = machine.assembleAndLoadWithArgs(source, args);
   if (!loaded.success) {
@@ -273,7 +278,7 @@ export async function runHeadless(
   const returnedFromMain = finished && BigInt(machine.getPc()) === returnAddress;
   return {
     assembleError: null,
-    error,
+    error: error && (wipedFault(error, errorLine, machine.takeClobberNotes(), ws)?.error ?? error),
     errorLine,
     finished,
     stdout: machine.takeStdout(),
