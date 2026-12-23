@@ -404,7 +404,7 @@ describe("a full store and a recent program", () => {
 
   it("keeps the opened one too when Ctrl+Z then brings back the text before it", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    await start([entry("other", 3000)], 60);
+    await start([{ ...entry("other", 3000), stem: "find-max" }], 60);
     pick("other");
     act(() => editorProps.current!.onChange(`${mine}// edited\n`, true, true));
     await later();
@@ -415,7 +415,7 @@ describe("a full store and a recent program", () => {
   it("gives up an older program before the one just replaced, and says nothing of an unchanged example", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const handle = await start([entry("newer", 3000), entry("older", 3000)], 60);
-    act(() => handle.loadProgram({ source: EXAMPLE, site: true }));
+    act(() => handle.loadProgram({ source: EXAMPLE, stem: "find-max" }));
     await later();
     act(() => handle.loadProgram({ source: "// next\n" }));
     await later();
