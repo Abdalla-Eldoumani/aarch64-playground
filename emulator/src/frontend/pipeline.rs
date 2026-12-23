@@ -1649,13 +1649,13 @@ fn try_evaluate_operand(
         return Ok(Some((value, false)));
     }
     // With the addresses themselves in place of the distances, an address
-    // moves by its section's base, and the distance between two labels by
-    // less than any base. A number less a label of this section is a number
-    // to GAS. Anything else did arithmetic on an address that no linker can
-    // finish.
+    // moves by its section's base. GAS can take away a label of the same
+    // section as what stands before it, or one of this section, and has a
+    // number then. Anything else did arithmetic on an address that no linker
+    // can finish.
     let placed = evaluate(&tokens, &|name| symbol_at(name, ln, symbols, equates), (pc + CODE_BASE) as i64, ln)?;
     let moved = placed.wrapping_sub(value);
-    // `8 - lab`, but not `-lab`: the minus stands after a value.
+    // `8 - lab` or `end - lab`, but not `-lab`: the minus stands after a value.
     let less_address = || {
         let bare: Vec<&Token> = tokens.iter().filter(|t| !matches!(t.kind, TokenKind::LParen)).collect();
         bare.windows(3).any(|t| {
@@ -1666,9 +1666,18 @@ fn try_evaluate_operand(
             after_value && matches!(t[1].kind, TokenKind::Minus) && section(t[2]).is_some()
         })
     };
-    let is_number = moved.unsigned_abs() < CODE_BASE || moved == -(CODE_BASE as i64) && less_address();
-    if is_number || SECTIONS.iter().any(|kind| kind.default_base() as i64 == moved) {
+    let base = |moved: i64| SECTIONS.iter().any(|kind| kind.default_base() as i64 == moved);
+    let is_number = moved == 0 || base(moved + CODE_BASE as i64) || moved == -(CODE_BASE as i64) && less_address();
+    if is_number || base(moved) {
         return Ok(Some((value, !is_number)));
+    }
+    if moved < 0 && less_address() {
+        // GAS says it "can't resolve" a symbol of its own making here.
+        return Err(err(
+            ln,
+            "an address in another section cannot be taken away here: load it with `ldr x9, =label` and \
+             subtract in registers",
+        ));
     }
     Err(address_arithmetic(&tokens, &section, ln))
 }
