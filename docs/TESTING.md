@@ -75,7 +75,7 @@ A few suites are worth knowing by name:
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
 - `operand_shapes`: which registers and numbers each instruction takes. The
-  3,619 lines in `emulator/tests/operand-shapes.txt` are grouped under the
+  3,655 lines in `emulator/tests/operand-shapes.txt` are grouped under the
   answer GNU `as` 2.42 gives each one. A line it builds must build here, and a
   line it refuses must be refused here in the same words, with one line of
   advice under them. An instruction the advice says to write must build too.
