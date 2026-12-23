@@ -185,8 +185,9 @@ impl Memory {
     }
 
     /// From now on fault a store into the code or outside the program's
-    /// memory (`layout::writable`), for a program whose `.data` and `.bss`
-    /// end at `end`. With None, while one loads, any store maps its page.
+    /// memory (`layout::writable`), for a program whose data ends at `end`
+    /// (`layout::data_end`). With None, while one loads, any store maps its
+    /// page.
     pub fn set_data_end(&mut self, end: Option<u64>) {
         self.data_end = end;
     }
