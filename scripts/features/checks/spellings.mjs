@@ -39,7 +39,7 @@ export default (check) => {
   check("a number no logical instruction holds is refused in the server's words, with what to write", { ...NEW, open: { source: REFUSED } }, async ({ page, where }) => {
     await where.press(page, "assemble");
     await has(() => where.problem(page), "immediate out of range at operand 3 -- `bic w1,w9,5'", "the server's words");
-    await has(() => where.problem(page), "ldr x9, =5", "what to write");
+    await has(() => where.problem(page), "ldr w10, =5", "what to write");
   });
 
   check("the reference has a page for each of the server's other names", NEW, async ({ page, site, where }) => {
