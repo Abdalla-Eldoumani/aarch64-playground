@@ -67,8 +67,9 @@ const mount = () => {
 };
 
 type Program = { body: string; files: { name: string; body: string }[]; kept?: boolean; savedAt?: number };
-const WALKS = Number(process.env.WALKS ?? 5);
-const FROM = Number(process.env.FROM ?? 1);
+// Each of the five fails when some part of the rule is taken out.
+const { WALKS, FROM = "1" } = process.env;
+const SEEDS = WALKS ? Array.from({ length: Number(WALKS) }, (_, i) => Number(FROM) + i) : [1, 2, 7, 9, 9127];
 const STEPS = 40;
 
 /** mulberry32: the same steps for the same seed. */
@@ -347,7 +348,7 @@ async function walk(seed: number, room: number | null) {
   }
   cleanup();
   vi.restoreAllMocks();
-  if (process.env.WALKS) console.log(`seed ${seed}, room ${room}, ${asked.length} questions, ${list().length} listed: ${log.join(", ")}`);
+  if (WALKS) console.log(`seed ${seed}, room ${room}, ${asked.length} questions, ${list().length} listed: ${log.join(", ")}`);
 }
 
 beforeEach(async () => {
@@ -368,7 +369,7 @@ afterEach(() => {
 describe("what the student typed", () => {
   it.each([null, 6000, 1200, 200])("is on screen or in the list, with room for %s more characters", async (room) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    for (let seed = FROM; seed < FROM + WALKS; seed++) await walk(seed, room);
+    for (const seed of SEEDS) await walk(seed, room);
     expect(document.querySelector("[data-testid=editor]")).toBeNull();
-  }, 30_000 + WALKS * 5_000);
+  }, 30_000 + SEEDS.length * 5_000);
 });
