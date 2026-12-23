@@ -3,25 +3,6 @@
 
 use super::*;
 
-/// How many bytes a single-register load or store moves, `None` for any
-/// other line.
-pub(crate) fn access_bytes(line: &str) -> Option<u64> {
-    let (mnemonic, operands) = split_mnemonic(line);
-    match mnemonic.to_ascii_lowercase().as_str() {
-        "ldrb" | "strb" | "ldrsb" => Some(1),
-        "ldrh" | "strh" | "ldrsh" => Some(2),
-        "ldrsw" => Some(4),
-        "ldr" | "str" => {
-            let register = split_operands(operands).first().copied()?;
-            match parse_register(register, 0) {
-                Ok((_, is_x)) => Some(if is_x { 8 } else { 4 }),
-                Err(_) => Some(parse_fp_register(register, 0).ok()?.width.bytes()),
-            }
-        }
-        _ => None,
-    }
-}
-
 pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuError> {
     // LDRSB / LDRSH / LDRSW in unsigned-offset form. The target register
     // width picks between opc=10 (Xt) and opc=11 (Wt).
