@@ -2,9 +2,10 @@
 // textarea plus a synced gutter): the gutter numbers every line of a real
 // program, follows the textarea's scroll, renders a bounded number of rows no
 // matter how many lines the buffer carries, and is one 44px-wide control
-// that toggles the tapped line or, from the keyboard, the caret's line.
+// that toggles the tapped line or, from the keyboard, the caret's line. Its
+// changes are called typed, a file dropped on it is not.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Editor } from "@/components/playground/Editor";
 
 function narrowViewport(): void {
@@ -62,6 +63,37 @@ function scrollTo(pixels: number): void {
   Object.defineProperty(textarea, "scrollTop", { configurable: true, value: pixels });
   fireEvent.scroll(textarea);
 }
+
+describe("Editor fallback typing", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("calls a key and a comment toggle typed, and not a file dropped on it", async () => {
+    narrowViewport();
+    const onChange = vi.fn();
+    render(
+      <Editor
+        value="ret"
+        onChange={onChange}
+        currentLine={null}
+        breakpoints={new Set<number>()}
+        onToggleBreakpoint={() => {}}
+        assemblyErrors={[]}
+      />,
+    );
+    const textarea = screen.getByLabelText("assembly source");
+    fireEvent.change(textarea, { target: { value: "nop" } });
+    fireEvent.keyDown(textarea, { key: "/", ctrlKey: true });
+    fireEvent.drop(textarea, { dataTransfer: { files: [new File(["// dropped"], "mine.s")] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    expect(onChange.mock.calls.map(([text, typed]) => [text, Boolean(typed)])).toEqual([
+      ["nop", true],
+      ["// ret", true],
+      ["// dropped", false],
+    ]);
+  });
+});
 
 describe("Editor fallback gutter", () => {
   afterEach(() => {
