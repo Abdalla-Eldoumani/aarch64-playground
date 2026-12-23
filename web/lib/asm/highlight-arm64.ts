@@ -45,7 +45,7 @@ export const MNEMONIC_ALTERNATION: string = [...ARM64_MNEMONICS].map(escapeRegEx
  * first so an unanchored match cannot stop short (`x30` must not read `x3`).
  */
 const REGISTER_BODY =
-  "(?:[xw](?:30|[12]\\d|\\d)|sp|xzr|wzr|[bhsdq](?:3[01]|[12]\\d|\\d)" +
+  "(?:[xw](?:30|[12]\\d|\\d)|w?sp|[xw]zr|[bhsdq](?:3[01]|[12]\\d|\\d)" +
   "|v(?:3[01]|[12]\\d|\\d)(?:\\.(?:16b|8b|8h|4h|4s|2s|2d|1d|[bhsd]\\[\\d+\\]))?)";
 
 const REGISTER_RE = new RegExp(`^${REGISTER_BODY}$`, "i");
