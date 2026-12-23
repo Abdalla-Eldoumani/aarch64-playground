@@ -103,7 +103,7 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low
 | `CNEG`   | `CNEG Xd, Xn, cond`             | Xd = cond ? -Xn : Xn. Alias for `CSNEG Xd, Xn, Xn, !cond`. |
 
 Condition codes: `EQ`, `NE`, `HS`/`CS`, `LO`/`CC`, `MI`, `PL`, `VS`, `VC`, `HI`, `LS`, `GE`, `LT`, `GT`, `LE`, and `AL`.
-`NV` is taken only where GAS takes it: on `ccmp`, `ccmn`, `fcsel`, and the dotted `b.nv`, which branches every time, exactly like `b.al`. GAS refuses the dotless `bnv`, and so does the playground.
+`NV` is taken only where GAS takes it: on `csel`, `csinc`, `csinv`, `csneg`, `ccmp`, `ccmn`, `fcsel`, and the dotted `b.nv`, which branches every time. It always holds, exactly like `AL`. GAS refuses the dotless `bnv`, and so does the playground.
 
 The five `cset`-family aliases encode the inverse of the condition you write,
 which is why none of them accepts `AL` or `NV`.
@@ -683,7 +683,7 @@ An address in the unmapped first page faults here exactly as it does for
 | ------------------------ | ---------------------------------------------------- |
 | `define(NAME, BODY)`     | Token-boundary substitution. Use for register aliases. |
 | `NAME(ARG, ...)`         | A macro with arguments: `$1`, `$2`, ... in the body take the arguments, `$#` their count and `$*` all of them. Quote a body that holds commas or spans lines: ``define(sq, `mul $1, $1, $1')``. The arguments of a use close on its own line, except in GNU m4's order. |
-| `NAME = EXPRESSION`      | Symbol assignment. `.` is the address at the line where the assignment appears. In every expression the operators bind as in GAS, not as in C: `*`, `/`, `%`, `<<` and `>>` first, then `\|`, `^` and `&`, then `+` and `-`, so `1<<3+4` is 12. |
+| `NAME = EXPRESSION`      | Symbol assignment. `.` is the address at the line where the assignment appears. In every expression the operators bind as in GAS, not as in C: `*`, `/`, `%`, `<<` and `>>` first, then `\|`, `^` and `&`, then `+` and `-`, so `1<<3+4` is 12. After those come `==`, `!=`, `<`, `<=`, `>` and `>=`, which are -1 when they hold, then `&&`, then `\|\|`, which are 1. A division by zero divides by 1, and a shift by 64 or more gives 0; the playground warns about both. |
 | `dnl`                    | GNU m4's order only: deletes the rest of its line and the newline. |
 | `divert(-1)` ... `divert` | GNU m4's order only: throws away what m4 writes in between; `divert(0)` ends it too, and `divnum` gives the diversion in use. |
 | `changecom`              | GNU m4's order only: alone, turns `#` comments off; ``changecom(`//')`` makes `//` the comment start, and a second argument sets the end string (a newline when none is given). |
