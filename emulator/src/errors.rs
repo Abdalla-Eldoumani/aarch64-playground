@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::layout::{CODE_BASE, RODATA_BASE};
+
 /// How a faulting memory access was attempted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemAccess {
@@ -60,11 +62,10 @@ pub enum EmuError {
         access: MemAccess,
     },
     /// A store the course servers kill with a segmentation fault: into the
-    /// program's own code (`code`), or by the library call `call` into page
-    /// 0 or the host stub window. `call` is None for an instruction.
+    /// program's own code, or where it has no memory (`layout::writable`).
+    /// `call` is the library call that made it, None for an instruction.
     StoreFault {
         address: u64,
-        code: bool,
         call: Option<&'static str>,
     },
     /// An SP-based load or store ran while SP was off the 16-byte
@@ -177,17 +178,18 @@ impl fmt::Display for EmuError {
                      after `ldr x19, =arr` overwrites the pointer)"
                 )
             }
-            Self::StoreFault { address, code, call } => write!(
+            Self::StoreFault { address, call } => write!(
                 f,
                 "Segmentation fault\n{} tried to write to 0x{address:x}, {}",
                 call.unwrap_or("this store"),
-                if *code {
+                if (CODE_BASE..RODATA_BASE).contains(address) {
                     "the program's own code: its label is in .text, or is the wrong one. \
                      Put each variable the program changes under .data or .bss"
                 } else {
-                    "memory the program never set up: it was given a value, not an \
-                     address. Load the address with `ldr x1, =var`, or `add x1, x29, \
-                     offset` for a local"
+                    "which no section, heap or stack covers: a loop ran past the end of \
+                     its array, or a register held a value where an address goes. Check \
+                     the loop's last index, or load the address with `ldr x1, =var` \
+                     (`add x1, x29, offset` for a local)"
                 }
             ),
             // "Bus error" is what the servers' shell prints for SIGBUS, the

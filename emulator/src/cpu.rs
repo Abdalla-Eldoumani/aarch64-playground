@@ -13,7 +13,7 @@ use crate::executor::{self, ExecResult};
 use crate::frames::CallStack;
 use crate::frontend::sections::{align_padding, Item, Program};
 use crate::hosted::{CallRecord, HostContext, HostOutcome, HostTable, Returns, MAIN_RETURN_ADDR};
-use crate::memory::{Memory, StoreGuard};
+use crate::memory::Memory;
 use crate::registers::RegisterFile;
 use crate::snapshot::{SavedState, Snapshot, SnapshotRing};
 
@@ -741,8 +741,7 @@ impl Cpu {
     /// write fault there is the page cap, as in normal code; a library
     /// call's store the servers would kill names the call; a read fault
     /// through x0 at a library call names the missing `ldr x0, =fmt`, while
-    /// a syscall's keeps the plain text, even from an `svc` a program wrote
-    /// over a trampoline. `Some` is the halt `step` hands back.
+    /// a syscall's keeps the plain text. `Some` is the halt `step` hands back.
     fn host_call(
         &mut self,
         pc: u64,
@@ -752,16 +751,7 @@ impl Cpu {
         let err_before = self.stderr.len();
         let moved = self.mem.bytes_written();
         let queued = self.stdin.len();
-        let guard = self.mem.store_guard();
-        self.mem.set_store_guard(match guard {
-            StoreGuard::Code { text_end } if self.host.contains_address(pc) => {
-                StoreGuard::Library { text_end }
-            }
-            // A system call stays unguarded: Linux fails a bad buffer with an error.
-            _ => StoreGuard::Off,
-        });
         let dispatched = dispatch(self);
-        self.mem.set_store_guard(guard);
         // Echo before the charge so echoed bytes count against the
         // output wall and the display counters like any other output.
         self.echo_consumed_stdin(queued);
@@ -781,11 +771,9 @@ impl Cpu {
             {
                 self.libc_read_fault(pc, address)
             }
-            Err(EmuError::StoreFault { address, code, .. }) => EmuError::StoreFault {
-                address,
-                code,
-                call: self.host.stub_at(pc).map(|stub| stub.name),
-            },
+            Err(EmuError::StoreFault { address, .. }) => {
+                EmuError::StoreFault { address, call: self.host.stub_at(pc).map(|stub| stub.name) }
+            }
             Err(e) => map_write_fault(e),
         };
         Some(self.halt(e.to_string()))
