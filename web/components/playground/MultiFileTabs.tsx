@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { combineSources, type SourceFile } from "@/lib/playground/file-map";
 
 // Re-exported so the tab strip stays the one import site for the
@@ -33,6 +33,14 @@ export function MultiFileTabs({
   const [pending, setPending] = useState("");
   const tabRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const nameInputRef = useRef<HTMLInputElement>(null);
+  // A remove button goes with its file: the open file's tab takes the focus it had.
+  const removingRef = useRef(false);
+  useEffect(() => {
+    if (removingRef.current && document.activeElement === document.body) {
+      tabRefs.current[activeIndex]?.focus({ preventScroll: true });
+    }
+    removingRef.current = false;
+  }, [files, activeIndex]);
 
   function promptRename(idx: number, current: string) {
     const next = window.prompt("rename file", current);
@@ -116,7 +124,10 @@ export function MultiFileTabs({
           </button>
           <button
             type="button"
-            onClick={() => onRemove(i)}
+            onClick={() => {
+              removingRef.current = true;
+              onRemove(i);
+            }}
             aria-label={`remove ${f.name}`}
             className="touch-target inline-flex items-center justify-center min-w-[24px] min-h-[24px] px-1 text-[var(--text-secondary)] hover:text-[var(--danger)]"
           >
