@@ -207,7 +207,7 @@ fn a_name_is_no_floating_point_number() {
 fn a_line_with_a_second_mistake_quotes_no_words() {
     for line in [
         "csel w2, w4, x1, w2", "extr x1, w2, x3, 70000", "add x1, w4, x1, v1.4s", "add x1, w2, lsl 2", "and x1, w4, x1, x2",
-        "adr w2, [x1]", "bfi w4, x3, d1, w4", "ubfx w4, x1, w4, lab", "stp w4, x3, [x1, x2]", "lsl w4, x3, lsl 2", "tst x1, =lab",
+        "adr w2, [x1]", "adr w2, =lab", "bfi w4, x3, d1, w4", "ubfx w4, x1, w4, lab", "stp w4, x3, [x1, x2]", "lsl w4, x3, lsl 2", "tst x1, =lab",
     ] {
         let message = build(&program(line)).expect_err(line);
         assert!(!message.contains(" -- `") && !message.starts_with("invalid immediate\n"), "`{line}`: {message}");
