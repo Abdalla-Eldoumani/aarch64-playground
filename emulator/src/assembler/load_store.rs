@@ -458,7 +458,7 @@ fn encode_ldst_pair_inner(
 
     let opc: u32 = if signed_words { 0b01 } else if sf { 0b10 } else { 0b00 };
 
-    Ok((opc << 30) | (0b101 << 27) | (0 << 26) | (mode_bits << 23)
+    Ok((opc << 30) | (0b101 << 27) | (mode_bits << 23)
         | ((load as u32) << 22) | (imm7_enc << 15)
         | ((rt2 as u32) << 10) | ((rn as u32) << 5) | (rt as u32))
 }
