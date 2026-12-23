@@ -402,6 +402,9 @@ describe("leaving the page", () => {
     act(() => editorProps.current!.onChange!("// from a way in nobody has thought of\nret\n"));
     window.dispatchEvent(new Event("pagehide"));
     expect(window.localStorage.getItem(SAVED)).toBe(formatted);
+    act(() => void ref.current!.getCommands().find((c) => c.id === "format-source")!.run());
+    window.dispatchEvent(new Event("pagehide"));
+    expect(window.localStorage.getItem(SAVED)).toBe("// from a way in nobody has thought of\n        ret\n");
   });
 
   it("keeps the saved program under one that was loaded a moment ago and not touched", async () => {
