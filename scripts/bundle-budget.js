@@ -59,9 +59,9 @@ const ROUTES = [
     // Raised 223 B (2026-11-22) for gdb's n and s in the hub: 226,028 ->
     // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
     // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
-    // four as above: 227,343 -> 228,193 B locally. Raised 393 B (2026-12-23)
-    // for recent programs that hold every file: 228,137 -> 228,530 B locally.
-    limit: 228_678,
+    // four as above: 227,343 -> 228,193 B locally. Raised 387 B (2026-12-23)
+    // for recent programs that hold every file: 228,137 -> 228,524 B locally.
+    limit: 228_672,
   },
 ];
 
