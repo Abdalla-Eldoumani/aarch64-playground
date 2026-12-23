@@ -160,14 +160,25 @@ impl Line<'_> {
         if op.eq_ignore_ascii_case("sp") || op.eq_ignore_ascii_case("wsp") {
             return Kind::Sp { x: op.len() == 2 };
         }
-        match parse_register(op, self.ln) {
-            Ok((31, x)) => Kind::Zero { x },
-            Ok((_, x)) => Kind::Gpr { x },
-            Err(_) if parse_fp_register(op, self.ln).is_ok() => Kind::Fp,
-            Err(_) if (self.is_label)(op) => Kind::Label,
-            Err(_) if op.starts_with(['[', '{', '=']) || looks_like_register(op) => Kind::Other,
-            Err(_) if parse_vec_operand(op).is_some() => Kind::Other,
-            Err(_) => Kind::Value,
+        // Asked first: the parsers write out a message for what is no register,
+        // and every number and label of a long program would pay for one.
+        let register = looks_like_register(op);
+        if register {
+            match parse_register(op, self.ln) {
+                Ok((31, x)) => return Kind::Zero { x },
+                Ok((_, x)) => return Kind::Gpr { x },
+                Err(_) if parse_fp_register(op, self.ln).is_ok() => return Kind::Fp,
+                Err(_) => {}
+            }
+        }
+        if op.trim_start_matches(['#', '-']).bytes().all(|b| b.is_ascii_digit()) {
+            Kind::Value
+        } else if (self.is_label)(op) {
+            Kind::Label
+        } else if register || op.starts_with(['[', '{', '=']) || parse_vec_operand(op).is_some() {
+            Kind::Other
+        } else {
+            Kind::Value
         }
     }
 
@@ -244,10 +255,14 @@ impl Line<'_> {
         let mut one_width: Option<&str> = None;
         let mut wrong_width: Option<(&str, Option<&str>)> = None;
         for (i, (slot, op)) in slots.chars().zip(&self.ops).enumerate() {
+            if slot == 'm' {
+                if self.address(i)? {
+                    continue;
+                }
+                return Ok(());
+            }
             let kind = self.kind(op);
             match (slot, kind) {
-                ('m', _) if self.address(i)? => continue,
-                ('m', _) => return Ok(()),
                 ('n' | 's', Kind::Label) => return self.refuse(NOT_CONSTANT, i + 1, NO_LABEL, op, ""),
                 ('s', Kind::Sp { .. }) => return self.refuse(NOT_CONSTANT, i + 1, NO_SP, "", ""),
                 // ins writes one lane, dup a whole register.
