@@ -44,11 +44,12 @@ export interface Card {
 }
 
 /** What sent a ret astray: a store over the saved lr, or a call made
- *  before lr was saved whose return address the ret went to. */
-export type ReturnCause = "overwritten" | "unsaved";
+ *  before lr was saved whose return address the ret went to. Or what made a
+ *  fault's address: a register a library call wiped (clobber-note.ts). */
+export type ReturnCause = "overwritten" | "unsaved" | "wiped";
 
-/** The bad return's card; the explainer picks its fix from `cause`, null
- *  when the frame shows none. */
+/** The card for a bad return or a wiped register; the explainer picks its fix
+ *  from `cause`, null when the frame shows none. */
 export interface ReturnCard extends Card {
   cause: ReturnCause | null;
 }
