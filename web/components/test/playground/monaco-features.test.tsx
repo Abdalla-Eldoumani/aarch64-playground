@@ -35,18 +35,31 @@ function registerAllOrder(): string[] {
   );
 }
 
+const sources = new Map<string, string>();
+function sourceOf(file: string): string {
+  const source = sources.get(file) ?? readFileSync(file, "utf8");
+  sources.set(file, source);
+  return source;
+}
+
 /** The files that register an editor contribution, among all the given ones bring in. */
 function contributionsOf(entries: string[]): string[] {
   const seen = new Set(entries);
   for (const file of seen) {
-    for (const [, target] of readFileSync(file, "utf8").matchAll(/^(?:import|export) (?:[^'";]*? from )?'(\.[^']+\.js)'/gm)) {
+    for (const [, target] of sourceOf(file).matchAll(/^(?:import|export) (?:[^'";]*? from )?'(\.[^']+\.js)'/gm)) {
       seen.add(normalize(join(dirname(file), target)));
     }
   }
   return [...seen]
-    .filter((file) => readFileSync(file, "utf8").includes("registerEditorContribution("))
+    .filter((file) => sourceOf(file).includes("registerEditorContribution("))
     .map((file) => relative(MONACO, file).replaceAll("\\", "/"));
 }
+
+// Worked out here and not in the test: reading monaco's files can take longer
+// on a busy machine than a test may.
+const LISTED = [...readFileSync(SUBJECT, "utf8").matchAll(/"monaco-editor\/([^"]+)"/g)].map((m) => join(MONACO, `${m[1]}.js`));
+const KEPT = contributionsOf(LISTED);
+const EVERY = contributionsOf([join(FEATURES, "register.all.js")]);
 
 // Features the editor leaves out on purpose, each with nothing in this app
 // that draws it. The editor never imports register.all, so a feature dropped
@@ -68,9 +81,7 @@ describe("monaco feature list", () => {
   it("loses nothing with the left-out feature but that feature", () => {
     // Leaving one out also drops whatever only it brings in. The suggestion
     // list went that way, and no order or name above could show it.
-    const listed = [...readFileSync(SUBJECT, "utf8").matchAll(/"monaco-editor\/([^"]+)"/g)].map((m) => join(MONACO, `${m[1]}.js`));
-    const kept = contributionsOf(listed);
-    expect(contributionsOf([join(FEATURES, "register.all.js")]).filter((file) => !kept.includes(file))).toEqual([
+    expect(EVERY.filter((file) => !KEPT.includes(file))).toEqual([
       "editor/contrib/inlineCompletions/browser/inlineCompletions.contribution.js",
     ]);
   });
