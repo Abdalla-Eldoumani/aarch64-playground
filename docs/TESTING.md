@@ -318,7 +318,7 @@ request open runs no tests.
 - `features`: on a pull request into `main` only, every
   [feature check](CONTRIBUTING.md#feature-checks) in Chromium, WebKit, and
   Firefox. It starts when `web-build` is done and opens the build that job
-  made. Each browser's checks are split over several jobs, and
+  made. WebKit is the slowest, so its checks are split over several jobs, and
   `check-workflow.test.ts` fails when a file of `scripts/features/checks/` is
   in none of a browser's jobs, or in two. A job that fails uploads a picture of
   each failure and a `results.json` with every result.
