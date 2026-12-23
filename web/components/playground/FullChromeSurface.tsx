@@ -5,7 +5,9 @@ import { createPortal } from "react-dom";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-breakpoint";
-import type { useRecentPrograms } from "@/lib/playground/auto-save";
+import type { Filing, useRecentPrograms } from "@/lib/playground/auto-save";
+import type { OpenProgram } from "@/lib/playground/recent-programs";
+import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
@@ -32,7 +34,6 @@ import {
   MultiFileTabs,
   type SourceFile,
 } from "@/components/playground/MultiFileTabs";
-import type { SourceFilesBackup } from "@/lib/hooks/use-source-files";
 import {
   InstructionView,
   InterfaceWalkthrough,
@@ -60,6 +61,12 @@ export type FullChromeBridge = {
   /** An assemble of the workspace on screen is about to reset the machine
    *  and empty the console. */
   onAssemble: () => void;
+  /** Whether a program from a link may take the place of the one on screen,
+   *  asking the student when something would be gone for good. */
+  mayOpen: (payload: HandoffPayload) => boolean;
+  /** Where a run starts and the example it came from, as a recent entry
+   *  keeps them. */
+  launch: () => Pick<OpenProgram, "launch" | "stem">;
   /** The buffer was replaced without a payload, so the launch mode it
    *  belonged to goes with it. */
   onSourceReplaced: () => void;
@@ -89,9 +96,9 @@ export interface FullChromeSurfaceProps {
   setSource: (next: string, typed?: boolean) => void;
   sourceRef: React.RefObject<string>;
   extraFiles: SourceFile[];
-  setExtraFiles: (next: SourceFile[]) => void;
+  /** The student's own change unless `typed` is false. */
+  setExtraFiles: (next: SourceFile[], typed?: boolean) => void;
   extraFilesRef: React.RefObject<SourceFile[]>;
-  filesBackup: SourceFilesBackup;
   activeFile: number;
   setActiveFile: (next: number) => void;
   argsText: string;
@@ -109,6 +116,9 @@ export interface FullChromeSurfaceProps {
   assemble: () => Promise<boolean>;
   loadProgram: (payload: HandoffPayload) => void;
   recent: ReturnType<typeof useRecentPrograms>;
+  /** The program on screen as a recent entry holds it, and the way to file it. */
+  openProgram: () => OpenProgram;
+  fileProgram: (open: OpenProgram, how: Filing) => boolean;
   applySeeds: WorkingSet["applySeeds"];
   stageVfsFile: WorkingSet["stageVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
@@ -139,7 +149,6 @@ export function FullChromeSurface({
   extraFiles,
   setExtraFiles,
   extraFilesRef,
-  filesBackup,
   activeFile,
   setActiveFile,
   argsText,
@@ -153,6 +162,8 @@ export function FullChromeSurface({
   assemble: assembleWithHistory,
   loadProgram,
   recent,
+  openProgram,
+  fileProgram,
   applySeeds,
   stageVfsFile,
   removeVfsFile,
@@ -203,6 +214,12 @@ export function FullChromeSurface({
   // Counts program deliveries. The checks panel remounts on each, so the last
   // program's run report and note go with it.
   const [delivery, setDelivery] = useState(0);
+  // The editor keeps one undo list per path. A tab's path is its name, kept
+  // through a rename; a name a closed or renamed tab had gets a new one, and so
+  // does every helper of the next program.
+  const [paths, setPaths] = useState<Record<string, string>>({});
+  const pathOf = (name: string) => paths[name] ?? name;
+  const unusedPath = (name: string) => ({ [name]: `${name}/${Date.now()}` });
   const [tutorialOpen, setTutorialOpen] = useState(false);
   // Each bump opens the walkthrough where the student left it.
   const [walkthroughRequest, setWalkthroughRequest] = useState(0);
@@ -214,14 +231,46 @@ export function FullChromeSurface({
   const {
     mode: launchMode,
     modeRef: launchModeRef,
+    stem,
     offersControl: offersRunMode,
     changeMode: handleLaunchModeChange,
     adoptLaunch,
     reset: resetLaunch,
   } = useLaunchMode({ args: argsText, setArgs: setArgsText });
   const importTarget = getImportTarget(activeFile);
-  const { loadedSourceRef, loadedFilesRef, handleImport, handleImportMany, loadProgramWithConfirm } =
-    useWorkspaceImport({ source, setSource, extraFiles, setExtraFiles, checks, toast, resetLaunch, loadProgram });
+  const {
+    loadedSourceRef,
+    loadedFilesRef,
+    loadedChecksRef,
+    handleImport,
+    handleImportMany,
+    handleDrop,
+    fileBeforeRemoving,
+    loadProgramWithConfirm,
+    mayOpen,
+    openRecent,
+  } = useWorkspaceImport({
+    source,
+    setSource,
+    extraFiles,
+    setExtraFiles,
+    activeFile,
+    checks,
+    recent,
+    openProgram,
+    fileProgram,
+    setArgsText,
+    toast,
+    resetLaunch,
+    loadProgram,
+  });
+  // The helper files 2.10.0 had set aside become a recent program, once: the
+  // slot is emptied when the entry is stored, and until then it is only listed.
+  const fileProgramRef = useRef(fileProgram);
+  useEffect(() => {
+    const program = programFromBackup();
+    if (program && fileProgramRef.current(program, "found")) forgetBackup();
+  }, []);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.
@@ -278,6 +327,9 @@ export function FullChromeSurface({
     assembleAndRun,
     launchable,
     launchInteractive,
+    mayOpen,
+    launch: launchMode === "terminal" ? launchMode : undefined,
+    stem: stem ?? undefined,
   });
   useEffect(() => {
     liveRef.current = {
@@ -289,6 +341,9 @@ export function FullChromeSurface({
       assembleAndRun,
       launchable,
       launchInteractive,
+      mayOpen,
+      launch: launchMode === "terminal" ? launchMode : undefined,
+      stem: stem ?? undefined,
     };
   });
   useEffect(() => {
@@ -309,12 +364,15 @@ export function FullChromeSurface({
         if (payload.checks && payload.checks.length > 0) requestPane("checks");
         loadedSourceRef.current = payload.source;
         loadedFilesRef.current = new Map((payload.files ?? []).map((f) => [f.name, f.body]));
+        if (payload.checks) loadedChecksRef.current = payload.checks;
         return nextArgs;
       },
       onAssemble: () => {
         liveRef.current.dropTerminalWatermark();
         liveRef.current.noteAssembled();
       },
+      mayOpen: (payload) => liveRef.current.mayOpen(payload),
+      launch: () => ({ launch: liveRef.current.launch, stem: liveRef.current.stem }),
       onSourceReplaced: () => liveRef.current.resetLaunch(),
       resetMachine: () => liveRef.current.restartProgram(),
       run: () => handleRunRef.current(),
@@ -327,7 +385,7 @@ export function FullChromeSurface({
     };
     registerBridge(bridge);
     return () => registerBridge(null);
-  }, [registerBridge, requestPane, openWalkthrough, loadedSourceRef, loadedFilesRef, handleRunRef]);
+  }, [registerBridge, requestPane, openWalkthrough, loadedSourceRef, loadedFilesRef, loadedChecksRef, handleRunRef]);
 
   const {
     isMain,
@@ -393,8 +451,6 @@ export function FullChromeSurface({
         files={extraFiles}
         activeIndex={activeFile}
         onSelect={setActiveFile}
-        backupCount={filesBackup.count}
-        onRestoreBackup={filesBackup.restore}
         onAdd={(name) => {
           // A second tab with the same name strands one of them: a re-import
           // refreshes only the first. A tab called main.asm is worse: it still
@@ -412,6 +468,9 @@ export function FullChromeSurface({
           setActiveFile(idx);
         }}
         onRemove={(idx) => {
+          const { name } = extraFiles[idx];
+          if (!fileBeforeRemoving(extraFiles[idx])) return;
+          setPaths({ ...paths, ...unusedPath(name) });
           const next = extraFiles.filter((_, i) => i !== idx);
           setExtraFiles(next);
           if (activeFile === idx) setActiveFile(-1);
@@ -424,6 +483,8 @@ export function FullChromeSurface({
             return;
           }
           const clean = name.trim();
+          const was = extraFiles[idx].name;
+          setPaths({ ...paths, ...unusedPath(was), [clean]: pathOf(was) });
           setExtraFiles(
             extraFiles.map((f, i) => (i === idx ? { ...f, name: clean } : f)),
           );
@@ -432,7 +493,9 @@ export function FullChromeSurface({
       <div className="flex-1 min-h-0" data-walkthrough="editor">
         <Editor
           value={editorValue}
+          path={isMain ? "main" : `${delivery}/${pathOf(extraFiles[activeFile]?.name ?? "")}`}
           onChange={onEditorChange}
+          onDropFile={handleDrop}
           currentLine={activeCurrentLine}
           currentLineInCall={emu.externalCall != null}
           breakpoints={activeBreakpoints}
@@ -671,7 +734,14 @@ export function FullChromeSurface({
         importTarget={importTarget}
         onImport={handleImport}
         onImportMany={handleImportMany}
-        recent={recent}
+        recent={{
+          entries: recent.entries,
+          open: openRecent,
+          clear: () => {
+            recent.clear();
+            forgetBackup();
+          },
+        }}
         args={argsText}
         onArgsChange={setArgsText}
         runMode={
