@@ -26,6 +26,7 @@ import {
 import { markSolved } from "@/lib/playground/solved-state";
 import { clearAnswer, readAnswer, saveAnswer } from "@/lib/playground/exercise-answers";
 import { validateStdin } from "@/lib/playground/upload-guard";
+import { useOnLeave } from "@/lib/hooks/use-on-leave";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { Callout } from "@/components/ui/Callout";
 import { CheckSquare } from "@/components/ui/CheckSquare";
@@ -289,12 +290,11 @@ export function ExerciseView({
   );
 
   // Leaving mid-edit must not cost the student the debounce window.
-  useEffect(
-    () => () => {
+  useOnLeave(
+    useCallback(() => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       if (pendingRef.current !== null) persist(pendingRef.current);
-    },
-    [persist],
+    }, [persist]),
   );
 
   const restoreStarter = useCallback(() => {
