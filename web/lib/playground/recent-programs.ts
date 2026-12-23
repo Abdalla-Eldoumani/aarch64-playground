@@ -9,7 +9,7 @@
 
 import { isSourceFiles, sameWorkspace, type SourceFile } from "@/lib/playground/file-map";
 import { KEY_CURRENT, safeGetItem } from "@/lib/playground/safe-storage";
-import { KEY_FILES, KEY_RECENT, makeRoom, storeAll } from "@/lib/playground/saved-work";
+import { isWithin, KEY_FILES, KEY_RECENT, makeRoom, storeAll } from "@/lib/playground/saved-work";
 
 const MAX_VERSIONS = 10;
 const MAX_NAME_CHARS = 48;
@@ -72,10 +72,8 @@ export function toEntry(name: string, { body, files, args, launch, stem, kept }:
 }
 
 /** Whether opening `next` leaves anything of `open` behind, so that it needs a copy. */
-export function leavesBehind(open: OpenProgram, next: NextProgram): boolean {
-  const lost = (f: SourceFile) => !next.files?.some((n) => n.name === f.name && n.body === f.body);
-  return (open.body.trim() !== "" && open.body !== next.source) || (open.files ?? []).some(lost);
-}
+export const leavesBehind = (open: OpenProgram, next: NextProgram): boolean =>
+  !isWithin(open, { body: next.source, files: next.files });
 
 const isText = (v: unknown): v is string => typeof v === "string";
 
@@ -131,10 +129,6 @@ export function withEntry(entry: RecentEntry, others: RecentEntry[]): RecentEntr
     ...others.filter((e) => !sameProgram(e, entry) && !isOlder(e)),
   ]);
 }
-
-/** Whether one program of the list holds every file of `open`. */
-export const isListed = (open: OpenProgram, list = readRecents()): boolean =>
-  list.some((e) => !leavesBehind(open, { source: e.body, files: e.files }));
 
 /** Stores the list as it is. False when it does not fit, and then the stored one is untouched. */
 export function storeRecents(list: RecentEntry[]): boolean {
