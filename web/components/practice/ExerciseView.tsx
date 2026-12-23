@@ -266,11 +266,12 @@ export function ExerciseView({
   const persist = useCallback(
     (next: string) => {
       if (next === lastSavedRef.current) return;
-      lastSavedRef.current = next;
       // An untouched buffer is nothing to remember, and a student back at the
       // starter has asked for the slot to be empty.
       if (next === exercise.starter) clearAnswer(exercise.slug);
       else saveAnswer(exercise.slug, { kind: "write", source: next });
+      // Noted last: Firefox can cut a closing tab off at the write, and the next leave event must still save it.
+      lastSavedRef.current = next;
     },
     [exercise.slug, exercise.starter],
   );
@@ -282,8 +283,8 @@ export function ExerciseView({
       if (typed) typedRef.current = next;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
-        typedRef.current = null;
         persist(next);
+        typedRef.current = null;
       }, ANSWER_SAVE_DEBOUNCE_MS);
     },
     [persist],
