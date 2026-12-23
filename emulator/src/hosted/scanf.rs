@@ -15,7 +15,7 @@ use crate::hosted::libc::{float_bits, is_c_space, parse_strtol, scan_float, skip
 use crate::hosted::printf::read_c_string;
 use crate::hosted::{
     ARG_NONE, CALL_NO_INPUT, CALL_NO_MATCH, CALL_OK, CALL_STOPPED, CallRecord, Conversion,
-    HostContext, HostOutcome, VarargWalker,
+    HostContext, HostOutcome, MAX_CALL_BYTES, VarargWalker,
 };
 
 /// The first 8 of the `size` bytes a conversion stored at `addr`, as a
@@ -169,7 +169,7 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
         // Pushed as a field that did not match: each way out of the match
         // below that is not one says so instead.
         if let Some(call) = ctx.call.as_deref_mut() {
-            call.push(Conversion {
+            let row = Conversion {
                 fmt_start: f,
                 fmt_end: spec.end,
                 source: ARG_NONE,
@@ -177,7 +177,8 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
                 text_end: in_pos,
                 code: CALL_NO_MATCH,
                 ..Conversion::default()
-            });
+            };
+            call.push(&fmt, row);
         }
         f = spec.end;
         walker.last = (ARG_NONE, 0);
@@ -277,15 +278,17 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     }
 
     if let Some(call) = ctx.call.as_deref_mut() {
+        let set = call.rows.last().is_some_and(|row| call.fmt[row.fmt_end - 1] == b']');
         if let Some(row) = call.current().filter(|row| row.code == CALL_NO_MATCH) {
             if ran_out {
                 row.code = CALL_NO_INPUT;
             } else {
-                // The input word it met instead, or the one byte a `%[` met.
-                let longest = if fmt[row.fmt_end - 1] == b']' { 1 } else { 32 };
-                let limit = ctx.stdin.len().min(row.text_start + longest);
+                // The input word it met instead, as far as the card shows one,
+                // or the one letter a `%[` met.
+                let limit = ctx.stdin.len().min(row.text_start + MAX_CALL_BYTES + 1);
+                let ends = |b: u8| if set { !matches!(b, 0x80..=0xBF) } else { is_c_space(b) };
                 row.text_end = (row.text_start + 1..limit)
-                    .find(|&i| is_c_space(ctx.stdin[i]))
+                    .find(|&i| ends(ctx.stdin[i]))
                     .unwrap_or(limit);
             }
         }

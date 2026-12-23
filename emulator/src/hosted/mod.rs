@@ -266,15 +266,16 @@ pub const ARG_NONE: i64 = -1;
 pub const ARG_FP: i64 = 32;
 pub const ARG_STACK: i64 = 64;
 
-/// A record keeps this many conversions and this many bytes of the format
-/// and of the text, and counts the rest, so a hostile format cannot grow it.
+/// A record keeps this many conversions and this many bytes of the format,
+/// of a conversion past them and of the text, and counts the rest, so a
+/// hostile format cannot grow it.
 pub const MAX_CALL_ROWS: usize = 32;
 pub const MAX_CALL_BYTES: usize = 256;
 
 /// One conversion as the call ran it.
 #[derive(Clone, Copy, Default)]
 pub struct Conversion {
-    /// Byte offsets in the format, from the `%` to just past its letter.
+    /// Byte offsets in `CallRecord::fmt`, from the `%` to just past its letter.
     pub fmt_start: usize,
     pub fmt_end: usize,
     /// Where its argument came from: xN as N, dN as `ARG_FP` + N, the stack
@@ -310,7 +311,8 @@ pub struct CallRecord {
     /// x0 as the call left it, and whether the call stopped the program.
     pub result: u64,
     pub failed: bool,
-    /// The format's first `MAX_CALL_BYTES`, and its whole length.
+    /// The format's first `MAX_CALL_BYTES`, then each kept conversion that
+    /// ends past them, and the format's whole length.
     pub fmt: Vec<u8>,
     pub fmt_len: usize,
     /// What printf printed or scanf read, kept and whole as the format is.
@@ -343,11 +345,25 @@ impl CallRecord {
         self.text_len = text.len();
     }
 
-    pub(crate) fn push(&mut self, row: Conversion) {
+    /// `row`'s offsets are in `fmt`, the whole format.
+    pub(crate) fn push(&mut self, fmt: &[u8], mut row: Conversion) {
         self.conversions += 1;
-        if self.rows.len() < MAX_CALL_ROWS {
-            self.rows.push(row);
+        if self.rows.len() == MAX_CALL_ROWS {
+            return;
         }
+        if row.fmt_end > MAX_CALL_BYTES {
+            // Its letter says how to read its value, so a cut leaves that.
+            let conv = &fmt[row.fmt_start..row.fmt_end];
+            let (body, letter) = conv.split_at(conv.len() - 1);
+            row.fmt_start = self.fmt.len();
+            self.fmt.extend_from_slice(&body[..body.len().min(MAX_CALL_BYTES)]);
+            if body.len() > MAX_CALL_BYTES {
+                self.fmt.extend_from_slice("\u{2026}".as_bytes());
+            }
+            self.fmt.extend_from_slice(letter);
+            row.fmt_end = self.fmt.len();
+        }
+        self.rows.push(row);
     }
 
     /// printf's %s being formatted read `bytes`.
