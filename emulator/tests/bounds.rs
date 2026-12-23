@@ -82,11 +82,11 @@ fn memory_bomb_aborts_calmly_within_the_page_cap() {
         cpu.mem.map_page(filler_base + (i as u64) * 4096);
     }
 
-    // x0 = 0x2000_0000; loop: str w1,[x0]; x0 += 4096; b loop. Each store
+    // x0 = the heap's base; loop: str w1,[x0]; x0 += 4096; b loop. Each store
     // maps a fresh page, so the loop walks straight into the cap and the
     // store that would map one page too many aborts calmly.
     cpu.load_program(&[
-        movz(0, 0x2000, 1), // movz x0, #0x2000, lsl #16  -> x0 = 0x2000_0000
+        movz(0, 0x0090, 1), // movz x0, #0x90, lsl #16    -> x0 = 0x0090_0000
         0xB900_0001,        // str  w1, [x0]              -> maps the page at x0
         0x9140_0400,        // add  x0, x0, #1, lsl #12   -> x0 += 4096
         0x17FF_FFFE,        // b    -2                    -> back to the store
