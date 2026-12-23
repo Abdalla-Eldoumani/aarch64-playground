@@ -23,6 +23,7 @@ add sp, x1, w4
 add sp, x1, x3
 add sp, x3, w4
 add sp, x3, x1
+add w1, w2, w3, asr31
 add w1, w3, :lo12:lab
 add w2, w2, 'a'
 add w2, w2, -3
@@ -50,6 +51,8 @@ add x1, x1, 5
 add x1, x1, x1
 add x1, x1, x1, lsl 33
 add x1, x1, x3
+add x1, x2, x3, LSL2
+add x1, x2, x3, lsl2
 add x1, x3, 5
 add x1, x3, :lo12:lab
 add x1, x3, x1
@@ -135,6 +138,7 @@ adrp xzr, lab
 adrp xzr, lab+4
 and sp, x1, -3
 and sp, x3, -3
+and w1, w2, w3, ror2
 and w2, w2, -3
 and w2, w2, w4
 and w2, w4, -3
@@ -423,6 +427,7 @@ cmp x1, x1
 cmp x1, x3
 cmp x1, xzr
 cmp x1, xzr, lsl 2
+cmp x2, x3, lsr2
 cmp x3, 'a'
 cmp x3, -3
 cmp x3, 5
@@ -1205,6 +1210,7 @@ mvn wzr, wzr
 mvn x1, x1
 mvn x1, x1, lsl 5
 mvn x1, x3
+mvn x1, x3, lsl2
 mvn x1, xzr
 mvn x1, xzr, asr 2
 mvn x3, x1
@@ -1217,6 +1223,7 @@ mvn xzr, xzr
 mvn xzr, xzr, asr 2
 neg d1, d1
 neg v1.4s, v1.4s
+neg w1, w3, asr2
 neg w2, w2
 neg w2, w2, lsl 5
 neg w2, w4
@@ -1726,6 +1733,7 @@ tst x1, x1
 tst x1, x1, lsl 33
 tst x1, x3
 tst x1, xzr
+tst x2, x3, ror31
 tst x3, -3
 tst x3, lab
 tst x3, x1
@@ -1867,6 +1875,7 @@ uxtw xzr, w4
 uxtw xzr, wzr
 [operand mismatch -- `...']
 add sp, w2, x1
+add w1, x2, w3, lsl2
 add w2, sp, lab
 add w2, w2, x1
 add w2, w2, x3
@@ -1911,6 +1920,7 @@ add x1, w2, lab
 add x1, w2, w2
 add x1, w2, w4
 add x1, w2, x1
+add x1, w2, x3, lsr2
 add x1, w4, -3
 add x1, w4, 5
 add x1, w4, w2
@@ -2009,6 +2019,7 @@ adrp wzr, 70000
 adrp wzr, lab
 and sp, w2, lab
 and sp, w4, -3
+and w1, x2, x3, lsr2
 and w2, w2, x1
 and w2, w2, x3
 and w2, w4, x1
@@ -2046,6 +2057,7 @@ and x1, wzr, w2
 and x1, wzr, x1
 and x1, x1, w2
 and x1, x1, w4
+and x1, x2, w3, ror2
 and x1, x3, w4
 and x1, x3, wzr
 and x1, xzr, w2
@@ -2067,6 +2079,7 @@ and x3, x3, w2
 and x3, xzr, w2
 and xzr, w2, x1
 and xzr, wzr, wzr
+ands x1, w2, x3, lsl2
 ands x1, x1, w2
 ands x1, x1, w4
 asr w2, w2, x1
@@ -2141,6 +2154,7 @@ bfxil x1, w2, 3, 4
 bfxil x1, w4, 3, 4
 bic x1, x1, w2
 bic x1, x1, w4
+bic x1, x2, w3, lsr2
 blr w2
 blr w4
 blr wzr
@@ -2169,6 +2183,7 @@ cmn xzr, w4
 cmn xzr, wzr
 cmp w2, x1
 cmp w2, x3
+cmp w2, x3, asr2
 cmp w2, xzr
 cmp w4, x1
 cmp w4, x3
@@ -2192,6 +2207,8 @@ csneg x1, x1, w2, al
 csneg x1, x1, w2, eq
 eon x1, x1, w2
 eon x1, x1, w4
+eon x1, x2, w3, lsl2
+eor w1, w2, x3, asr2
 eor w2, w2, x1
 eor w2, w4, x1
 eor w2, w4, x3
@@ -2550,6 +2567,7 @@ mvn wzr, x1
 mvn wzr, x3
 mvn wzr, xzr
 mvn x1, w2
+mvn x1, w3, lsl2
 mvn x1, w4
 mvn x1, wzr
 mvn x3, w2
@@ -2568,6 +2586,7 @@ neg wzr, x1
 neg wzr, x3
 neg wzr, xzr
 neg x1, w2
+neg x1, w3, lsl2
 neg x1, w4
 neg x1, wzr
 neg x3, w2
@@ -2576,10 +2595,12 @@ neg x3, wzr
 neg xzr, w2
 neg xzr, w4
 neg xzr, wzr
+negs w1, x3, lsr2
 negs x1, w2
 negs x1, w4
 orn x1, x1, w2
 orn x1, x1, w4
+orn x1, x2, w3, ror2
 orr w2, w2, x1
 orr w2, w2, x3
 orr w2, w4, x1
@@ -2620,6 +2641,7 @@ orr x1, wzr, -3
 orr x1, wzr, x1
 orr x1, x1, w2
 orr x1, x1, w4
+orr x1, x2, w3, LSL2
 orr x1, x3, w4
 orr x3, w2, -3
 orr x3, w2, w2
@@ -2798,6 +2820,7 @@ sub x3, w4, x3
 sub x3, w4, xzr
 sub xzr, w2, w4
 sub xzr, wzr, wzr
+subs w1, w2, x3, lsl2
 subs x1, w2, w2
 subs x1, w2, x1
 sxtb w2, x1
@@ -2849,6 +2872,7 @@ sxtw xzr, x3
 sxtw xzr, xzr
 tst w2, x1
 tst w2, x3
+tst w2, x3, lsr1
 tst w2, xzr
 tst w4, x1
 tst w4, x3
@@ -2859,6 +2883,7 @@ tst wzr, xzr
 tst x1, w2
 tst x1, w4
 tst x1, wzr
+tst x2, w3, ror2
 tst x3, w2
 tst x3, w4
 tst x3, wzr
@@ -3474,6 +3499,21 @@ strb x1, [x1, sp, lsl 0]
 strb x1, [x1, sp]
 strh x1, [x1, sp, lsl 0]
 strh x1, [x1, sp]
+['LSL' operator not allowed at operand 3 -- `...']
+add x1, x1, w2, lsl 0
+add x1, x1, w2, lsl 2
+add x1, x2, w3, LSL2
+add x1, x2, w3, lsl02
+add x1, x2, w3, lsl2
+add x1, x2, w3, lsl5
+add x3, x1, w4, lsl 2
+adds x1, x1, w2, lsl 0
+adds x1, x1, w2, lsl 2
+adds x1, x2, w3, lsl2
+sub x1, x1, w2, lsl 0
+sub x1, x1, w2, lsl 2
+subs x1, x1, w2, lsl 0
+subs x1, x1, w2, lsl 2
 [constant expression required at operand 4 -- `...']
 bfi x1, w2, 3, lab
 bfi x1, x1, 3, lab
@@ -3518,6 +3558,18 @@ cmp x3, w2
 cmp x3, w21
 cmp x3, w4
 cmp x3, wzr
+[extend operator expected at operand 3 -- `...']
+add x1, x1, w2, asr 2
+add x1, x1, w2, lsr 2
+add x1, x2, w3, asr31
+add x1, x2, w3, lsr2
+adds x1, x1, w2, asr 2
+adds x1, x1, w2, lsr 2
+sub x1, x1, w2, asr 2
+sub x1, x1, w2, lsr 2
+sub x1, x2, w3, asr2
+subs x1, x1, w2, asr 2
+subs x1, x1, w2, lsr 2
 [invalid base register at operand 3 -- `...']
 ldnp d1, d2, [xzr, 16]
 ldnp d1, d2, [xzr]
@@ -3529,16 +3581,16 @@ stnp d1, d2, [xzr, 16]
 stnp d1, d2, [xzr]
 stp x1, x1, [xzr, 16]
 stp x1, x1, [xzr]
-['LSL' operator not allowed at operand 3 -- `...']
-add x1, x1, w2, lsl 0
-add x1, x1, w2, lsl 2
-add x3, x1, w4, lsl 2
-adds x1, x1, w2, lsl 0
-adds x1, x1, w2, lsl 2
-sub x1, x1, w2, lsl 0
-sub x1, x1, w2, lsl 2
-subs x1, x1, w2, lsl 0
-subs x1, x1, w2, lsl 2
+['LSL' operator not allowed at operand 2 -- `...']
+cmn x1, w2, lsl 0
+cmn x1, w2, lsl 2
+cmn x2, w3, lsl2
+cmp x1, w2, lsl 0
+cmp x1, w2, lsl 2
+cmp x1, w2, lsl 33
+cmp x2, w3, LSL2
+cmp x3, w2, lsl 2
+cmp x3, w4, lsl 33
 [expected an integer or zero register at operand 3 -- `...']
 csel x1, x1, sp, al
 csel x1, x1, sp, eq
@@ -3548,15 +3600,6 @@ csinv x1, x1, sp, al
 csinv x1, x1, sp, eq
 csneg x1, x1, sp, al
 csneg x1, x1, sp, eq
-[extend operator expected at operand 3 -- `...']
-add x1, x1, w2, asr 2
-add x1, x1, w2, lsr 2
-adds x1, x1, w2, asr 2
-adds x1, x1, w2, lsr 2
-sub x1, x1, w2, asr 2
-sub x1, x1, w2, lsr 2
-subs x1, x1, w2, asr 2
-subs x1, x1, w2, lsr 2
 [extending shift is not permitted at operand 2 -- `...']
 cmn xzr, x1, sxtw 2
 cmn xzr, x1, uxtw
@@ -3575,14 +3618,6 @@ sub x1, xzr, x1, sxtw 2
 sub x1, xzr, x1, uxtw
 subs x1, xzr, x1, sxtw 2
 subs x1, xzr, x1, uxtw
-['LSL' operator not allowed at operand 2 -- `...']
-cmn x1, w2, lsl 0
-cmn x1, w2, lsl 2
-cmp x1, w2, lsl 0
-cmp x1, w2, lsl 2
-cmp x1, w2, lsl 33
-cmp x3, w2, lsl 2
-cmp x3, w4, lsl 33
 [expected an integer or stack pointer register at operand 2 -- `...']
 add sp, xzr, w2
 add sp, xzr, x1
@@ -3590,6 +3625,12 @@ mov sp, v1.d[1]
 mov sp, xzr
 sub sp, xzr, w2
 sub sp, xzr, x1
+[extend operator expected at operand 2 -- `...']
+cmn x1, w2, asr 2
+cmn x1, w2, lsr 2
+cmp x1, w2, asr 2
+cmp x1, w2, lsr 2
+cmp x2, w3, lsr2
 [invalid floating-point constant at operand 2 -- `...']
 fmov d1, (1+1)
 fmov d1, lab
@@ -3606,11 +3647,6 @@ dup v1.2d, sp
 ins v1.d[1], sp
 mov v1.d[1], sp
 mov xzr, sp
-[extend operator expected at operand 2 -- `...']
-cmn x1, w2, asr 2
-cmn x1, w2, lsr 2
-cmp x1, w2, asr 2
-cmp x1, w2, lsr 2
 [immediate value out of range 0 to 65535 at operand 1 -- `...']
 svc -1
 svc -3
