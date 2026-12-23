@@ -285,23 +285,24 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
-- **Memory a program may not use.** A store up to a page (4,096 bytes)
-  outside the program's data, its `malloc` blocks, or `argv` lands here. The
-  server keeps bytes of the linker's and the C library's own there, and how
-  far a store lands depends on the program: about 32 bytes before the first
-  variable in `.data`, plus 8 for each library function the program calls; at
-  least 16 bytes before the first `malloc` block; and to the end of the page
-  the last variable ends in. Further out the server stops with
-  `Segmentation fault`, and a store that lands there can break a later library
-  call. A store into `.rodata` lands here too, and so does one far past the
-  end of a `malloc` block, up to the end of the 16 MiB heap. The server stops
-  both with `Segmentation fault`, the second once it passes the memory glibc
-  took. The other way round, a store more than a page before `argv` stops here
-  and lands on the server, whose `argv` is on the stack. A system call (`svc`)
-  that reads from an address nothing covers, such as a `write` from
-  `0x100000000`, stops with a memory fault here, where Linux returns -14 and
-  the program goes on. Keep what the program changes in `.data` or `.bss`, and
-  stay inside each array and block.
+- **Memory a program may not use.** Some stores just outside the program's
+  data or its first `malloc` block land here and stop on the server with
+  `Segmentation fault`. The server keeps bytes of the linker's and the C
+  library's own there, and how many depends on the program: about 32 before
+  the first variable in `.data`, plus 8 for each library function the program
+  calls, and at least 16 before the first `malloc` block. Here a store may
+  land up to a page (4,096 bytes) before either. Past the last variable a
+  store lands to the end of a page in both places, which can be one page later
+  here. A store that lands there can break a later library call on the server.
+  A store into `.rodata` lands here too, and so does one far past the end of a
+  `malloc` block, up to the end of the 16 MiB heap. The server stops both with
+  `Segmentation fault`, the second once it passes the memory glibc took. The
+  other way round, a store more than a page before `argv` stops here and lands
+  on the server, whose `argv` is on the stack. A system call (`svc`) that
+  reads from an address nothing covers, such as a `write` from `0x100000000`,
+  stops with a memory fault here, where Linux returns -14 and the program goes
+  on. Keep what the program changes in `.data` or `.bss`, and stay inside each
+  array and block.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
