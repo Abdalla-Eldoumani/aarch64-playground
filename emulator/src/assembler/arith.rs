@@ -34,9 +34,8 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
                 asm_err(
                     ln,
                     &format!(
-                        "{}\nsp takes a number through another register: write `{load} x9, {sign}{imm}`, \
-                         then `mov sp, x9`",
-                        shapes::SP_NUMBER
+                        "immediate cannot be moved by a single instruction\nsp takes a number through \
+                         another register: write `{load} x9, {sign}{imm}`, then `mov sp, x9`"
                     ),
                 )
             });
