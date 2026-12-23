@@ -18,8 +18,9 @@ interface EditorProps {
    *  path has an undo list of its own. */
   path?: string;
   /** `typed` marks an edit made in the editor: a key, a paste, an undo, a
-   *  completion. A file dropped on it, or a value set on it, is not one. */
-  onChange: (value: string, typed?: boolean) => void;
+   *  completion. A file dropped on it, or a value set on it, is not one.
+   *  `undone` says it was an undo, which can reach back past a load. */
+  onChange: (value: string, typed?: boolean, undone?: boolean) => void;
   currentLine: number | null;
   /** The pc is inside a libc call and `currentLine` is the call site, so the
    *  marker goes quieter: three steps inside printf should not read as three
@@ -190,7 +191,7 @@ export function Editor({
   // change that would push the buffer over MAX_SOURCE_BYTES is rejected and
   // the last in-bounds buffer is kept.
   const handleChange = useCallback(
-    (next: string, typed?: boolean) => {
+    (next: string, typed?: boolean, undone?: boolean) => {
       const error = validateSource(next);
       if (error) {
         toast.error(error);
@@ -199,7 +200,7 @@ export function Editor({
         console.warn(`rejected over-cap source: ${error}`);
         return;
       }
-      onChange(next, typed);
+      onChange(next, typed, undone);
     },
     [onChange, toast],
   );
@@ -505,7 +506,7 @@ export function Editor({
           path={path && `${mount}/${path}`}
           // Committed at once: a render that lands a key late hands the editor
           // its older text back, which drops the keys typed since.
-          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush))}
+          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush, e.isUndoing))}
           onMount={handleMount}
           options={{
             // 16px font on mobile kills iOS's focus-zoom behavior; keep
