@@ -410,6 +410,7 @@ impl Memory {
         let base = addr & PAGE_MASK;
         let mapped = self.pages.contains_key(&base);
         // The code's pages are mapped, but read-only on the servers.
+        // shortcut: so are .rodata's, which still take a store; compare with DATA_BASE to stop it too.
         if self.data_end.is_some_and(|end| addr < RODATA_BASE || !mapped && !writable(addr, end)) {
             return Err(EmuError::StoreFault { address: addr, call: None });
         }
