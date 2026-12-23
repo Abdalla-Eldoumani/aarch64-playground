@@ -201,10 +201,10 @@ impl fmt::Display for EmuError {
                          (`add x1, x29, offset` for a local)"
                     }
                     _ => {
-                        "which no section, heap or stack covers: it wrote more than the \
-                         array holds, or a register held a value where an address goes. Check \
-                         the count or the string's length, or load the address with \
-                         `ldr x1, =var` (`add x1, x29, offset` for a local)"
+                        "which no section, heap or stack covers: a register held a value where \
+                         an address goes, or the call wrote more than the array holds. Load the \
+                         address with `ldr x1, =var` (`add x1, x29, offset` for a local), or \
+                         check the count or the string's length"
                     }
                 }
             ),
