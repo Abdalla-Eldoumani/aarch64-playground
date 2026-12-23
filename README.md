@@ -264,11 +264,10 @@ m4 on each.
   always stops here. Keep a value you need after a call in `x19` to `x28`, or
   on the stack.
 - **Memory nothing has written.** On the server a read of it goes through and
-  gives whatever was there. Here a local in a small frame reads 0, but a read
-  from a page nothing has stored to yet stops with a memory fault: a large
-  local array on the stack, or a block from `malloc` read before anything is
-  stored in it. Store a value before you load it, or take the block from
-  `calloc`, whose memory reads 0.
+  gives whatever was there. Here a local in a small frame and a new `malloc`
+  block read 0, but a read from any other page nothing has stored to yet stops
+  with a memory fault: a large local array on the stack, or well past the end
+  of a block. Store a value before you load it.
 - **What `main` starts with.** Past the null after the last argument, the
   server's `argv` runs on into the environment, and `x2` to `x18` hold what
   the startup code left there. Here the words after the null are the
@@ -285,24 +284,24 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
-- **Memory a program may not use.** Some stores just outside the program's
-  data or its first `malloc` block land here and stop on the server with
+- **Memory a program may not use.** Some stores just outside the program's data
+  or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C
-  library's own there, and how many depends on the program: about 32 before
-  the first variable in `.data`, plus 8 for each library function the program
-  calls, and at least 16 before the first `malloc` block. Here a store may
-  land up to a page (4,096 bytes) before either. Past the last variable a
-  store lands to the end of a page in both places, which can be one page later
+  library's own there, and how many depends on the program: about 32 before the
+  first variable in `.data`, plus 8 for each library function the program
+  calls, and at least 16 before the first `malloc` block. Here a store may land
+  up to a page (4,096 bytes) before either. Past the last variable a store
+  lands to the end of a page in both places, which can be up to two pages later
   here. A store that lands there can break a later library call on the server.
-  A store into `.rodata` lands here too, and so does one far past the end of a
-  `malloc` block, up to the end of the 16 MiB heap. The server stops both with
-  `Segmentation fault`, the second once it passes the memory glibc took. The
-  other way round, a store more than a page before `argv` stops here and lands
-  on the server, whose `argv` is on the stack. A system call (`svc`) that
-  reads from an address nothing covers, such as a `write` from `0x100000000`,
-  stops with a memory fault here, where Linux returns -14 and the program goes
-  on. Keep what the program changes in `.data` or `.bss`, and stay inside each
-  array and block.
+  A store far past the end of a `malloc` block lands here, up to the end of the
+  16 MiB heap, and stops on the server once it passes the memory glibc took.
+  The other way round, two stores stop here and land on the server: one more
+  than a page before `argv`, which is on the stack there, and one 4,097 to
+  4,128 bytes before the first `malloc` block once `printf` has written to a
+  pipe or a file. A system call (`svc`) that reads from an address nothing
+  covers, such as a `write` from `0x100000000`, stops with a memory fault here,
+  where Linux returns -14 and the program goes on. Keep what the program
+  changes in `.data` or `.bss`, and stay inside each array and block.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
