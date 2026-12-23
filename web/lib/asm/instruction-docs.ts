@@ -380,7 +380,7 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
     summary: "Convert between the float views: `FCVT Dd, Sn` widens exactly, `FCVT Sd, Dn` narrows with rounding.",
     details: [
       "The step before printing a float: printf takes doubles, so widen with `fcvt d0, s0` first.",
-      "An `h` register holds a 16-bit float; `FCVT` is the one scalar instruction that reads or writes one.",
+      "An `h` register holds a 16-bit float: `ldr h0` and `str h0` move one, and `FCVT` is the one scalar instruction that converts it.",
     ],
     example: "fcvt d0, s0",
   },
