@@ -184,14 +184,15 @@ fn preprocess(source: &str) -> Vec<(usize, String)> {
 
 /// Public entry point for encoding a single assembly line against an
 /// absolute-address symbol table. Used by the hosted pipeline (see
-/// `frontend::pipeline`) which walks `.text` instructions one at a time.
+/// `frontend::pipeline`) which walks `.text` instructions one at a time and
+/// has run `check_line` on each as it was written.
 pub fn encode_line_absolute(
     line: &str,
     pc: u64,
     labels: &HashMap<String, u64>,
     line_num: usize,
 ) -> Result<u32, EmuError> {
-    encode_line(line, pc, labels, line_num)
+    encode_checked(line, pc, labels, line_num)
 }
 
 /// Every mnemonic `encode_line`'s dispatch accepts, spelled the way the arms
@@ -329,6 +330,15 @@ fn encode_line(
     line_num: usize,
 ) -> Result<u32, EmuError> {
     check_line(line, &|_| false, line_num)?;
+    encode_checked(line, pc, labels, line_num)
+}
+
+fn encode_checked(
+    line: &str,
+    pc: u64,
+    labels: &HashMap<String, u64>,
+    line_num: usize,
+) -> Result<u32, EmuError> {
     let (mnemonic, operands) = split_mnemonic(line);
     let mn = mnemonic.to_uppercase();
     let ops: Vec<&str> = if operands.is_empty() {
