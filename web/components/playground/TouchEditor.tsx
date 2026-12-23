@@ -42,14 +42,12 @@ const OVERSCAN = 20;
 const TEXT_METRICS =
   "font-mono text-[16px] leading-6 whitespace-pre pl-2 pr-3 [tab-size:4] [font-variant-ligatures:none]";
 
-/** Whether a block comment is open where line `index` starts. Only a line with
- *  the next `/*` or its close can change that, so no other line is tokenized. */
-function inCommentAt(lines: readonly string[], index: number): boolean {
+/** Whether a block comment is still open after these lines. Only a line with the
+ *  next `/*` or its close can change that, so no other line is tokenized. */
+function commentAfter(lines: readonly string[]): boolean {
   let inComment = false;
-  for (let i = 0; i < index; i++) {
-    if (lines[i].includes(inComment ? "*/" : "/*")) {
-      inComment = tokenizeLine(lines[i], inComment).inComment;
-    }
+  for (const line of lines) {
+    if (line.includes(inComment ? "*/" : "/*")) inComment = tokenizeLine(line, inComment).inComment;
   }
   return inComment;
 }
@@ -279,7 +277,7 @@ export function TouchEditor({
             paddingTop: `${first * LINE_H}px`,
           }}
         >
-          {tokenizeLines(lines.slice(first, first + rows), inCommentAt(lines, first)).map((tokens, row) => (
+          {tokenizeLines(lines.slice(first, first + rows), commentAfter(lines.slice(0, first))).map((tokens, row) => (
             <div key={first + row} className="h-6">
               {tokens.map((token, i) => (
                 <span key={i} className={KIND_CLASS[token.kind]}>
