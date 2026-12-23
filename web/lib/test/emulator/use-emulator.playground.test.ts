@@ -311,7 +311,7 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     expect(view.result.current.errorCard).toBeNull();
   });
 
-  it("still blames that call when the crash is met again after stepping back, until new input may have led elsewhere", async () => {
+  it("blames a call only for the crash that came with its note, never for one met again after stepping back", async () => {
     const view = renderHook(() => useEmulator());
     await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
     await act(async () => {
@@ -335,13 +335,12 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     expect(view.result.current.blocked).toBe(true);
     const asked = view.result.current.stepCount;
     // An odd answer goes through puts, on line 23.
-    const viaPuts = /Line 24 reads x9, but the puts call on line 23 overwrote it/;
-    expect(await crash("1\n")).toMatch(viaPuts);
+    expect(await crash("1\n")).toMatch(/Line 24 reads x9, but the puts call on line 23 overwrote it/);
     await back(1);
-    expect(await crash(null)).toMatch(viaPuts);
+    expect(await crash(null)).toContain("lost its `=`");
     // An even one goes through printf, on line 20, to the same load.
     await back(view.result.current.stepCount - asked + 1);
-    expect(await crash("2\n")).not.toContain("puts");
+    expect(await crash("2\n")).toContain("lost its `=`");
   });
 
   it("gives gdb's prompt back at once from c on a program that has already crashed", async () => {
