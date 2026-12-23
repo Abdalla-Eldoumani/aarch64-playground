@@ -169,10 +169,8 @@ fn encode_simd_fp_two_misc(
     let Some(row) = simd_fp_misc_by_name(name, zero) else {
         return asm_err(ln, &format!("`{name}` has no form with these operands"));
     };
-    if zero {
-        if !float_operand(ops[2], ln).is_some_and(|value| value.is_ok_and(|v| v.to_bits() == 0)) {
-            return asm_err(ln, &format!("{name} compares against #0.0, nothing else"));
-        }
+    if zero && !float_operand(ops[2], ln).is_some_and(|value| value.is_ok_and(|v| v.to_bits() == 0)) {
+        return asm_err(ln, &format!("{name} compares against #0.0, nothing else"));
     }
     // A third operand that is not `#0.0` is the fraction width, and only
     // the four conversions between a float and a fixed-point integer
