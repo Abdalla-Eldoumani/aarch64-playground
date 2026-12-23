@@ -1,12 +1,15 @@
 # Testing
 
-The tests come in three layers:
+The tests come in four layers:
 
 - Rust tests in `emulator/`: unit tests beside the code, and integration
   suites in `emulator/tests/`, one file per suite.
 - A vitest suite in `web/` for the site's logic and components.
 - `scripts/verify-corpus.js`, which runs the playground's example programs
   through the Node.js copy of the emulator.
+- The feature checks in `scripts/features/`, which use the built site in a
+  browser the way a student does. [CONTRIBUTING.md](CONTRIBUTING.md#feature-checks)
+  says how to run them and how to add one.
 
 Every command below assumes you have built both copies of the emulator, as
 the README's [Run it locally](../README.md#run-it-locally) does. Each run
@@ -31,6 +34,10 @@ npm test
 
 If the change shows up on the site, also try it in `npm run dev`. These are
 the checks in the pull request template.
+
+For a change to what a page shows or does, also run the
+[feature checks](CONTRIBUTING.md#feature-checks) of the areas it touches. CI
+runs all of them on a pull request into `main`.
 
 ## Rust
 
@@ -249,12 +256,18 @@ variable, every request the page makes to the site carries it in the
 `x-playground-probe` header. The browser's own check for a new service worker
 goes without it. So the same test can run against
 <https://aarch64-playground.com>, whose firewall answers scripts with a
-challenge. The test never prints the value. Run `npx playwright install chromium` first, or set `CHROMIUM_PATH` to
-an installed Chromium:
+challenge. The test never prints the value. Start a production server:
 
 ```bash
 npm run build
-npm run start &
+npm run start
+```
+
+When the server prints `Ready`, run the test in a second terminal, also from
+`web/`. Run `npx playwright install chromium` there first, or set
+`CHROMIUM_PATH` to an installed Chromium:
+
+```bash
 npm run smoke:browser
 ```
 
@@ -263,8 +276,10 @@ npm run smoke:browser
 `.github/workflows/check.yml` runs on every push and pull request to `main` and
 `integration`, and weekly. Its jobs start together, and each one first checks
 which files changed (`.github/scripts/classify-changes.js`). On a pull request
-a job with nothing to check skips its steps and passes. A docs change runs
-nothing, except the two docs the tests read. `docs/authoring-content.md` runs
+a job with nothing to check skips its steps and passes. A pull request into
+`main` always builds the site and runs the feature checks on that build,
+whatever it changes. Beyond that, a docs change runs nothing, except the two
+docs the tests read. `docs/authoring-content.md` runs
 `wasm`, `corpus`, `web-build`, and `web-test`, and
 `docs/instruction-reference.md` runs those four and `rust`. A lesson or
 example change skips lint and typecheck, and a change under `emulator/tests/`
@@ -312,6 +327,13 @@ request open runs no tests.
   whose files match nothing passes, and `npm run size`. Then, on the same
   build, `next start` and `scripts/browser-smoke.mjs` in Chromium, so any
   change that runs the build runs the smoke too.
+- `features`: on a pull request into `main` only, every
+  [feature check](CONTRIBUTING.md#feature-checks) in Chromium, WebKit, and
+  Firefox. It starts when `web-build` is done and opens the build that job
+  made. WebKit is the slowest, so its checks are split over several jobs, and
+  `check-workflow.test.ts` fails when a file of `scripts/features/checks/` is
+  in none of a browser's jobs, or in two. A job that fails uploads a picture of
+  each failure and a `results.json` with every result.
 - `web-test`: `npm test` split into six shards.
 - `coverage`: on pushes to `main`, the weekly run, and the pull request from
   `integration` only, merges the shards' coverage and fails if it drops below
