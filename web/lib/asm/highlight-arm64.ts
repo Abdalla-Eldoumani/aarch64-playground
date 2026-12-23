@@ -23,17 +23,8 @@ export interface Token {
   kind: TokenKind;
 }
 
-export interface TokenizedLine {
-  tokens: Token[];
-  /** A block comment is still open at the end of the line. */
-  inComment: boolean;
-}
-
-/**
- * Every mnemonic the playground assembles. Tests tie the list to the
- * assembler's own SUPPORTED_MNEMONICS, so a new instruction is coloured
- * everywhere with nothing to add here. KEYWORD_RE covers `b.cond`.
- */
+// Tests tie these names to the assembler's own SUPPORTED_MNEMONICS, so a new
+// instruction is coloured with nothing to add here. BRANCH_RE covers `b.cond`.
 const ARM64_MNEMONICS: ReadonlySet<string> = new Set(ARM64_MNEMONIC_NAMES);
 
 /**
@@ -46,10 +37,8 @@ const REGISTER_BODY =
 
 export const REGISTER_RE = new RegExp(`^${REGISTER_BODY}$`, "i");
 
-// A directive, which reads as a keyword, or a conditional branch: GNU as takes
-// `b.eq` and `beq` alike, but `b.al` and `b.nv` only with the dot.
-const KEYWORD_RE =
-  /^(?:\.[a-z][\w.]*|b\.?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)|b\.(?:al|nv))$/i;
+// GNU as takes `b.eq` and `beq` alike, but `b.al` and `b.nv` only with the dot.
+const BRANCH_RE = /^b(?:\.?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)|\.(?:al|nv))$/i;
 
 // The first alternative that fits where the last token ended wins, so a `;`
 // inside a string never opens a comment. In order: a comment that ends on this
@@ -61,42 +50,50 @@ const KEYWORD_RE =
 const SCAN =
   /(\/\/[^\n]*|;[^\n]*|\/\*.*?\*\/)|(\/\*[^\n]*)|("(?:[^"\\]|\\.)*"?)|(#-?(?:\d+(?:\.\d*)?e[-+]|\d)[\w.]*)|(\d+:|[a-z_.$][\w.$]*(?:\[\d+\])?:?)|'(?:[^'\\]|\\.)'?|:\w+:|\d[\w.$]*|\s+|\S/gi;
 
-function classifyWord(word: string): TokenKind {
+const isInstruction = (word: string) => ARM64_MNEMONICS.has(word.toLowerCase()) || BRANCH_RE.test(word);
+
+/** `statement` is the first word of the statement, "" for that word itself. */
+function classifyWord(word: string, statement: string): TokenKind {
   if (word.endsWith(":")) return "label";
   if (REGISTER_RE.test(word)) return "register";
-  return KEYWORD_RE.test(word) || ARM64_MNEMONICS.has(word.toLowerCase()) ? "keyword" : "text";
+  // A dotted word is a directive, which reads as a keyword, unless it is a label
+  // in an operand: any one after an instruction, and `.L3` after anything.
+  const operand = isInstruction(statement) || (statement !== "" && word.startsWith(".L"));
+  return isInstruction(word) || (!operand && /^\.[a-z]/i.test(word)) ? "keyword" : "text";
 }
 
-/** Tokenize one line of A64 source. `inComment` says a block comment was open
- *  above it. A non-arm64 caller renders plain text instead. */
-export function tokenizeLine(line: string, inComment = false): TokenizedLine {
+/** Tokenize one line of A64 source. `commentIn` is set where a line starts, or
+ *  ends, inside a block comment: to the first word of the statement the comment
+ *  is in, or to "" when it comes before one. A non-arm64 caller renders plain
+ *  text instead. */
+export function tokenizeLine(line: string, commentIn?: string): { tokens: Token[]; commentIn?: string } {
   // A comment that was open goes on as if it opened here, less the opening.
-  const source = inComment ? `/*${line}` : line;
+  const source = commentIn === undefined ? line : `/*${line}`;
   const tokens: Token[] = [];
   let open: string | undefined;
-  // Before the first statement, where `#` opens a comment and not a number.
-  let leading = true;
+  // Until the statement has its first word, `#` opens a comment and not a number.
+  let statement = commentIn ?? "";
   for (const match of source.matchAll(SCAN)) {
     const [text, comment, openComment, str, num, word] = match;
-    if (leading && text[0] === "#") {
+    if (!statement && text[0] === "#") {
       tokens.push({ text: source.slice(match.index), kind: "comment" });
       break;
     }
     open = openComment;
     const kind =
-      comment || open ? "comment" : str ? "string" : num ? "number" : word ? classifyWord(word) : "text";
+      comment || open ? "comment" : str ? "string" : num ? "number" : word ? classifyWord(word, statement) : "text";
     tokens.push({ text, kind });
-    leading &&= kind === "label" || kind === "comment" || !text.trim();
+    if (!statement && kind !== "label" && kind !== "comment") statement = text.trim();
   }
-  if (inComment) tokens[0].text = tokens[0].text.slice(2);
-  return { tokens, inComment: open !== undefined };
+  if (commentIn !== undefined) tokens[0].text = tokens[0].text.slice(2);
+  return { tokens, commentIn: open && statement };
 }
 
 /** Tokenize consecutive lines, a block comment carried from one to the next. */
-export function tokenizeLines(lines: readonly string[], inComment = false): Token[][] {
+export function tokenizeLines(lines: readonly string[], commentIn?: string): Token[][] {
   return lines.map((line) => {
-    const result = tokenizeLine(line, inComment);
-    inComment = result.inComment;
+    const result = tokenizeLine(line, commentIn);
+    commentIn = result.commentIn;
     return result.tokens;
   });
 }

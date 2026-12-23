@@ -99,8 +99,8 @@ describe("tokenizeLine", () => {
 });
 
 /** The coloured tokens of a line, each as its text and its kind. */
-const coloured = (line: string, inComment = false): [string, TokenKind][] =>
-  tokenizeLine(line, inComment)
+const coloured = (line: string, commentIn?: string): [string, TokenKind][] =>
+  tokenizeLine(line, commentIn)
     .tokens.filter((t) => t.kind !== "text")
     .map((t) => [t.text, t.kind]);
 
@@ -172,6 +172,27 @@ describe("what the assembler reads", () => {
   });
 });
 
+describe("a label that starts with a dot", () => {
+  it.each<[string, [string, TokenKind][]]>([
+    ["        b.gt    .Lsearch_done", [["b.gt", "keyword"]]],
+    ["        ldr     x0, =.LC0", [["ldr", "keyword"], ["x0", "register"]]],
+    ["        b       .loop", [["b", "keyword"]]],
+    ["        .word   .L3, .L4", [[".word", "keyword"]]],
+  ])("is plain in an operand: %s", (line, expected) => {
+    expect(coloured(line)).toEqual(expected);
+  });
+
+  it.each<[string, [string, TokenKind][]]>([
+    [".L3:    nop", [[".L3:", "label"], ["nop", "keyword"]]],
+    ["        .long   5", [[".long", "keyword"]]],
+    ["here:   .LONG   5", [["here:", "label"], [".LONG", "keyword"]]],
+    ["add_r   .req    x19", [[".req", "keyword"], ["x19", "register"]]],
+    ["        .section .rodata", [[".section", "keyword"], [".rodata", "keyword"]]],
+  ])("is told from a label's own line and a directive: %s", (line, expected) => {
+    expect(coloured(line)).toEqual(expected);
+  });
+});
+
 describe("a block comment", () => {
   it("ends at its close, and not at a slash of its own opening", () => {
     expect(coloured("mov /* add */ x0")).toEqual([["mov", "keyword"], ["/* add */", "comment"], ["x0", "register"]]);
@@ -181,13 +202,13 @@ describe("a block comment", () => {
         { text: " ", kind: "text" },
         { text: "/*/ add", kind: "comment" },
       ],
-      inComment: true,
+      commentIn: "nop",
     });
   });
 
   it("does not open inside a string or a line comment", () => {
     for (const line of ['.string "/*"', "// /*", "; /*", "'/' * 2"]) {
-      expect(tokenizeLine(line).inComment, line).toBe(false);
+      expect(tokenizeLine(line).commentIn, line).toBeUndefined();
     }
   });
 
@@ -205,7 +226,14 @@ describe("a block comment", () => {
   });
 
   it("goes on from the lines above when only the lower ones are asked for", () => {
-    expect(tokenizeLines(LINES.slice(2), true)).toEqual(tokenizeLines(LINES).slice(2));
+    expect(tokenizeLines(LINES.slice(2), "nop")).toEqual(tokenizeLines(LINES).slice(2));
+  });
+
+  it("leaves the statement it is in as it was, so a # after it is a number and a dotted name a label", () => {
+    const below = (lines: string[]) => tokenizeLines(lines)[1].filter((t) => t.kind !== "text").map((t) => t.text);
+    expect(below(["mov w0, /* one", "two */ #5"])).toEqual(["two */", "#5"]);
+    expect(below(["b /* one", "two */ .loop"])).toEqual(["two */"]);
+    expect(below(["here: /* one", "two */ #5 is a note"])).toEqual(["two */", "#5 is a note"]);
   });
 });
 

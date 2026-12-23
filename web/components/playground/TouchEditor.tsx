@@ -42,14 +42,14 @@ const OVERSCAN = 20;
 const TEXT_METRICS =
   "font-mono text-[16px] leading-6 whitespace-pre pl-2 pr-3 [tab-size:4] [font-variant-ligatures:none]";
 
-/** Whether a block comment is still open after these lines. Only a line with the
- *  next `/*` or its close can change that, so no other line is tokenized. */
-function commentAfter(lines: readonly string[]): boolean {
-  let inComment = false;
+/** The block comment still open after these lines, as tokenizeLine says it. Only a
+ *  line with the next `/*` or its close can change it, so no other is tokenized. */
+function commentAfter(lines: readonly string[]): string | undefined {
+  let commentIn: string | undefined;
   for (const line of lines) {
-    if (line.includes(inComment ? "*/" : "/*")) inComment = tokenizeLine(line, inComment).inComment;
+    if (line.includes(commentIn === undefined ? "/*" : "*/")) commentIn = tokenizeLine(line, commentIn).commentIn;
   }
-  return inComment;
+  return commentIn;
 }
 
 /**

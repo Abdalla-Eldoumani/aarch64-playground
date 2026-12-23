@@ -95,12 +95,15 @@ export function applyDocumentTheme(monaco: Parameters<OnMount>[1]): void {
 
 /** What Monaco keeps for the start of each line. After an edit it colours on
  *  down the file until a line starts as it did before. */
-function lineStart(): languages.IState {
-  const state: languages.IState = { clone: () => state, equals: (other) => other === state };
-  return state;
+class LineStart implements languages.IState {
+  constructor(readonly commentIn?: string) {}
+  clone() {
+    return this;
+  }
+  equals(other: LineStart) {
+    return other.commentIn === this.commentIn;
+  }
 }
-const IN_CODE = lineStart();
-const IN_COMMENT = lineStart();
 
 // Where Monaco's own grammars give up. A longer line stays plain, so typing in
 // one never waits for its colours.
@@ -109,10 +112,10 @@ const LONG_LINE = 20_000;
 /** The site's highlighter in Monaco's terms. The token names are the kinds,
  *  which monacoTheme gives their colours. */
 const ARM64_TOKENS: languages.TokensProvider = {
-  getInitialState: () => IN_CODE,
-  tokenize(line, state) {
+  getInitialState: () => new LineStart(),
+  tokenize(line, state: LineStart) {
     if (line.length >= LONG_LINE) return { tokens: [], endState: state };
-    const { tokens, inComment } = tokenizeLine(line, state === IN_COMMENT);
+    const { tokens, commentIn } = tokenizeLine(line, state.commentIn);
     let startIndex = 0;
     return {
       tokens: tokens.map(({ text, kind }) => {
@@ -120,7 +123,7 @@ const ARM64_TOKENS: languages.TokensProvider = {
         startIndex += text.length;
         return token;
       }),
-      endState: inComment ? IN_COMMENT : IN_CODE,
+      endState: new LineStart(commentIn),
     };
   },
 };
