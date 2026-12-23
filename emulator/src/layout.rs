@@ -74,8 +74,13 @@ const LINKER_BYTES: u64 = 512;
 /// end and map whole pages for them, so sections that fill their pages here
 /// run into one more there.
 pub fn data_end(spans: &[(u64, u64)]) -> u64 {
-    let data = spans.iter().filter(|&&(start, _)| start >= DATA_BASE);
-    let (end, size) = data.fold((0, 0), |(end, size), &(from, to)| (to.max(end), size + to - from));
+    let (mut end, mut size) = (0, 0);
+    for &(from, to) in spans {
+        if from >= DATA_BASE {
+            end = to.max(end);
+            size += to - from;
+        }
+    }
     let room = (LINKER_BYTES + size).next_multiple_of(PAGE) - size;
     (end + room).next_multiple_of(PAGE)
 }
