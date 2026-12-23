@@ -93,16 +93,10 @@ pub fn data_end(spans: &[(u64, u64)]) -> u64 {
 /// their windows counts, and the page under the stack counts so a push past
 /// `STACK_FLOOR` is reported as the overflow it is.
 pub fn writable(addr: u64, data_end: u64) -> bool {
-    near_data(addr, data_end)
+    (DATA_BASE - LINKER_BYTES..data_end).contains(&addr)
         || (ARGV_BASE - PAGE..CTYPE_CONV_BASE + PAGE).contains(&addr)
         || (HEAP_BASE - PAGE..HEAP_LIMIT).contains(&addr)
         || (STACK_FLOOR - PAGE..STACK_BASE + ABOVE_MAIN).contains(&addr)
-}
-
-/// The part of `writable` around `.data` and `.bss`, where a load reads zeros
-/// until something is stored: the servers map those pages whole.
-pub fn near_data(addr: u64, data_end: u64) -> bool {
-    (DATA_BASE - LINKER_BYTES..data_end).contains(&addr)
 }
 
 /// Base address of the synthetic host-function stubs. `BL` targets inside
