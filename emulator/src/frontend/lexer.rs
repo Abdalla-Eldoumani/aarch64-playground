@@ -45,6 +45,8 @@ pub enum TokenKind {
     Bang,
     LShift,
     RShift,
+    Less,
+    Greater,
     LParen,
     RParen,
     LBracket,
@@ -86,6 +88,8 @@ pub fn describe(kind: &TokenKind) -> String {
         TokenKind::Bang => "`!`".to_string(),
         TokenKind::LShift => "`<<`".to_string(),
         TokenKind::RShift => "`>>`".to_string(),
+        TokenKind::Less => "`<`".to_string(),
+        TokenKind::Greater => "`>`".to_string(),
         TokenKind::LParen => "`(`".to_string(),
         TokenKind::RParen => "`)`".to_string(),
         TokenKind::LBracket => "`[`".to_string(),
@@ -151,30 +155,18 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
             i += 1;
             continue;
         }
-        // Two-char shift operators.
-        if b == b'<' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'<' {
-                tokens.push(Token {
-                    kind: TokenKind::LShift,
-                    line,
-                    col,
-                });
-                i += 2;
-                continue;
-            }
-            return Err(lex_err(line, "unexpected '<' (did you mean '<<'?)"));
-        }
-        if b == b'>' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'>' {
-                tokens.push(Token {
-                    kind: TokenKind::RShift,
-                    line,
-                    col,
-                });
-                i += 2;
-                continue;
-            }
-            return Err(lex_err(line, "unexpected '>' (did you mean '>>'?)"));
+        // A shift, or a comparison.
+        if b == b'<' || b == b'>' {
+            let twice = bytes.get(i + 1) == Some(&b);
+            let kind = match (b, twice) {
+                (b'<', true) => TokenKind::LShift,
+                (b'<', false) => TokenKind::Less,
+                (_, true) => TokenKind::RShift,
+                (_, false) => TokenKind::Greater,
+            };
+            tokens.push(Token { kind, line, col });
+            i += if twice { 2 } else { 1 };
+            continue;
         }
         // Dot: standalone or directive identifier. GAS's sized data
         // directives are the only names that start with a digit; split at
@@ -1068,8 +1060,9 @@ mod tests {
     }
 
     #[test]
-    fn single_lt_without_match_errors() {
-        rejects(lex("<", 1), "did you mean '<<'?");
+    fn an_angle_bracket_is_a_comparison_and_two_are_a_shift() {
+        let t = lex("< << > >>", 1).unwrap();
+        assert_eq!(kinds(&t), [TokenKind::Less, TokenKind::LShift, TokenKind::Greater, TokenKind::RShift]);
     }
 
     #[test]
