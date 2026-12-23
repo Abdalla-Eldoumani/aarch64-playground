@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useAutoSave, loadAutoSavedBuffer, useRecentPrograms } from "@/lib/playground/auto-save";
+import type { SourceFile } from "@/lib/playground/file-map";
+import { readRecents } from "@/lib/playground/recent-programs";
+import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 
 const CURRENT_KEY = "aarch64-playground:auto-save:current";
 const RECENT_KEY = "aarch64-playground:auto-save:recent";
@@ -18,6 +21,8 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
   window.localStorage.clear();
 });
+
+const FILES_KEY = "aarch64-playground:multi-files";
 
 type Buffer = { v: string; typed?: boolean; enabled?: boolean };
 const autoSave = (initialProps: Buffer) =>
@@ -119,6 +124,81 @@ describe("useAutoSave", () => {
     expect(window.localStorage.getItem(CURRENT_KEY)).toBe("playground work");
   });
 
+  describe("with helper files", () => {
+    type Open = { v: string; files: SourceFile[]; typed?: boolean };
+    const file = (body: string): SourceFile[] => [{ name: "mine.s", body }];
+    const saved = () => [localStorage.getItem(CURRENT_KEY), localStorage.getItem(FILES_KEY)];
+    const open = (initialProps: Open) =>
+      renderHook(({ v, files, typed }: Open) => useAutoSave(v, true, typed, files), { initialProps });
+    const mine = file("// mine");
+
+    beforeEach(() => {
+      localStorage.setItem(CURRENT_KEY, "saved work");
+      localStorage.setItem(FILES_KEY, JSON.stringify(mine));
+    });
+
+    it("saves a program that came in with its files, both or, on leaving sooner, neither", async () => {
+      const { rerender, unmount } = open({ v: "saved work", files: mine });
+      rerender({ v: "an example", files: [] });
+      leave(unmount);
+      expect(saved()).toEqual(["saved work", JSON.stringify(mine)]);
+
+      const again = open({ v: "saved work", files: mine });
+      again.rerender({ v: "an example", files: [] });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()).toEqual(["an example", "[]"]);
+    });
+
+    it("writes an edit to a file at once, with the main.asm it belongs to", () => {
+      const { rerender, unmount } = open({ v: "saved work", files: mine });
+      rerender({ v: "an example", files: file("// theirs") });
+      rerender({ v: "an example", files: file("// theirs, edited"), typed: true });
+      expect(saved()).toEqual(["an example", JSON.stringify(file("// theirs, edited"))]);
+      unmount();
+    });
+
+    it("writes the files that came in when main.asm is typed in before they were saved", () => {
+      const { rerender, unmount } = open({ v: "saved work", files: mine });
+      const theirs = file("// theirs");
+      rerender({ v: "an example", files: theirs });
+      rerender({ v: "an example, typed in", files: theirs, typed: true });
+      leave(unmount);
+      expect(saved()).toEqual(["an example, typed in", JSON.stringify(theirs)]);
+    });
+
+    it("leaves files alone that another tab saved since this page opened", async () => {
+      const { rerender } = open({ v: "saved work", files: mine });
+      localStorage.setItem(FILES_KEY, JSON.stringify(file("// the other tab's")));
+      rerender({ v: "saved work, typed in", files: mine, typed: true });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()).toEqual(["saved work, typed in", JSON.stringify(file("// the other tab's"))]);
+    });
+
+    it("keeps the saved program whole when the next one's main.asm does not fit", async () => {
+      const { rerender } = open({ v: "saved work", files: mine });
+      leaveRoomFor(50);
+      rerender({ v: "x".repeat(500), files: [] });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()).toEqual(["saved work", JSON.stringify(mine)]);
+    });
+
+    it("leaves the playground's helper files alone on a page opened with ?embed=1", async () => {
+      window.history.replaceState(null, "", "/playground?embed=1");
+      const { rerender } = open({ v: "a shared program", files: [] });
+      rerender({ v: "a shared program", files: file("// typed in"), typed: true });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()).toEqual(["saved work", JSON.stringify(mine)]);
+    });
+  });
+
   it("loadAutoSavedBuffer surfaces whatever was last saved", () => {
     window.localStorage.setItem(CURRENT_KEY, "saved");
     expect(loadAutoSavedBuffer()).toBe("saved");
@@ -199,6 +279,47 @@ describe("useRecentPrograms", () => {
     window.localStorage.setItem(RECENT_KEY, JSON.stringify({ id: "x" }));
     const { result } = renderHook(() => useRecentPrograms());
     expect(result.current.entries).toEqual([]);
+  });
+
+  it("keeps what another tab filed since this one opened, and lists it at once", () => {
+    const a = renderHook(() => useRecentPrograms()).result;
+    const b = renderHook(() => useRecentPrograms()).result;
+    act(() => void a.current.push("a", "from a"));
+    act(() => void b.current.push("b", "from b"));
+    act(() => void a.current.push("a2", "from a, later"));
+    const stored = JSON.parse(localStorage.getItem(RECENT_KEY)!) as { name: string }[];
+    expect(stored.map((e) => e.name)).toEqual(["a2", "b", "a"]);
+    // The browser tells the other tab; jsdom has one window for both.
+    act(() => void window.dispatchEvent(new StorageEvent("storage", { key: RECENT_KEY })));
+    expect(b.current.entries.map((e) => e.name)).toEqual(["a2", "b", "a"]);
+  });
+
+  it("drops the oldest for a program something replaces, and nothing for an assembled one", () => {
+    const { result } = renderHook(() => useRecentPrograms());
+    act(() => void result.current.push("old", "o".repeat(300)));
+    act(() => void result.current.push("new", "n".repeat(300)));
+    leaveRoomFor(50);
+    act(() => expect(result.current.push("assembled", "a".repeat(300))).toBe(false));
+    expect(readRecents().map((e) => e.name)).toEqual(["new", "old"]);
+    expect(result.current.entries.map((e) => e.name)).toEqual(["assembled", "new", "old"]);
+    act(() => expect(result.current.push("replaced", "r".repeat(300), {}, "replaced")).toBe(true));
+    expect(readRecents().map((e) => e.name)).toEqual(["replaced", "new"]);
+  });
+
+  it("stores what fits although an earlier program did not, and still lists that one", () => {
+    const { result } = renderHook(() => useRecentPrograms());
+    leaveRoomFor(400);
+    act(() => expect(result.current.push("huge", "h".repeat(900), {}, "replaced")).toBe(false));
+    act(() => expect(result.current.push("small", "s")).toBe(true));
+    expect(readRecents().map((e) => e.name)).toEqual(["small"]);
+    expect(result.current.entries.map((e) => e.name)).toEqual(["huge", "small"]);
+  });
+
+  it("writes nothing on a page opened with ?embed=1", () => {
+    window.history.replaceState(null, "", "/playground?embed=1");
+    const { result } = renderHook(() => useRecentPrograms());
+    act(() => void result.current.push("a", "mov x0, 1"));
+    expect(localStorage.getItem(RECENT_KEY)).toBeNull();
   });
 
   it("clear empties the ring and persists the empty state", () => {
