@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOnLeave } from "@/lib/hooks/use-on-leave";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 
 const KEY_CURRENT = "aarch64-playground:auto-save:current";
@@ -30,20 +31,24 @@ export function loadAutoSavedBuffer(): string | null {
 
 /**
  * Save the buffer once it has been still for 500ms, so typing does not write
- * on every key. Embedded copies (the hero, lessons, exercises) pass `false`
- * for `enabled` so their program never overwrites the playground's saved work.
+ * on every key, or at once when the reader leaves before that. Embedded copies
+ * (the hero, lessons, exercises) pass `false` for `enabled` so their program
+ * never overwrites the playground's saved work.
  */
 export function useAutoSave(value: string, enabled: boolean = true): void {
   const lastSavedRef = useRef<string | null>(null);
+  const pendingRef = useRef<string | null>(null);
+  const save = useCallback(() => {
+    if (pendingRef.current === null || pendingRef.current === lastSavedRef.current) return;
+    lastSavedRef.current = pendingRef.current;
+    safeSetItem(KEY_CURRENT, pendingRef.current);
+  }, []);
   useEffect(() => {
-    if (!enabled) return;
-    const id = setTimeout(() => {
-      if (value === lastSavedRef.current) return;
-      lastSavedRef.current = value;
-      safeSetItem(KEY_CURRENT, value);
-    }, DEBOUNCE_MS);
+    pendingRef.current = enabled ? value : null;
+    const id = setTimeout(save, DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [value, enabled]);
+  }, [value, enabled, save]);
+  useOnLeave(save);
 }
 
 /**
