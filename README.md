@@ -128,17 +128,11 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
   here. The playground gives no warning, and some of its error messages still
   suggest `;` for comments. Write comments with `//`.
-- **A `:lo12:` load or store that is not aligned to its size.** The server's
-  linker refuses `ldr x1, [x0, :lo12:total]` with `relocation truncated to fit`
-  when `total` does not land on a multiple of the 8 bytes the load moves (4 for
-  a `w` register, 2 for `ldrh`). Where it lands there depends on the
-  program's other files, on the startup code, and, for a constant after the
-  code in `.text`, on the length of that code. The playground refuses such a
-  line only when a `.balign` or `.align` above the label settles it: in `.data`,
-  `.section .rodata`, or `.bss`, with no blank line, comment line, or section
-  line between the two. Most other lines of this kind build here. Put
-  `.balign 8` right above 8-byte data, or load the address with
-  `ldr x1, =total`.
+- **A `:lo12:` load or store at an address that is not a multiple of its
+  size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
+  boundary. The server's linker refuses it with `relocation truncated to fit`.
+  Put `.balign 8` before 8-byte data, or load the address with
+  `ldr x1, =label`.
 - **A program with its own `_start`.** Here it runs from `main` when it has
   one and from `_start` when it does not. gcc on the server adds its own
   startup code, which has a `_start` and calls `main`, so a `.global _start`
@@ -197,7 +191,7 @@ m4 on each.
   server aligns each file's part of a section on its own. The playground joins
   a program's files first, so 8-byte data at the top of a second file can land
   off a multiple of 8 here, and past the first 255 bytes of a 4096-byte page
-  no load reaches such an address (`is not at a multiple of 8`). Put
+  no load reaches such an address (`offset must be scaled and positive`). Put
   `.balign 8` right above the data, or load its address with
   `ldr x1, =total`.
 - **Some directives.** The playground refuses `.long`, `.int`, `.fill`,
@@ -277,9 +271,11 @@ m4 on each.
   `add x1, x1, total`. Neither place gives the label's address: both put in how
   far it is from the start of its section. On the server that is the part of
   the section the label's own file wrote, and 0 for a label marked `.global`;
-  here it is the whole section. `and`, `orr`, `eor`, `tst`, and `mov sp` build
-  only when that number is a valid mask, so a line may build in one place
-  alone. Load an address with `ldr x9, =total`.
+  here it is the whole section. `and`, `orr`, `eor`, and `tst` build only when
+  that number is a valid mask, and so does `mov sp, total` on the server, so a
+  line may build in one place alone. Here `mov sp, total` always builds, and
+  leaves `sp` as it was when the number is no mask. Load an address with
+  `ldr x9, =total`, and set `sp` from that with `mov sp, x9`.
 - **`add` or `sub` with `sp` and a `w` register but no extend**, such as
   `add x0, sp, w1`. The server's assembler reads it as
   `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
