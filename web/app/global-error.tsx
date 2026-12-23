@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { loadAutoSavedBuffer } from "@/lib/playground/auto-save";
+import { loadAutoSavedBuffer } from "@/lib/playground/saved-work";
 
 /**
  * The error boundary for the root layout itself. It replaces the whole
