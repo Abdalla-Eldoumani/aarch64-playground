@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clobberNoteTexts, isCallLeftover } from "@/lib/emulator/clobber-note";
+import { clobberNoteTexts, isCallLeftover, wipedFault } from "@/lib/emulator/clobber-note";
 import { combineSources } from "@/lib/playground/file-map";
 
 // Line numbers below are 1-based editor lines of this source.
@@ -102,5 +102,56 @@ describe("clobberNoteTexts", () => {
     expect(clobberNoteTexts([], ONE_FILE)).toEqual([]);
     expect(clobberNoteTexts([9, 0, 5], ONE_FILE)).toEqual([]);
     expect(clobberNoteTexts([9, 0, 5, 6, 10, 0, 7, 0], ONE_FILE)).toHaveLength(2);
+  });
+});
+
+describe("wipedFault", () => {
+  const GUESS = "The base register does not hold an address, usually because `ldr xN, label` lost its `=`";
+  const fault = (address: string) => `memory fault: the program tried to read ${address}, which no section covers. ${GUESS}`;
+  const X9 = [9, 0, 5, 6];
+  const [NOTE] = clobberNoteTexts(X9, ONE_FILE);
+
+  it("names the call that wiped the address the faulting line used", () => {
+    const said = wipedFault(fault("0xdeadbeefdeadbeef"), 6, X9, ONE_FILE);
+    expect(said?.error).toBe(
+      `memory fault: the program tried to read 0xdeadbeefdeadbeef, which no section covers. ${NOTE}`,
+    );
+    expect(said?.card).toMatchObject({ text: NOTE, cause: "wiped" });
+  });
+
+  it("knows a wiped index by the line that read it, wherever the address landed", () => {
+    // 0x410000 + (0xdeadbeefdeadbeef << 3), as `ldr x1, [x19, x9, lsl 3]` works it out.
+    expect(wipedFault(fault("0xf56df77ef5cdf778"), 6, X9, ONE_FILE)?.card.text).toBe(NOTE);
+  });
+
+  it("knows a wiped address that was moved along before it was used", () => {
+    expect(wipedFault(fault("0xdeadbeefdeadbef7"), 9, X9, ONE_FILE)?.card.text).toBe(NOTE);
+  });
+
+  it("takes the note of the faulting line over a later one", () => {
+    expect(wipedFault(fault("0xdeadbeefdeadbeef"), 6, [...X9, 10, 0, 5, 9], ONE_FILE)?.card.text).toBe(NOTE);
+  });
+
+  it("says it of a string printf was handed too", () => {
+    const message = "printf %s was handed the pointer 0xdeadbeefdeadbeef, which does not point at readable memory. Check it";
+    const row = [1, 1, 5, 7];
+    expect(wipedFault(message, 7, row, ONE_FILE)?.error).toBe(
+      `printf %s was handed the pointer 0xdeadbeefdeadbeef, which does not point at readable memory. ${clobberNoteTexts(row, ONE_FILE)[0]}`,
+    );
+  });
+
+  it("does not blame a wiped number for the bad pointer printf was handed beside it", () => {
+    // printf("%d %s", x1, x2): the call left x1 wiped, but the address that failed is x2's.
+    const message = "printf %s was handed the pointer 0x100000000, which does not point at readable memory. Check it";
+    expect(wipedFault(message, 7, [1, 1, 5, 7], ONE_FILE)).toBeNull();
+  });
+
+  it("leaves every other fault alone", () => {
+    // Another line, another address: x9's note has nothing to do with it.
+    expect(wipedFault(fault("0x0000000100000000"), 9, X9, ONE_FILE)).toBeNull();
+    expect(wipedFault(fault("0xdeadbeefdeadbeef"), 6, [], ONE_FILE)).toBeNull();
+    // The flags hold no address, and x19's row is the frames view's.
+    expect(wipedFault(fault("0x0000000100000000"), 9, [31, 0, 7, 9, 19, 0, 5, 9], ONE_FILE)).toBeNull();
+    expect(wipedFault("stopped after 10 million steps, which is the playground's ceiling", 6, X9, ONE_FILE)).toBeNull();
   });
 });
