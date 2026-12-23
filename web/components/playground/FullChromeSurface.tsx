@@ -240,7 +240,7 @@ export function FullChromeSurface({
   } = useLaunchMode({ args: argsText, setArgs: setArgsText });
   const importTarget = getImportTarget(activeFile);
   const {
-    loadedSourceRef,
+    noteLoaded,
     loadedFilesRef,
     loadedChecksRef,
     handleImport,
@@ -364,7 +364,7 @@ export function FullChromeSurface({
         setShareBanner(Boolean(payload.fromShare));
         setDelivery((n) => n + 1);
         if (payload.checks && payload.checks.length > 0) requestPane("checks");
-        loadedSourceRef.current = payload.source;
+        noteLoaded(payload.source);
         loadedFilesRef.current = new Map((payload.files ?? []).map((f) => [f.name, f.body]));
         if (payload.checks) loadedChecksRef.current = payload.checks;
         return nextArgs;
@@ -387,7 +387,7 @@ export function FullChromeSurface({
     };
     registerBridge(bridge);
     return () => registerBridge(null);
-  }, [registerBridge, requestPane, openWalkthrough, loadedSourceRef, loadedFilesRef, loadedChecksRef, handleRunRef]);
+  }, [registerBridge, requestPane, openWalkthrough, noteLoaded, loadedFilesRef, loadedChecksRef, handleRunRef]);
 
   const {
     isMain,
