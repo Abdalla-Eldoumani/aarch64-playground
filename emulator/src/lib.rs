@@ -197,7 +197,8 @@ pub const CALL_ROW: usize = 13;
 /// The printf or scanf call the last step ran, as the call card's numbers:
 /// a header (kind, step, the branch that made the call, w0 as a signed
 /// number, whether the call stopped the program, rows, conversions, format
-/// bytes kept and in all, text bytes kept and in all), `CALL_ROW` numbers
+/// bytes kept (`CallRecord::fmt`) and in all, text bytes kept and in all),
+/// `CALL_ROW` numbers
 /// per row, then the format's bytes, the text's, and each row's label name
 /// followed, on a printf row, by the first `MAX_CALL_BYTES` its %s read
 /// (its `size` says how many it read).
