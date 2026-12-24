@@ -420,6 +420,11 @@ fn parse_line(
         // A comment, which `strip_comment` takes out where it is written in
         // the source. This one is from a macro's body.
         TokenKind::Hash => Ok(()),
+        TokenKind::StringLit(_) => Err(err(first.line, "text goes under a directive, as in `.string \"hi\"`")),
+        TokenKind::Equals => {
+            Err(err(first.line, "a name gets its value with an `=` and no colon, as in `SIZE = 8`"))
+        }
+        TokenKind::Colon => Err(err(first.line, "one `:` is enough after a name")),
         other => Err(err(
             first.line,
             &format!(
