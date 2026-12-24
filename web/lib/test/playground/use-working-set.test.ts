@@ -97,6 +97,24 @@ describe("the stdin seed", () => {
   });
 });
 
+describe("the files programs wrote", () => {
+  it("go back beside the student's at every assemble and load, and with a removal", async () => {
+    const { set } = setup({ isHome: true });
+    const written = { putBack: vi.fn(async () => {}), remove: vi.fn() };
+    set().writtenRef.current = written;
+    const back = set().applySeeds();
+    expect(written.putBack).toHaveBeenCalledTimes(1);
+    // What a run waits for.
+    await expect(back).resolves.toBeUndefined();
+    act(() => set().seedFromPayload({}));
+    expect(written.putBack).toHaveBeenCalledTimes(2);
+    await act(async () => void (await set().removeVfsFile("best.sav")));
+    expect(written.remove).toHaveBeenCalledWith("best.sav");
+    // The checks run on what the student put there.
+    expect(set().workingFiles()).toEqual({});
+  });
+});
+
 describe("a program handoff's files", () => {
   it("lands beside the home directory, with the program winning a name collision", () => {
     const { machine, set } = setup({ isHome: true });
