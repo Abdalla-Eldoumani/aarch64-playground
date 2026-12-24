@@ -636,7 +636,7 @@ impl<'a> Reader<'a> {
             let statement = is_mnemonic(&word) || word == "define" || DIRECTIVES.contains(&word.as_str());
             let called = self.code[self.start..].starts_with("bl") && self.desk.host.lookup(&word).is_some();
             // The name of this line, which another line has in one piece.
-            let label = starts && self.code[pair[1].1..].starts_with(':') && {
+            let label = starts && self.code[pair[1].1..].trim_start().starts_with([':', '=']) && {
                 let named = |(line, text): (usize, &&str)| line != self.line && find(m4::strip_comment(text), &word, 0).is_some();
                 (1..).zip(&self.written).any(named)
             };
@@ -866,16 +866,17 @@ impl<'a> Reader<'a> {
             let joined = name.split_whitespace().collect::<Vec<_>>().join("_");
             return format!("The name of a line has no blank in it: `{joined}:`");
         }
-        // A directive without its dot.
+        let elsewhere =
+            |(line, text): (usize, &&str)| line != self.line && find(m4::strip_comment(text), word, 0).is_some();
+        let named = (1..).zip(&self.written).any(elsewhere);
+        // A directive without its dot, unless a `bl fill` says that `fill` is a label.
         let dotted = format!(".{word}");
-        if DIRECTIVES.contains(&dotted.as_str()) {
+        if DIRECTIVES.contains(&dotted.as_str()) && !(named && statement == word) {
             return self.offer(word, vec![(dotted, None)], &opening, plain);
         }
         // Code that names it, or an instruction after it, says it is a label.
         let next = self.code[self.start..].split_whitespace().nth(1).unwrap_or("");
-        let elsewhere =
-            |(line, text): (usize, &&str)| line != self.line && find(m4::strip_comment(text), word, 0).is_some();
-        if (1..).zip(&self.written).any(elsewhere) || DIRECTIVES.contains(&next) || is_mnemonic(next) {
+        if named || DIRECTIVES.contains(&next) || is_mnemonic(next) {
             let label = format!("{word}:");
             if statement.strip_prefix(word) == Some("()") {
                 self.mend((self.start, self.start + statement.len()), &label);
@@ -1489,6 +1490,11 @@ mod tests {
         assert_eq!(record(&named("nop\ntotal   mov     x0, 1")).fix.as_deref(), Some("total:"));
         let sum = record(&named("nop\ntotal:  nop\n        totl    x0, x1"));
         assert!(!sum.what.contains("colon"), "{}", sum.what);
+        // `fill` is near `.fill`, and the call says which it is.
+        let fill = record(&format!("{HEAD}bl      fill\n        ret\nfill\n        ret\n"));
+        assert_eq!(fill.fix.as_deref(), Some("fill:"), "{}", fill.what);
+        let size = record(&format!("S IZE = 8\n{HEAD}mov     w0, SIZE\n        ret\n"));
+        assert_eq!(size.fix.as_deref(), Some("SIZE"), "{}", size.what);
     }
 
     #[test]
