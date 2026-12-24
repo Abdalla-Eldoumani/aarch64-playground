@@ -394,9 +394,9 @@ draws the frames as they stood at that step.
   `mistake.rs`. The passes stop at the first error each of them finds, so it
   looks for the one the server prints first, finds the word on the line as the
   student wrote it, and for a name nothing defines offers the nearest ones
-  that are there. It gives a fix only when one name is left and the line
-  builds with it. The terminal pane prints the same record with the server's
-  words first, as gcc does.
+  that are there. It gives a fix only when the line then keeps every word the
+  student wrote, no other line would do as well, and it builds. The terminal
+  pane prints the same record with the server's words first, as gcc does.
 - A runtime error, such as an unknown instruction, a bad memory access, a
   misaligned `sp`, or a stack overflow, stops the program, marks the line and
   appears under the controls. `error-explain.ts` adds a cause and a fix to it.
