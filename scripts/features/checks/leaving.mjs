@@ -32,4 +32,16 @@ export default (check) => {
     await page.waitForURL("**/practice", { waitUntil: "commit", timeout: 20000 });
     await is(() => page.evaluate(() => sessionStorage.getItem("broke")), null, "the error page on the page that was left");
   });
+
+  check("the editor gets its styles though they did not come at first", { since: "2.11.0" }, async ({ page, site }) => {
+    const html = await (await page.request.get(`${site}/playground`)).text();
+    let back;
+    await page.route("**/_next/static/css/*.css", (route) => {
+      if (html.includes(new URL(route.request().url()).pathname)) return route.fallback();
+      back ??= Date.now() + 500;
+      return Date.now() < back ? route.abort() : route.fallback();
+    });
+    await page.goto(`${site}/playground`);
+    await is(() => page.locator(".monaco-editor .view-line").first().evaluate((line) => getComputedStyle(line).position), "absolute", "how a line of the editor is placed");
+  });
 };
