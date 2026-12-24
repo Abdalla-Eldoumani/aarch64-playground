@@ -4,10 +4,8 @@
 // take the playground down.
 
 import { MAX_VFS_BYTES } from "@/lib/playground/upload-guard";
+import { openDb, STORE } from "@/lib/playground/vfs-db";
 
-const DB_NAME = "aarch64-playground";
-const DB_VERSION = 1;
-const STORE = "vfs";
 const KEY = "working-set";
 
 /** UTF-8 size of the whole working set; the persistence cap is the same
@@ -18,26 +16,6 @@ export function workingSetBytes(files: Record<string, string>): number {
     total += name.length + new TextEncoder().encode(body).byteLength;
   }
   return total;
-}
-
-function openDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
-    let request: IDBOpenDBRequest;
-    try {
-      request = indexedDB.open(DB_NAME, DB_VERSION);
-    } catch {
-      resolve(null);
-      return;
-    }
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => resolve(null);
-    request.onblocked = () => resolve(null);
-  });
 }
 
 function isWorkingSet(value: unknown): value is Record<string, string> {
