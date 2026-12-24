@@ -187,11 +187,13 @@ export function recentsUnder(next?: NextProgram): RecentEntry[] {
 /**
  * The list with the program another tab saved since this page last did, and
  * the entry that holds it, when `open` is about to be saved over it. Null when
- * the list can stay as `read` gives it.
+ * the list can stay as `read` gives it. With `replaces`, a save of the program
+ * that `open` takes the place of is no longer to come: it would take the room.
  */
 export type WithTheirs = (
   open: Stored,
   read?: () => RecentEntry[],
+  replaces?: boolean,
 ) => { list: RecentEntry[]; holding: RecentEntry[] } | null;
 
 /**
@@ -212,7 +214,7 @@ export function fileBefore(
   const { source: body, files = [], stem } = next;
   const site = isSites(next);
   const under = recentsUnder(next);
-  const theirs = withTheirs({ body, files }, () => under) ?? { list: under, holding: [] };
+  const theirs = withTheirs({ body, files }, () => under, !dry) ?? { list: under, holding: [] };
   const list = withEntry(entry, theirs.list);
   const holding = [list[0], ...theirs.holding];
   const opens = { ...savedAs({ body, files, stem, site }), ...(next.args && { [argsKey(body)]: next.args }) };
