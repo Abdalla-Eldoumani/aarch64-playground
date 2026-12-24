@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::assembler::{self, Named};
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
-use crate::errors::EmuError;
+use crate::errors::{editor_line, EmuError};
 use crate::frontend::directives::{is_cut, not_in_bss, wider, NON_ZERO_IN_BSS};
 use crate::frontend::expr::{evaluate, evaluate_placed, right_operand, Placed};
 use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
@@ -40,7 +40,7 @@ pub struct LinkedImage {
     /// `__tramp_<libc>` trampolines. The terminal's `gdb b <label>` reads it.
     pub symbols: HashMap<String, u64>,
     /// `(pc, line)` for every `.text` instruction, where `line` is the
-    /// 1-based line in the editor (the parser maps m4's lines back). The
+    /// 1-based line in the editor (`assemble_hosted` maps m4's back). The
     /// debugger marker, the disassembly and breakpoints key off this; counting
     /// non-label source lines instead drifts on data, macro and directive
     /// lines. Trampolines and the literal pool get no entries.
@@ -65,7 +65,7 @@ pub struct LinkedImage {
 type PoolKey = (String, Option<u64>);
 
 /// Every value a `name = expr` equate takes, keyed by name, as
-/// `(1-based source line, value)` pairs in the order they were recorded,
+/// `(line of m4's output, value)` pairs in the order they were recorded,
 /// in runs whose lines never go down: a run ends only where a later round
 /// of the linker goes back up the file, so a lookup binary-searches a few
 /// runs. GAS treats `=` as `.set`, which is
@@ -156,7 +156,11 @@ fn record_equate(
 
 pub fn assemble_hosted(source: &str, host: &HostTable) -> Result<LinkedImage, EmuError> {
     let prog = parse(source)?;
-    link(&prog, host)
+    let mut image = link(&prog, host).map_err(|e| e.in_the_editor(&prog.editor_lines))?;
+    for (_, line) in &mut image.line_map {
+        *line = editor_line(&prog.editor_lines, *line as usize) as u32;
+    }
+    Ok(image)
 }
 
 fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
@@ -284,10 +288,9 @@ struct Layout<'a> {
     /// (name, body, the address the line sits at, 1-based source line).
     assignments: Vec<(String, String, u64, usize)>,
     /// The lines of the assignments that waited.
-    /// shortcut: one macro call can write several equates on a line, and all of
-    /// them count as waiting; keep the names too to know anything but a zero
-    /// divisor by it.
     late: HashSet<usize>,
+    /// For a message that names a second line.
+    editor_lines: &'a [usize],
 }
 
 impl<'a> Layout<'a> {
@@ -303,28 +306,21 @@ impl<'a> Layout<'a> {
     /// Whether GAS has the value of an expression by `line`: every name is
     /// defined there or above, and no address is compared, which it puts off.
     /// It needs a shift amount that early, and leaves other numbers for later.
-    /// A name that waits for one further down counts as defined here, where GAS
-    /// has no value for it; the README lists what that lets through.
     fn knows(&self, tokens: &[Token], line: usize) -> bool {
         if compares(tokens) && tokens.iter().any(|t| is_address(t, self, line)) {
             return false;
         }
-        tokens.iter().filter_map(name_of).all(|name| self.defined_above(name, line).is_some())
+        tokens.iter().filter_map(name_of).all(|name| self.known(name, line))
     }
 
-    /// The line at or above `line` that defines a name.
-    fn defined_above(&self, name: &str, line: usize) -> Option<usize> {
-        let at = match self.equates.get(name) {
-            Some(runs) => definition_at(runs, line).map(|(at, _)| at),
+    /// Whether GAS has the value of a name by `line`. It has none for `A = N`
+    /// with `N` further down, however far below both `A` is used.
+    fn known(&self, name: &str, line: usize) -> bool {
+        let defined = match self.equates.get(name) {
+            Some(runs) => definition_at(runs, line).map(|(at, _)| at).filter(|at| !self.late.contains(at)),
             None => self.label_lines.get(name).copied(),
         };
-        at.filter(|at| *at <= line)
-    }
-
-    /// Whether GAS has the value of a divisor's name by `line`. It has none for
-    /// `A = N` with `N` further down, however far below both `A` is used.
-    fn divides_by(&self, name: &str, line: usize) -> bool {
-        self.defined_above(name, line).is_some_and(|at| !self.late.contains(&at))
+        defined.is_some_and(|at| at <= line)
     }
 
     /// The first name in an expression that nothing defines.
@@ -350,9 +346,9 @@ impl<'a> Layout<'a> {
             let divisor = &tokens[at + 1..];
             if matches!(token.kind, TokenKind::Slash | TokenKind::Percent)
                 && right_operand(divisor, &|name| self.place(name, line)) == Some(0)
-                && right_operand(divisor, &|name| self.place(name, line).filter(|_| self.divides_by(name, line))) != Some(0)
+                && right_operand(divisor, &|name| self.place(name, line).filter(|_| self.known(name, line))) != Some(0)
             {
-                let later = divisor.iter().filter_map(name_of).find(|name| !self.divides_by(name, line));
+                let later = divisor.iter().filter_map(name_of).find(|name| !self.known(name, line));
                 return Err(err(
                     line,
                     &format!(
@@ -390,7 +386,8 @@ impl<'a> Layout<'a> {
     /// Give a name an address. A name has one in the whole program.
     fn define(&mut self, name: &str, address: Placed, line: usize) -> Result<(), EmuError> {
         if let Some(&other) = self.label_lines.get(name) {
-            return Err(assembler::defined_twice(line.max(other), name, line.min(other)));
+            let first = editor_line(self.editor_lines, line.min(other));
+            return Err(assembler::defined_twice(line.max(other), name, first));
         }
         if self.symbols.contains_key(name) {
             return Err(label_and_equate(name, line));
@@ -508,7 +505,7 @@ struct Pool {
 }
 
 /// What pass 2 produced: the byte writes in emission order, the
-/// authoritative address -> editor-line map, and the number of
+/// authoritative address -> line map, and the number of
 /// instruction words that landed.
 struct Emission {
     writes: Vec<(u64, Vec<u8>)>,
@@ -525,7 +522,7 @@ struct Emission {
 /// comes to is kept so pass 2 walks the same layout. `sizes` has the operands
 /// that an earlier walk could not read yet.
 fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>, EmuError> {
-    let mut layout = Layout::default();
+    let mut layout = Layout { editor_lines: &prog.editor_lines, ..Layout::default() };
     let items = SectionKind::ALL.map(|kind| prog.section(kind).map_or(&[][..], |section| &section.items));
     let mut next = [0; 4];
     for &(section, line) in &prog.order {
@@ -1126,7 +1123,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             .map_err(|e| as_written(e, &line_text))?
                     };
                     writes.push((pc, word.to_le_bytes().to_vec()));
-                    // Record the authoritative pc -> editor-line entry for
+                    // Record the authoritative pc -> line entry for
                     // every instruction (all are .text by the guard above);
                     // trampolines and the literal pool are emitted
                     // separately below and intentionally get no entries.

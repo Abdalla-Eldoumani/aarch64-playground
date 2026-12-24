@@ -148,11 +148,6 @@ m4 on each.
   `lsl x0, x1, end-start` with a `.balign` between the two labels. The
   server's assembler does not know that distance yet when it reads the line
   (`constant expression required`). Write the number.
-- **A name that waits for one further down**, as `A` does after `A = N` with
-  `N` set below. With `N = 2`, `lsl x1, x1, A` and `ubfx x1, x1, A, 4` build
-  here, and with `N = 300`, `.byte A` keeps the low 8 bits. The server's
-  assembler refuses them (`constant expression required`, `value of 300 too
-  large for field of 1 byte`). Set `N` above `A`.
 - **A mistake in a `.type` or `.size` line, and a `.comm` for a name the same
   file already marks `.global` and defines.** The playground does not read the
   first two and lets the third share the name. The server's assembler refuses
@@ -229,10 +224,6 @@ m4 on each.
   `.comm`**, such as `.fill 1, A, 5`, `.balign 4, A`, `.align A` or
   `.comm c, A` after `A = N` with `N` set below (`bad or irreducible absolute
   expression`). Set `N` above `A`.
-- **A division by a 0 that one macro call sets beside a name that waits**, as
-  when the call writes `A = N` and `B = 0`, `N` is set further down, and a
-  later line has `10/B` (`division by zero`). The server's assembler divides
-  by 1, with a warning. Divide by another number.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)

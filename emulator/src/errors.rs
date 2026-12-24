@@ -84,7 +84,25 @@ pub enum EmuError {
     RuntimeError { message: String },
 }
 
+/// The editor's line of a line of m4's output, which has more lines where a
+/// macro's body spans several. `line_map` has one entry for each of them.
+pub fn editor_line(line_map: &[usize], line: usize) -> usize {
+    line_map.get(line.wrapping_sub(1)).copied().unwrap_or(line)
+}
+
 impl EmuError {
+    /// The error at the editor's line, from the line of m4's output it has.
+    pub fn in_the_editor(mut self, line_map: &[usize]) -> Self {
+        if let Self::AssemblyError { line, .. }
+        | Self::PreprocError { line, .. }
+        | Self::ParseError { line, .. }
+        | Self::LinkError { line, .. } = &mut self
+        {
+            *line = editor_line(line_map, *line);
+        }
+        self
+    }
+
     /// The editor line and message an assemble result shows. The line
     /// already names where, so the four variants with one hand back their
     /// bare message; any other error is its whole text, with no line.

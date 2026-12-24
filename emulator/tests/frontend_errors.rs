@@ -1041,3 +1041,40 @@ fn a_brace_register_list_survives_the_frontend_and_runs() {
         "a brace inside a .string must survive verbatim"
     );
 }
+
+/// The linker counts lines of m4's output, where a macro's body has a line
+/// for each of its own. A student sees the editor's: the line of the call for
+/// all that a call writes, and the line as typed below it.
+#[test]
+fn an_error_a_warning_and_the_line_map_have_the_editors_line_below_a_macro() {
+    // One call of three lines on line 6, so m4's output is two lines longer than the editor from there on.
+    let by_line = "define(three, `mov x0, 1\nmov x1, 2\nmov x2, 3')\n.text\n.global main\nmain: three\n";
+    // GNU m4's own order, which reads a call on to its `)`: this one is on lines 6 and 7.
+    let gnu = "define(three, `mov x0, $1\nmov x1, $2\nmov x2, 3')dnl\n.text\n.global main\nmain: three(1,\n2)\n";
+    for (program, last) in [(by_line, 6), (gnu, 7)] {
+        // What stands below the call, how many lines below it the error is, and words of it.
+        for (below, down, words) in [
+            ("b nowhere", 1, "nowhere"),
+            ("mov x0, nosuch", 1, "nosuch"),
+            ("lsl x0, x0, 99", 1, "99"),
+            ("nop\n.bogus 4", 2, ".bogus"),
+            (".word 1,,2", 1, "between two of the commas"),
+            ("nop\nmov x0, 10/N\nN = 0", 2, "division by zero"),
+            ("nop\nmain: ret", 2, "`main` first appears on line 6,"),
+            ("nop\nifelse(1, 1, nop)", 2, "ifelse"),
+            ("nop\ninclude(`x.s')", 2, "include"),
+            ("ret\n# 1 \"helper.s\"\nhelp: three(1, 2)\nb nowhere", 4, "nowhere"),
+        ] {
+            let refused = assemble_err(&format!("{program}{below}\n"));
+            assert!(refused.contains(&format!("line {}: ", last + down)) && refused.contains(words), "`{below}` below line {last}: {refused}");
+        }
+        // A line of the body has the line of its call.
+        let refused = assemble_err(&program.replace("mov x2, 3", "mov x2, nosuch"));
+        assert!(refused.contains("line 6: ") && refused.contains("nosuch"), "{refused}");
+        let warned: Vec<_> = lint(&format!("{program}nop\nmov x0, 1/0\n")).iter().map(|w| w.line).collect();
+        assert_eq!(warned, [last + 2]);
+        let image = assemble_hosted(&format!("{program}nop\nret\n"), &Cpu::new().host).unwrap();
+        let lines: Vec<_> = image.line_map.iter().map(|(_, line)| *line as usize).collect();
+        assert_eq!(lines, [6, 6, 6, last + 1, last + 2]);
+    }
+}

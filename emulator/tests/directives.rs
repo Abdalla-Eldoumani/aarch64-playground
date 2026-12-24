@@ -30,10 +30,6 @@ const OWN_WORDS: [&str; 13] = [
     "svc foo",
 ];
 
-/// Rows the README lists: `A = N` waits for an `N` further down, and what
-/// GNU as refuses for that builds here.
-const LISTED: [&str; 2] = ["A = N ~ N = 3 ~ lsl x0, x0, A", ".data ~ A = N ~ .byte A ~ N = 256"];
-
 const HEAD: &str = "        .text\n        .global main\nmain:   ret\n";
 
 /// "assembly error at line 4: ..." is the crate's own opening.
@@ -73,13 +69,9 @@ fn difference(program: &str, answer: &str) -> Option<String> {
             // ld and the assembler go on to quote the section; the first words are the reason.
             let first = message.lines().next().unwrap_or("");
             let same = words.starts_with(first) || first.starts_with(words) || OWN_WORDS.contains(&program);
-            if LISTED.contains(&program) {
-                return Some("is refused here too now, so the README's entry goes".to_string());
-            }
             return (!same).then(|| format!("says `{first}`, not `{words}`"));
         }
         (Err(message), None) => return Some(format!("refused here: {message}")),
-        (Ok(_), Some(_)) if LISTED.contains(&program) => return None,
         (Ok(_), Some(words)) => return Some(format!("builds here, refused there: {words}")),
         (Ok(built), None) => built,
     };
@@ -234,7 +226,23 @@ fn a_zero_from_further_down_is_named() {
     }
 }
 
-/// `{}` is an expression over the two names, in every place that reads one.
+/// All that one macro call writes is on one line of the editor. The first of
+/// these was built as a division by 1, and the other two took the value that
+/// stands last and the one from below. GNU as answers as written here.
+#[test]
+fn what_one_macro_call_writes_keeps_its_order() {
+    let words = |body: &str, before: &str, after: &str| {
+        let (image, cpu) = build(&format!("define(call, `{body}')dnl\n        .text\n        .global main\nmain:\n{before}call\n{after}ret\n"))?;
+        Ok::<_, String>(cpu.mem.read_bytes(image.symbols["main"], 4).unwrap())
+    };
+    let mov = |value: u32| Ok((0x5280_0000 | value << 5).to_le_bytes().to_vec());
+    let refused = words("mov w0, 10/B\nB = 0", "", "").unwrap_err();
+    assert!(refused.starts_with("division by zero\n`B` has its value from a line further down"), "{refused}");
+    assert_eq!(words("A = N\nA = 3", "", "mov w0, A\nN = 5\n"), mov(3));
+    assert_eq!(words("mov w0, B\nB = 7", "B = 4\n", ""), mov(4));
+}
+
+/// `{}` is an expression over the names, in every place that reads one.
 const PLACES: [&str; 44] = [
     "mov x0, {}", "movz w0, {}", "movk x0, 5, lsl {}", "add x0, x1, {}", "sub w0, w1, #{}", "cmp x0, {}", "and x0, x1, {}",
     "lsl x0, x1, {}", "lsr w0, w1, {}", "asr x0, x1, {}", "ror x0, x1, {}", "add x0, x1, x2, lsl {}", "orr x0, x1, x2, lsr {}",
@@ -246,43 +254,44 @@ const PLACES: [&str; 44] = [
     ".data\n.byte 1\n.align {}", ".comm c, {}", ".comm c, 8, {}", ".lcomm c, {}",
 ];
 
-/// m4 gives every line of a macro's body the line of its call, so names that
-/// one call sets share a line. Nothing about one of them may change another.
+/// Three names, and a line that reads them: what one macro call writes is what
+/// the same lines are without it, whether the line stands below the call, in
+/// it below the names, or in it above them.
 #[test]
-fn names_that_one_macro_call_sets_are_the_names_two_lines_set() {
+fn names_that_one_macro_call_sets_are_the_names_its_lines_set() {
     let host = Cpu::new().host;
     let ask = |source: String| match assemble_hosted(&source, &host) {
         Ok(image) => Ok((image.writes, image.symbols, image.data_spans)),
         Err(e) => Err(message(&e)),
     };
-    let bodies = ["N", "N*150", "(end - start)/4", "0", "2", "300"];
-    let waits = |body: &str| body.contains('N') || body.contains("end");
-    let (mut wrong, mut built, mut listed) = (Vec::new(), 0, 0);
-    for (a, b) in bodies.iter().flat_map(|a| bodies.iter().map(move |b| (*a, *b))) {
-        for (place, n) in PLACES.iter().flat_map(|place| [(place, 0), (place, 2)]) {
-            for (value, divisor) in [("A", ""), ("B", ""), ("A*2+B", ""), ("10/A", a), ("10/B", b), ("10%B", b)] {
+    let bodies = ["N", "N*150", "(end - start)/4", "0", "2", "300", "A+1"];
+    let (mut wrong, mut built) = (Vec::new(), 0);
+    // Every two bodies meet in each pair of the three names.
+    for (i, j) in (0..6).flat_map(|i| (0..7).map(move |j| (i, j))) {
+        let [a, b, c] = [bodies[i], bodies[j], bodies[(i + j) % 7]];
+        // Half of the places at a time, and every place in half of the rounds.
+        for (k, place) in PLACES.iter().enumerate().skip((i + j) % 2).step_by(2) {
+            let n = (i + k / 2) % 2 * 2;
+            for value in ["A", "B", "C", "A*2+B-C", "10/A", "10/B", "10%C"] {
                 let line = place.replace("{}", value);
-                let rest = format!("{line}\n.data\nstart: .word 1, 2, 3\nend:\nN = {n}\n");
-                let plain = ask(format!("{HEAD}A = {a}\nB = {b}\n{rest}"));
-                let call = ask(format!("define(both, `A = $1\nB = $2')dnl\n{HEAD}both({a}, {b})\n{rest}"));
-                built += usize::from(plain.is_ok());
-                if plain == call {
-                    continue;
-                }
-                let refused = call.err().unwrap_or_default();
-                // The README lists this one: a call that sets a 0 and a name that waits, then a division by the 0.
-                let zero = refused.starts_with("division by zero\n") || refused.starts_with("constant expression expected");
-                if divisor == "0" && (waits(a) || waits(b)) && zero {
-                    listed += 1;
-                } else {
-                    wrong.push(format!("A = {a}, B = {b}, {line}, N = {n}: {refused}"));
+                let names = "A = $1\nB = $2\nC = $3";
+                let tail = format!("\n.data\nstart: .word 1, 2, 3\nend:\nN = {n}\n");
+                let below = format!("\n{line}");
+                for (body, rest) in [(names, below.as_str()), (&format!("{names}\n{line}"), ""), (&format!("{line}\n{names}"), "")] {
+                    let lines = body.replace("$1", a).replace("$2", b).replace("$3", c);
+                    let plain = ask(format!("{HEAD}{lines}{rest}{tail}"));
+                    let call = ask(format!("define(three, `{body}')dnl\n{HEAD}three({a}, {b}, {c}){rest}{tail}"));
+                    built += usize::from(plain.is_ok());
+                    if plain != call {
+                        let [plain, call] = [plain, call].map(|answer| answer.err().unwrap_or_default());
+                        wrong.push(format!("{lines:?}{rest:?}, N = {n}: `{plain}` in lines, `{call}` in a call"));
+                    }
                 }
             }
         }
     }
     assert!(wrong.is_empty(), "{} programs differ:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     assert!(built > 5000, "only {built} programs build");
-    assert!(listed > 0, "the README's entry about a 0 beside a name that waits is out of date");
 }
 
 #[test]
