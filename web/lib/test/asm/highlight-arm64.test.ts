@@ -1,22 +1,15 @@
-// Code blocks, the landing page and the phone editor color code with this
-// highlighter, and Monaco reuses its patterns, so all of them color alike.
+// Code blocks, the landing page, the phone editor and the desktop editor all
+// color code with this highlighter. That they draw it alike is checked where
+// Monaco runs (components/test/playground/monaco-setup.colours.test.tsx).
 
 import { describe, expect, it } from "vitest";
-import {
-  ARM64_MNEMONICS,
-  KIND_CLASS,
-  MNEMONIC_ALTERNATION,
-  REGISTER_PATTERN,
-  tokenizeLine,
-  type TokenKind,
-} from "@/lib/asm/highlight-arm64";
-import { ARM64_MNEMONIC_NAMES } from "@/lib/asm/mnemonics";
+import { KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
 import { REFERENCE_INSTRUCTIONS } from "@/lib/content/reference-data";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
 
-const kinds = (line: string): TokenKind[] => tokenizeLine(line).map((t) => t.kind);
+const kinds = (line: string): TokenKind[] => tokenizeLine(line).tokens.map((t) => t.kind);
 const textOf = (line: string, kind: TokenKind): string[] =>
-  tokenizeLine(line).filter((t) => t.kind === kind).map((t) => t.text);
+  tokenizeLine(line).tokens.filter((t) => t.kind === kind).map((t) => t.text);
 
 describe("tokenizeLine", () => {
   it("classifies a mnemonic, its registers, and a # immediate", () => {
@@ -100,63 +93,19 @@ describe("tokenizeLine", () => {
   it("round-trips every line: the token texts concatenate back to the input", () => {
     // A one-character slip in a pattern would lose or repeat text here.
     for (const line of HERO_PROGRAM.split("\n")) {
-      expect(tokenizeLine(line).map((t) => t.text).join("")).toBe(line);
+      expect(tokenizeLine(line).tokens.map((t) => t.text).join("")).toBe(line);
     }
   });
 });
 
-// The Monaco grammar in components/playground/Editor.tsx wraps
-// MNEMONIC_ALTERNATION in `\b(...)\b` with the case-insensitive flag. It cannot
-// be tested through Monaco in jsdom, so the pattern itself is pinned here: what
-// the grammar colours is exactly what this alternation matches.
-describe("MNEMONIC_ALTERNATION (the editor's keyword rule)", () => {
-  const keyword = new RegExp(`\\b(${MNEMONIC_ALTERNATION})\\b`, "i");
+/** The coloured tokens of a line, each as its text and its kind. */
+const coloured = (line: string, commentIn?: string): [string, TokenKind][] =>
+  tokenizeLine(line, commentIn)
+    .tokens.filter((t) => t.kind !== "text")
+    .map((t) => [t.text, t.kind]);
 
-  it("carries the shared name list and nothing else", () => {
-    // mnemonics.test.ts pins that list to the hover-card table; this pins the
-    // highlighter to the list, so the chain runs card -> name -> colour.
-    expect([...ARM64_MNEMONICS].sort()).toEqual(
-      [...ARM64_MNEMONIC_NAMES].sort(),
-    );
-  });
-
-  it("matches every documented mnemonic, vector ones included", () => {
-    const missed = REFERENCE_INSTRUCTIONS.map((i) => i.mnemonic)
-      .filter((m) => m !== "b.cond")
-      .filter((m) => !keyword.test(`        ${m} v1.4s, v2.4s`));
-    expect(missed, "mnemonics the editor's keyword rule would miss").toEqual([]);
-    for (const m of ["stp", "movi", "addv", "sqadd", "ld4r"]) {
-      expect(keyword.test(`        ${m} v1.4s`), m).toBe(true);
-    }
-  });
-
-  it("drops the B.COND placeholder and escapes any regex metacharacter", () => {
-    // The table's conditional-branch entry is a placeholder, not a spelling:
-    // the editor adds the concrete `b.eq` forms from its own COND_BRANCHES.
-    expect(ARM64_MNEMONICS.has("b.cond")).toBe(false);
-    // Nothing in the alternation may reach the regex engine unescaped, or a
-    // future dotted entry would match any character in the dot's place.
-    expect(MNEMONIC_ALTERNATION).not.toMatch(/(^|[^\\])[.*+?^${}()[\]]/);
-    expect(keyword.test("        frobnicate x0")).toBe(false);
-  });
-
-  it("leaves a register name alone", () => {
-    for (const reg of ["v1.4s", "q0", "x19"]) {
-      expect(new RegExp(`^(${MNEMONIC_ALTERNATION})$`, "i").test(reg), reg).toBe(
-        false,
-      );
-    }
-  });
-});
-
-// The Monaco register rule is `new RegExp(REGISTER_PATTERN, "i")`, matched at
-// the cursor the way Monarch matches. Monarch takes whatever prefix fits, so
-// the cases that matter are the near-misses: a name one digit too far, a lane
-// suffix that is not an arrangement, an identifier that opens with one.
-describe("REGISTER_PATTERN (the editor's register rule)", () => {
-  const at = (text: string) => new RegExp(REGISTER_PATTERN, "i").exec(text);
-
-  it("takes a real register name whole", () => {
+describe("a register name", () => {
+  it("is taken whole", () => {
     for (const [text, expected] of [
       ["v3.16b, v7.8h", "v3.16b"],
       ["v3.b[15], w7", "v3.b[15]"],
@@ -166,39 +115,125 @@ describe("REGISTER_PATTERN (the editor's register rule)", () => {
       ["v31.2d", "v31.2d"],
       ["d15", "d15"],
     ] as const) {
-      expect(at(text)?.[0], text).toBe(expected);
+      expect(coloured(text)[0], text).toEqual([expected, "register"]);
     }
   });
 
-  it("colours no prefix of a name the register file does not have", () => {
-    // Every one of these used to come back as a two-character prefix.
-    for (const text of [
-      "v32",
-      "x31",
-      "w31",
-      "b32",
-      "q32",
-      "d32",
-      "v1label",
-      "v3.3s",
-    ]) {
-      expect(at(text)?.[0] ?? null, text).toBeNull();
+  it("colours no part of a name the register file does not have", () => {
+    for (const text of ["v32", "x31", "w31", "b32", "q32", "d32", "v1label", "v3.3s", "0x10", "total_x0"]) {
+      expect(coloured(text), text).toEqual([]);
+    }
+  });
+});
+
+// Each of these was wrong in the desktop editor, which had rules of its own.
+describe("a name, a string or a directive", () => {
+  it.each<[string, [string, TokenKind][]]>([
+    ["        .text", [[".text", "keyword"]]],
+    ["total_str:  .word 5", [["total_str:", "label"], [".word", "keyword"]]],
+    ["        ldr     x0, =total_str", [["ldr", "keyword"], ["x0", "register"]]],
+    ["str:    nop", [["str:", "label"], ["nop", "keyword"]]],
+    ['fmt:    .string "mark: %d; add // x0"', [["fmt:", "label"], [".string", "keyword"], ['"mark: %d; add // x0"', "string"]]],
+    ['        .string "a \\"b\\" ; c" // d', [[".string", "keyword"], ['"a \\"b\\" ; c"', "string"], ["// d", "comment"]]],
+    ["        mov     w0, 0x10", [["mov", "keyword"], ["w0", "register"]]],
+    ["define(add_r, x19)", [["x19", "register"]]],
+  ])("is one token, whatever words it holds: %s", (line, expected) => {
+    expect(coloured(line)).toEqual(expected);
+  });
+});
+
+// Every line here was put to GNU as 2.42, and each is coloured as it read it.
+describe("what the assembler reads", () => {
+  it.each<[string, [string, TokenKind][]]>([
+    ["        add     x0, x0, :lo12:fmt", [["add", "keyword"], ["x0", "register"], ["x0", "register"]]],
+    ["        cmp     w0, 'b'", [["cmp", "keyword"], ["w0", "register"]]],
+    ["        cmp     w0, ';' // semicolon", [["cmp", "keyword"], ["w0", "register"], ["// semicolon", "comment"]]],
+    ["        cmp     w0, '\"' // quote", [["cmp", "keyword"], ["w0", "register"], ["// quote", "comment"]]],
+    ["        cmp     w0, '\\'' // quote", [["cmp", "keyword"], ["w0", "register"], ["// quote", "comment"]]],
+    ["        cmp     w0, 'b", [["cmp", "keyword"], ["w0", "register"]]],
+    ["        cmp     w0, '; // semicolon", [["cmp", "keyword"], ["w0", "register"], ["// semicolon", "comment"]]],
+    ["1:      b       1b", [["1:", "label"], ["b", "keyword"]]],
+    ["# mov x0, 1", [["# mov x0, 1", "comment"]]],
+    ["        # mov x0, 1", [["# mov x0, 1", "comment"]]],
+    ["here:   # mov x0, 1", [["here:", "label"], ["# mov x0, 1", "comment"]]],
+    ["        fmov    d0, #1.5", [["fmov", "keyword"], ["d0", "register"], ["#1.5", "number"]]],
+    ["        mov     w1, #0b1", [["mov", "keyword"], ["w1", "register"], ["#0b1", "number"]]],
+    ["        fmov    d0, #2.5e-1", [["fmov", "keyword"], ["d0", "register"], ["#2.5e-1", "number"]]],
+    ["        mov     w0, #0x1e-5", [["mov", "keyword"], ["w0", "register"], ["#0x1e", "number"]]],
+    ["        beq     done", [["beq", "keyword"]]],
+    ["        b.nv    done", [["b.nv", "keyword"]]],
+    ["        bnv     done", []],
+    ["        b.al    done", [["b.al", "keyword"]]],
+    ["        bal     done", []],
+    ["        b.foo   done", []],
+    ['        .string "open ; mov', [[".string", "keyword"], ['"open ; mov', "string"]]],
+  ])("is what is coloured: %s", (line, expected) => {
+    expect(coloured(line)).toEqual(expected);
+  });
+});
+
+describe("a label that starts with a dot", () => {
+  it.each<[string, [string, TokenKind][]]>([
+    ["        b.gt    .Lsearch_done", [["b.gt", "keyword"]]],
+    ["        ldr     x0, =.LC0", [["ldr", "keyword"], ["x0", "register"]]],
+    ["        b       .loop", [["b", "keyword"]]],
+    ["        .word   .L3, .L4", [[".word", "keyword"]]],
+  ])("is plain in an operand: %s", (line, expected) => {
+    expect(coloured(line)).toEqual(expected);
+  });
+
+  it.each<[string, [string, TokenKind][]]>([
+    [".L3:    nop", [[".L3:", "label"], ["nop", "keyword"]]],
+    ["        .long   5", [[".long", "keyword"]]],
+    ["here:   .LONG   5", [["here:", "label"], [".LONG", "keyword"]]],
+    ["add_r   .req    x19", [[".req", "keyword"], ["x19", "register"]]],
+    ["        .section .rodata", [[".section", "keyword"], [".rodata", "keyword"]]],
+  ])("is told from a label's own line and a directive: %s", (line, expected) => {
+    expect(coloured(line)).toEqual(expected);
+  });
+});
+
+describe("a block comment", () => {
+  it("ends at its close, and not at a slash of its own opening", () => {
+    expect(coloured("mov /* add */ x0")).toEqual([["mov", "keyword"], ["/* add */", "comment"], ["x0", "register"]]);
+    expect(tokenizeLine("nop /*/ add")).toEqual({
+      tokens: [
+        { text: "nop", kind: "keyword" },
+        { text: " ", kind: "text" },
+        { text: "/*/ add", kind: "comment" },
+      ],
+      commentIn: "nop",
+    });
+  });
+
+  it("does not open inside a string or a line comment", () => {
+    for (const line of ['.string "/*"', "// /*", "; /*", "'/' * 2"]) {
+      expect(tokenizeLine(line).commentIn, line).toBeUndefined();
     }
   });
 
-  it("agrees with the highlighter on whole words", () => {
-    const whole = (w: string) =>
-      new RegExp(`^${REGISTER_PATTERN}$`, "i").test(w);
-    for (const w of ["x0", "sp", "b3", "v0.4s", "v0.d[1]"]) {
-      expect(whole(w), w).toBe(true);
-      expect(tokenizeLine(`        mov ${w}`).at(-1)?.kind, w).toBe("register");
-    }
-    for (const w of ["x31", "v32", "v3.3s"]) {
-      expect(whole(w), w).toBe(false);
-      expect(tokenizeLine(`        mov ${w}`).at(-1)?.kind, w).not.toBe(
-        "register",
-      );
-    }
+  const LINES = ["nop /* one", "", "mov x0, 1", "two */ nop // three /*", "# four", "ret"];
+
+  it("carries over the lines below, blank ones too, until it closes", () => {
+    expect(tokenizeLines(LINES).map((tokens) => tokens.filter((t) => t.kind !== "text").map((t) => t.text))).toEqual([
+      ["nop", "/* one"],
+      [""],
+      ["mov x0, 1"],
+      ["two */", "nop", "// three /*"],
+      ["# four"],
+      ["ret"],
+    ]);
+  });
+
+  it("goes on from the lines above when only the lower ones are asked for", () => {
+    expect(tokenizeLines(LINES.slice(2), "nop")).toEqual(tokenizeLines(LINES).slice(2));
+  });
+
+  it("leaves the statement it is in as it was, so a # after it is a number and a dotted name a label", () => {
+    const below = (lines: string[]) => tokenizeLines(lines)[1].filter((t) => t.kind !== "text").map((t) => t.text);
+    expect(below(["mov w0, /* one", "two */ #5"])).toEqual(["two */", "#5"]);
+    expect(below(["b /* one", "two */ .loop"])).toEqual(["two */"]);
+    expect(below(["here: /* one", "two */ #5 is a note"])).toEqual(["two */", "#5 is a note"]);
   });
 });
 
