@@ -94,7 +94,7 @@ main:
     mistake:
       "The general-purpose registers are x0 to x30. Register number 31 in an instruction means sp in some instructions and xzr, the zero register, in others, so the assembler makes you write which one you mean.",
     server: "does not build: as reports `expected a register or register list at operand 1` for `mov x31,7`.",
-    playground: "does not build either; the error says x31 is not a register and lists the ones that are.",
+    playground: "does not build either; the error says to write xzr or wzr for the register that is always 0, and sp for the stack pointer.",
     fix: "Pick a free register from x9 to x15 for scratch work. The fixed program uses x11 and prints `product = 42`.",
     wrong: `mov     x31, 7`,
     right: `mov     x11, 7`,
@@ -175,7 +175,7 @@ main:
     mistake:
       "An instruction is 32 bits, so `mov` has room for one 16-bit chunk (placed at bit 0, 16, 32, or 48) or a repeating bit pattern. 100000 is 0x186a0, which spans two chunks, so no single `mov` can load it.",
     server: "does not build: as reports `immediate cannot be moved by a single instruction`.",
-    playground: "does not build either, and the error says the value needs movz and movk.",
+    playground: "does not build either; the error says the number needs more than 16 bits, and to write `ldr` with an `=`.",
     fix: "Load the low chunk with `movz`, then add each higher chunk with `movk`, which keeps the bits it does not write. `ldr x19, =100000` also works: it reads the value from the literal pool. The fixed program prints `seats = 100000`.",
     wrong: `mov     x19, 100000`,
     right: `movz    x19, 0x86a0
