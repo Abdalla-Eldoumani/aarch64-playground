@@ -174,7 +174,7 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
     } else if let Some(first) = what.get(..1) {
         what = format!("{}{}", first.to_uppercase(), &what[1..]);
     }
-    what.push_str(&reader.stands_for(&what).or_else(|| reader.from_macro()).unwrap_or_default());
+    what.push_str(&reader.stands_for(&what).or_else(|| reader.by_macro()).unwrap_or_default());
     let marked = reader.mark.or_else(|| reader.marked(server.as_deref().unwrap_or_default(), &what));
     let (start, end) = marked.unwrap_or((0, 0));
     let units = |text: &str| text.encode_utf16().count();
@@ -387,7 +387,7 @@ struct Reader<'a> {
     /// The word at fault, as byte offsets in the line.
     mark: Option<(usize, usize)>,
     /// Whether the words that came with the error are not the server's after
-    /// all: it builds this line.
+    /// all: it builds this line, or has other words for it.
     server_takes_it: bool,
     fix: Option<String>,
 }
@@ -439,6 +439,11 @@ impl<'a> Reader<'a> {
             return self.no_register(&word, plain);
         }
         if let Some(word) = named("There is no `") {
+            // `ldr x0, buf, 8` and `add x0, x1, n, y`: GAS stops at what follows
+            // the name, before it or ld looks for that.
+            let after = self.find(&word, self.start).and_then(|(_, end)| self.code[end..].trim_start().strip_prefix(','));
+            let shift = |after: &str| assembler::is_modifier(after.trim(), true) && after.ends_with(|c: char| c.is_ascii_digit());
+            self.server_takes_it = server.starts_with("undefined ") && after.is_some_and(|after| !shift(after));
             return self.no_name(&word, plain);
         }
         let what = self.as_written(plain);
@@ -448,7 +453,7 @@ impl<'a> Reader<'a> {
 
     /// A line that is a macro's name alone, or a call of one: the statement at
     /// fault, one of several perhaps, stands where the macro is defined.
-    fn from_macro(&self) -> Option<String> {
+    fn by_macro(&self) -> Option<String> {
         let statement = self.code[self.start..].trim();
         let word = statement.split(|c| !is_part(c)).next()?;
         let call = statement[word.len()..].is_empty() || statement[word.len()..].starts_with('(') && statement.ends_with(')');
@@ -933,7 +938,8 @@ impl<'a> Reader<'a> {
         let own = self.names.iter().filter(|name| name.kind == Kind::Register);
         let own = own.map(|name| (0, name.text, Some(name.line)));
         let names = self.nearest(word, &mut own.chain(NAMED_REGISTERS.iter().map(|name| (1, *name, None))));
-        let own_line = format!("define({word}, {})", self.free('w'));
+        let register = self.register_for(word).unwrap_or_else(|| self.free('w'));
+        let own_line = format!("define({word}, {register})");
         if m4::parse_define(&own_line).is_none() {
             return self.offer(word, names, &opening, &opening); // no word that could be a name
         }
@@ -995,6 +1001,11 @@ impl<'a> Reader<'a> {
         } else {
             plain
         };
+        // The course's names for registers end so.
+        let register = if !to_code && word.ends_with("_r") { self.register_for(word) } else { None };
+        let plain = register.map_or(plain, |register| {
+            format!("{opening}. To give a register that name, write a line such as `define({word}, {register})` above")
+        });
         let respelt = respelt(word);
         if !to_code && !respelt.is_empty() {
             return self.offer(word, respelt.into_iter().map(|name| (name, None)).collect(), &opening, &plain);
@@ -1130,14 +1141,31 @@ impl<'a> Reader<'a> {
         Some(result.err().is_none_or(|error| !(self.line..=last).contains(&place(&error).1)))
     }
 
-    /// A register from 19 on, which calls leave alone, that no line names.
+    /// A register that calls leave alone and no line names.
     fn free(&self, width: char) -> String {
+        let whole = matches!(width, 'w' | 'x');
         let taken = |n: &u32| {
-            let forms = [format!("w{n}"), format!("x{n}")];
+            let forms = if whole { ['w', 'x'] } else { ['d', 's'] }.map(|width| format!("{width}{n}"));
             let named = |line: &&str| forms.iter().any(|name| find(line, name, 0).is_some());
             self.written.iter().any(named)
         };
-        format!("{width}{}", (19..29).find(|n| !taken(n)).unwrap_or(19))
+        let (from, to) = if whole { (19, 29) } else { (8, 16) };
+        format!("{width}{}", (from..to).find(|n| !taken(n)).unwrap_or(from))
+    }
+
+    /// A free register of the kind the line at fault takes where it has `word`.
+    fn register_for(&mut self, word: &str) -> Option<String> {
+        ['w', 'x', 'd', 's'].into_iter().map(|width| self.free(width)).collect::<Vec<_>>().into_iter().find(|register| {
+            let mut line = String::new();
+            let mut from = 0;
+            for (start, end) in tokens(self.code).into_iter().filter(|&(start, end)| self.code[start..end] == *word) {
+                line.push_str(&self.code[from..start]);
+                line.push_str(register);
+                from = end;
+            }
+            line.push_str(&self.code[from..]);
+            self.builds((0, self.code.len()), &line) == Some(true)
+        })
     }
 
     /// Whether an operand is an x register, or a name for one.
@@ -1495,6 +1523,14 @@ mod tests {
         assert_eq!(fill.fix.as_deref(), Some("fill:"), "{}", fill.what);
         let size = record(&format!("S IZE = 8\n{HEAD}mov     w0, SIZE\n        ret\n"));
         assert_eq!(size.fix.as_deref(), Some("SIZE"), "{}", size.what);
+    }
+
+    #[test]
+    fn no_server_words_where_gas_stops_at_what_follows_the_name() {
+        let server = |line: &str| record(&format!("{HEAD}{line}\n        ret\n")).server;
+        assert_eq!(server("ldr     x0, buf, 8"), None);
+        assert_eq!(server("add     x0, x1, n, y"), None);
+        assert_eq!(server("add     x0, x1, n, lsl 12").as_deref(), Some("undefined symbol n used as an immediate value"));
     }
 
     #[test]
