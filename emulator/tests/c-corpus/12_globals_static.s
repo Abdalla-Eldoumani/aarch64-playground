@@ -27,6 +27,8 @@ squares:
 	.align	3
 greeting:
 	.string	"hi from rodata"
+	.local	acc
+	.comm	acc,8,8
 	.global	name
 	.data
 	.align	3
@@ -169,8 +171,3 @@ id.0:
 	.word	100
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-acc:
-	.skip 8

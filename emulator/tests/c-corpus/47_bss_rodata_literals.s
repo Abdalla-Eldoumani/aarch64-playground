@@ -5,6 +5,8 @@
 	.align	3
 zeroed:
 	.zero	40
+	.local	szero
+	.comm	szero,8,8
 	.global	rc
 	.section .rodata
 	.align	2
@@ -80,8 +82,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-szero:
-	.skip 8
