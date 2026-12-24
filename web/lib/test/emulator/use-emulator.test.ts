@@ -2737,8 +2737,19 @@ describe("useEmulator replay + bookmarks", () => {
     expect(result.current.pc).toBe(CODE_BASE);
   });
 
-  it("restoreBookmark assembles, pushes stdin, then steps to the saved count", async () => {
+  // A machine that runs to the count a run is given, unless it stops before.
+  function makeRunner(stop: Partial<RunResultPayload> = {}, snapshot: Partial<StateSnapshot> = {}) {
     const fake = makeBackend();
+    fake.backend.runUntilBreak = (steps) => {
+      fake.calls.run.push(steps);
+      const runResult = { pc: CODE_BASE, halted: false, steps_executed: steps, hit_breakpoint: false, error: null, ...stop };
+      return Promise.resolve({ runResult, snapshot: fake.fire(snapshot) });
+    };
+    return fake;
+  }
+
+  it("restoreBookmark assembles, pushes stdin, then steps to the saved count", async () => {
+    const fake = makeRunner();
     const { result } = await mountLoaded(fake);
 
     await act(async () => {
@@ -2752,8 +2763,96 @@ describe("useEmulator replay + bookmarks", () => {
 
     expect(fake.calls.assemble).toEqual([[HOSTED_SOURCE, ["1", "2"]]]);
     expect(fake.calls.pushStdin).toEqual(["in"]);
-    expect(fake.calls.step).toBe(2);
+    expect(fake.calls.run).toEqual([1]);
+    expect(fake.calls.step).toBe(1);
     await waitFor(() => expect(result.current.stepCount).toBe(2));
+  });
+
+  it("restoreBookmark goes on past every breakpoint and sleep on the way", async () => {
+    for (const stop of [{ hit_breakpoint: true }, { sleep_ms: 100 }]) {
+      const fake = makeRunner({ steps_executed: 7, ...stop });
+      const { result, unmount } = await mountLoaded(fake);
+      await act(async () => {
+        const verdict = await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 701 });
+        expect(verdict).toEqual({ success: true, stepped: 701 });
+      });
+      expect(fake.calls.run).toHaveLength(100);
+      expect(fake.calls.step).toBe(1);
+      expect(result.current.stepCount).toBe(701);
+      unmount();
+    }
+  });
+
+  it("restoreBookmark shows as a run, which Pause stops where it is", async () => {
+    const fake = makeRunner();
+    const { result } = await mountLoaded(fake);
+    let comeBack = () => {};
+    fake.backend.runUntilBreak = (steps) => {
+      fake.calls.run.push(steps);
+      return new Promise((resolve) => {
+        const runResult = { pc: CODE_BASE, halted: false, steps_executed: 400, hit_breakpoint: false, error: null };
+        comeBack = () => resolve({ runResult, snapshot: fake.fire() });
+      });
+    };
+    let verdict: unknown;
+    act(() => {
+      void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 1_000 }).then((v) => (verdict = v));
+    });
+    await waitFor(() => expect(fake.calls.run).toEqual([999]));
+    expect(result.current.isRunning).toBe(true);
+    // A run or a Back pressed meanwhile starts nothing beside it.
+    await act(async () => {
+      void result.current.run();
+      result.current.stepBack();
+    });
+    act(() => result.current.pause());
+    expect(result.current.isRunning).toBe(false);
+    await act(async () => comeBack());
+    expect(verdict).toEqual({ success: true, stepped: 400 });
+    expect(result.current.stepCount).toBe(400);
+    expect(fake.calls).toMatchObject({ run: [999], step: 0, stepBack: 0, pause: 1 });
+  });
+
+  it("restoreBookmark moves nothing in the press's own task", async () => {
+    // React counts what a main-thread machine changes there as updates inside
+    // an update, and throws past fifty.
+    const fake = makeRunner();
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 });
+      for (let i = 0; i < 1_000; i++) await Promise.resolve();
+      expect(fake.calls.assemble).toHaveLength(1);
+      expect(fake.calls.run).toEqual([]);
+      expect(fake.calls.step).toBe(0);
+    });
+    await waitFor(() => expect(result.current.stepCount).toBe(60));
+  });
+
+  it("restoreBookmark moves no machine that a reset or another program took over", async () => {
+    for (const replace of [
+      (hub: ReturnType<typeof useEmulator>) => void hub.reset(),
+      (hub: ReturnType<typeof useEmulator>) => void hub.assemble(HOSTED_SOURCE),
+    ]) {
+      const fake = makeRunner({ steps_executed: 7, hit_breakpoint: true });
+      const { result, unmount } = await mountLoaded(fake);
+      const run = fake.backend.runUntilBreak;
+      const settled = vi.fn();
+      // The student presses while the third part is out.
+      fake.backend.runUntilBreak = (steps) => {
+        if (fake.calls.run.length === 2) replace(result.current);
+        return run(steps);
+      };
+      await act(async () => {
+        void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }).then(settled);
+        await new Promise((done) => setTimeout(done, 50));
+      });
+      expect(fake.calls.run).toHaveLength(3);
+      expect(fake.calls.step).toBe(0);
+      expect(result.current.stepCount).toBe(0);
+      expect(result.current.replayFrames).toHaveLength(0);
+      expect(settled).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 
   it("restoreBookmark stops early when a failed assemble blocks stepping", async () => {
@@ -2775,30 +2874,28 @@ describe("useEmulator replay + bookmarks", () => {
   });
 
   it("restoreBookmark halts the step loop when the program halts", async () => {
-    const fake = makeBackend({
-      stepResult: { pc: CODE_BASE, halted: true, error: null, outcome: "halted", exitCode: 0 },
-    });
+    const fake = makeRunner({ halted: true, steps_executed: 1 }, { halted: true, exitCode: 0 });
     const { result } = await mountLoaded(fake);
 
     await act(async () => {
       await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 5 });
     });
 
-    expect(fake.calls.step).toBe(1);
+    expect(fake.calls.run).toHaveLength(1);
+    expect(fake.calls.step).toBe(0);
     await waitFor(() => expect(result.current.stepCount).toBe(1));
   });
 
   it("restoreBookmark halts the step loop when the program waits on input", async () => {
-    const fake = makeBackend({
-      stepResult: { pc: CODE_BASE, halted: false, error: null, outcome: "waiting", exitCode: null },
-    });
+    const fake = makeRunner({ steps_executed: 1 }, { blocked: true });
     const { result } = await mountLoaded(fake);
 
     await act(async () => {
       await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 5 });
     });
 
-    expect(fake.calls.step).toBe(1);
+    expect(fake.calls.run).toHaveLength(1);
+    expect(fake.calls.step).toBe(0);
   });
 });
 
