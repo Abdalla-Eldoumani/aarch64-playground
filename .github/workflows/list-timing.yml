@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. Opens a phone's lists in webkit on a saved build, with the
-# drawing programs a machine keeps thrown away or kept, four runners at once,
-# to see why the first list a runner draws is slow. Only this branch runs it.
+# Not for merging. Runs the webkit feature checks on a saved build, with and
+# without the shadow of a phone's lists, on machines that have drawn nothing
+# yet, to see what else is slow to draw first. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -16,13 +16,17 @@ env:
 
 jobs:
   lists:
-    name: webkit lists ${{ matrix.n }}
+    name: webkit ${{ matrix.areas }} ${{ matrix.n }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4]
+        n: [1, 2]
+        areas:
+          - editing frames input-output keeps machine
+          - program running
+          - site sizes tools
     steps:
       - uses: actions/checkout@v7
 
@@ -52,13 +56,13 @@ jobs:
         working-directory: web
         run: npx playwright install --with-deps webkit
 
-      - name: open the lists, cold and kept
-        run: bash scripts/lists/cold.sh "$RUNNER_TEMP/lists"
+      - name: run the checks, cold, with the shadow and without
+        run: bash scripts/lists/parts.sh "$RUNNER_TEMP/lists" "${{ matrix.areas }}"
 
       - name: upload every log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-${{ matrix.n }}
+          name: lists-${{ strategy.job-index }}
           path: ${{ runner.temp }}/lists/
           retention-days: 7
