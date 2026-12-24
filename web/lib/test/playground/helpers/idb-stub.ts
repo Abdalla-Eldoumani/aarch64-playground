@@ -1,0 +1,72 @@
+// Exactly the IndexedDB surface lib/playground/vfs-persist and written-files
+// touch (open, one store, get and put in a transaction), over a plain Map that
+// stands for the browser's disk: every tab of a test opens the same one. A
+// transaction runs alone and completes once its last request is answered.
+
+type Handler = (() => void) | null;
+
+export function installIdbStub(disk: Map<string, unknown>): void {
+  let queue: Array<() => Promise<void>> = [];
+  let running = false;
+  const pump = async () => {
+    if (running) return;
+    running = true;
+    for (let next = queue.shift(); next; next = queue.shift()) await next();
+    running = false;
+  };
+
+  const transaction = () => {
+    const requests: Array<() => void> = [];
+    const ask = <T,>(answer: () => T) => {
+      const request: { result: T | undefined; onsuccess: Handler; onerror: Handler } = {
+        result: undefined,
+        onsuccess: null,
+        onerror: null,
+      };
+      requests.push(() => {
+        request.result = answer();
+        request.onsuccess?.();
+      });
+      return request;
+    };
+    const tx = {
+      oncomplete: null as Handler,
+      onerror: null as Handler,
+      onabort: null as Handler,
+      objectStore: () => ({
+        get: (key: string) => ask(() => structuredClone(disk.get(key))),
+        put: (value: unknown, key: string) => {
+          const copy = structuredClone(value);
+          return ask(() => void disk.set(key, copy));
+        },
+      }),
+    };
+    queue.push(async () => {
+      for (let next = requests.shift(); next; next = requests.shift()) {
+        next();
+        await Promise.resolve();
+      }
+      tx.oncomplete?.();
+    });
+    queueMicrotask(() => void pump());
+    return tx;
+  };
+
+  const open = () => {
+    const request = {
+      result: { objectStoreNames: { contains: () => true }, transaction, close: () => {} },
+      onupgradeneeded: null as Handler,
+      onsuccess: null as Handler,
+      onerror: null as Handler,
+      onblocked: null as Handler,
+    };
+    queueMicrotask(() => request.onsuccess?.());
+    return request;
+  };
+  queue = [];
+  (globalThis as Record<string, unknown>).indexedDB = { open };
+}
+
+export function removeIdbStub(): void {
+  delete (globalThis as Record<string, unknown>).indexedDB;
+}
