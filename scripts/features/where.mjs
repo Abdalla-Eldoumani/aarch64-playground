@@ -146,6 +146,8 @@ export async function breakpoints(page) {
 export async function underlined(page) {
   return page.evaluate(() => ({ errors: document.querySelectorAll(".monaco-editor .squiggly-error").length, warnings: document.querySelectorAll(".monaco-editor .squiggly-warning").length }));
 }
+/** The web addresses in the open file that are shown as links. */
+export const links = (page) => page.locator(".monaco-editor .detected-link").allInnerTexts();
 /** The lines marked as not building. */
 export const badLines = (page) => marked(page, ".error-line-highlight");
 /** The words of the note that opens over a word on a line. */
