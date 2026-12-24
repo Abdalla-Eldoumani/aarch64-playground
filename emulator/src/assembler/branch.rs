@@ -125,7 +125,9 @@ pub(super) fn encode_test_branch(
     let bit = parse_immediate(ops[1], ln)?;
     if bit < 0 || bit > if sf { 63 } else { 31 } {
         let last = if sf { 63 } else { 31 };
-        let words = format!("immediate value out of range 0 to {last} at operand 2 -- {ECHO}");
+        // GNU as looks at the width only once the number fits an x register.
+        let most = if (0..64).contains(&bit) { last } else { 63 };
+        let words = format!("immediate value out of range 0 to {most} at operand 2 -- {ECHO}");
         return asm_err(ln, &format!("{words}\nthe bits of this register go from 0 to {last}, and `{bit}` is past them"));
     }
     let target = ops[2].trim();
