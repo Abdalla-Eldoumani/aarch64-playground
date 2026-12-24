@@ -19,21 +19,41 @@ import { monacoTheme } from "@/lib/theme/editor-themes";
 // should not download it.
 let monacoLoad: Promise<void> | null = null;
 
+// shortcut: a page left for one that takes longer than this to answer still reports the error; revisit if a visitor meets one
+const HOLD_MS = 10_000;
+
+/** A browser calls off what a page still loads when the page is left, and
+ *  Safari and Firefox tell the dying page that its worker failed, Safari
+ *  sometimes before any event says the page is going. So every error of the
+ *  worker waits, and is reported only if the page is still here. */
+function holdErrors(worker: Worker): void {
+  worker.addEventListener("error", (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    setTimeout(() => {
+      throw new Error("the editor's worker failed", { cause: event });
+    }, HOLD_MS);
+  });
+}
+
 export function loadMonaco(): Promise<void> {
   monacoLoad ??= (async () => {
     // Monaco reads this global lazily, when it first needs a worker. The
     // base editor worker is the only one to wire up (no language services),
     // and it is bundled from the package for the same offline reason.
     self.MonacoEnvironment = {
-      getWorker: () =>
-        new Worker(
+      getWorker: () => {
+        const worker = new Worker(
           new URL("monaco-editor/editor/editor.worker.js", import.meta.url),
           // The worker name is also the bundler's chunk name, which is what
           // lets the bundle budget in package.json glob the editor's assets
           // by name instead of by a hashed webpack id that moves with any
           // change to the module graph.
           { name: "monaco-worker" },
-        ),
+        );
+        holdErrors(worker);
+        return worker;
+      },
     };
     // The widgets register themselves on import and the API entry registers
     // nothing, so both load, widgets first as monaco's own entry orders them,
