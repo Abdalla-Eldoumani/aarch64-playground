@@ -89,11 +89,19 @@ A few suites are worth knowing by name:
   writes for each line and what the line does to one fixed state under qemu,
   with the carry flag clear and set. The emulator must match all three. The
   file is written from the two tools' output, never by hand.
+- `directives`: what each directive lays down in each section, where a label
+  or a `#` comment may stand, and what is refused.
+  `emulator/tests/directives.txt` has 443 short programs with the bytes and
+  symbols GNU `as` and `ld` 2.42 give each one, or the first line of their
+  refusal. The emulator must match them, and warn where the assembler does.
+  The file is written from the tools' output, never by hand. The suite also
+  runs `fgetc`, `svc` with any number, and a program in two files against what
+  qemu prints.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the
   stack view's records. Its three slowest tests are ignored on pull requests
-  and run weekly in release mode. The m4 budget, the macro warning cap, the
+  and run weekly in release mode. The m4 budget, the cap on warnings, the
   library-call hand-back and the filled `.space` bound are tested beside
   their code, and `step_back_memory` checks, at the allocator, that the
   step-back history stays in proportion to what its steps wrote.
