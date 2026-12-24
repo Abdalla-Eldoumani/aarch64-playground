@@ -990,6 +990,9 @@ fn no_comma(inside: &str) -> String {
 }
 
 fn not_a_name(name: &str) -> String {
+    if name.is_empty() {
+        return "a name goes before the comma of a `define`, as in `define(sum_r, w19)`".to_string();
+    }
     format!("`{name}` cannot be a name for m4: a name has letters, digits and _ only, and does not start with a digit")
 }
 
