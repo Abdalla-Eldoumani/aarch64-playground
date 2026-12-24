@@ -207,11 +207,10 @@ impl<'a> Layout<'a> {
     /// What a name stands for in an instruction on `line`: a number, or an
     /// address with the start of its section.
     fn place(&self, name: &str, line: usize) -> Option<Placed> {
-        if self.names.sets(name) {
-            return self.names.at(name, line);
-        }
-        let at = *self.symbols.get(name)? as i64;
-        Some((at, self.labels.get(name).map_or(0, |place| place.section)))
+        self.names.at(name, line).or_else(|| match self.labels.get(name) {
+            Some(place) => Some((place.section + place.offset, place.section)),
+            None => self.symbols.get(name).map(|address| (*address as i64, 0)),
+        })
     }
 
     /// Read an expression as GAS does on its line, for `names` to finish.
@@ -238,10 +237,7 @@ impl<'a> Layout<'a> {
     /// Whether GAS has the value of a name by `line`. It has none for `A = N`
     /// with `N` further down, however far below both `A` is used.
     fn known(&self, name: &str, line: usize) -> bool {
-        match self.names.sets(name) {
-            true => self.names.known(name, line),
-            false => self.label_lines.get(name).is_some_and(|at| *at <= line),
-        }
+        self.names.known(name, line).unwrap_or_else(|| self.label_lines.get(name).is_some_and(|at| *at <= line))
     }
 
     /// The value of a slot of `width` bytes at `here`, from what the line read.
@@ -732,7 +728,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     layout
                         .no_zero_below(tokens, *original_line)
                         .map_err(|_| no_literal(prog, tokens, *original_line))?;
-                    let value = resolve_relocatable_operand(&text, layout, pc, *original_line)?;
+                    let value = evaluate_linked(&tokens[4..], layout, pc, *original_line)? as u64;
                     slots.push(slot_of(text, value).0);
                     continue;
                 }
@@ -744,7 +740,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     // For its refusals: no linker can double an address.
                     let placed = try_evaluate_operand(&text, pc, layout, *original_line)
                         .map_err(|e| assembler::name_spare(e, &stringify_tokens(tokens)))?;
-                    let value = resolve_relocatable_operand(&text, layout, pc, *original_line)?;
+                    let value = evaluate_linked(&tokens[3..], layout, pc, *original_line)? as u64;
                     let (slot, first) = slot_of(text, value);
                     // shortcut: a load whose label an `ldr xN, =label` above names is not looked at, and ld
                     // refuses it too; look at each one when the programs that do this have a `.balign`.

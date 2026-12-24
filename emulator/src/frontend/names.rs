@@ -455,15 +455,16 @@ impl Names {
         }
     }
 
-    /// The object a use on `line` reads.
+    /// The object a use on `line` reads, of a name that a `=` sets.
     fn object_at(&self, name: &str, line: usize) -> Option<Id> {
-        let slot = &self.slots[self.slot(name, self.file(line))?];
-        let above = slot.set_at.partition_point(|(at, _)| *at <= line);
+        let set_at = &self.slots[self.slot(name, self.file(line))?].set_at;
+        let above = set_at.partition_point(|(at, _)| *at <= line);
         // Above them all it is the first.
-        Some(slot.set_at.get(above.saturating_sub(1)).map_or(slot.current, |(_, id)| *id))
+        set_at.get(above.saturating_sub(1)).map(|(_, id)| *id)
     }
 
-    /// What the name is worth on `line`, once everything is worked out.
+    /// What a name that a `=` sets is worth on `line`, once everything is
+    /// worked out.
     pub fn at(&self, name: &str, line: usize) -> Option<Placed> {
         let id = self.object_at(name, line)?;
         let object = &self.objects[id];
@@ -487,9 +488,9 @@ impl Names {
         }
     }
 
-    /// Whether GAS has the name's value by `line`.
-    pub fn known(&self, name: &str, line: usize) -> bool {
-        self.object_at(name, line).is_some_and(|id| self.objects[id].known_from <= line)
+    /// Whether GAS has the value of a name that a `=` sets by `line`.
+    pub fn known(&self, name: &str, line: usize) -> Option<bool> {
+        self.object_at(name, line).map(|id| self.objects[id].known_from <= line)
     }
 
     /// Why a name that a line reads has no value.
