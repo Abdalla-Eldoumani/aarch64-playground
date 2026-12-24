@@ -214,7 +214,7 @@ export function labelElementSize(source: string, name: string): ElementSize {
     const directive = rest.trim().split(/\s/)[0].toLowerCase();
     if (directive === "") continue;
     // `.fill count, size, value` says the size itself.
-    const size = DATA_SIZES.get(directive) ?? Number(/^\.fill\s[^,]*,\s*([1248])\s*(?:,|$)/i.exec(rest.trim())?.[1] ?? NaN);
+    const size = DATA_SIZES.get(directive) ?? Number(/^\s*\.fill[^,]*,\s*([1248])\s*(,|$)/i.exec(rest)?.[1]);
     if (size) sizes.add(size);
     else if (UNSIZED_DATA.has(directive)) unsized = true;
     else state = "after";
