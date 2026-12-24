@@ -950,10 +950,24 @@ fn diagnose_define(trimmed: &str, raw: &str) -> String {
                  comment after the `)`"
             );
         }
-        return no_closing_bracket(&format!("write `{trimmed})`"));
+        // `define(i_r; w19)`: here the `;` opens a comment, and m4 reads on.
+        if let Some((inside, _)) = raw.strip_prefix("define(").and_then(split_outer_parens) {
+            return no_comma(inside);
+        }
+        return match inside_plus.split_once(',') {
+            Some((_, body)) if !body.trim().is_empty() => no_closing_bracket(&format!("write `{trimmed})`")),
+            _ => {
+                let name = inside_plus.trim_end_matches([',', ' ', '\t']);
+                no_closing_bracket(&format!("it takes a name and what the name stands for, as in `define({name}, w19)`"))
+            }
+        };
     };
+    if after.trim_matches([')', ' ', '\t']).is_empty() && !after.trim().is_empty() {
+        let whole = &trimmed[..trimmed.len() - after.len()];
+        return format!("one `)` closes the `define`: write `{whole}`");
+    }
     if !after.trim().is_empty() {
-        return format!("the `define` is over at its `)`, and `{}` comes after it: take that out", after.trim());
+        return format!("the `define` is over at its `)`, and `{}` comes after it: a comment starts with `//`", after.trim());
     }
     let Some((name, _body)) = split_top_level_comma(inside) else {
         return no_comma(inside);
@@ -968,8 +982,9 @@ fn no_closing_bracket(advice: &str) -> String {
 
 fn no_comma(inside: &str) -> String {
     let advice = "a comma goes between the name and what it stands for: write";
-    match inside.split_whitespace().collect::<Vec<_>>().as_slice() {
-        [name, body] => format!("{advice} `define({name}, {body})`"),
+    let words = inside.split([' ', '\t', ':', ';', '=']).filter(|word| !word.is_empty());
+    match words.collect::<Vec<_>>().as_slice() {
+        [name, body] => format!("{advice} `define({}, {body})`", name.trim_end_matches('.')),
         _ => format!("{advice} it as in `define(sum_r, w19)`"),
     }
 }
@@ -997,7 +1012,7 @@ fn comment_inside_define_body(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn parse_define(trimmed: &str) -> Option<(String, String)> {
+pub(crate) fn parse_define(trimmed: &str) -> Option<(String, String)> {
     // GNU m4 reads a call only when the bracket follows the name directly:
     // `define (fp, x29)` reaches the assembler as it is written.
     let inside_plus = trimmed.strip_prefix("define(")?;
@@ -1053,7 +1068,7 @@ fn parse_quoted_define(lines: &[&str], line_num: usize) -> Result<(String, Strin
                 _ if leading && c.is_whitespace() => {}
                 ')' if parens == 0 => {
                     if !strip_comment(&text[i + 1..]).trim().is_empty() {
-                        return Err(bad("the `define` is over at its `)`: take out what comes after it".to_string()));
+                        return Err(bad("the `define` is over at its `)`: a comment after it starts with `//`".to_string()));
                     }
                     let [name, body, ..] = args.as_slice() else {
                         return Err(bad(no_comma("")));
