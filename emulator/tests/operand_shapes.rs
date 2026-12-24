@@ -333,6 +333,7 @@ fn the_advice_says_what_to_write_instead() {
         ("sxtw w1, w1", "write `sxtw x1, w1`"),
         ("smull w1, x2, x3", "write `smull x1, w2, w3`"),
         ("add w0, sp, w1", "write them all as x registers"),
+        ("eor sp, x1, 5", "`ldr x9, =5`, and use that, with the result in it too, then `mov sp, x9`"),
         ("and sp, sp, -16", "`mov x9, sp` to read sp, `mov sp, x9` to set it"),
         ("mov sp, 5", "write `mov x9, 5`, then `mov sp, x9`"),
         ("add x1, xzr, 5", "`mov x9, 0`"),
