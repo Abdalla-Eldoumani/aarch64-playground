@@ -996,12 +996,8 @@ impl Cpu {
         }
         self.track_call_or_return(pc, &instr);
 
-        if result == ExecResult::Halted {
-            self.halted = true;
-        }
-
         if result == ExecResult::Syscall {
-            // `svc #0` with x8 == 0 keeps the legacy "halt" behavior so a
+            // `svc` with x8 == 0 keeps the legacy "halt" behavior so a
             // program that traps to stop without setting up the hosted
             // syscall ABI (x8 left zero) still halts cleanly. Non-zero x8
             // dispatches through the hosted syscall table.
