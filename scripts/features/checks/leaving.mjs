@@ -27,7 +27,7 @@ async function leaveWaitingFor(page, site, held) {
   await loading;
   await page.evaluate(() => {
     setInterval(() => {
-      const [words] = document.body.innerText.match(/something broke|failed to load emulator/i) ?? [];
+      const [words] = document.body?.innerText.match(/something broke|failed to load emulator/i) ?? [];
       if (words) sessionStorage.setItem("broke", words);
     }, 50);
     location.href = "/practice";
