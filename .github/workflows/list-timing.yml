@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. Runs the webkit parts of the feature checks on 924b63fa,
-# each time with nothing compiled yet, on enough machines to meet the slowest
-# processor several times. Only this branch runs it.
+# Not for merging. Finds what is slow to draw the first time on six pages of
+# the site built from 924b63fa, by leaving out one kind of drawing at a time.
+# Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -13,56 +13,19 @@ permissions:
 
 env:
   NEXT_TELEMETRY_DISABLED: 1
-  TREE: 924b63fa43d4c8403afae084fd9920549c35ed83
 
 jobs:
-  build:
-    name: next build
+  costs:
+    name: ${{ matrix.case }} ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TREE }}
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: "24"
-
-      # The emulator is the one of cf633d4a, so its bundles fit.
-      - uses: actions/download-artifact@v8
-        with:
-          name: wasm-bundles
-          run-id: 51516920860
-          github-token: ${{ github.token }}
-          path: web/lib
-
-      - run: npm run build
-        working-directory: web
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: site
-          path: |
-            web/.next/
-            web/public/sw.js
-            !web/.next/cache/
-          include-hidden-files: true
-          retention-days: 1
-
-  cold:
-    name: cold ${{ matrix.n }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
+        case: [example-phone, home-phone, home-wide, lesson-phone, playground-phone, playground-wide]
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TREE }}
 
       - uses: ./.github/actions/node-setup
         with:
@@ -71,6 +34,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: site
+          run-id: 51523068402
+          github-token: ${{ github.token }}
           path: web
 
       - name: install webkit
@@ -79,16 +44,16 @@ jobs:
 
       - uses: ./.github/actions/next-start
 
-      - name: run the parts with nothing compiled
+      - name: draw the page without one thing at a time
         run: |
-          git fetch -q --depth=1 origin "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD -- scripts/lists
-          bash scripts/lists/lands.sh "$RUNNER_TEMP/lands" ${{ matrix.n }}
+          mkdir -p "$RUNNER_TEMP/costs"
+          lscpu | grep 'Model name' | tee "$RUNNER_TEMP/costs/${{ matrix.case }}.txt"
+          WEB=$PWD/web SAY=1 node scripts/lists/costs.mjs ${{ matrix.case }} 5 | tee -a "$RUNNER_TEMP/costs/${{ matrix.case }}.txt"
 
-      - name: upload every log
+      - name: upload every reading
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-lands-${{ matrix.n }}
-          path: ${{ runner.temp }}/lands/
+          name: lists-costs-${{ matrix.case }}-${{ matrix.n }}
+          path: ${{ runner.temp }}/costs/
           retention-days: 7
