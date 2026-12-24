@@ -162,7 +162,7 @@ fn a_broken_equate_reports_its_own_line_and_cause() {
 
     let src = ".text\nmain:\nsize = (1 + 2\nmov x0, 1\nret\n";
     let msg = assemble_err(src);
-    assert!(msg.contains("expected closing paren"), "message was: {msg}");
+    assert!(msg.contains("a `)` is missing"), "message was: {msg}");
 }
 
 #[test]
@@ -342,11 +342,8 @@ fn a_typod_macro_name_in_an_operand_names_the_symbol() {
     let msg = assemble_err(src);
     assert!(msg.contains("SZIE"), "message was: {msg}");
     assert!(msg.contains("line 5"), "message was: {msg}");
-    // The web layer picks its undefined-symbol teaching block off this
-    // wording, and the terminal pane never runs that layer, so the
-    // emulator has to carry the wording itself.
     assert!(
-        msg.contains("is not defined anywhere in this program"),
+        msg.contains("There is no `SZIE` in this program"),
         "message was: {msg}"
     );
     // A missing number keeps its own diagnosis on the same path.
@@ -356,7 +353,7 @@ main:
 mov x0, #(5 + )
 ret
 ");
-    assert!(msg.contains("unexpected `)` in this expression"), "message was: {msg}");
+    assert!(msg.contains("`)` stands where a number goes"), "message was: {msg}");
 }
 
 /// GNU as wants a comma after the name ("expected comma after \"FOO\"").
@@ -364,7 +361,7 @@ ret
 fn equ_and_set_without_a_comma_name_the_form() {
     for directive in [".equ", ".set"] {
         let msg = assemble_err(&format!("{directive} FOO 5\n.text\n.global main\nmain:\nret\n"));
-        assert!(msg.contains(&format!("{directive} NAME, expression")), "message was: {msg}");
+        assert!(msg.contains(&format!("write `{directive} FOO, 5`")), "message was: {msg}");
         assert!(msg.contains("line 1"), "message was: {msg}");
     }
 }
@@ -446,7 +443,7 @@ ret
 main:
 ret
 ");
-    assert!(msg.contains("after the closing"), "message was: {msg}");
+    assert!(msg.contains("is over at its `)`"), "message was: {msg}");
 }
 
 #[test]
@@ -526,7 +523,7 @@ main:
 ret
 ");
     assert!(msg.contains("`#`"), "message was: {msg}");
-    assert!(msg.contains("without the #"), "message was: {msg}");
+    assert!(msg.contains("without the `#`"), "message was: {msg}");
     assert!(!msg.contains("Hash"), "message was: {msg}");
     let msg = assemble_err(".data
 v: .word \"hi\"
@@ -536,7 +533,7 @@ main:
 ret
 ");
     assert!(msg.contains("string literal"), "message was: {msg}");
-    assert!(msg.contains(".asciz"), "message was: {msg}");
+    assert!(msg.contains("text goes under `.string`"), "message was: {msg}");
     assert!(!msg.contains("StringLit"), "message was: {msg}");
 }
 
@@ -887,8 +884,8 @@ fn data_before_text_still_assembles() {
 /// refused before the recursion can reach the wasm stack limit.
 #[test]
 fn deeply_nested_addressing_brackets_are_refused_not_overflowed() {
-    // rewrite_operand and rewrite_operand_list call each other once per
-    // bracket level. Well past the guard, and far past anything real.
+    // Far past anything real: the check of the operands' shapes turns it away
+    // before anything walks the levels.
     let depth = 5000;
     let src = format!(
         ".text\n.global main\nmain:\nldr x0, {}x1{}\nret\n",
@@ -897,8 +894,8 @@ fn deeply_nested_addressing_brackets_are_refused_not_overflowed() {
     );
     let msg = assemble_err(&src);
     assert!(
-        msg.contains("nests deeper"),
-        "expected a depth refusal, got: {msg}"
+        msg.contains("expected a base register at operand 2"),
+        "expected a refusal of the brackets, got: {msg}"
     );
 }
 
