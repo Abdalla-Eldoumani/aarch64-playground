@@ -25,20 +25,21 @@ import { isWithin, KEY_FILES, KEY_RECENT, storeWork, writes, type Written } from
 
 /** Written after a write to any of the shared keys: its id, the last of another tab's it knew of, and its programId. */
 const KEY_WRITE = "aarch64-playground:auto-save:write";
-const PROGRAM_KEYS = [KEY_CURRENT, KEY_FILES, KEY_EXAMPLE];
-const SHARED_KEYS = [...PROGRAM_KEYS, KEY_RECENT];
+const SHARED_KEYS = [KEY_CURRENT, KEY_FILES, KEY_EXAMPLE, KEY_RECENT];
 /** How long a write can be on its way to a busy tab. */
 const ON_ITS_WAY_MS = 1000;
+/** Three tabs can each find the others' answer wrong: one that has answered this often waits for the student. */
+const MOST_ANSWERS = 4;
 
-/** The shared keys as some write left them. The list, which can be long, only when a write changed it. */
+/** The shared keys as some write left them. */
 type Texts = Record<string, string | null>;
 const textsOf = (written: Written, part: "was" | "value"): Texts =>
   Object.fromEntries(written.map((change) => [change.key, change[part]]));
 
-/** This tab's writes that the others may not know of, the last one last, each with the program it was written `over`,
- *  and the texts before the first of them. */
+/** This tab's writes that the others may not know of, the last one last, each with the texts it was written `over`. */
 let ours: { id: string; at: number; after: Texts; over: Texts }[] = [];
-let before: Texts = {};
+/** How many of them in a row only put two others together. */
+let answers = 0;
 /** What the others wrote meanwhile, and those of theirs that nobody knows of without knowing of ours. */
 let theirs: Texts | null = null;
 let later: string[] = [];
@@ -66,17 +67,17 @@ function noteOwn(all: Written): void {
   // The same length every time, so a full store takes it.
   safeSetItem(KEY_WRITE, `${ownId} ${theirId} ${storedId()}`);
 
+  answers = 0;
   const at = Date.now();
-  while (ours.length > 0 && at - ours[0].at > ON_ITS_WAY_MS) Object.assign(before, ours.shift()!.after);
-  if (ours.length === 0) [before, theirs] = [{}, null];
+  ours = ours.filter((own) => at - own.at <= ON_ITS_WAY_MS);
+  if (ours.length === 0) theirs = null;
   const now = textsOf(written, "value");
-  for (const key of PROGRAM_KEYS) now[key] ??= safeGetItem(key);
+  for (const key of SHARED_KEYS) now[key] ??= safeGetItem(key);
   const over = { ...now, ...textsOf(written, "was") };
   if (now[KEY_CURRENT] !== over[KEY_CURRENT] && now[KEY_FILES] !== over[KEY_FILES]) {
     for (const key of [KEY_CURRENT, KEY_FILES]) noteHalf({ ...over, [key]: now[key] });
   }
-  before = { ...over, ...before };
-  ours.push({ id: ownId, at, after: { ...ours.at(-1)?.after, ...now }, over });
+  ours.push({ id: ownId, at, after: now, over });
   later = [];
 }
 
@@ -129,7 +130,10 @@ function putTogether(was: Texts, mine: Texts, other: Texts, isMineFirst: boolean
   const isCleared = (a.length === 0 || b.length === 0) && list.length < now.size;
   const isThere = (e: RecentEntry, as = now.get(e.id)) => !e.kept || (as?.kept && (e.turn || !as.turn));
   if (isWhole && !isCleared && !hasHalf && list.every((e) => isThere(e))) return;
+  if (answers === MOST_ANSWERS) return;
+  const nth = answers + 1;
   storeWork(isWhole ? {} : savedAs(open), { open, list, holding });
+  answers = nth;
 }
 
 /** Another tab wrote `id`, `knew` was the last it knew of, and `program` is the one the store held for it then. */
@@ -144,9 +148,8 @@ function hearTheirs([id, knew, program]: string[], written: Written): void {
   }
   // The store has theirs now, so whoever knows of that one knows of ours, which came before it.
   if (safeGetItem(KEY_WRITE)?.startsWith(id)) later.push(id);
-  // What both had last seen. A list that neither has written is the stored one.
-  const list = { [KEY_RECENT]: safeGetItem(KEY_RECENT) };
-  const was: Texts = { ...list, ...textsOf(written, "was"), ...before, ...ours[known]?.after };
+  // What both had last seen.
+  const was = ours[known]?.after ?? ours[0].over;
   const now = textsOf(written, "value");
   // Ours that found only half of this one in the store.
   const early = ours.filter(
@@ -169,7 +172,7 @@ function hearTheirs([id, knew, program]: string[], written: Written): void {
     if (after[KEY_CURRENT] === over[KEY_CURRENT] && after[KEY_FILES] === over[KEY_FILES]) Object.assign(after, whole);
   }
   theirs = { ...(ours[known]?.after ?? theirs ?? was), ...now, ...whole };
-  putTogether(was, { [KEY_RECENT]: was[KEY_RECENT], ...last.after }, theirs, last.id > id);
+  putTogether(was, last.after, theirs, last.id > id);
 }
 
 /** Names this tab's writes and listens for the others'. Returns the end of it. */
