@@ -115,7 +115,7 @@ const shaped = (fields: Record<string, Check>): Check => (v) =>
 const isFile = shaped({ name: isString, body: isString });
 const isPlace = shaped({ file: orNull(isString), line: isNumber, text: isString });
 
-// A reopen puts these names on tabs and in the `// ---- name ----` line the
+// A reopen puts these names on tabs and in the `# 1 "name"` line the
 // files are joined with, so they pass the same gate as a tab the student
 // names: a newline in one would write its own lines into the program.
 const isHelperList: Check = (v) =>
