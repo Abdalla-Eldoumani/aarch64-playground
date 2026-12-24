@@ -928,7 +928,7 @@ mod tests {
 
     fn record(source: &str) -> Mistake {
         let host = HostTable::new();
-        read(source, &host, pipeline::assemble_hosted(source, &host).err().expect("a refusal"))
+        read(source, &host, pipeline::assemble_hosted(source, &host).expect_err("a refusal"))
     }
 
     const HEAD: &str = "        .text\n        .global main\nmain:   ";
