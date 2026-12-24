@@ -100,7 +100,7 @@ A few suites are worth knowing by name:
   and holds 19,404 programs in which one macro call sets three names to the
   same programs with those lines written out.
 - `equates`: what a name set with `=` is worth when it is set more than once,
-  read above its line, or made of others. `emulator/tests/equates.txt` has 342
+  read above its line, or made of others. `emulator/tests/equates.txt` has 352
   programs of two to six names, in one file or two, some with their lines in
   m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
   refusal. A script wrote both, and the file is never edited by hand.
