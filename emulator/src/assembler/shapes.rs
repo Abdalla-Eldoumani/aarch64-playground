@@ -1281,11 +1281,12 @@ impl Line<'_> {
         if twice {
             let right = line(&text.replace("]]", "]").replace("[[", "[").replace(", [", ", "));
             let advice = "one bracket is enough: write `{a}`";
-            let inner: Vec<&str> = op.split(", [").collect();
-            let index = inner[inner.len() - 1].trim_end_matches(any_of("] "));
-            return match inner.len() {
-                2 if !inner[0].contains(',') && is_register(index) => self.refuse(&undefined(index), 0, advice, &[&right]),
-                2.. if inner.len() > 2 || inner[0].contains(',') => {
+            // The second bracket opens the index, or what comes after one.
+            let parts: Vec<&str> = op.split(", [").collect();
+            let index = parts[parts.len() - 1].trim_end_matches(any_of("] "));
+            return match parts[..] {
+                [base, _] if !base.contains(',') && is_register(index) => self.refuse(&undefined(index), 0, advice, &[&right]),
+                [base, _, ..] if parts.len() > 2 || base.contains(',') => {
                     self.refuse("shift expression expected", i + 1, ONLY_A_SHIFT, &[])
                 }
                 _ if text.starts_with("[[") => self.refuse("expected a base register", i + 1, advice, &[&right]),
