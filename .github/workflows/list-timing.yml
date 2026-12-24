@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. On machines that have drawn nothing yet: which observer
-# brings out the ResizeObserver notice in webkit, and whether drawing a few
-# pages before the checks leaves nothing slow for them. Only this branch runs it.
+# Not for merging. Builds this branch and runs the webkit feature checks on it
+# the way check.yml does, on machines that have drawn nothing yet, then
+# compares it with the build before it. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -15,18 +15,10 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
-  lists:
-    name: webkit ${{ matrix.areas }} ${{ matrix.n }}
+  build:
+    name: next build
     runs-on: ubuntu-latest
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2]
-        areas:
-          - editing editor-worker frames input-output keeps long-files machine
-          - program running
-          - site sizes spellings tools
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -34,7 +26,86 @@ jobs:
         with:
           node-version: "24"
 
-      - name: download the build of 35498380
+      # The emulator is the one of 35498380, so its bundles fit.
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm-bundles
+          run-id: 51505555388
+          github-token: ${{ github.token }}
+          path: web/lib
+
+      - run: npm run build
+        working-directory: web
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: |
+            web/.next/
+            web/public/sw.js
+            !web/.next/cache/
+          include-hidden-files: true
+          retention-days: 1
+
+  checks:
+    name: webkit ${{ matrix.areas }} ${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+        areas:
+          - editing editor-worker frames input-output keeps long-files machine
+          - program running
+          - leaving site sizes spellings tools
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: site
+          path: web
+
+      - name: install webkit
+        working-directory: web
+        run: npx playwright install --with-deps webkit
+
+      - uses: ./.github/actions/next-start
+
+      - name: draw a few pages first
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          BROWSER: webkit
+          ONLY: watched expressions|opens with its input|the same menu
+        run: node scripts/features/run.mjs keeps program site > /dev/null
+
+      - name: feature checks
+        timeout-minutes: 12
+        env:
+          BROWSER: webkit
+          JOBS: "2"
+          OUT: ${{ runner.temp }}/features
+        run: node scripts/features/run.mjs ${{ matrix.areas }}
+
+      - name: the checks of what is new
+        if: always()
+        timeout-minutes: 12
+        env:
+          BROWSER: webkit
+          JOBS: "2"
+          NEW: "1"
+          OUT: ${{ runner.temp }}/features/new
+        run: node scripts/features/run.mjs ${{ matrix.areas }}
+
+      - name: download the build before
+        if: always()
         uses: actions/download-artifact@v8
         with:
           name: next-build
@@ -42,27 +113,19 @@ jobs:
           github-token: ${{ github.token }}
           path: web/site/tip
 
-      # A saved build holds only what `next build` wrote: the other public
-      # files, the config and package.json come from its commit.
-      - name: complete the build
+      - name: compare with the build before
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git fetch -q --depth=1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/35498380" -q .sha)"
           git archive FETCH_HEAD:web public next.config.mjs package.json | tar -x -C web/site/tip
-
-      # The browser that matches web/'s pinned playwright.
-      - name: install webkit
-        working-directory: web
-        run: npx playwright install --with-deps webkit
-
-      - name: load the page, then run the checks with and without drawing first
-        run: bash scripts/lists/warm.sh "$RUNNER_TEMP/lists" "${{ matrix.areas }}"
+          bash scripts/lists/after.sh "$RUNNER_TEMP/features/lists"
 
       - name: upload every log
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: lists-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/lists/
+          path: ${{ runner.temp }}/features/
           retention-days: 7
