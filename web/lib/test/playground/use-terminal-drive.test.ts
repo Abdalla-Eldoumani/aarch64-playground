@@ -33,6 +33,9 @@ function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDri
     reset: vi.fn(),
     clearConsole: vi.fn(),
     pushStdin: vi.fn(),
+    resumeAfterInput: vi.fn(() => {
+      machine.isRunning = true;
+    }),
     setOutputTap: vi.fn(),
     setSnapshotsPaused: vi.fn(),
     setRealTime: vi.fn(),
@@ -416,16 +419,39 @@ describe("forwarding keystrokes", () => {
 
   it("resumes an input-starved program once its read is answered", async () => {
     const machine = makeMachine();
-    const { end } = await withSession(machine);
+    const { io, end } = await withSession(machine);
     // The machine parks on a read: running stops, blocked rises.
     machine.isRunning = false;
     machine.blocked = true;
     // longer than one poll interval, so the drive has seen the parked read
     await new Promise((r) => setTimeout(r, 80));
-    expect(machine.run).toHaveBeenCalledTimes(1);
+    expect(machine.resumeAfterInput).not.toHaveBeenCalled();
+    foregroundOf(io).pushInput("5\r");
     machine.blocked = false;
-    await waitFor(() => expect(machine.run).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(machine.resumeAfterInput).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(machine.pushStdin).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(machine.resumeAfterInput).mock.invocationCallOrder[0],
+    );
+    // The drive leaves the run itself to the hub.
+    await new Promise((r) => setTimeout(r, 80));
+    expect(machine.run).toHaveBeenCalledTimes(1);
     await end();
+  });
+
+  it("keeps the session when a line or a key answers a read the drive has not seen yet", async () => {
+    for (const wantsTerminal of [false, true]) {
+      const machine = makeMachine({ wantsTerminal });
+      const { io, end } = await withSession(machine);
+      const foreground = foregroundOf(io);
+      machine.isRunning = false;
+      machine.blocked = true;
+      foreground.pushInput(wantsTerminal ? "w" : "5\r");
+      machine.blocked = false;
+      await new Promise((r) => setTimeout(r, 80));
+      expect(machine.resumeAfterInput).toHaveBeenCalledTimes(1);
+      expect(io.setForeground).not.toHaveBeenCalledWith(null);
+      await end();
+    }
   });
 });
 
@@ -519,8 +545,7 @@ describe("standing down", () => {
   });
 
   it("lets go when an assemble replaces the program under it", async () => {
-    // The resume latch would otherwise start whatever took its place:
-    // pressing Assemble while a session waited for input set the freshly
+    // Pressing Assemble while a session waited for input once set the freshly
     // assembled program running on its own.
     const machine = makeMachine();
     const { session } = await startSession(machine);
