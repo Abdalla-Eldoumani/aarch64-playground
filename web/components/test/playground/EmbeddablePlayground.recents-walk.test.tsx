@@ -546,6 +546,7 @@ async function walk(seed: number, room: number | null) {
       fireEvent.pointerDown(document.body);
     }
     let [before, was] = [storedList(), saved()];
+    const [at, showed] = [tab, shown()];
     log.push(name);
     const got = await steps[name]();
     if (got === null) {
@@ -567,7 +568,8 @@ async function walk(seed: number, room: number | null) {
         must(isKept || name !== "undo" || !canSave(), "what an undo brought back is not saved, and there is room");
         if (isSaved) Object.assign(tab, { pending: false, loaded: false, unstored: false });
       }
-      if (same(shown(), saved())) tab.mine = saved();
+      // The page looks at what is saved when its own program changes.
+      if (tab === at && !same(shown(), showed) && same(shown(), saved())) tab.mine = saved();
       [before, was] = [storedList(), saved()];
     }
   }
