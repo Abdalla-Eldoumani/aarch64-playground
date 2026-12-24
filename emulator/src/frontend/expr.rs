@@ -18,6 +18,9 @@
 //! retry it once every label is placed. A float is refused: only data
 //! directives such as `.double` take one.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use super::lexer::{Token, TokenKind};
 use super::sections::SectionKind;
 use crate::errors::EmuError;
@@ -42,6 +45,12 @@ const CODE: i64 = crate::layout::CODE_BASE as i64;
 /// of the code. GAS adds a number to one and does nothing else with it.
 fn is_apart(base: i64) -> bool {
     base != 0 && base < CODE
+}
+
+/// Whether a sum is a name GAS has no value for yet, which `right_operand`
+/// gives a section of its own, from the top of the numbers down.
+fn is_unknown(base: i64) -> bool {
+    base > i64::MAX / 2
 }
 
 /// Evaluate a token slice as an integer expression in which every name is
@@ -78,9 +87,19 @@ pub fn evaluate_placed(
 
 /// The number after the operator that `tokens` starts just past. A product, a
 /// quotient and a shift bind so tightly that it is one value, with the signs
-/// and parentheses around it.
+/// and parentheses around it. A name `resolve` leaves out counts as the start
+/// of a section of its own, as in GAS: `N-N` is 0 whatever `N` turns out to
+/// be, and `N*0` is no number yet.
 pub fn right_operand(tokens: &[Token], resolve: &dyn Fn(&str) -> Option<Placed>) -> Option<i64> {
-    Parser::at_start(tokens, resolve).parse_unary().ok().map(|(n, _)| n)
+    let unknown = RefCell::new(HashMap::new());
+    let names = |name: &str| {
+        resolve(name).or_else(|| {
+            let mut unknown = unknown.borrow_mut();
+            let next = i64::MAX - unknown.len() as i64;
+            Some((0, *unknown.entry(name.to_string()).or_insert(next)))
+        })
+    };
+    Parser::at_start(tokens, &names).parse_unary().ok().filter(|(_, base)| *base == 0).map(|(n, _)| n)
 }
 
 /// What stands where an expression should have ended, as the 6 of `5 6`. GAS
@@ -169,6 +188,7 @@ impl<'a> Parser<'a> {
             "-" if by == 0 || one_section || by == CODE && !is_apart(from) => {
                 return Ok((a.wrapping_sub(b), from - by));
             }
+            _ if is_unknown(from) || is_unknown(by) => return Err(self.no_arithmetic(op, Some(from), by)),
             "==" if one_section || from == 0 || by == 0 => truth(from == by && a == b),
             "<>" if one_section || from == 0 || by == 0 => truth(from != by || a != b),
             "<" if one_section => truth(a < b),
@@ -254,7 +274,7 @@ impl<'a> Parser<'a> {
         match op {
             "+" => Ok((n, base)),
             // GAS asks it of an address too, by its distance from its section's start.
-            "!" => Ok((i64::from(n == base), 0)),
+            "!" if !is_unknown(base) => Ok((i64::from(n == base), 0)),
             _ if base != 0 => Err(self.no_arithmetic(op, None, base)),
             "-" => Ok((n.wrapping_neg(), 0)),
             _ => Ok((!n, 0)),
@@ -345,7 +365,6 @@ mod tests {
     use super::*;
     use crate::test_support::rejects;
     use super::super::lexer::lex;
-    use std::collections::HashMap;
 
     fn nothing(_: &str) -> Option<i64> {
         None
