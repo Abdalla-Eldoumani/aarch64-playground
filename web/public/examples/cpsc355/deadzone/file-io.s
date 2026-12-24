@@ -45,8 +45,8 @@ AT_FDCWD = -100                                 // Current directory
 
                 .data
 
-// Save file path (in data directory)
-save_path:      .string "data/deadzone.sav"
+// Save file path (in the current directory)
+save_path:      .string "deadzone.sav"
                 .balign 4
 
 // High scores array (5 entries * 16 bytes = 80 bytes)

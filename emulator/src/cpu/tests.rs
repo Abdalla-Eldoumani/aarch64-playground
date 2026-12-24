@@ -1379,6 +1379,33 @@ fn a_run_hands_back_once_its_library_calls_have_done_a_run_of_work() {
             over.push(format!("malloc and free over {holes} holes: {rounds} rounds, halted {}", r.halted));
         }
     }
+    // fopen compares its path with the name of every file.
+    let folders = "../".repeat(1364);
+    let per_round = 16 * (folders.len() as u64 + 1);
+    let mut cpu = load_hosted(&library_loop("", 16, 4 * LIMIT / per_round, "", "ldr x0, =path\n ldr x1, =mode\n bl fopen"));
+    cpu.snapshots_paused = true;
+    for name in 'a'..='p' {
+        cpu.vfs.insert(format!("{folders}{name}"), Vec::new());
+    }
+    let r = cpu.run_until_break(u32::MAX).unwrap();
+    let rounds = cpu.regs.read_gpr(20, true);
+    if r.halted || rounds * per_round > LIMIT + per_round {
+        over.push(format!("fopen beside 16 long names: {rounds} calls, halted {}", r.halted));
+    }
+    // And each part of its path, one folder deeper at a time.
+    let folders = "a/".repeat(256);
+    let per_round = 128 * 16 * (folders.len() as u64 + 1);
+    let deep = format!("deep: .asciz \"{}\"", &folders[..255]);
+    let mut cpu = load_hosted(&library_loop(&deep, 16, 4 * LIMIT / per_round, "", "ldr x0, =deep\n ldr x1, =mode\n bl fopen"));
+    cpu.snapshots_paused = true;
+    for name in 'a'..='p' {
+        cpu.vfs.insert(format!("{folders}{name}"), Vec::new());
+    }
+    let r = cpu.run_until_break(u32::MAX).unwrap();
+    let rounds = cpu.regs.read_gpr(20, true);
+    if r.halted || rounds * per_round > LIMIT + per_round {
+        over.push(format!("fopen of a deep path beside 16 deep names: {rounds} calls, halted {}", r.halted));
+    }
     assert!(over.is_empty(), "one run did over {LIMIT} units of library work: {over:#?}");
 }
 
