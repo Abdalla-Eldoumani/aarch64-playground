@@ -1237,6 +1237,99 @@ describe("useEmulator stepping and running", () => {
     expect(fake.calls.run).toHaveLength(1);
   });
 
+  // The machine works on the line before when the next one is sent: its run
+  // comes back waiting, though the input it waits for is there by then.
+  describe("input sent while a run is on", () => {
+    type Hub = ReturnType<typeof useEmulator>;
+    const send = (hub: Hub) => {
+      hub.pushStdin("5\n", true);
+      hub.resumeAfterInput();
+    };
+
+    async function runOn(config: Partial<BackendConfig>, start = (hub: Hub) => void hub.run()) {
+      const fake = makeBackend({ runDeferred: true, ...config });
+      const { result } = await mountAssembled(fake);
+      await act(async () => start(result.current));
+      expect(fake.calls.run).toHaveLength(1);
+      const comeBack = () => act(async () => fake.triggerRun());
+      return { fake, result, comeBack };
+    }
+
+    it("goes on once the run comes back waiting, one time for all the lines sent", async () => {
+      const { fake, result, comeBack } = await runOn({ runSnapshot: { blocked: true } });
+      await act(async () => {
+        send(result.current);
+        send(result.current);
+      });
+      expect(fake.calls.run).toHaveLength(1);
+      await comeBack();
+      expect(fake.calls.run).toHaveLength(2);
+      expect(result.current.isRunning).toBe(true);
+      // Both lines are used up here, so this read waits for the student.
+      await comeBack();
+      expect(fake.calls.run).toHaveLength(2);
+      expect(result.current.isRunning).toBe(false);
+      expect(result.current.blocked).toBe(true);
+      expect(result.current.stepCount).toBe(10);
+    });
+
+    it("goes on after the end of the input too, sent right behind a line", async () => {
+      const { fake, result, comeBack } = await runOn({ runSnapshot: { blocked: true } });
+      await act(async () => {
+        result.current.closeStdin();
+        result.current.resumeAfterInput();
+      });
+      await comeBack();
+      expect(fake.calls.run).toHaveLength(2);
+    });
+
+    it("goes on to the same goal", async () => {
+      const { fake, result, comeBack } = await runOn(
+        { runSnapshot: { blocked: true } },
+        (hub) => void hub.runUntil(PROLOGUE_LINE + 1),
+      );
+      await act(async () => send(result.current));
+      await comeBack();
+      await waitFor(() => expect(fake.calls.until).toEqual([{ pc: CODE_BASE + 4 }, { pc: CODE_BASE + 4 }]));
+    });
+
+    const STOPS: Array<[string, Partial<RunResultPayload>, Partial<StateSnapshot>, number?]> = [
+      ["a breakpoint", { hit_breakpoint: true }, {}],
+      ["the line the cursor is on", { reached: true }, {}, PROLOGUE_LINE + 1],
+      ["the end of the function it steps out of", { bad_return: true }, {}],
+      ["an error", { error: "boom" }, { blocked: true }],
+      ["the 1,000,000-step pause", { step_limit_reached: true }, {}],
+      ["the program's end", { halted: true }, { halted: true, exitCode: 0 }],
+    ];
+    it.each(STOPS)("starts nothing when the run stopped at %s", async (_, stop, runSnapshot, line) => {
+      const { fake, result, comeBack } = await runOn(
+        { runSnapshot, runResult: { pc: CODE_BASE, halted: false, steps_executed: 5, hit_breakpoint: false, error: null, ...stop } },
+        (hub) => void (line ? hub.runUntil(line) : hub.run()),
+      );
+      await act(async () => send(result.current));
+      await comeBack();
+      await waitFor(() => expect(result.current.isRunning).toBe(false));
+      expect(fake.calls.run).toHaveLength(1);
+    });
+
+    const ENDS: Array<[string, (hub: Hub) => unknown]> = [
+      ["paused it", (hub) => hub.pause()],
+      ["reset it", (hub) => hub.reset()],
+      ["assembled it again", (hub) => hub.assemble(HOSTED_SOURCE)],
+      ["loaded a save over it", (hub) => hub.loadState("before")],
+    ];
+    it.each(ENDS)("starts nothing once the student has %s", async (_, end) => {
+      const { fake, result, comeBack } = await runOn({ runSnapshot: { blocked: true } });
+      await act(async () => {
+        send(result.current);
+        await end(result.current);
+      });
+      await comeBack();
+      expect(result.current.isRunning).toBe(false);
+      expect(fake.calls.run).toHaveLength(1);
+    });
+  });
+
   it("run adds the executed step count and clears the running flag", async () => {
     const fake = makeBackend({
       runResult: { pc: CODE_BASE, halted: false, steps_executed: 7, hit_breakpoint: false, error: null },
@@ -1845,6 +1938,24 @@ describe("useEmulator real-time sleeps", () => {
     // The run ended the usual way: its steps landed on the counter.
     expect(result.current.stepCount).toBe(5 * asked);
     expect(result.current.isRunning).toBe(false);
+  });
+
+  it("input sent inside a sleep neither cuts it short nor starts a second drive", async () => {
+    const { result, called, answered, advance } = await paced(() => SLEEP, 3, () => 1);
+    act(() => {
+      result.current.run();
+    });
+    await advance(90);
+    while (answered.length < called.length) await advance(1);
+    const asked = called.length;
+    act(() => {
+      result.current.pushStdin("w");
+      result.current.resumeAfterInput();
+    });
+    await advance(500);
+    expect(called.length - asked).toBeGreaterThanOrEqual(27);
+    expect(called.length - asked).toBeLessThanOrEqual(33);
+    expect(called[asked] - answered[asked - 1]).toBeGreaterThan(TICK - 5);
   });
 
   it("a run pressed again inside the paused run's sleep drives alone", async () => {
