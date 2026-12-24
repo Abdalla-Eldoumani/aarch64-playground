@@ -825,6 +825,48 @@ A blank has come into `SIZE`: write it as one word.
 fix: `SIZE`
 server: unknown mnemonic `si' -- `si ZE=3'
 
+# a comma after an instruction's name
+-         b       loop
++         b,      loop
+24:9 `b,`
+No comma goes after the instruction's name: write `b loop`.
+fix: `b`
+server: unexpected comma after the mnemonic name `b' -- `b, loop'
+
+# ldr of a number without its =
+-         mov     w20, 0
++         ldr     w20, 5
+17:22 `5`
+`5` is a number and no address: write `ldr w20, =5` to put it in the register.
+server: immediate value must be a multiple of 4 at operand 2 -- `ldr w20,5'
+
+# an address in braces
+-         ldr     w1, [fp, x_s]
++         ldr     w1, {fp, x_s}
+27:9 `ldr     w1, {fp, x_s}`
+An address goes in square brackets: write `ldr w1, [fp, x_s]`.
+fix: `ldr w1, [fp, x_s]`
+server: invalid address at operand 2 -- `ldr w1,{x29,x_s}'
+
+# a word of m4 the playground does not have
+-         mov     w20, 0
++         mov     w20, eval(3 - 3)
+17:22 `eval`
+`eval` is a word of m4 that works on the servers and not in the playground: write what it comes to.
+
+# a directive only the server's assembler has
+-         .balign 4
++         .include "io.s"
+12:9 `.include`
+There is no directive called `.include` here, though the server's assembler has one: the course programs use .text, .data, .bss, .global, .balign, .string, .word and .skip.
+
+# a value given with equ
+- SIZE = 3
++ SIZE equ 3
+10:1 `SIZE equ 3`
+A name gets its value with an `=`: write `SIZE = 3`.
+server: unknown mnemonic `size' -- `size equ 3'
+
 # a label misspelt where it stands
 - done:   str     sum_r, [fp, x_s]
 + dne:    str     sum_r, [fp, x_s]
