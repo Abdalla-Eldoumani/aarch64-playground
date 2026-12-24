@@ -422,3 +422,23 @@ v: .word 1, 2 ~ ldr w0, v+1 | refused: pc-relative load offset not word aligned
 .data ~ v: .word 1, 2 ~ .text ~ ldr w0, v+1 | refused: relocation truncated to fit: R_AARCH64_LD_PREL_LO19 against `.data'
 .data ~ v: .word 1, 2 ~ .text ~ ldrsw x0, v+2 | refused: relocation truncated to fit: R_AARCH64_LD_PREL_LO19 against `.data'
 .data ~ .byte 1 ~ v: .word 1 ~ .text ~ ldr w0, v | refused: relocation truncated to fit: R_AARCH64_LD_PREL_LO19 against `.data'
+.data ~ a: .string"hi" | refused: junk at end of line, first unrecognized character is `h'
+.data ~ a: .ascii"hi" | refused: junk at end of line, first unrecognized character is `h'
+.local | refused: Missing symbol name in directive
+.local 5 | refused: Missing symbol name in directive
+.local a b | refused: junk at end of line, first unrecognized character is `b'
+.local a,,b | refused: Missing symbol name in directive
+.local a, b ~ .data ~ a: .byte 1 ~ b: .byte 2 | .text=c0035fd6 .data=0102 a=.data+0 b=.data+1
+a = 1.5 | refused: junk at end of line, first unrecognized character is `.'
+a = 5 6 | refused: junk at end of line, first unrecognized character is `6'
+a = . - 1.5 | refused: junk at end of line, first unrecognized character is `.'
+.bss ~ a: .word 4294967296 | refused: attempt to store non-zero value in section `.bss'
+.bss ~ a: .byte 256 | refused: attempt to store non-zero value in section `.bss'
+.bss ~ a: .hword 0, 65536 | refused: attempt to store non-zero value in section `.bss'
+.data ~ a: .byte a | refused: cannot represent BFD_RELOC_8 relocation in this object file format
+.data ~ a: .hword a | refused: relocation truncated to fit: R_AARCH64_ABS16 against `.data'
+.data ~ a: .hword 1, a+2 | refused: relocation truncated to fit: R_AARCH64_ABS16 against `.data'
+.data ~ a: .byte . | refused: cannot represent BFD_RELOC_8 relocation in this object file format
+.data ~ a: .byte 1 ~ b: .byte b-a, . - a | .text=c0035fd6 .data=010102 a=.data+0 b=.data+1
+.data ~ a: .hword 1 ~ b: .hword (b-a)/2 | .text=c0035fd6 .data=01000100 a=.data+0 b=.data+2
+.data ~ a: .word/* four */4 ~ b: | .text=c0035fd6 .data=04000000 a=.data+0 b=.data+4

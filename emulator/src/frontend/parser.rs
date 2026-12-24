@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::directives::parse_directive;
+use super::directives::{parse_directive, whole};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4::expand;
 use super::sections::{Item, Program, SectionKind, SymbolValue};
@@ -368,12 +368,13 @@ fn parse_line(
             // lex+evaluate it, so `.` and label references pick up the
             // right meaning.
             let body_tokens = &line_tokens[2..];
+            whole(&[body_tokens])?;
             let body = stringify_tokens_space(body_tokens);
             prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
             Ok(())
         }
         TokenKind::DirectiveIdent(name) => {
-            parse_directive(name, &line_tokens[1..], prog, current, first.line)
+            parse_directive(name, line_tokens, prog, current)
         }
         TokenKind::Ident(name)
             if line_tokens

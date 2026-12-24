@@ -786,6 +786,15 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
     })
 }
 
+/// An address needs more room than a `.byte` or a `.hword` has.
+fn address_too_wide(width: usize, line: usize) -> EmuError {
+    let words = match width {
+        1 => "cannot represent BFD_RELOC_8 relocation in this object file format",
+        _ => "relocation truncated to fit: R_AARCH64_ABS16",
+    };
+    err(line, &format!("{words}\na label is an address, which takes 8 bytes: write it with `.dword`"))
+}
+
 /// Pass 2: emit bytes for every section, then the literal pool.
 fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, EmuError> {
     // Name the pieces this pass reads, so the emission below says
@@ -860,11 +869,17 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                         let here = base + offset + (i * width) as u64;
                         let value =
                             evaluate_linked(group, symbols, equates, here, *original_line)?;
-                        let le = value.to_le_bytes();
-                        bytes.extend_from_slice(&le[..*width]);
-                    }
-                    if section.kind == SectionKind::Bss && bytes.iter().any(|byte| *byte != 0) {
-                        return Err(not_in_bss(NON_ZERO_IN_BSS, *original_line));
+                        if section.kind == SectionKind::Bss && value != 0 {
+                            return Err(not_in_bss(NON_ZERO_IN_BSS, *original_line));
+                        }
+                        if *width < 4 {
+                            let names = |name: &str| layout.place(name, *original_line);
+                            let placed = evaluate_placed(group, &names, (here as i64, base as i64), *original_line);
+                            if placed.is_ok_and(|(_, start)| start != 0) {
+                                return Err(address_too_wide(*width, *original_line));
+                            }
+                        }
+                        bytes.extend_from_slice(&value.to_le_bytes()[..*width]);
                     }
                     writes.push((base + offset, bytes));
                     offset += (exprs.len() * width) as u64;

@@ -17,6 +17,8 @@ enum Directive {
     /// `.section NAME, "flags", @type`.
     NamedSection,
     Global,
+    /// Names, as `.global` takes them. A label is its file's own already.
+    Local,
     /// The rest is read and dropped. What follows an `.end` is gone before
     /// the parser runs (`m4::expand`).
     Ignored,
@@ -81,7 +83,7 @@ const TABLE: &[(&str, Directive)] = &[
     (".comm", Directive::Common { local: false }),
     (".lcomm", Directive::Common { local: true }),
     (".extern", Directive::Ignored),
-    (".local", Directive::Ignored),
+    (".local", Directive::Local),
     (".end", Directive::Ignored),
 ];
 
@@ -173,13 +175,15 @@ pub(super) fn not_in_bss(attempt: &str, line: usize) -> EmuError {
     err(line, &format!("attempt to {attempt}\n`.bss` holds only zeros: put a value the program starts with under `.data`"))
 }
 
+/// `tokens` is the line from the directive's `name` on.
 pub(super) fn parse_directive(
     name: &str,
-    rest: &[Token],
+    tokens: &[Token],
     prog: &mut Program,
     current: &mut SectionKind,
-    line: usize,
 ) -> Result<(), EmuError> {
+    let (Token { line, col, .. }, rest) = (&tokens[0], &tokens[1..]);
+    let line = *line;
     // GAS reads the name in capitals too.
     let row = TABLE.iter().find(|(known, _)| known.eq_ignore_ascii_case(name));
     match row.map(|(_, directive)| *directive) {
@@ -194,7 +198,8 @@ pub(super) fn parse_directive(
         }
         Some(Directive::Nothing) => nothing_after(name, rest, line)?,
         Some(Directive::Ignored) => {}
-        Some(Directive::Global) => {
+        Some(directive @ (Directive::Global | Directive::Local)) => {
+            let global = matches!(directive, Directive::Global);
             let mut names = rest.split(is_comma).peekable();
             let mut first = true;
             while let Some(symbol) = names.next() {
@@ -203,11 +208,14 @@ pub(super) fn parse_directive(
                     break;
                 }
                 first = false;
-                let (symbol, after) = symbol_name(symbol, line)?;
+                let missing = if global { "expected symbol name" } else { "Missing symbol name in directive" };
+                let (symbol, after) = symbol_name(symbol, missing, line)?;
                 if let Some(next) = after.first() {
                     return Err(junk(next, "names have a comma between them, as in `.global main, helper`"));
                 }
-                prog.globals.insert(symbol);
+                if global {
+                    prog.globals.insert(symbol);
+                }
             }
         }
         Some(Directive::Sized(sizing)) => {
@@ -226,7 +234,7 @@ pub(super) fn parse_directive(
             prog.push(*current, line, item);
         }
         Some(Directive::Common { local }) => {
-            let (symbol, rest) = symbol_name(rest, line)?;
+            let (symbol, rest) = symbol_name(rest, "expected symbol name", line)?;
             // GAS reads the size with or without a comma before it.
             let rest = if rest.first().is_some_and(is_comma) { &rest[1..] } else { rest };
             let operands = operands(name, rest, line, if local { 1 } else { 2 })?;
@@ -247,6 +255,13 @@ pub(super) fn parse_directive(
             if rest.is_empty() {
                 return Err(err(line, &format!("write the text in double quotes, as in `{name} \"hi\"`")));
             }
+            if let Token { kind: TokenKind::StringLit(text), col: at, .. } = &rest[0] {
+                if *at == col + name.len() {
+                    let first = text.first().map_or('"', |byte| *byte as char);
+                    let message = format!("junk at end of line, first unrecognized character is `{first}'\nput a space after `{name}`");
+                    return Err(err(line, &message));
+                }
+            }
             for group in rest.split(is_comma).filter(|group| !group.is_empty()) {
                 for token in group {
                     let TokenKind::StringLit(text) = &token.kind else {
@@ -265,6 +280,7 @@ pub(super) fn parse_directive(
             [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, Token { kind: TokenKind::Comma, .. }, body @ ..]
                 if !body.is_empty() =>
             {
+                whole(&[body])?;
                 let body = stringify_tokens_space(body);
                 prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, original_line: line });
             }
@@ -356,7 +372,7 @@ fn operands<'a>(name: &str, rest: &'a [Token], line: usize, most: usize) -> Resu
 }
 
 /// Refuses a list with more than one whole number between two commas.
-fn whole(list: &[&[Token]]) -> Result<(), EmuError> {
+pub(super) fn whole(list: &[&[Token]]) -> Result<(), EmuError> {
     match list.iter().find_map(|tokens| leftover(tokens)) {
         Some(next) => Err(junk(
             next,
@@ -367,12 +383,12 @@ fn whole(list: &[&[Token]]) -> Result<(), EmuError> {
 }
 
 /// The name an operand starts with, and what comes after it.
-fn symbol_name(tokens: &[Token], line: usize) -> Result<(String, &[Token]), EmuError> {
+fn symbol_name<'a>(tokens: &'a [Token], missing: &str, line: usize) -> Result<(String, &'a [Token]), EmuError> {
     match tokens {
         [Token { kind: TokenKind::Ident(name) | TokenKind::DirectiveIdent(name), .. }, rest @ ..] => {
             Ok((name.clone(), rest))
         }
-        _ => Err(err(line, "expected symbol name\nwrite the name of a label here, as in `.global main`")),
+        _ => Err(err(line, &format!("{missing}\nwrite the name of a label here, as in `.global main`"))),
     }
 }
 
@@ -458,9 +474,15 @@ fn emit_int_list(
     }
     let mut out = Vec::with_capacity(exprs.len() * width);
     for expr in exprs {
-        out.extend_from_slice(&evaluate(expr, &|_| None, 0, line)?.to_le_bytes()[..width]);
+        let value = evaluate(expr, &|_| None, 0, line)?;
+        // The whole value, of which the slot may hold a part that is 0.
+        if current == SectionKind::Bss && value != 0 {
+            return Err(not_in_bss(NON_ZERO_IN_BSS, line));
+        }
+        out.extend_from_slice(&value.to_le_bytes()[..width]);
     }
-    place_bytes(prog, current, out, NON_ZERO_IN_BSS, line)
+    prog.push(current, line, Item::Bytes(out));
+    Ok(())
 }
 
 /// The values of a data directive's list, refusing the empty slots a doubled,
