@@ -1,5 +1,11 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dispatchCommand, fitTable, parseCommandLine, type DispatchContext, type GdbBuild } from "@/lib/terminal/dispatch";
+
+const { Emulator } = createRequire(import.meta.url)(
+  path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
+) as typeof import("@/lib/wasm-node/aarch64_emulator");
 
 describe("parseCommandLine", () => {
   it("splits cmd and args on whitespace", () => {
@@ -457,6 +463,60 @@ describe("file command chains over one VFS", () => {
     expect(files.get("out.txt")).toBe("4 rows");
     expect((await dispatchCommand("rm ./out.txt", ctx)).status).toBe("ok");
     expect([...files.keys()]).toEqual(["./old.txt"]);
+  });
+
+  it("a file made as ./a.txt is a.txt to every later command", async () => {
+    const { ctx, files } = vfsCtx({}, { runProgram: async () => ({ stdout: "4 rows", stderr: "", exitCode: 0 }) });
+    await dispatchCommand("./program > ./a.txt", ctx);
+    expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["4 rows"]);
+    expect((await dispatchCommand("ls", ctx)).lines).toEqual(["a.txt"]);
+    await dispatchCommand("mv a.txt ./b.txt", ctx);
+    expect([...files.keys()]).toEqual(["b.txt"]);
+  });
+
+  it("cat a.txt reads what a program wrote to a.txt after cp x.txt ./a.txt", async () => {
+    const machine = new Emulator();
+    const staged = new Map<string, string>();
+    const upload = (body: string, name: string) => machine.upload_vfs_file(name, new TextEncoder().encode(body));
+    const ctx = makeCtx({
+      listVfs: () => machine.list_vfs_files(),
+      readVfs: (p) => (machine.list_vfs_files().includes(p) ? new TextDecoder().decode(machine.read_vfs_file(p)) : undefined),
+      writeVfs: (p, b) => {
+        staged.set(p, b);
+        upload(b, p);
+      },
+      // As the pane does, a run starts the machine again and puts the pane's files back.
+      runProgram: async () => {
+        machine.assemble_and_load(`        .data
+name:   .string "a.txt"
+text:   .ascii  "new"
+        .text
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =name
+        mov     w2, 01101               // O_WRONLY | O_CREAT | O_TRUNC
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =text
+        mov     x2, 3
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        mov     x8, 93
+        svc     0
+`);
+        staged.forEach(upload);
+        machine.run_until_break(1000);
+        return { stdout: "", stderr: "", exitCode: 0 };
+      },
+    });
+    ctx.writeVfs("x.txt", "old");
+    await dispatchCommand("cp x.txt ./a.txt", ctx);
+    await dispatchCommand("./program", ctx);
+    expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["new"]);
+    expect((await dispatchCommand("cat ./a.txt", ctx)).lines).toEqual(["new"]);
   });
 
   it("rm on a missing file reports an error", async () => {
