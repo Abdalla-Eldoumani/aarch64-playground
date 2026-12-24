@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. Builds this branch and runs the webkit feature checks on it
-# the way check.yml does, on machines that have drawn nothing yet, then
-# compares it with the build before it. Only this branch runs it.
+# Not for merging. Runs the feature checks the way they run once the version is
+# 2.11.0, on integration as it is and on this branch, and counts how often two
+# checks fail on this build and on two before it. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -26,11 +26,11 @@ jobs:
         with:
           node-version: "24"
 
-      # The emulator is the one of 35498380, so its bundles fit.
+      # The emulator is the one of a757756e, so its bundles fit.
       - uses: actions/download-artifact@v8
         with:
           name: wasm-bundles
-          run-id: 51505555388
+          run-id: 51511485197
           github-token: ${{ github.token }}
           path: web/lib
 
@@ -47,19 +47,93 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-  checks:
-    name: webkit ${{ matrix.areas }} ${{ matrix.n }}
+  release:
+    name: ${{ matrix.build }} ${{ matrix.part.browser }} ${{ matrix.part.areas }}
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3]
-        areas:
-          - editing editor-worker frames input-output keeps long-files machine
-          - program running
-          - leaving site sizes spellings tools
+        build: [integration, both]
+        part:
+          - browser: chromium
+          - browser: firefox
+          - browser: webkit
+            areas: editing editor-worker frames input-output keeps long-files machine
+          - browser: webkit
+            areas: program running
+          - browser: webkit
+            areas: leaving site sizes spellings tools
+    env:
+      BROWSER: ${{ matrix.part.browser }}
+      JOBS: "2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.build == 'integration' && 'a757756e82d503941c51bf50bdbaacfd61700e34' || github.sha }}
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.build == 'integration' && 'next-build' || 'site' }}
+          run-id: ${{ matrix.build == 'integration' && '51511485197' || github.run_id }}
+          github-token: ${{ github.token }}
+          path: web
+
+      - name: install the browser
+        working-directory: web
+        run: npx playwright install --with-deps ${{ matrix.part.browser }}
+
+      - uses: ./.github/actions/next-start
+
+      - name: draw a few pages first
+        if: matrix.part.browser == 'webkit' && matrix.build == 'both'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          ONLY: watched expressions|opens with its input|the same menu
+        run: node scripts/features/run.mjs keeps program site > /dev/null
+
+      - name: feature checks as version 2.11.0
+        timeout-minutes: 15
+        env:
+          OUT: ${{ runner.temp }}/features/release
+        run: |
+          (cd web && npm pkg set version=2.11.0)
+          node scripts/features/run.mjs ${{ matrix.part.areas }}
+
+      - name: what is new, three times
+        if: always()
+        timeout-minutes: 20
+        run: |
+          (cd web && npm pkg set version=2.10.0)
+          failed=0
+          for i in 1 2 3; do
+            NEW=1 OUT="$RUNNER_TEMP/features/new-$i" node scripts/features/run.mjs ${{ matrix.part.areas }} || failed=1
+          done
+          exit $failed
+
+      - name: upload every picture
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lists-release-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/features/
+          retention-days: 7
+
+  counts:
+    name: count ${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
 
@@ -78,54 +152,33 @@ jobs:
 
       - uses: ./.github/actions/next-start
 
-      - name: draw a few pages first
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          BROWSER: webkit
-          ONLY: watched expressions|opens with its input|the same menu
-        run: node scripts/features/run.mjs keeps program site > /dev/null
-
-      - name: feature checks
-        timeout-minutes: 12
-        env:
-          BROWSER: webkit
-          JOBS: "2"
-          OUT: ${{ runner.temp }}/features
-        run: node scripts/features/run.mjs ${{ matrix.areas }}
-
-      - name: the checks of what is new
-        if: always()
-        timeout-minutes: 12
-        env:
-          BROWSER: webkit
-          JOBS: "2"
-          NEW: "1"
-          OUT: ${{ runner.temp }}/features/new
-        run: node scripts/features/run.mjs ${{ matrix.areas }}
-
-      - name: download the build before
-        if: always()
+      - name: download the build of a757756e
         uses: actions/download-artifact@v8
         with:
           name: next-build
-          run-id: 51505555388
+          run-id: 51511485197
           github-token: ${{ github.token }}
-          path: web/site/tip
+          path: web/site/before
 
-      - name: compare with the build before
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: download the build of 0ffdb2ce
+        uses: actions/download-artifact@v8
+        with:
+          name: site
+          run-id: 51510432291
+          github-token: ${{ github.token }}
+          path: web/site/old
+
+      - name: count the failures of two checks
         run: |
-          git fetch -q --depth=1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/35498380" -q .sha)"
-          git archive FETCH_HEAD:web public next.config.mjs package.json | tar -x -C web/site/tip
-          bash scripts/lists/after.sh "$RUNNER_TEMP/features/lists"
+          git fetch -q --depth=1 origin a757756e82d503941c51bf50bdbaacfd61700e34 0ffdb2cedc595c6f05340978bf15063c31913045
+          git archive a757756e82d503941c51bf50bdbaacfd61700e34:web public next.config.mjs package.json | tar -x -C web/site/before
+          git archive 0ffdb2cedc595c6f05340978bf15063c31913045:web public next.config.mjs package.json | tar -x -C web/site/old
+          bash scripts/lists/menu.sh "$RUNNER_TEMP/features/menu"
 
       - name: upload every log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-${{ strategy.job-index }}
+          name: lists-count-${{ matrix.n }}
           path: ${{ runner.temp }}/features/
           retention-days: 7
