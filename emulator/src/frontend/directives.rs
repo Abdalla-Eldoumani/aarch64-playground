@@ -170,6 +170,27 @@ impl Sizing {
     }
 }
 
+/// How many bytes each number under a directive takes, for one that takes
+/// whole numbers.
+pub(super) fn integer_width(name: &str) -> Option<usize> {
+    TABLE.iter().find(|(known, _)| *known == name).and_then(|(_, directive)| match directive {
+        Directive::Integers(width) => Some(*width),
+        _ => None,
+    })
+}
+
+/// Whether a number loses bits in `width` bytes. GAS keeps the low ones with
+/// a warning when it has the number while it reads the line, and refuses one
+/// that a name from further down brings.
+pub(super) fn is_cut(value: i64, width: usize) -> bool {
+    width < 8 && value.unsigned_abs() >> (8 * width) != 0
+}
+
+/// Where a number goes that is cut in `width` bytes.
+pub(super) fn wider(width: usize) -> &'static str {
+    if width < 4 { ".word" } else { ".dword" }
+}
+
 /// `.bss` has a size in the program's file and no bytes.
 pub(super) fn not_in_bss(attempt: &str, line: usize) -> EmuError {
     err(line, &format!("attempt to {attempt}\n`.bss` holds only zeros: put a value the program starts with under `.data`"))
@@ -373,6 +394,9 @@ fn operands<'a>(name: &str, rest: &'a [Token], line: usize, most: usize) -> Resu
 
 /// Refuses a list with more than one whole number between two commas.
 pub(super) fn whole(list: &[&[Token]]) -> Result<(), EmuError> {
+    if let Some(hash) = list.iter().filter_map(|tokens| tokens.first()).find(|t| matches!(t.kind, TokenKind::Hash)) {
+        return Err(err(hash.line, "bad expression\nnumbers here are written without the `#`"));
+    }
     match list.iter().find_map(|tokens| leftover(tokens)) {
         Some(next) => Err(junk(
             next,
@@ -512,30 +536,37 @@ fn emit_float_list(
 ) -> Result<(), EmuError> {
     let mut out = Vec::new();
     for expr in values(rest, line)? {
-        let value = single_float(expr, line)?;
-        if width == 8 {
-            out.extend_from_slice(&value.to_le_bytes());
-        } else {
-            out.extend_from_slice(&(value as f32).to_le_bytes());
-        }
+        out.extend_from_slice(&single_float(expr, width, line)?.to_le_bytes()[..width]);
     }
     place_bytes(prog, current, out, FLOAT_IN_BSS, line)
 }
 
-fn single_float(tokens: &[Token], line: usize) -> Result<f64, EmuError> {
-    // Accept either a plain `0r...` float literal, or a `-0r...` negated
-    // literal. The corpus uses both forms.
+/// The bits of one number of `width` bytes: `1.5`, `0r1.5`, `2`, `inf` or
+/// `nan`, with a sign or without one.
+fn single_float(tokens: &[Token], width: usize, line: usize) -> Result<u64, EmuError> {
     let (sign, number) = match tokens {
-        [Token { kind: TokenKind::Minus, .. }, number] => (-1.0, Some(&number.kind)),
-        [number] => (1.0, Some(&number.kind)),
-        _ => (1.0, None),
+        [Token { kind: TokenKind::Minus, .. }, number] => (1, Some(&number.kind)),
+        [Token { kind: TokenKind::Plus, .. }, number] | [number] => (0, Some(&number.kind)),
+        _ => (0, None),
     };
-    match number {
-        Some(TokenKind::FloatLit(v)) => Ok(sign * v),
-        Some(TokenKind::IntLit(v)) => Ok(sign * *v as f64),
-        _ => Err(err(
+    let bits = |value: f64| if width == 8 { value.to_bits() } else { u64::from((value as f32).to_bits()) };
+    let infinity = bits(f64::INFINITY);
+    let bits = match number {
+        Some(TokenKind::FloatLit(v)) => bits(*v),
+        // The lexer keeps a number past `i64::MAX` as the bits of a `u64`.
+        Some(TokenKind::IntLit(v)) => bits(*v as u64 as f64),
+        Some(TokenKind::Ident(name)) if ["inf", "infinity"].iter().any(|word| name.eq_ignore_ascii_case(word)) => {
+            return Ok(infinity | sign << (8 * width - 1));
+        }
+        // GAS sets every bit but the sign.
+        Some(TokenKind::Ident(name)) if name.eq_ignore_ascii_case("nan") => (1 << (8 * width - 1)) - 1,
+        _ => return Err(err(
             line,
             "expected a number for .double/.float, like 3.14, -2.5, 0r1.5e10, or an integer",
         )),
+    };
+    if bits == infinity {
+        return Err(err(line, "cannot create floating-point number\nthis number is too large: write a smaller one, or `inf`"));
     }
+    Ok(bits | sign << (8 * width - 1))
 }
