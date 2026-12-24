@@ -536,3 +536,23 @@ nop ~ .align 4, 0 ~ nop | .text=c0035fd61f2003d500000000000000001f2003d5
 .global main # it | refused: junk at end of line, first unrecognized character is `#'
 .comm a, 8 # five | refused: junk at end of line, first unrecognized character is `#'
 .equ N, 5# five | refused: junk at end of line, first unrecognized character is `#'
+A = N ~ N = 0 ~ .word 10/A | refused: division by zero
+A = N ~ N = 0 ~ Q = 10/A | refused: division by zero when setting `Q'
+A = N ~ N = 0 ~ ldr x0, =10/A | refused: constant expression expected at operand 2 -- `ldr x0,=10/A'
+A = N ~ N = 2 ~ ubfx x0, x0, A, 4 | refused: constant expression required at operand 3 -- `ubfx x0,x0,A,4'
+A = N ~ N = 2 ~ tbz x0, A, main | refused: constant expression required at operand 2 -- `tbz x0,A,main'
+A = N ~ N = 2 ~ ccmp x0, A, 0, eq | refused: constant expression required at operand 2 -- `ccmp x0,A,0,eq'
+A = N ~ N = 300 ~ .data ~ .byte A | refused: value of 300 too large for field of 1 byte at 0000000000000000
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 0) ~ N = 3 ~ .word 10/B | .text=c0035fd60a000000 A=3 B=0 N=3 | division by zero
+define(both, `A = $1 ~ B = $2')dnl ~ both(0, N) ~ N = 3 ~ mov x0, 10/A | .text=c0035fd6400180d2 A=0 B=3 N=3 | division by zero
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 0) ~ N = 3 ~ .word 10/A | .text=c0035fd603000000 A=3 B=0 N=3
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 5) ~ N = 0 ~ .word 10/A | refused: division by zero
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 2) ~ N = 3 ~ lsl x0, x0, B | .text=c0035fd600f47ed3 A=3 B=2 N=3
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 2) ~ N = 3 ~ lsl x0, x0, A | refused: constant expression required at operand 3 -- `lsl x0,x0,A'
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 2) ~ N = 3 ~ ubfx x0, x0, B, 4 | .text=c0035fd6001442d3 A=3 B=2 N=3
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 300) ~ N = 3 ~ .data ~ .byte B | .text=c0035fd6 .data=2c A=3 B=300 N=3 | value 0x12c truncated to 0x2c
+define(both, `A = $1 ~ B = $2')dnl ~ both(N, 300) ~ N = 300 ~ .data ~ .byte A | refused: value of 300 too large for field of 1 byte at 0000000000000000
+define(call, `mov w0, 10/B ~ B = 0')dnl ~ call | refused: division by zero
+define(call, `M = N ~ M = 3')dnl ~ call ~ N = 5 ~ mov w0, M | .text=c0035fd660008052 M=3 N=5
+define(call, `mov w0, M ~ M = 7')dnl ~ M = 4 ~ call | .text=c0035fd680008052 M=7
+define(call, `lsl x0, x0, B ~ B = 2')dnl ~ call | refused: constant expression required at operand 3 -- `lsl x0,x0,B'
