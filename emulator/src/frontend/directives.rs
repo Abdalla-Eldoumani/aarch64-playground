@@ -311,13 +311,19 @@ pub(super) fn parse_directive(
                 prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, original_line: line });
             }
             [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, body @ ..] => {
-                let value = if body.is_empty() { "8".to_string() } else { stringify_tokens_space(body) };
+                // `.equ SIZE = 5`, and `.equ SIZE,` with nothing after its comma.
+                let value = match body {
+                    [Token { kind: TokenKind::Equals | TokenKind::Comma, .. }, value @ ..] => value,
+                    _ => body,
+                };
+                let advice = if value.is_empty() {
+                    format!("as in `{name} {symbol}, 8`")
+                } else {
+                    format!("write `{name} {symbol}, {}`", stringify_tokens_space(value))
+                };
                 return Err(err(
                     line,
-                    &format!(
-                        "expected comma after \"{symbol}\"\na comma goes between the name and its value: write \
-                         `{name} {symbol}, {value}`"
-                    ),
+                    &format!("expected comma after \"{symbol}\"\na comma goes between the name and its value: {advice}"),
                 ));
             }
             _ => return Err(err(line, &format!("expected symbol name\nwrite a name and its value, as in `{name} SIZE, 8`"))),
@@ -342,17 +348,39 @@ pub(super) fn parse_directive(
                  `.section .rodata`",
             ))
         }
+        None if is_of_gas(name) => {
+            return Err(err(
+                line,
+                &format!("There is no directive called `{name}` here, though the server's assembler has one: {IN_USE}"),
+            ))
+        }
         None => {
             return Err(err(
                 line,
                 &format!(
-                    "unknown pseudo-op: `{name}'\nThere is no directive called `{name}` here. Check the spelling: \
-                     the course programs use .text, .data, .bss, .global, .balign, .string, .word and .skip"
+                    "unknown pseudo-op: `{name}'\nThere is no directive called `{name}` here. Check the spelling: {IN_USE}"
                 ),
             ))
         }
     }
     Ok(())
+}
+
+const IN_USE: &str = "the course programs use .text, .data, .bss, .global, .balign, .string, .word and .skip";
+
+/// Whether GAS 2.42 knows a directive that the playground does not have, so
+/// that "unknown pseudo-op" is not what it says of it.
+fn is_of_gas(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let families = [".cfi_", ".if", ".dc", ".ds", ".stab", ".tlsdesc", ".vtable_", ".balign", ".p2align", ".string"];
+    let others = ".abort .altmacro .arch_extension .bfloat16 .common .cpu .debug .eject .else .elsec .elseif .endc .endfunc \
+         .endif .endm .endr .equiv .eqv .err .error .even .exitm .fail .file .float16 .format .func .gnu_attribute .hidden \
+         .ident .incbin .include .inst .internal .irep .irepc .irp .irpc .lflags .linefile .linkonce .list .llen .loc \
+         .loc_mark_labels .lsym .macro .mexit .mri .name .noaltmacro .noformat .nolist .nop .nops .octa .offset .org .page \
+         .plen .pool .popsection .previous .print .protected .psize .purgem .pushsection .reloc .rep .rept .req .rva .sbttl \
+         .sect .sect.s .sleb128 .spc .struct .subsection .symver .title .ttl .uleb128 .unreq .variant_pcs .version .warning \
+         .weak .weakref .xcom .xdef .xref .xstabs";
+    families.iter().any(|family| name.starts_with(family)) || others.split(' ').any(|other| other == name)
 }
 
 fn is_comma(token: &Token) -> bool {
