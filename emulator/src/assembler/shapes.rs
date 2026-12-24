@@ -421,7 +421,13 @@ impl Line<'_> {
                 // Below 0 is out of a shift's range, which its encoder says.
                 ('s', Kind::Value) if !op.trim_start_matches('#').starts_with('-') => continue,
                 ('.' | 'v', _) | ('r', Kind::Fp) => continue,
-                ('n', Kind::Value) if parse_immediate(op, self.ln).map_or(true, |n| (0..64).contains(&n)) => continue,
+                // A bit field can be 64 bits wide.
+                ('n', Kind::Value)
+                    if parse_immediate(op, self.ln)
+                        .map_or(true, |n| (0..64).contains(&n) || n == 64 && slots == "zznn") =>
+                {
+                    continue
+                }
                 ('n', _) => return Ok(()), // the encoder's to refuse
                 _ => {}
             }
@@ -759,7 +765,7 @@ impl Line<'_> {
         let number = number.trim_start_matches(['-', ' ']);
         let digits = number.starts_with(|c: char| c.is_ascii_digit() || c == '.');
         // What it has read when a sum goes on.
-        let first = number.split(['+', '-', '*', '/', '<', '>', '&', '|']).next().unwrap_or_default();
+        let first = number.split(['+', '-', '*', '/', '%', '<', '>', '=', '!', '&', '|', '^', '(']).next().unwrap_or_default();
         // A lone `.` is an address, and beside fcmp that one is 0.0.
         let one_number = digits && (number.parse::<f64>().is_ok() || first == number && rm != Kind::Label);
         if (one_number || compare && number == ".") && !(compare && negative) {
