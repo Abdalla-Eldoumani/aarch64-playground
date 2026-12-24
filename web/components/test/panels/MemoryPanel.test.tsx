@@ -189,7 +189,7 @@ describe("MemoryPanel region label", () => {
     expect(addrInput().value).toBe("0x7fffff00");
   });
 
-  it("shows 8 bytes a row in a pane too narrow for 16, whatever the screen, after the observer's call and not in it", () => {
+  it("shows 8 bytes a row in a pane too narrow for 16, whatever the screen", () => {
     // jsdom has no layout: report the pane's width and fire the observer
     // as soon as it is attached, as a browser does.
     class FireOnObserve {
@@ -206,6 +206,7 @@ describe("MemoryPanel region label", () => {
     try {
       width.mockReturnValue(320);
       renderPanel();
+      // The fit comes after the observer's call, not in it.
       expect(byteHeaders()).toBe(16);
       act(() => vi.runAllTimers());
       expect(byteHeaders()).toBe(8);
