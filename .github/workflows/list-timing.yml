@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. The check of an answer typed just before the page closes,
-# in webkit, with the program's first lines read before and after the press on
-# the editor. The site is the one built from f6d0b806. Only this branch runs it.
+# Not for merging. Runs the feature checks the way they run once the version is
+# 2.11.0, on integration with the two open branches merged into it. Only this
+# branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -15,14 +15,59 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
-  top:
-    name: exercise ${{ matrix.n }}
+  build:
+    name: next build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: "24"
+
+      # The emulator is the one of cf633d4a, so its bundles fit.
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm-bundles
+          run-id: 51516920860
+          github-token: ${{ github.token }}
+          path: web/lib
+
+      - run: npm run build
+        working-directory: web
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: |
+            web/.next/
+            web/public/sw.js
+            !web/.next/cache/
+          include-hidden-files: true
+          retention-days: 1
+
+  release:
+    name: ${{ matrix.part.browser }} ${{ matrix.part.areas }} ${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2]
+        part:
+          - browser: chromium
+          - browser: firefox
+          - browser: webkit
+            areas: editing editor-worker frames input-output keeps long-files machine
+          - browser: webkit
+            areas: program running
+          - browser: webkit
+            areas: leaving site sizes spellings tools
+    env:
+      BROWSER: ${{ matrix.part.browser }}
+      JOBS: "2"
     steps:
       - uses: actions/checkout@v7
 
@@ -33,23 +78,37 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: site
-          run-id: 51532222617
-          github-token: ${{ github.token }}
           path: web
 
-      - name: install webkit
+      - name: install the browser
         working-directory: web
-        run: npx playwright install --with-deps webkit
+        run: npx playwright install --with-deps ${{ matrix.part.browser }}
 
       - uses: ./.github/actions/next-start
 
-      - name: come back to an exercise
-        run: bash scripts/lists/top.sh "$RUNNER_TEMP/top"
+      - name: feature checks as version 2.11.0
+        timeout-minutes: 15
+        env:
+          OUT: ${{ runner.temp }}/features/release
+        run: |
+          (cd web && npm pkg set version=2.11.0)
+          node scripts/features/run.mjs ${{ matrix.part.areas }}
 
-      - name: upload every log
+      - name: what is new, three times
+        if: always()
+        timeout-minutes: 20
+        run: |
+          (cd web && npm pkg set version=2.10.0)
+          failed=0
+          for i in 1 2 3; do
+            NEW=1 OUT="$RUNNER_TEMP/features/new-$i" node scripts/features/run.mjs ${{ matrix.part.areas }} || failed=1
+          done
+          exit $failed
+
+      - name: upload every picture
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-top-${{ matrix.n }}
-          path: ${{ runner.temp }}/top/
+          name: lists-all-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/features/
           retention-days: 7
