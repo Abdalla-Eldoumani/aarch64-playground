@@ -255,7 +255,7 @@ main:
     mistake:
       "`add` and `sub` have 12 bits for an immediate: 0 to 4095, or that value shifted left by 12 (a multiple of 4096). 5000 is neither.",
     server: "does not build: as reports `immediate out of range`.",
-    playground: "does not build either, and the error gives the range: 0 to 4095, or a multiple of 4096.",
+    playground: "does not build either, and the error says what to write: the number in a register first.",
     fix: "Put a larger number in a register first, then add the register. The fixed program prints `balance = 17000`.",
     wrong: `add     x19, x19, 5000`,
     right: `mov     x9, 5000
