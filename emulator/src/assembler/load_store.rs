@@ -3,6 +3,33 @@
 
 use super::*;
 
+/// An offset that fits none of the forms GNU as tries, which it says without
+/// quoting the line.
+fn offset_too_far(scale: u64) -> String {
+    format!(
+        "immediate offset out of range\nthe offset goes from -256 to 255, or up to {} in steps of {scale}: put any \
+         other in a register and write that in its place, as in `[x1, x9]`",
+        4095 * scale
+    )
+}
+
+/// The refusal of an index shifted by anything but the size of what is loaded.
+fn wrong_scale(shift: i64, size: i64, ln: usize) -> EmuError {
+    let bytes = 1 << size;
+    let one = if bytes == 1 { "byte" } else { "bytes" };
+    asm_error(
+        ln,
+        &format!(
+            "invalid shift amount at operand 2 -- {ECHO}\n`{shift}` does not fit here: this instruction moves {bytes} \
+             {one}, so its index is shifted by {size}, or not at all"
+        ),
+    )
+}
+
+/// The reach of the forms that move the base, and of ldur and stur.
+const NINE_BITS: &str = "immediate offset out of range -256 to 255 at operand 2 -- `...'\n\
+     this form takes an offset from -256 to 255: use add or sub on the base register for more";
+
 pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuError> {
     // LDRSB / LDRSH / LDRSW in unsigned-offset form. The target register
     // width picks between opc=10 (Xt) and opc=11 (Wt).
@@ -12,11 +39,6 @@ pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuE
     let (rt, target_is_x) = parse_register(ops[0], ln)?;
     let addr_str: String = ops[1..].join(",");
     let am = parse_addressing_mode(addr_str.trim(), ln)?;
-    let name = match size {
-        0b00 => "ldrsb",
-        0b01 => "ldrsh",
-        _ => "ldrsw",
-    };
     // opc=10 for Xt target, opc=11 for Wt target.
     let inner_opc: u32 = if target_is_x { 0b10 } else { 0b11 };
     match am {
@@ -46,20 +68,11 @@ pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuE
                         | ((rn as u32) << 5)
                         | (rt as u32));
                 }
-                return asm_err(
-                    ln,
-                    &format!(
-                        "the {name} offset {offset_val} must be scaled and non-negative, or \
-                         within [-256, 255] for the unscaled form"
-                    ),
-                );
+                return asm_err(ln, &offset_too_far(scale));
             }
             let imm12 = (offset_val as u64 / scale) as u32;
             if imm12 > 4095 {
-                return asm_err(
-                    ln,
-                    &format!("the {name} offset {offset_val} is out of range (0-{})", 4095 * scale),
-                );
+                return asm_err(ln, &offset_too_far(scale));
             }
             Ok(((size as u32) << 30)
                 | (0b111001 << 24)
@@ -71,7 +84,7 @@ pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuE
         AddressingMode::Immediate { rn, offset, mode } => {
             let offset_val = offset.unwrap_or(0);
             if !(-256..=255).contains(&offset_val) {
-                return asm_err(ln, "pre/post-index offset must be in [-256, 255]");
+                return asm_err(ln, NINE_BITS);
             }
             let idx = if matches!(mode, IndexMode::PreIndex) { 0b11u32 } else { 0b01 };
             Ok(((size as u32) << 30)
@@ -96,12 +109,7 @@ pub(super) fn encode_ldrs(ops: &[&str], size: u8, ln: usize) -> Result<u32, EmuE
                 Some(a) if a == size as i64 => 1,
                 Some(0) => 0,
                 Some(a) => {
-                    return asm_err(
-                        ln,
-                        &format!(
-                            "{name} can only scale its index register by #0 or #{size}, got #{a}"
-                        ),
-                    );
+                    return Err(wrong_scale(a, size.into(), ln));
                 }
             };
             Ok(((size as u32) << 30)
@@ -164,14 +172,11 @@ pub(super) fn encode_ldst(ops: &[&str], load: u8, size: u8, ln: usize) -> Result
                 if (-256..=255).contains(&offset_val) {
                     return Ok(unscaled_word(size, load, offset_val, rn, rt));
                 }
-                return asm_err(
-                    ln,
-                    "offset must be scaled and positive, or within [-256, 255] for the unscaled form",
-                );
+                return asm_err(ln, &offset_too_far(scale));
             }
             let imm12 = (offset_val as u64 / scale) as u32;
             if imm12 > 4095 {
-                return asm_err(ln, "offset out of range");
+                return asm_err(ln, &offset_too_far(scale));
             }
             Ok(((size as u32) << 30) | (0b111001 << 24) | ((load as u32) << 22)
                 | (imm12 << 10) | ((rn as u32) << 5) | (rt as u32))
@@ -179,7 +184,7 @@ pub(super) fn encode_ldst(ops: &[&str], load: u8, size: u8, ln: usize) -> Result
         AddressingMode::Immediate { rn, offset, mode } => {
             let offset_val = offset.unwrap_or(0);
             if !(-256..=255).contains(&offset_val) {
-                return asm_err(ln, "pre/post-index offset must be in [-256, 255]");
+                return asm_err(ln, NINE_BITS);
             }
             let imm9 = (offset_val as u32) & 0x1FF;
             let idx = if matches!(mode, IndexMode::PreIndex) { 0b11u32 } else { 0b01 };
@@ -203,15 +208,7 @@ pub(super) fn encode_ldst(ops: &[&str], load: u8, size: u8, ln: usize) -> Result
                 Some(a) if a == size as i64 => 1,
                 Some(0) => 0,
                 Some(a) => {
-                    return asm_err(
-                        ln,
-                        &format!(
-                            "a {}-bit access can only scale its index register by #0 or #{}, got #{}",
-                            8u32 << size,
-                            size,
-                            a
-                        ),
-                    );
+                    return Err(wrong_scale(a, size.into(), ln));
                 }
             };
             Ok(((size as u32) << 30)
@@ -246,7 +243,10 @@ fn encode_ldst_fp(ops: &[&str], load: u8, unscaled: bool, ln: usize) -> Result<u
     // The imm9 family shared by the unscaled-offset and writeback forms.
     let imm9_form = |offset_val: i64, idx: u32, rn: u8| -> Result<u32, EmuError> {
         if !(-256..=255).contains(&offset_val) {
-            return asm_err(ln, "FP offset must be in [-256, 255] for this form");
+            return match idx {
+                0b00 if !unscaled => asm_err(ln, &offset_too_far(scale)),
+                _ => asm_err(ln, NINE_BITS),
+            };
         }
         let imm9 = (offset_val as u32) & 0x1FF;
         Ok((size << 30)
@@ -276,7 +276,7 @@ fn encode_ldst_fp(ops: &[&str], load: u8, unscaled: bool, ln: usize) -> Result<u
             }
             let imm12 = (offset_val as u64 / scale) as u32;
             if imm12 > 4095 {
-                return asm_err(ln, "FP offset out of range");
+                return asm_err(ln, &offset_too_far(scale));
             }
             Ok((size << 30)
                 | (0b1111 << 26)
@@ -307,13 +307,7 @@ fn encode_ldst_fp(ops: &[&str], load: u8, unscaled: bool, ln: usize) -> Result<u
                 Some(a) if a == shift => 1,
                 Some(0) => 0,
                 Some(a) => {
-                    return asm_err(
-                        ln,
-                        &format!(
-                            "this {}-byte access can only scale its index register by #0 or #{shift}, got #{a}",
-                            width.bytes()
-                        ),
-                    );
+                    return Err(wrong_scale(a, shift, ln));
                 }
             };
             Ok((size << 30)
@@ -345,7 +339,7 @@ pub(super) fn encode_ldur_stur(ops: &[&str], load: u8, ln: usize) -> Result<u32,
     let (rt, is_x) = parse_register(ops[0], ln)?;
     let (rn, offset) = unscaled_address(ops, load, ln)?;
     if !(-256..=255).contains(&offset) {
-        return asm_err(ln, "LDUR/STUR offset must be in [-256, 255]");
+        return asm_err(ln, NINE_BITS);
     }
     Ok(unscaled_word(if is_x { 0b11 } else { 0b10 }, load, offset, rn, rt))
 }
@@ -359,7 +353,7 @@ pub(super) fn encode_unscaled(ops: &[&str], size: u8, opc: u8, ln: usize) -> Res
     let (rt, is_x) = parse_register(ops[0], ln)?;
     let (rn, offset) = unscaled_address(ops, opc.min(1), ln)?;
     if !(-256..=255).contains(&offset) {
-        return asm_err(ln, "LDUR/STUR offset must be in [-256, 255]");
+        return asm_err(ln, NINE_BITS);
     }
     let opc = if opc == 0b10 && !is_x { 0b11 } else { opc };
     Ok(unscaled_word(size, opc, offset, rn, rt))
@@ -434,33 +428,43 @@ fn encode_ldst_pair_inner(
     let mode_bits = pair_mode_bits(mode, no_allocate, ln)?;
 
     let scale: i64 = if sf && !signed_words { 8 } else { 4 };
-    if offset_val % scale != 0 {
-        return asm_err(ln, "pair offset must be aligned to register size");
-    }
-    // Range-check the full-width quotient BEFORE narrowing: an `as i8`
-    // cast wraps mod 256, so an out-of-range offset whose wrapped value
-    // lands back in [-64, 63] encodes a wrong frame offset (a 20x20
-    // table's -1616 moves SP up by 432).
-    let quotient = offset_val / scale;
-    if !(-64..=63).contains(&quotient) {
-        return asm_err(
-            ln,
-            &format!(
-                "pair offset {offset_val} is out of range: stp/ldp reaches [{}, {}] \
-                 for this register width; for a larger frame, push the pair first \
-                 (stp x29, x30, [sp, -16]!) and move sp separately (sub sp, sp, #N)",
-                -64 * scale,
-                63 * scale
-            ),
-        );
-    }
-    let imm7_enc = (quotient as u32) & 0x7F;
+    let imm7_enc = pair_offset(offset_val, scale, ln)?;
 
     let opc: u32 = if signed_words { 0b01 } else if sf { 0b10 } else { 0b00 };
 
     Ok((opc << 30) | (0b101 << 27) | (mode_bits << 23)
         | ((load as u32) << 22) | (imm7_enc << 15)
         | ((rt2 as u32) << 10) | ((rn as u32) << 5) | (rt as u32))
+}
+
+/// The offset field of a pair, which counts registers of `scale` bytes.
+fn pair_offset(offset: i64, scale: i64, ln: usize) -> Result<u32, EmuError> {
+    // Range-check the full-width quotient BEFORE narrowing: an `as i8`
+    // cast wraps mod 256, so an out-of-range offset whose wrapped value
+    // lands back in [-64, 63] encodes a wrong frame offset (a 20x20
+    // table's -1616 moves SP up by 432).
+    let quotient = offset.div_euclid(scale);
+    if !(-64..=63).contains(&quotient) {
+        let (low, high) = (-64 * scale, 63 * scale);
+        return asm_err(
+            ln,
+            &format!(
+                "immediate offset out of range {low} to {high} at operand 3 -- `...'\n\
+                 a pair reaches {low} to {high} bytes from its base: for a larger frame, push the pair first with \
+                 `stp x29, x30, [sp, -16]!`, then take the rest with `sub sp, sp, 512`"
+            ),
+        );
+    }
+    if offset % scale != 0 {
+        return asm_err(
+            ln,
+            &format!(
+                "immediate value must be a multiple of {scale} at operand 3 -- `...'\n\
+                 each register of the pair is {scale} bytes, so the offset goes in steps of {scale}"
+            ),
+        );
+    }
+    Ok(quotient as u32 & 0x7F)
 }
 
 /// The op2 field of a pair.
@@ -505,22 +509,7 @@ fn encode_ldst_pair_fp(ops: &[&str], load: u8, no_allocate: bool, ln: usize) -> 
     let mode_bits = pair_mode_bits(mode, no_allocate, ln)?;
 
     let scale = width.bytes() as i64;
-    if offset_val % scale != 0 {
-        return asm_err(ln, "pair offset must be aligned to register size");
-    }
-    let quotient = offset_val / scale;
-    if !(-64..=63).contains(&quotient) {
-        return asm_err(
-            ln,
-            &format!(
-                "pair offset {offset_val} is out of range: stp/ldp reaches [{}, {}] \
-                 for this register width",
-                -64 * scale,
-                63 * scale
-            ),
-        );
-    }
-    let imm7_enc = (quotient as u32) & 0x7F;
+    let imm7_enc = pair_offset(offset_val, scale, ln)?;
 
     Ok((opc << 30) | (0b101 << 27) | (1 << 26) | (mode_bits << 23)
         | ((load as u32) << 22) | (imm7_enc << 15)
@@ -579,7 +568,7 @@ mod tests {
         // -257 is below the imm9 window and must not silently wrap.
         let err = assemble("LDR X1, [SP, #-257]\nSVC #0\n").unwrap_err();
         let msg = format!("{err}");
-        assert!(msg.contains("[-256, 255]"), "explains the reach: {msg}");
+        assert!(msg.contains("from -256 to 255"), "explains the reach: {msg}");
     }
 
     #[test]
@@ -748,14 +737,14 @@ mod tests {
         let err = assemble("STP X29, X30, [SP, #-1616]!").unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("-1616"), "message was: {msg}");
-        assert!(msg.contains("[-512, 504]"), "message was: {msg}");
+        assert!(msg.contains("-512 to 504"), "message was: {msg}");
 
         // +1536 / 8 = 192 wraps to -64: also silently in range before.
-        rejects(assemble("STP X0, X1, [SP, #1536]"), "reaches [-512, 504]");
+        rejects(assemble("STP X0, X1, [SP, #1536]"), "reaches -512 to 504");
 
         // W pairs scale by 4, halving the reach: 768 / 4 = 192 wraps too.
         let err = assemble("STP W0, W1, [SP, #768]").unwrap_err();
-        assert!(err.to_string().contains("[-256, 252]"), "was: {err}");
+        assert!(err.to_string().contains("-256 to 252"), "was: {err}");
     }
 
     #[test]
@@ -780,8 +769,8 @@ mod tests {
         // not blame alignment (ldrsb has scale 1; alignment cannot apply).
         let err = assemble("LDRSH W0, [X1, #-257]").unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("ldrsh"), "was: {msg}");
-        assert!(msg.contains("[-256, 255]"), "was: {msg}");
+        assert!(msg.contains("immediate offset out of range"), "was: {msg}");
+        assert!(msg.contains("from -256 to 255"), "was: {msg}");
         assert!(!msg.contains("align"), "was: {msg}");
         // Zero stays accepted.
         assert!(assemble("LDRSB W0, [X1]").is_ok());
@@ -798,9 +787,9 @@ mod tests {
         assert_eq!(assemble("LDR W0, [X1, X2, LSL #2]").unwrap()[0], 0xB862_7820);
         // Non-canonical amounts are GAS hard errors, never a rescale.
         let err = assemble("LDR X0, [X1, X2, LSL #2]").unwrap_err();
-        assert!(err.to_string().contains("#0 or #3"), "was: {err}");
-        rejects(assemble("LDR W0, [X1, X2, LSL #3]"), "by #0 or #2, got #3");
-        rejects(assemble("LDR X0, [X1, W2, SXTW #7]"), "by #0 or #3, got #7");
+        assert!(err.to_string().contains("shifted by 3, or not at all"), "was: {err}");
+        rejects(assemble("LDR W0, [X1, X2, LSL #3]"), "`3` does not fit here: this instruction moves 4 bytes");
+        rejects(assemble("LDR X0, [X1, W2, SXTW #7]"), "`7` does not fit here: this instruction moves 8 bytes");
         // SXTW with the canonical amount still scales.
         assert!(assemble("LDR X0, [X1, W2, SXTW #3]").is_ok());
         assert!(assemble("LDR X0, [X1, W2, SXTW #0]").is_ok());
@@ -824,11 +813,11 @@ mod tests {
 
     #[test]
     fn an_address_refuses_uxtx_and_a_bare_lsl_like_gnu_as() {
-        rejects(assemble("ldr w1, [x0, x2, uxtx]"), "write lsl");
-        rejects(assemble("ldr x1, [x0, x2, uxtx #3]"), "write lsl");
-        rejects(assemble("ldr q1, [x0, x2, uxtx #4]"), "write lsl");
-        rejects(assemble("ldrb w1, [x0, x2, lsl]"), "lsl needs its amount");
-        rejects(assemble("str x1, [x0, x2, LSL]"), "lsl needs its amount");
+        rejects(assemble("ldr w1, [x0, x2, uxtx]"), "write `lsl`");
+        rejects(assemble("ldr x1, [x0, x2, uxtx #3]"), "write `lsl`");
+        rejects(assemble("ldr q1, [x0, x2, uxtx #4]"), "write `lsl`");
+        rejects(assemble("ldrb w1, [x0, x2, lsl]"), "after `lsl` goes how far to shift");
+        rejects(assemble("str x1, [x0, x2, LSL]"), "after `lsl` goes how far to shift");
         // An extend may still leave its amount out.
         assert_eq!(assemble("ldr x1, [x0, x2, sxtx]").unwrap()[0], 0xf862_e801);
         assert_eq!(assemble("ldr w1, [x0, w2, sxtw]").unwrap()[0], 0xb862_c801);
@@ -858,7 +847,7 @@ mod tests {
         assert_eq!(word("STP W0, W1, [SP, #252]"), 0x291F_87E0);
         for past in ["STP X0, X1, [SP, #-520]", "STP X0, X1, [SP, #512]"] {
             let msg = assemble(past).unwrap_err().to_string();
-            assert!(msg.contains("[-512, 504]"), "{past}: {msg}");
+            assert!(msg.contains("-512 to 504"), "{past}: {msg}");
         }
     }
 
@@ -897,10 +886,10 @@ mod tests {
         }
         for src in ["ldrsw x0, [x1], #256", "ldrsw x0, [x1, #-257]!"] {
             let err = encode_line(src, 0, &labels, 1).unwrap_err().to_string();
-            assert!(err.contains("[-256, 255]"), "{src}: {err}");
+            assert!(err.contains("-256 to 255"), "{src}: {err}");
         }
         let err = encode_line("ldrsw x0, [x1, #-257]", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("[-256, 255]"), "{err}");
+        assert!(err.contains("-256 to 255"), "{err}");
     }
 
     #[test]
@@ -957,7 +946,7 @@ mod tests {
             // Option 0b011 has two names, and GNU as takes only `lsl` in
             // an address.
             if *keyword == "uxtx" {
-                rejects(assemble(&src), "write lsl");
+                rejects(assemble(&src), "write `lsl`");
                 continue;
             }
             let word = assemble(&src).unwrap()[0];
@@ -983,9 +972,9 @@ mod tests {
                 "{src}: wrong option field"
             );
             // The width rule is the table's third column, and the refusal
-            // names the extend it broke.
+            // names the register that broke it.
             let bad = format!("ldr x0, [x1, {wrong}, {keyword}]");
-            rejects(assemble(&bad), &keyword.to_uppercase());
+            rejects(assemble(&bad), &format!("`{wrong}` is {} bits", if *needs_x { 32 } else { 64 }));
         }
     }
 }
