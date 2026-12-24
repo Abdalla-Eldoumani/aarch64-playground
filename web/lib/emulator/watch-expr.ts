@@ -17,6 +17,7 @@
  *
  * Unsupported syntax returns an error rather than throwing.
  */
+import { withoutComment } from "@/lib/asm/line-comment";
 
 /** A memory read is three-valued: bytes, a definite fault, or a verdict
  *  still in flight (the panel reads a sync view over an async cache). */
@@ -193,7 +194,7 @@ export function labelElementSize(source: string, name: string): ElementSize {
   const statements = source
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .split("\n")
-    .flatMap((line) => line.replace(/\/\/.*$/, "").split(";"));
+    .map(withoutComment);
   let state: "before" | "in" | "after" = "before";
   let defined = 0;
   let unsized = false;
@@ -212,8 +213,9 @@ export function labelElementSize(source: string, name: string): ElementSize {
     if (state !== "in") continue;
     const directive = rest.trim().split(/\s/)[0].toLowerCase();
     if (directive === "") continue;
-    const size = DATA_SIZES.get(directive);
-    if (size !== undefined) sizes.add(size);
+    // `.fill count, size, value` says the size itself.
+    const size = DATA_SIZES.get(directive) ?? Number(/^\.fill\s[^,]*,\s*([1248])\s*(?:,|$)/i.exec(rest.trim())?.[1] ?? NaN);
+    if (size) sizes.add(size);
     else if (UNSIZED_DATA.has(directive)) unsized = true;
     else state = "after";
   }
