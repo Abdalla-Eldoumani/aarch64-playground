@@ -721,6 +721,33 @@ loop:   add     sum_r, sum_r, i_r
 const ADD2 = 0x400000;
 const MAIN = 0x400014;
 
+// main reads an int with scanf (bl scanf on line 19), then adds one to it.
+const READ_ADD = `// Reads an int with scanf, then adds one to it.
+define(fp, x29)
+define(lr, x30)
+
+n_s = 16
+alloc = -(16 + 16) & -16
+dealloc = -alloc
+
+        .data
+fmt_in: .string "%d"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, alloc]!
+        mov     fp, sp
+        ldr     x0, =fmt_in
+        add     x1, fp, n_s
+        bl      scanf
+        ldr     w19, [fp, n_s]
+        add     w19, w19, 1
+        mov     w0, 0
+        ldp     fp, lr, [sp], dealloc
+        ret
+`;
+
 describe("gdb n and s, stop for stop with gdb on a -g build", () => {
   /** Each command's words, then where it left the pc. */
   async function stops(view: Hub, commands: string[]) {
@@ -1015,33 +1042,6 @@ main:   stp     fp, lr, [sp, -16]!
     expect(await gdb(into, "s")).toEqual(["reached line 13"]);
   });
 
-  // main reads an int with scanf (bl scanf on line 19), then adds one to it.
-  const READ_ADD = `// Reads an int with scanf, then adds one to it.
-define(fp, x29)
-define(lr, x30)
-
-n_s = 16
-alloc = -(16 + 16) & -16
-dealloc = -alloc
-
-        .data
-fmt_in: .string "%d"
-
-        .text
-        .balign 4
-        .global main
-main:   stp     fp, lr, [sp, alloc]!
-        mov     fp, sp
-        ldr     x0, =fmt_in
-        add     x1, fp, n_s
-        bl      scanf
-        ldr     w19, [fp, n_s]
-        add     w19, w19, 1
-        mov     w0, 0
-        ldp     fp, lr, [sp], dealloc
-        ret
-`;
-
   it("stops a count at a read that waits for input, and the answer finishes its lines", async () => {
     const view = await stoppedAt(READ_ADD, 18);
     expect(await gdb(view, "n 3")).toEqual(["waiting for input"]);
@@ -1146,4 +1146,96 @@ describe("input typed faster than a slow computer runs the program", () => {
     expect(view.result.current.stepCount).toBe(steps);
     expect(read()).toBe(2n);
   });
+});
+
+// Prints the clock, then sleeps 40 ms, for ever.
+const DRAWS = `// Draws a frame every 40 ms.
+define(fp, x29)
+define(lr, x30)
+
+        .data
+fmt:    .string "frame at %ld.%09ld\\n"
+        .balign 8
+nap:    .dword  0, 40000000
+now:    .dword  0, 0
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+frame:  mov     x0, 1
+        ldr     x1, =now
+        mov     x8, 113                     // clock_gettime
+        svc     0
+        ldr     x0, =fmt
+        ldr     x9, =now
+        ldp     x1, x2, [x9]
+        bl      printf
+        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101                     // nanosleep
+        svc     0
+        b       frame
+`;
+
+describe("a restored bookmark", () => {
+  async function loaded() {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    return { view, machine: machines[machines.length - 1] };
+  }
+  const seen = ({ view, machine }: Awaited<ReturnType<typeof loaded>>, count: number) => {
+    const hub = view.result.current;
+    const state = {
+      steps: hub.stepCount,
+      pc: hub.pc,
+      sp: hub.sp,
+      nzcv: hub.nzcv,
+      registers: hub.registers,
+      changed: [...hub.changedRegs],
+      // Stopped before its count, a restore marks the writes of all its steps, as a run does.
+      written: hub.stepCount === count ? hub.dirtyAddrs : null,
+      line: hub.currentLine,
+      call: hub.externalCall,
+      stdout: hub.stdout,
+      blocked: hub.blocked,
+      halted: hub.isHalted,
+      exitCode: hub.exitCode,
+      running: hub.isRunning,
+    };
+    let back = 0;
+    for (; machine.can_step_back(); back++) machine.step_back();
+    return { ...state, back };
+  };
+
+  // Each count is past the program's stop, or on the way there: 25 steps pass
+  // the breakpoint on STEPS' loop three times, READ_ADD waits at its scanf,
+  // NULL_READ dies on its second step, and DRAWS sleeps on the way.
+  it.each([
+    ["a program to its end", STEPS, [1, 2, 25, 1_000]],
+    ["one that waits for input", READ_ADD, [4, 1_000]],
+    ["one that dies", NULL_READ, [1, 2, 1_000]],
+    ["one that sleeps and draws", DRAWS, [200, 1_500]],
+  ])("leaves of %s what as many single steps leave", async (_, source, counts) => {
+    for (const count of counts) {
+      const stepped = await loaded();
+      const hub = () => stepped.view.result.current;
+      await act(async () => {
+        await hub().assemble(source);
+      });
+      for (let i = 0; i < count && !hub().isHalted && !hub().blocked; i++) {
+        await act(async () => hub().step());
+      }
+
+      const restored = await loaded();
+      const loop = source.split("\n").findIndex((line) => line.startsWith("loop:")) + 1;
+      if (loop) act(() => restored.view.result.current.toggleBreakpoint(loop));
+      await act(async () => {
+        const verdict = await restored.view.result.current.restoreBookmark({ source, stepCount: count });
+        expect(verdict).toEqual({ success: true, stepped: hub().stepCount });
+      });
+      expect(seen(restored, count), `${count} steps`).toEqual(seen(stepped, count));
+    }
+  }, 60_000);
 });
