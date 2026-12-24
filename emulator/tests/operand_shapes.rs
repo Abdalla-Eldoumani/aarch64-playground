@@ -23,8 +23,8 @@ fn program(line: &str) -> String {
 }
 
 /// The instructions a line of advice says to write, in the order it has them.
-/// An address (`[x9]`), a name (`name = 8`), a `define` and a label that
-/// stands for the student's own are left out.
+/// An address (`[x9]`), a name (`name = 8`), a `define` and an `=label` that
+/// stands for the student's own are left out. Any other `label` is `lab` here.
 fn suggested(advice: &str) -> String {
     let quoted = advice.split('`').skip(1).step_by(2);
     let is_code = |c: &&str| {
@@ -32,7 +32,7 @@ fn suggested(advice: &str) -> String {
         c.contains(' ') && !part
     };
     let code = quoted.filter(is_code);
-    code.collect::<Vec<_>>().join("\n        ")
+    code.collect::<Vec<_>>().join("\n        ").replace("label", "lab")
 }
 
 /// The line as GNU as quotes it: a blank after the name, and in the operands
@@ -266,9 +266,9 @@ fn following_the_advice_gives_the_value_the_line_meant() {
             for code in advice.split('`').skip(1).step_by(2) {
                 let sets = ["ldr ", "mov ", "sxtw ", "adrp "].iter().find_map(|name| code.strip_prefix(name));
                 let set = sets.and_then(|ops| registers(ops.split(',').next().unwrap()).first().copied());
-                // The line put right writes its own register, and so does the `ldr` that takes a mov's place.
+                // The line put right writes its own register, and so does the `ldr` that takes a mov's or an adr's place.
                 let name = line.split(' ').next().unwrap().to_ascii_lowercase();
-                let instead = code.starts_with(&format!("{name} ")) || name == "mov";
+                let instead = code.starts_with(&format!("{name} ")) || name == "mov" || name == "adr";
                 if set.is_some_and(|set| registers(line).contains(&set)) && !instead {
                     wrong.push(format!("`{line}` names a register that `{code}` writes over"));
                 }
