@@ -526,7 +526,7 @@ main:
 ret
 ");
     assert!(msg.contains("`#`"), "message was: {msg}");
-    assert!(msg.contains("without the #"), "message was: {msg}");
+    assert!(msg.contains("without the `#`"), "message was: {msg}");
     assert!(!msg.contains("Hash"), "message was: {msg}");
     let msg = assemble_err(".data
 v: .word \"hi\"
