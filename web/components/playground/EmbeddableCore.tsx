@@ -14,8 +14,10 @@ import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import { loadSavedProgram, useAutoSave, useRecentPrograms, type Typed } from "@/lib/playground/auto-save";
 import {
+  hasMark,
   isSites,
   leavesBehind,
+  marksOf,
   nameForRecents,
   type NextProgram,
   type OpenProgram,
@@ -56,6 +58,12 @@ import type {
 
 /** An embed control that needs the machine loaded. */
 type Press = "run" | "step" | "check" | StepGoal;
+
+const cameFrom = (source: string, { stem, files }: Pick<OpenProgram, "stem" | "files"> = {}) => ({
+  source,
+  stem,
+  marks: stem === undefined ? undefined : marksOf({ body: source, files }),
+});
 
 type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
   registerHandle: (handle: EmbeddablePlaygroundHandle | null) => void;
@@ -127,12 +135,13 @@ export function EmbeddableCore({
   // What the last visit left open, and whether that is what opens now.
   const [saved] = useState(loadSavedProgram);
   const isSaved = !fromShare && saved.body === startSource;
-  // The example the open program came from, and its main.asm as it came in.
-  const cameRef = useRef<{ stem?: string; source: string }>({ stem: isSaved ? saved.stem : undefined, source });
+  // The example the open program came from, its main.asm as it came in, and what tells that some of it is left.
+  const [came] = useState(() => cameFrom(source, isSaved ? saved : {}));
+  const cameRef = useRef(came);
   const setSource = useCallback((next: string, typed: Typed = false) => {
     // Another text brought in is no version of the example, nor is what an undo brings back from before it.
     const isOther = !typed || (typed !== true && sourceRef.current === cameRef.current.source);
-    if (isOther && next !== sourceRef.current) cameRef.current = { source: next };
+    if (isOther && next !== sourceRef.current) cameRef.current = cameFrom(next);
     setBuffer((was) => (was.source === next ? was : { source: next, typed }));
   }, []);
   // Advisory pre-assembly lint: frame-balance and m4-hygiene warnings and the
@@ -238,11 +247,12 @@ export function EmbeddableCore({
   // program's yet.
   const openProgram = useCallback((files = extraFilesRef.current): OpenProgram => {
     const open = { body: sourceRef.current, files };
+    const { stem, marks } = cameRef.current;
     return {
       ...open,
       args: argsRef.current || undefined,
       launch: fullRef.current?.launch(),
-      stem: cameRef.current.stem,
+      stem: marks && hasMark(marks, open) ? stem : undefined,
       site: siteProgramRef.current !== null && !leavesBehind(open, siteProgramRef.current),
     };
   }, []);
@@ -293,7 +303,7 @@ export function EmbeddableCore({
       const open = openProgram();
       if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, payload);
       siteProgramRef.current = isSites(payload) ? payload : null;
-      cameRef.current = { stem: payload.stem, source: payload.source };
+      cameRef.current = cameFrom(payload.source, payload);
       // A new program starts on a clean machine, breakpoints included: reset
       // keeps them for the same program, but a shorter new one could inherit
       // dots no click can reach.
