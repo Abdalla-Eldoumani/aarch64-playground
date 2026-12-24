@@ -198,7 +198,7 @@ done:
 "#;
     let (mut cpu, message) = run_expect_halt_message(source);
     assert!(
-        message.contains("segmentation") && message.contains("m4 alias"),
+        message.contains("segmentation") && message.contains("names a register already in use"),
         "message names the servers' behavior and the likely cause: {message}"
     );
     assert_eq!(
@@ -1644,7 +1644,7 @@ fn a_mov_between_a_w_and_an_x_register_is_refused_like_gas() {
         assert_eq!(message.lines().count(), 2, "{ins}: GAS's line and one guidance line\n{message}");
     }
     let (_, message) = refusal("mov     x1, w3");
-    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "`mov w1, w24`", "`mov x1, x24`", "`sxtw x1, w3`"] {
+    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "`mov w1, w3`", "`sxtw x1, w3`"] {
         assert!(message.contains(fix), "{fix} is missing from: {message}");
     }
 
@@ -2203,7 +2203,7 @@ main:
     let bad = source.replace(r"mov     w2, '\w'", r"mov     w2, '\x41'");
     let cpu = Cpu::new();
     let err = assemble_hosted(&bad, &cpu.host).expect_err("'\\x41' is not one letter").to_string();
-    assert!(err.contains("write any other code as a number"), "message was: {err}");
+    assert!(err.contains("write any other character by its number"), "message was: {err}");
 }
 
 // An m4 define named `n` turns the `\n` in a string into `\w19`, and one
@@ -2294,7 +2294,7 @@ done:
         "{message}"
     );
     assert!(
-        message.contains("first one inside the brackets")
+        message.contains("first register inside the brackets")
             && message.contains("`ldr xN, label` lost its `=`"),
         "the hint names the base register and the missing `=`: {message}"
     );
