@@ -6,7 +6,7 @@
 //! as the student wrote it, and the name that was meant. `Reader::certain` is
 //! the one rule for a fix: that the line builds with it is not enough.
 
-use crate::assembler::{self, is_mnemonic, SUPPORTED_MNEMONICS};
+use crate::assembler::{self, any_of, is_mnemonic, listed, SUPPORTED_MNEMONICS};
 use crate::errors::EmuError;
 use crate::frontend::directives::DIRECTIVES;
 use crate::frontend::{m4, pipeline};
@@ -48,14 +48,14 @@ const ROUNDS: usize = 12;
 /// How many names are offered. More than that is a list, not a hint.
 const OFFERED: usize = 3;
 
-/// The instructions and directives course programs are made of, the everyday
-/// ones first. One of these is offered before any other as far away.
+/// The instructions course programs are made of, and then the directives, the
+/// everyday ones first. One of these is offered before any other as far away.
 const COMMON: &str = "mov add sub mul sdiv udiv msub madd cmp b bl ret ldr str ldp stp cbz cbnz b.eq b.ne b.lt \
      b.le b.gt b.ge lsl lsr asr and orr eor neg mvn ldrb strb ldrh strh ldrsw ldrsb ldrsh adr adrp tst csel cset \
      sxtw sxtb sxth uxtw uxtb uxth ands subs adds bic tbz tbnz blr br svc nop fadd fsub fmul fdiv fmov fcmp scvtf \
-     fcvtzs fcvt fneg fabs fsqrt \
-     .text .data .bss .section .global .balign .align .string .asciz .ascii .byte .hword .word .quad .double .float \
-     .single .skip .equ .set";
+     fcvtzs fcvt fneg fabs fsqrt";
+const COMMON_DIRECTIVES: &str = ".text .data .bss .section .global .balign .align .string .asciz .ascii .byte .hword .word .quad .double \
+     .float .single .skip .equ .set";
 
 /// Words for an instruction that has another name here.
 const OTHER_NAMES: &[(&str, &str)] = &[
@@ -99,7 +99,7 @@ const NOT_HERE: &[(&str, &str)] = &[
 ];
 
 /// The registers with a name of their own.
-const NAMED_REGISTERS: &[&str] = &["sp", "xzr", "wzr"];
+const NAMED_REGISTERS: &str = "sp xzr wzr";
 
 /// Functions the servers' C library has and the playground does not: every one
 /// that could pass for a misspelling of one it has, and the best known others.
@@ -171,15 +171,16 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
         fix: None,
     };
     let mut what = reader.explain(server.as_deref().unwrap_or_default(), plain);
-    if !what.ends_with(['.', '?', ':']) {
+    if !what.ends_with(any_of(".?:")) {
         what.push('.');
     }
     // An instruction or a register at the front keeps its small letters.
-    let first = &what[..what.find(' ').unwrap_or(what.len())];
+    let first = what.split(' ').next().unwrap_or("");
     if is_mnemonic(first) || assembler::is_register(first) || first.starts_with('.') {
-        what = format!("`{first}`{}", &what[first.len()..]);
-    } else if let Some(first) = what.get(..1) {
-        what = format!("{}{}", first.to_uppercase(), &what[1..]);
+        what.insert(first.len(), '`');
+        what.insert(0, '`');
+    } else if let Some(first) = what.get_mut(..1) {
+        first.make_ascii_uppercase();
     }
     what.push_str(&reader.stands_for(&what).or_else(|| reader.by_macro()).unwrap_or_default());
     let marked = reader.mark.or_else(|| reader.marked(server.as_deref().unwrap_or_default(), &what));
@@ -265,7 +266,7 @@ impl<'a> Desk<'a> {
         for text in &mut self.lines[line..] {
             let code = m4::strip_comment(text);
             let rest = m4::after_labels(code);
-            if !rest.starts_with(['.', '#']) && !gives_value(rest) {
+            if !rest.starts_with(any_of(".#")) && !gives_value(rest) {
                 *text = &code[..code.len() - rest.len()];
             }
         }
@@ -293,7 +294,7 @@ impl<'a> Desk<'a> {
 
 /// Whether a statement gives a name a value: `x = 1`, `define(...)`, `.equ`.
 fn gives_value(statement: &str) -> bool {
-    let word = statement.split([' ', '\t', '(']).next().unwrap_or("");
+    let word = statement.split(any_of(" \t(")).next().unwrap_or("");
     matches!(word, "define" | "undefine" | ".equ" | ".set" | ".equiv")
         || statement.contains(".req")
         || m4::parse_assignment(statement.trim()).is_some()
@@ -314,6 +315,8 @@ enum Kind {
     Macro,
 }
 
+const ANY: &[Kind] = &[Kind::Code, Kind::Data, Kind::Number, Kind::Register, Kind::Macro];
+
 struct Name<'a> {
     text: &'a str,
     line: usize,
@@ -330,28 +333,28 @@ fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
         let mut rest = m4::strip_comment(text).trim();
         let mut add = |text, kind, body| names.push(Name { text, line: i + 1, kind, body });
         while let Some(after) = m4::label_prefix(rest) {
-            let name = rest[..rest.len() - after.len() - 1].trim_end();
+            let name = cut(rest, (0, rest.len() - after.len() - 1)).trim_end();
             add(name, if code { Kind::Code } else { Kind::Data }, "");
             rest = after.trim_start();
         }
-        let words: Vec<&str> = rest.split([' ', '\t', ',']).filter(|word| !word.is_empty()).collect();
-        match words.first() {
-            Some(&".text") => code = true,
-            Some(&(".data" | ".bss" | ".section")) => code = words.get(1).is_some_and(|name| name.starts_with(".text")),
-            Some(&(".equ" | ".set" | ".equiv")) if words.len() > 1 => add(words[1], Kind::Number, ""),
-            Some(&(".comm" | ".lcomm")) if words.len() > 1 => add(words[1], Kind::Data, ""),
-            Some(name) if words.len() == 3 && words[1] == ".req" => add(name, Kind::Register, words[2]),
-            Some(word) if word.starts_with("define(") => {
-                let quote = |text: &'a str| {
-                    let text = text.trim();
-                    text.strip_prefix('`').and_then(|text| text.strip_suffix('\'')).unwrap_or(text)
-                };
-                let inside = rest["define(".len()..].trim_end().trim_end_matches(')');
+        match *split(rest, " \t,").as_slice() {
+            [".text", ..] => code = true,
+            [".data" | ".bss" | ".section", ref name @ ..] => {
+                code = name.first().is_some_and(|name| name.starts_with(".text"));
+            }
+            [".equ" | ".set" | ".equiv", name, ..] => add(name, Kind::Number, ""),
+            [".comm" | ".lcomm", name, ..] => add(name, Kind::Data, ""),
+            [name, ".req", register] => add(name, Kind::Register, register),
+            [word, ..] if word.starts_with("define(") => {
+                let inside = from(rest, "define(".len()).trim_end().trim_end_matches(')');
                 if let Some((name, body)) = inside.split_once(',') {
+                    let mut body = unquoted(body);
                     // m4 leaves what follows a second comma alone.
-                    let body = if quote(body).starts_with(',') { "" } else { body };
-                    let kind = if assembler::is_register(quote(body)) { Kind::Register } else { Kind::Macro };
-                    add(quote(name), kind, quote(body));
+                    if body.starts_with(',') {
+                        body = "";
+                    }
+                    let kind = if assembler::is_register(body) { Kind::Register } else { Kind::Macro };
+                    add(unquoted(name), kind, body);
                 }
             }
             _ if m4::parse_assignment(rest).is_some() => {
@@ -361,6 +364,12 @@ fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
         }
     }
     names
+}
+
+/// The name or the text of a `define` without its m4 quotes.
+fn unquoted(text: &str) -> &str {
+    let text = text.trim();
+    text.strip_prefix('`').and_then(|text| text.strip_suffix('\'')).unwrap_or(text)
 }
 
 /// The line of a label that has to be `main`, as far as its spelling goes.
@@ -375,9 +384,10 @@ fn near_main(lines: &[&str]) -> Option<usize> {
 
 /// The word after `.global` that is nearly `main`.
 fn misspelt_main(text: &str) -> Option<&str> {
-    let mut words = m4::strip_comment(text).split_whitespace();
-    let global = matches!(words.next(), Some(".global" | ".globl"));
-    words.next().filter(|word| global && *word != "main" && apart(word, "main", 1).is_some())
+    match *split(m4::strip_comment(text), " \t").as_slice() {
+        [".global" | ".globl", word, ..] if word != "main" && apart(word, "main", 1).is_some() => Some(word),
+        _ => None,
+    }
 }
 
 struct Reader<'a> {
@@ -400,8 +410,6 @@ struct Reader<'a> {
 }
 
 type Span = (usize, usize);
-/// A name with its rank for `nearest`, and the line that gives it.
-type Ranked<'n> = (u8, &'n str, Option<usize>);
 /// A name to offer, and the line that gives it when the program does.
 type Offer = (String, Option<usize>);
 
@@ -419,12 +427,18 @@ impl<'a> Reader<'a> {
             return text.unwrap_or_else(|| self.close_string(plain));
         }
         // Vector forms have words of their own for these two.
-        let a_vector = |&(start, end): &Span| {
-            let number = self.code[start..end].strip_prefix(['v', 'V']).and_then(|rest| rest.split_once('.'));
+        let a_vector = |word: &&str| {
+            let number = word.strip_prefix(any_of("vV")).and_then(|rest| rest.split_once('.'));
             number.is_some_and(|(number, _)| number.parse::<u8>().is_ok())
         };
-        let theirs = ["comma expected", "expected a register or register list"].iter().any(|words| server.starts_with(words));
-        self.server_takes_it = theirs && tokens(self.code).iter().any(a_vector);
+        let theirs = server.starts_with("comma expected") || server.starts_with("expected a register or register list");
+        self.server_takes_it = theirs && parts(self.code).iter().any(a_vector);
+        // In GNU m4's order m4 refuses the word itself, and says more.
+        if !plain.contains("m4 ") {
+            if let Some(text) = self.of_m4() {
+                return text;
+            }
+        }
         let of_the_line = [
             Self::stray_character,
             Self::open_string,
@@ -438,50 +452,63 @@ impl<'a> Reader<'a> {
             Self::empty_name,
             Self::cut_off,
         ];
-        // In GNU m4's order m4 refuses the word itself, and says more.
-        if let Some(text) = Some(plain).filter(|plain| !plain.contains("m4 ")).and_then(|_| self.of_m4()) {
-            return text;
+        for look in of_the_line {
+            if let Some(text) = look(self) {
+                return self.sound(text);
+            }
         }
-        if let Some(text) = of_the_line.iter().find_map(|look| look(self)) {
-            return self.sound(text);
-        }
-        let named = |opening: &str| plain.strip_prefix(opening)?.split_once('`').map(|(name, _)| name.to_string());
+        let named = |opening: &str| plain.strip_prefix(opening)?.split_once('`').map(|(name, _)| name);
         if let Some(word) = named("There is no instruction called `") {
-            return self.no_instruction(&word, plain);
+            return self.no_instruction(word, plain);
         }
         if let Some(word) = named("There is no directive called `") {
-            let known = COMMON.split(' ').filter(|name| name.starts_with('.')).map(|name| (1, name, None));
             let bare = word.trim_start_matches('.');
-            let mut names = self.nearest(&word, &mut known.chain(DIRECTIVES.iter().map(|name| (2, *name, None))));
-            if is_mnemonic(bare) {
-                names = vec![(bare.to_string(), None)]; // `.bne`
-            }
-            return self.offer(&word, names, &format!("There is no directive called `{word}`"), plain);
+            let names = match is_mnemonic(bare) {
+                true => vec![(bare.to_string(), None)], // `.bne`
+                false => self.nearest(word, &[], &[COMMON_DIRECTIVES], DIRECTIVES),
+            };
+            return self.offer(word, names, &format!("There is no directive called `{word}`"), plain);
         }
         if let Some(word) = named("There is no register called `") {
-            return self.no_register(&word, plain);
+            return self.no_register(word, plain);
         }
         if let Some(word) = named("There is no `") {
             // `ldr x0, buf, 8` and `add x0, x1, n, y`: GAS stops at what follows
             // the name, before it or ld looks for that.
-            let after = self.find(&word, self.start).and_then(|(_, end)| self.code[end..].trim_start().strip_prefix(','));
+            let after = self.find(word).and_then(|(_, end)| from(self.code, end).trim_start().strip_prefix(','));
             let shift = |after: &str| assembler::is_modifier(after.trim(), true) && after.ends_with(|c: char| c.is_ascii_digit());
             self.server_takes_it |= word.starts_with('@') || server.starts_with("undefined ") && after.is_some_and(|after| !shift(after));
-            return self.no_name(&word, plain);
+            return self.no_name(word, plain);
         }
         let what = self.as_written(plain);
         self.follow(server, &what);
         self.sound(what)
     }
 
+    /// The statement at fault, from after its label to its comment.
+    fn statement(&self) -> &'a str {
+        from(self.code, self.start)
+    }
+
+    /// The first name of the program spelt so that is one of `kinds`.
+    fn named(&self, word: &str, kinds: &[Kind]) -> Option<&Name<'a>> {
+        self.names.iter().find(|name| name.text == word && kinds.contains(&name.kind))
+    }
+
+    /// Whether a line but the one at fault has `word`.
+    fn elsewhere(&self, word: &str) -> bool {
+        let has = |(line, text): (usize, &&str)| line != self.line && parts(m4::strip_comment(text)).contains(&word);
+        (1..).zip(&self.written).any(has)
+    }
+
     /// A line that is a macro's name alone, or a call of one: the statement at
     /// fault, one of several perhaps, stands where the macro is defined.
     fn by_macro(&self) -> Option<String> {
-        let statement = self.code[self.start..].trim();
-        let word = statement.split(|c| !is_part(c)).next()?;
-        let call = statement[word.len()..].is_empty() || statement[word.len()..].starts_with('(') && statement.ends_with(')');
-        let name = self.names.iter().find(|name| name.kind == Kind::Macro && name.text == word)?;
-        let told = format!(" `{word}` writes that line: look at its `define` on line {}.", name.line);
+        let word = *parts(self.statement()).first()?;
+        let rest = from(self.statement(), word.len());
+        let call = rest.is_empty() || rest.starts_with('(') && rest.ends_with(')');
+        let line = self.named(word, &[Kind::Macro])?.line;
+        let told = format!(" `{word}` writes that line: look at its `define` on line {line}.");
         (call && self.fix.is_none()).then_some(told)
     }
 
@@ -491,9 +518,9 @@ impl<'a> Reader<'a> {
         let in_words = |name: &&Name| {
             name.kind == Kind::Macro
                 && name.line < self.line
-                && what.contains(&format!("`{}`", name.body))
-                && find(self.code, name.text, self.start).is_some()
-                && find(self.code, name.body, self.start).is_none()
+                && quoted(what, "`").contains(&name.body)
+                && self.find(name.text).is_some()
+                && self.find(name.body).is_none()
         };
         let name = self.names.iter().find(in_words)?;
         Some(format!(" `{}` stands for `{}`: see its `define` on line {}.", name.text, name.body, name.line))
@@ -518,7 +545,6 @@ impl<'a> Reader<'a> {
     fn certain(&mut self, span: Span, new: &str) -> bool {
         let line = self.with(span, new);
         let (old, now) = (words(self.code), words(&line));
-        let letters = |line: &str| line.chars().filter(|c| is_part(*c)).collect::<String>();
         let same = letters(self.code) == letters(&line) || old.len() == now.len() && old.iter().zip(&now).all(|(a, b)| mends(a, b));
         same && says_something(&line) && self.is_only(&line, &old, &now) && self.builds(span, new) == Some(true)
     }
@@ -535,27 +561,25 @@ impl<'a> Reader<'a> {
         }
         // `[x1 1]` may be `[x11]` as well as `[x1, 1]`.
         for pair in tokens(self.code).windows(2) {
-            let span = (pair[0].0, pair[1].1);
-            let text = &self.code[span.0..span.1];
-            if let Some((a, b)) = text.split_once([' ', '\t']).filter(|_| pair[0].0 > self.start) {
-                let whole = format!("{a}{}", b.trim_start());
-                let words = a.ends_with(is_part) && b.trim_start().starts_with(is_part);
-                if words && self.with(span, &whole) != line && self.builds(span, &whole) == Some(true) {
+            let (a, b) = (cut(self.code, pair[0]), cut(self.code, pair[1]));
+            let blank = pair[0].1 < pair[1].0 && pair[0].0 > self.start;
+            if blank && a.ends_with(is_part) && b.starts_with(is_part) {
+                let (span, whole) = ((pair[0].0, pair[1].1), format!("{a}{b}"));
+                if self.with(span, &whole) != line && self.builds(span, &whole) == Some(true) {
                     return false;
                 }
             }
         }
         // One word after a slash may be a name that is misspelt.
-        let comment = &line[m4::strip_comment(line).len()..];
+        let comment = from(line, m4::strip_comment(line).len());
         if !comment.is_empty() && words(comment).len() < 2 {
             return false;
         }
         for (a, b) in old.iter().zip(now).filter(|(a, b)| old.len() == now.len() && a != b) {
             // A name that other lines have too is no slip of the hand, and
             // neither is `j_r` beside `i_r`.
-            let elsewhere = |(i, text): (usize, &&str)| i != self.line && find(m4::strip_comment(text), a, 0).is_some();
-            let one_letter = a.len() == b.len() && a.find('_') == Some(1) && a[1..] == b[1..];
-            if self.names.iter().any(|name| name.text == *b) && (one_letter || (1..).zip(&self.written).any(elsewhere)) {
+            let one_letter = a.len() == b.len() && a.find('_') == Some(1) && from(a, 1) == from(b, 1);
+            if self.named(b, ANY).is_some() && (one_letter || self.elsewhere(a)) {
                 return false;
             }
         }
@@ -564,20 +588,21 @@ impl<'a> Reader<'a> {
 
     /// A line the advice says to write has to get through too. Advice that
     /// does not hold stops before it.
-    fn sound(&mut self, what: String) -> String {
+    fn sound(&mut self, mut what: String) -> String {
         let Some((before, after)) = what.split_once("write `") else { return what };
         let mut parts = after.split('`');
         let mut line = parts.next().unwrap_or("").to_string();
         if parts.next() == Some(", then ") {
             line = format!("{line}\n{}", parts.next().unwrap_or(""));
         }
-        let first = line.split([' ', '(']).next().unwrap_or("");
+        let first = line.split(any_of(" (")).next().unwrap_or("");
         let whole = first != line && is_mnemonic(first) || first == "define";
-        if !whole || self.builds((self.start, self.code.len()), &line) != Some(false) {
-            return what;
+        let kept = before.trim_end_matches(any_of(" :,")).len();
+        if whole && self.builds((self.start, self.code.len()), &line) == Some(false) {
+            self.fix = None;
+            what.truncate(kept);
         }
-        self.fix = None;
-        before.trim_end_matches([' ', ':', ',']).to_string()
+        what
     }
 
     fn no_main(&mut self, plain: &str) -> String {
@@ -596,7 +621,7 @@ impl<'a> Reader<'a> {
 
     /// Mark `word` and offer `new` for it.
     fn fix_word(&mut self, word: &str, new: &str) {
-        if let Some(span) = self.find(word, 0) {
+        if let Some(span) = find(self.code, word, 0) {
             self.mend(span, new);
         }
     }
@@ -614,228 +639,230 @@ impl<'a> Reader<'a> {
             escaped = c == '\\' && !escaped;
         }
         let Some(start) = open else { return plain.to_string() };
-        let comment = self.code[start..].find("//");
-        let text = self.code[start..start + comment.unwrap_or(self.code.len() - start)].trim_end();
-        let span = (start, start + text.len());
+        let rest = from(self.code, start);
+        let comment = rest.find("//");
+        let text = cut(rest, (0, comment.unwrap_or(rest.len()))).trim_end();
+        let end = start + text.len();
         if text.ends_with('\'') && text.matches('\'').count() == 1 {
-            self.mend((span.1 - 1, span.1), "\"");
+            self.mend((end - 1, end), "\"");
             return "This text opens with a `\"` and ends with a `'`: put a `\"` there".to_string();
         }
-        self.mark = Some(span);
+        self.mark = Some((start, end));
         if comment.is_none() {
-            self.mend(span, &format!("{text}\""));
+            self.mend((start, end), &format!("{text}\""));
         }
         plain.to_string()
     }
 
     /// `.string Hello\n"`: the text has its closing quote only.
     fn open_string(&mut self) -> Option<String> {
-        let (word, text) = self.code[self.start..].split_once([' ', '\t'])?;
+        let (word, text) = self.statement().split_once(any_of(" \t"))?;
         let text = text.trim_start();
-        if !matches!(word, ".string" | ".asciz" | ".ascii") || text.matches('"').count() != 1 || !text.ends_with('"') {
+        if !matches!(word, ".string" | ".asciz" | ".ascii") || text.find('"').is_none_or(|at| at + 1 < text.len()) {
             return None;
         }
+        let first = *split(text, " \"").first()?;
         let start = self.code.len() - text.len();
-        let first = text.split([' ', '"']).next().filter(|first| !first.is_empty())?;
         self.mend((start, start + first.len()), &format!("\"{first}"));
         Some(format!("This text has no opening quote: put a `\"` before `{first}`"))
     }
 
     /// `%w1` and `$4`, as other assemblers write a register and a number.
     fn bare(&mut self) -> Option<String> {
-        let (start, end) = self.operands().into_iter().find(|&(start, _)| self.code[start..].starts_with(['%', '$']))?;
-        let word = self.code[start..end].trim_start_matches(['%', '$']);
+        let sign = any_of("%$");
+        let span = self.operands().into_iter().find(|&span| cut(self.code, span).starts_with(sign))?;
+        let text = cut(self.code, span);
+        let word = text.trim_start_matches(sign);
         if !assembler::is_register(word) && !word.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        let text = format!("Another assembler has the `{}` there, and this one does not: write `{word}`", &self.code[start..end - word.len()]);
-        self.mend((start, end), word);
-        Some(text)
+        self.mend(span, word);
+        let sign = cut(text, (0, text.len() - word.len()));
+        Some(format!("Another assembler has the `{sign}` there, and this one does not: write `{word}`"))
     }
 
     /// `i _r` and `. global`: a word with a blank in it.
     fn whole_word(&mut self) -> Option<String> {
-        let spans = tokens(self.code);
-        let (span, word) = spans.windows(2).find_map(|pair| {
-            let (a, b) = (&self.code[pair[0].0..pair[0].1], &self.code[pair[1].0..pair[1].1]);
+        for pair in tokens(self.code).windows(2) {
+            let (a, b) = (cut(self.code, pair[0]), cut(self.code, pair[1]));
+            if pair[0].1 == pair[1].0 {
+                continue;
+            }
             let word = format!("{a}{b}");
-            let known = |word: &str| assembler::is_register(word) || self.names.iter().any(|name| name.text == word);
+            let known = |word: &str| assembler::is_register(word) || self.named(word, ANY).is_some();
             let starts = pair[0].0 == self.start;
-            let statement = is_mnemonic(&word) || word == "define" || DIRECTIVES.contains(&word.as_str());
-            let called = self.code[self.start..].starts_with("bl") && self.desk.host.lookup(&word).is_some();
+            let statement = starts && (is_mnemonic(&word) || word == "define" || DIRECTIVES.contains(&word.as_str()));
+            let called = self.statement().starts_with("bl") && self.desk.host.lookup(&word).is_some();
             // The name of this line, which another line has in one piece.
-            let label = starts && self.code[pair[1].1..].trim_start().starts_with([':', '=']) && {
-                let named = |(line, text): (usize, &&str)| line != self.line && find(m4::strip_comment(text), &word, 0).is_some();
-                (1..).zip(&self.written).any(named)
-            };
-            let fits = !known(a) && !known(b) && (starts && statement || label || !is_mnemonic(a) && (known(&word) || called));
-            (pair[0].1 < pair[1].0 && fits).then_some(((pair[0].0, pair[1].1), word))
-        })?;
-        self.mend(span, &word);
-        Some(format!("A blank has come into `{word}`: write it as one word"))
+            let label = starts && from(self.code, pair[1].1).trim_start().starts_with(any_of(":=")) && self.elsewhere(&word);
+            if !known(a) && !known(b) && (statement || label || !is_mnemonic(a) && (known(&word) || called)) {
+                self.mend((pair[0].0, pair[1].1), &word);
+                return Some(format!("A blank has come into `{word}`: write it as one word"));
+            }
+        }
+        None
     }
 
     /// `.skip 4 the count`: a note with no `//` before it, or with another mark.
     fn note(&mut self) -> Option<String> {
-        let spans = tokens(self.code);
-        let plain = |&&(start, end): &&Span| {
-            let word = &self.code[start..end];
+        let (mut words, mut at) = (0, self.code.len());
+        for &(start, end) in tokens(self.code).iter().rev() {
+            let word = cut(self.code, (start, end));
             let known = is_mnemonic(word) || assembler::is_modifier(word, true) || assembler::is_register(word);
-            start > self.start && word.bytes().all(|b| b.is_ascii_alphabetic()) && !known && self.names.iter().all(|name| name.text != word)
-        };
-        let words = spans.iter().rev().take_while(plain).count();
-        let (at, _) = *spans.get(spans.len() - words)?;
-        let before = self.code[..at].trim_end();
-        let from = before.trim_end_matches(['/', '#', '-']).len();
-        let text = &self.code[at..];
-        let commented = format!("// {text}");
-        if words < 2 || before.ends_with(',') || self.builds((from, self.code.len()), &commented) != Some(true) {
+            if start <= self.start || !word.bytes().all(|b| b.is_ascii_alphabetic()) || known || self.named(word, ANY).is_some() {
+                break;
+            }
+            (words, at) = (words + 1, start);
+        }
+        let before = cut(self.code, (0, at)).trim_end();
+        let start = before.trim_end_matches(any_of("/#-")).len();
+        let commented = format!("// {}", from(self.code, at));
+        if words < 2 || before.ends_with(',') || self.builds((start, self.code.len()), &commented) != Some(true) {
             return None;
         }
-        if from < before.len() {
-            self.mend((from, before.len()), "//");
+        self.slashes(start, before.len(), at);
+        Some(format!("A comment starts with two slashes: write `{commented}`"))
+    }
+
+    /// Put `//` in place of the marks from `start` to `end`, or mark the note
+    /// at `at` when it has none.
+    fn slashes(&mut self, start: usize, end: usize, at: usize) {
+        if start < end {
+            self.mend((start, end), "//");
         } else {
             self.mark = Some((at, self.code.len()));
         }
-        Some(format!("A comment starts with two slashes: write `{commented}`"))
     }
 
     /// `add w0, w1; w2`: a `;` where a comma goes, which opens a comment.
     fn cut_off(&mut self) -> Option<String> {
-        let rest = self.raw[self.code.len()..].trim_start().strip_prefix(';')?;
+        let rest = from(self.raw, self.code.len()).trim_start().strip_prefix(';')?;
         let end = (self.code.len(), self.code.len());
-        let whole = format!(",{}", m4::strip_comment(rest));
-        if self.builds(end, &whole) != Some(true) {
+        if self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
             return None;
         }
-        self.mark = Some((self.raw.len() - rest.len() - 1, self.raw.len() - rest.len()));
+        let at = self.raw.len() - rest.len();
+        self.mark = Some((at - 1, at));
         Some("A `;` opens a comment, so the line ends before it: a comma goes there".to_string())
     }
 
     /// A name whose `define` puts nothing in its place: `define(i_r,, w19)`.
     fn empty_name(&mut self) -> Option<String> {
-        let nothing = |name: &&Name| name.kind == Kind::Macro && name.body.is_empty() && name.line < self.line;
-        let name = self.names.iter().filter(nothing).find(|name| self.find(name.text, self.start).is_some())?;
-        let text = format!("`{0}` stands for nothing: look at its `define` on line {1}, which goes as in `define({0}, w19)`", name.text, name.line);
-        self.mark = self.find(name.text, self.start);
-        Some(text)
+        let nothing = |name: &&Name| {
+            name.kind == Kind::Macro && name.body.is_empty() && name.line < self.line && self.find(name.text).is_some()
+        };
+        let &Name { text, line, .. } = self.names.iter().find(nothing)?;
+        self.mark = self.find(text);
+        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes as in `define({text}, w19)`"))
     }
 
     /// `mov x0, eval(16 + 8)`: a word of m4 that the server's m4 knows.
     fn of_m4(&mut self) -> Option<String> {
-        let calls = |&(start, end): &Span| {
-            self.code[end..].starts_with('(') && M4_WORDS.split(' ').any(|word| *word == self.code[start..end])
-        };
-        let (start, end) = tokens(self.code).into_iter().find(calls)?;
-        self.mark = Some((start, end));
+        let call = |&(start, end): &Span| from(self.code, end).starts_with('(') && listed(M4_WORDS, cut(self.code, (start, end)));
+        let span = tokens(self.code).into_iter().find(call)?;
+        self.mark = Some(span);
         self.server_takes_it = true;
-        let word = &self.code[start..end];
-        let value = if "eval incr decr len index".split(' ').any(|known| known == word) { ": write what it comes to" } else { "" };
+        let word = cut(self.code, span);
+        let value = if listed("eval incr decr len index", word) { ": write what it comes to" } else { "" };
         Some(format!("`{word}` is a word of m4 that works on the servers and not in the playground{value}"))
     }
 
     /// `bl, printf`
     fn comma_first(&mut self) -> Option<String> {
-        let statement = self.code[self.start..].trim_end();
-        let (word, rest) = statement.split_at(statement.find(|c| !is_part(c))?);
-        let operands = rest.trim_start().strip_prefix(',')?;
+        let (word, operands) = self.statement().split_once(',')?;
+        let word = word.trim_end();
         if !is_mnemonic(word) || operands.trim().is_empty() {
             return None;
         }
-        let end = self.start + statement.len() - operands.len();
-        let blank = if operands.starts_with([' ', '\t']) { "" } else { " " };
-        self.mend((self.start, end), &format!("{word}{blank}"));
+        let blank = if operands.starts_with(any_of(" \t")) { "" } else { " " };
+        self.mend((self.start, self.code.len() - operands.len()), &format!("{word}{blank}"));
         Some(format!("No comma goes after the instruction's name: write `{word} {}`", operands.trim()))
     }
 
     /// `[sp], 16!`, which GAS takes with a warning.
     fn last_bang(&mut self) -> Option<String> {
-        let statement = self.code[self.start..].trim_end().strip_suffix('!')?;
-        let (_, number) = statement.rsplit_once("],").filter(|(_, number)| !number.contains(['[', ']']))?;
-        let end = self.start + statement.len();
-        self.mend((end - number.trim_start().len(), end + 1), number.trim());
+        let statement = self.statement().strip_suffix('!')?;
+        let number = from(statement, statement.rfind(']')? + 1).strip_prefix(',').filter(|number| !number.contains('['))?;
+        let end = self.code.len();
+        self.mend((end - 1 - number.trim_start().len(), end), number.trim());
         self.server_takes_it = true;
         Some(format!("An address with its number after the `]` takes no `!`: write `{statement}`"))
     }
 
     /// `sum_r = sum_r + w9` and `i_r += 1`: C, where an instruction goes.
     fn as_in_c(&mut self) -> Option<String> {
-        let statement = self.code[self.start..].trim();
-        let spans = tokens(statement);
-        let parts: Vec<&str> = spans.iter().map(|&(start, end)| &statement[start..end]).collect();
-        let (to, rest) = parts.split_first()?;
-        let known = |word: &str| self.names.iter().any(|name| name.text == word);
-        match (*to, rest) {
-            ("ldr", ["=", label, ",", to]) => {
-                return Some(format!("`ldr` takes the register first: write `ldr {to}, ={label}`"));
+        let statement = (self.start, self.code.len());
+        let words = parts(self.statement());
+        let address = |to: &str, label: &str| format!("ldr {to}, ={label}");
+        let opening;
+        let (reason, right) = match *words.as_slice() {
+            ["ldr", "=", label, ",", to] => ("`ldr` takes the register first", address(to, label)),
+            ["adrp", to, ",", "=", label] => ("Only `ldr` takes an `=`", address(to, label)),
+            [name, equ, ref value @ ..] if equ.eq_ignore_ascii_case("equ") && !value.is_empty() => {
+                ("A name gets its value with an `=`", format!("{name} = {}", value.join(" ")))
             }
-            ("adrp", [to, ",", "=", label]) => {
-                return Some(format!("Only `ldr` takes an `=`: write `ldr {to}, ={label}`"));
+            ["ldr", to, ",", label, "="] => {
+                self.mend(statement, &address(to, label));
+                ("The `=` goes before the name", address(to, label))
             }
-            (name, [equ, value @ ..]) if equ.eq_ignore_ascii_case("equ") && !value.is_empty() => {
-                return Some(format!("A name gets its value with an `=`: write `{name} = {}`", value.join(" ")));
+            ["ldr", to, ",", mark @ ("&" | "#"), label] if self.named(label, ANY).is_some() => {
+                opening = format!("The address of `{label}` goes in with an `=`, not a `{mark}`");
+                (&*opening, address(to, label))
             }
-            ("ldr", [to, ",", label, "="]) => {
-                let right = format!("ldr {to}, ={label}");
-                self.mend((self.start, self.start + statement.len()), &right);
-                return Some(format!("The `=` goes before the name: write `{right}`"));
-            }
-            ("ldr", [to, ",", mark @ ("&" | "#"), label]) if known(label) => {
-                return Some(format!("The address of `{label}` goes in with an `=`, not a `{mark}`: write `ldr {to}, ={label}`"));
-            }
-            (name, [to, ",", "*", from]) if name.starts_with("ldr") || name == "mov" => {
+            [name, to, ",", "*", from] if name.starts_with("ldr") || name == "mov" => {
                 self.server_takes_it |= name != "mov"; // GAS names the `*` of a load
-                return Some(format!("What a register points at goes in square brackets: write `ldr {to}, [{from}]`"));
+                ("What a register points at goes in square brackets", format!("ldr {to}, [{from}]"))
             }
-            _ => {}
-        }
-        let holds = |word: &str| self.names.iter().any(|name| name.text == word && name.kind == Kind::Register);
-        if !assembler::is_register(to) && !holds(to) {
-            return None;
-        }
-        let (from, op, by) = match rest {
-            ["=", value] => (*value, None, ""),
-            ["=", from, op, by] => (*from, Some(*op), *by),
-            ["=", from, "<", "<", by] => (*from, Some("<<"), *by),
-            ["=", from, ">", ">", by] => (*from, Some(">>"), *by),
-            [op, "=", by] => (*to, Some(*op), *by),
-            ["+", "+"] | ["-", "-"] => (*to, Some(rest[0]), "1"),
-            ["=", ..] => ("", None, ""),
+            [to, ref rest @ ..] if assembler::is_register(to) || self.named(to, &[Kind::Register]).is_some() => {
+                let (from, op, by) = match *rest {
+                    ["=", value] => (value, "", ""),
+                    ["=", from, op, by] => (from, op, by),
+                    ["=", from, "<", "<", by] => (from, "<<", by),
+                    ["=", from, ">", ">", by] => (from, ">>", by),
+                    [op, "=", by] => (to, op, by),
+                    ["+", "+"] | ["-", "-"] => (to, rest[0], "1"),
+                    ["=", ..] => ("", "=", ""),
+                    _ => return None,
+                };
+                self.mark = Some(statement);
+                opening = format!("`{to}` is a register, and an instruction gives it its value");
+                let name = match op {
+                    "" => "mov",
+                    "+" => "add",
+                    "-" => "sub",
+                    "*" => "mul",
+                    "/" => "sdiv",
+                    "&" => "and",
+                    "|" => "orr",
+                    "^" => "eor",
+                    "<<" => "lsl",
+                    ">>" => "asr",
+                    _ => return Some(format!("{opening}, one step to a line")),
+                };
+                let comma = if by.is_empty() { "" } else { ", " };
+                (&*opening, format!("{name} {to}, {from}{comma}{by}"))
+            }
             _ => return None,
         };
-        let name = match op {
-            None => "mov",
-            Some("+") => "add",
-            Some("-") => "sub",
-            Some("*") => "mul",
-            Some("/") => "sdiv",
-            Some("&") => "and",
-            Some("|") => "orr",
-            Some("^") => "eor",
-            Some("<<") => "lsl",
-            Some(">>") => "asr",
-            Some(_) => "",
-        };
-        self.mark = Some((self.start, self.start + statement.len()));
-        let opening = format!("`{to}` is a register, and an instruction gives it its value");
-        Some(match (name, op) {
-            ("", _) | (_, None) if from.is_empty() || name.is_empty() => format!("{opening}, one step to a line"),
-            (_, None) => format!("{opening}: write `mov {to}, {from}`"),
-            _ => format!("{opening}: write `{name} {to}, {from}, {by}`"),
-        })
+        Some(format!("{reason}: write `{right}`"))
     }
 
     /// A character of a web page or a PDF where the assembler reads none.
     fn stray_character(&mut self) -> Option<String> {
         let mut in_string = false;
         let mut last = ' ';
-        let mut stray = self.code.char_indices().filter(|(_, c)| {
-            in_string ^= *c == '"' && last != '\\';
-            last = *c;
-            !c.is_ascii() && !in_string
-        });
-        let (start, first) = stray.next()?;
-        let end = stray.last().unwrap_or((start, first));
+        let mut stray = None;
+        let mut end = 0;
+        for (at, c) in self.code.char_indices() {
+            in_string ^= c == '"' && last != '\\';
+            last = c;
+            if !c.is_ascii() && !in_string {
+                stray = stray.or(Some((at, c)));
+                end = at + c.len_utf8();
+            }
+        }
+        let (start, first) = stray?;
+        let one = (start, start + first.len_utf8());
         let plain = |c: char| match c {
             '\u{201c}' | '\u{201d}' => Some(("a curly quote", "\"")),
             '\u{2018}' | '\u{2019}' => Some(("a curly quote", "'")),
@@ -844,7 +871,7 @@ impl<'a> Reader<'a> {
             _ => None,
         };
         let Some((name, key)) = plain(first) else {
-            self.mark = Some((start, start + first.len_utf8()));
+            self.mark = Some(one);
             let seen = if first.is_alphanumeric() { format!("`{first}`, ") } else { String::new() };
             return Some(format!(
                 "This line has a character the assembler does not read: {seen}U+{:04X}. Type the line again: text from \
@@ -852,14 +879,16 @@ impl<'a> Reader<'a> {
                 first as u32
             ));
         };
-        let span = (start, end.0 + end.1.len_utf8());
-        let typed: String = self.code[span.0..span.1]
-            .chars()
-            .map(|c| plain(c).and_then(|(_, key)| key.chars().next()).unwrap_or(c))
-            .collect();
-        self.mend(span, &typed);
+        let mut typed = String::new();
+        for c in cut(self.code, (start, end)).chars() {
+            match plain(c) {
+                Some((_, key)) => typed.push_str(key),
+                None => typed.push(c),
+            }
+        }
+        self.mend((start, end), &typed);
         if self.fix.is_none() {
-            self.mark = Some((start, start + first.len_utf8()));
+            self.mark = Some(one);
         }
         let key = if key == " " { "a space with the space bar".to_string() } else { format!("a plain `{key}`") };
         Some(format!("This is {name} from a web page or a PDF, which the assembler does not read. Type {key} there"))
@@ -868,93 +897,85 @@ impl<'a> Reader<'a> {
     /// `DEFINE(` or `defin(`: m4 passes it by, and the assembler trips over
     /// whatever follows. And `define i_r, w19`, or with the `(` left out.
     fn nearly_define(&mut self) -> Option<String> {
-        let statement = &self.code[self.start..];
-        let misspelt = statement.split_once('(').is_some_and(|(word, _)| !word.contains([' ', '\t']));
-        if let Some(rest) = statement.strip_prefix("define").filter(|_| !misspelt) {
-            let inside = rest.trim_start_matches([' ', '\t', '(', '[', '{']).trim_end_matches([')', ']', '}', ' ', '\t']);
-            let split = inside.split([' ', '\t', ',']).filter(|word| !word.is_empty()).collect::<Vec<_>>();
-            if let [name, body] = split.as_slice() {
+        let statement = self.statement();
+        let word = statement.split_once('(').map_or("", |(word, _)| word);
+        let word = if word.contains(any_of(" \t")) { "" } else { word };
+        if let Some(rest) = statement.strip_prefix("define").filter(|_| word.is_empty()) {
+            let inside = rest.trim_start_matches(any_of(" \t([{")).trim_end_matches(any_of(")]} \t"));
+            if let [name, body] = *split(inside, " \t,").as_slice() {
                 let right = format!("define({name}, {body})");
                 self.mend((self.start, self.code.len()), &right);
                 return Some(format!("A `define` has its `(` right after the word and a `)` at the end: write `{right}`"));
             }
         }
-        let (word, _) = self.code[self.start..].split_once('(')?;
-        if word == "define" || word.contains([' ', '\t']) {
+        if word == "define" {
             return None;
         }
-        apart(word, "define", 2)?;
-        let capitals = if word.eq_ignore_ascii_case("define") { ", and capitals count" } else { "" };
-        let text = format!("There is no `{word}` in m4{capitals}. Did you mean `define`?");
+        let capitals = if apart(word, "define", 2)? == 0 { ", and capitals count" } else { "" };
         self.fix_word(word, "define");
-        Some(text)
+        Some(format!("There is no `{word}` in m4{capitals}. Did you mean `define`?"))
     }
 
     /// `word` stands where an instruction goes, and is none.
     fn no_instruction(&mut self, word: &str, plain: &str) -> String {
-        let function = |name: &Name| name.text == word && name.kind == Kind::Code;
-        if self.code.trim_end().ends_with('{') {
+        let statement = self.statement();
+        if statement.ends_with('{') {
             return format!("A function starts with its name and a colon: write `{word}:`"); // `main() {`
         }
-        if self.desk.host.lookup(word).is_some() || self.names.iter().any(function) {
-            if self.code[self.start..].trim() == word {
+        if self.desk.host.lookup(word).is_some() || self.named(word, &[Kind::Code]).is_some() {
+            if statement == word {
                 self.fix_word(word, &format!("bl {word}"));
             }
             return format!("`{word}` is a function, and `bl` is what calls one: write `bl {word}`");
         }
-        let register = |name: &Name| name.text == word && name.kind == Kind::Register;
-        if assembler::is_register(word) || self.names.iter().any(register) {
-            let typed = self.code[self.start..].split_whitespace().next().unwrap_or(word).to_string();
-            let known = COMMON.split(' ').map(|name| (1, name, None));
-            let names = self.nearest(&typed, &mut known.into_iter());
+        if assembler::is_register(word) || self.named(word, &[Kind::Register]).is_some() {
+            let typed = split(statement, " \t").first().copied().unwrap_or(word);
+            let names = self.nearest(typed, &[], &[COMMON, COMMON_DIRECTIVES], &[]);
             let text = format!("`{typed}` is a register, and a line starts with what to do: `mov`, `add` and so on");
-            return self.offer(&typed, names, &text, &text);
+            return self.offer(typed, names, &text, &text);
         }
-        if let ("mod" | "rem" | "modulo", [to, a, b]) = (word.to_lowercase().as_str(), self.operands().as_slice()) {
-            let [to, a, b] = [to, a, b].map(|&(start, end)| &self.code[start..end]);
+        let small = word.to_lowercase();
+        if let ("mod" | "rem" | "modulo", [to, a, b]) = (small.as_str(), self.operands().as_slice()) {
+            let [to, a, b] = [to, a, b].map(|span| cut(self.code, *span));
             let q = self.free(if self.is_wide(to) { 'x' } else { 'w' });
             return format!(
                 "No instruction gives a remainder. Divide, then take the whole parts away: write \
                  `sdiv {q}, {a}, {b}`, then `msub {to}, {q}, {b}, {a}`"
             );
         }
-        if let Some((_, text)) = NOT_HERE.iter().find(|(other, _)| *other == word.to_lowercase()) {
+        if let Some(text) = second(NOT_HERE, &small) {
             return text.to_string();
         }
         if word.ends_with(':') {
             return format!("`{word}` is no name for a line: a name has letters, digits and _ only");
         }
         let opening = format!("There is no instruction called `{word}`");
-        if let Some((_, name)) = OTHER_NAMES.iter().find(|(other, _)| *other == word.to_lowercase()) {
+        if let Some(name) = second(OTHER_NAMES, &small) {
             self.fix_word(word, name);
             return format!("{opening}. Did you mean `{name}`?");
         }
-        let statement = self.code[self.start..].trim();
         // `STR-S = 24`
         let name = statement.split_once('=').map_or("", |(name, _)| name.trim());
-        if name.contains(is_part) && !name.chars().all(is_part) && !name.contains([' ', '\t', ',', '[', '"']) {
-            self.mark = self.find(name, self.start);
+        if name.contains(is_part) && !name.chars().all(is_part) && !name.contains(any_of(" \t,[\"")) {
+            self.mark = self.find(name);
             return format!("`{name}` cannot be a name: a name has letters, digits and _ only");
         }
         if let Some(name) = statement.strip_suffix(':').filter(|name| name.contains(' ')) {
-            self.mark = Some((self.start, self.start + statement.len()));
-            let joined = name.split_whitespace().collect::<Vec<_>>().join("_");
-            return format!("The name of a line has no blank in it: `{joined}:`");
+            self.mark = Some((self.start, self.code.len()));
+            return format!("The name of a line has no blank in it: `{}:`", split(name, " \t").join("_"));
         }
-        // `.text` is no use of the name `text`.
-        let uses = |text: &str| tokens(text).iter().any(|&(start, end)| text[start..end] == *word);
-        let named = (1..).zip(&self.written).any(|(line, text)| line != self.line && uses(m4::strip_comment(text)));
+        let named = self.elsewhere(word);
         // A directive without its dot, unless a `bl fill` says that `fill` is a label.
         let dotted = format!(".{word}");
         if DIRECTIVES.contains(&dotted.as_str()) && !(named && statement == word) {
             return self.offer(word, vec![(dotted, None)], &opening, plain);
         }
         // Code that names it, or an instruction after it, says it is a label.
-        let next = self.code[self.start..].split_whitespace().nth(1).unwrap_or("");
+        let next = split(statement, " \t").get(1).copied().unwrap_or("");
         if named || DIRECTIVES.contains(&next) || is_mnemonic(next) {
             let label = format!("{word}:");
             if statement.strip_prefix(word) == Some("()") {
-                self.mend((self.start, self.start + statement.len()), &label);
+                self.mend((self.start, self.code.len()), &label);
             } else {
                 self.fix_word(word, &label);
             }
@@ -962,23 +983,18 @@ impl<'a> Reader<'a> {
                 return format!("{opening}. The name of a line ends with a colon: write `{label}`");
             }
         }
-        let prose = tokens(&self.code[self.start..]);
-        let is_word = |&(start, end): &Span| self.code[self.start..][start..end].bytes().all(|b| b.is_ascii_alphabetic());
-        let plain = if prose.len() > 3 && prose[..3].iter().all(is_word) {
-            format!("There is no instruction called `{word}`. If this line is a note, start it with `//`")
-        } else {
-            plain.to_string()
-        };
-        let own = self.names.iter().filter(|name| name.kind == Kind::Macro).map(|name| (0, name.text, Some(name.line)));
-        let known = COMMON.split(' ').map(|name| (1, name, None));
-        let rare: Vec<String> = SUPPORTED_MNEMONICS.iter().chain(DIRECTIVES).map(|name| name.to_lowercase()).collect();
-        let names = self.nearest(word, &mut own.chain(known).chain(rare.iter().map(|name| (2, name.as_str(), None))));
-        let what = self.offer(word, names, &opening, &plain);
+        let is_word = |word: &&str| word.bytes().all(|b| b.is_ascii_alphabetic());
+        let note = format!("{opening}. If this line is a note, start it with `//`");
+        let prose = parts(statement);
+        let plain = if prose.len() > 3 && prose.iter().take(3).all(is_word) { &note } else { plain };
         // A rare one that is as near is not named, and leaves the other a guess.
+        let rare = [SUPPORTED_MNEMONICS, DIRECTIVES].concat();
+        let names = self.nearest(word, &[Kind::Macro], &[COMMON, COMMON_DIRECTIVES], &rare);
+        let what = self.offer(word, names, &opening, plain);
         if let (Some(fix), Some(span)) = (self.fix.clone(), self.mark) {
-            let near = apart(word, &fix, reach(word));
-            let as_near = |name: &&String| **name != fix && apart(word, name, reach(word)) == near;
-            if rare.iter().filter(as_near).any(|name| self.builds(span, name) == Some(true)) {
+            let near = apart(word, &fix, 2);
+            let as_near = |name: &&&str| !name.eq_ignore_ascii_case(&fix) && apart(word, name, 2) == near;
+            if rare.iter().filter(as_near).any(|name| self.builds(span, &name.to_lowercase()) == Some(true)) {
                 self.fix = None;
             }
         }
@@ -993,21 +1009,19 @@ impl<'a> Reader<'a> {
         let opening = format!("There is no register called `{word}`");
         let respelt = respelt(word);
         // `define(len_r, r20)`: the word stands in the define.
-        if self.find(word, self.start).is_none() {
-            let numbers = plain.split_once(". ").map_or("", |(_, rest)| rest);
-            let meant: Vec<String> = respelt.iter().map(|name| format!("`{name}`")).collect();
-            return match meant.is_empty() {
-                true if numbers.starts_with("The numbers") => plain.to_string(),
-                true => opening,
-                false => format!("{opening}. Did you mean {}?", meant.join(" or ")),
+        if self.find(word).is_none() {
+            let numbers = plain.contains(". The numbers");
+            return match respelt.as_slice() {
+                [] if numbers => plain.to_string(),
+                [] => opening,
+                [(name, _)] => format!("{opening}. Did you mean `{name}`?"),
+                [(a, _), (b, _), ..] => format!("{opening}. Did you mean `{a}` or `{b}`?"),
             };
         }
         if !respelt.is_empty() {
-            return self.offer(word, respelt.into_iter().map(|name| (name, None)).collect(), &opening, plain);
+            return self.offer(word, respelt, &opening, plain);
         }
-        let own = self.names.iter().filter(|name| name.kind == Kind::Register);
-        let own = own.map(|name| (0, name.text, Some(name.line)));
-        let names = self.nearest(word, &mut own.chain(NAMED_REGISTERS.iter().map(|name| (1, *name, None))));
+        let names = self.nearest(word, &[Kind::Register], &[NAMED_REGISTERS], &[]);
         let register = self.register_for(word).unwrap_or_else(|| self.free('w'));
         let own_line = format!("define({word}, {register})");
         if m4::parse_define(&own_line).is_none() {
@@ -1015,7 +1029,7 @@ impl<'a> Reader<'a> {
         }
         let mut what = self.offer(word, names, &opening, &plain.replace(&format!("define({word}, w19)"), &own_line));
         // One name is near, and the word may still be a name of its own.
-        if self.fix.is_none() && what.matches("Did you mean").count() == 1 && !what.contains(" or `") && !what.contains("Capitals") {
+        if self.fix.is_none() && what.contains("Did you mean") && !what.contains(" or `") && !what.contains("Capitals") {
             what.push_str(&format!(" If `{word}` is to be another register, write a line such as `{own_line}` above."));
         }
         what
@@ -1026,68 +1040,67 @@ impl<'a> Reader<'a> {
         if let Some(text) = self.defined_below(word) {
             return text;
         }
-        let statement = &self.code[self.start..];
-        let mnemonic = statement.split_whitespace().next().unwrap_or("").to_lowercase();
+        let statement = self.statement();
+        let first = split(statement, " \t").first().copied().unwrap_or("");
+        let mnemonic = first.to_lowercase();
         let call = mnemonic == "bl";
+        self.mark = self.find(word);
         if assembler::is_register(word) {
             if let Some((name, _)) = statement.split_once('=').filter(|(_, value)| value.trim() == word) {
-                let right = format!("define({}, {word})", name.trim());
                 self.mark = Some((self.start, self.code.len()));
-                return format!("A register gets its name from m4: write `{right}`");
+                return format!("A register gets its name from m4: write `define({}, {word})`", name.trim());
             }
             if matches!(mnemonic.as_str(), "b" | "bl") {
                 let through = if call { "blr" } else { "br" };
-                self.fix_word(&statement[..mnemonic.len()], through);
+                self.fix_word(first, through);
                 return format!("`{mnemonic}` takes a name: to go to the address in `{word}`, write `{through} {word}`");
             }
-        }
-        if assembler::is_register(word) {
-            self.mark = self.find(word, self.start);
             return format!("`{word}` is a register, and none can stand here");
         }
         // `x = 3 / three`: a comment that has lost a slash.
-        let slashed = |&(at, _): &Span| self.code[..at].trim_end().ends_with('/');
-        if let Some((at, _)) = self.find(word, self.start).filter(slashed) {
-            let slash = self.code[..at].trim_end().len() - 1;
-            self.mend((slash, slash + 1), "//");
+        let before = cut(self.code, (0, self.mark.map_or(0, |(at, _)| at))).trim_end();
+        if before.ends_with('/') {
+            self.mend((before.len() - 1, before.len()), "//");
             if self.fix.is_some() {
-                return format!("A comment starts with two slashes: write `// {}`", &self.code[at..]);
+                return format!("A comment starts with two slashes: write `// {}`", from(self.code, before.len()).trim_start());
             }
         }
         let to_code = call || mnemonic.starts_with('b') || mnemonic.starts_with("cb") || mnemonic.starts_with("tb");
-        let theirs = call && NOT_OURS.split(' ').any(|name| name == word);
-        if theirs {
-            self.mark = self.find(word, self.start);
+        if call && listed(NOT_OURS, word) {
+            self.mark = self.find(word);
             self.server_takes_it = true;
             return format!("`{word}` is a function of the C library that the playground does not have");
         }
-        let place = if call { "in this program or in the C library" } else { "in this program" };
-        let opening = format!("There is no `{word}` {place}");
-        let ours = if call { "in this program, or among the C functions the playground has" } else { place };
-        let plain = plain.replacen("in this program", ours, 1);
-        // `cmp w0, a`
-        let plain = if word.len() == 1 && !to_code {
-            plain.replace("write the number itself", &format!("write the number itself, or `'{word}'` for the character"))
-        } else {
-            plain
-        };
-        // The course's names for registers end so.
-        let register = if !to_code && word.ends_with("_r") { self.register_for(word) } else { None };
-        let plain = register.map_or(plain, |register| {
-            format!("{opening}. To give a register that name, write a line such as `define({word}, {register})` above")
-        });
-        let respelt = respelt(word);
-        if !to_code && !respelt.is_empty() {
-            return self.offer(word, respelt.into_iter().map(|name| (name, None)).collect(), &opening, &plain);
+        let opening = format!("There is no `{word}` in this program{}", if call { " or in the C library" } else { "" });
+        let mut plain = plain.to_string();
+        if call {
+            plain = plain.replace("in this program", "in this program, or among the C functions the playground has");
         }
-        let own = self.names.iter().filter(|name| !to_code || name.kind == Kind::Code);
-        let own = own.map(|name| (0, name.text, Some(name.line)));
+        if !to_code {
+            // `cmp w0, a`
+            if word.len() == 1 {
+                plain = plain.replace("write the number itself", &format!("write the number itself, or `'{word}'` for the character"));
+            }
+            // The course's names for registers end so.
+            let register = if word.ends_with("_r") { self.register_for(word) } else { None };
+            if let Some(register) = register {
+                plain = format!("{opening}. To give a register that name, write a line such as `define({word}, {register})` above");
+            }
+            let respelt = respelt(word);
+            if !respelt.is_empty() {
+                return self.offer(word, respelt, &opening, &plain);
+            }
+        }
         let host = self.desk.host;
-        let library = host.names().filter(|name| call && !name.starts_with('_'));
-        let registers = NAMED_REGISTERS.iter().chain(&["stdin", "stdout", "stderr"]).copied().filter(|_| !to_code);
-        let names = self.nearest(word, &mut own.chain(library.chain(registers).map(|name| (1, name, None))));
+        let library: Vec<&str> = host.names().filter(|name| !name.starts_with('_')).collect();
+        let known: &[&str] = match (call, to_code) {
+            (true, _) => &library,
+            (_, true) => &[],
+            _ => &[NAMED_REGISTERS, "stdin stdout stderr"],
+        };
+        let names = self.nearest(word, if to_code { &[Kind::Code] } else { ANY }, known, &[]);
         let mut what = self.offer(word, names, &opening, &plain);
-        if self.fix.as_ref().is_some_and(|name| call && IN_LIBM.split(' ').any(|math| math == name)) {
+        if self.fix.as_ref().is_some_and(|name| call && listed(IN_LIBM, name)) {
             what.push_str(" On the servers gcc finds it with `-lm` at the end of its line.");
         }
         what
@@ -1098,54 +1111,51 @@ impl<'a> Reader<'a> {
     fn defined_below(&mut self, word: &str) -> Option<String> {
         // C's `#define`, which is a comment here.
         for (line, text) in (1..).zip(&self.written) {
-            let mut parts = text.split_whitespace().skip_while(|part| *part == "#");
-            if let (Some("#define" | "define"), Some(name), Some(body)) = (parts.next(), parts.next(), parts.next()) {
-                if text.trim_start().starts_with('#') && name == word {
-                    self.mark = self.find(word, self.start);
+            let text = text.trim_start();
+            if let ["#define", name, body, ..] | ["#", "define", name, body, ..] = *split(text, " \t").as_slice() {
+                if name == word {
+                    self.mark = self.find(word);
                     return Some(format!(
                         "`{word}` gets its meaning from C's `#define` on line {line}, which is a comment here: it goes as \
                          `define({word}, {body})`"
                     ));
                 }
             }
-            if text.trim_start().starts_with(&format!("define('{word}")) {
-                self.mark = self.find(word, self.start);
+            if text.strip_prefix("define('").is_some_and(|text| text.starts_with(word)) {
+                self.mark = self.find(word);
                 return Some(format!(
                     "The `define` on line {line} has quotes round `{word}` that m4 does not take: a name goes without any, \
                      as in `define({word}, w19)`"
                 ));
             }
         }
-        let put_in = |name: &&Name| name.text == word && matches!(name.kind, Kind::Register | Kind::Macro);
-        let at = self.names.iter().find(put_in)?.line;
-        let (start, end) = self.find(word, self.start)?;
-        if at > self.line {
+        let &Name { line, body, .. } = self.named(word, &[Kind::Register, Kind::Macro])?;
+        let (start, end) = self.find(word)?;
+        if line > self.line {
             return Some(format!(
-                "`{word}` gets its meaning on line {at}, below this line, and m4 reads from the top: move that \
+                "`{word}` gets its meaning on line {line}, below this line, and m4 reads from the top: move that \
                  `define` up, above this line"
             ));
         }
-        let Some(hash) = self.code[..start].rfind('#') else {
+        let Some(hash) = cut(self.code, (0, start)).rfind('#') else {
             self.mark = Some((start, end));
-            let body = self.names.iter().find(put_in)?.body;
-            return Some(format!("`{word}` stands for `{body}`, by its `define` on line {at}, and that cannot go here"));
+            return Some(format!("`{word}` stands for `{body}`, by its `define` on line {line}, and that cannot go here"));
         };
         self.mend((hash, end), word);
         Some(format!("After a `#`, m4 puts nothing in for a name: write `{word}` without the `#`"))
     }
 
-    /// The names nearest to `word`, all of them as near. They come ranked, the
-    /// program's own (0) before the everyday ones (1), and a rare one (2) is
-    /// taken only when no other is as near. One of the program's own has its
-    /// line.
-    fn nearest(&self, word: &str, names: &mut dyn Iterator<Item = Ranked>) -> Vec<Offer> {
+    /// The names nearest to `word`, all of them as near: the program's own of
+    /// some `kinds`, with their lines, those `known` to everyone, which are
+    /// lists, and a `rare` one only when no other is as near.
+    fn nearest(&self, word: &str, kinds: &[Kind], known: &[&str], rare: &[&str]) -> Vec<Offer> {
         let mut best = (usize::MAX, false);
         let mut nearest: Vec<Offer> = Vec::new();
-        for (rank, name, line) in names {
-            let Some(apart) = apart(word, name, reach(word)) else { continue };
-            let distance = (apart, rank == 2);
-            if name == word || line == Some(self.line) || distance > best {
-                continue;
+        let mut look = |rare: bool, name: &str, line| {
+            let Some(apart) = apart(word, name, reach(word)) else { return };
+            let distance = (apart, rare);
+            if name == word || distance > best {
+                return;
             }
             if distance < best {
                 best = distance;
@@ -1154,6 +1164,16 @@ impl<'a> Reader<'a> {
             if nearest.iter().all(|(other, _)| other != name) {
                 nearest.push((name.to_string(), line));
             }
+        };
+        for name in self.names.iter().filter(|name| kinds.contains(&name.kind) && name.line != self.line) {
+            look(false, name.text, Some(name.line));
+        }
+        for (rare, lists) in [(false, known), (true, rare)] {
+            for list in lists {
+                for name in list.split(' ') {
+                    look(rare, &name.to_ascii_lowercase(), None);
+                }
+            }
         }
         nearest
     }
@@ -1161,7 +1181,7 @@ impl<'a> Reader<'a> {
     /// Ask whether one of `names` was meant, those the line builds with. With
     /// none, or with too many to be a hint, the advice stands as it was.
     fn offer(&mut self, word: &str, names: Vec<Offer>, opening: &str, plain: &str) -> String {
-        self.mark = self.find(word, self.start);
+        self.mark = self.find(word);
         let Some(span) = self.mark else { return self.as_written(plain) };
         let mut fit = Vec::new();
         for (name, line) in names.into_iter().take(2 * OFFERED) {
@@ -1175,16 +1195,16 @@ impl<'a> Reader<'a> {
         let mut what = format!("{opening}. Did you mean ");
         for (i, (name, line)) in fit.iter().enumerate() {
             what.push_str(match i {
-                0 => "",
-                _ if i + 1 < fit.len() => ", ",
-                _ => " or ",
+                0 => "`",
+                _ if i + 1 < fit.len() => ", `",
+                _ => " or `",
             });
-            what.push_str(&format!("`{name}`"));
+            what.push_str(name);
+            what.push('`');
             // The page looks for "on line N" to name the file of a line.
-            match line {
-                Some(line) if fit.len() == 1 => what.push_str(&format!(", on line {line}")),
-                Some(line) => what.push_str(&format!(" on line {line}")),
-                None => {}
+            if let Some(line) = line {
+                what.push_str(if fit.len() == 1 { ", on line " } else { " on line " });
+                what.push_str(&line.to_string());
             }
         }
         what.push('?');
@@ -1199,7 +1219,7 @@ impl<'a> Reader<'a> {
 
     /// The line at fault with `new` in place of `span`.
     fn with(&self, (start, end): Span, new: &str) -> String {
-        format!("{}{new}{}", &self.code[..start], &self.code[end..])
+        [cut(self.code, (0, start)), new, from(self.code, end)].concat()
     }
 
     /// Whether the line at fault gets through with `new` in place of `span`,
@@ -1213,132 +1233,120 @@ impl<'a> Reader<'a> {
 
     /// A register that calls leave alone and no line names.
     fn free(&self, width: char) -> String {
-        let whole = matches!(width, 'w' | 'x');
+        let (forms, from, to) = if matches!(width, 'w' | 'x') { (['w', 'x'], 19, 29) } else { (['d', 's'], 8, 16) };
         let taken = |n: &u32| {
-            let forms = if whole { ['w', 'x'] } else { ['d', 's'] }.map(|width| format!("{width}{n}"));
-            let named = |line: &&str| forms.iter().any(|name| find(line, name, 0).is_some());
-            self.written.iter().any(named)
+            let forms = forms.map(|width| format!("{width}{n}"));
+            self.written.iter().any(|line| forms.iter().any(|name| find(line, name, 0).is_some()))
         };
-        let (from, to) = if whole { (19, 29) } else { (8, 16) };
         format!("{width}{}", (from..to).find(|n| !taken(n)).unwrap_or(from))
     }
 
     /// A free register of the kind the line at fault takes where it has `word`.
     fn register_for(&mut self, word: &str) -> Option<String> {
-        ['w', 'x', 'd', 's'].into_iter().map(|width| self.free(width)).collect::<Vec<_>>().into_iter().find(|register| {
-            let mut line = String::new();
-            let mut from = 0;
-            for (start, end) in tokens(self.code).into_iter().filter(|&(start, end)| self.code[start..end] == *word) {
-                line.push_str(&self.code[from..start]);
-                line.push_str(register);
-                from = end;
+        for width in ['w', 'x', 'd', 's'] {
+            let register = self.free(width);
+            let line = respell(self.code, &|part| (part == word).then_some(register.as_str()));
+            if self.builds((0, self.code.len()), &line) == Some(true) {
+                return Some(register);
             }
-            line.push_str(&self.code[from..]);
-            self.builds((0, self.code.len()), &line) == Some(true)
-        })
+        }
+        None
     }
 
     /// Whether an operand is an x register, or a name for one.
     fn is_wide(&self, operand: &str) -> bool {
-        let body = self.names.iter().find(|name| name.text == operand).map_or(operand, |name| name.body);
-        body.starts_with(['x', 'X'])
+        self.named(operand, ANY).map_or(operand, |name| name.body).starts_with(any_of("xX"))
     }
 
     /// `text` with a register in backticks under the name the line has for it.
     fn as_written(&self, text: &str) -> String {
-        let line = &self.code[self.start..];
-        let mut parts: Vec<String> = text.split('`').map(str::to_string).collect();
-        for part in parts.iter_mut().skip(1).step_by(2) {
+        let has = |word: &str| find(self.statement(), word, 0).is_some();
+        let mut out = String::new();
+        for (i, part) in text.split('`').enumerate() {
+            if i > 0 {
+                out.push('`');
+            }
+            if i % 2 == 0 {
+                out.push_str(part);
+                continue;
+            }
             // A number has the name it came by in a line, and is itself alone.
             let is_line = part.contains(' ');
-            let mut out = String::new();
-            let mut from = 0;
-            for (start, end) in tokens(part) {
-                let word = &part[start..end];
-                let mut own = self.names.iter().rev().filter(|name| {
+            out.push_str(&respell(part, &|word| {
+                let own = |name: &&Name| {
                     (name.kind == Kind::Register || is_line && name.kind == Kind::Macro)
                         && name.body.eq_ignore_ascii_case(word)
                         && name.line < self.line
-                });
-                let name =
-                    own.find(|name| find(line, name.text, 0).is_some()).filter(|_| find(line, word, 0).is_none());
-                out.push_str(&part[from..start]);
-                out.push_str(name.map_or(word, |name| name.text));
-                from = end;
-            }
-            out.push_str(&part[from..]);
-            *part = out;
+                        && has(name.text)
+                };
+                self.names.iter().rfind(own).map(|name| name.text).filter(|_| !has(word))
+            }));
         }
-        parts.join("`")
+        out
     }
 
     /// Advice that ends in the one thing to write gives the fix: the smallest
     /// stretch of the line that differs from it.
     fn follow(&mut self, server: &str, what: &str) {
         let advice = what.trim_end_matches('.');
-        let Some((before, right)) = advice.strip_suffix('`').and_then(|text| text.rsplit_once("write `")) else {
+        let Some((_, right)) = advice.strip_suffix('`').and_then(|text| text.split_once("write `")) else {
             return;
         };
-        if right.contains('`') || before.contains("write `") {
+        if right.contains('`') {
             return;
         }
-        let statement = (self.start, self.code.len());
-        let first = right.split([' ', '\t', '(']).next().unwrap_or("");
-        let Some((start, end)) = (if right.starts_with("//") {
+        if right.starts_with("//") {
             // The one slash, the `#` or the `--` that was to open the comment.
-            let Some(at) = self.code.rfind(right.trim_start_matches(['/', ' '])) else { return };
-            let before = self.code[..at].trim_end();
-            let from = before.trim_end_matches(['/', '#', '-']).len();
-            if from < before.len() {
-                self.mend((from, before.len()), "//");
-            } else {
-                self.mark = Some((at, self.code.len()));
-            }
-            return;
-        } else if is_mnemonic(first) || find(self.code, first, self.start).is_some_and(|(at, _)| at == self.start) {
-            Some(statement)
-        } else {
-            self.operand(server)
-        }) else {
-            return;
-        };
-        let wrong = &self.code[start..end];
+            let text = right.trim_start_matches(any_of("/ "));
+            let before = self.code.strip_suffix(text).or(self.code.split_once(text).map(|(before, _)| before));
+            let Some(note) = before else { return };
+            let marks = note.trim_end();
+            return self.slashes(marks.trim_end_matches(any_of("/#-")).len(), marks.len(), note.len());
+        }
+        let first = right.split(any_of(" \t(")).next().unwrap_or("");
+        let whole = is_mnemonic(first) || self.find(first).is_some_and(|(at, _)| at == self.start);
+        let statement = whole.then_some((self.start, self.code.len()));
+        let Some((start, end)) = statement.or_else(|| self.operand(server)) else { return };
+        let wrong = cut(self.code, (start, end));
         let (a, b) = (tokens(wrong), tokens(right));
-        let same = |i: usize, j: usize| wrong[a[i].0..a[i].1].eq_ignore_ascii_case(&right[b[j].0..b[j].1]);
+        let same = |i: usize, j: usize| cut(wrong, a[i]).eq_ignore_ascii_case(cut(right, b[j]));
         let least = a.len().min(b.len());
-        let mut head = (0..least).take_while(|&i| same(i, i)).count();
-        let mut tail = (0..least - head).take_while(|&i| same(a.len() - 1 - i, b.len() - 1 - i)).count();
+        if least == 0 {
+            return;
+        }
+        let mut head = 0;
+        while head < least && same(head, head) {
+            head += 1;
+        }
+        let mut tail = 0;
+        while tail < least - head && same(a.len() - 1 - tail, b.len() - 1 - tail) {
+            tail += 1;
+        }
         // What is only put in, or only taken out, goes with the word next to it.
         if head == a.len() && head == b.len() {
             head = 0; // only the blanks differ
-        } else if head + tail == a.len() || head + tail == b.len() {
-            let word_ish = |c: char| c.is_ascii_alphanumeric() || "_.$])\"'".contains(c);
-            let word = |i: usize| wrong[a[i].0..].starts_with(word_ish);
-            let twice = |i: usize| a.len() > b.len() && wrong[a[i].0..a[i].1] == wrong[a[i - 1].0..a[i - 1].1];
+        } else if head + tail == least {
+            let word = |i: usize| cut(wrong, a[i]).starts_with(|c| is_part(c) || any_of("])\"'")(c));
+            let twice = |i: usize| a.len() > b.len() && cut(wrong, a[i]) == cut(wrong, a[i - 1]);
             if head > 0 && (tail == 0 || twice(head) || word(head - 1)) {
                 head -= 1;
                 // A bracket goes with what it closes.
-                if wrong[a[head].0..].starts_with(']') {
-                    head = (0..head).rfind(|&i| wrong[a[i].0..].starts_with('[')).unwrap_or(head);
+                if cut(wrong, a[head]) == "]" {
+                    head = (0..head).rfind(|&i| cut(wrong, a[i]) == "[").unwrap_or(head);
                 }
-            } else if tail > 0 {
-                tail -= 1;
             } else {
-                return;
+                tail -= 1;
             }
         }
-        let cut = |text: &'_ str, spans: &[Span]| -> Span {
-            (spans[head].0, spans[spans.len() - 1 - tail].1.min(text.len()))
-        };
-        let (mut old, mut new) = (cut(wrong, &a), cut(right, &b));
+        let stretch = |spans: &[Span]| (spans[head].0, spans[spans.len() - 1 - tail].1);
+        let (mut old, mut new) = (stretch(&a), stretch(&b));
         // A stretch over two operands reads as nothing: take the whole line. So
         // it is with a `define`, whose name m4 takes with the blank after it.
-        if wrong[old.0..old.1].contains(',') || right.starts_with("define(") {
+        if cut(wrong, old).contains(',') || right.starts_with("define(") {
             (old, new) = ((0, wrong.len()), (0, right.len()));
         }
-        let span = (start + old.0, start + old.1);
         let mark = self.mark;
-        self.mend(span, &right[new.0..new.1]);
+        self.mend((start + old.0, start + old.1), cut(right, new));
         if self.fix.is_none() {
             self.mark = mark;
         }
@@ -1352,14 +1360,12 @@ impl<'a> Reader<'a> {
         }
         let inside = self.operand(server).filter(|(start, end)| start < end);
         let (start, end) = inside.unwrap_or((0, self.code.len()));
-        let quoted = what.split('`').skip(1).step_by(2).chain(server.split(['`', '\'']).skip(1).step_by(2));
-        quoted
-            .filter(|word| !word.is_empty())
-            .filter_map(|word| find(&self.code[..end], word, start))
-            .next()
-            .or(inside)
-            .or(Some((self.start, self.code.len())))
-            .filter(|(start, end)| start < end)
+        for word in [quoted(what, "`"), quoted(server, "`'")].concat() {
+            if let Some(span) = find(cut(self.code, (0, end)), word, start) {
+                return Some(span);
+            }
+        }
+        inside.or(Some((self.start, self.code.len()))).filter(|(start, end)| start < end)
     }
 
     /// The operand a server message counts: "... at operand 2 -- `...'". One
@@ -1373,62 +1379,121 @@ impl<'a> Reader<'a> {
 
     /// Where each operand of the statement is, without the blanks around it.
     fn operands(&self) -> Vec<Span> {
-        let rest = &self.code[self.start..];
-        let name = rest.find([' ', '\t']).unwrap_or(rest.len());
-        assembler::split_operands(&rest[name..])
-            .into_iter()
-            .map(|operand| {
-                let at = operand.as_ptr() as usize - self.code.as_ptr() as usize;
-                (at, at + operand.len())
-            })
-            .collect()
+        let name = self.statement().find(any_of(" \t")).unwrap_or(self.statement().len());
+        let mut spans = Vec::new();
+        for operand in assembler::split_operands(from(self.statement(), name)) {
+            let at = operand.as_ptr() as usize - self.code.as_ptr() as usize;
+            spans.push((at, at + operand.len()));
+        }
+        spans
     }
 
-    fn find(&self, word: &str, from: usize) -> Option<Span> {
-        find(self.code, word, from)
+    /// Where the statement at fault has `word`.
+    fn find(&self, word: &str) -> Option<Span> {
+        find(self.code, word, self.start)
     }
 }
 
+/// A stretch of a text. Every span here is one of its text's, and one that
+/// was not would show nothing in place of stopping the page.
+fn cut(text: &str, (start, end): Span) -> &str {
+    text.get(start..end).unwrap_or("")
+}
+
+fn from(text: &str, start: usize) -> &str {
+    cut(text, (start, text.len()))
+}
+
+/// The pieces of `text` between `marks`, without the empty ones.
+fn split<'t>(text: &'t str, marks: &'static str) -> Vec<&'t str> {
+    text.split(any_of(marks)).filter(|piece| !piece.is_empty()).collect()
+}
+
+/// What stands between the quotes of a message.
+fn quoted<'t>(text: &'t str, quotes: &'static str) -> Vec<&'t str> {
+    let mut words = Vec::new();
+    let mut inside = false;
+    for piece in text.split(any_of(quotes)) {
+        if inside && !piece.is_empty() {
+            words.push(piece);
+        }
+        inside = !inside;
+    }
+    words
+}
+
+/// The text beside `word` in a table.
+fn second(table: &[(&str, &'static str)], word: &str) -> Option<&'static str> {
+    table.iter().find(|(first, _)| *first == word).map(|(_, text)| *text)
+}
+
 /// Where `word` stands in `text` as a whole word, from an offset on.
-fn find(text: &str, word: &str, from: usize) -> Option<Span> {
-    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$'));
-    let (first, last) = (word.chars().next(), word.chars().next_back());
-    text.get(from..)?.match_indices(word).map(|(at, _)| (from + at, from + at + word.len())).find(|&(start, end)| {
-        !(part(first) && part(text[..start].chars().next_back())) && !(part(last) && part(text[end..].chars().next()))
-    })
+fn find(text: &str, word: &str, mut at: usize) -> Option<Span> {
+    let part = |c: Option<char>| c.is_some_and(|c| c != '.' && is_part(c));
+    let (first, last) = (part(word.chars().next()), part(word.chars().next_back()));
+    loop {
+        let start = at + text.get(at..)?.find(word)?;
+        let end = start + word.len();
+        let touches = first && part(cut(text, (0, start)).chars().next_back()) || last && part(from(text, end).chars().next());
+        if !touches {
+            return Some((start, end));
+        }
+        at = end;
+    }
 }
 
 /// The words, literals and marks of a statement, as byte offsets.
 fn tokens(text: &str) -> Vec<Span> {
     let mut spans = Vec::new();
-    let mut chars = text.char_indices().peekable();
-    while let Some((start, c)) = chars.next() {
-        if c.is_whitespace() {
-            continue;
+    let mut at = 0;
+    while let Some(c) = from(text, at).chars().next() {
+        let rest = from(text, at + c.len_utf8());
+        let more = match c {
+            '"' => rest.find('"').map_or(rest.len(), |end| end + 1),
+            _ if is_part(c) => rest.find(|c| !is_part(c)).unwrap_or(rest.len()),
+            _ => 0,
+        };
+        let end = at + c.len_utf8() + more;
+        if !c.is_whitespace() {
+            spans.push((at, end));
         }
-        let mut end = start + c.len_utf8();
-        let word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$');
-        if word(c) {
-            while let Some((at, c)) = chars.next_if(|(_, c)| word(*c)) {
-                end = at + c.len_utf8();
-            }
-        } else if c == '"' {
-            for (at, c) in chars.by_ref() {
-                end = at + c.len_utf8();
-                if c == '"' {
-                    break;
-                }
-            }
-        }
-        spans.push((start, end));
+        at = end;
     }
     spans
 }
 
+/// The same as text.
+fn parts(text: &str) -> Vec<&str> {
+    tokens(text).into_iter().map(|span| cut(text, span)).collect()
+}
+
+/// `text` with some of its words in another form.
+fn respell<'t>(text: &str, by: &dyn Fn(&str) -> Option<&'t str>) -> String {
+    let mut out = String::new();
+    let mut done = 0;
+    for (start, end) in tokens(text) {
+        let word = cut(text, (start, end));
+        out.push_str(cut(text, (done, start)));
+        out.push_str(by(word).unwrap_or(word));
+        done = end;
+    }
+    out.push_str(from(text, done));
+    out
+}
+
 /// The words of a line without its marks: names, numbers, and each text.
 fn words(line: &str) -> Vec<&str> {
-    let word = |&(start, end): &Span| Some(line[start..end].trim_matches(['"', '\''])).filter(|word| word.contains(is_part));
-    tokens(line).iter().filter_map(word).collect()
+    let mut words = parts(line);
+    for word in &mut words {
+        *word = word.trim_matches(any_of("\"'"));
+    }
+    words.retain(|word| word.contains(is_part));
+    words
+}
+
+/// A line without its marks and blanks.
+fn letters(line: &str) -> String {
+    line.split(|c| !is_part(c)).collect()
 }
 
 fn is_part(c: char) -> bool {
@@ -1439,13 +1504,13 @@ fn is_part(c: char) -> bool {
 /// the same register in the other width. A number has only itself.
 fn mends(old: &str, new: &str) -> bool {
     let is_number = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
-    let is_wide = |word: &str| word.starts_with(['x', 'X']);
+    let is_wide = |word: &str| word.starts_with(any_of("xX"));
     old == new
         || old.trim_matches('.') == new
         || old.trim_start_matches('$') == new
-        || OTHER_NAMES.contains(&(old.to_ascii_lowercase().as_str(), new))
+        || second(OTHER_NAMES, &old.to_ascii_lowercase()) == Some(new)
         || match (assembler::is_register(old), assembler::is_register(new)) {
-            (true, true) => old.get(1..) == new.get(1..) && is_wide(old) != is_wide(new) || old.strip_prefix('w') == Some(new),
+            (true, true) => from(old, 1) == from(new, 1) && is_wide(old) != is_wide(new) || old.strip_prefix('w') == Some(new),
             (true, false) => false,
             _ => !is_number(old) && !is_number(new) && apart(old, new, reach(old).max(1)).is_some(),
         }
@@ -1455,8 +1520,7 @@ fn mends(old: &str, new: &str) -> bool {
 /// nothing with itself, returns through no register with a value in it, and
 /// adds the numbers of d registers as numbers, not their bits.
 fn says_something(line: &str) -> bool {
-    let statement = m4::after_labels(m4::strip_comment(line));
-    let marks: Vec<&str> = tokens(statement).iter().map(|&(start, end)| &statement[start..end]).collect();
+    let marks = parts(m4::after_labels(m4::strip_comment(line)));
     let gap = |pair: &[&str]| pair[1] == "," && matches!(pair[0], "," | "(" | "[") || pair[0] == "," && matches!(pair[1], ")" | "]");
     let alone = match marks.as_slice() {
         ["ret", register, ..] => matches!(*register, "x30" | "lr"),
@@ -1469,19 +1533,23 @@ fn says_something(line: &str) -> bool {
 
 /// The registers a word was meant for: `r0` of 32-bit ARM, and the letters O
 /// and l where a digit goes.
-fn respelt(word: &str) -> Vec<String> {
-    let mut letters = word.chars();
-    let Some(kind) = letters.next().map(|c| c.to_ascii_lowercase()) else { return Vec::new() };
-    let number: String = letters
-        .map(|c| match c {
-            'o' | 'O' => '0',
-            'l' | 'I' => '1',
-            c => c,
-        })
-        .collect();
-    let kinds: &[char] = if kind == 'r' { &['x', 'w'] } else { &[kind] };
-    let respelt = kinds.iter().map(|kind| format!("{kind}{number}"));
-    respelt.filter(|name| assembler::is_register(name) && !name.eq_ignore_ascii_case(word)).collect()
+fn respelt(word: &str) -> Vec<Offer> {
+    let small = word.to_ascii_lowercase();
+    let kinds = if small.starts_with('r') { &["x", "w"][..] } else { &[cut(&small, (0, 1))] };
+    let digit = |c| match c {
+        'o' | 'O' => '0',
+        'l' | 'I' => '1',
+        c => c,
+    };
+    let number: String = from(word, 1).chars().map(digit).collect();
+    let mut names = Vec::new();
+    for kind in kinds {
+        let name = format!("{kind}{number}");
+        if assembler::is_register(&name) && !name.eq_ignore_ascii_case(word) {
+            names.push((name, None));
+        }
+    }
+    names
 }
 
 /// How far from a word a name may be: one letter in a short word already is a
@@ -1499,27 +1567,30 @@ fn reach(word: &str) -> usize {
 /// name first. Two changes are taken only for a word whose first letter is
 /// right, as a typing mistake's nearly always is.
 fn apart(a: &str, b: &str, most: usize) -> Option<usize> {
-    let (a, b) = (a.to_ascii_lowercase().into_bytes(), b.to_ascii_lowercase().into_bytes());
+    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
     // One letter stands for too many words to be offered for another.
-    if a.len().abs_diff(b.len()) > most || a != b && b.len() < 2 {
+    if a != b && b.len() < 2 {
         return None;
     }
-    // The last three rows of the edit distance: a swap looks two rows back.
-    let mut rows = [Vec::new(), Vec::new(), (0..=b.len()).collect::<Vec<usize>>()];
-    for i in 0..a.len() {
-        rows.rotate_left(1);
-        let mut row = vec![i + 1];
-        for j in 0..b.len() {
-            let mut least = (rows[1][j] + usize::from(a[i] != b[j])).min(rows[1][j + 1] + 1).min(row[j] + 1);
-            if i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j] {
-                least = least.min(rows[0][j - 1] + 1);
-            }
-            row.push(least);
-        }
-        rows[2] = row;
+    let first = |word: &str| word.bytes().find(|c| *c != b'.');
+    let n = (0..=most).find(|&most| within(a.as_bytes(), b.as_bytes(), most))?;
+    (n < 2 || first(&a) == first(&b)).then_some(n)
+}
+
+/// Whether `most` changes are enough to make one word into another.
+fn within(a: &[u8], b: &[u8], most: usize) -> bool {
+    let same = a.iter().zip(b).take_while(|(a, b)| a == b).count();
+    let (a, b) = (&a[same..], &b[same..]);
+    if a.is_empty() || b.is_empty() || most == 0 {
+        return a.len().max(b.len()) <= most;
     }
-    let first = |word: &[u8]| word.iter().copied().find(|c| *c != b'.');
-    Some(rows[2][b.len()]).filter(|&n| n <= most && (n < 2 || first(&a) == first(&b)))
+    let left = most - 1;
+    let swapped = a.len() > 1 && b.len() > 1 && a[0] == b[1] && a[1] == b[0];
+    a.len().abs_diff(b.len()) <= most
+        && (within(&a[1..], &b[1..], left)
+            || within(&a[1..], b, left)
+            || within(a, &b[1..], left)
+            || swapped && within(&a[2..], &b[2..], left))
 }
 
 #[cfg(test)]
