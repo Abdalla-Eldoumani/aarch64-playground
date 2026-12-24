@@ -402,14 +402,79 @@ describe("a full store and a recent program", () => {
     expect(read("recent").map((e: { body: string }) => e.body)).toEqual([`${mine}// edited again\n`]);
   });
 
-  it("keeps the opened one too when Ctrl+Z then brings back the text before it", async () => {
+  it("gives up nothing when Ctrl+Z brings back the text before it, and lists what it took away", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    await start([{ ...entry("other", 3000), stem: "find-max" }], 60);
+    put("files", HELPER);
+    put("recent", [entry("other", 3000), entry("older", 100)]);
+    put("current", mine);
+    await open({ startSource: mine });
+    leaveRoomFor(60);
     pick("other");
-    act(() => editorProps.current!.onChange(`${mine}// edited\n`, true, true));
+    const kept = () => read("recent").map((e: { name: string; files?: unknown }) => [e.name, e.files]);
+    expect(kept()).toEqual([["mine", HELPER], ["older", undefined]]);
+    act(() => editorProps.current!.onChange(mine, true, true));
     await later();
-    expect(JSON.stringify([window.localStorage.getItem(KEY.current), read("recent")])).toContain("// other");
-    expect(window.localStorage.getItem(KEY.current)).toBe(`${mine}// edited\n`);
+    expect(kept()).toEqual([["mine", HELPER], ["older", undefined]]);
+    expect(recentLabels()).toEqual(["other", "mine + twice.s", "older"]);
+    // Only the saved program has it, until the student goes on with the older text.
+    act(() => editorProps.current!.onChange(`// a step further back\n${mine}`, true, true));
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(entry("other", 3000).body);
+    act(() => editorProps.current!.onChange(`${mine}// on\n`, true));
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(`${mine}// on\n`);
+    expect(kept()[0]).toEqual(["mine", HELPER]);
+  });
+
+  it("saves what Ctrl+Z brings back when the student gave up its copy", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    put("files", []);
+    put("current", mine);
+    const handle = await open({ startSource: mine });
+    leaveRoomFor(60);
+    act(() => handle.loadProgram({ source: `// a link\n${"z".repeat(3000)}` }));
+    await later();
+    expect(read("recent")).toBeNull();
+    act(() => editorProps.current!.onChange(mine, true, true));
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(mine);
+    expect(recentLabels()).toContain("a link");
+  });
+
+  it("counts an example as the student's once a file was added to it, after a reload too", async () => {
+    const site = { source: EXAMPLE, files: [{ name: "site.s", body: "// theirs\n" }], stem: "find-max" };
+    put("files", []);
+    const handle = await open();
+    act(() => handle.loadProgram(site));
+    await later();
+    cleanup();
+    const again = await open({ startSource: EXAMPLE });
+    act(() => again.loadProgram({ source: "// next\n" }));
+    expect(read("recent")).toMatchObject([{ body: EXAMPLE, site: true, stem: "find-max" }, { body: MAIN, kept: true }]);
+    act(() => again.loadProgram(site));
+    fireEvent.change(screen.getByLabelText("new file name"), { target: { value: "mine.s" } });
+    fireEvent.click(screen.getByLabelText("add file"));
+    act(() => editorProps.current!.onChange("// my own words\n", true));
+    act(() => again.loadProgram({ source: "// next again\n" }));
+    expect(read("recent")[0]).toMatchObject({ body: EXAMPLE, kept: true, stem: "find-max" });
+    expect(read("recent")[0].files).toHaveLength(2);
+  });
+
+  it("gives up nothing the page last said is listed when the open program grows", async () => {
+    put("recent", [entry("older", 500)]);
+    put("files", HELPER);
+    put("current", MAIN);
+    const handle = await open();
+    act(() => handle.loadProgram({ source: "// next\n" }));
+    await later();
+    leaveRoomFor(20);
+    act(() => editorProps.current!.onChange(`// next\n${"x".repeat(200)}`, true));
+    await later();
+    expect(read("recent").map((e: { name: string }) => e.name)).toEqual(["my lab"]);
+    act(() => editorProps.current!.onChange(`// next\n${"x".repeat(2000)}`, true));
+    await later();
+    expect(read("recent").map((e: { name: string }) => e.name)).toEqual(["my lab"]);
+    expect(window.localStorage.getItem(KEY.current)).toHaveLength(208);
   });
 
   it("gives up an older program before the one just replaced, and says nothing of an unchanged example", async () => {
