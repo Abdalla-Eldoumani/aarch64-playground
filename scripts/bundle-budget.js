@@ -59,8 +59,9 @@ const ROUTES = [
     // Raised 223 B (2026-11-22) for gdb's n and s in the hub: 226,028 ->
     // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
     // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
-    // four as above: 227,343 -> 228,193 B locally.
-    limit: 228_285,
+    // four as above: 227,343 -> 228,193 B locally. Raised 50 B (2026-12-24) for
+    // the one reader of a line's comment, `#` included: 228.26 -> 228.31 kB in CI.
+    limit: 228_335,
   },
 ];
 
