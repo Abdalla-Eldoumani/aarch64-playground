@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::layout::{
-    BSS_BASE, HEAP_BASE, HEAP_LIMIT, RODATA_BASE, SECTION_WINDOW, STACK_BASE, STACK_FLOOR,
+    BSS_BASE, CODE_BASE, HEAP_BASE, HEAP_LIMIT, RODATA_BASE, SECTION_WINDOW, STACK_BASE, STACK_FLOOR,
 };
 
 /// How a faulting memory access was attempted.
@@ -100,9 +100,15 @@ impl EmuError {
 }
 
 /// What a read of an address with no memory behind it usually comes from: a
-/// pointer that ran on from where it was good stays near there.
-fn why_unmapped(address: u64) -> &'static str {
-    if (RODATA_BASE..BSS_BASE + SECTION_WINDOW).contains(&address) {
+/// pointer that ran on from where it was good stays near there. `None` for an
+/// address that is near nothing, which no pointer ever held.
+pub(crate) fn why_unmapped(address: u64) -> Option<&'static str> {
+    // A section fills its window from the start, so its end is just below the next one.
+    let below = address % SECTION_WINDOW >= SECTION_WINDOW / 2;
+    Some(if (CODE_BASE..BSS_BASE).contains(&address) && below {
+        "before the start of the program's data. An index below 0 gets there, or a pointer that moved back past the \
+         first element: check the first index the loop uses, and the last one if it counts down"
+    } else if (RODATA_BASE..BSS_BASE + SECTION_WINDOW).contains(&address) {
         "past the end of the program's data. A loop that runs too long gets there: check its count, and the first \
          and the last index it uses"
     } else if (HEAP_BASE..HEAP_LIMIT).contains(&address) {
@@ -113,11 +119,13 @@ fn why_unmapped(address: u64) -> &'static str {
     } else if (STACK_BASE..STACK_BASE + SECTION_WINDOW).contains(&address) {
         "above the whole stack. Check the offset against the size of the frame, and that sp was not moved back twice"
     } else {
-        "which no section covers. The first register inside the brackets, or a pointer given to the call, holds no \
-         address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a `mov` was \
-         written where `ldr xN, =label` was meant"
-    }
+        return None;
+    })
 }
+
+const NO_ADDRESS: &str = "which no section covers. The first register inside the brackets, or a pointer given to the \
+     call, holds no address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a \
+     `mov` was written where `ldr xN, =label` was meant";
 
 impl fmt::Display for EmuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -135,7 +143,8 @@ impl fmt::Display for EmuError {
                     MemAccess::Read => "read",
                     MemAccess::Write => "write",
                 };
-                write!(f, "memory fault: the program tried to {kind} 0x{address:016x}, {}", why_unmapped(*address))
+                let why = why_unmapped(*address).unwrap_or(NO_ADDRESS);
+                write!(f, "memory fault: the program tried to {kind} 0x{address:016x}, {why}")
             }
             Self::JumpFault { address } => {
                 let (signal, why) = if address.is_multiple_of(4) {
