@@ -72,6 +72,8 @@ export interface EmulatorState {
   changedRegs: Set<number>;
   changedFpRegs: Set<number>;
   isRunning: boolean;
+  /** The run that is on, or was the last, takes a bookmark to its step. */
+  restoring: boolean;
   /** True while an assemble is in flight. The FIRST assemble also fetches
    *  and compiles the wasm inside the worker, which can take visible time
    * on a cold load; without this flag that first click looks like a hang. */

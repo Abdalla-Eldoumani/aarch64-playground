@@ -23,6 +23,7 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     changedRegs: new Set<number>(),
     changedFpRegs: new Set<number>(),
     isRunning: false,
+    restoring: false,
     isAssembling: false,
     isHalted: false,
     programLoaded: false,
