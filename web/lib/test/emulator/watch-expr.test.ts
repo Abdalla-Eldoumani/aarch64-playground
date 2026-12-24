@@ -276,6 +276,13 @@ describe("label element size", () => {
     });
   });
 
+  it("says of a .comm name that its line gives no element size", () => {
+    for (const line of [".comm arr, 40, 4", "\t.lcomm arr,40 // ten", ".COMM arr, 8"]) {
+      expect(labelElementSize(`${line}\n`, "arr"), line).toEqual({ error: "a .comm line gives no element size" });
+    }
+    expect(labelElementSize(".comm array, 40\n", "arr")).toEqual({ error: "its label is not in the source" });
+  });
+
   it("reads through a second label that shares the address", () => {
     expect(labelElementSize("arr:\nfirst: .dword 1, 2\n", "arr")).toEqual({ size: 8 });
   });
