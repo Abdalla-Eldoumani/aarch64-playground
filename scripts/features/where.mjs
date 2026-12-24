@@ -428,10 +428,8 @@ async function phoneMore(page, name) {
   const list = panel.getByRole("combobox", named("choose a view"));
   if (await list.isVisible()) {
     if (wanted.name.test((await list.innerText()).trim())) return;
-    const option = page.getByRole("option", wanted);
-    // Already open when a press before this one was too slow to go through: the open list covers its own button.
-    if (!(await option.isVisible())) await list.click();
-    await option.click();
+    await list.click();
+    await page.getByRole("option", wanted).click();
   } else await panel.getByRole("button", wanted).click();
 }
 /** The names of the views a phone switches between, in order. */
