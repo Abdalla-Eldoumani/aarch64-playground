@@ -13,14 +13,15 @@ use aarch64_emulator::layout::{BSS_BASE, CODE_BASE, DATA_BASE, RODATA_BASE};
 use std::time::{Duration, Instant};
 
 /// Rows both refuse, with words of the playground's own.
-const OWN_WORDS: [&str; 12] = [
+const OWN_WORDS: [&str; 13] = [
     ".data ~ .skip \"a\"",
     ".data ~ a: .byte 9 ~ .fill \"a\" ~ b:",
-    "N = 5 # c",
     ".text foo",
     ".text # c",
     ".data # c",
     ".data , ~ a:",
+    ".data ~ .double +-1.5",
+    ".data ~ .double nano",
     "mov x0, 1 # c",
     "mov x0, #1 # c",
     "add x0, x1, x2 #c",
@@ -39,6 +40,11 @@ fn build(source: &str) -> Result<(LinkedImage, Cpu), String> {
     })?;
     cpu.load_linked_image(&image).expect("load");
     Ok((image, cpu))
+}
+
+/// The message of a program that is refused, and nothing for one that builds.
+fn refusal(source: &str) -> String {
+    build(source).err().unwrap_or_default()
 }
 
 fn base_of(section: &str) -> u64 {
@@ -164,6 +170,52 @@ fn a_file_of_a_program_starts_as_a_file_does() {
     }
 }
 
+/// The same with the alignment written as a name. GNU as and ld put `last` at
+/// a multiple of 32 and `rec_size` at 12.
+#[test]
+fn an_alignment_written_with_a_name_counts_for_its_files_part() {
+    let main = format!("{HEAD}        .data\n        .byte 1, 2, 3, 4, 5\n");
+    let helper = "A = 4\nP = 5\n        .data\nrec:    .byte 1\n        .balign A\n        .word 2, 3\nrec_size = . - rec\n";
+    let third = "        .data\nlast:   .byte 1\n        .align 3, A\n        .align P\n";
+    let (image, _) = build(&format!("{main}# 1 \"helper.s\"\n{helper}# 1 \"last.s\"\n{third}")).unwrap();
+    assert_eq!(["rec", "rec_size", "last"].map(|name| image.symbols[name]), [DATA_BASE + 8, 12, DATA_BASE + 32]);
+}
+
+/// GNU as takes a `#` note where a statement could start and nowhere else, so
+/// after a whole line the message says how to write one, whatever the note's
+/// own words would be refused for.
+#[test]
+fn a_hash_note_after_a_directive_or_an_equate_says_to_write_it_with_slashes() {
+    for line in [
+        ".word 5", ".byte 1, 'b'", ".double 1.5", ".string \"a # b\"", ".skip 8", ".fill 2, 4, 1", ".balign 4", ".global main",
+        ".comm a, 8", ".data", ".section .rodata, \"a\"", ".arch armv8-a", ".equ N, 5", "N = 5", "N = . - main", "lab: .word 5",
+    ] {
+        for note in [" # five", " # it's \"five", "\t# five?", " #five", "# 5% of N"] {
+            let refused = refusal(&format!("{HEAD}{line}{note}\n"));
+            assert!(refused.contains("character is `#'\nwrite the note with `//`"), "{line}{note}: {refused}");
+        }
+    }
+    // A number with a `#`, and a line that is wrong before the note, keep their own words.
+    for (line, words) in [(".word #5", "without the `#`"), ("N = #5", "without the `#`"), (".wrod 5 # five", "unknown pseudo-op")] {
+        let refused = refusal(&format!("{HEAD}{line}\n"));
+        assert!(refused.contains(words), "{line}: {refused}");
+    }
+}
+
+#[test]
+fn a_load_from_the_second_byte_says_byte() {
+    let refused = refusal(&format!("{HEAD}        ldr     w0, n + 1\n        .data\nn:      .word   1, 2\n"));
+    assert!(refused.contains("\nthis loads from 1 byte into `.data`"), "{refused}");
+}
+
+#[test]
+fn a_zero_from_further_down_is_named() {
+    for line in ["mov x0, 10/(SIZE*N)", "A = 10%-N", ".word 10/N"] {
+        let refused = refusal(&format!("SIZE = 4\n{HEAD}{line}\nN = 0\n"));
+        assert!(refused.starts_with("division by zero\n`N` has its value from a line further down"), "{line}: {refused}");
+    }
+}
+
 #[test]
 fn a_crafted_line_can_ask_for_exabytes_and_costs_nothing() {
     let huge = "0x7fffffffffffffff";
@@ -182,6 +234,12 @@ fn a_crafted_line_can_ask_for_exabytes_and_costs_nothing() {
         format!(".data\n.skip N\n{}N = 1\n", many(".skip N, 1\n.fill N, 8, 1\n")),
         (0..20_000).map(|k| format!(".comm c{k}, 100\n")).collect(),
     ];
+    let started = Instant::now();
+    let zeros: String = (0..20_000).map(|k| format!("+N{k}-N{k}")).collect();
+    let names: String = (0..20_000).map(|k| format!("N{k} = 1\n")).collect();
+    let divisors = format!(".word 1/(0{zeros}){}, 1/N\nN = 0\n{names}", ", 1/(1/(1/(M)))".repeat(20_000));
+    assert!(refusal(&format!("{HEAD}M = 1\n{divisors}")).starts_with("division by zero"));
+    assert!(started.elapsed() < Duration::from_secs(5), "the divisors took {:?}", started.elapsed());
     for program in programs {
         let started = Instant::now();
         let refused = build(&format!("{HEAD}{program}")).err();
@@ -263,6 +321,15 @@ show:   stp     x29, x30, [sp, -16]!
         String::from_utf8_lossy(&cpu.take_stdout()),
         "[65 41][42 2a][10 a][120 78][121 79][10 a][-1 ffffffff][-1 ffffffff][255 ff][66 42][-1 ffffffff]"
     );
+}
+
+#[test]
+fn a_call_that_is_given_no_stream_is_named_as_it_was_written() {
+    for call in ["fgetc", "getc", "fputc", "putc"] {
+        let (_, mut cpu) = build(&format!("{HEAD}        mov     x0, 0\n        mov     x1, 0\n        bl      {call}\n").replace("main:   ret", "main:")).ok().unwrap();
+        let run = cpu.run_until_break(100).unwrap();
+        assert!(run.error.as_ref().is_some_and(|e| e.contains(&format!("{call} was given 0x0"))), "{call}: {:?}", run.error);
+    }
 }
 
 #[test]
