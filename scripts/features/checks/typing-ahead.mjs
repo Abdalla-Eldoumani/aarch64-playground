@@ -76,4 +76,15 @@ export default (check) => {
     }
     await has(() => where.shellText(page), "the sum is 78", "all twelve lines read");
   });
+
+  check("the terminal keeps a program answered line by line without a worker", { since: "2.11.0", open: { source: sum(12) }, stored: { "aarch64-playground:backend": "main" } }, async ({ page, where }) => {
+    await where.shell(page, "./program");
+    await has(() => where.shellText(page), "numbers?", "it asks");
+    for (let n = 1; n <= 12; n++) {
+      await page.keyboard.type(`${n}`);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(120);
+    }
+    await has(() => where.shellText(page), "the sum is 78", "all twelve lines read");
+  });
 };
