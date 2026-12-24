@@ -2708,6 +2708,8 @@ fn with_o_append_every_write_goes_to_the_end() {
     let (cpu, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
     assert_eq!(out, "3\n4\n4\n4\n0\n5\n13\n0\n13\n");
     assert_eq!(cpu.vfs["log.txt"], b"one,two,over,");
+    // The web keeps what the program changed for the next run.
+    assert!(cpu.file_log.changed.contains("log.txt"));
 }
 
 #[test]
