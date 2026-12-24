@@ -1065,6 +1065,13 @@ impl Emulator {
             .upload_vfs_file(path.to_string(), data.to_vec())
     }
 
+    /// Moves on each time the program changes a file, and when stepping back
+    /// or a restored save changes one back. Uploads and removals are the
+    /// caller's own and do not count.
+    pub fn vfs_changes(&self) -> u32 {
+        self.cpu.file_log.changes
+    }
+
     /// Names of every file currently in the virtual filesystem.
     pub fn list_vfs_files(&self) -> Vec<String> {
         let mut names: Vec<String> = self.cpu.vfs.keys().cloned().collect();
