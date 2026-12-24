@@ -10,6 +10,13 @@ export type WorkingSetMachine = {
   deleteVfsFile: (path: string) => Promise<boolean>;
 };
 
+/** The files programs wrote themselves, which only the full surface keeps
+ *  (written-files). */
+export type WrittenFiles = {
+  putBack: () => Promise<void>;
+  remove: (name: string) => void;
+};
+
 /** A program's input seeds: what assemble's machine reset has to put back. */
 export type InputSeeds = {
   stdin?: string;
@@ -17,8 +24,11 @@ export type InputSeeds = {
 };
 
 export type WorkingSet = {
-  /** Re-apply the seeds after an assemble (which resets the whole machine). */
-  applySeeds: () => void;
+  /** Re-apply the seeds after an assemble (which resets the whole machine).
+   *  A run on the full playground waits for the promise. */
+  applySeeds: () => Promise<void> | undefined;
+  /** Filled in by the full surface. */
+  writtenRef: RefObject<WrittenFiles | null>;
   /** Mirror the working file set into the store, if this surface has one,
    *  once the stored files have been read back. */
   persistWorkingSet: () => void;
@@ -66,10 +76,12 @@ export function useWorkingSet(opts: {
     [machine],
   );
 
+  const writtenRef = useRef<WrittenFiles | null>(null);
   const applySeeds = useCallback(() => {
     const seeds = seedsRef.current;
     if (seeds.stdin) machine.current.pushStdin(seeds.stdin);
     if (seeds.vfs) uploadAll(seeds.vfs);
+    return writtenRef.current?.putBack();
   }, [machine, uploadAll]);
 
   // The store keeps one whole set, so a write before the stored files are
@@ -103,6 +115,7 @@ export function useWorkingSet(opts: {
         delete next[path];
         seedsRef.current.vfs = next;
       }
+      writtenRef.current?.remove(path);
       const removed = await machine.current.deleteVfsFile(path);
       persistWorkingSet();
       return removed;
@@ -122,6 +135,7 @@ export function useWorkingSet(opts: {
       // Seed the VFS now so the console's file list shows the program's
       // fixtures immediately; assemble re-seeds after its machine reset.
       if (workingVfs) uploadAll(workingVfs);
+      void writtenRef.current?.putBack();
       persistWorkingSet();
     },
     [isHome, persistWorkingSet, uploadAll],
@@ -152,6 +166,7 @@ export function useWorkingSet(opts: {
 
   return {
     applySeeds,
+    writtenRef,
     persistWorkingSet,
     stageVfsFile,
     removeVfsFile,
