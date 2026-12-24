@@ -33,9 +33,7 @@ function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDri
     reset: vi.fn(),
     clearConsole: vi.fn(),
     pushStdin: vi.fn(),
-    resumeAfterInput: vi.fn(() => {
-      machine.isRunning = true;
-    }),
+    resumeAfterInput: vi.fn(),
     setOutputTap: vi.fn(),
     setSnapshotsPaused: vi.fn(),
     setRealTime: vi.fn(),
@@ -346,7 +344,7 @@ describe("forwarding keystrokes", () => {
     act(() => {
       session = h.drive().driveForeground(io as TerminalProgramIO);
     });
-    return { h, io, end: () => halt(machine, session) };
+    return { h, io, session, end: () => halt(machine, session) };
   }
 
   it("buffers a cooked-mode line locally, echoes it, and sends it on enter", async () => {
@@ -419,38 +417,58 @@ describe("forwarding keystrokes", () => {
 
   it("resumes an input-starved program once its read is answered", async () => {
     const machine = makeMachine();
-    const { io, end } = await withSession(machine);
+    const { end } = await withSession(machine);
     // The machine parks on a read: running stops, blocked rises.
     machine.isRunning = false;
     machine.blocked = true;
     // longer than one poll interval, so the drive has seen the parked read
     await new Promise((r) => setTimeout(r, 80));
-    expect(machine.resumeAfterInput).not.toHaveBeenCalled();
-    foregroundOf(io).pushInput("5\r");
-    machine.blocked = false;
-    expect(machine.resumeAfterInput).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(machine.pushStdin).mock.invocationCallOrder[0]).toBeLessThan(
-      vi.mocked(machine.resumeAfterInput).mock.invocationCallOrder[0],
-    );
-    // The drive leaves the run itself to the hub.
-    await new Promise((r) => setTimeout(r, 80));
     expect(machine.run).toHaveBeenCalledTimes(1);
+    machine.blocked = false;
+    await waitFor(() => expect(machine.run).toHaveBeenCalledTimes(2), { timeout: 2000 });
     await end();
   });
+
+  // The hub goes on in the same breath as it is asked, so the page never says
+  // that the program neither waits nor runs.
+  const goesOnAtOnce = (machine: TerminalDriveMachine) => {
+    machine.isRunning = false;
+    machine.blocked = true;
+    vi.mocked(machine.resumeAfterInput).mockImplementation(() => {
+      expect(machine.pushStdin).toHaveBeenCalledTimes(1);
+      machine.blocked = false;
+      machine.isRunning = true;
+    });
+  };
 
   it("keeps the session when a line or a key answers a read the drive has not seen yet", async () => {
     for (const wantsTerminal of [false, true]) {
       const machine = makeMachine({ wantsTerminal });
       const { io, end } = await withSession(machine);
-      const foreground = foregroundOf(io);
-      machine.isRunning = false;
-      machine.blocked = true;
-      foreground.pushInput(wantsTerminal ? "w" : "5\r");
-      machine.blocked = false;
-      await new Promise((r) => setTimeout(r, 80));
+      goesOnAtOnce(machine);
+      foregroundOf(io).pushInput(wantsTerminal ? "w" : "5\r");
       expect(machine.resumeAfterInput).toHaveBeenCalledTimes(1);
+      await new Promise((r) => setTimeout(r, 80));
       expect(io.setForeground).not.toHaveBeenCalledWith(null);
+      expect(machine.run).toHaveBeenCalledTimes(1);
       await end();
+    }
+  });
+
+  it("leaves a program where a breakpoint stopped it right after its answer", async () => {
+    for (const wantsTerminal of [false, true]) {
+      const machine = makeMachine({ wantsTerminal });
+      const { io, session } = await withSession(machine);
+      goesOnAtOnce(machine);
+      // Longer than a poll, so the drive has seen the wait.
+      await new Promise((r) => setTimeout(r, 80));
+      foregroundOf(io).pushInput(wantsTerminal ? "w" : "5\r");
+      // Stopped before the drive looks again: it never sees this run.
+      machine.isRunning = false;
+      await act(async () => {
+        await session;
+      });
+      expect(machine.run).toHaveBeenCalledTimes(1);
     }
   });
 });
