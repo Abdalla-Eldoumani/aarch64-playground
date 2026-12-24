@@ -4,9 +4,11 @@
  * is one instruction, and give the disassembly its per-line text.
  */
 
+import { withoutComment } from "@/lib/asm/line-comment";
+
 /** One line with its comment stripped and its indentation trimmed. */
 function stripLine(line: string): string {
-  return line.replace(/\/\/.*$/, "").replace(/;.*$/, "").trim();
+  return withoutComment(line).trim();
 }
 
 /** Whether a stripped line emits an instruction. Blanks and label-only
