@@ -17,9 +17,6 @@ import type {
 
 type SnapshotListener = (snap: StateSnapshot) => void;
 
-/** `address` is where its script comes from, which a browser's own worker does not tell. */
-type EmulatorWorker = Worker & { address?: string };
-
 /**
  * Promise-returning proxy over the emulator worker. Callers get back
  * an async surface mirroring the in-process EmulatorInstance, plus an
@@ -27,7 +24,7 @@ type EmulatorWorker = Worker & { address?: string };
  * (response snapshot or run-loop heartbeat).
  */
 export class WorkerClient implements EmulatorBackend {
-  private worker: EmulatorWorker;
+  private worker: Worker;
   private disposed = false;
   private nextId = 1;
   private pending = new Map<
@@ -41,7 +38,7 @@ export class WorkerClient implements EmulatorBackend {
   private runEpoch = 0;
 
   /** `again` makes another worker when this one's script does not come. */
-  constructor(worker: EmulatorWorker, again: () => EmulatorWorker = () => worker) {
+  constructor(worker: Worker, again: () => Worker = () => worker) {
     this.worker = worker;
     let tries = 0;
     untilItComes(() => {
@@ -65,7 +62,8 @@ export class WorkerClient implements EmulatorBackend {
       worker.addEventListener("error", (e: ErrorEvent) => {
         const error = new Error(e.message || "worker error");
         if (spoke) this.fail(error);
-        else fails(e.message ? error : Object.assign(error, { request: worker.address }));
+        // A browser does not tell where a worker's script comes from, so the request is empty.
+        else fails(e.message ? error : Object.assign(error, { request: "" }));
       });
       for (const { msg } of this.pending.values()) worker.postMessage(msg);
     });
@@ -316,26 +314,9 @@ function looksLikeSnapshot(v: unknown): boolean {
 export function spawnEmulatorWorker(): WorkerClient | null {
   if (typeof Worker === "undefined") return null;
   try {
+    const newWorker = () => new Worker(new URL("./emulator.worker.ts", import.meta.url), { type: "module" });
     return new WorkerClient(newWorker(), newWorker);
   } catch {
     return null;
-  }
-}
-
-/** webpack puts the script's address in here, and only where it reads `new Worker(new URL(...))`. So the address is
- *  taken down on its way to the browser. */
-function newWorker(): EmulatorWorker {
-  const Browsers = Worker;
-  globalThis.Worker = class extends Browsers {
-    readonly address: string;
-    constructor(url: string | URL, options?: WorkerOptions) {
-      super(url, options);
-      this.address = String(url);
-    }
-  };
-  try {
-    return new Worker(new URL("./emulator.worker.ts", import.meta.url), { type: "module" });
-  } finally {
-    globalThis.Worker = Browsers;
   }
 }
