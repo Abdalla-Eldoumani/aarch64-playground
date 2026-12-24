@@ -13,6 +13,7 @@ import {
   toEntry,
   type NextProgram,
   type OpenProgram,
+  type WithTheirs,
 } from "@/lib/playground/recent-programs";
 import { safeGetItem, safeKeys, safeSetItem } from "@/lib/playground/safe-storage";
 
@@ -26,9 +27,10 @@ function storesAnything(): boolean {
 }
 
 /** Whether `next` can take the place of `open` without costing the student its only copy. */
-export function canReplace(open: OpenProgram, next: NextProgram): boolean {
-  if (!open.kept || !leavesBehind(open, next)) return true;
-  return fileBefore(next, toEntry(nameForRecents(open.body), open), true) || !storesAnything();
+export function canReplace(open: OpenProgram, next: NextProgram, withTheirs?: WithTheirs): boolean {
+  if (open.site || !leavesBehind(open, next)) return true;
+  const entry = toEntry(nameForRecents(open.body), { ...open, kept: true });
+  return fileBefore(next, entry, withTheirs, true) || !storesAnything();
 }
 
 /** The same for the program in the address and the saved one. */
