@@ -251,7 +251,8 @@ fn the_window_messages_quote_the_section_window() {
     let main = ".text\n.global main\nmain:\nret\n";
 
     let fill = assemble_err(&format!(".data\n.space {}, 1\n{main}", SECTION_WINDOW + 1));
-    assert!(fill.contains(&format!("the section's {n} MiB window")), "message was: {fill}");
+    assert!(fill.contains(&format!("past its {n} MiB window")), "message was: {fill}");
+    assert!(fill.contains("line 2"), "message was: {fill}");
 
     let data = assemble_err(&format!(".data\n.skip {}\n.word 7\n{main}", SECTION_WINDOW));
     assert!(data.contains(&format!("past its {n} MiB window")), "message was: {data}");
@@ -383,10 +384,8 @@ fn arch_names_other_than_armv8_a_are_refused() {
 /// ld throws `.note.GNU-stack` away, so GNU ld refuses to link a `main`
 /// written after the note ("defined in discarded section"). gcc writes the
 /// note last; a line after it that places bytes, defines a label or sets an
-/// equate is refused here until a section line ends the note.
-/// The joined files of a program reach the parser as one text, where GNU as
-/// starts each file in .text, so the message tells a helper file to open
-/// with its own section line.
+/// equate is refused here until a section line, or the program's next file,
+/// ends the note.
 #[test]
 fn code_after_the_gnu_stack_note_is_refused() {
     let msg = assemble_err(
@@ -395,7 +394,6 @@ fn code_after_the_gnu_stack_note_is_refused() {
     );
     assert!(msg.contains("line 5"), "message was: {msg}");
     assert!(msg.contains(".text"), "the message names the way out: {msg}");
-    assert!(msg.contains("each file"), "the message names the joined-file cause: {msg}");
 }
 
 /// A line that places nothing may follow the note: GNU as and ld build this
@@ -452,15 +450,10 @@ ret
 }
 
 #[test]
-fn a_hash_comment_line_names_the_comment_characters() {
-    let msg = assemble_err(".text
-.global main
-main:
-# set up
-ret
-");
-    assert!(msg.contains("//"), "message was: {msg}");
-    assert!(msg.contains("line 4"), "message was: {msg}");
+fn a_hash_after_an_instruction_is_no_comment() {
+    // GNU as takes a `#` comment only where a statement could start.
+    let msg = assemble_err(".text\n.global main\nmain:\n# set up\nmov x0, 1 # one\nret\n");
+    assert!(msg.contains("line 5"), "message was: {msg}");
 }
 
 #[test]
