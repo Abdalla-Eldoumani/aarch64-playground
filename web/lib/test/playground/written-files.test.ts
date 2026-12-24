@@ -10,19 +10,29 @@ import { installIdbStub, removeIdbStub } from "@/lib/test/playground/helpers/idb
 const bytes = (text: string) => new TextEncoder().encode(text);
 
 function openTab(staged: Record<string, string> = {}) {
-  const uploadVfsFile = vi.fn<(name: string, data: Uint8Array) => void>();
-  const files = keepWrittenFiles({ current: { uploadVfsFile } }, () => staged);
+  const onMachine = new Map<string, string>();
+  const machine = {
+    uploadVfsFile: vi.fn((name: string, data: Uint8Array) => void onMachine.set(name, new TextDecoder().decode(data))),
+    deleteVfsFile: async (name: string) => onMachine.delete(name),
+  };
+  const files = keepWrittenFiles({ current: machine }, () => staged);
   return {
     wrote: (name: string, text: string) => files.wrote([[name, bytes(text)]]),
     remove: files.remove,
-    /** The files the next run finds beside the staged ones. */
+    /** An assemble clears the machine; these are the files the next run finds beside the staged ones. */
     nextRun: async () => {
-      uploadVfsFile.mockClear();
+      onMachine.clear();
+      machine.uploadVfsFile.mockClear();
       await files.putBack();
-      return Object.fromEntries(
-        uploadVfsFile.mock.calls.map(([name, data]) => [name, new TextDecoder().decode(data)]),
-      );
+      return Object.fromEntries(onMachine);
     },
+    /** The same for a run that starts without waiting. */
+    runAtOnce: () => {
+      onMachine.clear();
+      void files.putBack();
+      return Object.fromEntries(onMachine);
+    },
+    uploads: () => machine.uploadVfsFile.mock.calls.length,
   };
 }
 
@@ -42,6 +52,14 @@ describe("the files programs write", () => {
     expect(await tab.nextRun()).toEqual({ "best.sav": "7" });
     expect(await openTab().nextRun()).toEqual({ "best.sav": "7" });
     expect(await other.nextRun()).toEqual({ "best.sav": "7" });
+  });
+
+  it("are there for a run that starts right after the assemble, and are uploaded once", async () => {
+    const tab = openTab();
+    tab.wrote("best.sav", "7");
+    expect(tab.runAtOnce()).toEqual({ "best.sav": "7" });
+    await tab.nextRun();
+    expect(tab.uploads()).toBe(1);
   });
 
   it("are the ones written last, whichever tab wrote them", async () => {
