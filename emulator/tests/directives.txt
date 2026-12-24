@@ -1,0 +1,424 @@
+# What GNU as and ld 2.42 make of each program, written by a script that asks them. tests/directives.rs says how to read a row.
+.data ~ a: .long 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.section .rodata ~ a: .long 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
+a: .long 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
+.data ~ a: .int 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.section .rodata ~ a: .int 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
+a: .int 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
+.data ~ a: .word 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.section .rodata ~ a: .word 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
+a: .word 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
+.data ~ a: .4byte 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.section .rodata ~ a: .4byte 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
+a: .4byte 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
+.data ~ a: .long b-a, 7 ~ b: | .text=c0035fd6 .data=0800000007000000 a=.data+0 b=.data+8
+.data ~ .int | .text=c0035fd6
+.data ~ .long 5 6 | refused: junk at end of line, first unrecognized character is `6'
+.data ~ .long 1.5 | refused: junk at end of line, first unrecognized character is `.'
+.data ~ .long foo | refused: undefined reference to `foo'
+.data ~ N = 3 ~ .long N, N*2, 1<<N, -N | .text=c0035fd6 .data=030000000600000008000000fdffffff N=3
+.data ~ .long N ~ N = 3 | .text=c0035fd6 .data=03000000 N=3
+.data ~ .int '0', 'a' + 1 | .text=c0035fd6 .data=3000000062000000
+.bss ~ a: .long 0, 0 ~ b: | .text=c0035fd6 .bss=8 a=.bss+0 b=.bss+8
+.bss ~ .long 5 | refused: attempt to store non-zero value in section `.bss'
+.bss ~ .int 0, 1 | refused: attempt to store non-zero value in section `.bss'
+.bss ~ a: .quad a | refused: attempt to store non-zero value in section `.bss'
+.bss ~ .byte 0 ~ a: | .text=c0035fd6 .bss=1 a=.bss+1
+.bss ~ .double 1.0 | refused: attempt to store float in section `.bss'
+.bss ~ .float 0.0 | refused: attempt to store float in section `.bss'
+.bss ~ .string "hi" | refused: attempt to store non-empty string in section `.bss'
+.bss ~ .string "" ~ a: | .text=c0035fd6 .bss=1 a=.bss+1
+.bss ~ Z = 0 ~ .word Z ~ a: | .text=c0035fd6 .bss=4 Z=0 a=.bss+4
+.data ~ .byte 256, -129, 255 | .text=c0035fd6 .data=007fff
+.data ~ .hword 0x12345 | .text=c0035fd6 .data=4523
+.data ~ .WORD 5 ~ .Long 6 ~ a: | .text=c0035fd6 .data=0500000006000000 a=.data+8
+.data ~ .string "a", "b" ~ z: | .text=c0035fd6 .data=61006200 z=.data+4
+.data ~ .ascii "a" "b" ~ z: | .text=c0035fd6 .data=6162 z=.data+2
+.data ~ .string "a" , "b" "c", "d" ~ z: | .text=c0035fd6 .data=61006263006400 z=.data+7
+.data ~ .asciz "a", ~ z: | .text=c0035fd6 .data=6100 z=.data+2
+.data ~ .string "a",,"b" ~ z: | .text=c0035fd6 .data=61006200 z=.data+4
+.data ~ .string hello | refused: junk at end of line, first unrecognized character is `h'
+.data ~ .ascii "a" 5 | refused: junk at end of line, first unrecognized character is `5'
+.data ~ .string "a", b | refused: junk at end of line, first unrecognized character is `b'
+.data ~ a: .byte 9 ~ .fill 3 ~ b: | .text=c0035fd6 .data=09000000 a=.data+0 b=.data+4
+.data ~ a: .byte 9 ~ .fill 3, 2 ~ b: | .text=c0035fd6 .data=09000000000000 a=.data+0 b=.data+7
+.data ~ a: .byte 9 ~ .fill 3, 2, 0x1234 ~ b: | .text=c0035fd6 .data=09341234123412 a=.data+0 b=.data+7
+.data ~ a: .byte 9 ~ .fill 2, 8, 0x1122334455667788 ~ b: | .text=c0035fd6 .data=0988776655000000008877665500000000 a=.data+0 b=.data+17
+.data ~ a: .byte 9 ~ .fill 2, 5, -1 ~ b: | .text=c0035fd6 .data=09ffffffff00ffffffff00 a=.data+0 b=.data+11
+.data ~ a: .byte 9 ~ .fill 2, 9, 1 ~ b: | .text=c0035fd6 .data=0901000000000000000100000000000000 a=.data+0 b=.data+17 | .fill size clamped to 8
+.data ~ a: .byte 9 ~ .fill 2, 0, 1 ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1
+.data ~ a: .byte 9 ~ .fill 0, 4, 1 ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1
+.data ~ a: .byte 9 ~ .fill -1, 4, 1 ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1 | repeat < 0; .fill ignored
+.data ~ a: .byte 9 ~ .fill 1, -1, 1 ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1 | size negative; .fill ignored
+.data ~ a: .byte 9 ~ .fill 1, 4, -2 ~ b: | .text=c0035fd6 .data=09feffffff a=.data+0 b=.data+5
+.data ~ a: .byte 9 ~ .fill  ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1
+.data ~ a: .byte 9 ~ .fill 2, ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1
+.data ~ a: .byte 9 ~ .fill 2,, 5 ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1
+.data ~ a: .byte 9 ~ .fill , 4, 5 ~ b: | .text=c0035fd6 .data=09 a=.data+0 b=.data+1
+.data ~ a: .byte 9 ~ .fill 1, 2, 3, 4 ~ b: | refused: junk at end of line, first unrecognized character is `,'
+.data ~ a: .byte 9 ~ .fill 1 2 ~ b: | refused: junk at end of line, first unrecognized character is `2'
+.data ~ a: .byte 9 ~ .fill "a" ~ b: | refused: .space, .nops or .fill specifies non-absolute value
+.data ~ a: .byte 9 ~ .fill 1.5 ~ b: | refused: junk at end of line, first unrecognized character is `.'
+.data ~ a: .byte 9 ~ .fill 2, 4, 1 2 ~ b: | refused: junk at end of line, first unrecognized character is `2'
+.data ~ a: .byte 9 ~ .fill 3, 1, 0x1ff ~ b: | .text=c0035fd6 .data=09ffffff a=.data+0 b=.data+4
+.data ~ a: .byte 9 ~ .fill 1, 3, 0x12345678 ~ b: | .text=c0035fd6 .data=09785634 a=.data+0 b=.data+4
+.data ~ a: .byte 9 ~ .fill 2*3, 1+1, 7 ~ b: | .text=c0035fd6 .data=09070007000700070007000700 a=.data+0 b=.data+13
+.data ~ a: .byte 9 ~ .fill 1, 8, -1 ~ b: | .text=c0035fd6 .data=09ffffffff00000000 a=.data+0 b=.data+9
+.data ~ a: .byte 9 ~ .fill 2, 100, 7 ~ b: | .text=c0035fd6 .data=0907000000000000000700000000000000 a=.data+0 b=.data+17 | .fill size clamped to 8
+.data ~ a: .byte 9 ~ .fill 5, 1 ~ b: | .text=c0035fd6 .data=090000000000 a=.data+0 b=.data+6
+.data ~ a: .byte 9 ~ .fill 1, 1, 1, ~ b: | refused: junk at end of line, first unrecognized character is `,'
+.bss ~ a: .fill 4, 4 ~ b: | .text=c0035fd6 .bss=16 a=.bss+0 b=.bss+16
+.bss ~ .fill 4, 4, 1 | refused: attempt to fill section `.bss' with non-zero value
+.bss ~ .fill 0, 4, 1 ~ a: | .text=c0035fd6 a=.bss+0
+.section .rodata ~ .fill 2, 2, 3 ~ a: | .text=c0035fd6 .rodata=03000300 a=.rodata+4
+a: .fill 2, 4, 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d51f2003d5 a=.text+4 b=.text+12
+N = 3 ~ .data ~ .fill N, 1, 7 ~ a: | .text=c0035fd6 .data=070707 N=3 a=.data+3
+.data ~ .fill N, 1, 7 ~ a: ~ N = 3 | .text=c0035fd6 .data=070707 N=3 a=.data+3
+.data ~ .fill N, 4, 7 ~ a: ~ N = 3 | .text=c0035fd6 .data=070000000700000007000000 N=3 a=.data+12
+Z = 2 ~ .data ~ .fill 2, Z, 1 ~ a: | .text=c0035fd6 .data=01000100 Z=2 a=.data+4
+.data ~ .fill 2, Z, 1 ~ Z = 2 | refused: bad or irreducible absolute expression
+V = 9 ~ .data ~ .fill 2, 4, V ~ a: | .text=c0035fd6 .data=0900000009000000 V=9 a=.data+8
+.data ~ .fill 2, 1, V ~ V = 2 | refused: bad or irreducible absolute expression
+.data ~ a: .fill 2, 8, a | refused: bad or irreducible absolute expression
+.data ~ a: .byte 1, 2, 3 ~ b: .fill b-a, 1, 5 ~ c: | .text=c0035fd6 .data=010203050505 a=.data+0 b=.data+3 c=.data+6
+.data ~ a: .byte 1, 2, 3 ~ .fill 16-(.-a), 1, 0xff ~ c: | .text=c0035fd6 .data=010203ffffffffffffffffffffffffff a=.data+0 c=.data+16
+.data ~ .fill foo | refused: .space, .nops or .fill specifies non-absolute value
+.data ~ .fill 1, foo | refused: bad or irreducible absolute expression
+.bss ~ .fill N, 4 ~ a: ~ N = 2 | .text=c0035fd6 .bss=8 N=2 a=.bss+8
+.data ~ .fill e-s ~ s: .byte 1, 2, 3 ~ e: | .text=c0035fd6 .data=000000010203 e=.data+6 s=.data+3
+.data ~ a: .fill a | refused: .space, .nops or .fill specifies non-absolute value
+.data ~ .skip 4, 1 ~ a: | .text=c0035fd6 .data=01010101 a=.data+4
+.data ~ .skip -1 ~ a: | .text=c0035fd6 a=.data+0 | .space repeat count is negative, ignored
+.data ~ .skip ~ a: | .text=c0035fd6 a=.data+0
+.data ~ .skip 1, 2, 3 | refused: junk at end of line, first unrecognized character is `,'
+.data ~ .zero 4, 1 ~ a: | .text=c0035fd6 .data=01010101 a=.data+4
+.data ~ .zero -1 ~ a: | .text=c0035fd6 a=.data+0 | .space repeat count is negative, ignored
+.data ~ .zero ~ a: | .text=c0035fd6 a=.data+0
+.data ~ .zero 1, 2, 3 | refused: junk at end of line, first unrecognized character is `,'
+.data ~ .space 4, 1 ~ a: | .text=c0035fd6 .data=01010101 a=.data+4
+.data ~ .space -1 ~ a: | .text=c0035fd6 a=.data+0 | .space repeat count is negative, ignored
+.data ~ .space ~ a: | .text=c0035fd6 a=.data+0
+.data ~ .space 1, 2, 3 | refused: junk at end of line, first unrecognized character is `,'
+.data ~ .skip 4, 0x101 ~ a: | .text=c0035fd6 .data=01010101 a=.data+4
+.data ~ .skip , 4 ~ a: | .text=c0035fd6 a=.data+0
+.data ~ .skip 4 * 2 + 1 ~ a: | .text=c0035fd6 .data=000000000000000000 a=.data+9
+.data ~ .skip 4 5 | refused: junk at end of line, first unrecognized character is `5'
+.data ~ .skip "a" | refused: .space, .nops or .fill specifies non-absolute value
+.data ~ x: .skip x | refused: .space, .nops or .fill specifies non-absolute value
+.data ~ .skip N ~ a: ~ N = 5 | .text=c0035fd6 .data=0000000000 N=5 a=.data+5
+.bss ~ b: .skip N ~ c: ~ .data ~ N = 5 | .text=c0035fd6 .bss=5 N=5 b=.bss+0 c=.bss+5
+.bss ~ b: .skip 1 ~ .data ~ N = 5 ~ .bss ~ c: .skip N*2 ~ d: | .text=c0035fd6 .bss=11 N=5 b=.bss+0 c=.bss+1 d=.bss+11
+.data ~ .skip y-x ~ a: ~ x: .byte 1, 2, 3 ~ y: | .text=c0035fd6 .data=000000010203 a=.data+3 x=.data+3 y=.data+6
+F = 7 ~ .data ~ .skip 4, F ~ a: | .text=c0035fd6 .data=07070707 F=7 a=.data+4
+.data ~ .skip 4, F ~ a: ~ F = 7 | .text=c0035fd6 .data=07070707 F=7 a=.data+4
+N = 3 ~ .data ~ .skip N, 7 ~ a: | .text=c0035fd6 .data=070707 N=3 a=.data+3
+.bss ~ .skip 4, 7 ~ a: | .text=c0035fd6 .bss=4 a=.bss+4
+a: .skip 8 ~ b: nop | .text=c0035fd600000000000000001f2003d5 a=.text+4 b=.text+12
+.data ~ .skip 16-(e-s) ~ s: .byte 1, 2, 3 ~ e: | .text=c0035fd6 .data=00000000000000000000000000010203 e=.data+16 s=.data+13
+.data ~ s: .skip e-s ~ e: | .text=c0035fd6 e=.data+0 s=.data+0
+.data ~ s: .skip e-s+1 ~ e: | refused: Infinite loop encountered whilst attempting to compute the addresses of symbols in section .data
+.data ~ .skip foo | refused: .space, .nops or .fill specifies non-absolute value
+.data ~ .skip N ~ a: ~ N = M*2 ~ M = 3 | .text=c0035fd6 .data=000000000000 M=3 N=6 a=.data+6
+.data ~ .skip N ~ a: ~ N = b-a ~ .word 1 ~ b: | .text=c0035fd6 .data=0000000001000000 N=4 a=.data+4 b=.data+8
+.data ~ a: .byte 1 ~ .balign 4 ~ b: .skip b-a ~ c: | .text=c0035fd6 .data=0100000000000000 a=.data+0 b=.data+4 c=.data+8
+.data ~ .skip M ~ a: ~ M = 2 ~ M = 9 ~ .skip M ~ b: | .text=c0035fd6 .data=0000000000000000000000 M=9 a=.data+2 b=.data+11
+.data ~ M = 2 ~ .skip M ~ a: ~ M = 9 ~ .skip M ~ b: | .text=c0035fd6 .data=0000000000000000000000 M=9 a=.data+2 b=.data+11
+.bss ~ a: .skip 3 ~ .text ~ b: nop ~ .bss ~ c: .skip 1 ~ d: | .text=c0035fd61f2003d5 .bss=4 a=.bss+0 b=.text+4 c=.bss+3 d=.bss+4
+TWO = 2 ~ .data ~ .byte 1 ~ .align TWO ~ a: ~ .p2align TWO+1 ~ b: ~ .balign TWO*8 ~ c: | .text=c0035fd6 .data=01000000000000000000000000000000 TWO=2 a=.data+4 b=.data+8 c=.data+16
+.data ~ .byte 1 ~ .align TWO ~ TWO = 2 | refused: bad or irreducible absolute expression
+.data ~ .byte 1 ~ .balign T ~ T = 8 | refused: bad or irreducible absolute expression
+.data ~ x: .byte 1, 2 ~ y: .align y-x ~ a: | .text=c0035fd6 .data=01020000 a=.data+4 x=.data+0 y=.data+2
+.data ~ .align y-x ~ x: .byte 1, 2 ~ y: | refused: bad or irreducible absolute expression
+T = -8 ~ .data ~ .balign T | refused: alignment not a power of 2
+T = 0 ~ .data ~ .byte 1 ~ .balign T ~ a: | .text=c0035fd6 .data=01 T=0 a=.data+1
+.data ~ .byte 1 ~ .align ~ a: | .text=c0035fd6 .data=01 a=.data+1
+.data ~ .byte 1 ~ .align 2, 0xff ~ a: ~ .p2align 3, 7, 2 ~ .balign 4, 1 ~ .balign ~ b: | .text=c0035fd6 .data=01ffffff a=.data+4 b=.data+4
+.data ~ .byte 1 ~ .balign 8,,3 ~ a: .byte 2 ~ .balign 8,,7 ~ b: | .text=c0035fd6 .data=0102000000000000 a=.data+1 b=.data+8
+.data ~ .balign 3 | refused: alignment not a power of 2
+.data ~ .align foo | refused: bad or irreducible absolute expression
+.data ~ .byte 1 ~ .p2align 3,,-1 ~ a: | .text=c0035fd6 .data=0100000000000000 a=.data+8
+.data ~ .byte 1 ~ .p2align 3,,0 ~ a: | .text=c0035fd6 .data=0100000000000000 a=.data+8
+.data ~ .byte 1 ~ .p2align 3, ~ a: | .text=c0035fd6 .data=0100000000000000 a=.data+8
+.data ~ .byte 1 ~ .p2align 3, 0x1234 ~ a: | .text=c0035fd6 .data=0134343434343434 a=.data+8
+.data ~ .byte 1 ~ .p2align 3, -1 ~ a: | .text=c0035fd6 .data=01ffffffffffffff a=.data+8
+nop ~ .p2align 4, 0 ~ a: nop | .text=c0035fd61f2003d500000000000000001f2003d5 a=.text+16
+nop ~ .p2align 4, 1 ~ a: nop | .text=c0035fd61f2003d501010101010101011f2003d5 a=.text+16
+nop ~ .p2align 4 ~ a: nop | .text=c0035fd61f2003d51f2003d51f2003d51f2003d5 a=.text+16
+.data ~ .p2align 3, 0, 0, 0 | refused: junk at end of line, first unrecognized character is `,'
+.bss ~ .skip 1 ~ .align 2, 5 ~ a: | .text=c0035fd6 .bss=4 a=.bss+4
+F = 6 ~ .data ~ .byte 1 ~ .balign 8, F, F+1 ~ a: | .text=c0035fd6 .data=0106060606060606 F=6 a=.data+8
+.data ~ .balign 4 4 | refused: junk at end of line, first unrecognized character is `4'
+.data ~ .align 1.5 | refused: junk at end of line, first unrecognized character is `.'
+.data ~ .ALIGN 3 ~ a: | .text=c0035fd6 a=.data+0
+.comm a, 0 ~ .comm b, 5 | .text=c0035fd6 a=common:0:1 b=common:5:8
+.comm a, 1 ~ .comm b, 5 | .text=c0035fd6 a=common:1:1 b=common:5:8
+.comm a, 2 ~ .comm b, 5 | .text=c0035fd6 a=common:2:2 b=common:5:8
+.comm a, 3 ~ .comm b, 5 | .text=c0035fd6 a=common:3:4 b=common:5:8
+.comm a, 4 ~ .comm b, 5 | .text=c0035fd6 a=common:4:4 b=common:5:8
+.comm a, 5 ~ .comm b, 5 | .text=c0035fd6 a=common:5:8 b=common:5:8
+.comm a, 7 ~ .comm b, 5 | .text=c0035fd6 a=common:7:8 b=common:5:8
+.comm a, 8 ~ .comm b, 5 | .text=c0035fd6 a=common:8:8 b=common:5:8
+.comm a, 9 ~ .comm b, 5 | .text=c0035fd6 a=common:9:16 b=common:5:8
+.comm a, 16 ~ .comm b, 5 | .text=c0035fd6 a=common:16:16 b=common:5:8
+.comm a, 17 ~ .comm b, 5 | .text=c0035fd6 a=common:17:16 b=common:5:8
+.comm a, 100 ~ .comm b, 5 | .text=c0035fd6 a=common:100:16 b=common:5:8
+.comm a | refused: missing size expression
+.comm | refused: expected symbol name
+.comm a, | refused: missing size expression
+.comm a 16 | .text=c0035fd6 a=common:16:16
+.comm , 4 | refused: expected symbol name
+.comm a, -1 | .text=c0035fd6 | size (-1) out of range, ignored
+.comm a, 4 4 | refused: junk at end of line, first unrecognized character is `4'
+.comm 5, 8 | refused: expected symbol name
+N = 4 ~ .comm a, N*8 | .text=c0035fd6 N=4 a=common:32:16
+.comm a, N*8 ~ N = 4 | refused: bad or irreducible absolute expression
+.comm a, foo | refused: bad or irreducible absolute expression
+.comm a, "x" | refused: bad or irreducible absolute expression
+.data ~ x: .word 1 ~ .comm a, x | refused: bad or irreducible absolute expression
+.comm x0, 8 | .text=c0035fd6 x0=common:8:8
+.comm .La, 4 ~ nop | .text=c0035fd61f2003d5 .La=common:4:4
+.data ~ a: .word 1 ~ .comm a, 4 | refused: symbol `a' is already defined
+.comm a, 8 ~ a = 5 | refused: symbol `a' is already defined
+.global a ~ .comm a, 16 | .text=c0035fd6 a=common:16:16
+.comm a, 'a' | .text=c0035fd6 a=common:97:16
+.data ~ x: .word 1 ~ .comm a, 8 ~ y: .word 2 | .text=c0035fd6 .data=0100000002000000 a=common:8:8 x=.data+0 y=.data+4
+.data ~ .byte 1 ~ y: ~ .comm a, y-main | refused: bad or irreducible absolute expression
+.lcomm a, 0 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=9 a=.bss+3 b=.bss+4 c=.bss+0
+.lcomm a, 1 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=9 a=.bss+3 b=.bss+4 c=.bss+0
+.lcomm a, 2 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=13 a=.bss+4 b=.bss+8 c=.bss+0
+.lcomm a, 3 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=13 a=.bss+4 b=.bss+8 c=.bss+0
+.lcomm a, 4 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=13 a=.bss+4 b=.bss+8 c=.bss+0
+.lcomm a, 5 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=17 a=.bss+4 b=.bss+12 c=.bss+0
+.lcomm a, 7 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=17 a=.bss+4 b=.bss+12 c=.bss+0
+.lcomm a, 8 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=21 a=.bss+8 b=.bss+16 c=.bss+0
+.lcomm a, 9 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=25 a=.bss+8 b=.bss+20 c=.bss+0
+.lcomm a, 16 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=29 a=.bss+8 b=.bss+24 c=.bss+0
+.lcomm a, 17 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=33 a=.bss+8 b=.bss+28 c=.bss+0
+.lcomm a, 100 ~ .lcomm b, 5 ~ .bss ~ c: .skip 3 | .text=c0035fd6 .bss=113 a=.bss+8 b=.bss+108 c=.bss+0
+.lcomm a | refused: missing size expression
+.lcomm | refused: expected symbol name
+.lcomm a, | refused: missing size expression
+.lcomm a 16 | .text=c0035fd6 .bss=16 a=.bss+0
+.lcomm , 4 | refused: expected symbol name
+.lcomm a, -1 | .text=c0035fd6 | size (-1) out of range, ignored
+.lcomm a, 4 4 | refused: junk at end of line, first unrecognized character is `4'
+.lcomm 5, 8 | refused: expected symbol name
+N = 4 ~ .lcomm a, N*8 | .text=c0035fd6 .bss=32 N=4 a=.bss+0
+.lcomm a, N*8 ~ N = 4 | refused: bad or irreducible absolute expression
+.lcomm a, foo | refused: bad or irreducible absolute expression
+.lcomm a, "x" | refused: bad or irreducible absolute expression
+.data ~ x: .word 1 ~ .lcomm a, x | refused: bad or irreducible absolute expression
+.lcomm x0, 8 | .text=c0035fd6 .bss=8 x0=.bss+0
+.lcomm .La, 4 ~ nop | .text=c0035fd61f2003d5 .bss=4
+.data ~ a: .word 1 ~ .lcomm a, 4 | refused: symbol `a' is already defined
+.lcomm a, 8 ~ a = 5 | refused: symbol `a' is already defined
+.global a ~ .lcomm a, 16 | .text=c0035fd6 .bss=16 a=.bss+0
+.lcomm a, 'a' | .text=c0035fd6 .bss=97 a=.bss+0
+.data ~ x: .word 1 ~ .lcomm a, 8 ~ y: .word 2 | .text=c0035fd6 .data=0100000002000000 .bss=8 a=.bss+0 x=.data+0 y=.data+4
+.data ~ .byte 1 ~ y: ~ .lcomm a, y-main | refused: bad or irreducible absolute expression
+.comm a, 16, 8 | .text=c0035fd6 a=common:16:8
+.comm a, 3, 16 ~ .comm b, 1 | .text=c0035fd6 a=common:3:16 b=common:1:1
+.comm a, 16, 3 | .text=c0035fd6 a=common:16:3
+.comm a, 16, 12 | .text=c0035fd6 a=common:16:12
+.comm a, 16, 0 | .text=c0035fd6 a=common:16:16
+.comm a, 16, -4 | .text=c0035fd6 a=common:16:16
+.comm a, 16 ~ .comm a, 16 | .text=c0035fd6 a=common:16:16
+.comm a, 16, 8, 8 | refused: junk at end of line, first unrecognized character is `,'
+.comm a, 16, N ~ N = 8 | refused: bad or irreducible absolute expression
+.comm a, 16 ~ .data ~ a: .word 1 | .text=c0035fd6 .data=01000000 a=.data+0
+.comm a, 4, 64 ~ .comm b, 4 | .text=c0035fd6 a=common:4:64 b=common:4:4
+.lcomm a, 3, 16 | refused: junk at end of line, first unrecognized character is `,'
+.lcomm a, 4 ~ .lcomm a, 4 | refused: symbol `a' is already defined
+.lcomm a, 8 ~ a: nop | refused: symbol `a' is already defined
+.bss ~ a: .skip 3 ~ .lcomm b, 8 ~ c: .skip 1 | .text=c0035fd6 .bss=16 a=.bss+0 b=.bss+8 c=.bss+3
+.lcomm a, 4 ~ .lcomm b, 4 ~ .bss ~ c: .skip b-a ~ d: | .text=c0035fd6 .bss=12 a=.bss+4 b=.bss+8 c=.bss+0 d=.bss+4
+.lcomm a, 8 ~ .lcomm b, 8 ~ .data ~ .word b-a | .text=c0035fd6 .data=08000000 .bss=16 a=.bss+0 b=.bss+8
+.local a, b ~ .comm a, 4 ~ .comm b, 4, 4 | .text=c0035fd6 .bss=8 a=.bss+0 b=.bss+4
+.lcomm a, 1 ~ .lcomm b, 2 ~ .lcomm c, 1 ~ .lcomm d, 8 | .text=c0035fd6 .bss=16 a=.bss+0 b=.bss+2 c=.bss+4 d=.bss+8
+.extern printf ~ nop | .text=c0035fd61f2003d5
+.extern printf, scanf | .text=c0035fd6
+.extern | .text=c0035fd6
+.extern 5 + 5 )( | .text=c0035fd6
+.extern a ~ a: nop | .text=c0035fd61f2003d5 a=.text+4
+.global a, b ~ a: nop ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
+.global a b ~ a: nop ~ b: nop | refused: junk at end of line, first unrecognized character is `b'
+.global a, ~ a: nop | .text=c0035fd61f2003d5 a=.text+4
+.global a,,b | refused: expected symbol name
+.global , a | refused: expected symbol name
+.global | refused: expected symbol name
+.globl a,b , c ~ a: nop ~ b: nop ~ c: nop | .text=c0035fd61f2003d51f2003d51f2003d5 a=.text+4 b=.text+8 c=.text+12
+.global 5 | refused: expected symbol name
+.global x0 ~ nop | .text=c0035fd61f2003d5
+.global a, helper ~ a: nop | .text=c0035fd61f2003d5 a=.text+4
+.global N ~ N = 5 | .text=c0035fd6 N=5
+.local foo ~ nop | .text=c0035fd61f2003d5
+.Global a ~ a: nop | .text=c0035fd61f2003d5 a=.text+4
+.type main, %function ~ .size main, .-main | .text=c0035fd6
+.global a+4 | refused: junk at end of line, first unrecognized character is `+'
+nop ~ .end ~ this is not read ,,, %%% | .text=c0035fd61f2003d5
+nop ~ .end main ~ junk junk | .text=c0035fd61f2003d5
+nop ~ a: .end ~ xx yy | .text=c0035fd61f2003d5 a=.text+8
+nop ~ .end 5 %% , ~ xx yy | .text=c0035fd61f2003d5
+nop ~ .END ~ junk junk | .text=c0035fd61f2003d5
+nop ~ .end ~ don't "do this | .text=c0035fd61f2003d5
+define(fin, `.end') ~ nop ~ fin ~ junk junk | .text=c0035fd61f2003d5
+a: b: .end ~ junk | .text=c0035fd6 a=.text+4 b=.text+4
+.end = 5 ~ mov x0, .end | .text=c0035fd6a00080d2
+nop ~ /* .end */ ~ nop ~ a: | .text=c0035fd61f2003d51f2003d5 a=.text+12
+nop ~ // .end ~ nop ~ a: | .text=c0035fd61f2003d51f2003d5 a=.text+12
+nop .end ~ junk | refused: unexpected characters following instruction -- `nop .end'
+.ended | refused: unknown pseudo-op: `.ended'
+	.end	 ~ junk | .text=c0035fd6
+nop ~ .end // done ~ junk | .text=c0035fd61f2003d5
+.end: nop ~ b .end | .text=c0035fd61f2003d5ffffff17
+.section ".rodata" ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section ".rodata", "a" ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section ".rodata", "a", @progbits ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section ".rodata", "a", %progbits ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section .rodata, "a" ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section .rodata, "a", "progbits" ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section ".data" ~ a: .word 0 ~ b: | .text=c0035fd6 .data=00000000 a=.data+0 b=.data+4
+.section ".bss" ~ a: .word 0 ~ b: | .text=c0035fd6 .bss=4 a=.bss+0 b=.bss+4
+.section ".text", "ax" ~ a: .word 0 ~ b: | .text=c0035fd600000000 a=.text+4 b=.text+8
+.section .data, "aw" ~ a: .word 0 ~ b: | .text=c0035fd6 .data=00000000 a=.data+0 b=.data+4
+.section .rodata, ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section .rodata, "" ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section   ".rodata" , "a" , @progbits ~ a: .word 0 ~ b: | .text=c0035fd6 .rodata=00000000 a=.rodata+0 b=.rodata+4
+.section .rodata "a" ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `"'
+.section .rodata, a ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `a'
+.section  ~ a: .word 0 ~ b: | refused: missing name
+.section .rodata .data ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `.'
+.section .rodata, "z" ~ a: .word 0 ~ b: | refused: unrecognized .section attribute
+.section .rodata, @progbits ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `@'
+.section .rodata, 1 ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `1'
+.section ".rodata" "a" ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `"'
+.section .rodata a ~ a: .word 0 ~ b: | refused: junk at end of line, first unrecognized character is `a'
+.section .bss, "aw", @nobits ~ a: .word 0 ~ b: | .text=c0035fd6 .bss=4 a=.bss+0 b=.bss+4
+.SECTION .rodata ~ a: .word 7 | .text=c0035fd6 .rodata=07000000 a=.rodata+0
+.rodata ~ a: .word 1 | refused: unknown pseudo-op: `.rodata'
+.text foo | refused: bad or irreducible absolute expression
+.data , ~ a: | refused: junk at end of line, first unrecognized character is `,'
+nop ~ # a comment ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~    # it's one, with a "quote ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ #5 ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ #mov x0, 1 ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ a: # c ~ nop | .text=c0035fd61f2003d51f2003d5 a=.text+8
+nop ~ a:# c ~ nop | .text=c0035fd61f2003d51f2003d5 a=.text+8
+nop ~ a: b: # c ~ nop | .text=c0035fd61f2003d51f2003d5 a=.text+8 b=.text+8
+nop ~ /* x */ # c ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ a: /* x */ # c ~ nop | .text=c0035fd61f2003d51f2003d5 a=.text+8
+nop ~ # /* open ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ # // c ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ 	#c x y ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ # ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ #!/bin/sh ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ #include <stdio.h> ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ #define X 5 ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ # 1 "x.c" 2 ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ # 5 is the number ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ .La: # c ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ a : # c ~ nop | .text=c0035fd61f2003d51f2003d5 a=.text+8
+nop ~ 1: # c ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ #APP ~ nop ~ #NO_APP ~ nop | .text=c0035fd61f2003d51f2003d51f2003d5
+nop ~ /* x ~ y */ # c d e ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ a: /* x ~ y */ # c d e ~ nop | .text=c0035fd61f2003d51f2003d5 a=.text+8
+nop ~ /* # */ nop ~ nop | .text=c0035fd61f2003d51f2003d51f2003d5
+nop ~ # c ~ # d ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ define(foo, x19) ~ # foo is foo(1, 2 ~ mov foo, 1 ~ nop | .text=c0035fd61f2003d5330080d21f2003d5
+nop ~ # it's a `quote ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ define(note, `# text') ~ note ~ nop | .text=c0035fd61f2003d51f2003d5
+nop ~ # hello dnl more ~ nop | .text=c0035fd61f2003d51f2003d5
+nop # c | refused: unexpected characters following instruction -- `nop #c'
+mov x0, 1 # c | refused: unexpected characters following instruction at operand 2 -- `mov x0,1#c'
+mov x0, #1 # c | refused: unexpected characters following instruction at operand 2 -- `mov x0,#1#c'
+add x0, x1, x2 #c | refused: unexpected characters following instruction at operand 3 -- `add x0,x1,x2#c'
+.data ~ .word 5 # c | refused: junk at end of line, first unrecognized character is `#'
+.data ~ .string "x" # c | refused: junk at end of line, first unrecognized character is `#'
+.text # c | refused: bad expression
+.global main # c | refused: junk at end of line, first unrecognized character is `#'
+N = 5 # c | refused: junk at end of line, first unrecognized character is `#'
+.data # c | refused: bad expression
+mov #5 | refused: expected a register or register list at operand 1 -- `mov #5'
+mov x0, #5 // c | .text=c0035fd6a00080d2
+add x0, x0, #5 | .text=c0035fd600140091
+x0: nop ~ b x0 ~ cbz x1, x0 | .text=c0035fd61f2003d5ffffff17c1ffffb4 x0=.text+4
+nop ~ x0: .word 5 ~ ldr w3, x0 | .text=c0035fd61f2003d505000000e3ffff18 x0=.text+8
+w5: nop ~ b w5 ~ cbz x1, w5 | .text=c0035fd61f2003d5ffffff17c1ffffb4 w5=.text+4
+nop ~ w5: .word 5 ~ ldr w3, w5 | .text=c0035fd61f2003d505000000e3ffff18 w5=.text+8
+sp: nop ~ b sp ~ cbz x1, sp | .text=c0035fd61f2003d5ffffff17c1ffffb4 sp=.text+4
+nop ~ sp: .word 5 ~ ldr w3, sp | .text=c0035fd61f2003d505000000e3ffff18 sp=.text+8
+lsl: nop ~ b lsl ~ cbz x1, lsl | .text=c0035fd61f2003d5ffffff17c1ffffb4 lsl=.text+4
+nop ~ lsl: .word 5 ~ ldr w3, lsl | .text=c0035fd61f2003d505000000e3ffff18 lsl=.text+8
+add: nop ~ b add ~ cbz x1, add | .text=c0035fd61f2003d5ffffff17c1ffffb4 add=.text+4
+nop ~ add: .word 5 ~ ldr w3, add | .text=c0035fd61f2003d505000000e3ffff18 add=.text+8
+X0: nop ~ b X0 ~ cbz x1, X0 | .text=c0035fd61f2003d5ffffff17c1ffffb4 X0=.text+4
+nop ~ X0: .word 5 ~ ldr w3, X0 | .text=c0035fd61f2003d505000000e3ffff18 X0=.text+8
+fp: nop ~ b fp ~ cbz x1, fp | .text=c0035fd61f2003d5ffffff17c1ffffb4 fp=.text+4
+nop ~ fp: .word 5 ~ ldr w3, fp | .text=c0035fd61f2003d505000000e3ffff18 fp=.text+8
+eq: nop ~ b eq ~ cbz x1, eq | .text=c0035fd61f2003d5ffffff17c1ffffb4 eq=.text+4
+nop ~ eq: .word 5 ~ ldr w3, eq | .text=c0035fd61f2003d505000000e3ffff18 eq=.text+8
+v0: nop ~ b v0 ~ cbz x1, v0 | .text=c0035fd61f2003d5ffffff17c1ffffb4 v0=.text+4
+nop ~ v0: .word 5 ~ ldr w3, v0 | .text=c0035fd61f2003d505000000e3ffff18 v0=.text+8
+x31: nop ~ b x31 ~ cbz x1, x31 | .text=c0035fd61f2003d5ffffff17c1ffffb4 x31=.text+4
+nop ~ x31: .word 5 ~ ldr w3, x31 | .text=c0035fd61f2003d505000000e3ffff18 x31=.text+8
+xzr: nop ~ b xzr ~ cbz x1, xzr | .text=c0035fd61f2003d5ffffff17c1ffffb4 xzr=.text+4
+nop ~ xzr: .word 5 ~ ldr w3, xzr | .text=c0035fd61f2003d505000000e3ffff18 xzr=.text+8
+uxtw: nop ~ b uxtw ~ cbz x1, uxtw | .text=c0035fd61f2003d5ffffff17c1ffffb4 uxtw=.text+4
+nop ~ uxtw: .word 5 ~ ldr w3, uxtw | .text=c0035fd61f2003d505000000e3ffff18 uxtw=.text+8
+s1: nop ~ b s1 ~ cbz x1, s1 | .text=c0035fd61f2003d5ffffff17c1ffffb4 s1=.text+4
+nop ~ s1: .word 5 ~ ldr w3, s1 | .text=c0035fd61f2003d505000000e3ffff18 s1=.text+8
+d0: nop ~ b d0 ~ cbz x1, d0 | .text=c0035fd61f2003d5ffffff17c1ffffb4 d0=.text+4
+nop ~ d0: .word 5 ~ ldr w3, d0 | .text=c0035fd61f2003d505000000e3ffff18 d0=.text+8
+z0: nop ~ b z0 ~ cbz x1, z0 | .text=c0035fd61f2003d5ffffff17c1ffffb4 z0=.text+4
+nop ~ z0: .word 5 ~ ldr w3, z0 | .text=c0035fd61f2003d505000000e3ffff18 z0=.text+8
+c15: nop ~ b c15 ~ cbz x1, c15 | .text=c0035fd61f2003d5ffffff17c1ffffb4 c15=.text+4
+nop ~ c15: .word 5 ~ ldr w3, c15 | .text=c0035fd61f2003d505000000e3ffff18 c15=.text+8
+ret: nop ~ b ret ~ cbz x1, ret | .text=c0035fd61f2003d5ffffff17c1ffffb4 ret=.text+4
+nop ~ ret: .word 5 ~ ldr w3, ret | .text=c0035fd61f2003d505000000e3ffff18 ret=.text+8
+b: nop ~ b b ~ cbz x1, b | .text=c0035fd61f2003d5ffffff17c1ffffb4 b=.text+4
+nop ~ b: .word 5 ~ ldr w3, b | .text=c0035fd61f2003d505000000e3ffff18 b=.text+8
+x0 : nop ~ b x0 | .text=c0035fd61f2003d5ffffff17 x0=.text+4
+a : b : nop ~ b b | .text=c0035fd61f2003d5ffffff17 a=.text+4 b=.text+4
+ldr w3, s1 ~ ret ~ s1: .word 5 | .text=c0035fd643000018c0035fd605000000 s1=.text+12
+x9 = 7 ~ add x0, x1, x9 | .text=c0035fd62000098b x9=7
+x9 = 7 ~ .data ~ .word x9 | .text=c0035fd6 .data=07000000 x9=7
+nop ~ x0: nop ~ x5: nop ~ mov x1, x5-x0 | .text=c0035fd61f2003d51f2003d51f2003d5810080d2 x0=.text+8 x5=.text+12
+x1: nop ~ .data ~ .quad x1-main | .text=c0035fd61f2003d5 .data=0400000000000000 x1=.text+4
+b x5 | refused: undefined reference to `x5'
+ldr x0, x5 | refused: undefined reference to `x5'
+bal main | refused: unknown mnemonic `bal' -- `bal main'
+a: b.al a | .text=c0035fd60e000054 a=.text+4
+bnv main | refused: unknown mnemonic `bnv' -- `bnv main'
+bfi x19, w30, 63, 64 | refused: operand mismatch -- `bfi x19,w30,63,64'
+ubfx x0, w1, 64, 1 | refused: operand mismatch -- `ubfx x0,w1,64,1'
+bfi x0, x1, 0, 64 | .text=c0035fd620fc40b3
+fcmp d0, 0!=1 | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,0!=1'
+fcmp d0, 0%2 | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,0%2'
+fcmp d0, 0^2 | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,0^2'
+fcmp d0, 0.0==1 | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,0.0==1'
+cmp x0, 10/N ~ N = 0 | refused: division by zero
+fcmp d0, 0==1 | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,0==1'
+fcmp d0, 0+0 | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,0+0'
+fcmp d0, 0 | .text=c0035fd60820601e
+fcmp d0, 0.0 | .text=c0035fd60820601e
+fcmp d0, (0) | refused: unexpected characters following instruction at operand 2 -- `fcmp d0,(0)'
+bfi x19, w30, 0, 64 | refused: operand mismatch -- `bfi x19,w30,0,64'
+bfi x19, w30, 0, 32 | refused: operand mismatch -- `bfi x19,w30,0,32'
+mov x0, 10/N ~ N = 0 | refused: division by zero
+N = 0 ~ mov x0, 10/N | .text=c0035fd6400180d2 N=0 | division by zero
+add x0, x0, 10%N ~ N = 0 | refused: division by zero
+ldr x0, [x1, 8/N] ~ N = 0 | refused: division by zero
+.data ~ .word 10/N ~ N = 0 | refused: division by zero
+A = 10/N ~ N = 0 ~ mov x0, A | refused: division by zero when setting `A'
+.data ~ .skip 8/N ~ a: ~ N = 0 | .text=c0035fd6 .data=0000000000000000 N=0 a=.data+8
+.data ~ a: .word 10/(b-a) ~ b: | .text=c0035fd6 .data=02000000 a=.data+0 b=.data+4
+svc 1 | .text=c0035fd6210000d4
+svc 0xffff | .text=c0035fd6e1ff1fd4
+svc main | .text=c0035fd6010000d4
+svc lab ~ nop ~ lab: nop | .text=c0035fd6810100d41f2003d51f2003d5 lab=.text+12
+svc 0x10000 | refused: immediate value out of range 0 to 65535 at operand 1 -- `svc 0x10000'
+svc foo | refused: undefined symbol foo used as an immediate value
+v: .word 1, 2 ~ ldr w0, v+1 | refused: pc-relative load offset not word aligned
+.data ~ v: .word 1, 2 ~ .text ~ ldr w0, v+1 | refused: relocation truncated to fit: R_AARCH64_LD_PREL_LO19 against `.data'
+.data ~ v: .word 1, 2 ~ .text ~ ldrsw x0, v+2 | refused: relocation truncated to fit: R_AARCH64_LD_PREL_LO19 against `.data'
+.data ~ .byte 1 ~ v: .word 1 ~ .text ~ ldr w0, v | refused: relocation truncated to fit: R_AARCH64_LD_PREL_LO19 against `.data'

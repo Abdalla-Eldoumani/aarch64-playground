@@ -1,0 +1,293 @@
+//! The directives against GNU as and ld. directives.txt holds a few hundred
+//! short programs, each with what the two make of it: the words they refuse
+//! it with, or the bytes of every section and the place of every name. A row
+//! is `program | answer | warnings`, with `~` between the program's lines,
+//! and the program comes after `HEAD`. The tests below the table are for what
+//! it cannot hold: a program in several files, what a crafted line may cost,
+//! and `fgetc` and `svc` at run time.
+
+use aarch64_emulator::cpu::Cpu;
+use aarch64_emulator::frontend::lint::lint;
+use aarch64_emulator::frontend::pipeline::{assemble_hosted, LinkedImage};
+use aarch64_emulator::layout::{BSS_BASE, CODE_BASE, DATA_BASE, RODATA_BASE};
+use std::time::{Duration, Instant};
+
+/// Rows both refuse, with words of the playground's own.
+const OWN_WORDS: [&str; 12] = [
+    ".data ~ .skip \"a\"",
+    ".data ~ a: .byte 9 ~ .fill \"a\" ~ b:",
+    "N = 5 # c",
+    ".text foo",
+    ".text # c",
+    ".data # c",
+    ".data , ~ a:",
+    "mov x0, 1 # c",
+    "mov x0, #1 # c",
+    "add x0, x1, x2 #c",
+    "mov #5",
+    "svc foo",
+];
+
+const HEAD: &str = "        .text\n        .global main\nmain:   ret\n";
+
+fn build(source: &str) -> Result<(LinkedImage, Cpu), String> {
+    let mut cpu = Cpu::new();
+    let image = assemble_hosted(source, &cpu.host).map_err(|e| {
+        let text = e.to_string();
+        // "assembly error at line 4: ..." is the crate's own opening.
+        text.split_once(": ").map_or(text.clone(), |(_, message)| message.to_string())
+    })?;
+    cpu.load_linked_image(&image).expect("load");
+    Ok((image, cpu))
+}
+
+fn base_of(section: &str) -> u64 {
+    match section {
+        ".text" => CODE_BASE,
+        ".data" => DATA_BASE,
+        ".rodata" => RODATA_BASE,
+        ".bss" => BSS_BASE,
+        other => panic!("the table names a section {other}"),
+    }
+}
+
+/// What differs from the server's answer, if anything does.
+fn difference(program: &str, answer: &str) -> Option<String> {
+    let built = build(&format!("{HEAD}{}\n", program.replace(" ~ ", "\n")));
+    let (image, cpu) = match (built, answer.strip_prefix("refused: ")) {
+        (Err(message), Some(words)) => {
+            // ld and the assembler go on to quote the section; the first words are the reason.
+            let first = message.lines().next().unwrap_or("");
+            let same = words.starts_with(first) || first.starts_with(words) || OWN_WORDS.contains(&program);
+            return (!same).then(|| format!("says `{first}`, not `{words}`"));
+        }
+        (Err(message), None) => return Some(format!("refused here: {message}")),
+        (Ok(_), Some(words)) => return Some(format!("builds here, refused there: {words}")),
+        (Ok(built), None) => built,
+    };
+    let mut commons: Vec<(u64, u64)> = Vec::new();
+    let mut reserved = 0;
+    for fact in answer.split_whitespace() {
+        let (name, value) = fact.split_once('=').unwrap();
+        // A load from a label is two words here, and the table keeps a name's
+        // last value where this one keeps its first.
+        if value.starts_with(".text+") && program.contains("ldr") || name == ".text" && program.contains("ldr") || name == "M" {
+            continue;
+        }
+        if let (true, Some(size)) = (name == ".bss", value.parse().ok()) {
+            reserved = size;
+            continue;
+        }
+        if name.starts_with('.') && !value.starts_with("common:") {
+            let bytes = cpu.mem.read_bytes(base_of(name), value.len() / 2).unwrap();
+            let here: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            if here != value {
+                return Some(format!("{name} is {here}, not {value}"));
+            }
+            continue;
+        }
+        let Some(&here) = image.symbols.get(name) else { return Some(format!("no `{name}` here")) };
+        if let Some(common) = value.strip_prefix("common:") {
+            let (size, align) = common.split_once(':').unwrap();
+            let (size, align): (u64, u64) = (size.parse().unwrap(), align.parse().unwrap());
+            if !here.is_multiple_of(align.next_power_of_two()) || here < BSS_BASE {
+                return Some(format!("`{name}` is at {here:#x}, off its alignment {align}"));
+            }
+            commons.push((here, size));
+        } else if let Some((section, offset)) = value.split_once('+') {
+            let there = base_of(section) + offset.parse::<u64>().unwrap();
+            if here != there {
+                return Some(format!("`{name}` is at {here:#x}, not {there:#x}"));
+            }
+        } else if here as i64 != value.parse::<i64>().unwrap() {
+            return Some(format!("`{name}` is {}, not {value}", here as i64));
+        }
+    }
+    commons.sort();
+    let mut end = BSS_BASE + reserved;
+    for (at, size) in commons {
+        if at < end {
+            return Some(format!("a common name at {at:#x} shares bytes with what ends at {end:#x}"));
+        }
+        end = at + size;
+    }
+    let here = image.data_spans.iter().find(|(from, _)| *from == BSS_BASE).map_or(BSS_BASE, |(_, to)| *to);
+    (here != end).then(|| format!(".bss ends at {here:#x}, not {end:#x}"))
+}
+
+#[test]
+fn every_program_of_the_table_builds_or_is_refused_as_gnu_as_and_ld_do() {
+    let mut wrong = Vec::new();
+    let mut read = 0;
+    for row in include_str!("directives.txt").lines().filter(|l| !l.starts_with("# What")) {
+        let mut cells = row.split(" | ");
+        let (program, answer) = (cells.next().unwrap(), cells.next().unwrap());
+        read += 1;
+        if let Some(difference) = difference(program, answer) {
+            wrong.push(format!("{program}\n    {difference}"));
+        }
+        // What GNU as warns about, the editor does. m4 names have warnings of their own.
+        let warned = !lint(&format!("{HEAD}{}\n", program.replace(" ~ ", "\n"))).is_empty();
+        if warned != cells.next().is_some() && !program.contains("define(") && !answer.starts_with("refused") {
+            wrong.push(format!("{program}\n    warns here: {warned}, and not there"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} programs differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(read > 380, "the table was not read whole: {read}");
+}
+
+/// The server's linker starts each file's part of a section at the widest
+/// alignment in it, and reads each file from `.text` and as far as its
+/// `.end`. The number is what the two files print under qemu.
+#[test]
+fn a_file_of_a_program_starts_as_a_file_does() {
+    let main = "        .section .rodata\nfmt:    .string \"%d\\n\"\n        .text\n        .balign 4\n        .global main\n\
+                main:   stp     x29, x30, [sp, -16]!\n        bl      last\n        mov     w1, w0\n        ldr     x0, =fmt\n        \
+                bl      printf\n        mov     w0, 0\n        ldp     x29, x30, [sp], 16\n        ret\n        .data\n\
+                name:   .string \"abcd\"\n        .end\nNotes, which don't assemble: \"quote\n";
+    // No `.text` line of its own, and a record that starts where the first file's five bytes end.
+    let helper = "        .global last\nlast:   ldr     x9, =copies\n        mov     w10, 77\n        str     w10, [x9, rec_size + 4]\n        \
+                  ldr     w0, [x9, rec_size + 4]\n        adrp    x9, after\n        ldr     x10, [x9, :lo12:after]\n        \
+                  add     x0, x10, w0, uxtw\n        ret\n        .data\nrec:    .hword  1\n        .balign 4\n        .word   2\n\
+                  rec_size = . - rec\n        .balign 8\ncopies: .skip   2 * rec_size\nafter:  .dword  1000\n";
+    let (image, mut cpu) = build(&format!("{main}# 1 \"helper.s\"\n{helper}")).unwrap();
+    assert_eq!(image.symbols["rec_size"], 8);
+    assert_eq!(image.symbols["rec"] % 8, 0);
+    let run = cpu.run_until_break(10_000).unwrap();
+    assert!(run.halted, "the program did not end");
+    assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "1077\n");
+    // A line that only looks like the start of a file changes nothing.
+    for line in ["# 1 helper.s", "# 2 \"helper.s\"", "// ---- helper.s ----"] {
+        let source = format!("{HEAD}        .data\n        .byte 1\n{line}\nv:      .byte 2\n        .balign 8\n");
+        assert_eq!(build(&source).unwrap().0.symbols["v"], DATA_BASE + 1, "{line}");
+    }
+}
+
+#[test]
+fn a_crafted_line_can_ask_for_exabytes_and_costs_nothing() {
+    let huge = "0x7fffffffffffffff";
+    let many = |line: &str| line.repeat(20_000);
+    let programs = [
+        format!(".data\n.fill {huge}, 8, 1\n"),
+        format!(".data\n.fill {huge}, 8\n"),
+        format!(".data\n.fill 1048577, 1, 1\n"),
+        format!(".data\n.space {huge}, 1\n"),
+        format!(".comm a, {huge}\n"),
+        format!(".comm a, 1\n.comm b, 1, {huge}\n"),
+        format!(".lcomm a, {huge}\n"),
+        format!(".bss\n.skip 1\n.lcomm a, 1048576\n"),
+        many(".data\n.fill 1048576, 1, 1\n"),
+        format!(".data\n{}", many(".fill 100, 8, 1\n")),
+        format!(".data\n.skip N\n{}N = 1\n", many(".skip N, 1\n.fill N, 8, 1\n")),
+        (0..20_000).map(|k| format!(".comm c{k}, 100\n")).collect(),
+    ];
+    for program in programs {
+        let started = Instant::now();
+        let refused = build(&format!("{HEAD}{program}")).err();
+        let spent = started.elapsed();
+        let head: String = program.chars().take(50).collect();
+        // The last but one fits: 20,000 lines of 9 bytes.
+        let fits = program.contains(".skip N");
+        assert_eq!(refused.is_none(), fits, "{head}: {refused:?}");
+        assert!(refused.is_none_or(|e| e.contains("1 MiB window")), "{head}");
+        assert!(spent < Duration::from_secs(5), "{head} took {spent:?}");
+    }
+}
+
+/// What qemu prints with the same input, for a file whose bytes are 0xff and `B`.
+#[test]
+fn fgetc_reads_stdin_and_a_file_as_glibc_does() {
+    let source = r#"
+        .section .rodata
+fmt:    .string "[%d %lx]"
+rd:     .string "%d"
+name:   .string "in.txt"
+mode:   .string "r"
+        .bss
+        .balign 4
+n:      .skip 4
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -32]!
+        stp     x19, x20, [sp, 16]
+        ldr     x19, =stdin
+        ldr     x19, [x19]
+        mov     x0, x19
+        bl      fgetc
+        bl      show
+        ldr     x0, =rd
+        ldr     x1, =n
+        bl      scanf
+        ldr     x1, =n
+        ldr     w0, [x1]
+        bl      show
+        bl      getchar
+        bl      show
+        mov     w20, 5
+1:      mov     x0, x19
+        bl      fgetc
+        bl      show
+        subs    w20, w20, 1
+        b.ne    1b
+        ldr     x0, =name
+        ldr     x1, =mode
+        bl      fopen
+        mov     x19, x0
+        mov     w20, 3
+1:      mov     x0, x19
+        bl      fgetc
+        bl      show
+        subs    w20, w20, 1
+        b.ne    1b
+        mov     w0, 0
+        ldp     x19, x20, [sp, 16]
+        ldp     x29, x30, [sp], 32
+        ret
+show:   stp     x29, x30, [sp, -16]!
+        mov     x2, x0
+        mov     w1, w0
+        ldr     x0, =fmt
+        bl      printf
+        ldp     x29, x30, [sp], 16
+        ret
+"#;
+    let (_, mut cpu) = build(source).unwrap();
+    cpu.vfs.insert("in.txt".into(), vec![0xff, b'B']);
+    cpu.push_stdin(b"A 42\nxy\n");
+    cpu.close_stdin();
+    let run = cpu.run_until_break(100_000).unwrap();
+    assert!(run.halted, "the program did not end: {:?}", run.error);
+    assert_eq!(
+        String::from_utf8_lossy(&cpu.take_stdout()),
+        "[65 41][42 2a][10 a][120 78][121 79][10 a][-1 ffffffff][-1 ffffffff][255 ff][66 42][-1 ffffffff]"
+    );
+}
+
+#[test]
+fn svc_makes_the_call_in_x8_whatever_its_number() {
+    let source = r#"
+        .data
+msg:    .ascii  "hi\n"
+        .text
+        .balign 4
+        .global main
+main:   mov     x0, 1
+        ldr     x1, =msg
+        mov     x2, 3
+        mov     x8, 64
+        svc     1
+        mov     x0, 1
+        svc     65535
+        mov     x0, 1
+        svc     lab
+        mov     x0, 7
+        mov     x8, 93
+        svc     0x80
+lab:    ret
+"#;
+    let (_, mut cpu) = build(source).unwrap();
+    cpu.run_until_break(1000).unwrap();
+    assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "hi\nhi\nhi\n");
+    assert_eq!(cpu.exit_code(), Some(7));
+}
