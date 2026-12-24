@@ -1,5 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { toggleLineComment } from "@/lib/asm/line-comment";
+import { toggleLineComment, withoutComment } from "@/lib/asm/line-comment";
+
+describe("withoutComment", () => {
+  it.each([
+    ["        mov x0, 1 // add x1", "        mov x0, 1 "],
+    ["        mov x0, 1 ; note", "        mov x0, 1 "],
+    ["# a line of its own", ""],
+    ["  # indented", "  "],
+    ["main: # after a label", "main: "],
+    ["a: b: # after two", "a: b: "],
+    // After the first word, a `#` marks a number.
+    ["        mov x0, #1", "        mov x0, #1"],
+    ["        mov x0, #1 // one", "        mov x0, #1 "],
+    ['url:    .string "http://a;b#c"', 'url:    .string "http://a;b#c"'],
+    ['q:      .string "\\"//" // quote', 'q:      .string "\\"//" '],
+    ["        cmp w0, ';' // a semicolon", "        cmp w0, ';' "],
+    ["        cmp w0, '# // hash", "        cmp w0, '# "],
+    ["        ret", "        ret"],
+  ])("reads %j as %j", (line, code) => {
+    expect(withoutComment(line)).toBe(code);
+  });
+});
 
 describe("toggleLineComment", () => {
   it("comments a single line from a zero-width caret", () => {
