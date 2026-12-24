@@ -134,6 +134,14 @@ impl Sizing {
         let bss = section == SectionKind::Bss;
         let unit = match self {
             Sizing::Space if bss => vec![0],
+            // GAS writes a fill past a byte one `.byte` at a time.
+            Sizing::Space if value(0) < 0 && !(-0x80..0x100).contains(&value(1)) => {
+                return Err(err(line, &format!(
+                    "size value for space directive too large: {:016x}\n\
+                     the count is below 0: write how many bytes to leave",
+                    value(0)
+                )));
+            }
             Sizing::Space => vec![value(1) as u8],
             Sizing::Fill => {
                 // No unit is over 8 bytes, and 4 of them are the value's.

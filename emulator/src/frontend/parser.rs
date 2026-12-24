@@ -54,6 +54,7 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[u
     prog.aliases = defines;
     prog.aliases.extend(req_aliases);
     prog.expanded_source = text.clone();
+    prog.file_starts = file_starts.to_vec();
     let tokens = lex(&text, 1)?;
     // Always initialize .text even if nothing goes into it; existing callers
     // expect a section to be present.

@@ -655,6 +655,7 @@ server: this relocation modifier is not allowed on this instruction at operand 2
 +         sum_r = sum_r + w9
 22:9 `sum_r = sum_r + w9`
 `sum_r` is a register, and an instruction gives it its value: write `add sum_r, sum_r, w9`.
+server: symbol definition loop encountered at `w19'
 
 # += as in C
 -         add     w20, w20, 1             // the next number

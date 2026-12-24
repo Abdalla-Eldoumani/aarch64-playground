@@ -106,6 +106,11 @@ A few suites are worth knowing by name:
   `svc` with any number, and a program in two files against what qemu prints,
   and holds 19,404 programs in which one macro call sets three names to the
   same programs with those lines written out.
+- `equates`: what a name set with `=` is worth when it is set more than once,
+  read above its line, or made of others. `emulator/tests/equates.txt` has 352
+  programs of two to six names, in one file or two, some with their lines in
+  m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
+  refusal. A script wrote both, and the file is never edited by hand.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the
