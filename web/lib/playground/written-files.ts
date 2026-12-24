@@ -78,8 +78,11 @@ async function store(edits: Edits): Promise<Files | null> {
   });
 }
 
+const isSame = (a: Uint8Array | undefined, b: Uint8Array): boolean =>
+  a?.length === b.length && a.every((byte, i) => byte === b[i]);
+
 export function keepWrittenFiles(
-  machine: RefObject<Pick<WorkingSetMachine, "uploadVfsFile">>,
+  machine: RefObject<Pick<WorkingSetMachine, "uploadVfsFile" | "deleteVfsFile">>,
   staged: () => Record<string, string>,
 ): WrittenFiles & { wrote: (files: WrittenFile[]) => void } {
   let kept: Files = new Map();
@@ -107,9 +110,16 @@ export function keepWrittenFiles(
     unsaved.set(name, data);
   };
 
+  const isStaged = (name: string) => Object.hasOwn(staged(), name);
+  /** The newest first, should the machine not have room for them all. */
+  const upload = (files: [string, Uint8Array][]) => {
+    for (const [name, data] of files.reverse()) if (!isStaged(name)) machine.current.uploadVfsFile(name, data);
+  };
+
+  void sync();
   return {
     wrote(files) {
-      for (const [name, data] of files) if (!Object.hasOwn(staged(), name)) change(name, data);
+      for (const [name, data] of files) if (!isStaged(name)) change(name, data);
       if (unsaved.size) void sync();
     },
     remove(name) {
@@ -117,12 +127,12 @@ export function keepWrittenFiles(
       void sync();
     },
     async putBack() {
+      // At once, for a press on run right after; then what another tab has changed since.
+      const had = kept;
+      upload([...had]);
       await Promise.race([sync(), new Promise((r) => setTimeout(r, PATIENCE_MS))]);
-      const own = staged();
-      // The newest first, should the machine not have room for them all.
-      for (const [name, data] of [...kept].reverse()) {
-        if (!Object.hasOwn(own, name)) machine.current.uploadVfsFile(name, data);
-      }
+      upload([...kept].filter(([name, data]) => !isSame(had.get(name), data)));
+      for (const name of had.keys()) if (!kept.has(name) && !isStaged(name)) void machine.current.deleteVfsFile(name);
     },
   };
 }
