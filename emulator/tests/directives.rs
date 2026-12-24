@@ -7,6 +7,7 @@
 //! and `fgetc` and `svc` at run time.
 
 use aarch64_emulator::cpu::Cpu;
+use aarch64_emulator::errors::EmuError;
 use aarch64_emulator::frontend::lint::lint;
 use aarch64_emulator::frontend::pipeline::{assemble_hosted, LinkedImage};
 use aarch64_emulator::layout::{BSS_BASE, CODE_BASE, DATA_BASE, RODATA_BASE};
@@ -29,15 +30,21 @@ const OWN_WORDS: [&str; 13] = [
     "svc foo",
 ];
 
+/// Rows the README lists: `A = N` waits for an `N` further down, and what
+/// GNU as refuses for that builds here.
+const LISTED: [&str; 2] = ["A = N ~ N = 3 ~ lsl x0, x0, A", ".data ~ A = N ~ .byte A ~ N = 256"];
+
 const HEAD: &str = "        .text\n        .global main\nmain:   ret\n";
+
+/// "assembly error at line 4: ..." is the crate's own opening.
+fn message(error: &EmuError) -> String {
+    let text = error.to_string();
+    text.split_once(": ").map_or(text.clone(), |(_, message)| message.to_string())
+}
 
 fn build(source: &str) -> Result<(LinkedImage, Cpu), String> {
     let mut cpu = Cpu::new();
-    let image = assemble_hosted(source, &cpu.host).map_err(|e| {
-        let text = e.to_string();
-        // "assembly error at line 4: ..." is the crate's own opening.
-        text.split_once(": ").map_or(text.clone(), |(_, message)| message.to_string())
-    })?;
+    let image = assemble_hosted(source, &cpu.host).map_err(|e| message(&e))?;
     cpu.load_linked_image(&image).expect("load");
     Ok((image, cpu))
 }
@@ -66,9 +73,13 @@ fn difference(program: &str, answer: &str) -> Option<String> {
             // ld and the assembler go on to quote the section; the first words are the reason.
             let first = message.lines().next().unwrap_or("");
             let same = words.starts_with(first) || first.starts_with(words) || OWN_WORDS.contains(&program);
+            if LISTED.contains(&program) {
+                return Some("is refused here too now, so the README's entry goes".to_string());
+            }
             return (!same).then(|| format!("says `{first}`, not `{words}`"));
         }
         (Err(message), None) => return Some(format!("refused here: {message}")),
+        (Ok(_), Some(_)) if LISTED.contains(&program) => return None,
         (Ok(_), Some(words)) => return Some(format!("builds here, refused there: {words}")),
         (Ok(built), None) => built,
     };
@@ -214,6 +225,64 @@ fn a_zero_from_further_down_is_named() {
         let refused = refusal(&format!("SIZE = 4\n{HEAD}{line}\nN = 0\n"));
         assert!(refused.starts_with("division by zero\n`N` has its value from a line further down"), "{line}: {refused}");
     }
+    // The 0 comes through `A`, which waits for it, however far below both it is used.
+    for line in ["mov x0, 10/A", "mov x0, #10%(A*2)", "Q = 10/A", ".data\n.word 1, 10/A", ".data\n.byte 10%-A"] {
+        for lines in [format!("A = N\nN = 0\n{line}\n"), format!("A = N\n{line}\nN = 0\n"), format!("{line}\nA = N\nN = 0\n")] {
+            let refused = refusal(&format!("{HEAD}{lines}"));
+            assert!(refused.starts_with("division by zero\n`A` has its value from a line further down"), "{lines}: {refused}");
+        }
+    }
+}
+
+/// `{}` is an expression over the two names, in every place that reads one.
+const PLACES: [&str; 44] = [
+    "mov x0, {}", "movz w0, {}", "movk x0, 5, lsl {}", "add x0, x1, {}", "sub w0, w1, #{}", "cmp x0, {}", "and x0, x1, {}",
+    "lsl x0, x1, {}", "lsr w0, w1, {}", "asr x0, x1, {}", "ror x0, x1, {}", "add x0, x1, x2, lsl {}", "orr x0, x1, x2, lsr {}",
+    "add x0, x1, w2, sxtw {}", "ubfx x0, x1, {}, 4", "ubfx x0, x1, 4, {}", "sbfiz x0, x1, {}, 1", "bfi w0, w1, {}, 1",
+    "ccmp x0, {}, 0, eq", "ccmp x0, 1, {}, eq", "tbz x0, {}, main", "ldr x0, [x1, {}]", "ldr x0, [x1, x2, lsl {}]",
+    "ldr w0, [x1, w2, sxtw {}]", "str x0, [x1], {}", "ldr x0, ={}", "ldr w0, start + {}", "fcvtzs x0, d0, {}", "svc {}",
+    "Q = {}\nmov x0, Q", ".data\n.byte {}", ".data\n.hword {}, 1", ".data\n.word {}", ".data\n.dword {}", ".data\n.skip {}",
+    ".data\n.skip 4, {}", ".data\n.fill {}, 2, 1", ".data\n.fill 2, {}, 1", ".data\n.fill 1, 2, {}", ".data\n.balign {}",
+    ".data\n.byte 1\n.align {}", ".comm c, {}", ".comm c, 8, {}", ".lcomm c, {}",
+];
+
+/// m4 gives every line of a macro's body the line of its call, so names that
+/// one call sets share a line. Nothing about one of them may change another.
+#[test]
+fn names_that_one_macro_call_sets_are_the_names_two_lines_set() {
+    let host = Cpu::new().host;
+    let ask = |source: String| match assemble_hosted(&source, &host) {
+        Ok(image) => Ok((image.writes, image.symbols, image.data_spans)),
+        Err(e) => Err(message(&e)),
+    };
+    let bodies = ["N", "N*150", "(end - start)/4", "0", "2", "300"];
+    let waits = |body: &str| body.contains('N') || body.contains("end");
+    let (mut wrong, mut built, mut listed) = (Vec::new(), 0, 0);
+    for (a, b) in bodies.iter().flat_map(|a| bodies.iter().map(move |b| (*a, *b))) {
+        for (place, n) in PLACES.iter().flat_map(|place| [(place, 0), (place, 2)]) {
+            for (value, divisor) in [("A", ""), ("B", ""), ("A*2+B", ""), ("10/A", a), ("10/B", b), ("10%B", b)] {
+                let line = place.replace("{}", value);
+                let rest = format!("{line}\n.data\nstart: .word 1, 2, 3\nend:\nN = {n}\n");
+                let plain = ask(format!("{HEAD}A = {a}\nB = {b}\n{rest}"));
+                let call = ask(format!("define(both, `A = $1\nB = $2')dnl\n{HEAD}both({a}, {b})\n{rest}"));
+                built += usize::from(plain.is_ok());
+                if plain == call {
+                    continue;
+                }
+                let refused = call.err().unwrap_or_default();
+                // The README lists this one: a call that sets a 0 and a name that waits, then a division by the 0.
+                let zero = refused.starts_with("division by zero\n") || refused.starts_with("constant expression expected");
+                if divisor == "0" && (waits(a) || waits(b)) && zero {
+                    listed += 1;
+                } else {
+                    wrong.push(format!("A = {a}, B = {b}, {line}, N = {n}: {refused}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} programs differ:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(built > 5000, "only {built} programs build");
+    assert!(listed > 0, "the README's entry about a 0 beside a name that waits is out of date");
 }
 
 #[test]
