@@ -32,6 +32,7 @@ use super::expr::{evaluate, right_operand};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4;
 use super::pipeline::is_branch_mnemonic;
+use crate::errors::editor_line;
 
 /// One pre-assembly warning: advisory, line-anchored, with the remedy in
 /// the message. Never blocks assembling.
@@ -53,12 +54,6 @@ pub fn lint(source: &str) -> Vec<LintWarning> {
     made_up_numbers(&expanded, &symbols, &mut warnings);
     macro_hygiene(source, &expanded, &mut warnings);
     warnings.close()
-}
-
-/// The editor's line for a line of m4's output, which a macro body spanning
-/// lines pushes past it.
-fn editor_line(expanded: &m4::Expanded, line: usize) -> usize {
-    expanded.line_map.get(line.wrapping_sub(1)).copied().unwrap_or(line)
 }
 
 /// Caps on the warnings one lint keeps: real programs stay far below them,
@@ -311,7 +306,7 @@ fn made_up_numbers(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warn
             continue;
         }
         let Ok(tokens) = lex(line, 1) else { continue };
-        let mut warn = |what: &str| warnings.push(editor_line(expanded, index + 1), format_args!("{what}"));
+        let mut warn = |what: &str| warnings.push(editor_line(&expanded.line_map, index + 1), format_args!("{what}"));
         for (at, token) in tokens.iter().enumerate() {
             let shift = match token.kind {
                 TokenKind::Slash | TokenKind::Percent => false,
@@ -541,7 +536,7 @@ fn analyze_segment(
     // exits), so the balance warnings stop there.
     let mut forks = Vec::new();
     for (line, text) in &segment.lines {
-        let line = editor_line(expanded, *line);
+        let line = editor_line(&expanded.line_map, *line);
         match text.split_whitespace().next().unwrap_or("") {
             "b" => balance &= forks.iter().all(|&depth| depth == delta),
             "bl" => {}
@@ -732,12 +727,12 @@ mod tests {
 
     #[test]
     fn a_frame_warning_below_a_multi_line_macro_lands_on_its_editor_line() {
-        // The macro's second line pushes every output line below it down
-        // by one; the warning still marks the `ldp` the student wrote.
-        let src = "define(two, `mov x0, 1\n  mov x1, 2')\n.text\nmain:\ntwo\nldp x29, x30, [sp], 16\nret\n";
+        // Each call writes a line more than it takes; the warning still marks
+        // the `ldp` the student wrote.
+        let src = "define(two, `mov x0, 1\n  mov x1, 2')\n.text\nmain:\ntwo\ntwo\ntwo\nldp x29, x30, [sp], 16\nret\n";
         let w = lint_lines(src);
         assert_eq!(w.len(), 1, "{w:?}");
-        assert_eq!(w[0].0, 6, "{w:?}");
+        assert_eq!(w[0].0, 8, "{w:?}");
     }
 
     #[test]
