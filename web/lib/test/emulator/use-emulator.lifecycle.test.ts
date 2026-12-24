@@ -156,14 +156,14 @@ describe("useEmulator main-thread lifecycle", () => {
       if (++moves === 3) queueMicrotask(view.unmount);
     };
     const machine = machines[0];
-    const { step, run_until_break: run } = machine;
+    const { step, run_to: run } = machine;
     machine.step = () => {
       moved();
       return step.call(machine);
     };
-    machine.run_until_break = (steps) => {
+    machine.run_to = (...goal) => {
       moved();
-      return run.call(machine, steps);
+      return run.apply(machine, goal);
     };
     const settled = vi.fn();
     act(() => {
