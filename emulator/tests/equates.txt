@@ -341,3 +341,13 @@ E = (C) ~ .quad E ~ l0a: .word 3, 5 ~ B = (C) ~ .quad B ~ C = D ~ .quad C ~ .qua
 define(call00, `.quad B ~ l0b: .word 3, 5')dnl ~ A = -(l0b)+B ~ .quad A ~ l0a: .word 4 ~ .string "ab" ~ A = (.-l0b) ~ B = 2 ~ call00 ~~ B = 100 ~ .quad B ~ C = B ~ .quad C ~ A = (l1a-l1b) ~ .quad A ~ l1b: .word 8 ~ .align 2 ~ B = A--5 ~ .quad B ~ l1a: .word 3 ~ C = C ~ .quad C | refused: invalid operand (.data section) for `-'
 B = C ~ l0a: .word 5 ~ A = C-12/12-(C) ~ .quad A ~ A = 2 ~ .quad A ~ l0b: .word 7, 5 ~ .skip 8 ~ .quad B ~ C = 1 ~ .quad C ~ B = 120 ~ .quad B ~~ define(call10, `.quad B ~ B = 12-B')dnl ~ .string "ab" ~ .byte 1 ~ B = A/A ~ call10 ~ .quad B ~ .balign 8 ~ l1b: .word 1, 5 ~ .balign 8 ~ A = (.-l1a)/(4)*(2-4) ~ .quad A ~ l1a: .word 3 | refused: symbol definition loop encountered at `B'
 F = A/(C) ~ l0b: .word 3 ~ E = (.-l0c) ~ .quad E ~ .balign 4 ~ F = B ~ .quad F ~ C = F^B*(D) ~ .quad C ~ .quad B ~ l0c: .word 7 ~ D = l0c ~ A = C ~ .quad A ~ .quad (.-l0a)+(.-l0b) ~ l0a: .word 2, 5 ~ E = (l0b-l0b) ~ .quad E ~ D = B/(B) ~ .quad D ~ B = -(-5==(0)) ~ .quad B ~~ l1a: .word 8 ~ .skip 3 ~ .balign 8 ~ A = B ~ .quad A ~ l1b: .word 2, 5 ~ D = 255 ~ .quad D ~ .balign 8 ~ B = D-120 ~ .quad B ~ .balign 8 ~ A = (l1b-l1a)-(B)>B*A ~ .quad A ~ C = D ~ .quad C ~ B = D/(D) ~ .quad B ~ .quad D ~ D = 3-D+D+D ~ .quad D ~ .quad D | refused: invalid operands (*ABS* and .data sections) for `*'
+A = 1-B ~ B = A*2+3 ~ C = A ~ D = B ~ A = 7 ~ B = 8 ~ .quad C, D | feffffffffffffff0500000000000000
+A = -B ~ B = -A+3 ~ C = A ~ D = B ~ A = 7 ~ B = 8 ~ .quad C, D | fdffffffffffffff0300000000000000
+A = -B ~ B = ~(A+3) ~ C = A ~ D = B ~ A = 7 ~ B = 8 ~ .quad C, D | 0400000000000000fcffffffffffffff
+A = ~B ~ B = -(A+5) ~ C = B ~ D = A ~ E = B ~ A = 7 ~ B = 8 ~ .quad C, D, E | fcffffffffffffff0400000000000000fcffffffffffffff
+A = B*2+1 ~ B = A*2+1 ~ C = A ~ D = B ~ E = A ~ A = 7 ~ B = 8 ~ .quad C, D, E | 030000000000000003000000000000000300000000000000
+.quad 5-A ~ A = N ~ A = 6 ~ N = 4 | refused: attempt to get value of unresolved symbol `A'
+A = N ~ .quad 5-A ~ A = 6 ~ N = 4 | refused: attempt to get value of unresolved symbol `A'
+A = l+N ~ N = 4 ~ l: .word 1 ~ m: .quad m-A | refused: attempt to get value of unresolved symbol `A'
+A = l ~ .word 1 ~ l: .quad l-A | 010000000000000000000000
+.byte 1 ~ .skip 4 ~ A = N ~ .quad A ~ A = 6 ~ N = 4 ~ .quad 9-A | 010000000004000000000000000300000000000000
