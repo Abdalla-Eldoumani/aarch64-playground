@@ -1,15 +1,15 @@
 /**
  * The recent programs as the browser keeps them, each one a whole workspace.
  * One that something replaced stays until the student clears the list or the
- * store is full (saved-work has that rule). Versions the student assembled and
- * typed over, and examples nobody changed, share ten places beside those. The
- * list is read again before every write, because another tab may have added to
- * it since this page last looked.
+ * store is full (saved-work has that rule, and how the list is stored).
+ * Versions the student assembled and typed over, and examples nobody changed,
+ * share ten places beside those. The list is read again before every write,
+ * because another tab may have added to it since this page last looked.
  */
 
 import { isSourceFiles, sameWorkspace, type SourceFile } from "@/lib/playground/file-map";
 import { KEY_CURRENT, safeGetItem } from "@/lib/playground/safe-storage";
-import { isWithin, KEY_FILES, KEY_RECENT, makeRoom, storeAll } from "@/lib/playground/saved-work";
+import { isWithin, KEY_FILES, readList, storeWork, type RoomFor, type Stored } from "@/lib/playground/saved-work";
 
 const MAX_VERSIONS = 10;
 const MAX_NAME_CHARS = 48;
@@ -24,18 +24,27 @@ export interface RecentEntry {
   files?: SourceFile[];
   /** Beside the args box's own memory, which goes by main.asm alone: two programs can share one. */
   args?: string;
-  /** Where a run starts, and the example that offers the choice. */
+  /** Where a run starts, and the example the program came from. */
   launch?: string;
   stem?: string;
   /** The student's work, which something replaced: this may be its only copy. */
   kept?: boolean;
+  /** The site's own program with nothing of the student's in it. */
+  site?: boolean;
+  /** Listed when another tab saved over it: the tab it was typed in takes it out again with its next save. Says
+   *  whether that leaves the version the student assembled. */
+  turn?: "new" | "version";
 }
 
-/** A program as it is open, main.asm first. `kept` when it may be the student's own. */
-export type OpenProgram = Pick<RecentEntry, "body" | "files" | "args" | "launch" | "stem" | "kept">;
+/** A program as it is open, main.asm first. `kept` is false for a version of it, assembled. */
+export type OpenProgram = Pick<RecentEntry, "body" | "files" | "args" | "launch" | "stem" | "kept" | "site">;
 
-/** The program that takes its place, as a load hands it over. `kept` when it comes back from the list. */
-export type NextProgram = { source: string; files?: SourceFile[]; args?: string; kept?: boolean };
+/** The program that takes its place, as a load hands it over. `kept` when it is the student's, back from the list. */
+export type NextProgram = Pick<RecentEntry, "files" | "args" | "stem" | "kept" | "site"> & { source: string };
+
+/** Whether a load brings the site's own program, which the site can bring again. */
+export const isSites = (next: NextProgram): boolean =>
+  next.site || (next.stem !== undefined && !next.kept);
 
 export function hashString(s: string): string {
   let h = 5381;
@@ -63,12 +72,42 @@ export function nameForRecents(source: string): string {
   return source.trim().split("\n")[0].trim().slice(0, MAX_NAME_CHARS);
 }
 
-export function toEntry(name: string, { body, files, args, launch, stem, kept }: OpenProgram): RecentEntry {
-  // One file keeps the id it always had. A pair's is its own, or 2.10.0 would put a lone main.asm in its place.
-  const own = files?.length
-    ? { id: hashString(JSON.stringify([body, files])), files }
-    : { id: hashString(body) };
-  return { ...own, name, body, savedAt: Date.now(), args, launch, stem, ...(kept && { kept }) };
+/** One file keeps the id it always had. A pair's is its own, or 2.10.0 would put a lone main.asm in its place. */
+const idOf = (body: string, files: SourceFile[] = []): string =>
+  hashString(files.length > 0 ? JSON.stringify([body, files]) : body);
+
+export function toEntry(name: string, { body, files, args, launch, stem, kept, site }: OpenProgram): RecentEntry {
+  return {
+    id: idOf(body, files),
+    name,
+    body,
+    savedAt: Date.now(),
+    ...(files?.length && { files }),
+    args,
+    launch,
+    stem,
+    ...(kept && { kept }),
+    ...(site && { site }),
+  };
+}
+
+/** The example the saved program came from, and its id while nobody has changed it. */
+const KEY_EXAMPLE = "aarch64-playground:auto-save:example";
+
+/** The open program as storage holds it, for the next visit. */
+export function savedAs({ body, files, stem = "", site }: OpenProgram): Record<string, string> {
+  return {
+    [KEY_CURRENT]: body,
+    ...(files && { [KEY_FILES]: JSON.stringify(files) }),
+    // Nothing to say of the student's own program where nothing was said before.
+    ...((stem || site || safeGetItem(KEY_EXAMPLE)) && { [KEY_EXAMPLE]: `${stem} ${site ? idOf(body, files) : ""}` }),
+  };
+}
+
+/** What savedAs said of the saved program, which may have changed since: it is the site's only to the letter. */
+export function savedFrom(body: string, files: SourceFile[]): Pick<OpenProgram, "stem" | "site"> {
+  const [stem, id] = (safeGetItem(KEY_EXAMPLE) ?? "").split(" ");
+  return { stem: stem || undefined, site: !!id && id === idOf(body, files) };
 }
 
 /** Whether opening `next` leaves anything of `open` behind, so that it needs a copy. */
@@ -76,6 +115,8 @@ export const leavesBehind = (open: OpenProgram, next: NextProgram): boolean =>
   !isWithin(open, { body: next.source, files: next.files });
 
 const isText = (v: unknown): v is string => typeof v === "string";
+/** What readEntry gave, which is good as it is: a list of a thousand is read again after every write. */
+const checked = new WeakSet<object>();
 
 /**
  * Stored entries are untrusted: another tab, an older build, or a hand edit
@@ -85,20 +126,21 @@ const isText = (v: unknown): v is string => typeof v === "string";
  */
 function readEntry(v: unknown): RecentEntry[] {
   if (v == null || typeof v !== "object") return [];
+  if (checked.has(v)) return [v as RecentEntry];
   const { files, args, launch, stem, ...entry } = v as RecentEntry;
   if (!isText(entry.id) || !isText(entry.name) || !isText(entry.body)) return [];
   if (typeof entry.savedAt !== "number" || !Number.isFinite(entry.savedAt)) return [];
   // Up to 2.10.0 a program with no comment was named by the clock.
   if (entry.name.startsWith("snippet ")) entry.name = nameForRecents(entry.body);
-  return [
-    {
-      ...entry,
-      ...(isSourceFiles(files) && files.length > 0 && { files }),
-      ...(isText(args) && { args }),
-      ...(isText(launch) && { launch }),
-      ...(isText(stem) && { stem }),
-    },
-  ];
+  const good: RecentEntry = {
+    ...entry,
+    ...(isSourceFiles(files) && files.length > 0 && { files }),
+    ...(isText(args) && { args }),
+    ...(isText(launch) && { launch }),
+    ...(isText(stem) && { stem }),
+  };
+  checked.add(good);
+  return [good];
 }
 
 /** Every kept program, and beside them the ten newest of the rest: assembling must not push out an only copy. */
@@ -107,17 +149,18 @@ function capped(list: RecentEntry[]): RecentEntry[] {
   return list.filter((e) => e.kept || versions++ < MAX_VERSIONS);
 }
 
-export function readRecents(): RecentEntry[] {
-  try {
-    const parsed = JSON.parse(safeGetItem(KEY_RECENT) ?? "[]") as unknown;
-    if (Array.isArray(parsed)) return capped(parsed.flatMap(readEntry));
-  } catch {
-    // malformed; drop.
-  }
-  return [];
+/** The entries of the list they were read from, so that an unchanged list is read once. */
+let known: { list: Stored[]; entries: RecentEntry[] } | null = null;
+
+/** The stored entries, or those of `text`, which an event brought. Never changed in place. */
+export function readRecents(text?: string): RecentEntry[] {
+  const list = readList(text);
+  if (known?.list !== list) known = { list, entries: capped(list.flatMap(readEntry)) };
+  return known.entries;
 }
 
-const sameProgram = (a: RecentEntry, b: RecentEntry) =>
+type Workspace = Pick<OpenProgram, "body" | "files">;
+export const sameProgram = (a: Workspace, b: Workspace): boolean =>
   sameWorkspace({ main: a.body, extras: a.files ?? [] }, { main: b.body, extras: b.files ?? [] });
 
 /** The list with `entry` on top, and in it once. A new version takes the place of one with the same main.asm. */
@@ -132,34 +175,51 @@ export function withEntry(entry: RecentEntry, others: RecentEntry[]): RecentEntr
 
 /** Stores the list as it is. False when it does not fit, and then the stored one is untouched. */
 export function storeRecents(list: RecentEntry[]): boolean {
-  return storeAll({ [KEY_RECENT]: JSON.stringify(list) }) !== null;
+  return storeWork({}, { list, mayGo: "nothing" });
 }
 
 /** The stored list when `next` opens. A program it brings back is the student's work from then on. */
 export function recentsUnder(next?: NextProgram): RecentEntry[] {
-  return readRecents().map((e) => (next?.kept && e.body === next.source ? { ...e, kept: true } : e));
+  if (!next?.kept) return readRecents();
+  return readRecents().map((e) => (e.body === next.source ? { ...e, kept: true, turn: undefined } : e));
 }
 
 /**
- * Files `entry` before `next` takes its place, or with `dry` only finds out
- * whether it can. With room for both, the open program is left to the save
- * that follows a load half a second later. Without, both are written here and
- * at once, and what makes the room may be the list's own copy of `next`.
- * False when there is no room even so, and then nothing has changed.
+ * The list with the program another tab saved since this page last did, and
+ * the entry that holds it, when `open` is about to be saved over it. Null when
+ * the list can stay as `read` gives it.
  */
-export function fileBefore(next: NextProgram, entry: RecentEntry, dry = false): boolean {
-  const list = withEntry(entry, recentsUnder(next));
-  const opens = {
-    [KEY_CURRENT]: next.source,
-    [KEY_FILES]: JSON.stringify(next.files ?? []),
-    ...(next.args && { [argsKey(next.source)]: next.args }),
-  };
-  const undoList = storeAll({ [KEY_RECENT]: JSON.stringify(list) });
-  const undoOpen = undoList && storeAll(opens);
-  undoOpen?.();
-  if (undoList && (dry || !undoOpen)) undoList();
-  if (undoOpen) return true;
-  const undo = makeRoom(opens, { body: next.source, files: next.files }, list, list[0]);
-  if (dry) undo?.();
-  return undo !== null;
+export type WithTheirs = (
+  open: Stored,
+  read?: () => RecentEntry[],
+) => { list: RecentEntry[]; holding: RecentEntry[] } | null;
+
+/**
+ * Files `entry` before `next` takes its place, or with `dry` only finds out
+ * whether it can. With room for both, `next` is left to the save that follows
+ * a load half a second later. Without, both are written here and at once, and
+ * what makes the room may be the list's own copy of `next`. No kept program
+ * goes for an example nobody has changed: with no room for that, no program is
+ * saved as the open one, since the list has the one before. False when there
+ * is no room even so, and then nothing changed.
+ */
+export function fileBefore(
+  next: NextProgram,
+  entry: RecentEntry,
+  withTheirs: WithTheirs = () => null,
+  dry = false,
+): boolean {
+  const { source: body, files = [], stem } = next;
+  const site = isSites(next);
+  const under = recentsUnder(next);
+  const theirs = withTheirs({ body, files }, () => under) ?? { list: under, holding: [] };
+  const list = withEntry(entry, theirs.list);
+  const holding = [list[0], ...theirs.holding];
+  const opens = { ...savedAs({ body, files, stem, site }), ...(next.args && { [argsKey(body)]: next.args }) };
+  const asItIs: RoomFor = { list, mayGo: "nothing" };
+  if (storeWork(opens, { ...asItIs, dry: true }) && storeWork({}, { ...asItIs, dry })) return true;
+  const room: RoomFor = { open: { body, files }, list, holding, dry };
+  if (!site) return storeWork(opens, room);
+  const none = { body: "", files: [] };
+  return storeWork(opens, { ...room, mayGo: "copies" }) || storeWork(savedAs(none), { ...room, open: none });
 }
