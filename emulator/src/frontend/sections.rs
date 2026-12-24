@@ -65,7 +65,8 @@ impl Section {
 /// final offsets, emit bytes, and resolve references. Instructions are
 /// stored as raw token slices because their encoding depends on the symbol
 /// table the linker builds; holding unresolved tokens keeps parsing
-/// forward-reference-friendly.
+/// forward-reference-friendly. `original_line` is a line of m4's output,
+/// which holds one statement: `Program::editor_lines` has the editor's.
 #[derive(Debug, Clone)]
 pub enum Item {
     /// Raw bytes. Emitted by `.byte`, `.hword`/`.short`, `.word`, `.quad`,
@@ -179,6 +180,9 @@ pub struct Program {
     /// The same lines before `.req` names became registers and `1b` a label
     /// with a name, which is how GAS quotes them.
     pub written_source: String,
+    /// The editor's line of each of them (`errors::editor_line`). Items have
+    /// the line of m4's output.
+    pub editor_lines: Vec<usize>,
 }
 
 impl Program {
@@ -193,6 +197,7 @@ impl Program {
             globals: HashSet::new(),
             expanded_source: String::new(),
             written_source: String::new(),
+            editor_lines: Vec::new(),
         }
     }
 
