@@ -56,9 +56,11 @@ const EDGE = 8;
 const MIN_ROOM = 200;
 
 // On a touch screen the fixed coordinates give way to a full-width sheet at
-// the bottom; `!` so the sheet wins over the inline placement.
+// the bottom; `!` so the sheet wins over the inline placement. It has no
+// shadow: over the backdrop nobody can tell, and blurring one took WebKit
+// seconds the first time, on a computer without a graphics card.
 const SHEET =
-  "[@media(pointer:coarse)]:!inset-x-0 [@media(pointer:coarse)]:!top-auto [@media(pointer:coarse)]:!bottom-0 [@media(pointer:coarse)]:!max-h-[70dvh] [@media(pointer:coarse)]:rounded-b-none [@media(pointer:coarse)]:border-x-0 [@media(pointer:coarse)]:border-b-0 [@media(pointer:coarse)]:pb-[calc(0.5rem+var(--safe-bottom))]";
+  "[@media(pointer:coarse)]:[box-shadow:none] [@media(pointer:coarse)]:!inset-x-0 [@media(pointer:coarse)]:!top-auto [@media(pointer:coarse)]:!bottom-0 [@media(pointer:coarse)]:!max-h-[70dvh] [@media(pointer:coarse)]:rounded-b-none [@media(pointer:coarse)]:border-x-0 [@media(pointer:coarse)]:border-b-0 [@media(pointer:coarse)]:pb-[calc(0.5rem+var(--safe-bottom))]";
 
 /**
  * Replaces the native `<select>` so the open list follows the site's theme,

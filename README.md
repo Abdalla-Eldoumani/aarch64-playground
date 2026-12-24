@@ -139,6 +139,14 @@ m4 on each.
   fails with ``multiple definition of `_start'`` and a program with no `main`
   fails with ``undefined reference to `main'``. In a program you build with
   gcc, write `.global main` and `main:`.
+- **Arithmetic on a label in data or after `ldr x1, =`**, such as
+  `.dword total*2` or `ldr x1, =end-start` with `end` further down. The
+  server's assembler refuses both (`constant expression expected` for the
+  `ldr`). Load each address, and do the arithmetic in registers.
+- **A distance with `.balign` in it as a shift amount**, such as
+  `lsl x0, x1, end-start` with a `.balign` between the two labels. The
+  server's assembler does not know that distance yet when it reads the line
+  (`constant expression required`). Write the number.
 - **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `log`, and the rest link
   here with no flag. On the server gcc needs `-lm` at the end of the line
   (`gcc calc.s -o calc -lm`), or the link fails with
@@ -205,15 +213,18 @@ m4 on each.
   links it. Write `getc` for `fgetc`; the
   [instruction reference](docs/instruction-reference.md#c-library-functions)
   lists the functions the playground has.
-- **The unscaled loads and stores by name**: `ldurb`, `sturb`, `ldurh`,
-  `sturh`, `ldursb`, `ldursh`, and `ldursw`. Write `ldrb`, `strb`, `ldrh`,
-  `strh`, `ldrsb`, `ldrsh`, and `ldrsw`, which take the same offsets in both
-  places (`ldrb w0, [x0, -1]`).
-- **Some instruction spellings.** The playground refuses `bic` with an
-  immediate (write `and` with the inverted mask), `lsrv` (write `lsr`),
-  `mov w22, w21, lsl 1` (write `lsl w22, w21, 1`), a shift amount written as
-  a sum such as `lsl 3-1` (write the number), `wsp` (it has no `wsp`, so
-  write `mov x0, sp`), and gcc's `:got:` operands (write `ldr x0, =stdin`).
+- **Some operands.** The playground refuses gcc's `:got:` operands (write
+  `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
+  `ldr x9, =5` and move or extend it from there), a load from a bare number
+  such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
+  stops with a memory fault) or from a sum with its label last, such as
+  `ldr w0, 4+total` (write `ldr w0, total+4`), a branch to a place between two
+  instructions, such as `b main+2`, and an `fmov` number written as its bits,
+  such as `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server
+  wraps the offset of a load or store to 32 bits, so `[x1, 0xffffffff]` is
+  `[x1, -1]` there (write `-1`). It also takes a lane number that is a name, as
+  in `v0.s[LANE]` (write the number), and a lane after a whole arrangement, as
+  in `v1.4s[0]` (write `v1.s[0]`).
 - **An operand left out of an expression**, such as `mov w0, 1 *`. The
   server's assembler builds it with a warning and takes the missing operand
   as 0. Write the whole expression.
@@ -267,11 +278,6 @@ m4 on each.
   argument it was not given may crash here and run on the server. Check
   `argc` (`x0` at `main`) before you read an argument, and set a register
   before you read it.
-- **`fcvt` with an `h` register.** On the server `fcvt h1, d1` and
-  `fcvt h1, s1` make a half-precision number. Here the first writes the
-  single-precision one, with no message, and the second stops the program with
-  `unknown instruction`. The other way, `fcvt d1, h1` and `fcvt s1, h1`, builds
-  only on the server. Keep values in `s` and `d` registers.
 - **A label where an instruction takes a number**, such as `mov x9, total` or
   `add x1, x1, total`. Neither place gives the label's address: both put in how
   far it is from the start of its section. On the server that is the part of
@@ -281,11 +287,10 @@ m4 on each.
   line may build in one place alone. Here `mov sp, total` always builds, and
   leaves `sp` as it was when the number is no mask. Load an address with
   `ldr x9, =total`.
-- **`add` or `sub` with `sp` and a `w` register but no extend**, such as
-  `add x0, sp, w1`. The server's assembler reads it as
-  `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
-  bits of `x1`. Write the extend (`add x0, sp, w1, uxtw`) or an `x` register
-  (`add x0, sp, x1`).
+- **`sub wsp, wsp, 16`** and any other line that writes `wsp`. It clears the
+  top half of `sp`, which is 0 here already and is not on the server, so the
+  next load or store on the stack stops there with `Segmentation fault`. Write
+  `sp`.
 - **Printed addresses.** Here each section starts at a fixed address (`.data`
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
@@ -332,14 +337,25 @@ m4 on each.
   `Segmentation fault` for all three. A word that is not an instruction, in
   `.text` or `.rodata`, stops with `unknown instruction`, where the server
   says `Illegal instruction`.
-- **Files.** `openat` with `O_CREAT` in a directory that does not exist
-  creates the file here, because the playground's files have no directories;
-  the server returns -2. A program that asks whether its output is a terminal
-  is told yes here, even under `> file` in the terminal pane. A file the
-  program writes itself lasts here only until the next build or run (Run,
-  `gcc`, `as`, or `./program`), which starts the machine again with only your
-  uploaded files, an example's own files, and the files `>` wrote; on the
-  server it stays.
+- **Files.** There is no `mkdir` here, and a folder you made on the server is
+  not here: for `out/scores.txt`, `openat` returns -2 and `fopen` returns 0
+  while no file is in `out`, even to create the file. Use a name with no
+  folder in it, or put a file in the folder first, in the terminal pane:
+  `cp a.txt out/a.txt`. The folders above yours (`../x.txt`), the ones anyone
+  can write to (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder
+  under `/home`, even one the server does not have, count as there; the
+  server's other folders do not. Opening a folder itself, such as `.`, returns
+  -2 here and a file descriptor on the server. With `O_EXCL`, a file that
+  exists opens here, where the server returns -17, and a name over 255 letters
+  opens here, where the server returns -36. `/dev/null` and the server's other
+  devices are plain files here: one keeps what a program writes to it, and
+  opening it without `O_CREAT` returns -2 before that. A program that asks
+  whether its output is a terminal is told yes here, even under `> file` in the
+  terminal pane. A file the program writes itself lasts here only until the
+  next build or run (Run, `gcc`, `as`, or `./program`), which starts the
+  machine again with only your uploaded files, an example's own files, and the
+  files you made in the terminal pane with `>`, `cp` or `mv`; on the server it
+  stays.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), each section holds at
   most 1 MiB, and `time` returns a fixed value, so a program that seeds `rand`

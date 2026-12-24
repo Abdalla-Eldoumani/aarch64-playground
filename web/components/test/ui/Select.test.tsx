@@ -151,6 +151,15 @@ describe("Select", () => {
     expect(selected?.textContent).toBe("bravo row");
   });
 
+  // A blur as wide as the screen takes WebKit seconds to draw the first time
+  // on a computer without a graphics card, and jsdom draws nothing.
+  it("has no shadow as a sheet on a touch screen", () => {
+    renderSelect();
+    fireEvent.click(trigger());
+    const onTouch = [...screen.getByRole("listbox").classList].filter((name) => name.includes("pointer:coarse") && name.includes("shadow"));
+    expect(onTouch).toEqual(["[@media(pointer:coarse)]:[box-shadow:none]"]);
+  });
+
   it("lets triggerLabel override the collapsed text without touching the listbox", () => {
     const onSelect = renderSelect(vi.fn(), { value: "bravo", triggerLabel: "in .data" });
     // The trigger reports live state instead of the past choice...

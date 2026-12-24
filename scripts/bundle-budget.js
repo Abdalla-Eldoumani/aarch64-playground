@@ -46,12 +46,13 @@ const ROUTES = [
     // router, React and link chunks: 212,222 -> 213,309 B locally. Raised 856 B
     // (2026-12-23) for the presses kept before React answers, the words for a
     // register a library call wiped, the save on leaving and a list's focus:
-    // 213,309 -> 214,165 B locally. Raised 371 B (2026-12-23) for recent
-    // programs that hold every file and the rule for a full store: 214,108 ->
-    // 214,516 B locally. Raised 1,717 B (2026-12-24) for long files stored once,
-    // room worked out before the write, and the other tab's program: 214,516 ->
-    // 216,233 B locally.
-    limit: 216_441,
+    // 213,309 -> 214,165 B locally. Raised 500 B (2026-12-24) for asking again
+    // for a part, a style sheet or the emulator that did not load: 214,691 B
+    // locally with it. Raised 371 B (2026-12-23) for recent programs that hold
+    // every file and the rule for a full store, and 1,717 B (2026-12-24) for
+    // long files stored once, room worked out before the write, and the other
+    // tab's program: 216,730 B locally with all of it.
+    limit: 216_941,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -63,11 +64,11 @@ const ROUTES = [
     // Raised 223 B (2026-11-22) for gdb's n and s in the hub: 226,028 ->
     // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
     // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
-    // four as above: 227,343 -> 228,193 B locally. Raised 533 B (2026-12-23)
-    // for the same recent programs as above: 228,137 -> 228,706 B locally. Raised
-    // 1,728 B (2026-12-24) for the same three as above: 228,706 -> 230,434 B
-    // locally.
-    limit: 230_546,
+    // four as above: 227,343 -> 228,193 B locally. Raised 500 B (2026-12-24)
+    // for asking again, as above: 228,695 B locally with it. Raised 533 B
+    // (2026-12-23) and 1,728 B (2026-12-24) for the same recent programs as
+    // above: 230,902 B locally with all of it.
+    limit: 231_046,
   },
 ];
 

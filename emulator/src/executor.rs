@@ -465,18 +465,19 @@ pub fn execute(
         Instruction::FpMulAdd { op, fd, fn_, fm, fa, single } => {
             exec_fp_mul_add(*op, *fd, *fn_, *fm, *fa, *single, regs)
         }
-        Instruction::FpCvt { fd, fn_, widen } => {
+        Instruction::FpCvt { fd, fn_, from, to } => {
             // The lane conversions, which carry a NaN's sign and payload
             // across the widths the way FPConvert does.
-            if *widen {
-                // FCVT Dd, Sn: every f32 is exactly representable as f64.
-                let bits = u64::from(regs.read_fpr_f32(*fn_).to_bits());
-                regs.write_fpr_f64(*fd, f64::from_bits(fp_widen_lane(8, bits)));
-            } else {
-                // FCVT Sd, Dn: rounds to the nearest single.
-                let bits = regs.read_fpr_f64(*fn_).to_bits();
-                regs.write_fpr_f32(*fd, f32::from_bits(fp_narrow_lane(false, 8, bits) as u32));
-            }
+            let bits = regs.read_fpr_bits(*fn_) & lane_mask(*from);
+            let result = match (*from, *to) {
+                // Rounded to odd on the way through a single, so the half
+                // comes out as one rounding of the double.
+                (8, 2) => fp_narrow_lane(false, 4, fp_narrow_lane(true, 8, bits)),
+                (2, 8) => fp_widen_lane(8, fp_widen_lane(4, bits)),
+                (from, to) if from > to => fp_narrow_lane(false, from, bits),
+                (_, to) => fp_widen_lane(to, bits),
+            };
+            regs.write_fpr_scalar(*fd, *to, result);
             Ok(ExecResult::Advance)
         }
         Instruction::Bitfield { op, sf, rd, rn, immr, imms } => {

@@ -123,10 +123,21 @@ export function MemoryPanel({
       const spare = pane.clientHeight - root.offsetHeight;
       setRows((n) => Math.max(DEFAULT_ROWS, n + Math.floor(spare / rowHeight)));
     };
-    const observer = new ResizeObserver(fit);
+    // Fitted in a task of its own. React answers a set state with all the work
+    // it has waiting, which on a page still starting is setting up the panes
+    // again, and done inside the observer's call the browser reports that as a
+    // ResizeObserver loop.
+    let fitting: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(fitting);
+      fitting = setTimeout(fit);
+    });
     observer.observe(pane);
     observer.observe(root);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(fitting);
+    };
   }, []);
   const zoom = useZoom("memory", rootRef);
 

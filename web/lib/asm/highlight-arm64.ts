@@ -32,7 +32,7 @@ const ARM64_MNEMONICS: ReadonlySet<string> = new Set(ARM64_MNEMONIC_NAMES);
  * with an arrangement (`v3.16b`) or one lane (`v3.b[15]`).
  */
 const REGISTER_BODY =
-  "(?:[xw](?:30|[12]\\d|\\d)|sp|xzr|wzr|[bhsdq](?:3[01]|[12]\\d|\\d)" +
+  "(?:[xw](?:30|[12]\\d|\\d)|w?sp|[xw]zr|[bhsdq](?:3[01]|[12]\\d|\\d)" +
   "|v(?:3[01]|[12]\\d|\\d)(?:\\.(?:16b|8b|8h|4h|4s|2s|2d|1d|[bhsd]\\[\\d+\\]))?)";
 
 export const REGISTER_RE = new RegExp(`^${REGISTER_BODY}$`, "i");

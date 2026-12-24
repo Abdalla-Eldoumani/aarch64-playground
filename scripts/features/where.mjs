@@ -770,10 +770,12 @@ export async function frameSource(box) {
   const area = box.locator("textarea[aria-label='assembly source' i]");
   if (await area.isVisible()) return area.inputValue();
   const lines = () => box.evaluate((el) => [...el.querySelectorAll(".view-line, pre")].map((l) => l.textContent.replace(/\u00a0/g, " ")).join("\n"));
-  const top = await lines();
   const editor = box.locator(".monaco-editor").first();
-  if (!(await editor.isVisible())) return top;
+  if (!(await editor.isVisible())) return lines();
   await editor.click({ position: { x: 160, y: 40 } });
+  // Read after the press, which waits for the editor to hold still: one that has only just come has no lines yet, and
+  // the next read finds it at its end.
+  const top = await lines();
   await goTo(box.page(), true);
   await box.page().waitForTimeout(150);
   return `${top}\n${await lines()}`;
