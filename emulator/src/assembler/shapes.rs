@@ -163,6 +163,43 @@ const NO_REGISTER: &[(&str, &str)] = &[
     ("dup2 ins2", INTEGER_OR_VECTOR),
 ];
 
+/// How the everyday instructions go, with `_` for the name: what a line that
+/// says too little to be mended is shown.
+const FORMS: &[(&str, &str)] = &[
+    ("add adds sub subs and ands orr eor bic lsl lsr asr ror", "`_ w0, w1, w2` or `_ w0, w1, 4`"),
+    ("mul sdiv udiv smulh umulh orn eon", "`_ x0, x1, x2`"),
+    ("madd msub", "`_ w0, w1, w2, w3`"),
+    ("mov cmp cmn tst", "`_ w0, w1` or `_ w0, 4`"),
+    ("neg mvn", "`_ w0, w1`"),
+    ("sxtw", "`_ x0, w1`"),
+    ("ldr str ldrsw ldrsb ldrsh", "`_ x0, [x1, 8]`"),
+    ("ldrb strb ldrh strh", "`_ w0, [x1, 8]`"),
+    ("ldp stp", "`_ x0, x1, [sp, 16]`"),
+    ("cbz cbnz", "`_ w0, label`"),
+    ("tbz tbnz", "`_ w0, 3, label`"),
+    ("b bl b.eq b.ne b.lt b.le b.gt b.ge", "`_ label`"),
+    ("adr adrp", "`_ x0, label`"),
+    ("csel", "`_ w0, w1, w2, lt`"),
+    ("fcsel", "`_ d0, d1, d2, lt`"),
+    ("ubfx sbfx bfi", "`_ w0, w1, 4, 2`"),
+    ("cset", "`_ w0, lt`"),
+    ("fadd fsub fmul fdiv", "`_ d0, d1, d2`"),
+    ("fmov fcmp fneg fabs fsqrt", "`_ d0, d1`"),
+    ("scvtf ucvtf", "`_ d0, w1`"),
+    ("fcvtzs", "`_ w0, d1`"),
+    ("fcvt", "`_ d0, s1`"),
+];
+
+/// The floating-point instruction that does what one for whole numbers does.
+const FLOAT_TWINS: &[(&str, &str)] = &[
+    ("mul", "fmul"),
+    ("sdiv udiv", "fdiv"),
+    ("cmp", "fcmp"),
+    ("csel", "fcsel"),
+    ("madd", "fmadd"),
+    ("msub", "fmsub"),
+];
+
 // GNU as's words, without the operand number and the echo of the line.
 const INTEGER_REGISTER: &str = "expected an integer or zero register";
 const INTEGER_OR_SP: &str = "expected an integer or stack pointer register";
@@ -199,6 +236,11 @@ const NO_LABEL: &str = "`{a}` is an address, and {name} needs a plain number her
 pub(super) const COMMENT: &str = "a comment starts with two slashes: write `// {a}`";
 pub(super) const NO_NAME: &str = "There is no `{a}` in this program. Give a number that name with a line such as \
      `{a} = 8`, or write the number itself";
+const NO_COMMA_YET: &str = "a comma is missing after `{a}`: write `{b}`";
+const TWO_PLACES: &str = "`[{a}, {b}]` adds the number for this access, and `[{a}], {b}` also moves `{a}` by it, after \
+     the access";
+const MOVES_FIRST: &str = "`[{a}, {b}]` adds the number for this access, and `[{a}, {b}]!` also moves `{a}` by it, before \
+     the access";
 const NOT_YET: &str = "`{a}` is no number the assembler knows on this line, and {name} needs one here: write the \
      number, or a name set to one with `name = 8` above this line";
 
@@ -285,6 +327,13 @@ fn runs_on(op: &str) -> Option<usize> {
     None
 }
 
+/// The label after a `:lo12:` that has lost a colon: `lo12:fmt`, `:lo12 fmt`.
+fn nearly_low12(op: &str) -> Option<&str> {
+    let word = op.trim_start_matches([':', '.']);
+    let label = word.strip_prefix("lo12").or_else(|| word.strip_prefix("l012"))?.strip_prefix([':', ' ', '('])?;
+    (!op.starts_with(":lo12:")).then_some(label.trim_end_matches(')').trim())
+}
+
 /// Whether an operand is a shift or an extend: `lsl 2`, `sxtw`. After the
 /// registers (`last`) `lsl2` is a shift too; anywhere else it is a name.
 pub(crate) fn is_modifier(op: &str, last: bool) -> bool {
@@ -314,6 +363,11 @@ impl Line<'_> {
             "tst" | "mvn" => self.takes(1, 2).and_then(|()| self.logical()),
             "mov" => self.takes(1, 2).and_then(|()| self.mov()),
             "fmov" | "fcmp" | "fcmpe" => self.takes(1, 2).and_then(|()| self.float()),
+            "shl" | "movi" if self.ops.first().is_some_and(|op| self.kind(op).is_x().is_some()) => {
+                let twin = if self.name == "shl" { "lsl" } else { "mov" };
+                let advice = "{name} works on vectors: write `{a}`";
+                self.refuse(UNEXPECTED_REGISTER, 1, advice, &format!("{twin} {}", self.ops.join(", ")), "")
+            }
             "ret" if !self.ops.is_empty() => self.count().and_then(|()| self.slots("x")),
             "svc" | "nop" => self.count(),
             name => match row(SLOTS, name) {
@@ -341,7 +395,17 @@ impl Line<'_> {
         };
         let ops = self.ops.iter().copied().filter(|op| !op.is_empty()).collect();
         let short = Line { ops, name: self.name.clone(), named: self.named, ln: self.ln };
-        let advice = if !short.ops.is_empty() && short.check().is_ok() {
+        // With one operand more it may be right as well: `ldp x29, x30, [sp],`.
+        let more = |op| Line { ops: [&short.ops[..], &[op]].concat(), name: self.name.clone(), named: self.named, ln: self.ln };
+        let whole = !short.ops.is_empty() && short.check().is_ok();
+        let goes_on =
+            whole && i > 0 && i + 1 == self.ops.len() && ["16", "lsl 2"].iter().any(|op| more(op).check().is_ok());
+        let advice = if let (true, Some(address)) = (goes_on, short.ops.last().filter(|op| op.ends_with(']'))) {
+            let base = address.trim_matches(['[', ']', ' ']);
+            format!("after `{address},` goes the number that moves `{base}`, as in `{address}, 16`; without one the comma goes too")
+        } else if goes_on {
+            "the line ends in a comma: something is missing after it, or the comma goes too".to_string()
+        } else if whole {
             format!("{too_many}: write `{} {}`", short.name, short.ops.join(", "))
         } else {
             format!("something is missing {too_few}")
@@ -408,7 +472,7 @@ impl Line<'_> {
         }
         if op.trim_start_matches(['#', '-']).bytes().all(|b| b.is_ascii_digit()) {
             Kind::Value
-        } else if op.starts_with(['[', '{', '=']) || is_modifier(op, false) {
+        } else if op.starts_with(['[', '{', '=', '"']) || is_modifier(op, false) {
             Kind::Other
         } else {
             match (self.named)(op) {
@@ -466,7 +530,7 @@ impl Line<'_> {
         }
         for i in 0..all {
             let Some(op) = self.ops.get(i) else { return self.missing(i, all) };
-            self.over(i, all, all, false)?;
+            self.over(i, all, all, if i < registers { 'z' } else { '.' })?;
             if i < registers && self.is_stray(op, self.kind(op)) {
                 return self.no_register(i, all, None);
             }
@@ -481,12 +545,16 @@ impl Line<'_> {
 
     /// Operand `i`, of the `all` it takes and the `most` it can, is over before
     /// its text is. GNU as reads the `/` after a `number` as a division.
-    fn over(&self, i: usize, all: usize, most: usize, number: bool) -> Result<(), EmuError> {
+    /// `slot` is what it takes there, as in `SLOTS`.
+    fn over(&self, i: usize, all: usize, most: usize, slot: char) -> Result<(), EmuError> {
         let op = self.ops[i];
         let Some(at) = runs_on(op) else { return Ok(()) };
         let (kept, rest) = (op[..at].trim_end(), &op[at..]);
         let text = rest.trim_start_matches(['/', '#', ' ']);
+        let number = matches!(slot, 'n' | 'o' | 's');
+        let register = matches!(slot, 'z' | 'a' | 'x' | 'w' | 'r' | 'f' | 'g' | 'v');
         let (words, operand) = match rest.as_bytes()[0] {
+            _ if register && self.is_stray(kept, self.kind(kept.trim_end_matches('.'))) => (self.register_words(i), i + 1),
             b'/' if number && self.kind(kept).is_x().is_none() => (NOT_CONSTANT, i + 1),
             _ if i + 1 < most => (NO_COMMA, i + 2),
             _ => (TRAILING, i + 1),
@@ -497,46 +565,84 @@ impl Line<'_> {
         }
         // The number that moves the register of an address after the access.
         let moves = kept.ends_with(']') && self.name.starts_with(['l', 's']) && parse_immediate(rest, self.ln).is_ok();
-        if moves {
-            let advice = "a comma is missing after `{a}`: write `{b}`";
-            return self.refuse(words, operand, advice, kept, &self.with(i, &format!("{kept}, {rest}")));
+        // `add x0, x1, x2 lsl 2`.
+        let shifts = self.kind(kept).is_x().is_some() && is_modifier(rest, true);
+        let last = i + 1 == self.ops.len() && i + 1 >= all;
+        if !(moves || shifts) {
+            if let Some((_, text)) = op.split_once("--").filter(|(_, text)| last && text.contains(' ')) {
+                return self.refuse(words, operand, COMMENT, text.trim_start_matches(['-', ' ']), "");
+            }
+            if rest.starts_with(['/', '#']) && !text.is_empty() || last && text.contains(' ') && text.starts_with(is_word) {
+                return self.refuse(words, operand, COMMENT, text, "");
+            }
         }
-        if rest.starts_with(['/', '#']) || i + 1 == self.ops.len() && i + 1 >= all && text.contains(' ') {
-            return self.refuse(words, operand, COMMENT, text, "");
+        // The `=` of `ldr x0 =fmt` is no comma's.
+        let after = rest.trim_start_matches(|c| matches!(c, ':' | '<' | '>' | '=') && !self.name.starts_with("ldr"));
+        let marked = after.len() < rest.len() && after.starts_with(' ');
+        let dot = kept.strip_suffix('.').map(|register| (register, rest)).or(marked.then_some((kept, after)));
+        if let Some((register, rest)) = dot.filter(|_| i + 1 < all) {
+            let advice = "a comma goes after `{a}`, and no other mark: write `{b}`";
+            return self.refuse(words, operand, advice, register, &self.with(i, &format!("{register}, {}", rest.trim())));
         }
-        if i + 1 < all {
-            let advice = "a comma is missing after `{a}`: write `{b}`";
-            return self.refuse(words, operand, advice, kept, &self.with(i, &format!("{kept}, {rest}")));
+        if rest.starts_with("- ") && i + 1 < all {
+            let advice = "a comma goes after `{a}`, and a `-` only right before the number it belongs to";
+            return self.refuse(words, operand, advice, kept, "");
         }
-        let over = "the instruction is over after `{a}`: take out `{b}`";
-        self.refuse(words, operand, if self.name == "bl" { NO_ARGUMENTS } else { over }, kept, rest)
+        if moves || shifts || i + 1 < all {
+            return self.refuse(words, operand, NO_COMMA_YET, kept, &self.with(i, &format!("{kept}, {rest}")));
+        }
+        if self.name == "bl" {
+            let rest = [&[rest], &self.ops[1..]].concat().join(", ");
+            return self.refuse(words, operand, NO_ARGUMENTS, "", &rest);
+        }
+        self.refuse(words, operand, "`{a}` comes after the end of the instruction, which is `{b}`", rest, kept)
     }
 
     /// Operand `i` of the `all` it takes is not there.
     fn missing(&self, i: usize, all: usize) -> Result<(), EmuError> {
-        if let Some(line) = self.first_twice(i, all) {
-            let advice = "{name} takes three operands, the first for the result: write `{a}`";
-            return self.refuse(NO_COMMA, i + 1, advice, &line, "");
-        }
         let words = match self.name.as_str() {
             name if name.starts_with('b') && all == 1 && name != "br" && name != "blr" => "invalid address",
             _ if i == 0 => self.register_words(0),
             _ => NO_COMMA,
         };
-        let advice = "{name} takes {a}, and this line has {b}: the instruction reference shows what goes where";
-        self.refuse(words, i + 1, advice, &count(all), &i.to_string())
+        self.too_few(words, i + 1, all)
     }
 
-    /// `add w20, 1` as `add w20, w20, 1`, where the first operand holds the
-    /// result and the first value both.
-    fn first_twice(&self, i: usize, all: usize) -> Option<String> {
-        let &[first, second] = &self.ops[..] else { return None };
-        let (to, value) = (self.kind(first), self.kind(second));
-        let number = matches!(self.name.as_str(), "add" | "adds" | "sub" | "subs" | "lsl" | "lsr" | "asr" | "ror");
-        let registers = to.is_x().is_some() && to.is_x() == value.is_x() && !value.is_sp() || to == Kind::Fp && value == to;
-        let one_kind = matches!(row(SLOTS, &self.name), None | Some("zzz" | "fff" | "zzs"));
-        let fits = registers || number && to.is_x().is_some() && value == Kind::Value;
-        (all == 3 && i > 0 && one_kind && fits).then(|| self.with(0, &format!("{first}, {first}")))
+    /// The line has fewer operands than the `all` it takes.
+    fn too_few(&self, words: &str, operand: usize, all: usize) -> Result<(), EmuError> {
+        if let (&[first, second], 3) = (&self.ops[..], all) {
+            let (to, value) = (self.kind(first), self.kind(second));
+            let number = matches!(self.name.as_str(), "add" | "adds" | "sub" | "subs" | "lsl" | "lsr" | "asr" | "ror");
+            let mask = matches!(self.name.as_str(), "and" | "ands" | "orr" | "eor");
+            let general = to.is_x().is_some() && to.is_x() == value.is_x() && !value.is_sp();
+            let one_kind = matches!(row(SLOTS, &self.name), None | Some("zzz" | "fff" | "zzs"));
+            // Which one is missing, the last value or the register for the
+            // result, the line does not say.
+            let itself = self.with(0, &format!("{first}, {first}"));
+            let holds = |n: i64| encode_log_imm_fields(0, 0, n as u64, to.is_x() == Some(true), 0).is_some();
+            let number = number || mask && value == Kind::Value && parse_immediate(second, self.ln).is_ok_and(holds);
+            if one_kind && number && to.is_x().is_some() && value == Kind::Value {
+                let advice = "{name} takes the register for the result, and then two values: to change `{a}` itself, \
+                     write `{b}`";
+                return self.refuse(words, operand, advice, first, &itself);
+            }
+            if one_kind && (general || to == Kind::Fp && value == to) {
+                let last = if number || mask { "a register or a number" } else { "a register" };
+                let advice = if first == second {
+                    "{name} takes three operands, and the last one is missing: {a}"
+                } else {
+                    "{name} takes three operands: {a} is missing at the end, or, to change `{c}` itself, write `{b}`"
+                };
+                return self.refuse(words, operand, &advice.replace("{c}", first), last, &itself);
+            }
+        }
+        self.wrong_count(words, operand, all)
+    }
+
+    /// The line has more operands or fewer than the `all` it takes.
+    fn wrong_count(&self, words: &str, operand: usize, all: usize) -> Result<(), EmuError> {
+        let form = row(FORMS, &self.name).map(|form| format!(", as in {}", form.replace('_', &self.name)));
+        self.refuse(words, operand, "{name} takes {a}{b}", &count(all), &form.unwrap_or_default())
     }
 
     /// Operand `i` is no register, and the instruction takes nothing else
@@ -545,12 +651,17 @@ impl Line<'_> {
         let (op, words) = (self.ops[i], self.register_words(i));
         let kind = self.kind(op);
         // The line is an operand short, and this one is its last.
-        if let Some(line) = self.first_twice(i, all) {
-            let advice = "{name} takes three operands, the first for the result: write `{a}`";
-            return self.refuse(words, i + 1, advice, &line, "");
+        if self.ops.len() == 2 && all == 3 && i == 1 && kind == Kind::Value {
+            return self.too_few(words, i + 1, all);
         }
         if matches!(kind, Kind::NoSuch | Kind::Unknown) {
             return self.no_such_register(words, i + 1, op);
+        }
+        if let ("ldp" | "stp", 0, [address, a, b]) = (self.name.as_str(), i, &self.ops[..]) {
+            if address.starts_with('[') && self.kind(a).is_x().is_some() && self.kind(b).is_x().is_some() {
+                let advice = "{name} takes the two registers first and the address after them: write `{a}`";
+                return self.refuse(words, 1, advice, &format!("{} {a}, {b}, {address}", self.name), "");
+            }
         }
         if self.name.contains('p') && self.name.starts_with(['l', 's']) && op.starts_with('[') {
             let advice = "{name} takes two registers and then the address: a second one goes before `{a}`";
@@ -563,6 +674,11 @@ impl Line<'_> {
         }
         if let ([address, register], 0) = (&self.ops[..], i) {
             let swapped = address.starts_with('[') && self.kind(register).is_x().is_some();
+            if swapped && self.name == "ldr" {
+                let advice = "{name} takes the register first: `ldr {b}, {a}` reads from the address, and `str {b}, {a}` \
+                     writes to it";
+                return self.refuse(words, 1, advice, address, register);
+            }
             if swapped && self.name.starts_with("st") {
                 let advice = "{name} takes the register first and the address after it: write `{a}`";
                 return self.refuse(words, 1, advice, &format!("{} {register}, {address}", self.name), "");
@@ -576,14 +692,24 @@ impl Line<'_> {
             let advice = "the first operand of {name} is the register its result goes to, and `{a}` is not one";
             return self.refuse(words, i + 1, advice, op, "");
         }
+        let number = op.trim_start_matches('#').parse::<f64>().ok().filter(|n| fmov_imm8(*n).is_some());
+        if let (true, Some(size)) = (row(FORMS, &self.name).is_some_and(|form| form.contains("d0, d1")), self.ops[0].get(..1)) {
+            if number.is_some() && i > 0 && self.name != "fcvt" {
+                let spare = (16..32).map(|n| format!("{size}{n}")).find(|name| !self.ops.contains(&name.as_str()));
+                let spare = spare.unwrap_or_default();
+                let point = if op.contains('.') { "" } else { ".0" };
+                let advice = "{name} takes only registers: write `{a}`, then `{b}`";
+                let first = format!("fmov {spare}, {}{point}", op.trim_start_matches('#'));
+                return self.refuse(words, i + 1, advice, &first, &self.with(i, &spare));
+            }
+        }
         if words.contains("floating-point") || self.name.starts_with('f') && !self.name.starts_with("fmov") {
             let advice = "{name} takes a floating-point register there, and `{a}` is not one: load the value \
                  into one first";
             return self.refuse(words, i + 1, advice, op, "");
         }
         if self.ops.len() < all {
-            let advice = "{name} takes {a}, and this line has {b}: the instruction reference shows what goes where";
-            return self.refuse(words, i + 1, advice, &count(all), &self.ops.len().to_string());
+            return self.wrong_count(words, i + 1, all);
         }
         self.through_register(words, i, x)
     }
@@ -595,9 +721,25 @@ impl Line<'_> {
             (2, _) if self.name == "fmul" => UNEXPECTED_REGISTER,
             (_, words) => words,
         };
+        if let ("scvtf" | "ucvtf", 0, [to, from]) = (self.name.as_str(), i, &self.ops[..]) {
+            if self.kind(from) == Kind::Fp {
+                let advice = "{name} makes a floating-point number of a whole one: the other way round it is `{a}`";
+                return self.refuse(words, i + 1, advice, &format!("fcvtzs {to}, {from}"), "");
+            }
+        }
         let advice = "`{a}` holds a whole number, and {name} takes a floating-point register there: `scvtf` turns \
              one into the other, as in `scvtf d16, {x}`";
         self.refuse(words, i + 1, advice, op, "")
+    }
+
+    /// `mul d0, d0, d1`: an instruction for whole numbers with registers that
+    /// hold the other kind.
+    fn float_twin(&self) -> Result<(), EmuError> {
+        let floats = self.kind(self.ops[0]) == Kind::Fp && self.ops.iter().all(|op| self.kind(op).is_x().is_none());
+        let Some(twin) = row(FLOAT_TWINS, &self.name).filter(|_| floats) else { return Ok(()) };
+        let words = if self.name == "cmp" { UNEXPECTED_REGISTER } else { self.register_words(0) };
+        let advice = "{name} works on whole numbers, and {a} on floating-point ones: write `{b}`";
+        self.refuse(words, 1, advice, &format!("`{twin}`"), &format!("{twin} {}", self.ops.join(", ")))
     }
 
     /// Operand `i` is where a branch goes, or the address adr takes.
@@ -605,18 +747,29 @@ impl Line<'_> {
         let op = self.ops[i];
         let words = match op.bytes().next() {
             None => "invalid address",
+            Some(b'[') if self.kind(op.trim_matches(['[', ']', ' '])).is_x().is_none() => "invalid base register",
             Some(b'[') => "invalid pc-relative address",
             Some(b'=') if i > 0 => "invalid use of \"=immediate\"",
             _ if self.name == "adr" => return Ok(()),
             _ if parse_immediate(op, self.ln).is_ok_and(|n| n % 4 != 0) => "immediate value must be a multiple of 4",
             _ => return Ok(()),
         };
+        let name = op.trim_matches(['[', ']', '=', ' ']);
+        if self.name.starts_with("adr") && op.starts_with('=') {
+            let advice = "only `ldr` takes an `=`: write `{a}`";
+            return self.refuse(words, i + 1, advice, &format!("ldr {}, ={name}", self.ops[0]), "");
+        }
+        if matches!(self.kind(name), Kind::Label) {
+            let advice = "{name} takes the name of the line alone: write `{a}`";
+            return self.refuse(words, i + 1, advice, &self.with(i, name), "");
+        }
         self.refuse(words, i + 1, "{name} takes the name of a line there, and `{a}` is not one", op, "")
     }
 
     /// A register nobody has, or a name nothing defines where one goes.
     fn no_such_register(&self, words: &str, operand: usize, op: &str) -> Result<(), EmuError> {
         let advice = match op {
+            _ if parse_condition_allowing_nv(op, self.ln).is_ok() => "`{a}` is a condition, and a register goes there",
             _ if self.kind(op) == Kind::Unknown => {
                 "There is no register called `{a}`. To give one that name, write a line such as \
                  `define({a}, w19)` above"
@@ -639,14 +792,6 @@ impl Line<'_> {
         let op = self.ops[i];
         if self.kind(op) == Kind::Unknown {
             return self.no_such_register(words, i + 1, op);
-        }
-        if self.name == "ret" {
-            let advice = if parse_immediate(op, self.ln).is_ok() {
-                "{name} stands alone: what a function gives back goes in w0 before it, as in `mov w0, {a}`"
-            } else {
-                "{name} stands alone: take out `{a}`"
-            };
-            return self.refuse(words, i + 1, advice, op, "");
         }
         let x = x.or_else(|| self.ops.iter().find_map(|op| self.kind(op).is_x())).unwrap_or(false);
         let spare = if x { "{x}" } else { "{w}" };
@@ -767,15 +912,23 @@ impl Line<'_> {
         if let Some(text) = self.ops.first().filter(|op| op.starts_with(['/', '#']) && self.name == "ret") {
             return self.refuse(INTEGER_REGISTER, 1, COMMENT, text.trim_start_matches(['/', '#', ' ']), "");
         }
-        if self.name == "ret" && self.ops.first().is_some_and(|op| self.kind(op).is_x().is_none()) {
-            return Ok(()); // the encoder's to refuse
+        if let ("ret", [first, more @ ..]) = (self.name.as_str(), &self.ops[..]) {
+            // An x register is the address to go to.
+            let address = first.split_whitespace().next().unwrap_or_default();
+            return match self.kind(first).is_x() {
+                None if self.kind(address).is_x() == Some(true) => self.over(0, 1, 1, 'x'),
+                None => self.no_value(INTEGER_REGISTER, 1),
+                _ if !more.is_empty() => self.no_value(TRAILING, 1),
+                Some(false) => self.no_value(MISMATCH, 0),
+                Some(true) => Ok(()),
+            };
         }
         if self.ops.len() > takes {
             let advice = "{name} takes {a}: end the line there";
             return self.refuse(TRAILING, takes, advice, if takes == 0 { "no operand" } else { "one operand" }, "");
         }
         if self.name == "svc" && !self.ops.is_empty() {
-            return self.over(0, 1, 1, false);
+            return self.over(0, 1, 1, '.');
         }
         if self.name == "svc" {
             return self.refuse("missing immediate expression", 1, "write `svc 0`", "", "");
@@ -783,9 +936,26 @@ impl Line<'_> {
         Ok(())
     }
 
+    /// `ret w0`, as C returns a value.
+    fn no_value(&self, words: &str, operand: usize) -> Result<(), EmuError> {
+        let value = self.ops[0].trim_matches(['(', ')', ' ']);
+        let advice = match self.kind(value) {
+            _ if matches!(value, "w0" | "x0") => "`{a}` does not go after {name}: what is in w0 is what a function gives back",
+            Kind::Gpr { x: false } | Kind::Value => "`{a}` does not go after {name}: a function gives back what is in w0, so put \
+                 it there first, with `mov w0, {a}`",
+            _ => "`{a}` does not go after {name}: a function gives back what is in w0",
+        };
+        self.refuse(words, operand, advice, value, "")
+    }
+
     /// `:lo12:label`, the low half of an address, goes in an add and in a
     /// load or store with a plain offset, and nowhere else.
     fn low12(&self) -> Result<(), EmuError> {
+        if let Some((i, label)) = self.ops.iter().enumerate().find_map(|(i, op)| Some((i, nearly_low12(op)?))) {
+            let words = if self.ops[i].starts_with(':') { "unknown relocation modifier" } else { TRAILING };
+            let advice = "`:lo12:` has a colon on both sides: write `{a}`";
+            return self.refuse(words, i + 1, advice, &self.with(i, &format!(":lo12:{label}")), "");
+        }
         let Some(at) = self.ops.iter().position(|op| op.contains(":lo12:")) else {
             return Ok(());
         };
@@ -794,6 +964,12 @@ impl Line<'_> {
             _ if at > 0 && self.ops[at - 1].starts_with('[') => {
                 operand = at;
                 "invalid expression in the address"
+            }
+            "adr" | "adrp" => {
+                let label = self.ops[at].replace(":lo12:", "");
+                let advice = "{name} takes the name alone, and the `add` after it the `:lo12:`: write `{a}`";
+                let words = "this relocation modifier is not allowed on this instruction";
+                return self.refuse(words, at + 1, advice, &self.with(at, label.trim()), "");
             }
             "ldp" | "stp" | "ldpsw" | "ldnp" | "stnp" => "relocation not allowed",
             name if name.starts_with("ldur") || name.starts_with("stur") => "relocation not allowed",
@@ -827,7 +1003,10 @@ impl Line<'_> {
             if slot == '*' {
                 break;
             }
-            self.over(i, all, slots.trim_end_matches('*').len(), matches!(slot, 'n' | 'o' | 's'))?;
+            if slot == 'm' {
+                self.brackets(i)?;
+            }
+            self.over(i, all, slots.trim_end_matches('*').len(), slot)?;
             if slot == 'm' {
                 if self.address(i)? {
                     continue;
@@ -840,6 +1019,7 @@ impl Line<'_> {
             }
             let kind = self.kind(op);
             match (slot, kind) {
+                ('n', Kind::Label) if self.ops.len() < all => return self.wrong_count(NOT_CONSTANT, i + 1, all),
                 ('n' | 'o' | 's', Kind::Label) => return self.refuse(NOT_CONSTANT, i + 1, NO_LABEL, op, ""),
                 ('n' | 'o' | 's', Kind::Later) => return self.refuse(NOT_CONSTANT, i + 1, NOT_YET, op, ""),
                 ('n' | 'o' | 's', Kind::Unknown | Kind::NoSuch) => {
@@ -921,7 +1101,7 @@ impl Line<'_> {
                 _ => {}
             }
             let Some(x) = kind.is_x() else {
-                return Ok(()); // a vector, or a form of its own
+                return self.float_twin(); // or a vector, or a form of its own
             };
             let fits = match slot {
                 'a' => true,
@@ -933,16 +1113,24 @@ impl Line<'_> {
                 wrong_width = Some((op, one_width));
             }
         }
-        if let Some(more) = self.ops.get(slots.len()).filter(|_| !slots.contains(['*', 'm', '.', 'v', 'o'])) {
+        if self.ops.len() > slots.len() && !slots.contains(['*', 'm', '.', 'v', 'o']) {
             if self.name == "bl" {
-                return self.refuse(TRAILING, all, NO_ARGUMENTS, "", more);
+                return self.refuse(TRAILING, all, NO_ARGUMENTS, "", &self.ops[all..].join(", "));
             }
             if let ("l", [a, b, to]) = (slots, &self.ops[..]) {
                 let advice = "{name} goes by the last comparison: write `{a}`, then `{b}`";
                 return self.refuse(TRAILING, all, advice, &format!("cmp {a}, {b}"), &format!("{} {to}", self.name));
             }
-            let advice = "{name} takes {a}: take out `{b}`";
-            return self.refuse(TRAILING, all, advice, &count(all), more);
+            if let ("cbz" | "cbnz", [a, zero, to]) = (self.name.as_str(), &self.ops[..]) {
+                if self.kind(zero).is_zero() || parse_immediate(zero, self.ln).is_ok_and(|n| n == 0) {
+                    let advice = "{name} compares with 0 by itself: write `{a}`";
+                    return self.refuse(TRAILING, all, advice, &format!("{} {a}, {to}", self.name), "");
+                }
+                let branch = if self.name == "cbz" { "b.eq" } else { "b.ne" };
+                let advice = "{name} compares with 0 and nothing else: write `{a}`, then `{b}`";
+                return self.refuse(TRAILING, all, advice, &format!("cmp {a}, {zero}"), &format!("{branch} {to}"));
+            }
+            return self.wrong_count(TRAILING, all, all);
         }
         // From one floating-point register to another, both hold the same width.
         if let (true, [a, b, ..]) = (slots.contains('g') && slots != "gg", &self.ops[..]) {
@@ -965,6 +1153,12 @@ impl Line<'_> {
         match wrong_width {
             Some((op, Some(first))) => self.mixed(first, op),
             Some((op, None)) => {
+                if let ("xw", [to, from], Some(true)) = (slots, &self.ops[..], self.ops.get(1).and_then(|op| self.kind(op).is_x())) {
+                    if self.kind(to).is_x() == Some(false) {
+                        let advice = "{name} widens a w register into an x one, and the x one comes first, as in `{a}`";
+                        return self.refuse(MISMATCH, 0, advice, &format!("{} {from}, {to}", self.name), "");
+                    }
+                }
                 let advice = if self.kind(op).is_x() == Some(true) {
                     "`{a}` is a 64-bit register, and {name} takes a w one there: write `{b}`"
                 } else {
@@ -1017,6 +1211,92 @@ impl Line<'_> {
         Ok(false)
     }
 
+    /// Refuse the address from operand `i` on when a bracket of it is missing,
+    /// is one too many or of another kind, or has the `!` inside. The advice
+    /// says what to write where the line can only mean one address, and gives
+    /// both where a number could move the base or not.
+    fn brackets(&self, i: usize) -> Result<(), EmuError> {
+        let op = self.ops[i].trim_end_matches(['!', ' ']);
+        let twice = (op.starts_with("[[") || op.ends_with("]]")) && op.matches(['[', ']']).count() < 5;
+        if op.starts_with('[') && op.ends_with(']') && !twice && !op.contains('!') {
+            return Ok(());
+        }
+        let text = self.ops[i..].join(", ");
+        let open = text.starts_with('[');
+        let is_register = |name: &str| self.kind(name).is_x().is_some();
+        let line = |address: &str| format!("{} {}, {address}", self.name, self.ops[..i].join(", "));
+        let loads_label = matches!(self.name.as_str(), "ldr" | "ldrsw") && i == 1;
+        let words = if loads_label { TRAILING } else { NO_ADDRESS };
+        if twice {
+            let words = if text.starts_with("[[") { "expected a base register" } else { TRAILING };
+            let right = line(&text.replace("]]", "]").replace("[[", "["));
+            return self.refuse(words, i + 1, "one bracket is enough: write `{a}`", &right, "");
+        }
+        // `x_s[fp]` and `fp[x_s]`, as C writes the element of an array.
+        if let Some((a, b)) = text.strip_suffix(']').and_then(|text| text.split_once('[')) {
+            let (a, b) = (a.trim(), b.trim());
+            let address = if is_register(a) { format!("[{a}, {b}]") } else { format!("[{b}, {a}]") };
+            if !a.is_empty() && a.chars().all(is_word) && is_register(a) != is_register(b) {
+                return self.refuse(words, i + 1, "the whole address goes in the brackets: write `{a}`", &line(&address), "");
+            }
+        }
+        if !open && self.ops.get(i + 1).is_some_and(|next| next.starts_with('[')) {
+            return self.wrong_count(words, i + 1, i + 1);
+        }
+        let body = text.trim_start_matches(['[', '(', '{', ' ']);
+        let base = body.split(|c| !is_word(c)).next().unwrap_or_default();
+        if !is_register(base) {
+            return Ok(()); // a label, or a mistake in the base, which comes first
+        }
+        let bang = if body.contains('!') { "!" } else { "" };
+        let body = body.replace('!', "");
+        // The bracket that closes it is the first one that closes no other.
+        let mut depth = 0;
+        let close = body.char_indices().find(|(_, c)| {
+            depth += i32::from(matches!(c, '[' | '(' | '{')) - i32::from(matches!(c, ']' | ')' | '}'));
+            depth < 0
+        });
+        let (inside, after) = close.map_or((body.as_str(), ""), |(at, _)| (&body[..at], body[at + 1..].trim()));
+        let inside = inside.trim();
+        let index = inside.split_once(',').map(|(_, index)| index.trim());
+        let wrong = match (open, close.is_some(), bang) {
+            (true, true, "!") => "the `!` goes after the `]`",
+            (true, false, "!") => "the `]` goes before the `!`",
+            (true, false, _) => "the address is not closed",
+            _ if text.contains(']') => "the address has no opening bracket",
+            _ => "an address goes in square brackets",
+        };
+        // More than one number, or a register, stands inside the brackets.
+        let inner = index.is_some_and(|index| is_register(index) || index.contains(','));
+        let (advice, a, b) = match index {
+            _ if close.is_some() && after.is_empty() => ("write `{a}`", line(&format!("[{inside}]{bang}")), ""),
+            None if after.starts_with(',') && bang.is_empty() => ("write `{a}`", line(&format!("[{inside}]{after}")), ""),
+            _ if close.is_some() => return Ok(()),
+            None => ("`[{a}]`, or `[{a}, 16]` with a number to add", base.to_string(), ""),
+            Some(_) if inside.ends_with(',') => ("a number and a `]` go after its comma, as in `[{a}, 16]`", base.to_string(), ""),
+            Some(_) if inner || !bang.is_empty() => ("write `{a}`", line(&format!("[{inside}]{bang}")), ""),
+            Some(number) if self.kind(base).is_sp() && self.name.starts_with("st") => (MOVES_FIRST, base.to_string(), number),
+            Some(number) => (TWO_PLACES, base.to_string(), number),
+        };
+        // GNU as reads an expression from a `(`, and a `!` inside the brackets
+        // as an operator: what it says then hangs on what stands round it.
+        let words = match text.as_bytes()[0] {
+            b'(' => "",
+            b'[' if close.is_some() && !bang.is_empty() => "",
+            b'[' if inside.ends_with(',') => "invalid expression in the address",
+            b'[' if index.is_some_and(|index| self.kind(index).is_x() == Some(false)) => "invalid use of 32-bit register offset",
+            b'[' => NO_BRACKET,
+            // One register alone, which `no_brackets` words.
+            _ if loads_label && close.is_none() && self.ops.len() == i + 1 => return Ok(()),
+            _ => words,
+        };
+        let advice = format!("{wrong}: {advice}");
+        if words.is_empty() {
+            return asm_err(self.ln, &advice.replace("{a}", &a));
+        }
+        self.refuse(words, i + 1, &advice, &a, b)
+    }
+
     /// `[base, index]` in operand `i`: the base is an x register or sp, and
     /// the index is never sp. `false` when the address has another mistake,
     /// which GNU as names before the widths and the encoder names here.
@@ -1026,17 +1306,14 @@ impl Line<'_> {
             let loads_label = matches!(self.name.as_str(), "ldr" | "ldrsw") && i == 1;
             if op.contains(']') {
                 let words = if loads_label { TRAILING } else { NO_ADDRESS };
-                let advice = "the address has no opening bracket: write `{a}`";
-                return self.refuse(words, i + 1, advice, &format!("[{op}"), "").map(|()| false);
+                let advice = "the address has no opening bracket: a `[` goes before its register";
+                return self.refuse(words, i + 1, advice, "", "").map(|()| false);
             }
             if loads_label {
                 return self.no_brackets(op);
             }
-            let advice = if self.kind(op).is_x().is_some() {
-                "an address goes in brackets, with any number inside them: `[{a}]`, or `[{a}, 16]`"
-            } else {
-                "an address goes in a register, and the register in brackets: `ldr {x}, =label` first, then `[{x}]`"
-            };
+            let advice =
+                "an address goes in a register, and the register in brackets: `ldr {x}, =label` first, then `[{x}]`";
             return self.refuse(NO_ADDRESS, i + 1, advice, op, "").map(|()| false);
         };
         let operand = i + 1;
@@ -1045,10 +1322,10 @@ impl Line<'_> {
         let register = base.split(|c| !is_word(c)).next().unwrap_or_default();
         let more: String = base[register.len()..].split_whitespace().collect();
         if !more.is_empty() && self.kind(register).is_x().is_some() {
-            let advice = "a comma goes between the register and the number: write `{a}`";
-            let number = more.trim_start_matches('+');
-            let right = op.replacen(base, &format!("{register}, {number}"), 1);
-            self.refuse(NO_BRACKET, operand, advice, &right, "")?;
+            let number = more.trim_start_matches(['+', ':', '.', ';']);
+            let number = number.strip_prefix('-').filter(|rest| rest.starts_with('-')).unwrap_or(number);
+            let right = self.with(i, &op.replacen(base, &format!("{register}, {number}"), 1));
+            self.refuse(NO_BRACKET, operand, NO_COMMA_YET, register, &right)?;
         }
         match self.kind(base) {
             Kind::Zero { .. } => {
@@ -1074,9 +1351,25 @@ impl Line<'_> {
             Kind::Fp => return Ok(false),
         }
         if !op.contains(']') {
-            self.refuse(NO_BRACKET, operand, "the address is not closed: write `{a}`", &format!("{op}]"), "")?;
+            self.refuse(NO_BRACKET, operand, "the address is not closed: a `]` goes at its end", "", "")?;
         }
         let index = parts.next().unwrap_or_default();
+        // `[fp,, x_s]`
+        if index.is_empty() && op.contains(',') {
+            let kept = |part: &&str| !part.trim().is_empty();
+            let one_each = op.split(',').filter(kept).map(str::trim).collect::<Vec<_>>().join(", ");
+            let right = self.with(i, &one_each);
+            self.refuse("invalid expression in the address", operand, "one comma goes between two operands: write `{a}`", &right, "")?;
+        }
+        // `[x20, w19 sxtw 2]`: GNU as has read the register by then.
+        if let Some((register, shift)) = index.split_once(' ').map(|(register, shift)| (register, shift.trim())) {
+            let x = self.kind(register).is_x().filter(|_| i == 1 && is_modifier(shift, true));
+            if let Some(x) = x {
+                let words = if x { NO_BRACKET } else { "invalid use of 32-bit register offset" };
+                let right = self.with(i, &op.replacen(index, &format!("{register}, {shift}"), 1));
+                self.refuse(words, operand, NO_COMMA_YET, register, &right)?;
+            }
+        }
         // A pair takes no index at all, which its encoder says.
         if i == 1 && self.kind(index).is_sp() {
             let advice = "sp can be the base of an address, not its index: write it first, as in \
@@ -1084,13 +1377,16 @@ impl Line<'_> {
             self.refuse("invalid offset register", operand, advice, "", "")?;
         }
         let after = self.ops.get(i + 1).copied().unwrap_or_default();
+        if let Some(number) = after.strip_suffix(']').filter(|number| !number.contains('[') && index.is_empty()) {
+            let advice = format!("one `]` is too many: {TWO_PLACES}");
+            self.refuse(TRAILING, operand, &advice, base, number.trim())?;
+        }
         if !index.is_empty() && !after.is_empty() && op.ends_with(']') {
-            let advice = "the number goes in one place: `[{a}, {b}]` adds it for this access, and `[{a}], {b}` \
-                 also moves {a} by it, after the access";
-            self.refuse("cannot combine pre- and post-indexing", operand, advice, base, after)?;
+            let advice = format!("the number goes in one place: {TWO_PLACES}");
+            self.refuse("cannot combine pre- and post-indexing", operand, &advice, base, after)?;
         }
         if index.is_empty() && op.ends_with("]!") {
-            let advice = "the `!` moves {a} by the number in the brackets, and there is none: write one, as in \
+            let advice = "the `!` moves `{a}` by the number in the brackets, and there is none: write one, as in \
                  `[{a}, 16]!`, or leave out the `!`";
             self.refuse("missing offset in the pre-indexed address", operand, advice, base, "")?;
         }
@@ -1112,25 +1408,20 @@ impl Line<'_> {
         if x != widens || !is_modifier(shift, true) && !shift.is_empty() {
             return Ok(());
         }
-        let (words, advice, keyword) = if x {
-            (
-                "invalid use of 64-bit register offset",
-                "`{a}` is 64 bits, as an address is, so it needs no widening: write `{b}`",
-                "lsl",
-            )
-        } else {
-            (
-                "invalid use of 32-bit register offset",
-                "`{a}` is 32 bits and an address is 64, so say how to widen it: write `{b}`",
-                "sxtw",
-            )
-        };
-        let right = match amount {
-            "" if x => format!("[{base}, {index}]"),
-            _ => format!("[{base}, {index}, {}]", format!("{keyword} {amount}").trim_end()),
-        };
-        let right = if op.ends_with('!') { right + "!" } else { right };
-        self.refuse(words, 2, advice, index, &right)
+        let bang = if op.ends_with('!') { "!" } else { "" };
+        if x {
+            let plain = if amount.is_empty() { String::new() } else { format!(", lsl {amount}") };
+            let right = format!("[{base}, {index}{plain}]{bang}");
+            let other = op.replacen(index, &self.other_width(index), 1);
+            let advice = format!(
+                "`{index}` is 64 bits, as an address is, and is not widened: it goes as `{{a}}`, and its w register as `{{b}}`"
+            );
+            return self.refuse("invalid use of 64-bit register offset", 2, &advice, &right, &other);
+        }
+        let right = format!("[{base}, {index}, {}]{bang}", format!("sxtw {amount}").trim_end());
+        let advice = "`{a}` is 32 bits and an address is 64, so say how to widen it: `{b}`, or uxtw in place of sxtw if it is \
+             never below 0";
+        self.refuse("invalid use of 32-bit register offset", 2, advice, index, &right)
     }
 
     /// add, sub and their aliases. Two encodings read register 31 as sp (a
@@ -1148,7 +1439,7 @@ impl Line<'_> {
         let (to, source, register) = (self.ops[0], self.ops[last - 2], self.ops[last - 1]);
         let (rd, rn, rm) = (self.kind(to), self.kind(source), self.kind(register));
         let (Some(rd_x), Some(rn_x)) = (rd.is_x(), rn.is_x()) else {
-            return Ok(());
+            return self.float_twin();
         };
         let sets_flags = compare || self.name.ends_with('s');
         let destination_fits = if sets_flags { compare || !rd.is_sp() } else { !rd.is_zero() };
@@ -1176,6 +1467,9 @@ impl Line<'_> {
             };
         }
         if matches!(rm, Kind::Other | Kind::NoSuch) {
+            self.not_a_value(last - 1, rd_x)?;
+        }
+        if rm == Kind::Value && register.contains('.') && !negate {
             self.not_a_value(last - 1, rd_x)?;
         }
         if rm.is_number() {
@@ -1251,7 +1545,7 @@ impl Line<'_> {
             Kind::Value => "shift expression expected",
             _ => NO_SHIFT,
         };
-        let advice = "after `{a}` only a shift can follow, such as lsl 2: take out `{b}`";
+        let advice = "after `{a}` only a shift can follow, such as lsl 2, and `{b}` is not one";
         self.refuse(words, last, advice, self.ops[last - 1], after)
     }
 
@@ -1325,7 +1619,18 @@ impl Line<'_> {
             return self.no_such_register(register_only.unwrap_or(&undefined(op)), operand, op);
         }
         let inside = op.strip_prefix('[').and_then(|op| op.strip_suffix(']'));
-        if self.name == "mov" && op.trim_start_matches('#').parse::<f64>().is_ok_and(|n| n.fract() != 0.0) {
+        if let Some(text) = op.strip_prefix('"').and_then(|op| op.strip_suffix('"')) {
+            // GNU as reads it as a name.
+            let words = undefined(text);
+            if text.len() == 1 && text != "'" {
+                let advice = "a character goes in single quotes: write `{a}`";
+                return self.refuse(&words, 0, advice, &self.with(i, &format!("'{text}'")), "");
+            }
+            let advice = "text goes in .data, as in `msg: .string {a}`, and its address in a register: `ldr {x}, =msg`";
+            let advice = advice.replace("{a}", op).replace("{x}", &spare_register(&self.ops, true));
+            return asm_err(self.ln, &if text.contains('\\') { advice } else { format!("{words}\n{advice}") });
+        }
+        if op.contains('.') && op.trim_start_matches('#').parse::<f64>().is_ok() {
             let advice = "{name} takes whole numbers, and `{a}` has a point: it goes in a d or an s register, as in \
                  `fmov d16, {a}`";
             return self.refuse(TRAILING, i + 1, advice, op, "");
@@ -1458,6 +1763,11 @@ impl Line<'_> {
         let one_number = digits && (number.parse::<f64>().is_ok() || first == number && rm != Kind::Label);
         if (one_number || compare && number == ".") && !(compare && negative) {
             let value = number.parse::<f64>().ok().filter(|n| !compare && fmov_imm8(*n).is_none());
+            if value == Some(0.0) && rd == Kind::Fp && !to.starts_with(['h', 'H']) {
+                let zero = if to.starts_with(['s', 'S']) { "wzr" } else { "xzr" };
+                let advice = "fmov has no form for the number 0: write `fmov {a}, {b}`, from the register that is always 0";
+                return self.refuse(NOT_FLOAT, 2, advice, to, zero);
+            }
             if value.is_some() && rd == Kind::Fp && !from.contains("0x") {
                 let advice = "fmov holds only a few numbers, such as 0.5, 1.0, 2.5 and 31.0. Put any other in \
                      .data, as in `num: {b} {a}`, and load it with ldr";
