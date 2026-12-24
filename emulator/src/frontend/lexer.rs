@@ -522,6 +522,9 @@ pub(crate) fn integer_error(text: &str) -> String {
 pub(crate) fn parse_char_literal(s: &str, line: usize) -> Result<(u32, usize), EmuError> {
     // s starts with the opening quote.
     let bytes = s.as_bytes();
+    if s.starts_with("''") && !s.starts_with("'''") {
+        return Err(lex_err(line, "there is nothing between these quotes: a character goes there, as in `'A'`"));
+    }
     if bytes.len() < 3 {
         return Err(lex_err(line, NO_CLOSING_QUOTE));
     }
