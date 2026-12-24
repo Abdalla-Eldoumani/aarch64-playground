@@ -23,6 +23,13 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
     let map = expanded.line_map;
     let editor_line = |line: usize| map.get(line.wrapping_sub(1)).copied().unwrap_or(line);
     let mut prog = parse_expanded(&expanded.text, expanded.defines, &expanded.file_starts).map_err(|mut e| {
+        if let EmuError::ParseError { line, message } = &mut e {
+            if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
+                *message = "junk at end of line, first unrecognized character is `#'\n\
+                            write the note with `//`: a `#` opens one only at the start of a line"
+                    .to_string();
+            }
+        }
         if let EmuError::ParseError { line, .. } | EmuError::PreprocError { line, .. } = &mut e {
             *line = editor_line(*line);
         }
@@ -42,6 +49,16 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
     }
     prog.written_source = expanded.text;
     Ok(prog)
+}
+
+/// Whether a refused line is a good one with a `#` note after it, which GAS
+/// does not take. A `#` with a number right after it is an operand, where the
+/// line has room for one.
+fn ends_in_a_note(line: &str) -> bool {
+    let code = super::m4::up_to_hash(line);
+    let reads = |text: &str| parse_expanded(text, HashMap::new(), &[]).is_ok();
+    let Some(note) = line[code.len()..].strip_prefix('#') else { return false };
+    !code.trim().is_empty() && reads(code) && (note.starts_with([' ', '\t']) || !reads(&format!("{code} 1")))
 }
 
 /// `file_starts`: the lines of `text` where a program's second file and the
@@ -246,7 +263,7 @@ pub(crate) fn name_local_labels(text: &str) -> Result<String, EmuError> {
             }
             let word = &line[start..i];
             let (digits, last) = word.split_at(word.len() - 1);
-            let colon = b.get(i) == Some(&b':');
+            let colon = line[i..].trim_start_matches([' ', '\t']).starts_with(':');
             if label_place && colon && word.bytes().all(|c| c.is_ascii_digit()) {
                 let k = seen.entry(word).or_insert(0);
                 *k += 1;
