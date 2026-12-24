@@ -676,6 +676,7 @@ define(lr, x30)
 
         .data
 fmt:            .string "%d %.1f\n"
+        .balign 8
 d_var:          .double 2.5
 
         .bss
@@ -1698,7 +1699,7 @@ helper: add     x0, x0, x0
         ret
 "#;
     // The join the playground's files strip makes.
-    let joined = format!("{main}\n// ---- helper.s ----\n{helper}");
+    let joined = format!("{main}\n# 1 \"helper.s\"\n{helper}");
     let (_, out) = run_with_stdin(&joined, "");
     assert_eq!(out, "helper returned 40\n");
 }
