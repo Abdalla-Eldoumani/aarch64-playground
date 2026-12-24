@@ -207,9 +207,9 @@ export interface EmulatorState {
    *  100 KiB): the machine drops input once a read consumes it, and a bug
    *  report needs what the program was given. */
   stdinGiven: () => string;
-  /** Continue a run that stopped at a read once the console answers it. A
-   *  step that reached a read waits for the next step instead, and the
-   *  terminal resumes its own sessions. */
+  /** Continue a run that stopped at a read, or that is about to: whoever
+   *  sends the program input calls it right after. A step that reached a
+   *  read waits for the next step instead. */
   resumeAfterInput: () => void;
   /** Pause/resume the step-back snapshot ring (terminal sessions). */
   setSnapshotsPaused: (paused: boolean) => void;
