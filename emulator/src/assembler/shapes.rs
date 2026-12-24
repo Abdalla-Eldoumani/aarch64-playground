@@ -494,6 +494,9 @@ impl Line<'_> {
         let advice = advice.replace("{name}", &format!("`{}`", self.name)).replace("{a}", a).replace("{b}", b);
         let spare = |x| spare_register(&self.ops, x);
         let advice = advice.replace("{x}", &spare(true)).replace("{w}", &spare(false));
+        if words.is_empty() {
+            return asm_err(self.ln, &advice); // GNU as takes it, or its words are not known
+        }
         if matches!(words, LOGICAL_LABEL | OUT_OF_RANGE) || words.starts_with(UNDEFINED) {
             return asm_err(self.ln, &format!("{words}\n{advice}"));
         }
@@ -797,9 +800,10 @@ impl Line<'_> {
         if self.kind(op) == Kind::Unknown {
             return self.no_such_register(words, i + 1, op);
         }
-        let x = x.or_else(|| self.ops.iter().find_map(|op| self.kind(op).is_x())).unwrap_or(false);
-        let spare = if x { "{x}" } else { "{w}" };
         let number = op.trim_start_matches('#');
+        // An address is 64 bits.
+        let x = x.or_else(|| self.ops.iter().find_map(|op| self.kind(op).is_x())).unwrap_or(self.kind(number) == Kind::Label);
+        let spare = if x { "{x}" } else { "{w}" };
         // mov takes 16 bits, and `=` any number or address.
         let fits_mov = self.kind(number) != Kind::Label
             && parse_immediate(number, self.ln).map_or(true, |n| (-0x1_0000..0x1_0000).contains(&n));
@@ -1218,6 +1222,9 @@ impl Line<'_> {
             self.refuse(MISMATCH, 0, advice, to, op.trim_start_matches(['=', ' ']))?;
         }
         let (kind, more) = (self.kind(op), self.ops.len() > 2);
+        if op == "=" {
+            return self.refuse("invalid address", 2, "a name or a number goes after the `=`, as in `ldr {x}, =label`", "", "").map(|()| false);
+        }
         let advice = "the address is missing: it goes in brackets, as in `[x1]`";
         let words = match kind {
             _ if op == "#" => "invalid address",
@@ -1226,8 +1233,14 @@ impl Line<'_> {
             Kind::Fp | Kind::NoSuch => return asm_err(self.ln, &format!("undefined reference to `{op}'\n{advice}")),
             Kind::Value if parse_immediate(op, self.ln).is_ok_and(|n| n % 4 != 0) => "immediate value must be a multiple of 4",
             _ if op.contains('.') && kind == Kind::Value || is_modifier(op, true) => TRAILING,
+            Kind::Value => "",
             _ => return Ok(false),
         };
+        if self.name == "ldr" && self.kind(to).is_x().is_some() && kind == Kind::Value && !more && !op.contains('.') {
+            let advice = "`{a}` is a number and no address: write `{b}` to put it in the register";
+            let number = op.trim_start_matches('#');
+            return self.refuse(words, 2, advice, op, &format!("ldr {to}, ={number}")).map(|()| false);
+        }
         self.refuse(words, 2, advice, "", "").map(|()| false)
     }
 
@@ -1316,6 +1329,7 @@ impl Line<'_> {
         // as an operator: what it says then hangs on what stands round it.
         let words = match text.as_bytes()[0] {
             b'(' => "",
+            b'{' => "invalid address",
             b'[' if close.is_some() && !bang.is_empty() => "",
             b'[' if index.is_some_and(|index| index.is_empty() || index.starts_with(',')) => "invalid expression in the address",
             b'[' if index.is_some_and(|index| index.ends_with("lsl")) => "missing shift amount",
@@ -1329,9 +1343,6 @@ impl Line<'_> {
             _ => words,
         };
         let advice = format!("{wrong}: {advice}");
-        if words.is_empty() {
-            return asm_err(self.ln, &advice.replace("{a}", &a));
-        }
         self.refuse(words, i + 1, &advice, &a, b)
     }
 
@@ -1358,7 +1369,7 @@ impl Line<'_> {
         let operand = i + 1;
         let mut parts = inside.split(']').next().unwrap_or_default().split(',').map(str::trim);
         let base = parts.next().unwrap_or_default();
-        let register = base.split(|c| !is_word(c)).next().unwrap_or_default();
+        let register = base.split(|c| !is_word(c) || c == '.').next().unwrap_or_default();
         let more: String = base[register.len()..].split_whitespace().collect();
         if !more.is_empty() && self.kind(register).is_x().is_some() {
             let number = more.trim_start_matches(['+', ':', '.', ';']);
