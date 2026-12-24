@@ -153,7 +153,7 @@ pub const STUBS: &[Stub] = &[
     // What optimized code calls in place of putchar, getchar and fputs:
     // glibc's inline putchar is putc(c, stdout).
     x0("putc", stdio::putc),
-    x0("fputc", stdio::putc),
+    x0("fputc", stdio::fputc),
     x0("getc", stdio::getc),
     x0("fwrite", stdio::fwrite),
     // The two calls that run the program's own comparator.
@@ -179,7 +179,7 @@ pub const STUBS: &[Stub] = &[
     // The name gcc -S writes for scanf.
     Stub { card: CALL_SCANF, ..x0("__isoc99_scanf", scanf::scanf) },
     x0("atol", libc::atol),
-    x0("fgetc", stdio::getc),
+    x0("fgetc", stdio::fgetc),
 ];
 
 /// The rows through `__isoc99_scanf`, the only ones detection reads: each
