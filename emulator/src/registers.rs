@@ -47,25 +47,34 @@ pub const CONDITIONS: &[(&str, &[&str], u8)] = &[
 ];
 
 /// Register names without an `x`/`w` and a number: the alias, the register
-/// it names, and whether it is the 64-bit view. GNU as predefines all five,
+/// it names, and whether it is the 64-bit view. GNU as predefines them,
 /// so a prologue using bare `fp`/`lr` assembles without `define(fp, x29)`.
 /// The one list the assembler, the hosted pipeline, and the linter read.
-/// Spellings are uppercase; every reader compares case-insensitively.
+/// Spellings are uppercase; `one_case_eq` compares them.
 pub const REG_ALIASES: &[(&str, u8, bool)] = &[
     ("SP", 31, true),
+    ("WSP", 31, false),
     ("XZR", 31, true),
     ("WZR", 31, false),
     ("FP", 29, true),
     ("LR", 30, true),
 ];
 
-/// Resolve a register alias spelling, case-insensitively. `None` means the
-/// text is not an alias: the caller falls back to the `xN`/`wN` form.
+/// Resolve a register alias spelling. `None` means the text is not an
+/// alias: the caller falls back to the `xN`/`wN` form.
 pub fn reg_alias(name: &str) -> Option<(u8, bool)> {
     REG_ALIASES
         .iter()
-        .find(|(alias, _, _)| alias.eq_ignore_ascii_case(name))
+        .find(|(alias, _, _)| one_case_eq(name, alias))
         .map(|(_, num, sf)| (*num, *sf))
+}
+
+/// Whether `word` spells `name` in small letters or in capitals. GNU as
+/// knows its registers, shifts and conditions by those two spellings, and
+/// reads `Sp` or `Lsl` as a name the program made up.
+pub fn one_case_eq(word: &str, name: &str) -> bool {
+    word.eq_ignore_ascii_case(name)
+        && !(word.bytes().any(|b| b.is_ascii_lowercase()) && word.bytes().any(|b| b.is_ascii_uppercase()))
 }
 
 impl Condition {

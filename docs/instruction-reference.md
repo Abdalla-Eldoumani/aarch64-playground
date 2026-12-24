@@ -2,13 +2,13 @@
 
 Every instruction the playground understands. If it isn't listed here, the assembler will reject it with an `unknown mnemonic` error.
 
-Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP`, and `XZR`/`WZR`. Immediates can be written decimal (`#42`), hex (`#0x2a`), or binary (`#0b101010`). The `#` is conventional and optional: `add x0, x1, 8` and `movk x4, 0x10, lsl 16` assemble exactly like their hashed forms, so GCC's immediates, which never carry the hash, need no edit (a whole `gcc -S` file still needs the few edits under [GCC output compatibility](#gcc-output-compatibility)). Labels end with a colon. A numeric label such as `1:` may be defined many times: `1b` names the nearest `1:` above the reference and `1f` the nearest one below, as in GAS.
+Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low half `WSP`, and `XZR`/`WZR`. A register, a shift or an extend is written in small letters or in capitals, never in a mix such as `Sp` or `Uxtb`, as GAS requires. Immediates can be written decimal (`#42`), hex (`#0x2a`), or binary (`#0b101010`). The `#` is conventional and optional: `add x0, x1, 8` and `movk x4, 0x10, lsl 16` assemble exactly like their hashed forms, so GCC's immediates, which never carry the hash, need no edit (a whole `gcc -S` file still needs the few edits under [GCC output compatibility](#gcc-output-compatibility)). Labels end with a colon. A numeric label such as `1:` may be defined many times: `1b` names the nearest `1:` above the reference and `1f` the nearest one below, as in GAS.
 
 ## Data processing
 
 | Mnemonic | Form                             | Notes                                    |
 | -------- | -------------------------------- | ---------------------------------------- |
-| `MOV`    | `MOV Xd, Xn` / `MOV Xd, #imm` / `MOV Xd, SP` | Register-to-register or wide immediate. `MOV Xd, SP` / `MOV SP, Xn` lower to `ADD ..., #0`. Immediates that fit in one shifted 16-bit field (e.g. `#0x10000000 = #0x1000 LSL #16`) are auto-encoded as MOVZ with the right shift; a repeating bit pattern that fits no shifted field (e.g. `#0x5555555555555555`) lowers to `ORR Xd, XZR, #imm` instead. A negative immediate lowers to `MOVN`, so `mov x0, #-5` and `movn x0, #4` produce the identical word. Both registers have one width, as GAS requires: `mov x1, w3` and `mov w1, x24` are refused with its "operand mismatch" (`sxtw x1, w3` widens a signed 32-bit value). |
+| `MOV`    | `MOV Xd, Xn` / `MOV Xd, #imm` / `MOV Xd, SP` / `MOV Xd, Xn, LSL #k` | Register-to-register or wide immediate. `MOV Xd, SP` / `MOV SP, Xn` lower to `ADD ..., #0`. Immediates that fit in one shifted 16-bit field (e.g. `#0x10000000 = #0x1000 LSL #16`) are auto-encoded as MOVZ with the right shift; a repeating bit pattern that fits no shifted field (e.g. `#0x5555555555555555`) lowers to `ORR Xd, XZR, #imm` instead. A negative immediate lowers to `MOVN`, so `mov x0, #-5` and `movn x0, #4` produce the identical word. Both registers have one width, as GAS requires: `mov x1, w3` and `mov w1, x24` are refused with its "operand mismatch" (`sxtw x1, w3` widens a signed 32-bit value). With a shift, `mov w0, w1, lsl 2` is `ORR W0, WZR, W1, LSL #2`. |
 | `MOVZ`   | `MOVZ Xd, #imm, LSL #shift`      | Zero upper bits, shift is 0/16/32/48.    |
 | `MOVK`   | `MOVK Xd, #imm, LSL #shift`      | Keep other halfwords.                    |
 | `MOVN`   | `MOVN Xd, #imm, LSL #shift`      | Bitwise NOT, same shifts.                |
@@ -20,6 +20,8 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP`, and `XZR`/
 | `ADCS`   | same                             | Sets NZCV from `Xn + Xm + C`: C is the carry out of the register width, V the signed overflow. |
 | `SBC`    | `SBC Xd, Xn, Xm`                 | Subtract with carry: `Xd = Xn + NOT(Xm) + C`, that is `Xn - Xm - (1 - C)`. Register form only; the carry is the not-borrow an earlier `SUBS` left. |
 | `SBCS`   | same                             | Sets NZCV from `Xn + NOT(Xm) + C`. With C set it matches `SUBS`; with C clear it also takes the borrow away. |
+| `NGC`    | `NGC Xd, Xm`                     | Negate with carry: `Xd = 0 - Xm - (1 - C)`. Alias for `SBC Xd, XZR, Xm`; the high half of a 128-bit negation, after a `NEGS`. |
+| `NGCS`   | same                             | Alias for `SBCS Xd, XZR, Xm`; sets NZCV. |
 | `MUL`    | `MUL Xd, Xn, Xm`                 | Low 64 bits of product. Alias for `MADD Xd, Xn, Xm, XZR`. |
 | `MADD`   | `MADD Xd, Xn, Xm, Xa`            | Multiply-add: `Xd = Xa + Xn * Xm`.       |
 | `MSUB`   | `MSUB Xd, Xn, Xm, Xa`            | Multiply-subtract: `Xd = Xa - Xn * Xm`. |
@@ -43,7 +45,8 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP`, and `XZR`/
 | `ORR`    | `ORR Xd, Xn, Xm` / `ORR Xd, Xn, #imm` / `ORR Xd, Xn, Xm, LSL #k` | Logical OR. The immediate is an ARM64 bitmask immediate (a repeating run of ones), not any 12-bit value. |
 | `EOR`    | `EOR Xd, Xn, Xm` / `EOR Xd, Xn, #imm` / `EOR Xd, Xn, Xm, LSL #k` | Exclusive OR. The immediate is the same bitmask form `ORR` takes. |
 | `MVN`    | `MVN Xd, Xm` (`, LSL #k` optional) | Bitwise NOT. Alias for `ORN Xd, XZR, Xm`, so the shifted form negates the shifted source. |
-| `BIC`    | `BIC Xd, Xn, Xm` (`, LSL #k` optional) | Bit clear: `Xd = Xn & ~Xm`. Register form only; AArch64 has no BIC-immediate. |
+| `BIC`    | `BIC Xd, Xn, Xm` (`, LSL #k` optional) / `BIC Xd, Xn, #imm` | Bit clear: `Xd = Xn & ~Xm`. AArch64 has no BIC-immediate, so the assembler writes one as `AND` with the number inverted, as GAS does; the number is the bitmask form `AND` takes. |
+| `BICS`   | `BICS Xd, Xn, Xm` (`, LSL #k` optional) | The same, and sets NZCV. Registers only. |
 | `ORN`    | `ORN Xd, Xn, Xm` (`, LSL #k` optional) | Logical OR with the second source inverted: `Xd = Xn \| ~Xm`. `MVN Xd, Xm` is `ORN Xd, XZR, Xm`. |
 | `EON`    | `EON Xd, Xn, Xm` (`, LSL #k` optional) | Exclusive OR with the second source inverted: `Xd = Xn ^ ~Xm`, which is XNOR. |
 | `CLZ`    | `CLZ Xd, Xn` / `CLZ Wd, Wn`      | Count leading zeros. Of zero it is the register width (64 or 32), not an error. |
@@ -56,10 +59,15 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP`, and `XZR`/
 | `LSR`    | `LSR Xd, Xn, #imm` / `LSR Xd, Xn, Xm` | Logical shift right, immediate or register amount. |
 | `ASR`    | `ASR Xd, Xn, #imm` / `ASR Xd, Xn, Xm` | Arithmetic shift right, immediate or register amount. |
 | `ROR`    | `ROR Xd, Xn, #imm` / `ROR Xd, Xn, Xm` | Rotate right, immediate or register amount. The immediate form is an alias for `EXTR Xd, Xn, Xn, #imm`; the register form is `RORV`. |
+| `LSLV`   | `LSLV Xd, Xn, Xm`                | The instruction `LSL Xd, Xn, Xm` stands for. Registers only. |
+| `LSRV`   | same                             | `LSR` by a register.                     |
+| `ASRV`   | same                             | `ASR` by a register.                     |
+| `RORV`   | same                             | `ROR` by a register.                     |
 | `EXTR`   | `EXTR Xd, Xn, Xm, #lsb` / W form | Extract: the register-width field starting at bit `lsb` of the pair `Xn:Xm`, so the low bits come from `Xm` and the high ones from `Xn`. `lsb` runs 0 to 63 (31 for W). With `Xn` and `Xm` the same register it is `ROR`. |
 | `UBFX`   | `UBFX Xd, Xn, #lsb, #width`      | Unsigned bitfield extract: pulls `width` bits starting at `lsb` down to bit 0, zeros the rest. Alias for `UBFM`. |
 | `SBFX`   | `SBFX Xd, Xn, #lsb, #width`      | Signed bitfield extract: the same field, sign-extended from its top bit instead of zeroed. Alias for `SBFM`. |
 | `BFI`    | `BFI Xd, Xn, #lsb, #width`       | Bitfield insert: drops the low `width` bits of `Xn` into `Xd` at `lsb`; every other `Xd` bit survives. Alias for `BFM`. |
+| `BFC`    | `BFC Xd, #lsb, #width`           | Bitfield clear: zeroes `width` bits of `Xd` from `lsb` up and leaves the rest. Alias for `BFI Xd, XZR, #lsb, #width`. |
 | `BFXIL`  | `BFXIL Xd, Xn, #lsb, #width`     | Bitfield extract and insert low: pulls `width` bits from `lsb` in `Xn` down to bit 0 of `Xd` and leaves every other `Xd` bit alone. Same field math as `UBFX`, which zeroes the rest instead. Alias for `BFM`. |
 | `UBFIZ`  | `UBFIZ Xd, Xn, #lsb, #width`     | Unsigned bitfield insert in zeros: takes the low `width` bits of `Xn`, places them at `lsb`, zeroes everything else. The inverse shape of `UBFX`. Alias for `UBFM`; GCC emits it for `(long)(unsigned)x * 4`. |
 | `SBFIZ`  | `SBFIZ Xd, Xn, #lsb, #width`     | The same placement, sign-extended from the field's top bit upward instead of zeroed. Alias for `SBFM`. |
@@ -95,7 +103,7 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP`, and `XZR`/
 | `CNEG`   | `CNEG Xd, Xn, cond`             | Xd = cond ? -Xn : Xn. Alias for `CSNEG Xd, Xn, Xn, !cond`. |
 
 Condition codes: `EQ`, `NE`, `HS`/`CS`, `LO`/`CC`, `MI`, `PL`, `VS`, `VC`, `HI`, `LS`, `GE`, `LT`, `GT`, `LE`, and `AL`.
-`NV` is taken only where GAS takes it: on `ccmp`, `ccmn`, `fcsel`, and the dotted `b.nv`, which branches every time, exactly like `b.al`. GAS refuses the dotless `bnv`, and so does the playground.
+`NV` is taken only where GAS takes it: on `csel`, `csinc`, `csinv`, `csneg`, `ccmp`, `ccmn`, `fcsel`, and the dotted `b.nv`, which branches every time. It always holds, exactly like `AL`. GAS refuses the dotless `bnv`, and so does the playground.
 
 The five `cset`-family aliases encode the inverse of the condition you write,
 which is why none of them accepts `AL` or `NV`.
@@ -118,7 +126,14 @@ which is why none of them accepts `AL` or `NV`.
 | `LDPSW`  | `LDPSW Xt1, Xt2, [Xn, #imm]` (+ pre/post index) | Load a pair of words, each sign-extended to 64 bits. `X` targets only; the offset scales by 4. |
 | `LDUR`   | `LDUR Xt/Wt, [Xn, #imm]` / `LDUR Bt/Ht/St/Dt/Qt, [Xn, #imm]` | The unscaled signed-offset load, spelled out, into a general or SIMD&FP register. `imm` runs [-256, 255] and is never scaled, even where the scaled form could take it (`ldur x30, [sp, 8]`). `LDR` picks this encoding on its own for a negative or unaligned offset. |
 | `STUR`   | same                                                  | The unscaled store.                |
-| `LDNP`   | `LDNP St1, St2, [Xn, #imm]` / `Dt1, Dt2` / `Qt1, Qt2` | The no-allocate pair load: a plain signed offset, no writeback. Identical here to `LDP`; on hardware it only differs in a cache hint. |
+| `LDURB`  | `LDURB Wt, [Xn, #imm]`                                | The unscaled byte load, zero-extended. `imm` runs [-256, 255]. |
+| `STURB`  | same                                                  | The unscaled byte store.           |
+| `LDURH`  | same                                                  | The unscaled halfword load, zero-extended. |
+| `STURH`  | same                                                  | The unscaled halfword store.       |
+| `LDURSB` | `LDURSB Wt, [Xn, #imm]` / `LDURSB Xt, [Xn, #imm]`     | The unscaled byte load, sign-extended into Wt or Xt. |
+| `LDURSH` | same                                                  | The unscaled halfword load, sign-extended. |
+| `LDURSW` | `LDURSW Xt, [Xn, #imm]`                               | The unscaled word load, sign-extended to 64 bits. |
+| `LDNP`   | `LDNP Xt1, Xt2, [Xn, #imm]` / `Wt1, Wt2` / `St1, St2` / `Dt1, Dt2` / `Qt1, Qt2` | The no-allocate pair load: a plain signed offset, no writeback. Identical here to `LDP`; on hardware it only differs in a cache hint. |
 | `STNP`   | same                                                  | The no-allocate pair store.        |
 
 Addressing modes:
@@ -174,7 +189,7 @@ The `FCVT` conversion family names its rounding mode in the mnemonic: `N` neares
 
 | Mnemonic | Form                              | Notes                                   |
 | -------- | --------------------------------- | --------------------------------------- |
-| `FMOV`   | `FMOV Dd, Dn` / `FMOV Dd, Xn` / `FMOV Xd, Dn` / `FMOV Dd, #imm` (and the S/W forms of each) | Bit-for-bit copy: within the FP file, or between the files (`fmov d0, x0` pairs x with d and w with s; no conversion happens). The immediate form takes an 8-bit float immediate (`fmov d9, 5.0`, `fmov s1, 0.5`): a small power-of-two multiple of 1.0-1.9375, so 0.5, 1.0, 2.0, 5.0, 9.0 work and 0.0 or 100.0 do not (load those from a `.double` / `.float`). |
+| `FMOV`   | `FMOV Dd, Dn` / `FMOV Dd, Xn` / `FMOV Xd, Dn` / `FMOV Dd, #imm` (and the S/W forms of each) | Bit-for-bit copy: within the FP file, or between the files (`fmov d0, x0` pairs x with d and w with s; no conversion happens). The immediate form takes an 8-bit float immediate (`fmov d9, 5.0`, `fmov s1, 0.5`): a small power-of-two multiple of 1.0-1.9375, so 0.5, 1.0, 2.0, 5.0, 9.0 work and 0.0 or 100.0 do not (load those from a `.double` / `.float`). `.5`, `2.` and `- 2.0` are numbers too. |
 | `FADD`   | `FADD Dd, Dn, Dm` / `FADD Sd, Sn, Sm` | The register width picks the precision. |
 | `FSUB`   | `FSUB Dd, Dn, Dm` / `FSUB Sd, Sn, Sm` |                                     |
 | `FMUL`   | `FMUL Dd, Dn, Dm` / `FMUL Sd, Sn, Sm` |                                     |
@@ -196,7 +211,7 @@ The `FCVT` conversion family names its rounding mode in the mnemonic: `N` neares
 | `FCMPE`  | same                              | The signaling form; here it sets the same flags (the emulator raises no FP exceptions). |
 | `FCCMP`  | `FCCMP Dn, Dm, #nzcv, cond` / S form | The FP `CCMP`: when `cond` holds, set NZCV as `FCMP Dn, Dm` would; otherwise set it to the 4-bit literal. GCC builds `&&` and `\|\|` chains of float compares out of these. Takes `AL` and `NV`, as GAS does. |
 | `FCCMPE` | same                              | The signaling form; the same flags here. |
-| `FCVT`   | `FCVT Dd, Sn` / `FCVT Sd, Dn`     | Precision convert between `s` and `d` registers: widening is exact, narrowing rounds. Widen before `printf` (it takes doubles). A NaN keeps its sign and payload, quieted. The half-precision forms (an `h` register) are not implemented. |
+| `FCVT`   | `FCVT Dd, Sn` / `FCVT Sd, Dn` / `FCVT Hd, Sn` / `FCVT Hd, Dn` / `FCVT Sd, Hn` / `FCVT Dd, Hn` | Precision convert between any two of the `h`, `s` and `d` views: widening is exact, narrowing rounds once, to nearest. Widen before `printf` (it takes doubles). A NaN keeps its sign and payload, quieted. An `h` register holds an IEEE binary16 number, and `FCVT` is the one scalar instruction that converts it. |
 | `FRINTM` | `FRINTM Dd, Dn` / S form          | Round to an integral float toward minus infinity (C's `floor`). `FRINTP` (ceil), `FRINTZ` (trunc), `FRINTA` (round), `FRINTN`, `FRINTX` and `FRINTI` (rint, nearbyint) take the same scalar shapes; their rounding modes are in the [Vector floating point](#vector-floating-point) table. |
 | `SCVTF`  | `SCVTF Dd, Xn` / `SCVTF Sd, Wn` / `SCVTF Dd, Xn, #fbits` / `SCVTF Sd, Sn` / `SCVTF Dd, Dn` | Signed integer to float. The FP-source forms convert integer bits already sitting in the register (how gcc converts an int it loaded with `ldr s31, [...]`). The three-operand form is the fixed-point one: it divides by `2^fbits`, so `scvtf d0, x0, #2` on `6` gives `1.5`. `fbits` runs 1 to 32 for a W source and 1 to 64 for an X one. |
 | `UCVTF`  | `UCVTF Dd, Xn` / `UCVTF Sd, Wn` (and the other width pairs) | Unsigned integer to float. `SCVTF` reads the same bits as signed, so the two differ on any value with the top bit set. |
@@ -655,9 +670,9 @@ An address in the unmapped first page faults here exactly as it does for
 
 | Pseudo                | Lowers to                           |
 | --------------------- | ----------------------------------- |
-| `ldr Xt, =<symbol>`   | `LDR (literal)` with a pool slot.   |
+| `ldr Rt, =<symbol>`   | `LDR (literal)` with a pool slot. Rt may be X, W, D, or S. |
 | `ldr Xt, =<constant>` | Same, or a MOVZ/MOVK chain for small constants. |
-| `ldr Rt, <label>`     | `LDR (literal)`: loads the value at the label's address. Rt may be X, W, S, or D. Lowered through the literal pool as two words because the data sections sit past imm19's reach here; the S/D forms borrow x16, the same scratch register the linker's jumps into the C library use. |
+| `ldr Rt, <label>`     | `LDR (literal)`: loads the value at the label's address. Rt may be X, W, S, D, or Q, and `ldrsw Xt, <label>` sign-extends a word. Lowered through the literal pool as two words because the data sections sit past imm19's reach here; the S, D and Q forms borrow x16, the same scratch register the linker's jumps into the C library use. |
 | `tst Rn, #imm`        | `ANDS WZR/XZR, Rn, #imm` (bitmask immediate encoding). |
 | `cmp Rn, #imm`        | `SUBS WZR/XZR, Rn, #imm`.           |
 | `mov Rd, #imm`        | MOVZ/MOVK/MOVN sequence depending on immediate shape. |
@@ -668,7 +683,7 @@ An address in the unmapped first page faults here exactly as it does for
 | ------------------------ | ---------------------------------------------------- |
 | `define(NAME, BODY)`     | Token-boundary substitution. Use for register aliases. |
 | `NAME(ARG, ...)`         | A macro with arguments: `$1`, `$2`, ... in the body take the arguments, `$#` their count and `$*` all of them. Quote a body that holds commas or spans lines: ``define(sq, `mul $1, $1, $1')``. The arguments of a use close on its own line, except in GNU m4's order. |
-| `NAME = EXPRESSION`      | Symbol assignment. `.` is the address at the line where the assignment appears. |
+| `NAME = EXPRESSION`      | Symbol assignment. `.` is the address at the line where the assignment appears. In every expression the operators bind as in GAS, not as in C: `*`, `/`, `%`, `<<` and `>>` first, then `\|`, `^` and `&`, then `+` and `-`, so `1<<3+4` is 12. After those come `==`, `!=`, `<`, `<=`, `>` and `>=`, which are -1 when they hold, then `&&`, then `\|\|`, which are 1. A division by zero divides by 1, and a shift by 64 or more gives 0; the playground warns about both. |
 | `dnl`                    | GNU m4's order only: deletes the rest of its line and the newline. |
 | `divert(-1)` ... `divert` | GNU m4's order only: throws away what m4 writes in between; `divert(0)` ends it too, and `divnum` gives the diversion in use. |
 | `changecom`              | GNU m4's order only: alone, turns `#` comments off; ``changecom(`//')`` makes `//` the comment start, and a second argument sets the end string (a newline when none is given). |

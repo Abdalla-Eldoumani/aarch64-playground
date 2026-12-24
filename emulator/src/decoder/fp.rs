@@ -35,7 +35,7 @@ pub(super) fn decode_fp_group(instr: u32) -> Result<Instruction, EmuError> {
     // SCVTF (Xn/Wn -> float):
     //   Encoding: sf_0_0_11110_ftype_1_00_010_000000_Rn_Rd
     // ftype picks the scalar width: 00 = single (S), 01 = double (D),
-    // the two views the course uses. Half precision (11) stays unhandled.
+    // the two views the course uses. Half precision (11) is FCVT's alone.
 
     // FP data-processing 3-source (the FMADD family) sits at bits[28:24]
     // = 11111, one above the class every other scalar FP form uses, so it
@@ -68,6 +68,21 @@ pub(super) fn decode_fp_group(instr: u32) -> Result<Instruction, EmuError> {
         return Err(EmuError::UnknownInstruction(instr));
     }
     let ftype = bits(instr, 23, 22);
+    // FCVT: a 1-source opcode of 0001 and the destination's width, with the
+    // source's in ftype. It is the one instruction here with an H view.
+    if instr & 0xFF3E_7C00 == 0x1E22_4000 {
+        let bytes = |field| [4, 8, 0, 2][field as usize];
+        let (from, to) = (bytes(ftype), bytes(bits(instr, 16, 15)));
+        if from == to || from == 0 || to == 0 {
+            return Err(EmuError::UnknownInstruction(instr));
+        }
+        return Ok(Instruction::FpCvt {
+            fd: bits(instr, 4, 0) as u8,
+            fn_: bits(instr, 9, 5) as u8,
+            from,
+            to,
+        });
+    }
     if ftype != 0b00 && ftype != 0b01 {
         return Err(EmuError::UnknownInstruction(instr));
     }
@@ -139,9 +154,7 @@ pub(super) fn decode_fp_group(instr: u32) -> Result<Instruction, EmuError> {
     }
 
     // FP data-processing 1-source: opcode in bits 20:15, bits 14:10 = 10000.
-    // FMOV keeps its dedicated variant; FABS/FNEG/FSQRT share FpUnary. FCVT's
-    // opcode is 0001 followed by dest-type: the ftype names the SOURCE
-    // width, so only the cross-width pairs are valid encodings.
+    // FMOV keeps its dedicated variant; FABS/FNEG/FSQRT share FpUnary.
     if bits(instr, 14, 10) == 0b10000 {
         let opcode = bits(instr, 20, 15);
         if let Some((_, _, op)) = FP_UNARY_OPS.iter().find(|(_, code, _)| u32::from(*code) == opcode)
@@ -159,17 +172,8 @@ pub(super) fn decode_fp_group(instr: u32) -> Result<Instruction, EmuError> {
                 rd,
             });
         }
-        match opcode {
-            0b000000 => return Ok(Instruction::FpMoveReg { fd: rd, fn_: rn, single }),
-            // FCVT Sd, Dn: dest single, source double (narrow).
-            0b000100 if !single => {
-                return Ok(Instruction::FpCvt { fd: rd, fn_: rn, widen: false })
-            }
-            // FCVT Dd, Sn: dest double, source single (widen, exact).
-            0b000101 if single => {
-                return Ok(Instruction::FpCvt { fd: rd, fn_: rn, widen: true })
-            }
-            _ => {}
+        if opcode == 0 {
+            return Ok(Instruction::FpMoveReg { fd: rd, fn_: rn, single });
         }
     }
 

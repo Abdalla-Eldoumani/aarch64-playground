@@ -45,6 +45,8 @@ pub enum TokenKind {
     Bang,
     LShift,
     RShift,
+    Less,
+    Greater,
     LParen,
     RParen,
     LBracket,
@@ -86,6 +88,8 @@ pub fn describe(kind: &TokenKind) -> String {
         TokenKind::Bang => "`!`".to_string(),
         TokenKind::LShift => "`<<`".to_string(),
         TokenKind::RShift => "`>>`".to_string(),
+        TokenKind::Less => "`<`".to_string(),
+        TokenKind::Greater => "`>`".to_string(),
         TokenKind::LParen => "`(`".to_string(),
         TokenKind::RParen => "`)`".to_string(),
         TokenKind::LBracket => "`[`".to_string(),
@@ -151,30 +155,18 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
             i += 1;
             continue;
         }
-        // Two-char shift operators.
-        if b == b'<' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'<' {
-                tokens.push(Token {
-                    kind: TokenKind::LShift,
-                    line,
-                    col,
-                });
-                i += 2;
-                continue;
-            }
-            return Err(lex_err(line, "unexpected '<' (did you mean '<<'?)"));
-        }
-        if b == b'>' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'>' {
-                tokens.push(Token {
-                    kind: TokenKind::RShift,
-                    line,
-                    col,
-                });
-                i += 2;
-                continue;
-            }
-            return Err(lex_err(line, "unexpected '>' (did you mean '>>'?)"));
+        // A shift, or a comparison.
+        if b == b'<' || b == b'>' {
+            let twice = bytes.get(i + 1) == Some(&b);
+            let kind = match (b, twice) {
+                (b'<', true) => TokenKind::LShift,
+                (b'<', false) => TokenKind::Less,
+                (_, true) => TokenKind::RShift,
+                (_, false) => TokenKind::Greater,
+            };
+            tokens.push(Token { kind, line, col });
+            i += if twice { 2 } else { 1 };
+            continue;
         }
         // Dot: standalone or directive identifier. GAS's sized data
         // directives are the only names that start with a digit; split at
@@ -196,16 +188,18 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                 });
                 continue;
             }
-            tokens.push(Token {
-                kind: TokenKind::Dot,
-                line,
-                col,
-            });
-            i += 1;
-            continue;
+            if !after.first().is_some_and(u8::is_ascii_digit) {
+                tokens.push(Token {
+                    kind: TokenKind::Dot,
+                    line,
+                    col,
+                });
+                i += 1;
+                continue;
+            }
         }
         // Numeric literal: integer (decimal/hex/binary/octal) or GAS float.
-        if b.is_ascii_digit() {
+        if b.is_ascii_digit() || b == b'.' {
             let start = i;
             // Check for `0r` float radix prefix.
             if b == b'0' && i + 1 < bytes.len() && (bytes[i + 1] == b'r' || bytes[i + 1] == b'R') {
@@ -230,16 +224,11 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                 i += 1;
             }
             let text = &source[start..i];
-            // A plain decimal run followed by `.digit` is a float literal
-            // the way the real assembler reads it (`.double 3.14`); the
-            // lone `.` current-address symbol never has digits on both
-            // sides, so this stays unambiguous.
+            // A plain decimal run beside a `.` is a float literal the way
+            // the real assembler reads it: `3.14`, `.5`, `2.`. The lone `.`
+            // current-address symbol never touches a digit.
             let plain_decimal = text.bytes().all(|c| c.is_ascii_digit());
-            if plain_decimal
-                && i + 1 < bytes.len()
-                && bytes[i] == b'.'
-                && bytes[i + 1].is_ascii_digit()
-            {
+            if plain_decimal && bytes.get(i) == Some(&b'.') {
                 i += 1;
                 while i < bytes.len() && bytes[i].is_ascii_digit() {
                     i += 1;
@@ -1071,8 +1060,9 @@ mod tests {
     }
 
     #[test]
-    fn single_lt_without_match_errors() {
-        rejects(lex("<", 1), "did you mean '<<'?");
+    fn an_angle_bracket_is_a_comparison_and_two_are_a_shift() {
+        let t = lex("< << > >>", 1).unwrap();
+        assert_eq!(kinds(&t), [TokenKind::Less, TokenKind::LShift, TokenKind::Greater, TokenKind::RShift]);
     }
 
     #[test]

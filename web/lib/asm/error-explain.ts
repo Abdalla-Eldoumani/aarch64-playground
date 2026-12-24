@@ -330,14 +330,6 @@ export function explainError(located: string, card?: ReturnCard | null): ErrorEx
       styleSection: "general",
     };
   }
-  if (detail.includes("converts between widths")) {
-    return {
-      what: "fcvt was given two registers of the same width; it only encodes a change of width.",
-      why: "fcvt is the S<->D precision converter: one operand names the source width, the other the destination. Same-width fcvt has no encoding.",
-      fix: "For a same-width copy use `fmov d0, d1` (or `fmov s0, s1`). To change precision, pair one S with one D: `fcvt d0, s1` widens, `fcvt s0, d1` narrows.",
-      styleSection: "general",
-    };
-  }
   if (detail.includes("fmov") && detail.includes("8-bit float immediate")) {
     return {
       what: "The float constant does not fit FMOV's tiny 8-bit immediate encoding.",

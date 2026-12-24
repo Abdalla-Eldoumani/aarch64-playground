@@ -1,9 +1,7 @@
 import { loader, type OnMount } from "@monaco-editor/react";
+import type { languages } from "monaco-editor";
 import { docKeyAt, INSTRUCTION_DOCS } from "@/lib/asm/instruction-docs";
-import {
-  MNEMONIC_ALTERNATION,
-  REGISTER_PATTERN,
-} from "@/lib/asm/highlight-arm64";
+import { tokenizeLine } from "@/lib/asm/highlight-arm64";
 import { buildSuggestions, type Suggestion } from "@/lib/asm/asm-completion";
 import { LINE_COMMENT } from "@/lib/asm/line-comment";
 import { yieldToEventLoop } from "@/lib/emulator/run-loop";
@@ -115,6 +113,41 @@ export function applyDocumentTheme(monaco: Parameters<OnMount>[1]): void {
   monaco.editor.setTheme(`arm64-${isThemeId(t) ? t : "dark"}`);
 }
 
+/** What Monaco keeps for the start of each line. After an edit it colours on
+ *  down the file until a line starts as it did before. */
+class LineStart implements languages.IState {
+  constructor(readonly commentIn?: string) {}
+  clone() {
+    return this;
+  }
+  equals(other: LineStart) {
+    return other.commentIn === this.commentIn;
+  }
+}
+
+// Where Monaco's own grammars give up. A longer line stays plain, so typing in
+// one never waits for its colours.
+const LONG_LINE = 20_000;
+
+/** The site's highlighter in Monaco's terms. The token names are the kinds,
+ *  which monacoTheme gives their colours. */
+const ARM64_TOKENS: languages.TokensProvider = {
+  getInitialState: () => new LineStart(),
+  tokenize(line, state: LineStart) {
+    if (line.length >= LONG_LINE) return { tokens: [], endState: state };
+    const { tokens, commentIn } = tokenizeLine(line, state.commentIn);
+    let startIndex = 0;
+    return {
+      tokens: tokens.map(({ text, kind }) => {
+        const token = { startIndex, scopes: kind };
+        startIndex += text.length;
+        return token;
+      }),
+      endState: new LineStart(commentIn),
+    };
+  },
+};
+
 /**
  * One-time global setup: the arm64 language, themes, and providers. Monaco's
  * registries are tab-wide and add up, so registering per mount stacked a copy
@@ -132,41 +165,7 @@ function ensureArm64Registered(monaco: Parameters<OnMount>[1], colourIds: readon
   monaco.languages.setLanguageConfiguration("arm64", {
     comments: { lineComment: LINE_COMMENT, blockComment: ["/*", "*/"] },
   });
-  monaco.languages.setMonarchTokensProvider("arm64", {
-    ignoreCase: true,
-    tokenizer: {
-      root: [
-        [/\/\*/, "comment", "@blockComment"],
-        [/\/\/.*$/, "comment"],
-        [/;.*$/, "comment"],
-        // The keyword set is the highlighter's, which is the hover-card
-        // table's, which the drift guards pin to the assembler's own
-        // SUPPORTED_MNEMONICS: one list, three surfaces. Only the conditional
-        // branches are added here, because that table folds the whole family
-        // onto a single placeholder entry.
-        [
-          new RegExp(
-            `\\b(${[MNEMONIC_ALTERNATION, ...COND_BRANCHES].join("|")})\\b`,
-            "i",
-          ),
-          "keyword",
-        ],
-        // The register file, from the same alternation the reading surfaces
-        // test against, so the two cannot drift. Its trailing lookahead is
-        // what stops Monarch colouring a prefix of a name that is not one:
-        // `x31` and `v3.3s` stay plain.
-        [new RegExp(REGISTER_PATTERN, "i"), "variable"],
-        [/#-?0x[0-9a-fA-F]+/, "number.hex"],
-        [/#-?[0-9]+/, "number"],
-        [/\w+:/, "type.identifier"],
-      ],
-      blockComment: [
-        [/[^/*]+/, "comment"],
-        [/\*\//, "comment", "@pop"],
-        [/[/*]/, "comment"],
-      ],
-    },
-  });
+  monaco.languages.setTokensProvider("arm64", ARM64_TOKENS);
 
   // One editor theme per site theme, built from the same tokens as the page
   // (Monaco takes literal colours, not CSS variables).
@@ -260,13 +259,6 @@ function ensureArm64Registered(monaco: Parameters<OnMount>[1], colourIds: readon
     },
   });
 }
-
-const COND_BRANCHES = [
-  "B.EQ", "B.NE", "B.HS", "B.LO", "B.MI", "B.PL",
-  "B.VS", "B.VC", "B.HI", "B.LS", "B.GE", "B.LT", "B.GT", "B.LE",
-  "B.CS", "B.CC",
-];
-
 
 type MonacoForCompletion = Parameters<OnMount>[1];
 

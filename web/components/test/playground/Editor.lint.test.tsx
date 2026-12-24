@@ -52,7 +52,7 @@ const fake = vi.hoisted(() => {
     languages: {
       register: vi.fn(),
       setLanguageConfiguration: vi.fn(),
-      setMonarchTokensProvider: vi.fn(),
+      setTokensProvider: vi.fn(),
       registerCompletionItemProvider: vi.fn(),
       registerHoverProvider: (_id: string, provider: HoverProvider) => {
         state.hover = provider;
