@@ -401,7 +401,8 @@ pub struct Cpu {
     /// Path to content map for the virtual filesystem the openat/read/write
     /// syscall family pokes at.
     pub vfs: Files,
-    /// What the running step changed in `vfs`, and how often it has changed.
+    /// What the running step changed in `vfs`, and which files the program
+    /// has changed since the web last asked.
     pub file_log: FileLog,
     /// Open file descriptors keyed by fd number. fds 0/1/2 stay reserved
     /// for stdin/stdout/stderr; user opens begin at 3.
