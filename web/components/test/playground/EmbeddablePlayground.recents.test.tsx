@@ -420,6 +420,28 @@ describe("no room for a copy", () => {
     expect(handle.getFiles()).toEqual(HELPER);
   });
 
+  it("says once that what is typed is not saved, and again only after a save", async () => {
+    await open();
+    const type = async (text: string) => {
+      act(() => editorProps.current!.onChange(text, true));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    };
+    const long = `// typed ${"x".repeat(400)}`;
+    leaveRoomFor(20);
+    await type(long);
+    await type(`${long}, and more`);
+    expect(toast.error.mock.calls).toEqual([
+      [
+        "The browser's storage for this site is full, so what you type is not saved. Export the program to keep it.",
+      ],
+    ]);
+    expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    await type("// short");
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    await type(long);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
   it("asks nothing where the browser stores nothing, and lists the program meanwhile", async () => {
     window.localStorage.clear();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -431,6 +453,9 @@ describe("no room for a copy", () => {
     expect(confirm).not.toHaveBeenCalled();
     pick("my lab + twice.s");
     expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+    act(() => editorProps.current!.onChange("// typed", true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 
