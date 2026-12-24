@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. Runs the webkit feature checks on two saved builds in
-# turns on one runner, four runners at once, to compare how often a phone's
-# list is not answered. Only this branch runs it.
+# Not for merging. Opens a phone's lists in webkit on a saved build, with the
+# drawing programs a machine keeps thrown away or kept, four runners at once,
+# to see why the first list a runner draws is slow. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -30,14 +30,6 @@ jobs:
         with:
           node-version: "24"
 
-      - name: download the build of 42c82a72
-        uses: actions/download-artifact@v8
-        with:
-          name: next-build
-          run-id: 51360304975
-          github-token: ${{ github.token }}
-          path: web/site/42c82a72
-
       - name: download the build of ebbb76af
         uses: actions/download-artifact@v8
         with:
@@ -48,22 +40,20 @@ jobs:
 
       # A saved build holds only what `next build` wrote: the other public
       # files, the config and package.json come from its commit.
-      - name: complete the builds
+      - name: complete the build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for s in 42c82a72 ebbb76af; do
-            git fetch -q --depth=1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/$s" -q .sha)"
-            git archive FETCH_HEAD:web public next.config.mjs package.json | tar -x -C "web/site/$s"
-          done
+          git fetch -q --depth=1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/ebbb76af" -q .sha)"
+          git archive FETCH_HEAD:web public next.config.mjs package.json | tar -x -C web/site/ebbb76af
 
       # The browser that matches web/'s pinned playwright.
       - name: install webkit
         working-directory: web
         run: npx playwright install --with-deps webkit
 
-      - name: run the checks and the lists in turns
-        run: bash scripts/lists/run.sh 4 "$RUNNER_TEMP/lists"
+      - name: open the lists, cold and kept
+        run: bash scripts/lists/cold.sh "$RUNNER_TEMP/lists"
 
       - name: upload every log
         if: always()
