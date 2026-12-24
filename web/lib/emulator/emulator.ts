@@ -1,6 +1,7 @@
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
+import { takeWrittenFiles, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import type { ExternalCall, RunGoal } from "@/lib/worker/protocol";
@@ -230,6 +231,10 @@ export class EmulatorInstance {
     return this.inner.read_vfs_file(path);
   }
 
+  takeWrittenFiles(): WrittenFile[] {
+    return takeWrittenFiles(this.inner);
+  }
+
   deleteVfsFile(path: string): boolean {
     return this.inner.delete_vfs_file(path);
   }
@@ -425,7 +430,7 @@ interface RawRunResult {
 }
 
 // the WASM module's Emulator instance shape
-interface WasmEmulatorInstance extends FrameExports, CallCardExports {
+interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExports {
   assemble_and_load(source: string): unknown;
   assemble_and_load_with_args(source: string, args: string[]): unknown;
   step(): unknown;
@@ -475,7 +480,6 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports {
   get_exit_code(): bigint | number | null | undefined;
   upload_vfs_file(path: string, data: Uint8Array): void;
   list_vfs_files(): string[];
-  read_vfs_file(path: string): Uint8Array;
   delete_vfs_file(path: string): boolean;
   resolve_label(name: string): bigint | number | null | undefined;
   take_dirty_addrs(): Uint32Array;
