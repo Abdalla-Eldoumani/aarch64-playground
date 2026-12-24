@@ -126,15 +126,9 @@ class MainThreadBackend implements EmulatorBackend {
   ): Promise<{ result: AssembleResultPayload; snapshot: StateSnapshot }> {
     this.runEpoch++;
     const emu = this.requireEmu();
-    const raw = args.length > 0
+    const result = args.length > 0
       ? emu.assembleAndLoadWithArgs(source, args)
       : emu.assembleAndLoad(source);
-    const result: AssembleResultPayload = {
-      success: raw.success,
-      error: raw.error ?? undefined,
-      error_line: raw.error_line ?? undefined,
-      instruction_count: raw.instruction_count,
-    };
     this.frame++;
     return this.notifyAndReturn({ result, snapshot: this.snapshot() });
   }
