@@ -37,7 +37,7 @@ describe("programFromBackup", () => {
       recent: recent(EXAMPLE, OWN, USES),
       backup: JSON.stringify([TWICE]),
     });
-    expect(programFromBackup()).toEqual({ body: USES, args: undefined, files: [TWICE], kept: true });
+    expect(programFromBackup()).toEqual({ body: USES, args: undefined, files: [TWICE] });
   });
 
   it("joins them to the open program, beside its own files, when that is the one", () => {
@@ -54,6 +54,6 @@ describe("programFromBackup", () => {
   it("falls back to the open program when none calls into them", () => {
     const notes = { name: "notes.s", body: "// only words" };
     put({ current: EXAMPLE, recent: recent(USES), backup: JSON.stringify([notes]) });
-    expect(programFromBackup()).toEqual({ body: EXAMPLE, args: undefined, files: [notes], kept: true });
+    expect(programFromBackup()).toEqual({ body: EXAMPLE, args: undefined, files: [notes] });
   });
 });
