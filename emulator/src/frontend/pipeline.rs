@@ -724,10 +724,12 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
                 if let Some((target_text, dot_relative, dest)) = extract_ldr_eq_operand(tokens) {
-                    let refused = dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line);
-                    if refused || layout.no_zero_below(tokens, *original_line).is_err() {
+                    if dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line) {
                         return Err(no_literal(prog, tokens, *original_line));
                     }
+                    layout
+                        .no_zero_below(tokens, *original_line)
+                        .map_err(|_| no_literal(prog, tokens, *original_line))?;
                     let here = if dot_relative { Some(pc) } else { None };
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         pool_slots.entry((target_text, here))
