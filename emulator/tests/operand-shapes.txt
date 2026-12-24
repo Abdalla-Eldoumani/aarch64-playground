@@ -7020,6 +7020,7 @@ ldr x0, [x1 + 8]
 ldr x0, [x1 8]
 ldr x0, [x1, 8
 ldr x0, [x1, x2
+ldr x0, [x1. 8]
 ldr x1, [x2, zz_q, lsl 3]
 ldrb w1, [x2, zz_q, sxtw]
 ldrb w1, [x9
@@ -7045,6 +7046,7 @@ str w1, [x29 + 16]
 str w1, [x9
 str w1, [x9 + 8]
 str w1, [x9 8]
+str x0, [x1. x2]
 strb w1, [x9
 strb w1, [x9 + 8]
 strb w1, [x9 8]
@@ -7733,6 +7735,23 @@ mov wzr, 858993459
 mov x1, 0x12345
 mov xzr, 0x5555555555555555
 mov xzr, 67108863
+[shift expression expected at operand 2 -- `...']
+ldr w0, [x1, w2, =lab]
+ldr w0, [x1, w2, [x9]]
+ldr w0, [x1, w2, ]
+ldr w1, [x2, w3, 2]
+ldr w1, [x2, x3, 2]
+ldr w1, [x2, x3, ]
+ldr x0, [x1, x2, 3]
+ldr x0, [x1, x2, =lab]
+ldr x0, [x1, x2, [x9]]
+ldrb w0, [x1, x2, 5]
+mvn w1, w2, 4
+neg w1, w2, 4
+negs w1, w2, 4
+str x0, [x1, w2, 2]
+tst w1, w2, 3
+tst w1, w2, 4
 [expected an integer or predicate register at operand 1 -- `...']
 ands
 ands 5, w2, w3
@@ -7749,22 +7768,6 @@ bics lab, w2, w3
 bics sp, x1, 1
 bics sp, x1, x2
 bics zz_q, w2, w3
-[shift expression expected at operand 2 -- `...']
-ldr w0, [x1, w2, =lab]
-ldr w0, [x1, w2, [x9]]
-ldr w0, [x1, w2, ]
-ldr w1, [x2, w3, 2]
-ldr w1, [x2, x3, 2]
-ldr w1, [x2, x3, ]
-ldr x0, [x1, x2, =lab]
-ldr x0, [x1, x2, [x9]]
-ldrb w0, [x1, x2, 5]
-mvn w1, w2, 4
-neg w1, w2, 4
-negs w1, w2, 4
-str x0, [x1, w2, 2]
-tst w1, w2, 3
-tst w1, w2, 4
 ['LSL' operator not allowed at operand 3 -- `...']
 add x1, x1, w2, lsl 0
 add x1, x1, w2, lsl 2
@@ -7958,6 +7961,15 @@ str w1, [x2, 16385]
 str x1, [x2, 257]
 str x1, [x2, 32761]
 str x1, [x2, 40000]
+[immediate value must be a multiple of 4 at operand 2 -- `...']
+cbnz w1, 5
+cbz w1, 5
+cbz x1, 5
+ldr d0, 5
+ldr w0, 5
+ldr w9, #5
+ldr x0, 5
+ldrsw x0, 5
 [expected an integer register or Advanced SIMD vector register at operand 2 -- `...']
 dup v0.4s, zz
 dup v1.2d, sp
@@ -7966,14 +7978,6 @@ ins v1.d[1], sp
 mov v1.d[1], sp
 mov wzr, wsp
 mov xzr, sp
-[immediate value must be a multiple of 4 at operand 2 -- `...']
-cbnz w1, 5
-cbz w1, 5
-cbz x1, 5
-ldr d0, 5
-ldr w0, 5
-ldr x0, 5
-ldrsw x0, 5
 [shift amount must be 0 or 12 at operand 3 -- `...']
 add sp, sp, zz_q, lsl 4
 add w0, w1, 5, lsl 2
@@ -8091,6 +8095,11 @@ b
 b.eq
 beq
 bl
+[invalid address at operand 2 -- `...']
+ldr x0, =
+ldr x0, {x1}
+ldrb w0, {x1}
+str x0, {x1, 8}
 [invalid pc-relative address at operand 1 -- `...']
 b [x9]
 b.eq [x1]
@@ -8199,6 +8208,8 @@ ldp w1, w2, [x3, 256]
 stp q1, q2, [x3, 8]
 [immediate value out of range 0 to 63 at operand 3 -- `...']
 lsl x0, x1, 70
+[invalid address at operand 3 -- `...']
+ldp x0, x1, {sp}
 [invalid operand (.text section) for `~']
 mov x1, ~lab
 [invalid operands (*ABS* and *UND* sections) for `/']
