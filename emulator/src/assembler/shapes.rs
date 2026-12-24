@@ -318,7 +318,7 @@ impl Line<'_> {
             "svc" | "nop" => self.count(),
             name => match row(SLOTS, name) {
                 Some(slots) => self.slots(slots),
-                None if bcond_condition(&name.to_uppercase()).is_some() => self.slots("l"),
+                None if name.starts_with('b') && bcond_condition(&name.to_uppercase()).is_some() => self.slots("l"),
                 None => Ok(()),
             },
         }
@@ -388,6 +388,9 @@ impl Line<'_> {
 
     fn kind(&self, op: &str) -> Kind {
         let op = op.trim();
+        if let Some((_, x)) = plain_register(op) {
+            return Kind::Gpr { x };
+        }
         if is_sp_name(op) {
             return Kind::Sp { x: op.len() == 2 };
         }
@@ -464,7 +467,7 @@ impl Line<'_> {
         for i in 0..all {
             let Some(op) = self.ops.get(i) else { return self.missing(i, all) };
             self.over(i, all, all, false)?;
-            if i < registers && self.is_stray(op) {
+            if i < registers && self.is_stray(op, self.kind(op)) {
                 return self.no_register(i, all, None);
             }
         }
@@ -472,8 +475,7 @@ impl Line<'_> {
     }
 
     /// Whether an operand is no register of any kind.
-    fn is_stray(&self, op: &str) -> bool {
-        let kind = self.kind(op);
+    fn is_stray(&self, op: &str, kind: Kind) -> bool {
         kind.is_number() || kind == Kind::NoSuch || kind == Kind::Other && op.starts_with(['[', '=', '#'])
     }
 
@@ -812,7 +814,6 @@ impl Line<'_> {
     /// have to fit.
     fn slots(&self, slots: &str) -> Result<(), EmuError> {
         let all = slots.trim_end_matches(['o', '*']).len();
-        let first_is_fp = self.ops.first().is_some_and(|op| self.kind(op) == Kind::Fp);
         // The first register of a `z` or `s` slot, which the others must match.
         let mut one_width: Option<&str> = None;
         let mut wrong_width: Option<(&str, Option<&str>)> = None;
@@ -832,6 +833,10 @@ impl Line<'_> {
                     continue;
                 }
                 return Ok(());
+            }
+            if slot == 'l' {
+                self.label(i)?;
+                continue;
             }
             let kind = self.kind(op);
             match (slot, kind) {
@@ -853,11 +858,7 @@ impl Line<'_> {
                     continue;
                 }
                 ('i', Kind::NoSuch) => return self.no_such_register(&undefined(op), 0, op),
-                ('l', _) => {
-                    self.label(i)?;
-                    continue;
-                }
-                ('z' | 'a' | 'x' | 'w' | 'r' | 'f' | 'g' | 'v', _) if self.is_stray(op) => {
+                ('z' | 'a' | 'x' | 'w' | 'r' | 'f' | 'g' | 'v', _) if self.is_stray(op, kind) => {
                     let x = match slot {
                         'x' => Some(true),
                         'w' => Some(false),
@@ -879,7 +880,10 @@ impl Line<'_> {
                 }
                 // scvtf's first operand is an s or d register, and a pair is two
                 // registers of one kind: anything else is another form.
-                ('r', _) if i == 1 && first_is_fp != (slots.starts_with('g') || kind == Kind::Fp) => {
+                ('r', _)
+                    if i == 1
+                        && (self.kind(self.ops[0]) == Kind::Fp) != (slots.starts_with('g') || kind == Kind::Fp) =>
+                {
                     return Ok(());
                 }
                 ('r', Kind::Sp { .. }) if i == 0 || slots.starts_with('g') => {
@@ -1414,7 +1418,7 @@ impl Line<'_> {
         if rd.is_sp() && !compare {
             return self.refuse(UNEXPECTED_REGISTER, 1, NO_SP, "", "");
         }
-        if rd.is_x().is_some() && self.is_stray(from) && !compare {
+        if rd.is_x().is_some() && self.is_stray(from, rm) && !compare {
             return self.no_register(1, 2, None);
         }
         if compare && rd.is_x().is_some() {
