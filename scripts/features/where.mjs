@@ -770,13 +770,16 @@ export async function frameSource(box) {
   const area = box.locator("textarea[aria-label='assembly source' i]");
   if (await area.isVisible()) return area.inputValue();
   const lines = () => box.evaluate((el) => [...el.querySelectorAll(".view-line, pre")].map((l) => l.textContent.replace(/\u00a0/g, " ")).join("\n"));
-  const top = await lines();
   const editor = box.locator(".monaco-editor").first();
-  if (!(await editor.isVisible())) return top;
+  if (!(await editor.isVisible())) return lines();
   await editor.click({ position: { x: 160, y: 40 } });
-  await goTo(box.page(), true);
-  await box.page().waitForTimeout(150);
-  return `${top}\n${await lines()}`;
+  // A read ends with the editor at the program's end, so the next one goes back to the top first.
+  const read = async (end) => {
+    await goTo(box.page(), end);
+    await box.page().waitForTimeout(150);
+    return lines();
+  };
+  return `${await read(false)}\n${await read(true)}`;
 }
 /** What the frame's program printed. */
 export async function frameOutput(box) {
