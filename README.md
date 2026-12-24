@@ -281,11 +281,6 @@ m4 on each.
   line may build in one place alone. Here `mov sp, total` always builds, and
   leaves `sp` as it was when the number is no mask. Load an address with
   `ldr x9, =total`.
-- **`add` or `sub` with `sp` and a `w` register but no extend**, such as
-  `add x0, sp, w1`. The server's assembler reads it as
-  `add x0, sp, w1, uxtw`, which adds the 32 bits of `w1`; here it adds all 64
-  bits of `x1`. Write the extend (`add x0, sp, w1, uxtw`) or an `x` register
-  (`add x0, sp, x1`).
 - **Printed addresses.** Here each section starts at a fixed address (`.data`
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
