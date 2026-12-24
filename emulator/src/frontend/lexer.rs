@@ -173,7 +173,9 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
         // the digit, `.2byte` read as a `.` and the integer `2b`.
         if b == b'.' {
             let after = &bytes[i + 1..];
-            let sized = [b"2byte", b"4byte", b"8byte"].iter().any(|d| after.starts_with(*d));
+            let sized = after.get(..5).is_some_and(|name| {
+                matches!(name[0], b'2' | b'4' | b'8') && name[1..].eq_ignore_ascii_case(b"byte")
+            });
             if after.first().is_some_and(|&c| is_id_start(c)) || sized {
                 let start = i;
                 i += 1;
