@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. Runs the feature checks the way they run once the version is
-# 2.11.0, on integration as it is and on this branch, and counts how often two
-# checks fail on this build and on two before it. Only this branch runs it.
+# Not for merging. What a student sees on coming back to an exercise in
+# webkit, and the check of it with the program read from its top. The site is
+# the one built from b1bb0a72. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -15,125 +15,14 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
-  build:
-    name: next build
+  top:
+    name: exercise ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: "24"
-
-      # The emulator is the one of a757756e, so its bundles fit.
-      - uses: actions/download-artifact@v8
-        with:
-          name: wasm-bundles
-          run-id: 51511485197
-          github-token: ${{ github.token }}
-          path: web/lib
-
-      - run: npm run build
-        working-directory: web
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: site
-          path: |
-            web/.next/
-            web/public/sw.js
-            !web/.next/cache/
-          include-hidden-files: true
-          retention-days: 1
-
-  release:
-    name: ${{ matrix.build }} ${{ matrix.part.browser }} ${{ matrix.part.areas }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        build: [integration, both]
-        part:
-          - browser: chromium
-          - browser: firefox
-          - browser: webkit
-            areas: editing editor-worker frames input-output keeps long-files machine
-          - browser: webkit
-            areas: program running
-          - browser: webkit
-            areas: leaving site sizes spellings tools
-    env:
-      BROWSER: ${{ matrix.part.browser }}
-      JOBS: "2"
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ matrix.build == 'integration' && 'a757756e82d503941c51bf50bdbaacfd61700e34' || github.sha }}
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: "24"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: ${{ matrix.build == 'integration' && 'next-build' || 'site' }}
-          run-id: ${{ matrix.build == 'integration' && '51511485197' || github.run_id }}
-          github-token: ${{ github.token }}
-          path: web
-
-      - name: install the browser
-        working-directory: web
-        run: npx playwright install --with-deps ${{ matrix.part.browser }}
-
-      - uses: ./.github/actions/next-start
-
-      - name: draw a few pages first
-        if: matrix.part.browser == 'webkit' && matrix.build == 'both'
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          ONLY: watched expressions|opens with its input|the same menu
-        run: node scripts/features/run.mjs keeps program site > /dev/null
-
-      - name: feature checks as version 2.11.0
-        timeout-minutes: 15
-        env:
-          OUT: ${{ runner.temp }}/features/release
-        run: |
-          (cd web && npm pkg set version=2.11.0)
-          node scripts/features/run.mjs ${{ matrix.part.areas }}
-
-      - name: what is new, three times
-        if: always()
-        timeout-minutes: 20
-        run: |
-          (cd web && npm pkg set version=2.10.0)
-          failed=0
-          for i in 1 2 3; do
-            NEW=1 OUT="$RUNNER_TEMP/features/new-$i" node scripts/features/run.mjs ${{ matrix.part.areas }} || failed=1
-          done
-          exit $failed
-
-      - name: upload every picture
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: lists-release-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/features/
-          retention-days: 7
-
-  counts:
-    name: count ${{ matrix.n }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4]
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
 
@@ -144,6 +33,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: site
+          run-id: 51516097362
+          github-token: ${{ github.token }}
           path: web
 
       - name: install webkit
@@ -152,33 +43,13 @@ jobs:
 
       - uses: ./.github/actions/next-start
 
-      - name: download the build of a757756e
-        uses: actions/download-artifact@v8
-        with:
-          name: next-build
-          run-id: 51511485197
-          github-token: ${{ github.token }}
-          path: web/site/before
-
-      - name: download the build of 0ffdb2ce
-        uses: actions/download-artifact@v8
-        with:
-          name: site
-          run-id: 51510432291
-          github-token: ${{ github.token }}
-          path: web/site/old
-
-      - name: count the failures of two checks
-        run: |
-          git fetch -q --depth=1 origin a757756e82d503941c51bf50bdbaacfd61700e34 0ffdb2cedc595c6f05340978bf15063c31913045
-          git archive a757756e82d503941c51bf50bdbaacfd61700e34:web public next.config.mjs package.json | tar -x -C web/site/before
-          git archive 0ffdb2cedc595c6f05340978bf15063c31913045:web public next.config.mjs package.json | tar -x -C web/site/old
-          bash scripts/lists/menu.sh "$RUNNER_TEMP/features/menu"
+      - name: come back to an exercise
+        run: bash scripts/lists/top.sh "$RUNNER_TEMP/top"
 
       - name: upload every log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-count-${{ matrix.n }}
-          path: ${{ runner.temp }}/features/
+          name: lists-top-${{ matrix.n }}
+          path: ${{ runner.temp }}/top/
           retention-days: 7
