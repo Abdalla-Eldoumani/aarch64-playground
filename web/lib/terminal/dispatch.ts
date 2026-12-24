@@ -278,12 +278,9 @@ export async function dispatchCommand(
   if (!parsed.cmd) return { status: "ok", lines: [] };
 
   const { cmd } = parsed;
-  // A program's ./out.txt is kept as out.txt, so ./out.txt names that file here too.
+  // ./out.txt is out.txt, the name a program's ./out.txt is kept under, unless a file saved earlier is ./out.txt.
   const files = ctx.listVfs();
-  const named = (path: string) => {
-    const bare = path.replace(/^(\.\/+)+/, "");
-    return files.includes(path) || !files.includes(bare) ? path : bare;
-  };
+  const named = (path: string) => (files.includes(path) ? path : path.replace(/^(\.\/+)+/, ""));
   // A program gets its arguments as typed.
   const args = cmd === "program" || cmd.startsWith("./") ? parsed.args : parsed.args.map(named);
   const stdinFrom = parsed.stdinFrom && named(parsed.stdinFrom);
