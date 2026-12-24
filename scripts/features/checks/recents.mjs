@@ -6,6 +6,20 @@ const NEW = { since: "2.11.0" };
 const PAIR = { source: `// my two files\n${HELPER_MAIN}`, files: [{ name: "twice.s", body: HELPER_FILE }] };
 const THIRD = "// from my computer\n        .text\n        .balign 4\n        .global main\nmain:   mov     w0, 9\n        ret\n";
 
+/** Fills the browser's storage and leaves room for `chars` more characters. */
+const leaveRoom = (page, chars) =>
+  page.evaluate((spare) => {
+    localStorage.setItem("spare", "x".repeat(spare));
+    for (let size = 1 << 21; size > 0; ) {
+      try {
+        localStorage.setItem(`full ${localStorage.length}`, "x".repeat(size));
+      } catch {
+        size >>= 1;
+      }
+    }
+    localStorage.removeItem("spare");
+  }, chars);
+
 const long = (name) => `// ${name}\n${ADD2}${"// a comment to fill the page\n".repeat(2000)}`;
 
 export default (check) => {
@@ -86,17 +100,7 @@ export default (check) => {
     open: "/playground",
   }, async ({ page, where }) => {
     // Room for a few words more, and nowhere near enough for both programs in the list.
-    await page.evaluate(() => {
-      localStorage.setItem("spare", "x".repeat(2000));
-      for (let size = 1 << 21; size > 0; ) {
-        try {
-          localStorage.setItem(`full ${localStorage.length}`, "x".repeat(size));
-        } catch {
-          size >>= 1;
-        }
-      }
-      localStorage.removeItem("spare");
-    });
+    await leaveRoom(page, 2000);
     await back(page, where, "my older program");
     await has(() => where.source(page), "// my older program", "the program from the list");
     await page.waitForTimeout(1200);
@@ -104,6 +108,37 @@ export default (check) => {
     await has(() => where.source(page), "// my older program", "the open program after a reload");
     await back(page, where, "my open program");
     await has(() => where.source(page), "// my open program", "the one it had replaced");
+  });
+
+  check("small programs stay in the recent list while a big example is opened, changed and opened again", {
+    ...NEW,
+    stored: {
+      "aarch64-playground:auto-save:current": ADD2,
+      "aarch64-playground:multi-files": "[]",
+      "aarch64-playground:auto-save:recent": JSON.stringify(
+        Array.from({ length: 20 }, (_, n) => ({ id: `${n}`, name: `lab ${20 - n}`, body: `// lab ${20 - n}\n${ADD2}`, savedAt: 20 - n, kept: true })),
+      ),
+    },
+    open: "/playground",
+  }, async ({ page, where }) => {
+    // Room for the example's files as the open program and once in the list, and not three times.
+    await leaveRoom(page, 2_800_000);
+    for (const n of [1, 2, 3, 4, 5]) {
+      await where.loadExample(page, "data structures visualizer");
+      await until(() => where.files(page), (all) => all.length === 18, "the example's files", "all of them");
+      await where.caretOn(page, 1);
+      await page.keyboard.press("Home");
+      await page.keyboard.insertText(`// try ${n}\n`);
+      await page.waitForTimeout(800);
+    }
+    const labs = Array.from({ length: 20 }, (_, n) => `lab ${n + 1}`);
+    await until(() => where.recents(page), (all) => labs.every((lab) => all.includes(lab)), "the recent list", "all twenty programs");
+    page.once("dialog", (dialog) => dialog.accept());
+    await back(page, where, "try 1");
+    await until(() => where.files(page), (all) => all.length === 18, "the first try's files", "all of them");
+    await has(() => where.source(page), "// try 1\n", "main.asm");
+    await where.openFile(page, "heap.s");
+    await has(() => where.source(page), "heap", "a file of the example");
   });
 
   check("Ctrl+Z never brings one file's text into another", { ...NEW, open: PAIR }, async ({ page, where }) => {
