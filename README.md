@@ -337,14 +337,25 @@ m4 on each.
   `Segmentation fault` for all three. A word that is not an instruction, in
   `.text` or `.rodata`, stops with `unknown instruction`, where the server
   says `Illegal instruction`.
-- **Files.** `openat` with `O_CREAT` in a directory that does not exist
-  creates the file here, because the playground's files have no directories;
-  the server returns -2. A program that asks whether its output is a terminal
-  is told yes here, even under `> file` in the terminal pane. A file the
-  program writes itself lasts here only until the next build or run (Run,
-  `gcc`, `as`, or `./program`), which starts the machine again with only your
-  uploaded files, an example's own files, and the files `>` wrote; on the
-  server it stays.
+- **Files.** There is no `mkdir` here, and a folder you made on the server is
+  not here: for `out/scores.txt`, `openat` returns -2 and `fopen` returns 0
+  while no file is in `out`, even to create the file. Use a name with no
+  folder in it, or put a file in the folder first, in the terminal pane:
+  `cp a.txt out/a.txt`. The folders above yours (`../x.txt`), the ones anyone
+  can write to (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder
+  under `/home`, even one the server does not have, count as there; the
+  server's other folders do not. Opening a folder itself, such as `.`, returns
+  -2 here and a file descriptor on the server. With `O_EXCL`, a file that
+  exists opens here, where the server returns -17, and a name over 255 letters
+  opens here, where the server returns -36. `/dev/null` and the server's other
+  devices are plain files here: one keeps what a program writes to it, and
+  opening it without `O_CREAT` returns -2 before that. A program that asks
+  whether its output is a terminal is told yes here, even under `> file` in the
+  terminal pane. A file the program writes itself lasts here only until the
+  next build or run (Run, `gcc`, `as`, or `./program`), which starts the
+  machine again with only your uploaded files, an example's own files, and the
+  files you made in the terminal pane with `>`, `cp` or `mv`; on the server it
+  stays.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), each section holds at
   most 1 MiB, and `time` returns a fixed value, so a program that seeds `rand`
