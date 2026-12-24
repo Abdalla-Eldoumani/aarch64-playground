@@ -176,13 +176,13 @@ const mixedInList = () =>
     .filter((e) => [...marksIn(e.body)].slice(-1)[0] !== [...marksIn(JSON.stringify(e.files))][0])
     .map((e) => `${e.body}${JSON.stringify(e.files)}`);
 
-type Act = "type" | "load" | "leave" | "clear";
+type Act = "type" | "load" | "back" | "leave" | "clear";
 const next = (program: OpenProgram) => ({ source: program.body, files: program.files, kept: false }) as NextProgram;
 
 /** A tab does what the page does: a load files the program it replaces, and its own is saved half a second later. */
 function doIn(tab: Tab, what: Act, mark: string) {
   if (what === "type") tab.show({ ...tab.open, body: `// ${mark}\n${tab.open.body}` }, true);
-  else if (what === "load") {
+  else if (what === "load" || what === "back") {
     const to = program(mark);
     tab.file(tab.open, next(to));
     tab.show(to);
@@ -246,12 +246,18 @@ it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("lose
   for (let round = 0; round < 4; round++) {
     // Every tab does one thing, all within a few milliseconds of each other.
     for (const tab of tabs) {
-      const what = one<Act>(["type", "type", "load", "load"]);
-      const mark = `M${++count}`;
+      const what = one<Act>(["type", "type", "load", "load", "back"]);
+      // Back to an earlier one, which can leave the list as it is.
+      const mark = `M${what === "back" ? Math.floor(random() * (count + 1)) : ++count}`;
       log.push(`${tab.id} ${what} ${mark}`);
       doIn(tab, what, mark);
       if (random() < 0.5) doIn(tab, "leave", "");
       await pass(one([0, 0, 4, 12, 40]), random);
+    }
+    // Sometimes the next acts come while the tabs still count these writes as being on their way.
+    if (round < 3 && random() < 0.5) {
+      await pass(one([300, 620, 800]), () => 0.4);
+      continue;
     }
     if (random() < 0.3 && tabs.length > 1) {
       // Its last writes are out, and it hears nothing more.
@@ -273,11 +279,13 @@ it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("lose
   // Cleared in one tab, long after the last of it: it stays cleared, whatever is typed in the others then.
   const cleaner = one(tabs);
   const cleared = marksIn(store.get(KEY.recent) ?? "[]");
+  // The saved program is listed once a tab saves over it, a closed tab's too.
+  const saved = store.get(KEY.current);
   doIn(cleaner, "clear", "");
   await pass(one([20, 200]), random);
   for (const tab of tabs) doIn(tab, "type", `M${++count}`);
   await settle();
-  const open = marksIn(tabs.map((tab) => tab.open.body).join() + store.get(KEY.current));
+  const open = marksIn(tabs.map((tab) => tab.open.body).join() + saved + store.get(KEY.current));
   const back = [...marksIn(store.get(KEY.recent) ?? "[]")].filter((mark) => cleared.has(mark) && !open.has(mark));
   expect(back, `${log.join(", ")}, ${cleaner.id} clears`).toEqual([]);
 });
