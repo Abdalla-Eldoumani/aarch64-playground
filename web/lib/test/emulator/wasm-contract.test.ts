@@ -589,6 +589,30 @@ out:
         ret
 `;
 
+// openat(AT_FDCWD, "log.txt", O_WRONLY|O_CREAT|O_APPEND, 0644), then one write.
+const WRITE_LOG = `
+        .text
+path:   .string "log.txt"
+text:   .string "one,"
+        .balign 4
+        .global main
+main:
+        stp     x29, x30, [sp, -16]!
+        mov     w0, -100
+        ldr     x1, =path
+        mov     w2, 02101
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =text
+        mov     x2, 4
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+
 describe("VFS roundtrip through the machine", () => {
   it("upload, list, read, and delete round-trip a file", () => {
     withEmulator((emu) => {
@@ -625,6 +649,25 @@ describe("VFS roundtrip through the machine", () => {
       expect(emu.is_halted()).toBe(true);
       expect(emu.get_exit_code()).toBe(0n);
       expect(emu.take_stdout()).toBe("from the vfs\n");
+    });
+  });
+
+  it("names each file the program changes once, and none it only reads, uploads or steps back over", () => {
+    withEmulator((emu) => {
+      assemble(emu, WRITE_LOG);
+      emu.upload_vfs_file("notes.txt", new TextEncoder().encode("from the vfs\n"));
+      expect(emu.take_changed_files()).toEqual([]);
+      while (!emu.is_halted()) emu.step();
+      expect(emu.take_changed_files()).toEqual(["log.txt"]);
+      expect(emu.take_changed_files()).toEqual([]);
+      expect(new TextDecoder().decode(emu.read_vfs_file("log.txt"))).toBe("one,");
+      while (emu.can_step_back()) emu.step_back();
+      expect(emu.list_vfs_files()).toEqual(["notes.txt"]);
+      expect(emu.take_changed_files()).toEqual([]);
+
+      emu.run_until_break(100_000);
+      emu.reset();
+      expect(emu.take_changed_files()).toEqual([]);
     });
   });
 
