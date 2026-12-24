@@ -219,7 +219,10 @@ export function labelElementSize(source: string, name: string): ElementSize {
     else if (UNSIZED_DATA.has(directive)) unsized = true;
     else state = "after";
   }
-  if (defined === 0) return { error: "its label is not in the source" };
+  if (defined === 0) {
+    const common = statements.some((statement) => new RegExp(`^\\s*\\.l?comm\\s+${name}\\b`, "i").test(statement));
+    return { error: common ? "a .comm line gives no element size" : "its label is not in the source" };
+  }
   if (sizes.size === 0) return { error: "no .byte, .hword, .word or .dword after its label" };
   if (sizes.size > 1 || unsized) return { error: "its label mixes data sizes" };
   return { size: [...sizes][0] };
