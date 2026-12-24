@@ -14,8 +14,8 @@
 //!     follows the same rules (verified against the course toolchain),
 //!     so each of those spots gets a loud warning naming what the
 //!     rewrite does, because it is almost never what the author meant.
-//!   * A division by zero and a shift by 64 or more, which GAS builds with
-//!     a warning of its own.
+//!   * A division by zero, a shift by 64 or more, and a size below 0, which
+//!     GAS builds with a warning of its own.
 //!
 //! Everything here is heuristic and fails open: an offset that cannot be
 //! folded to a constant, or any write to sp the tracker does not model,
@@ -26,8 +26,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::expr::evaluate;
-use super::lexer::{lex, TokenKind};
+use super::expr::{evaluate, right_operand};
+use super::lexer::{lex, Token, TokenKind};
 use super::m4;
 use super::pipeline::is_branch_mnemonic;
 
@@ -45,18 +45,73 @@ pub fn lint(source: &str) -> Vec<LintWarning> {
     let Ok(expanded) = m4::expand(source) else {
         return Vec::new();
     };
-    let mut warnings = Vec::new();
+    let mut warnings = Warnings::default();
     let symbols = fold_assignments(&expanded);
     frame_balance(&expanded, &symbols, &mut warnings);
     made_up_numbers(&expanded, &symbols, &mut warnings);
-    // Both count m4's output lines, which a macro body spanning lines pushes
-    // past the editor's.
-    for w in &mut warnings {
-        w.line = expanded.line_map.get(w.line.wrapping_sub(1)).copied().unwrap_or(w.line);
-    }
     macro_hygiene(source, &expanded, &mut warnings);
-    warnings.sort_by_key(|w| w.line);
-    warnings
+    warnings.close()
+}
+
+/// The editor's line for a line of m4's output, which a macro body spanning
+/// lines pushes past it.
+fn editor_line(expanded: &m4::Expanded, line: usize) -> usize {
+    expanded.line_map.get(line.wrapping_sub(1)).copied().unwrap_or(line)
+}
+
+/// Caps on the warnings one lint keeps: real programs stay far below them,
+/// but a short program's macros can ask for a million, one for each division
+/// or each use of a name, and the page draws every one.
+const MAX_WARNINGS: usize = 1000;
+const MAX_WARNING_BYTES: usize = 256 * 1024;
+
+/// The warnings kept under the caps, and how many were left out.
+#[derive(Default)]
+struct Warnings {
+    kept: Vec<LintWarning>,
+    bytes: usize,
+    left_out: usize,
+    /// Lowest line among the warnings left out, where the closing line goes.
+    from_line: usize,
+}
+
+impl Warnings {
+    /// Past either cap a warning is only counted, so its message, which
+    /// can quote a long body, is never built.
+    fn push(&mut self, line: usize, message: std::fmt::Arguments<'_>) {
+        if self.left_out == 0 && self.kept.len() < MAX_WARNINGS {
+            let message = std::fmt::format(message);
+            if self.bytes + message.len() <= MAX_WARNING_BYTES {
+                self.bytes += message.len();
+                self.kept.push(LintWarning { line, message });
+                return;
+            }
+        }
+        // Each check goes through the lines from the top again.
+        if self.left_out == 0 || line < self.from_line {
+            self.from_line = line;
+        }
+        self.left_out += 1;
+    }
+
+    fn close(mut self) -> Vec<LintWarning> {
+        let n = self.left_out;
+        if n > 0 {
+            self.kept.push(LintWarning {
+                line: self.from_line,
+                message: format!(
+                    "{n} more warning{} not shown, from this line on: the lint shows \
+                     at most {MAX_WARNINGS} of them, or {} KiB of text. The usual \
+                     cause is a macro that is used many times, or whose body is very \
+                     long: rename the macro, or make it an equate (`name = value`)",
+                    if n == 1 { "" } else { "s" },
+                    MAX_WARNING_BYTES / 1024
+                ),
+            });
+        }
+        self.kept.sort_by_key(|w| w.line);
+        self.kept
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -101,47 +156,10 @@ fn is_reserved_name(name: &str) -> bool {
     )
 }
 
-/// Caps on the macro warnings one lint keeps: real programs stay far below
-/// them, but every use of a macro can get its own warning quoting the body.
-const MAX_HYGIENE_WARNINGS: usize = 1000;
-const MAX_HYGIENE_BYTES: usize = 256 * 1024;
-
-/// The macro warnings kept under the caps, and how many were left out.
-struct Hygiene<'a> {
-    warnings: &'a mut Vec<LintWarning>,
-    kept: usize,
-    bytes: usize,
-    left_out: usize,
-    /// Lowest line among the warnings left out, where the closing line goes.
-    from_line: usize,
-}
-
-impl Hygiene<'_> {
-    /// Past either cap a warning is only counted, so its message, which
-    /// can quote a long body, is never built.
-    fn push(&mut self, line: usize, message: std::fmt::Arguments<'_>) {
-        if self.left_out == 0 && self.kept < MAX_HYGIENE_WARNINGS {
-            let message = std::fmt::format(message);
-            if self.bytes + message.len() <= MAX_HYGIENE_BYTES {
-                self.kept += 1;
-                self.bytes += message.len();
-                self.warnings.push(LintWarning { line, message });
-                return;
-            }
-        }
-        // Define sites are pushed before the source walk, so not in line order.
-        if self.left_out == 0 || line < self.from_line {
-            self.from_line = line;
-        }
-        self.left_out += 1;
-    }
-}
-
-fn macro_hygiene(source: &str, expanded: &m4::Expanded, warnings: &mut Vec<LintWarning>) {
+fn macro_hygiene(source: &str, expanded: &m4::Expanded, hygiene: &mut Warnings) {
     if expanded.defines.is_empty() {
         return;
     }
-    let mut hygiene = Hygiene { warnings, kept: 0, bytes: 0, left_out: 0, from_line: 0 };
     // One warning per define SITE, quoting that site's own body. The
     // collapsed `defines` map holds only the last body a redefined macro
     // ever had, so a windowed alias would be reported against the wrong
@@ -168,22 +186,7 @@ fn macro_hygiene(source: &str, expanded: &m4::Expanded, warnings: &mut Vec<LintW
     // the student wrote (expansion leaves them alone by design).
     for (idx, raw) in source.lines().enumerate() {
         let line = idx + 1;
-        scan_line_for_hygiene(raw, line, expanded, &mut hygiene);
-    }
-    let n = hygiene.left_out;
-    if n > 0 {
-        hygiene.warnings.push(LintWarning {
-            line: hygiene.from_line,
-            message: format!(
-                "{n} more macro warning{} not shown, from this line on: the lint shows \
-                 at most {MAX_HYGIENE_WARNINGS} of them, or {} KiB of text. The usual \
-                 cause is a macro whose name appears many times in strings or after a \
-                 `#`, or whose body is very long: rename the macro, or make it an \
-                 equate (`name = value`)",
-                if n == 1 { "" } else { "s" },
-                MAX_HYGIENE_BYTES / 1024
-            ),
-        });
+        scan_line_for_hygiene(raw, line, expanded, hygiene);
     }
 }
 
@@ -191,14 +194,14 @@ fn scan_line_for_hygiene(
     raw: &str,
     line: usize,
     expanded: &m4::Expanded,
-    hygiene: &mut Hygiene<'_>,
+    hygiene: &mut Warnings,
 ) {
     // Ignore the define lines themselves and comment-only content.
     let trimmed = raw.trim_start();
     if trimmed.starts_with("define") || trimmed.starts_with("//") || trimmed.starts_with(';') {
         return;
     }
-    let code = strip_line_comment(raw);
+    let code = m4::strip_comment(raw);
     let bytes = code.as_bytes();
     let mut i = 0;
     let mut in_string = false;
@@ -279,33 +282,6 @@ fn scan_line_for_hygiene(
     }
 }
 
-/// Strip `//` and `;` comments outside literals so hygiene never fires on
-/// commented-out code.
-fn strip_line_comment(line: &str) -> &str {
-    let bytes = line.as_bytes();
-    let mut in_string = false;
-    let mut in_char = false;
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        match b {
-            b'\\' if (in_string || in_char) && i + 1 < bytes.len() => {
-                i += 2;
-                continue;
-            }
-            b'"' if !in_char => in_string = !in_string,
-            b'\'' if !in_string => in_char = !in_char,
-            b'/' if !in_string && !in_char && i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
-                return &line[..i];
-            }
-            b';' if !in_string && !in_char => return &line[..i],
-            _ => {}
-        }
-        i += 1;
-    }
-    line
-}
-
 // ---------------------------------------------------------------------------
 // frame balance
 // ---------------------------------------------------------------------------
@@ -316,37 +292,79 @@ pub(crate) struct FunctionSegment {
     lines: Vec<(usize, String)>,
 }
 
-fn frame_balance(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Vec<LintWarning>) {
+fn frame_balance(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Warnings) {
     let segments = split_functions(&expanded.text);
     for segment in &segments {
-        analyze_segment(segment, symbols, warnings);
+        analyze_segment(segment, expanded, symbols, warnings);
     }
 }
 
-/// Lines with an expression whose number GAS makes up, and warns about. Only
-/// a number or a name right after the operator is looked at.
-fn made_up_numbers(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Vec<LintWarning>) {
+/// Lines with a number GAS makes up, or a size it leaves out, with a warning.
+fn made_up_numbers(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Warnings) {
+    // What each name is by the line, which is what GAS reads. A shift can
+    // wait for one that is set further down.
+    let mut names: HashMap<String, i64> = HashMap::new();
     for (index, line) in expanded.text.lines().enumerate() {
-        if !line.contains(['/', '%', '<', '>']) {
+        if !line.contains(['/', '%', '<', '>', '=', '.']) {
             continue;
         }
         let Ok(tokens) = lex(line, 1) else { continue };
-        for pair in tokens.windows(2) {
-            let right = match &pair[1].kind {
-                TokenKind::IntLit(n) => Some(*n),
-                TokenKind::Ident(name) => symbols.get(name).copied(),
-                _ => None,
-            };
-            let message = match (&pair[0].kind, right) {
-                (TokenKind::Slash | TokenKind::Percent, Some(0)) => {
-                    "this divides by zero, and the assembler divides by 1 instead: check the number after the operator"
-                }
-                (TokenKind::LShift | TokenKind::RShift, Some(n)) if !(0..64).contains(&n) => {
-                    "a shift takes 0 to 63, and the assembler makes this one 0: check the number after the operator"
-                }
+        let mut warn = |what: &str| warnings.push(editor_line(expanded, index + 1), format_args!("{what}"));
+        for (at, token) in tokens.iter().enumerate() {
+            let shift = match token.kind {
+                TokenKind::Slash | TokenKind::Percent => false,
+                TokenKind::LShift | TokenKind::RShift => true,
                 _ => continue,
             };
-            warnings.push(LintWarning { line: index + 1, message: message.to_string() });
+            let below = |name: &str| symbols.get(name).filter(|_| shift);
+            match right_operand(&tokens[at + 1..], &|name| names.get(name).or(below(name)).map(|n| (*n, 0))) {
+                Some(0) if !shift => {
+                    warn("this divides by zero, and the assembler divides by 1 instead: check the number after the operator")
+                }
+                Some(n) if shift && !(0..64).contains(&n) => {
+                    warn("a shift takes 0 to 63, and the assembler makes this one 0: check the number after the operator")
+                }
+                _ => {}
+            }
+        }
+        let mut statement = &tokens[..];
+        while let [_, Token { kind: TokenKind::Colon, .. }, rest @ ..] = statement {
+            statement = rest;
+        }
+        let value = |body: &[Token]| evaluate(body, &|name| names.get(name).copied(), 0, 1).ok();
+        let set = match statement {
+            [Token { kind: TokenKind::Ident(name), .. }, Token { kind: TokenKind::Equals, .. }, body @ ..] => Some((name, body)),
+            [Token { kind: TokenKind::DirectiveIdent(directive), .. }, rest @ ..] => {
+                let operands: Vec<&[Token]> = rest.split(|token| token.kind == TokenKind::Comma).collect();
+                let number = |i: usize| operands.get(i).and_then(|operand| value(operand)).unwrap_or(0);
+                match directive.as_str() {
+                    ".fill" | ".skip" | ".space" | ".zero" if number(0) < 0 => {
+                        warn("a count below 0, so the assembler leaves this line out: check the number")
+                    }
+                    ".fill" | ".comm" | ".lcomm" if number(1) < 0 => {
+                        warn("a size below 0, so the assembler leaves this line out: check the number")
+                    }
+                    ".fill" if number(1) > 8 => {
+                        warn("each unit of a `.fill` has at most 8 bytes, and the assembler makes this one 8")
+                    }
+                    _ => {}
+                }
+                match rest {
+                    [Token { kind: TokenKind::Ident(name), .. }, Token { kind: TokenKind::Comma, .. }, body @ ..]
+                        if directive == ".equ" || directive == ".set" =>
+                    {
+                        Some((name, body))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some((name, body)) = set {
+            match value(body) {
+                Some(value) => names.insert(name.clone(), value),
+                None => names.remove(name),
+            };
         }
     }
 }
@@ -386,7 +404,7 @@ pub(crate) fn split_functions(text: &str) -> Vec<FunctionSegment> {
     for line in text.lines() {
         let t = line.trim();
         if let Some(rest) = t.strip_prefix(".global").or_else(|| t.strip_prefix(".globl")) {
-            globals.insert(rest.trim().to_string());
+            globals.extend(rest.split(',').map(|name| name.trim().to_string()));
         }
         // A call can share its line with a label: `again: bl helper`.
         let t = t.rsplit_once(':').map_or(t, |(_, call)| call.trim());
@@ -479,8 +497,9 @@ fn fold_offset(text: &str, symbols: &HashMap<String, i64>) -> Option<i64> {
 
 fn analyze_segment(
     segment: &FunctionSegment,
+    expanded: &m4::Expanded,
     symbols: &HashMap<String, i64>,
-    warnings: &mut Vec<LintWarning>,
+    warnings: &mut Warnings,
 ) {
     // The walk reads top to bottom, so the balance warnings need one exit:
     // a function with other than one `ret` gets none. A push off 16 is
@@ -500,7 +519,7 @@ fn analyze_segment(
     // exits), so the balance warnings stop there.
     let mut forks = Vec::new();
     for (line, text) in &segment.lines {
-        let line = *line;
+        let line = editor_line(expanded, *line);
         match text.split_whitespace().next().unwrap_or("") {
             "b" => balance &= forks.iter().all(|&depth| depth == delta),
             "bl" => {}
@@ -512,15 +531,15 @@ fn analyze_segment(
                 continue;
             }
             if delta < 0 {
-                warnings.push(LintWarning {
+                warnings.push(
                     line,
-                    message: format!(
+                    format_args!(
                         "`{name}` still holds {} bytes of stack at this ret. \
                          Restore it first, for example `ldp x29, x30, [sp], {}` \
                          (or `add sp, sp, {}`)",
                         -delta, -delta, -delta
                     ),
-                });
+                );
             }
             return;
         }
@@ -535,14 +554,14 @@ fn analyze_segment(
         };
         if let StackEffect::Push { bytes, line_offset_misaligned } = effect {
             if line_offset_misaligned {
-                warnings.push(LintWarning {
+                warnings.push(
                     line,
-                    message: format!(
+                    format_args!(
                         "this pushes {bytes} bytes, which is not a multiple of \
                          16. sp must stay 16-byte aligned, so round the frame \
                          up (`stp x29, x30, [sp, -16]!`, `sub sp, sp, 32`, ...)"
                     ),
-                });
+                );
                 return;
             }
             delta -= bytes;
@@ -550,14 +569,14 @@ fn analyze_segment(
         if let StackEffect::Pop { bytes } = effect {
             delta += bytes;
             if balance && delta > 0 {
-                warnings.push(LintWarning {
+                warnings.push(
                     line,
-                    message: format!(
+                    format_args!(
                         "this pops {bytes} bytes that `{name}` never pushed. \
                          Add `stp x29, x30, [sp, -16]!` at the top of `{name}`, \
                          or remove the `ldp`"
                     ),
-                });
+                );
                 return;
             }
         }
@@ -1039,17 +1058,17 @@ ret
 
     #[test]
     fn hygiene_warnings_stop_at_a_cap_with_one_line_counting_the_rest() {
-        // m4 copies the text after `#` as it is, so none of its own caps sees
-        // these uses, and each one would be a warning quoting the whole body.
+        // m4 copies the text after a number's `#` as it is, so none of its own
+        // caps sees these uses, and each would be a warning quoting the body.
         let long = "x".repeat(1024);
         let huge = "x".repeat(300 * 1024);
         let shapes = [
-            (long.as_str(), "#", "", 1_000),
-            (long.as_str(), "#", "", 2_000),
-            (long.as_str(), "#", "", 4_000),
-            ("1", "#", "", 4_000),
+            (long.as_str(), "mov x1, #", "", 1_000),
+            (long.as_str(), "mov x1, #", "", 2_000),
+            (long.as_str(), "mov x1, #", "", 4_000),
+            ("1", "mov x1, #", "", 4_000),
             ("1", ".string \"", "\"", 4_000),
-            (huge.as_str(), "#", "", 1),
+            (huge.as_str(), "mov x1, #", "", 1),
         ];
         let mut over = Vec::new();
         for (body, lead, tail, uses) in shapes {
@@ -1064,7 +1083,7 @@ ret
             let kept = w.len().saturating_sub(1);
             let bytes: usize = w[..kept].iter().map(|w| w.message.len()).sum();
             let closing = w.last().map_or("", |w| w.message.as_str());
-            let counted = closing.starts_with(&format!("{} more macro warning", uses - kept));
+            let counted = closing.starts_with(&format!("{} more warning", uses - kept));
             if kept > 1_000 || bytes > 256 * 1024 || !counted || w.last().map(|w| w.line) != Some(4) {
                 over.push((body.len(), uses, w.len(), bytes + closing.len()));
             }
@@ -1082,7 +1101,7 @@ ret
             "y".repeat(300 * 1024)
         );
         let w = lint(&src);
-        let closing = w.iter().find(|w| w.message.contains("more macro warning")).expect("a closing line");
+        let closing = w.iter().find(|w| w.message.contains("more warning")).expect("a closing line");
         assert_eq!((closing.line, closing.message.starts_with("11 more")), (2, true), "{w:?}");
     }
 
@@ -1178,7 +1197,7 @@ ret
         assert!(is_reserved_name("pc"), "`pc` is the lint-only extra");
     }
 
-    /// GNU as 2.42 warns about the first four lines, and about no other.
+    /// GNU as 2.42 warns about lines 3 to 10 and 14, and about no other.
     #[test]
     fn a_division_by_zero_and_a_shift_past_63_are_named() {
         let source = "\
@@ -1188,12 +1207,47 @@ A = 7 / 0
         mov     x0, 7 % ZERO
         mov     x0, 1 << BIG
         mov     x0, 1 >> 64
+        mov     x0, 7 / (BIG - BIG)
+        mov     x0, 7 / -0
+        mov     x0, 1 << -1
+        mov     x0, 1 << (64)
         mov     x0, 8 / 2 << 3   // 8 / 0
+        .set    ZERO, 5
+        mov     x0, 7 / ZERO
+        mov     x0, 1 << LATER
         ldr     x0, =fmt
 fmt:    .string \"7 / 0\"
+LATER = 64
 ";
         let warnings = lint(source);
         let said: Vec<(usize, bool)> = warnings.iter().map(|w| (w.line, w.message.contains("divides by zero"))).collect();
-        assert_eq!(said, [(3, true), (4, true), (5, false), (6, false)], "{warnings:?}");
+        let shifts = [5, 6, 9, 10, 14];
+        let expected: Vec<(usize, bool)> = [3, 4, 5, 6, 7, 8, 9, 10, 14].map(|line| (line, !shifts.contains(&line))).into();
+        assert_eq!(said, expected, "{warnings:?}");
+    }
+
+    /// A share link of 500 characters made a million of these, and the page
+    /// stood still for 15 seconds while the editor drew them.
+    #[test]
+    fn divisions_by_zero_in_nested_macros_stop_at_the_cap() {
+        let list = |item: &str, n: usize| vec![item; n].join(",");
+        let source = format!(
+            "define(some, `{}')\ndefine(many, `{}')\n        .data\n{}        .text\nmain:   ret\n",
+            list("1/0", 100),
+            list("some", 100),
+            "        .byte many\n".repeat(100)
+        );
+        let started = std::time::Instant::now();
+        let warnings = lint(&source);
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+        assert_eq!(warnings.len(), MAX_WARNINGS + 1);
+        let closing = warnings.iter().find(|w| w.message.contains("not shown")).expect("a closing line");
+        assert_eq!((closing.line, closing.message.starts_with("999000 more warnings")), (4, true), "{closing:?}");
+    }
+
+    #[test]
+    fn every_name_of_a_global_list_starts_a_function() {
+        let source = ".global main, helper\nmain: ret\nhelper: sub sp, sp, 32\nret\n";
+        assert!(lint(source).iter().any(|w| w.message.contains("`helper` still holds 32 bytes")));
     }
 }
