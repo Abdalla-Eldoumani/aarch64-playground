@@ -16,7 +16,7 @@ export default (check) => {
         setTimeout(() => {
           while (Date.now() < time);
           location.hash = hash;
-        }, time - Date.now() - 10);
+        }, Math.max(0, time - Date.now() - 10));
       }, [new URL(link(state)).hash, at]);
     for (const gap of [0, 4, -4, 8, -8, 12]) {
       const [mine, theirs] = [`lab ${gap} here`, `lab ${gap} there`];
@@ -28,7 +28,8 @@ export default (check) => {
       await Promise.all([follow(page, lab("next here"), at), follow(other, lab("next there"), at + gap)]);
       await page.waitForTimeout(1500);
       const all = await until(() => where.recents(page), (names) => [mine, theirs].every((name) => names.some((n) => n.includes(name))), "the recent list", `${mine} and ${theirs}`);
-      if (all.filter((n) => n.includes(mine)).length > 1) throw new Error(`${mine} is in the recent list twice`);
+      // Two of one name are numbered: the same program twice, or a mix of two that nobody had.
+      if (all.some((n) => / #\d+$/.test(n))) throw new Error(`the recent list has a name twice: ${all.join(", ")}`);
     }
   });
 };
