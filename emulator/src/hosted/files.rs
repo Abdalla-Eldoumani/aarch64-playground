@@ -2,7 +2,7 @@
 //! and never the files themselves, so files no step touches cost a run
 //! nothing, however many there are and however long.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 pub type Files = HashMap<String, Vec<u8>>;
 
@@ -49,7 +49,7 @@ impl FileUndo {
 #[derive(Debug, Default)]
 pub struct FileLog {
     pub undo: FileUndo,
-    pub changed: BTreeSet<String>,
+    pub changed: Vec<String>,
 }
 
 impl FileLog {
@@ -61,8 +61,8 @@ impl FileLog {
     /// Note a change of `path` before it is made: the file is about to be
     /// made, emptied, or written over from `at` for `count` bytes.
     pub fn note(&mut self, files: &Files, path: &str, at: usize, count: usize) {
-        if !self.changed.contains(path) {
-            self.changed.insert(path.to_string());
+        if !self.changed.iter().any(|name| name == path) {
+            self.changed.push(path.to_string());
         }
         let data = files.get(path);
         let len = data.map_or(0, Vec::len);
@@ -98,6 +98,6 @@ mod tests {
         assert_eq!(log.undo.held(), 2 + 3);
         std::mem::take(&mut log.undo).undo(&mut files);
         assert_eq!(files, before);
-        assert_eq!(log.changed, ["a", "b", "c"].map(String::from).into());
+        assert_eq!(log.changed, ["a", "b", "c"]);
     }
 }
