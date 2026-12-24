@@ -215,13 +215,12 @@ m4 on each.
   `.org`, `.include`, and the rest that the
   [instruction reference](docs/instruction-reference.md#directives) does not
   list. In the ones it takes, it refuses a value left out of a list, as in
-  `.word 1,,2` (write the 0), a name with a `$` in it or in quotes, a
-  subsection number, as in `.text 1`, and a `.comm` or `.lcomm` for a name
-  that is already a number.
+  `.word 1,,2` (write the 0), a number of more than 64 bits, a name with a
+  `$` in it or in quotes, a subsection number, as in `.text 1`, and a `.comm`
+  or `.lcomm` for a name that is already a number.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
-  links it. The
-  [instruction reference](docs/instruction-reference.md#c-library-functions)
+  links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
   lists the functions the playground has.
 - **Some operands.** The playground refuses gcc's `:got:` operands (write
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
