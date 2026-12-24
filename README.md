@@ -332,11 +332,16 @@ m4 on each.
   `Segmentation fault` for all three. A word that is not an instruction, in
   `.text` or `.rodata`, stops with `unknown instruction`, where the server
   says `Illegal instruction`.
-- **Files.** `openat` with `O_CREAT` in a directory that does not exist
-  creates the file here, because the playground's files have no directories;
-  the server returns -2. A program that asks whether its output is a terminal
-  is told yes here, even under `> file` in the terminal pane. A file the
-  program writes itself lasts here only until the next build or run (Run,
+- **Files.** There is no `mkdir` here, and a folder you made on the server is
+  not here: for `out/scores.txt`, `openat` returns -2 and `fopen` returns 0
+  while no file is in `out`, even to create the file. Use a name with no
+  folder in it, or put a file in the folder first, in the terminal pane:
+  `cp a.txt out/a.txt`. `/tmp`, `/dev`, the folders above yours (`../x.txt`)
+  and every folder under `/home` count as there; the server's other folders
+  do not. Opening a folder itself, such as `.`, returns -2 here and a file
+  descriptor on the server. A program that asks whether its output is a
+  terminal is told yes here, even under `> file` in the terminal pane. A file
+  the program writes itself lasts here only until the next build or run (Run,
   `gcc`, `as`, or `./program`), which starts the machine again with only your
   uploaded files, an example's own files, and the files `>` wrote; on the
   server it stays.
