@@ -171,7 +171,7 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
         walks += 1;
         if walks == MAX_WALKS {
             return Err(err(
-                layout.waiting[0].3,
+                layout.waiting[0].line,
                 "Infinite loop encountered whilst attempting to compute the addresses of symbols\n\
                  this size counts bytes that the line itself moves: write the number",
             ));
@@ -229,6 +229,15 @@ fn seed_host_names(layout: &mut Layout, host: &HostTable) {
     }
 }
 
+/// An `Item::Sized` line with a name nothing above it defines.
+struct Waiting<'a> {
+    /// The line's section and its place there.
+    at: (SectionKind, usize),
+    operands: &'a [Vec<Token>],
+    here: Placed,
+    line: usize,
+}
+
 /// Where everything landed, worked out before a single byte is emitted.
 /// The layout passes fill it in and pass 2 walks the identical layout from
 /// it, so the two can never disagree about a size or an address.
@@ -253,9 +262,7 @@ struct Layout<'a> {
     label_offsets: HashMap<String, u64>,
     /// What each `Item::Sized` came to in the placement walk, for pass 2.
     sized: HashMap<(SectionKind, usize), Item>,
-    /// The `Item::Sized` lines with a name nothing above them defines: where
-    /// each one is, its operands, its address and its source line.
-    waiting: Vec<((SectionKind, usize), &'a [Vec<Token>], Placed, usize)>,
+    waiting: Vec<Waiting<'a>>,
     /// Absolute address of each `.text` instruction, in emission order.
     /// Pass 1d needs it to size a per-site literal pool slot for
     /// `ldr xN, =. + k`, and taking it from the placement walk is what
@@ -323,7 +330,7 @@ impl<'a> Layout<'a> {
     /// The operands of the lines that waited, now that every name has a value.
     fn settle(&self) -> Result<Sizes, EmuError> {
         let mut sizes = Sizes::new();
-        for (key, operands, here, line) in &self.waiting {
+        for Waiting { at, operands, here, line } in &self.waiting {
             let value = |tokens: &Vec<Token>| {
                 if tokens.is_empty() {
                     return Ok(None);
@@ -336,7 +343,7 @@ impl<'a> Layout<'a> {
                 };
                 Err(err(*line, &format!(".space, .nops or .fill specifies non-absolute value\n{plain}")))
             };
-            sizes.insert(*key, operands.iter().map(value).collect::<Result<_, _>>()?);
+            sizes.insert(*at, operands.iter().map(value).collect::<Result<_, _>>()?);
         }
         Ok(sizes)
     }
@@ -515,7 +522,7 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 });
             }
             if waits {
-                layout.waiting.push((key, operands, here, line));
+                layout.waiting.push(Waiting { at: key, operands, here, line });
             }
             sized = sizing.item(section, &values, line)?;
             layout.sized.insert(key, sized.clone());
