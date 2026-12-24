@@ -518,7 +518,8 @@ async function walk(seed: number, room: number | null) {
   };
   /** A page opens the saved program, and knows an example again when it is one to the letter. */
   const openSaved = (id: number) => {
-    tab = tabs[id] = Object.assign(open(id), { site: origin.site ? saved() : null, stem: origin.stem });
+    const maybe = EXAMPLES.find((e) => same(saved(), e)) ?? null;
+    tab = tabs[id] = Object.assign(open(id), { site: origin.site ? saved() : null, maybe, stem: origin.stem });
     look(true);
   };
 
