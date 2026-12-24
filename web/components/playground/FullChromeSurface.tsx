@@ -9,6 +9,7 @@ import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
 import { followOtherTabs } from "@/lib/playground/two-tabs";
+import { keepWrittenFiles } from "@/lib/playground/written-files";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
@@ -125,6 +126,7 @@ export interface FullChromeSurfaceProps {
   stageVfsFile: WorkingSet["stageVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
   workingFiles: WorkingSet["workingFiles"];
+  writtenRef: WorkingSet["writtenRef"];
   /** A share-link boot: raises the banner over the header band. */
   fromShare?: boolean;
   onOpenCommandPalette?: () => void;
@@ -171,6 +173,7 @@ export function FullChromeSurface({
   stageVfsFile,
   removeVfsFile,
   workingFiles,
+  writtenRef,
   fromShare,
   onOpenCommandPalette,
   onOpenShortcutsHelp,
@@ -276,6 +279,20 @@ export function FullChromeSurface({
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
   useEffect(followOtherTabs, []);
+  // What programs write is kept for the next run, and listed before the first.
+  const { filesTapRef, isLoaded } = emu;
+  useEffect(() => {
+    const files = keepWrittenFiles(emuRef, workingFiles);
+    writtenRef.current = files;
+    filesTapRef.current = files.wrote;
+    return () => {
+      writtenRef.current = null;
+      filesTapRef.current = null;
+    };
+  }, [emuRef, workingFiles, writtenRef, filesTapRef]);
+  useEffect(() => {
+    if (isLoaded) void writtenRef.current?.putBack();
+  }, [isLoaded, writtenRef]);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.
