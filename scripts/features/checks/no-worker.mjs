@@ -1,6 +1,6 @@
 // A browser that starts no worker for the page: the emulator then runs on the page's own thread.
 import { FOREVER, lineOf } from "../programs.mjs";
-import { holds, is } from "../say.mjs";
+import { holds, is, named } from "../say.mjs";
 
 /** Counts to `n` and stops: 1 + 3n steps to its last mov. */
 const count = (n) => `        .text
@@ -12,6 +12,28 @@ top:    add     w19, w19, 1
         b.lt    top
         mov     w0, 0
         ret
+`;
+
+/** Prints and sleeps in turns, for ever. */
+const NAPS = `        .data
+fmt:    .string "frame %d\\n"
+        .balign 8
+nap:    .dword  0, 40000000
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        mov     w19, 0
+frame:  ldr     x0, =fmt
+        mov     w1, w19
+        bl      printf
+        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101
+        svc     0
+        add     w19, w19, 1
+        b       frame
 `;
 
 const stored = { "aarch64-playground:backend": "main" };
@@ -39,5 +61,13 @@ export default (check) => {
     await where.openState(page, "far");
     await is(() => where.steps(page), 200000, "the steps of the bookmark");
     await holds(() => where.enabled(page, "back"), "it can step back");
+  });
+
+  const naps = JSON.stringify([{ name: "far", source: NAPS, stepCount: 1000000, savedAt: "2026-12-24T00:00:00Z" }]);
+  check("a link leaves the page while a program that sleeps is restored without a worker", { since: "2.11.0", open: { source: NAPS }, stored: { ...stored, "aarch64-playground:named-saves": naps } }, async ({ page, where }) => {
+    await where.openState(page, "far");
+    await holds(() => page.getByRole("button", named("pause")).first().isVisible(), "the restore is on its way");
+    await page.getByRole("link", named("learn")).first().click({ noWaitAfter: true });
+    await is(async () => new URL(page.url()).pathname, "/learn", "the page the link leads to");
   });
 };
