@@ -20,6 +20,7 @@ export type TerminalDriveMachine = {
   reset: () => void;
   clearConsole: () => void;
   pushStdin: (text: string) => void;
+  resumeAfterInput: () => void;
   setOutputTap: (tap: ((text: string) => void) | null) => void;
   setSnapshotsPaused: (paused: boolean) => void;
   setRealTime: (on: boolean) => void;
@@ -266,6 +267,7 @@ export function useTerminalDrive(opts: {
           }
           if (e.wantsTerminal) {
             e.pushStdin(d);
+            e.resumeAfterInput();
             return;
           }
           for (let i = 0; i < d.length; i++) {
@@ -273,6 +275,7 @@ export function useTerminalDrive(opts: {
             if (ch === "\r" || ch === "\n") {
               io.write("\r\n");
               e.pushStdin(`${lineBuf}\n`);
+              e.resumeAfterInput();
               lineBuf = "";
             } else if (ch === "\x7f" || ch === "\b") {
               if (lineBuf.length > 0) {
@@ -302,7 +305,6 @@ export function useTerminalDrive(opts: {
           const e = machine.current;
           if (!e.isRunning && !e.isHalted) e.run();
         }
-        let resumeArmed = false;
         // The hub's isRunning/blocked arrive through React state, so the
         // first polls after run() can still read the pre-run snapshot.
         // Ending the session there printed "[program stopped]" over a
@@ -330,20 +332,10 @@ export function useTerminalDrive(opts: {
           const e = machine.current;
           if (cancelled || e.isHalted || e.error) break;
           // An assemble or a reset mid-session drops the loaded flag: the
-          // program this drive was running no longer exists, and the resume
-          // latch below would otherwise start whatever took its place: pressing
-          // Assemble while a session waited for input could set the freshly
-          // assembled program running on its own.
+          // program this drive was running no longer exists.
           if (started && !e.programLoaded) break;
-          if (e.isRunning || e.blocked) started = true;
-          if (e.isRunning) continue;
-          if (e.blocked) {
-            resumeArmed = true;
-            continue;
-          }
-          if (resumeArmed) {
-            resumeArmed = false;
-            machine.current.run();
+          if (e.isRunning || e.blocked) {
+            started = true;
             continue;
           }
           // Nothing observed yet: give the machine a moment to commit
