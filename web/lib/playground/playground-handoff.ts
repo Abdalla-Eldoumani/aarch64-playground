@@ -64,7 +64,7 @@ export interface HandoffPayload {
   /** A tutorial's step, which has no stem. Like an example it is the site's
    *  own: unchanged, it is always there to load again. */
   site?: boolean;
-  /** Back from the recent list, so it may be the student's only copy. */
+  /** The student's own, back from the recent list, so this may be its only copy. */
   kept?: boolean;
 }
 
