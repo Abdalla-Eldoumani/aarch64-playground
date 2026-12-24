@@ -295,6 +295,40 @@ main:   stp     x29, x30, [sp, -16]!
 }
 
 #[test]
+fn a_library_call_reading_a_local_array_nobody_filled_says_so() {
+    // The address in x0 is a good one, so no `ldr x0, =fmt` is missing.
+    let nothing_there = "a part of the stack nothing has been written to. Fill the local array or variable before \
+                         this line reads it, and check its size and its offset";
+    for (call, register) in [("puts", "x0"), ("strlen", "x0"), ("atoi", "x0"), ("printf", "x1")] {
+        let mut p = load(&format!(
+            r#"
+        .section .rodata
+fmt:    .string "%s"
+        .text
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        sub     sp, sp, 32, lsl 12
+        ldr     x0, =fmt
+        add     {register}, sp, 16
+        bl      {call}
+        mov     sp, x29
+        ldp     x29, x30, [sp], 16
+        ret
+"#
+        ));
+        // 16 bytes above the new sp, which are the 16 that fp and lr take.
+        let address = p.cpu.regs.read_sp() - (32 << 12);
+        let opening = match call {
+            "printf" => format!("printf %s was handed the pointer 0x{address:x}"),
+            _ => format!("memory fault: the program tried to read 0x{address:016x}"),
+        };
+        let r = p.halt();
+        halted_with(&r, p.stub(call), &format!("{opening}, {nothing_there}"));
+    }
+}
+
+#[test]
 fn a_library_call_reading_through_a_bad_pointer_not_in_x0_keeps_the_plain_fault() {
     let mut p = load(
         r#"
