@@ -440,12 +440,18 @@ fn parts(path: &str) -> impl Iterator<Item = &str> {
     path.split('/').filter(|part| !matches!(*part, "" | "."))
 }
 
+/// What Linux has in `/dev` and opens for anyone. Here each is a plain
+/// file, made when a program creates it.
+const DEVICES: [&str; 9] =
+    ["null", "zero", "full", "random", "urandom", "tty", "stdin", "stdout", "stderr"];
+
 /// The name `path`'s file is kept under, or will be once `create` has made
 /// it; otherwise what Linux answers. Files here have no folders of their
 /// own, so a folder is there when a file's name goes through it, as after
-/// `cp a.txt out/a.txt` in the terminal pane. The server has the folders
-/// above the program's, `/tmp`, `/dev` and home folders under `/home`, so
-/// a file can be made in those too.
+/// `cp a.txt out/a.txt` in the terminal pane. A file can also be made where
+/// Linux lets an ordinary user make one: in the folders above the
+/// program's, `/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock` (`/var/lock` is
+/// the same one there) and any home folder under `/home`.
 fn locate(
     vfs: &HashMap<String, Vec<u8>>,
     path: &str,
@@ -460,7 +466,8 @@ fn locate(
     let file = |at: &[&str]| names().filter(|name| parts(name).eq(at.iter().copied())).min();
     let folder = |at: &[&str]| match at {
         [] | [.., ".."] => true,
-        ["tmp" | "dev" | "home"] if absolute => true,
+        ["tmp" | "dev" | "home" | "var" | "run"] if absolute => true,
+        ["var", "tmp" | "lock"] | ["dev", "shm"] | ["run", "lock"] if absolute => true,
         _ => names().any(|name| {
             let mut rest = parts(name);
             at.iter().all(|part| rest.next() == Some(part)) && rest.next().is_some()
@@ -492,9 +499,13 @@ fn locate(
         Some(_) if slash => Err(ENOTDIR),
         Some(name) => Ok(name.clone()),
         None if !create => Err(ENOENT),
-        // Only root may make a file in `/` and `/home`.
-        None if absolute && matches!(at[..], [_] | ["home", _]) => Err(EACCES),
-        None => Ok(path.to_string()),
+        None => match at[..] {
+            // Only root may make a file in these.
+            [_] | ["home" | "var" | "run", _] if absolute => Err(EACCES),
+            ["dev", name] if absolute && !DEVICES.contains(&name) => Err(EACCES),
+            // `./x.txt` and `out/../x.txt` are x.txt.
+            _ => Ok(format!("{}{}", if absolute { "/" } else { "" }, at.join("/"))),
+        },
     }
 }
 
@@ -526,8 +537,9 @@ pub(crate) fn open_vfs(
         return Err(EMFILE);
     }
 
-    // `locate` compares the path with every name, however long.
-    ctx.mem.note_host_work(ctx.vfs.keys().map(|name| name.len() as u64).sum());
+    // `locate` compares each part of the path with every name, however long.
+    let names: u64 = ctx.vfs.keys().map(|name| name.len() as u64).sum();
+    ctx.mem.note_host_work(path.split('/').count() as u64 * names);
     let path = locate(ctx.vfs, path, writable, create)?;
     if !ctx.vfs.contains_key(&path) {
         // File-count wall: a create loop could otherwise insert entries
@@ -777,6 +789,10 @@ mod tests {
             ("../x.txt", ENOENT, 3),
             ("../../x.txt", ENOENT, 3),
             ("/tmp/x.txt", ENOENT, 3),
+            ("/var/tmp/x.txt", ENOENT, 3),
+            ("/dev/shm/x.txt", ENOENT, 3),
+            ("/run/lock/x.txt", ENOENT, 3),
+            ("/var/lock/x.txt", ENOENT, 3),
             ("f.txt", 3, 3),
             ("./f.txt", 3, 3),
             (".//f.txt", 3, 3),
@@ -788,6 +804,8 @@ mod tests {
             ("../nodir/x.txt", ENOENT, ENOENT),
             ("/nodir/x.txt", ENOENT, ENOENT),
             ("/tmp/nodir/x.txt", ENOENT, ENOENT),
+            ("/dev/nodir/x.txt", ENOENT, ENOENT),
+            ("/var/nodir/x.txt", ENOENT, ENOENT),
             ("~/x.txt", ENOENT, ENOENT),
             ("out/../x.txt", ENOENT, ENOENT),
             ("out/.", ENOENT, ENOENT),
@@ -804,10 +822,16 @@ mod tests {
             ("..", EISDIR, EISDIR),
             ("/", EISDIR, EISDIR),
             ("/tmp", EISDIR, EISDIR),
+            ("/var/tmp", EISDIR, EISDIR),
+            ("/dev/shm", EISDIR, EISDIR),
             // Only root may make a file here.
             ("/x.txt", ENOENT, EACCES),
             ("//x.txt", ENOENT, EACCES),
             ("/home/x.txt", ENOENT, EACCES),
+            ("/dev/x.txt", ENOENT, EACCES),
+            ("/dev/shm/../x.txt", ENOENT, EACCES),
+            ("/var/x.txt", ENOENT, EACCES),
+            ("/run/x.txt", ENOENT, EACCES),
         ] {
             for (flags, answer) in [(O_WRONLY, plain), (O_WRONLY | O_CREAT, creating)] {
                 let (got, names) = open(&["f.txt"], path, flags);
@@ -830,6 +854,24 @@ mod tests {
         // The server has home folders, so a file can be made in one here.
         assert_eq!(open(&[], "/home/me/x.txt", O_WRONLY | O_CREAT).0, 3);
         assert_eq!(open(&["/home/me/f.txt"], "/home/me/f.txt/x", O_WRONLY | O_CREAT).0, ENOTDIR);
+    }
+
+    #[test]
+    fn a_new_file_is_kept_under_its_plain_name() {
+        for (path, name) in [
+            ("./x.txt", "x.txt"),
+            ("out/../x.txt", "x.txt"),
+            (".//out/./x.txt", "out/x.txt"),
+            ("out/../../x.txt", "../x.txt"),
+            ("/tmp//x.txt", "/tmp/x.txt"),
+            // Linux opens its devices. Here they are plain files.
+            ("/dev/null", "/dev/null"),
+            ("/dev/stdout", "/dev/stdout"),
+        ] {
+            let mut names = vec![name.to_string(), "out/f.txt".to_string()];
+            names.sort();
+            assert_eq!(open(&["out/f.txt"], path, O_WRONLY | O_CREAT), (3, names), "`{path}`");
+        }
     }
 
     #[test]
