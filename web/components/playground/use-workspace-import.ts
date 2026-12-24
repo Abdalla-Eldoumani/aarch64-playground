@@ -68,6 +68,7 @@ export function useWorkspaceImport({
   checks,
   openProgram,
   fileProgram,
+  withTheirs,
   setArgsText,
   toast,
   onPhone,
@@ -83,6 +84,7 @@ export function useWorkspaceImport({
   | "checks"
   | "openProgram"
   | "fileProgram"
+  | "withTheirs"
   | "setArgsText"
   | "loadProgram"
 > & {
@@ -109,7 +111,10 @@ export function useWorkspaceImport({
       body !== (name === "main.asm" ? loadedSourceRef.current : loadedFilesRef.current.get(name)),
     [],
   );
-  const fits = useCallback((next: NextProgram) => canReplace(openProgram(), next), [openProgram]);
+  const fits = useCallback(
+    (next: NextProgram, open = openProgram()) => canReplace(open, next, withTheirs),
+    [openProgram, withTheirs],
+  );
 
   const handleImport = useCallback(
     (target: ImportTarget, body: string) => {
@@ -216,10 +221,10 @@ export function useWorkspaceImport({
       const { name, body } = tab;
       if (body.trim() === "" || body === fileStub(name)) return true;
       const open = openProgram();
-      const next = { source, files: extraFiles.filter((f) => f !== tab) };
-      const listed = readRecents().find((e) => e.kept && isWithin(open, e));
-      const filed = { ...(listed ?? open), kept: true };
-      const room = canReplace(filed, next);
+      const files = extraFiles.filter((f) => f !== tab);
+      const next = { source, files, site: openProgram(files).site };
+      const filed = readRecents().find((e) => e.kept && isWithin(open, e)) ?? open;
+      const room = fits(next, filed);
       if (!room && !window.confirm(`Remove ${name}? ${NO_ROOM} To keep it, press Cancel and export the program first.`)) {
         return false;
       }
@@ -227,19 +232,21 @@ export function useWorkspaceImport({
       if (room) toast.show(`removed ${name}. the program with it is under "recent"`, onPhone);
       return true;
     },
-    [source, extraFiles, openProgram, fileProgram, toast, onPhone],
+    [source, extraFiles, openProgram, fileProgram, fits, toast, onPhone],
   );
 
   // Ctrl+Z on a program as it was loaded brings back the main.asm before it.
-  // The list may have given up its own copy of the loaded one to make room.
+  // The list may have given up its own copy of the loaded one to make room. It
+  // takes only the room there is now. False when that is too little and the
+  // list has `text`: then the saved program can stay the loaded one's copy.
   const fileBeforeUndo = useCallback(
-    (text: string) => {
+    (text: string): boolean => {
       const open = openProgram();
-      if (!open.kept || !loadedSourcesRef.current.has(source)) return;
-      if (readRecents().some((e) => e.kept && e.body === source)) return;
-      fileProgram(open, { source: text, files: extraFiles });
+      if (open.site || !loadedSourcesRef.current.has(source)) return true;
+      const isListed = (body: string) => readRecents().some((e) => e.kept && e.body === body);
+      return isListed(source) || fileProgram(open) || !isListed(text);
     },
-    [source, extraFiles, openProgram, fileProgram],
+    [source, openProgram, fileProgram],
   );
 
   // A load replacing edits made since the last load or import asks first.
@@ -274,10 +281,10 @@ export function useWorkspaceImport({
 
   // Everything the entry holds comes back. The args box restores what it last
   // saw with this main.asm, which another entry may share, so this entry's
-  // args are written there first.
+  // args are written there first. An example nobody changed is still the site's.
   const openRecent = useCallback(
-    ({ body, files, args = savedArgs(body), launch, stem }: RecentEntry) => {
-      const payload = { source: body, files, args, launch: decodeLaunch(launch), stem, kept: true };
+    ({ body, files, args = savedArgs(body), launch, stem, site }: RecentEntry) => {
+      const payload = { source: body, files, args, launch: decodeLaunch(launch), stem, site, kept: !site };
       if (!loadProgramWithConfirm(payload)) return;
       saveArgs(body, args);
       setArgsText(args);
