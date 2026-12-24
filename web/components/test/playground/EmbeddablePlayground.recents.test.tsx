@@ -460,6 +460,27 @@ describe("a full store and a recent program", () => {
     expect(read("recent")[0].files).toHaveLength(2);
   });
 
+  it("counts a program typed in place of an example as the student's own once nothing of the example is left", async () => {
+    const example = "// find the largest\n        .text\nmain:   mov     w0, 0           // the largest so far\n        ret\n";
+    const stemOf = (next: string) => {
+      act(() => editorProps.current!.onChange(next, true));
+      act(() => handle.loadProgram({ source: "// next\n" }));
+      const { stem } = read("recent")[0];
+      act(() => handle.loadProgram({ source: example, stem: "find-max" }));
+      return stem;
+    };
+    const handle = await open();
+    act(() => handle.loadProgram({ source: example, stem: "find-max" }));
+    expect(stemOf(`// my try\n${example}`)).toBe("find-max");
+    expect(stemOf("// homework 1\nmain:   mov     w0, 0           // the largest so far\n")).toBe("find-max");
+    // What any two programs share says nothing.
+    expect(stemOf("// homework 2\n        .text\nmain:   mov     w0, 0\n        ret\n")).toBeUndefined();
+    // Emptied, and taken back with Ctrl+Z: it is a try of the example again.
+    act(() => editorProps.current!.onChange("", true));
+    act(() => editorProps.current!.onChange(example, true, true));
+    expect(stemOf(`${example}// and mine\n`)).toBe("find-max");
+  });
+
   it("gives up nothing the page last said is listed when the open program grows", async () => {
     put("recent", [entry("older", 500)]);
     put("files", HELPER);
