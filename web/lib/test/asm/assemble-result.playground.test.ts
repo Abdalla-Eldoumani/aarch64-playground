@@ -62,20 +62,26 @@ const succeeded = (instruction_count: number) => ({
   error: undefined,
   error_line: undefined,
   instruction_count,
+  mistake: undefined,
 });
 
-const failed = (error: string, error_line?: number) => ({
+/** A refusal in parts, and as the terminal prints it. */
+const failed = (line: number, [column, length]: [number, number], what: string, server?: string, fix?: string) => ({
   success: false,
-  error,
-  error_line,
+  error: server ? `${server}\n${what}` : what,
+  error_line: line,
   instruction_count: 0,
+  mistake: { line, column, length, what, fix, server },
 });
 
-const UNKNOWN_IFDEF = "unsupported m4 construct: ifdef";
+const UNKNOWN_IFDEF = "Unsupported m4 construct: ifdef.";
 
-const NO_MAIN =
-  "undefined reference to `main'\nno line defines `main:`, where every program starts: " +
-  "add `.global main` and then `main:` above the first instruction";
+const NO_MAIN: Parameters<typeof failed> = [
+  0,
+  [0, 0],
+  "Every program starts at `main`, and no line here is called that: write `.global main` and then `main:` above the first instruction.",
+  "undefined reference to `main'",
+];
 
 const LOADS = [
   { name: "assemble_and_load", load: (emu: EmulatorInstance, source: string) => emu.assemble_and_load(source) },
@@ -101,7 +107,13 @@ describe.each(LOADS)("$name", ({ load }) => {
   it("names the line of an instruction it cannot encode", () => {
     withEmulator((emu) => {
       expect(load(emu, hosted("        add     x0, x1"))).toStrictEqual(
-        failed("ADD/SUB takes 3 operands, or 4 with a shift modifier (add x0, x1, x2, lsl #3)", 5),
+        failed(
+          5,
+          [21, 2],
+          "`add` takes three operands, the first for the result: write `add x0, x0, x1`.",
+          "comma expected between operands at operand 3 -- `add x0,x1'",
+          "x0, x1",
+        ),
       );
     });
   });
@@ -109,7 +121,9 @@ describe.each(LOADS)("$name", ({ load }) => {
   // An m4 construct the playground does not run: m4's message, at its line.
   it("names the line of an m4 construct it does not run", () => {
     withEmulator((emu) => {
-      expect(load(emu, "define(x, `abc')\nifdef(FOO, bar)\n" + hosted(""))).toStrictEqual(failed(UNKNOWN_IFDEF, 2));
+      expect(load(emu, "define(x, `abc')\nifdef(FOO, bar)\n" + hosted(""))).toStrictEqual(
+        failed(2, [1, 15], UNKNOWN_IFDEF),
+      );
     });
   });
 
@@ -117,7 +131,13 @@ describe.each(LOADS)("$name", ({ load }) => {
   it("names the line of a string with no closing quote", () => {
     withEmulator((emu) => {
       expect(load(emu, hosted('        .string "abc'))).toStrictEqual(
-        failed('unterminated string literal: no closing " before the end of the line (write \\n for a newline)', 5),
+        failed(
+          5,
+          [17, 4],
+          'This text has no closing quote: put a `"` at its end, on the same line (`\\n` stands for a new line in it).',
+          "Warning: unterminated string; newline inserted",
+          '"abc"',
+        ),
       );
     });
   });
@@ -126,7 +146,7 @@ describe.each(LOADS)("$name", ({ load }) => {
   // not a missing one.
   it("reports line 0 for a program with no main", () => {
     withEmulator((emu) => {
-      expect(load(emu, "        .text\nfoo:    ret\n")).toStrictEqual(failed(NO_MAIN, 0));
+      expect(load(emu, "        .text\nfoo:    ret\n")).toStrictEqual(failed(...NO_MAIN));
     });
   });
 
@@ -147,7 +167,7 @@ describe.each(LOADS)("$name", ({ load }) => {
     withEmulator((emu) => {
       expect(load(emu, LOADED)).toStrictEqual(succeeded(6));
       emu.step();
-      expect(load(emu, "mov x0, 5\nadd x1, x0, 2\n")).toStrictEqual(failed(NO_MAIN, 0));
+      expect(load(emu, "mov x0, 5\nadd x1, x0, 2\n")).toStrictEqual(failed(...NO_MAIN));
       expect(emu.get_pc()).toBe(BigInt(CODE_BASE + 4));
       expect(Array.from(emu.get_line_map())).toEqual([]);
       expect(Array.from(emu.frame_layout())).toEqual(NO_FRAME_LAYOUT);
@@ -160,20 +180,21 @@ describe.each(LOADS)("$name", ({ load }) => {
     withEmulator((emu) => {
       expect(load(emu, "mov x0, 5\nfrob x1, x0\n")).toStrictEqual(
         failed(
-          "unknown mnemonic `frob' -- `frob x1,x0'\n" +
-            "check the spelling, or look it up in the instruction reference to see whether the playground implements it",
           2,
+          [1, 4],
+          "There is no instruction called `frob` here. Check the spelling, or look it up in the instruction reference.",
+          "unknown mnemonic `frob' -- `frob x1,x0'",
         ),
       );
     });
   });
 
-  // On the bare-metal path only an assembler error carries a line: an m4
-  // error arrives as its whole text, with no line.
+  // m4's words as they are, with no "error at line 2" in them: the line has
+  // its own place.
   it("gives a bare-metal m4 error its whole text and no line", () => {
     withEmulator((emu) => {
       expect(load(emu, "mov x0, 5\nifdef(FOO, bar)\n")).toStrictEqual(
-        failed(`preprocess error at line 2: ${UNKNOWN_IFDEF}`),
+        failed(2, [1, 15], UNKNOWN_IFDEF),
       );
     });
   });
@@ -270,12 +291,15 @@ describe("assemble_and_load_with_args", () => {
     withEmulator((emu) => {
       // 24 bytes of pointers (argv[0], argv[1], NULL), "./program\0" (10),
       // then 5,000 letters and their NUL (5,001).
-      expect(emu.assemble_and_load_with_args(LOADED, ["a".repeat(5000)])).toStrictEqual(
-        failed(
+      expect(emu.assemble_and_load_with_args(LOADED, ["a".repeat(5000)])).toStrictEqual({
+        success: false,
+        error:
           "the arguments need 5035 bytes, more than the 4 KiB the playground reserves for argv. " +
-            "Shorten the args box above the editor, or pass fewer arguments",
-        ),
-      );
+          "Shorten the args box above the editor, or pass fewer arguments",
+        error_line: undefined,
+        instruction_count: 0,
+        mistake: undefined,
+      });
       expect(Array.from(emu.get_line_map())).toEqual(LOADED_LINE_MAP);
       expect(Array.from(emu.frame_layout())).toEqual(NO_FRAME_LAYOUT);
     });
@@ -305,7 +329,7 @@ describe("m4_expand", () => {
     withEmulator((emu) => {
       expect(emu.m4_expand("mov x0, 1\nifdef(FOO, bar)\n")).toStrictEqual({
         success: false,
-        error: UNKNOWN_IFDEF,
+        error: "unsupported m4 construct: ifdef",
         error_line: 2,
       });
     });
