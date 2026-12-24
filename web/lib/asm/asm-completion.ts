@@ -50,7 +50,7 @@ const FP_VIEWS = ["b", "h", "s", "d", "q", "v"];
 const REGISTERS: Suggestion[] = [
   ...Array.from({ length: 31 }, (_, i) => `x${i}`),
   ...Array.from({ length: 31 }, (_, i) => `w${i}`),
-  "sp", "xzr", "wzr", "fp", "lr",
+  "sp", "wsp", "xzr", "wzr", "fp", "lr",
   ...FP_VIEWS.flatMap((v) => Array.from({ length: 32 }, (_, i) => `${v}${i}`)),
 ].map((name) => ({ label: name, kind: "register", detail: "register" }));
 

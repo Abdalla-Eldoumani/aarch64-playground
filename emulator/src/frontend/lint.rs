@@ -14,6 +14,8 @@
 //!     follows the same rules (verified against the course toolchain),
 //!     so each of those spots gets a loud warning naming what the
 //!     rewrite does, because it is almost never what the author meant.
+//!   * A division by zero and a shift by 64 or more, which GAS builds with
+//!     a warning of its own.
 //!
 //! Everything here is heuristic and fails open: an offset that cannot be
 //! folded to a constant, or any write to sp the tracker does not model,
@@ -25,7 +27,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::expr::evaluate;
-use super::lexer::lex;
+use super::lexer::{lex, TokenKind};
 use super::m4;
 use super::pipeline::is_branch_mnemonic;
 
@@ -44,9 +46,11 @@ pub fn lint(source: &str) -> Vec<LintWarning> {
         return Vec::new();
     };
     let mut warnings = Vec::new();
-    frame_balance(&expanded, &mut warnings);
-    // The frame walk counts m4's output lines, which a macro body spanning
-    // lines pushes past the editor's.
+    let symbols = fold_assignments(&expanded);
+    frame_balance(&expanded, &symbols, &mut warnings);
+    made_up_numbers(&expanded, &symbols, &mut warnings);
+    // Both count m4's output lines, which a macro body spanning lines pushes
+    // past the editor's.
     for w in &mut warnings {
         w.line = expanded.line_map.get(w.line.wrapping_sub(1)).copied().unwrap_or(w.line);
     }
@@ -312,11 +316,38 @@ pub(crate) struct FunctionSegment {
     lines: Vec<(usize, String)>,
 }
 
-fn frame_balance(expanded: &m4::Expanded, warnings: &mut Vec<LintWarning>) {
-    let symbols = fold_assignments(expanded);
+fn frame_balance(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Vec<LintWarning>) {
     let segments = split_functions(&expanded.text);
     for segment in &segments {
-        analyze_segment(segment, &symbols, warnings);
+        analyze_segment(segment, symbols, warnings);
+    }
+}
+
+/// Lines with an expression whose number GAS makes up, and warns about. Only
+/// a number or a name right after the operator is looked at.
+fn made_up_numbers(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Vec<LintWarning>) {
+    for (index, line) in expanded.text.lines().enumerate() {
+        if !line.contains(['/', '%', '<', '>']) {
+            continue;
+        }
+        let Ok(tokens) = lex(line, 1) else { continue };
+        for pair in tokens.windows(2) {
+            let right = match &pair[1].kind {
+                TokenKind::IntLit(n) => Some(*n),
+                TokenKind::Ident(name) => symbols.get(name).copied(),
+                _ => None,
+            };
+            let message = match (&pair[0].kind, right) {
+                (TokenKind::Slash | TokenKind::Percent, Some(0)) => {
+                    "this divides by zero, and the assembler divides by 1 instead: check the number after the operator"
+                }
+                (TokenKind::LShift | TokenKind::RShift, Some(n)) if !(0..64).contains(&n) => {
+                    "a shift takes 0 to 63, and the assembler makes this one 0: check the number after the operator"
+                }
+                _ => continue,
+            };
+            warnings.push(LintWarning { line: index + 1, message: message.to_string() });
+        }
     }
 }
 
@@ -1145,5 +1176,24 @@ ret
             );
         }
         assert!(is_reserved_name("pc"), "`pc` is the lint-only extra");
+    }
+
+    /// GNU as 2.42 warns about the first four lines, and about no other.
+    #[test]
+    fn a_division_by_zero_and_a_shift_past_63_are_named() {
+        let source = "\
+ZERO = 0
+BIG = 64
+A = 7 / 0
+        mov     x0, 7 % ZERO
+        mov     x0, 1 << BIG
+        mov     x0, 1 >> 64
+        mov     x0, 8 / 2 << 3   // 8 / 0
+        ldr     x0, =fmt
+fmt:    .string \"7 / 0\"
+";
+        let warnings = lint(source);
+        let said: Vec<(usize, bool)> = warnings.iter().map(|w| (w.line, w.message.contains("divides by zero"))).collect();
+        assert_eq!(said, [(3, true), (4, true), (5, false), (6, false)], "{warnings:?}");
     }
 }

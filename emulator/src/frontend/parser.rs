@@ -919,6 +919,8 @@ fn stringify_tokens_space(tokens: &[Token]) -> String {
             TokenKind::Bang => out.push('!'),
             TokenKind::LShift => out.push_str("<<"),
             TokenKind::RShift => out.push_str(">>"),
+            TokenKind::Less => out.push('<'),
+            TokenKind::Greater => out.push('>'),
             TokenKind::LParen => out.push('('),
             TokenKind::RParen => out.push(')'),
             TokenKind::LBracket => out.push('['),

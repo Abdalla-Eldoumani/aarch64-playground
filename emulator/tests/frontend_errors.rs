@@ -160,9 +160,9 @@ fn a_broken_equate_reports_its_own_line_and_cause() {
     assert!(msg.contains("cont"), "message was: {msg}");
     assert!(msg.contains("line 3"), "message was: {msg}");
 
-    let src = ".text\nmain:\nsize = 1 / 0\nmov x0, 1\nret\n";
+    let src = ".text\nmain:\nsize = (1 + 2\nmov x0, 1\nret\n";
     let msg = assemble_err(src);
-    assert!(msg.contains("division by zero"), "message was: {msg}");
+    assert!(msg.contains("expected closing paren"), "message was: {msg}");
 }
 
 #[test]
@@ -304,7 +304,8 @@ fn an_adr_target_past_the_signed_range_is_out_of_range() {
 
 #[test]
 fn a_branch_to_a_symbol_past_the_signed_range_is_out_of_reach() {
-    // The distance to the target used to overflow before the reach check.
+    // The distance to the target used to overflow before the reach check. A
+    // constant is itself the distance, as in GAS.
     let mut failures = Vec::new();
     for (op, name) in [
         ("b", "b"),
@@ -317,7 +318,7 @@ fn a_branch_to_a_symbol_past_the_signed_range_is_out_of_reach() {
         // Caught one by one so a single run names every encoder that panics.
         match std::panic::catch_unwind(|| assemble_err(&src)) {
             Ok(msg)
-                if msg.contains(&format!("{name} target is out of reach (9223372036850581504 bytes away"))
+                if msg.contains(&format!("{name} target is out of reach (-9223372036854775808 bytes away"))
                     && msg.contains("line 5") => {}
             Ok(msg) => failures.push(format!("{op}: message was: {msg}")),
             Err(_) => failures.push(format!("{op}: panicked")),
@@ -347,14 +348,14 @@ fn a_typod_macro_name_in_an_operand_names_the_symbol() {
         msg.contains("is not defined anywhere in this program"),
         "message was: {msg}"
     );
-    // Division by zero keeps its own diagnosis on the same path.
+    // A missing number keeps its own diagnosis on the same path.
     let msg = assemble_err(".text
 .global main
 main:
-mov x0, #(5 / 0)
+mov x0, #(5 + )
 ret
 ");
-    assert!(msg.contains("zero"), "message was: {msg}");
+    assert!(msg.contains("unexpected `)` in this expression"), "message was: {msg}");
 }
 
 /// GNU as wants a comma after the name ("expected comma after \"FOO\"").
@@ -656,6 +657,9 @@ fn symbol_plus_offset_resolves_into_the_middle_of_an_object() {
                adrp x5, .LC0+19-4\n\
                add  x5, x5, :lo12:.LC0+19-4\n\
                ldrb w6, [x1]\n\
+               adrp x7, .\n\
+               add  x7, x7, :lo12:.\n\
+               adr  x9, .\n\
                mov x8, 93\n\
                svc 0\n";
     let mut cpu = Cpu::new();
@@ -670,6 +674,7 @@ fn symbol_plus_offset_resolves_into_the_middle_of_an_object() {
     assert_eq!(cpu.regs.read_gpr(4, true), base + 19, "adr takes the addend too");
     assert_eq!(cpu.regs.read_gpr(5, true), base + 15, "a negative addend subtracts");
     assert_eq!(cpu.regs.read_gpr(6, false), 115, "index 19 of the string is 's'");
+    assert_eq!(cpu.regs.read_gpr(7, true) + 4, cpu.regs.read_gpr(9, true), "`.` is the line it stands on");
 }
 
 #[test]

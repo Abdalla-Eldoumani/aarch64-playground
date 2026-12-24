@@ -20,6 +20,8 @@ pub enum SectionKind {
 }
 
 impl SectionKind {
+    pub const ALL: [SectionKind; 4] = [SectionKind::Text, SectionKind::Data, SectionKind::Rodata, SectionKind::Bss];
+
     /// Default base address for this section. The fixed per-section layout
     /// used by `Cpu::load_sections`.
     pub fn default_base(self) -> u64 {
