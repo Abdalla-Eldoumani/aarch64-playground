@@ -34,7 +34,17 @@ const example = async (page) => {
   await where.press(page, "run").catch(() => {});
   return performance.now() - from;
 };
+// Opens the phone playground's menu sheet, closes it and presses Run, as the check of an example does.
+const menu = async (page) => {
+  await where.ready(page);
+  await page.evaluate(() => (window.frames_ = []));
+  const from = performance.now();
+  await where.args(page);
+  await where.press(page, "run");
+  return performance.now() - from;
+};
 const CASES = {
+  "menu-phone": [phone, "/playground", menu],
   "example-phone": [phone, "/playground", example],
   "home-phone": [phone, "/"],
   "home-wide": [wide, "/"],
@@ -76,7 +86,7 @@ async function once(css) {
     page.setDefaultTimeout(20000);
     await page.goto(site + address, { waitUntil: "load" });
     const press = act ? await act(page) : 0;
-    await page.waitForTimeout(2500);
+    await page.waitForTimeout(Number(process.env.WAIT ?? 2500));
     const frames = await page.evaluate(() => window.frames_);
     return { press: Math.round(press), longest: Math.max(0, ...frames.map(([ms]) => ms)), stopped: frames.reduce((sum, [ms]) => sum + ms, 0), frames };
   } finally {
