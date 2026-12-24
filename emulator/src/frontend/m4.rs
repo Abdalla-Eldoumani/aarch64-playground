@@ -860,6 +860,16 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
 /// both m4 passes, the bare-program path, the linker and the lint. One inside
 /// a string or character literal is content.
 pub(crate) fn strip_comment(line: &str) -> &str {
+    up_to_comment(line, hash_opens_comment)
+}
+
+/// The line up to its first `#`, wherever that is but in a literal.
+pub(super) fn up_to_hash(line: &str) -> &str {
+    up_to_comment(line, |_| true)
+}
+
+/// `hash_opens` says from the text before a `#` whether the line ends there.
+fn up_to_comment(line: &str, hash_opens: fn(&[u8]) -> bool) -> &str {
     let bytes = line.as_bytes();
     let mut in_string = false;
     let mut in_char = false;
@@ -898,7 +908,7 @@ pub(crate) fn strip_comment(line: &str) -> &str {
                 return &line[..i];
             }
             b';' => return &line[..i],
-            b'#' if hash_opens_comment(&bytes[..i]) => return &line[..i],
+            b'#' if hash_opens(&bytes[..i]) => return &line[..i],
             _ => {}
         }
         i += 1;
