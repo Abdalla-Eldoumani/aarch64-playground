@@ -75,11 +75,20 @@ A few suites are worth knowing by name:
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
 - `operand_shapes`: which registers and numbers each instruction takes. The
-  3,655 lines in `emulator/tests/operand-shapes.txt` are grouped under the
+  4,634 lines in `emulator/tests/operand-shapes.txt` are grouped under the
   answer GNU `as` 2.42 gives each one. A line it builds must build here, and a
   line it refuses must be refused here in the same words, with one line of
-  advice under them. An instruction the advice says to write must build too.
-  The file is written from the assembler's output, never by hand.
+  advice under them. An instruction the advice says to write must build too,
+  and following the advice must give the value the refused line meant without
+  writing over a register the line names. The file is written from the
+  assembler's output, never by hand.
+- `gnu_spellings`: the less common ways to write an instruction, such as
+  `bics`, `mov x0, x1, lsl 2`, `fmov d0, .5` or a shift amount that is a
+  sum, and where a branch or `adr` goes when its target is a sum with a label
+  in it. `emulator/tests/gnu-spellings.txt` has the 32-bit word GNU `as` 2.42
+  writes for each line and what the line does to one fixed state under qemu,
+  with the carry flag clear and set. The emulator must match all three. The
+  file is written from the two tools' output, never by hand.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the

@@ -28,8 +28,8 @@ pub(super) fn encode_log_reg(ops: &[&str], opc: u8, n: bool, ln: usize) -> Resul
 }
 
 /// Encode `BIC Xd, Xn, Xm` (bit clear: `Xd = Xn & ~Xm`). AND-shifted-register
-/// with the N bit set; AArch64 has no BIC-immediate, so a `#imm` third
-/// operand gets a plain-language error instead of a register-parse failure.
+/// with the N bit set; AArch64 has no BIC-immediate, so GAS writes one as an
+/// AND with the number inverted.
 pub(super) fn encode_bic(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // The vector BIC takes either an immediate or a third register, and
     // unlike the general-register one it does have an immediate form.
@@ -42,10 +42,8 @@ pub(super) fn encode_bic(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             "BIC takes 3 operands, or 4 with a shift modifier (bic x0, x1, x2, lsl #1)",
         );
     }
-    let op3 = ops[2].trim();
-    if op3.starts_with('#') || op3.starts_with('\'') || op3.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-')
-    {
-        return asm_err(ln, "BIC takes a register, not an immediate; use AND with the inverted mask");
+    if ops.len() == 3 && is_immediate(ops[2]) {
+        return encode_log_imm(ops, INVERTED, ln);
     }
     encode_log_reg(ops, 0b00, true, ln)
 }
@@ -97,10 +95,18 @@ pub(super) fn encode_bitfield_alias(
         | (immr << 16) | (imms << 10) | ((rn as u32) << 5) | (rd as u32))
 }
 
+/// `BFC Rd, #lsb, #width`, the BFI that inserts zeros.
+pub(super) fn encode_bfc(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
+    let &[rd, lsb, width] = ops else {
+        return asm_err(ln, "BFC requires 3 operands: Rd, #lsb, #width");
+    };
+    let zr = if parse_register(rd, ln)?.1 { "xzr" } else { "wzr" };
+    encode_bitfield_alias(&[rd, zr, lsb, width], "BFC", 0b01, BitfieldForm::Insert, ln)
+}
+
 /// Encode `ROR Rd, Rn, #shift` and `ROR Rd, Rn, Rm`. The immediate form is
 /// the EXTR alias GAS emits (an EXTR whose two sources are both Rn); the
-/// register form is RORV, which shares the dp2 variable-shift space with
-/// LSLV/LSRV/ASRV.
+/// register form is RORV.
 pub(super) fn encode_ror(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 3 {
         return asm_err(ln, "ROR requires 3 operands: Rd, Rn, #shift or Rm");
@@ -129,10 +135,20 @@ pub(super) fn encode_ror(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             | ((rn as u32) << 16) | ((amount as u32) << 10) | ((rn as u32) << 5) | (rd as u32));
     }
 
-    // RORV: the dp2 variable-shift form, opcode 001011.
-    let (rm, _) = parse_register(op3, ln)?;
-    Ok((sf_bit << 31) | (0b0011010110 << 21) | ((rm as u32) << 16)
-        | (0b001011 << 10) | ((rn as u32) << 5) | (rd as u32))
+    encode_shift_by_register(ops, 3, ln)
+}
+
+/// LSLV, LSRV, ASRV and RORV (`shift` 0 to 3), by those names or as the
+/// register form of LSL, LSR, ASR and ROR: sf_0_S=0_11010110_Rm_0010_op2_Rn_Rd.
+pub(super) fn encode_shift_by_register(ops: &[&str], shift: u32, ln: usize) -> Result<u32, EmuError> {
+    let &[rd, rn, rm] = ops else {
+        return asm_err(ln, "shift requires 3 operands");
+    };
+    let (rd, sf) = parse_register(rd, ln)?;
+    let (rn, _) = parse_register(rn, ln)?;
+    let (rm, _) = parse_register(rm, ln)?;
+    Ok((u32::from(sf) << 31) | (0b0011010110 << 21) | ((rm as u32) << 16)
+        | (0b0010 << 12) | (shift << 10) | ((rn as u32) << 5) | (rd as u32))
 }
 
 /// Encode `EXTR Rd, Rn, Rm, #lsb`: bits lsb and up of the pair Rn:Rm.
@@ -176,19 +192,34 @@ pub(super) fn encode_mvn(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 /// bitmask-immediate form based on the third operand's shape. `opc`
 /// follows the ARM encoding's opc field: 00=AND, 01=ORR, 10=EOR, 11=ANDS.
 pub(super) fn encode_log_dispatch(ops: &[&str], opc: u8, ln: usize) -> Result<u32, EmuError> {
-    if ops.len() == 3 {
-        let op3 = ops[2].trim();
-        if op3.starts_with('#')
-            || op3.starts_with('\'')
-            || op3.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-')
-        {
-            let (rd, sf) = parse_register(ops[0], ln)?;
-            let (rn, _) = parse_register(ops[1], ln)?;
-            let value = parse_immediate(op3, ln)? as u64;
-            return encode_log_imm_fields(rn, rd, value, sf, opc as u32, ln);
-        }
+    if ops.len() == 3 && is_immediate(ops[2]) {
+        return encode_log_imm(ops, opc as u32, ln);
     }
     encode_log_reg(ops, opc, false, ln)
+}
+
+/// The immediate form of AND, ORR, EOR, ANDS and BIC.
+fn encode_log_imm(ops: &[&str], opc: u32, ln: usize) -> Result<u32, EmuError> {
+    let (rd, sf) = parse_register(ops[0], ln)?;
+    let (rn, _) = parse_register(ops[1], ln)?;
+    let value = parse_immediate(ops[2], ln)? as u64;
+    encode_log_imm_fields(rn, rd, value, sf, opc)
+        .ok_or_else(|| not_a_pattern(["and", "orr", "eor", "ands", "bic"][opc as usize], ops, ln))
+}
+
+/// The refusal of a number no logical instruction can hold, in GAS's words.
+fn not_a_pattern(name: &str, ops: &[&str], ln: usize) -> EmuError {
+    let number = ops[ops.len() - 1].trim_start_matches('#');
+    let spare = spare_register(ops, parse_register(ops[0], ln).is_ok_and(|(_, x)| x));
+    let mut advice = format!(
+        "{name} takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and {number} is not one: put it \
+         in a register first, with `ldr {spare}, ={number}`, and use that"
+    );
+    // With a register last, no logical instruction writes sp.
+    if is_sp_name(ops[0]) {
+        advice.push_str(&format!(", with the result in it too, then `mov {}, {spare}`", ops[0]));
+    }
+    gas_refusal(ln, &format!("immediate out of range at operand {}", ops.len()), name, ops, &advice)
 }
 
 pub(super) fn encode_tst(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
@@ -205,50 +236,42 @@ pub(super) fn encode_tst(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         let new_ops = [zr, ops[0], ops[1], ops[2]];
         return encode_log_reg(&new_ops, 0b11, false, ln);
     }
-    let op2 = ops[1].trim();
     // Immediate form: emit ANDS-immediate with Rd=ZR.
-    if op2.starts_with('#') || op2.starts_with('\'') || op2.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-')
-    {
-        let value = parse_immediate(op2, ln)? as u64;
-        return encode_log_imm_fields(rn, 31, value, sf, 0b11, ln);
+    if is_immediate(ops[1]) {
+        let value = parse_immediate(ops[1], ln)? as u64;
+        return encode_log_imm_fields(rn, 31, value, sf, 0b11).ok_or_else(|| not_a_pattern("tst", ops, ln));
     }
     let zr = if sf { "XZR" } else { "WZR" };
     let new_ops = [zr, ops[0], ops[1]];
     encode_log_reg(&new_ops, 0b11, false, ln)
 }
 
+/// `encode_log_imm_fields`'s `opc` for BIC: an AND that keeps the bits the
+/// number does not have.
+pub(super) const INVERTED: u32 = 0b100;
+
+/// A number as a register of `sf`'s width holds it. GAS takes a negative or
+/// an inverted one for a w register (`and w0, w1, ~1`), whose top half is
+/// all ones, and refuses any other that does not fit 32 bits.
+pub(super) fn register_bits(value: u64, sf: bool) -> Option<u64> {
+    match value >> 32 {
+        _ if sf => Some(value),
+        0 | 0xFFFF_FFFF => Some(value & 0xFFFF_FFFF),
+        _ => None,
+    }
+}
+
 /// Emit a logical immediate encoding: `AND/ORR/EOR/ANDS Rd, Rn, #imm`.
-/// `opc` is 00=AND, 01=ORR, 10=EOR, 11=ANDS. The value must be a valid
-/// ARM64 bitmask immediate per `decode_bitmask_imm`; arbitrary constants
-/// (e.g. `#3` in 32-bit mode) round-trip, pathological ones (all zeros /
-/// all ones / non-replicating patterns) are rejected loudly.
-pub(super) fn encode_log_imm_fields(
-    rn: u8,
-    rd: u8,
-    value: u64,
-    sf: bool,
-    opc: u32,
-    ln: usize,
-) -> Result<u32, EmuError> {
-    // GAS truncates a negative or inverted logical immediate to the operand
-    // width (`and w0, w1, #~1` is `#0xfffffffe`); without the mask the
-    // sign-extended 64-bit value can never be a valid 32-bit pattern and
-    // the error quoted a number the student never wrote.
-    let value = if sf { value } else { value & 0xFFFF_FFFF };
-    let (n_bit, immr, imms) = crate::decoder::encode_bitmask_imm(value, sf)
-        .ok_or_else(|| {
-            asm_error(
-                ln,
-                &format!(
-                    "{value:#x} is not a valid bitmask immediate (AND/ORR/EOR take only \
-                     repeating-bit patterns; load the constant with mov/ldr = first)"
-                ),
-            )
-        })?;
+/// `opc` is 00=AND, 01=ORR, 10=EOR, 11=ANDS, or `INVERTED`. The value must be a valid
+/// ARM64 bitmask immediate per `decode_bitmask_imm`; all zeros, all ones and
+/// patterns that do not repeat are not, and give `None`.
+pub(super) fn encode_log_imm_fields(rn: u8, rd: u8, value: u64, sf: bool, opc: u32) -> Option<u32> {
+    let bits = register_bits(if opc == INVERTED { !value } else { value }, sf)?;
+    let (n_bit, immr, imms) = crate::decoder::encode_bitmask_imm(bits, sf)?;
     let sf_bit: u32 = if sf { 1 } else { 0 };
     let n_enc: u32 = if n_bit { 1 } else { 0 };
-    Ok((sf_bit << 31)
-        | (opc << 29)
+    Some((sf_bit << 31)
+        | ((opc & 0b11) << 29)
         | (0b100100 << 23)
         | (n_enc << 22)
         | ((immr as u32) << 16)
@@ -312,32 +335,21 @@ pub(super) fn encode_shift(ops: &[&str], shift_type: u8, ln: usize) -> Result<u3
             | ((rn as u32) << 5) | (rd as u32));
     }
 
-    // register form: variable shifts go through LSLV/LSRV/ASRV (dp2 instrs).
-    // LSLV layout: sf_0_S=0_11010110_Rm_0010_00_Rn_Rd
-    let (rm, _) = parse_register(op3, ln)?;
-    let opcode: u32 = match shift_type {
-        0 => 0b001000, // LSLV
-        1 => 0b001001, // LSRV
-        2 => 0b001010, // ASRV
-        _ => {
-            return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
-        }
-    };
-    Ok((sf_bit << 31) | (0b0011010110 << 21) | ((rm as u32) << 16)
-        | (opcode << 10) | ((rn as u32) << 5) | (rd as u32))
+    encode_shift_by_register(ops, u32::from(shift_type), ln)
 }
 
 /// Encode `sxtb`/`sxth`/`sxtw`/`uxtb`/`uxth Rd, Wn`. These are SBFM/UBFM
-/// aliases with `immr = 0` and `imms` fixed per width (7/15/31). The
-/// destination width picks the 64- vs 32-bit form (and the N bit, which
-/// tracks `sf` for these encodings).
+/// aliases with `immr = 0` and `imms` fixed per width (7/15/31). An x
+/// destination picks the 64-bit form (and its N bit) of the signed ones;
+/// a zero-extension is always the 32-bit one, which clears the top half.
 #[allow(clippy::identity_op)] // zero fields kept to document the full encoding layout
 pub(super) fn encode_extend(ops: &[&str], signed: bool, imms: u8, ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 2 {
         return asm_err(ln, "sign/zero extend requires 2 operands");
     }
-    let (rd, sf) = parse_register(ops[0], ln)?;
+    let (rd, x) = parse_register(ops[0], ln)?;
     let (rn, _) = parse_register(ops[1], ln)?;
+    let sf = x && signed;
     let opc: u32 = if signed { 0b00 } else { 0b10 }; // SBFM vs UBFM
     let sf_bit = if sf { 1u32 } else { 0 };
     let n_bit = if sf { 1u32 } else { 0 };
@@ -405,10 +417,9 @@ mod tests {
     use crate::cpu::Cpu;
 
     #[test]
-    fn bic_and_mvn_refuse_an_immediate_source() {
-        // Both are register-only aliases; the shifted-register arity fix
-        // must not have opened a door to an immediate GAS would refuse.
-        rejects(assemble("BIC X0, X1, #1"), "use AND with the inverted mask");
+    fn bic_takes_a_number_and_mvn_does_not() {
+        assert_eq!(assemble("BIC X0, X1, #1").unwrap(), assemble("AND X0, X1, #-2").unwrap());
+        rejects(assemble("BIC W0, W1, #5"), "immediate out of range at operand 3 -- `bic W0,W1,#5'");
         rejects(assemble("MVN X0, #1"), "write `mov x9, 1`, then `mvn X0, x9`");
         assert!(assemble("BIC X0, X1, X2, LSL #1").is_ok());
         assert!(assemble("MVN X0, X1, LSL #2").is_ok());
@@ -575,7 +586,7 @@ mod tests {
         assert_eq!(x, 0x927F_F820);
         // A genuinely invalid pattern names the remedy.
         let err = assemble("AND W0, W1, #0x12345").unwrap_err();
-        assert!(err.to_string().contains("mov"), "was: {err}");
+        assert!(err.to_string().contains("ldr w9, =0x12345"), "was: {err}");
     }
 
     // -- sign / zero extension --
@@ -785,12 +796,6 @@ mod tests {
         cpu.run_until_break(40).unwrap();
         assert_eq!(cpu.regs.read_gpr(3, true), 0x0E01_0E01_0E01_0E01);
         assert_eq!(cpu.regs.read_gpr(4, true), 0xFC03_FC03_FC03_FC03);
-    }
-
-    #[test]
-    fn assemble_bic_rejects_immediate() {
-        rejects(assemble("BIC X0, X1, #0xF0"), "use AND with the inverted mask");
-        rejects(assemble("BIC W0, W1, 15"), "use AND with the inverted mask");
     }
 
     #[test]

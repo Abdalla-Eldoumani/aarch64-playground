@@ -449,7 +449,7 @@ jobs:
           - browser: webkit
             areas: program running
           - browser: webkit
-            areas: leaving site sizes tools
+            areas: leaving site sizes spellings tools
     steps:
       - uses: actions/checkout@v7
 

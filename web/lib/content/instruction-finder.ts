@@ -20,9 +20,9 @@ export type FinderGroupId =
 // Data processing mixes two ideas a student keeps apart; these are the
 // bitwise, shift, bitfield and extend rows, the rest is arithmetic.
 const LOGIC_AND_SHIFTS: ReadonlySet<string> = new Set([
-  "and", "ands", "orr", "eor", "mvn", "bic", "orn", "eon", "clz", "cls", "rbit",
-  "rev", "rev16", "rev32", "lsl", "lsr", "asr", "ror", "extr", "sbfx", "sxtb",
-  "sxth", "sxtw", "uxtb", "uxth", "uxtw", "ubfx", "bfi", "bfxil", "ubfiz", "sbfiz",
+  "and", "ands", "orr", "eor", "mvn", "bic", "bics", "orn", "eon", "clz", "cls", "rbit",
+  "rev", "rev16", "rev32", "lsl", "lsr", "asr", "ror", "lslv", "lsrv", "asrv", "rorv", "extr", "sbfx", "sxtb",
+  "sxth", "sxtw", "uxtb", "uxth", "uxtw", "ubfx", "bfi", "bfc", "bfxil", "ubfiz", "sbfiz",
 ]);
 
 export const FINDER_GROUPS: readonly { id: FinderGroupId; label: string }[] = [

@@ -8,7 +8,8 @@ use super::*;
 /// relative). The label resolves against the absolute symbol table; for
 /// `adrp` the displacement is computed between the 4 KiB page of the
 /// instruction and the page of the target, then encoded as the 21-bit
-/// immediate the decoder shifts back left by 12.
+/// immediate the decoder shifts back left by 12. A number is an address to
+/// `adrp` and a distance from here to `adr`, as in GAS.
 pub(super) fn encode_adr(
     ops: &[&str], adrp: bool, pc: u64, labels: &HashMap<String, u64>, ln: usize,
 ) -> Result<u32, EmuError> {
@@ -17,11 +18,9 @@ pub(super) fn encode_adr(
     }
     let (rd, _) = parse_register(ops[0], ln)?;
     let target = ops[1].trim();
-    let target_addr = if target.starts_with('#')
-        || target.starts_with('-')
-        || target.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
-        parse_immediate(target, ln)? as u64
+    let target_addr = if is_immediate(target) {
+        let number = parse_immediate(target, ln)? as u64;
+        if adrp { number } else { pc.wrapping_add(number) }
     } else {
         *labels
             .get(target)
@@ -179,10 +178,7 @@ fn resolve_branch_target(
     labels: &HashMap<String, u64>,
     ln: usize,
 ) -> Result<i64, EmuError> {
-    if target.starts_with('#')
-        || target.starts_with('-')
-        || target.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
+    if is_immediate(target) {
         parse_immediate(target, ln)
     } else {
         // Labels in the cpsc 355 corpus are lowercase; the frontend

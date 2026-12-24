@@ -509,7 +509,7 @@ const referenceSeeds: ReferenceSeed[] = [
   {
     mnemonic: "mov",
     category: "Data processing",
-    syntax: "mov xd, xn / mov xd, #imm / mov xd, sp / mov vd.T, vn.T",
+    syntax: "mov xd, xn / mov xd, xn, lsl #n / mov xd, #imm / mov xd, sp / mov vd.T, vn.T",
     example: `mov     x9, 42                  // x9 = 42
 mov     x10, x9                 // copy: x10 = 42 too`,
     gotchas: [
@@ -619,6 +619,27 @@ sbc     x14, x12, x13           // high half = 1 - 0 - 1 = 0`,
 mov     x10, 3
 cmp     x9, x10                 // 5 >= 3, so c is set: no borrow
 sbcs    x11, x9, x10            // x11 = 5 - 3 - 0 = 2, and nzcv updated`,
+  },
+  {
+    mnemonic: "ngc",
+    category: "Data processing",
+    syntax: "ngc xd, xm",
+    example: `mov     x9, 5                   // the low half of a 128-bit 5
+mov     x10, 0                  // and its high half
+negs    x11, x9                 // low half = -5, and it borrows: c clears
+ngc     x12, x10                // high half = 0 - 0 - 1 = -1`,
+    gotchas: [
+      "it reads the carry flag, so it follows a `negs`. to negate one register on its own, use `neg`.",
+    ],
+  },
+  {
+    mnemonic: "ngcs",
+    category: "Data processing",
+    syntax: "ngcs xd, xm",
+    example: `mov     x9, 5
+mov     x10, 0
+negs    x11, x9                 // low half = -5, and c clears
+ngcs    x12, x10                // high half = -1, and n is set: the whole number is negative`,
   },
   {
     mnemonic: "mul",
@@ -816,13 +837,26 @@ mvn     w10, w9                 // every bit flipped: w10 = 0xfffffff0`,
   {
     mnemonic: "bic",
     category: "Data processing",
-    syntax: "bic xd, xn, xm / bic vd.T, vn.T, vm.T (8b / 16b) / bic vd.T, #imm8",
+    syntax: "bic xd, xn, xm / bic xd, xn, #imm / bic vd.T, vn.T, vm.T (8b / 16b) / bic vd.T, #imm8",
     example: `mov     w9, 0xff
 mov     w10, 0x0f
-bic     w11, w9, w10            // clear w10's bits out of w9: w11 = 0xf0`,
+bic     w11, w9, w10            // clear w10's bits out of w9: w11 = 0xf0
+bic     w12, w9, 1              // clear bit 0: w12 = 0xfe`,
     gotchas: [
-      "register form only: there is no bic with an immediate. clear a constant mask with `and` and the inverted bits instead.",
-      "does not set flags; pair with `tst` when the cleared result drives a branch.",
+      "a number has to be a repeating bit pattern, as `and` needs: the assembler writes `bic w12, w9, 1` as `and` with the number inverted.",
+      "does not set flags; `bics` does.",
+    ],
+  },
+  {
+    mnemonic: "bics",
+    category: "Data processing",
+    syntax: "bics xd, xn, xm",
+    example: `mov     w9, 0xf0
+mov     w10, 0xff
+bics    w11, w9, w10            // every set bit cleared: w11 = 0 and z is set
+cset    w12, eq                 // w12 = 1`,
+    gotchas: [
+      "registers only: `bic` takes a number and `bics` does not.",
     ],
   },
   {
@@ -928,6 +962,42 @@ asr     w10, w9, 2              // w10 = -8: asr copies the sign bit down`,
 ror     x10, x9, 4              // the low nibble wraps to the top`,
   },
   {
+    mnemonic: "lslv",
+    category: "Data processing",
+    syntax: "lslv xd, xn, xm",
+    example: `mov     w9, 3
+mov     w10, 4
+lslv    w11, w9, w10            // w11 = 48: the amount comes from w10`,
+    gotchas: [
+      "`lsl w11, w9, w10` is the same instruction. `lslv` takes no number: write `lsl` for a fixed amount.",
+      "the amount counts modulo the width: shifting a w register by 32 leaves it as it was.",
+    ],
+  },
+  {
+    mnemonic: "lsrv",
+    category: "Data processing",
+    syntax: "lsrv xd, xn, xm",
+    example: `mov     w9, 48
+mov     w10, 4
+lsrv    w11, w9, w10            // w11 = 3: the same as lsr w11, w9, w10`,
+  },
+  {
+    mnemonic: "asrv",
+    category: "Data processing",
+    syntax: "asrv xd, xn, xm",
+    example: `mov     w9, -32
+mov     w10, 2
+asrv    w11, w9, w10            // w11 = -8: the same as asr w11, w9, w10`,
+  },
+  {
+    mnemonic: "rorv",
+    category: "Data processing",
+    syntax: "rorv xd, xn, xm",
+    example: `mov     w9, 0xf
+mov     w10, 4
+rorv    w11, w9, w10            // w11 = 0xf0000000: the same as ror w11, w9, w10`,
+  },
+  {
     mnemonic: "extr",
     category: "Data processing",
     syntax: "extr xd, xn, xm, #lsb / extr wd, wn, wm, #lsb",
@@ -1017,6 +1087,16 @@ bfi     w9, w10, 4, 4           // merge at bit 4: w9 = 0xffc0`,
     ],
     encoding: encBfm,
     encodedAsm: "bfi w19, w20, 8, 4",
+  },
+  {
+    mnemonic: "bfc",
+    category: "Data processing",
+    syntax: "bfc xd, #lsb, #width",
+    example: `mov     w9, 0xffff
+bfc     w9, 4, 8                // clear 8 bits from bit 4: w9 = 0xf00f`,
+    gotchas: [
+      "the destination is read before it is written: every bit outside the field keeps its old value.",
+    ],
   },
   {
     mnemonic: "bfxil",
@@ -1347,9 +1427,82 @@ ldur    d3, [sp, 4]             // d3 = 2.0
 add     sp, sp, 16`,
   },
   {
+    mnemonic: "ldurb",
+    category: "Memory",
+    syntax: "ldurb wt, [xn, #imm]",
+    example: `mov     w9, 0x1ff
+sub     sp, sp, 16
+sturb   w9, [sp, 3]             // the low byte: 0xff
+ldurb   w10, [sp, 3]            // w10 = 0xff, zero-extended
+add     sp, sp, 16`,
+    gotchas: [
+      "the offset runs from -256 to 255. `ldrb` takes the same offsets and larger ones, and picks this encoding for a negative one.",
+    ],
+  },
+  {
+    mnemonic: "sturb",
+    category: "Memory",
+    syntax: "sturb wt, [xn, #imm]",
+    example: `mov     w9, 0x1ff
+sub     sp, sp, 16
+sturb   w9, [sp, 3]             // one byte to memory: 0xff
+ldurb   w10, [sp, 3]            // w10 = 0xff
+add     sp, sp, 16`,
+  },
+  {
+    mnemonic: "ldurh",
+    category: "Memory",
+    syntax: "ldurh wt, [xn, #imm]",
+    example: `mov     w9, -2
+sub     sp, sp, 16
+sturh   w9, [sp, 3]             // two bytes at an odd offset
+ldurh   w10, [sp, 3]            // w10 = 0xfffe, zero-extended
+add     sp, sp, 16`,
+  },
+  {
+    mnemonic: "sturh",
+    category: "Memory",
+    syntax: "sturh wt, [xn, #imm]",
+    example: `mov     w9, -2
+sub     sp, sp, 16
+sturh   w9, [sp, 3]             // the low halfword: 0xfffe
+ldurh   w10, [sp, 3]            // w10 = 0xfffe
+add     sp, sp, 16`,
+  },
+  {
+    mnemonic: "ldursb",
+    category: "Memory",
+    syntax: "ldursb wt/xt, [xn, #imm]",
+    example: `mov     w9, -5
+sub     sp, sp, 16
+sturb   w9, [sp, 3]
+ldursb  w10, [sp, 3]            // w10 = -5: the sign came back
+add     sp, sp, 16`,
+  },
+  {
+    mnemonic: "ldursh",
+    category: "Memory",
+    syntax: "ldursh wt/xt, [xn, #imm]",
+    example: `mov     w9, -300
+sub     sp, sp, 16
+sturh   w9, [sp, 3]
+ldursh  w10, [sp, 3]            // w10 = -300, sign-extended
+add     sp, sp, 16`,
+  },
+  {
+    mnemonic: "ldursw",
+    category: "Memory",
+    syntax: "ldursw xt, [xn, #imm]",
+    example: `mov     w9, -5
+sub     sp, sp, 16
+stur    w9, [sp, 3]
+ldursw  x10, [sp, 3]            // x10 = -5 across all 64 bits
+add     sp, sp, 16`,
+  },
+  {
     mnemonic: "ldnp",
     category: "Memory",
-    syntax: "ldnp st1, st2, [xn, #imm] / dt1, dt2 / qt1, qt2",
+    syntax: "ldnp xt1, xt2, [xn, #imm] / wt1, wt2 / st1, st2 / dt1, dt2 / qt1, qt2",
     example: `fmov    d1, 2.0
 fmov    d2, 3.0
 sub     sp, sp, 16
@@ -1364,7 +1517,7 @@ add     sp, sp, 16`,
   {
     mnemonic: "stnp",
     category: "Memory",
-    syntax: "stnp st1, st2, [xn, #imm] / dt1, dt2 / qt1, qt2",
+    syntax: "stnp xt1, xt2, [xn, #imm] / wt1, wt2 / st1, st2 / dt1, dt2 / qt1, qt2",
     example: `fmov    d1, 2.0
 fmov    d2, 3.0
 sub     sp, sp, 16
@@ -1619,13 +1772,14 @@ cset    w9, ne                  // w9 = 1`,
   {
     mnemonic: "fcvt",
     category: "Floating point",
-    syntax: "fcvt dd, sn / fcvt sd, dn",
+    syntax: "fcvt dd, sn / fcvt sd, dn / fcvt hd, sn / fcvt hd, dn / fcvt sd, hn / fcvt dd, hn",
     example: `fmov    s0, 2.5                 // a float, in the register's low 32 bits
 fcvt    d1, s0                  // widen: d1 = 2.5 exactly
 fcvtzs  x9, d1                  // x9 = 2`,
     gotchas: [
       "printf takes doubles, never floats: widen with `fcvt d0, s0` before `bl printf`, or the printed value is garbage.",
       "narrowing `fcvt s0, d0` rounds to the nearest float; wide doubles lose precision on the way down.",
+      "an h register holds a 16-bit float, with about three decimal digits. no other scalar arithmetic takes one: widen it with `fcvt s0, h0` first.",
     ],
   },
   {
@@ -3857,7 +4011,7 @@ add     sp, sp, #32`,
  * one list; FlagEffect's panel covers only the compares it can model.
  */
 export const NZCV_WRITERS: ReadonlySet<string> = new Set([
-  "adds", "subs", "adcs", "sbcs", "ands", "negs",
+  "adds", "subs", "adcs", "sbcs", "ngcs", "ands", "bics", "negs",
   "cmp", "cmn", "tst", "ccmp", "ccmn", "fcmp", "fcmpe", "fccmp", "fccmpe",
 ]);
 

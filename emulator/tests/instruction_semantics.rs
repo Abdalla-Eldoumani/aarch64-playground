@@ -722,6 +722,74 @@ fn sp_takes_lsl_as_the_extended_form_gas_emits() {
     }
 }
 
+/// Beside sp, GNU as takes the extend from the second register's width when
+/// the line names none: `add x0, sp, w1` is `add x0, sp, w1, uxtw`. Each
+/// word is what `aarch64-linux-gnu-as` 2.42 emits for the line.
+#[test]
+fn a_w_register_beside_sp_is_widened_by_uxtw_as_gas_does() {
+    use aarch64_emulator::assembler::assemble;
+
+    for (src, expected) in [
+        ("add x0, sp, w1", 0x8B21_43E0u32),
+        ("adds x0, sp, w1", 0xAB21_43E0),
+        ("sub x0, sp, w1", 0xCB21_43E0),
+        ("subs x0, sp, w1", 0xEB21_43E0),
+        ("cmp sp, w1", 0xEB21_43FF),
+        ("cmn sp, w1", 0xAB21_43FF),
+        ("subs xzr, sp, w1", 0xEB21_43FF),
+        ("add sp, x1, w2", 0x8B22_403F),
+        ("sub sp, x1, w2", 0xCB22_403F),
+        ("add sp, sp, w1", 0x8B21_43FF),
+        ("sub sp, sp, w1", 0xCB21_43FF),
+        ("add x0, sp, wzr", 0x8B3F_43E0),
+        ("add x0, sp, w1, lsl 0", 0x8B21_43E0),
+        ("add x0, sp, w1, uxtw", 0x8B21_43E0),
+        // An x register keeps its 64 bits.
+        ("add x0, sp, x1", 0x8B21_63E0),
+        ("sub x0, sp, x1", 0xCB21_63E0),
+        ("cmp sp, x1", 0xEB21_63FF),
+        ("add sp, x1, x2", 0x8B22_603F),
+    ] {
+        let got = assemble(src).unwrap_or_else(|e| panic!("{src}: {e}"));
+        assert_eq!(got[0], expected, "{src}: got {:#010x}, GAS emits {expected:#010x}", got[0]);
+    }
+}
+
+/// The top half of the second register never counts beside sp when the line
+/// names its w half, and always does when it names the x one. Under
+/// qemu-aarch64 the program leaves the same differences and flags.
+#[test]
+fn a_w_register_beside_sp_adds_its_low_32_bits() {
+    let cpu = run(
+        r#"
+        .text
+        .global main
+main:   mov     x19, sp
+        ldr     x1, =0x7000000100000010 // w1 is 16
+        add     x20, sp, w1
+        sub     x20, x20, x19           // 16
+        sub     x21, sp, w1
+        sub     x21, x19, x21           // 16
+        add     x22, sp, x1
+        sub     x22, x22, x19           // all of x1
+        sub     sp, sp, w1
+        mov     x23, sp
+        add     sp, sp, w1
+        sub     x23, x19, x23           // 16
+        ldr     x2, =0xffffffff00000000 // w2 is 0
+        cmp     sp, w2
+        cset    x24, hi                 // sp is above 0
+        cmp     sp, x2
+        cset    x25, hi                 // and below x2
+        mov     w0, 0
+        mov     x8, 93
+        svc     0
+"#,
+    );
+    let left: Vec<u64> = (20..=25).map(|r| cpu.regs.read_gpr(r, true)).collect();
+    assert_eq!(left, [16, 16, 0x7000_0001_0000_0010, 16, 1, 0]);
+}
+
 /// Register 31 means sp in the extended form, so beside sp a shifted xzr
 /// would read or write sp. GNU as 2.42 refuses xzr as the first source
 /// and as the destination of add and sub; the flag-setting forms keep
