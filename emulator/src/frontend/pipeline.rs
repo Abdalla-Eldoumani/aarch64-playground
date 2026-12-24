@@ -7,13 +7,13 @@
 //! knows keeps working. `ldr xN, =expr` is handled here because that
 //! encoder does not accept `=` in an operand.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::assembler::{self, Named};
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
 use crate::errors::EmuError;
-use crate::frontend::directives::{not_in_bss, NON_ZERO_IN_BSS};
-use crate::frontend::expr::{evaluate, evaluate_placed, Placed};
+use crate::frontend::directives::{is_cut, not_in_bss, wider, NON_ZERO_IN_BSS};
+use crate::frontend::expr::{evaluate, evaluate_placed, right_operand, Placed};
 use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
 use crate::frontend::parser::parse;
@@ -93,6 +93,11 @@ fn symbol_at(
 
 /// What the definitions of one equate make of it at 1-based source `line`.
 fn equate_at(runs: &[Vec<(usize, Placed)>], line: usize) -> Option<Placed> {
+    definition_at(runs, line).map(|(_, value)| value)
+}
+
+/// The definition a use at `line` takes, with its own line.
+fn definition_at(runs: &[Vec<(usize, Placed)>], line: usize) -> Option<(usize, Placed)> {
     // The last definition at or above `line` in each run; among runs, the
     // nearest line, and on a tie the later run, as it was recorded later.
     let mut best: Option<(usize, Placed)> = None;
@@ -106,7 +111,7 @@ fn equate_at(runs: &[Vec<(usize, Placed)>], line: usize) -> Option<Placed> {
     }
     // Above every definition: GAS resolves a forward reference to the
     // first binding the symbol receives.
-    best.or_else(|| first_equate(runs)).map(|(_, value)| value)
+    best.or_else(|| first_equate(runs))
 }
 
 /// The definition recorded first on the lowest line a name is defined on.
@@ -171,7 +176,7 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
         walks += 1;
         if walks == MAX_WALKS {
             return Err(err(
-                layout.waiting[0].line,
+                layout.waiting.first().map_or(0, |waiting| waiting.line),
                 "Infinite loop encountered whilst attempting to compute the addresses of symbols\n\
                  this size counts bytes that the line itself moves: write the number",
             ));
@@ -204,7 +209,8 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
 const MAX_WALKS: usize = 16;
 
 /// The operands of the lines that wait on a name from further down, by the
-/// line's section and its place there.
+/// line's section and its place there, and at the start of a file's part the
+/// widest alignment that a line in it writes with a name.
 type Sizes = HashMap<(SectionKind, usize), Vec<Option<i64>>>;
 
 fn seed_host_names(layout: &mut Layout, host: &HostTable) {
@@ -262,6 +268,9 @@ struct Layout<'a> {
     label_offsets: HashMap<String, u64>,
     /// What each `Item::Sized` came to in the placement walk, for pass 2.
     sized: HashMap<(SectionKind, usize), Item>,
+    /// The widest of the alignments among them, by the start of the file's
+    /// part they are in.
+    widest: HashMap<(SectionKind, usize), u64>,
     waiting: Vec<Waiting<'a>>,
     /// Absolute address of each `.text` instruction, in emission order.
     /// Pass 1d needs it to size a per-site literal pool slot for
@@ -274,6 +283,8 @@ struct Layout<'a> {
     /// `name = expr` assignments still waiting on a symbol, as
     /// (name, body, the address the line sits at, 1-based source line).
     assignments: Vec<(String, String, u64, usize)>,
+    /// The lines of the assignments that waited.
+    late: HashSet<usize>,
 }
 
 impl<'a> Layout<'a> {
@@ -293,11 +304,17 @@ impl<'a> Layout<'a> {
         if compares(tokens) && tokens.iter().any(|t| is_address(t, self, line)) {
             return false;
         }
-        tokens.iter().filter_map(name_of).all(|name| {
-            let equate = self.equates.get(name).and_then(|runs| first_equate(runs));
-            let defined = equate.map(|(at, _)| at).or_else(|| self.label_lines.get(name).copied());
-            defined.is_some_and(|at| at <= line)
-        })
+        tokens.iter().filter_map(name_of).all(|name| self.known(name, line))
+    }
+
+    /// Whether GAS has the value of a name by `line`. It has none for `A = N`
+    /// with `N` further down, however far below both `A` is used.
+    fn known(&self, name: &str, line: usize) -> bool {
+        let defined = match self.equates.get(name) {
+            Some(runs) => definition_at(runs, line).map(|(at, _)| at).filter(|at| !self.late.contains(at)),
+            None => self.label_lines.get(name).copied(),
+        };
+        defined.is_some_and(|at| at <= line)
     }
 
     /// A number a directive at `here` needs while GAS reads its line.
@@ -311,17 +328,24 @@ impl<'a> Layout<'a> {
         Err(err(line, &format!("bad or irreducible absolute expression\n{plain}")))
     }
 
-    /// GAS divides by 1 in place of a 0 it knows, and gives up on a name that
-    /// turns out to be 0 further down.
+    /// GAS divides by 1 in place of a 0 it has while it reads the line, and
+    /// gives up on one that a name from further down brings.
     fn no_zero_below(&self, tokens: &[Token], line: usize) -> Result<(), EmuError> {
-        for pair in tokens.windows(2) {
-            if let (TokenKind::Slash | TokenKind::Percent, TokenKind::Ident(name)) = (&pair[0].kind, &pair[1].kind) {
-                if self.place(name, line) == Some((0, 0)) && !self.knows(&pair[1..], line) {
-                    return Err(err(
-                        line,
-                        &format!("division by zero\n`{name}` is 0, from a line further down: divide by another number"),
-                    ));
-                }
+        for (at, token) in tokens.iter().enumerate() {
+            let divisor = &tokens[at + 1..];
+            if matches!(token.kind, TokenKind::Slash | TokenKind::Percent)
+                && right_operand(divisor, &|name| self.place(name, line)) == Some(0)
+                && right_operand(divisor, &|name| self.place(name, line).filter(|_| self.known(name, line))) != Some(0)
+            {
+                let later = divisor.iter().filter_map(name_of).find(|name| !self.known(name, line));
+                return Err(err(
+                    line,
+                    &format!(
+                        "division by zero\n`{}` has its value from a line further down, which makes this a division \
+                         by 0: divide by another number",
+                        later.unwrap_or("0")
+                    ),
+                ));
             }
         }
         Ok(())
@@ -329,7 +353,7 @@ impl<'a> Layout<'a> {
 
     /// The operands of the lines that waited, now that every name has a value.
     fn settle(&self) -> Result<Sizes, EmuError> {
-        let mut sizes = Sizes::new();
+        let mut sizes: Sizes = self.widest.iter().map(|(at, bytes)| (*at, vec![Some(*bytes as i64)])).collect();
         for Waiting { at, operands, here, line } in &self.waiting {
             let value = |tokens: &Vec<Token>| {
                 if tokens.is_empty() {
@@ -525,6 +549,17 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 layout.waiting.push(Waiting { at: key, operands, here, line });
             }
             sized = sizing.item(section, &values, line)?;
+            let parts = &prog.parts[at];
+            if let (Item::AlignToBytes { bytes, .. }, Some(part)) =
+                (&sized, parts.partition_point(|start| *start < key.1).checked_sub(1))
+            {
+                let widest = layout.widest.entry((section, parts[part])).or_default();
+                *widest = (*widest).max(*bytes);
+            }
+            layout.sized.insert(key, sized.clone());
+            &sized
+        } else if let Some(bytes) = widened(written, sizes, &key) {
+            sized = Item::AlignToBytes { bytes, max_skip: None, fill: None };
             layout.sized.insert(key, sized.clone());
             &sized
         } else {
@@ -589,6 +624,14 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
     Ok(layout)
 }
 
+/// The alignment that opens a file's part, when an earlier walk found one in
+/// the part that is written with a name.
+fn widened(item: &Item, sizes: &Sizes, at: &(SectionKind, usize)) -> Option<u64> {
+    let Item::AlignToBytes { bytes, .. } = item else { return None };
+    let widest = sizes.get(at)?.first().copied().flatten()?;
+    Some((*bytes).max(widest as u64))
+}
+
 /// Pass 1c: evaluate each `name = expr` assignment using its recorded
 /// `.` address. Do multiple rounds since later assignments can depend
 /// on earlier ones or on labels defined later in the same section.
@@ -611,6 +654,7 @@ fn resolve_equates(layout: &mut Layout) -> Result<(), EmuError> {
                 try_evaluate_at(body, *here, &layout.symbols, &layout.equates, &layout.label_offsets, *line)
             {
                 layout.no_zero_below(&lex(body, *line)?, *line)?;
+                layout.late.insert(*line);
                 record_equate(
                     name,
                     *line,
@@ -680,7 +724,8 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
                 if let Some((target_text, dot_relative, dest)) = extract_ldr_eq_operand(tokens) {
-                    if dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line) {
+                    let refused = dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line);
+                    if refused || layout.no_zero_below(tokens, *original_line).is_err() {
                         return Err(no_literal(prog, tokens, *original_line));
                     }
                     let here = if dot_relative { Some(pc) } else { None };
@@ -700,6 +745,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     continue;
                 }
                 if let Some((_, _, label_text)) = extract_ldr_label_load(tokens, prog) {
+                    layout.no_zero_below(tokens, *original_line)?;
                     // The label's address goes into the pool like an
                     // `ldr xN, =label` constant would; the two forms
                     // share a slot when both appear.
@@ -802,6 +848,20 @@ fn address_too_wide(width: usize, line: usize) -> EmuError {
     err(line, &format!("{words}\na label is an address, which takes 8 bytes: write it with `.dword`"))
 }
 
+/// The refusal of a number from further down that does not fit its slot. GAS
+/// writes one over 1000 in hex.
+fn too_large(value: i64, width: usize, line: usize) -> EmuError {
+    let shown = if value as u64 > 1000 { format!("{value:016x}") } else { value.to_string() };
+    let (s, wider) = (if width == 1 { "" } else { "s" }, wider(width));
+    err(
+        line,
+        &format!(
+            "value of {shown} too large for field of {width} byte{s}\n\
+             a line further down makes this number too large: make it smaller, or write it under `{wider}`"
+        ),
+    )
+}
+
 /// Pass 2: emit bytes for every section, then the literal pool.
 fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, EmuError> {
     // Name the pieces this pass reads, so the emission below says
@@ -827,7 +887,10 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
         let base = section.kind.default_base();
         let mut offset: u64 = 0;
         for (idx, item) in section.items.iter().enumerate() {
-            let item = if matches!(item, Item::Sized { .. }) { &layout.sized[&(section.kind, idx)] } else { item };
+            let item = match item {
+                Item::Sized { .. } | Item::AlignToBytes { .. } => layout.sized.get(&(section.kind, idx)).unwrap_or(item),
+                _ => item,
+            };
             match item {
                 Item::Label { .. } => {}
                 Item::Bytes(b) => {
@@ -885,6 +948,9 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             if placed.is_ok_and(|(_, start)| start != 0) {
                                 return Err(address_too_wide(*width, *original_line));
                             }
+                        }
+                        if is_cut(value, *width) && !layout.knows(group, *original_line) {
+                            return Err(too_large(value, *width, *original_line));
                         }
                         bytes.extend_from_slice(&value.to_le_bytes()[..*width]);
                     }
@@ -1241,9 +1307,10 @@ fn off_a_word(placed: Option<Placed>, line: usize) -> Result<(), EmuError> {
     Err(err(
         line,
         &format!(
-            "{server}\nthis loads from {} bytes into `{}`, and such a load needs a multiple of 4: put `.balign 4` \
+            "{server}\nthis loads from {} byte{} into `{}`, and such a load needs a multiple of 4: put `.balign 4` \
              above the data, or load its address with `ldr x9, =label` and then from `[x9]`",
             value - base,
+            if value - base == 1 { "" } else { "s" },
             section.name()
         ),
     ))
