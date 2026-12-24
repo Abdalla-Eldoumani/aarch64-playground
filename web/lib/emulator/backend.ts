@@ -191,6 +191,9 @@ class MainThreadBackend implements EmulatorBackend {
         onHeartbeat: () => this.notify(this.snapshot()),
       },
       maxSteps,
+      // Except on a way past sleeps: updates that come as fast as the page
+      // draws them keep React from ever drawing the page a link leads to.
+      until?.through ? { through: true, heartbeatIntervalMs: 250 } : undefined,
     );
     // Through notifyAndReturn like every other operation here: the hub
     // reads run state from snapshot events, and on the worker path the
