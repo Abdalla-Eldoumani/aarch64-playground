@@ -133,6 +133,17 @@ pub(super) fn spare_register(ops: &[&str], x: bool) -> String {
     format!("{}{number}", if x { 'x' } else { 'w' })
 }
 
+/// Whether a character is one of `set`. One type for every set: each type of
+/// pattern brings its own copy of every search it is used with.
+pub(crate) fn any_of(set: &'static str) -> impl Fn(char) -> bool + Copy {
+    move |c| set.contains(c)
+}
+
+/// Whether a list with a blank between its names has `name`.
+pub(crate) fn listed(names: &str, name: &str) -> bool {
+    names.as_bytes().split(|b| *b == b' ').any(|known| known == name.as_bytes())
+}
+
 /// Whether an operand is a number or a character rather than a name.
 pub(super) fn is_immediate(op: &str) -> bool {
     op.trim_start().starts_with(|c: char| c.is_ascii_digit() || matches!(c, '#' | '-' | '\''))
