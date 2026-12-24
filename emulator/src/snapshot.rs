@@ -9,32 +9,33 @@
 //!
 //! The ring keeps at most `capacity` frames and drops the oldest past that.
 //!
-//! A frame is taken on every step, so it holds the four large parts,
-//! registers, memory, the heap and the call stack, only as undo logs of
-//! what its step changed in them. A named save, which has to outlive any number of
+//! A frame is taken on every step, so it holds the five large parts,
+//! registers, memory, the heap, the call stack and the virtual files, only
+//! as undo logs of what its step changed in them. A named save, which has to outlive any number of
 //! later steps, holds them whole.
 
 use std::collections::{HashMap, VecDeque};
 
 use crate::cpu::{OpenFile, StdinSegment};
 use crate::frames::{CallStack, FrameUndo};
+use crate::hosted::files::{FileUndo, Files};
 use crate::hosted::CallRecord;
 use crate::hosted::heap::{HeapState, HeapUndo};
 use crate::memory::{MemUndo, Memory};
 use crate::registers::{RegUndo, RegisterFile};
 
-/// One step-back frame: the state before a step, with registers, memory
-/// and the heap as logs of what the step changed.
-pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo>;
+/// One step-back frame: the state before a step, with the large parts as
+/// logs of what the step changed.
+pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo, FileUndo>;
 
 /// One named save: the whole state.
-pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack>;
+pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack, Files>;
 
 /// Everything `Cpu::step_back` or a named save needs to restore, with
-/// registers, memory, the heap and the call stack in the forms `R`, `M`,
-/// `H` and `F` (see the module note).
+/// registers, memory, the heap, the call stack and the virtual files in the
+/// forms `R`, `M`, `H`, `F` and `V` (see the module note).
 #[derive(Clone, Default)]
-pub struct Snapshot<R, M, H, F> {
+pub struct Snapshot<R, M, H, F, V> {
     pub regs: R,
     pub mem: M,
     pub halted: bool,
@@ -46,7 +47,7 @@ pub struct Snapshot<R, M, H, F> {
     /// echoes it exactly once again.
     pub stdin_segments: VecDeque<StdinSegment>,
     pub stdin_closed: bool,
-    pub vfs: HashMap<String, Vec<u8>>,
+    pub vfs: V,
     pub open_files: HashMap<u32, OpenFile>,
     /// PRNG state behind the rand/srand stubs. Restored with the rest of
     /// the machine so step-back and replay reproduce the same draws.
@@ -221,7 +222,7 @@ mod tests {
 
     /// A blank snapshot of either form: a step-back frame where the ring
     /// takes it, a named save where `save_named` does.
-    fn empty_snap<R: Default, M: Default, H: Default, F: Default>() -> Snapshot<R, M, H, F> {
+    fn empty_snap<R: Default, M: Default, H: Default, F: Default, V: Default>() -> Snapshot<R, M, H, F, V> {
         Snapshot {
             regs: R::default(),
             mem: M::default(),
@@ -231,7 +232,7 @@ mod tests {
             stdin: Vec::new(),
             stdin_segments: VecDeque::new(),
             stdin_closed: false,
-            vfs: HashMap::new(),
+            vfs: V::default(),
             open_files: HashMap::new(),
             rand_state: crate::hosted::libc::RandState::default(),
             term: crate::cpu::TermState::default(),

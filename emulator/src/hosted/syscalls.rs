@@ -6,10 +6,9 @@
 //! VFS-backed file calls (openat, close, lseek), and the terminal set
 //! (ioctl, fcntl, nanosleep, clock_gettime, getrandom).
 
-use std::collections::HashMap;
-
 use crate::cpu::OpenFile;
 use crate::errors::EmuError;
+use crate::hosted::files::Files;
 use crate::hosted::printf::read_c_string;
 use crate::hosted::{HostContext, HostOutcome};
 
@@ -83,19 +82,16 @@ const MAX_GETRANDOM_BYTES: u64 = 1024;
 
 /// Largest size a virtual file may reach. Without it, an `lseek` to a huge
 /// offset followed by a one-byte `write` would resize the file to gigabytes
-/// and abort the allocator. The step-back ring clones the whole VFS every
-/// step (about 129x), so 4 MiB keeps its worst case near half a GiB while
-/// staying far above what course programs write.
+/// and abort the allocator. 4 MiB is far above what course programs write.
 pub const MAX_VFS_FILE_BYTES: usize = 4 * 1024 * 1024;
 
-/// Upper bound on the VFS as a whole. The per-file cap alone would let N
-/// files multiply the ring amplification N times over; the total holds the
-/// worst case to one cap's worth regardless of file count.
+/// Upper bound on the VFS as a whole, which each named save copies.
 pub const MAX_VFS_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 
-/// Upper bound on how many files `openat` may create. Course programs
-/// create one or two.
-pub const MAX_VFS_FILES: usize = 16;
+/// Upper bound on how many files there may be. Course programs create one or
+/// two. Half of them can be there already: the playground puts back the
+/// files that earlier runs wrote, 16 at most.
+pub const MAX_VFS_FILES: usize = 32;
 
 /// Most descriptors open at once. The file-count cap does not cover this:
 /// reopening one file in a loop grows `open_files`, and each entry copies
@@ -343,6 +339,7 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
             if total.saturating_add(growth) > MAX_VFS_TOTAL_BYTES {
                 return ENOSPC;
             }
+            ctx.file_log.note(ctx.vfs, &path, offset, bytes.len());
             let data = ctx
                 .vfs
                 .entry(path)
@@ -454,7 +451,7 @@ const DEVICES: [&str; 9] =
 /// program's, `/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock` (`/var/lock` is
 /// the same one there) and any home folder under `/home`.
 fn locate(
-    vfs: &HashMap<String, Vec<u8>>,
+    vfs: &Files,
     path: &str,
     writable: bool,
     create: bool,
@@ -548,10 +545,12 @@ pub(crate) fn open_vfs(ctx: &mut HostContext<'_>, path: &str, flags: u32) -> Res
         if ctx.vfs.len() >= MAX_VFS_FILES {
             return Err(ENOSPC);
         }
+        ctx.file_log.note(ctx.vfs, &path, 0, 0);
         ctx.vfs.insert(path.clone(), Vec::new());
     } else if only_new {
         return Err(EEXIST);
     } else if flags & O_TRUNC != 0 {
+        ctx.file_log.note(ctx.vfs, &path, 0, usize::MAX);
         ctx.vfs.insert(path.clone(), Vec::new());
     }
 

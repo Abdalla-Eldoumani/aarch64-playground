@@ -11,6 +11,7 @@ use crate::errors::EmuError;
 
 pub mod callback;
 pub mod ctype;
+pub mod files;
 pub mod heap;
 pub mod libc;
 pub mod math;
@@ -217,7 +218,9 @@ pub struct HostContext<'a> {
     /// terminal `< file` redirect): an empty stdin then means EOF, not
     /// "pause and wait for more".
     pub stdin_closed: bool,
-    pub vfs: &'a mut std::collections::HashMap<String, Vec<u8>>,
+    pub vfs: &'a mut files::Files,
+    /// Told of every change to `vfs` before it is made.
+    pub file_log: &'a mut files::FileLog,
     pub open_files: &'a mut std::collections::HashMap<u32, crate::cpu::OpenFile>,
     /// State for the rand/srand stubs. Lives on the `Cpu` (and in every
     /// snapshot) so draws are deterministic and replay-stable.

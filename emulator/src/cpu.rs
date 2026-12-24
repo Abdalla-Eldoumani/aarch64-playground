@@ -12,6 +12,7 @@ use crate::errors::{EmuError, MemAccess};
 use crate::executor::{self, ExecResult};
 use crate::frames::CallStack;
 use crate::frontend::sections::{align_padding, Item, Program};
+use crate::hosted::files::{FileLog, Files};
 use crate::hosted::{CallRecord, HostContext, HostOutcome, HostTable, Returns, MAIN_RETURN_ADDR};
 use crate::memory::Memory;
 use crate::registers::RegisterFile;
@@ -27,17 +28,16 @@ mod system;
 /// memory and the heap, so a frame costs about what its step changed.
 const SNAPSHOT_CAPACITY: usize = 128;
 
-/// Budget for the state a snapshot frame copies WHOLE: the virtual
-/// filesystem, the queued stdin, the open-file paths, and the qsort and
-/// bsearch calls in flight. Registers,
-/// memory and the heap go in as undo logs of what the step changed, but
-/// these are real copies taken on every step, so a program holding
-/// megabytes of them paid that price per instruction (100k steps with a
-/// 1 MiB virtual file took 51 s against 73 ms with none). Past the budget
-/// the ring stops recording, the same trade raw-mode terminal programs
-/// already make. A course program's files and typed input are a few
-/// hundred bytes, so step-back stays available for the programs students
-/// step through.
+/// Budget for the state a snapshot frame copies WHOLE: the queued stdin, the
+/// open-file paths, and the qsort and bsearch calls in flight. Registers,
+/// memory, the heap and the virtual files go in as undo logs of what the
+/// step changed, but these are real copies taken on every step, so a program
+/// holding megabytes of them would pay that price per instruction. Past the
+/// budget the ring stops recording, the same trade raw-mode terminal
+/// programs already make, and a step that writes over more than this of a
+/// file's own bytes ends the history. A course program's files and typed
+/// input are a few hundred bytes, so step-back stays available for the
+/// programs students step through.
 pub const MAX_SNAPSHOT_SIDE_BYTES: usize = 4096;
 
 /// Budget for what the ring's bulk memory undo logs, those past 64 KiB,
@@ -400,7 +400,9 @@ pub struct Cpu {
     pub exit_code: Option<i64>,
     /// Path to content map for the virtual filesystem the openat/read/write
     /// syscall family pokes at.
-    pub vfs: HashMap<String, Vec<u8>>,
+    pub vfs: Files,
+    /// What the running step changed in `vfs`, and how often it has changed.
+    pub file_log: FileLog,
     /// Open file descriptors keyed by fd number. fds 0/1/2 stay reserved
     /// for stdin/stdout/stderr; user opens begin at 3.
     pub open_files: HashMap<u32, OpenFile>,
@@ -541,7 +543,8 @@ impl Cpu {
             stdin_closed: false,
             blocked: false,
             exit_code: None,
-            vfs: HashMap::new(),
+            vfs: Files::new(),
+            file_log: FileLog::default(),
             open_files: HashMap::new(),
             rand_state: crate::hosted::libc::RandState::default(),
             term: TermState::default(),
@@ -620,6 +623,7 @@ impl Cpu {
     /// stops on its own once the side state it copies whole outgrows
     /// `MAX_SNAPSHOT_SIDE_BYTES`.
     fn capture_step_snapshot(&mut self) {
+        self.file_log.clear();
         if self.term.raw_mode || self.snapshots_paused || self.snapshot_side_bytes_exceeded() {
             // Not recording this step. Drop the frames recorded BEFORE
             // this stretch too: keeping them lets one `step_back` leap
@@ -666,9 +670,8 @@ impl Cpu {
                 *stdin_segments = self.stdin_segments.clone();
             }
             *stdin_closed = self.stdin_closed;
-            if !(vfs.is_empty() && self.vfs.is_empty()) {
-                *vfs = self.vfs.clone();
-            }
+            // Filled by `close_step_frame` only on a step that changes a file.
+            *vfs = Default::default();
             if !(open_files.is_empty() && self.open_files.is_empty()) {
                 *open_files = self.open_files.clone();
             }
@@ -707,8 +710,15 @@ impl Cpu {
         self.regs.finish_undo(&mut frame.regs);
         let logged = self.mem.finish_undo(&mut frame.mem);
         self.heap.finish_undo(&mut frame.heap);
+        if !self.file_log.undo.is_empty() {
+            frame.vfs = std::mem::take(&mut self.file_log.undo);
+        }
+        let too_much = frame.vfs.held() > MAX_SNAPSHOT_SIDE_BYTES;
         if let Some(held) = logged {
             self.snapshots.close_newest(held);
+        }
+        if too_much {
+            self.snapshots.clear();
         }
     }
 

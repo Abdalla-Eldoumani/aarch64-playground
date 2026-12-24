@@ -251,6 +251,7 @@ impl Cpu {
             stdin: &mut self.stdin,
             stdin_closed: self.stdin_closed,
             vfs: &mut self.vfs,
+            file_log: &mut self.file_log,
             open_files: &mut self.open_files,
             rand_state: &mut self.rand_state,
             term: &mut self.term,
