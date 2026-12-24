@@ -418,7 +418,6 @@ impl<'a> Reader<'a> {
         let of_the_line = [
             Self::stray_character,
             Self::open_string,
-            Self::of_m4,
             Self::nearly_define,
             Self::bare,
             Self::whole_word,
@@ -429,6 +428,10 @@ impl<'a> Reader<'a> {
             Self::empty_name,
             Self::cut_off,
         ];
+        // In GNU m4's order m4 refuses the word itself, and says more.
+        if let Some(text) = Some(plain).filter(|plain| !plain.contains("m4 ")).and_then(|_| self.of_m4()) {
+            return text;
+        }
         if let Some(text) = of_the_line.iter().find_map(|look| look(self)) {
             return self.sound(text);
         }
