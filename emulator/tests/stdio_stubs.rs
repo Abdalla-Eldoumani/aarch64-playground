@@ -107,6 +107,33 @@ done:
 }
 
 #[test]
+fn fopen_through_a_missing_folder_answers_null_and_makes_no_file() {
+    let source = r#"
+        .data
+name:   .string "out/scores.txt"
+mode_w: .string "w"
+fmt:    .string "%ld\n"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =name
+        ldr     x1, =mode_w
+        bl      fopen
+        mov     x1, x0
+        ldr     x0, =fmt
+        bl      printf
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+"#;
+    let mut cpu = run(source);
+    assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "0\n");
+    assert!(cpu.vfs.is_empty());
+}
+
+#[test]
 fn append_mode_continues_after_the_first_close() {
     let source = r#"
 define(fp, x29)
