@@ -396,8 +396,9 @@ draws the frames as they stood at that step.
   loading screen.
 - A file that a page loads on demand, the emulator's worker and wasm included,
   and that does not come is asked for again after 1, 3 and 6 seconds
-  (`web/lib/until-it-comes.ts`). Only then, or at once when the server answers
-  404, does the panel or the page that needs it show an error.
+  (`web/lib/until-it-comes.ts`). Only then does the panel or the page that
+  needs it show an error. When the server answers 404 the error comes at once,
+  except for the worker's script, whose address the browser does not tell.
 - A page that throws while drawing shows `web/app/error.tsx` (or
   `global-error.tsx` when the root layout fails), with a retry button and a
   short report to copy.
