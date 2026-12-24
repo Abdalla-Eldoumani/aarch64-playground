@@ -253,8 +253,8 @@ impl Layout {
             return false;
         }
         tokens.iter().filter_map(name_of).all(|name| {
-            let label = self.label_lines.get(name).copied();
-            let defined = label.or_else(|| first_equate(self.equates.get(name)?).map(|(at, _)| at));
+            let equate = self.equates.get(name).and_then(|runs| first_equate(runs));
+            let defined = equate.map(|(at, _)| at).or_else(|| self.label_lines.get(name).copied());
             defined.is_some_and(|at| at <= line)
         })
     }
