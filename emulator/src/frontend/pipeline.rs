@@ -270,7 +270,7 @@ struct Layout<'a> {
     sized: HashMap<(SectionKind, usize), Item>,
     /// The widest of the alignments among them, by the start of the file's
     /// part they are in.
-    widest: HashMap<(SectionKind, usize), u64>,
+    widest: Sizes,
     waiting: Vec<Waiting<'a>>,
     /// Absolute address of each `.text` instruction, in emission order.
     /// Pass 1d needs it to size a per-site literal pool slot for
@@ -353,7 +353,7 @@ impl<'a> Layout<'a> {
 
     /// The operands of the lines that waited, now that every name has a value.
     fn settle(&self) -> Result<Sizes, EmuError> {
-        let mut sizes: Sizes = self.widest.iter().map(|(at, bytes)| (*at, vec![Some(*bytes as i64)])).collect();
+        let mut sizes = self.widest.clone();
         for Waiting { at, operands, here, line } in &self.waiting {
             let value = |tokens: &Vec<Token>| {
                 if tokens.is_empty() {
@@ -554,7 +554,7 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 (&sized, parts.partition_point(|start| *start < key.1).checked_sub(1))
             {
                 let widest = layout.widest.entry((section, parts[part])).or_default();
-                *widest = (*widest).max(*bytes);
+                *widest = vec![(Some(*bytes as i64)).max(widest.first().copied().flatten())];
             }
             layout.sized.insert(key, sized.clone());
             &sized
