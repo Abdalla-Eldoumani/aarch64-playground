@@ -4,6 +4,7 @@ import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
+import { untilItComes } from "@/lib/until-it-comes";
 import type {
   AssembleResultPayload,
   Request,
@@ -16,6 +17,9 @@ import type {
 
 type SnapshotListener = (snap: StateSnapshot) => void;
 
+/** `address` is where its script comes from, which a browser's own worker does not tell. */
+type EmulatorWorker = Worker & { address?: string };
+
 /**
  * Promise-returning proxy over the emulator worker. Callers get back
  * an async surface mirroring the in-process EmulatorInstance, plus an
@@ -23,11 +27,12 @@ type SnapshotListener = (snap: StateSnapshot) => void;
  * (response snapshot or run-loop heartbeat).
  */
 export class WorkerClient implements EmulatorBackend {
-  private worker: Worker;
+  private worker: EmulatorWorker;
+  private disposed = false;
   private nextId = 1;
   private pending = new Map<
     number,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+    { msg: Request; resolve: (v: unknown) => void; reject: (e: Error) => void }
   >();
   private listeners = new Set<SnapshotListener>();
   // The worker keeps its own run epoch in its thread (emulator.worker.ts),
@@ -35,37 +40,63 @@ export class WorkerClient implements EmulatorBackend {
   // is sent, so the page sees the machine replaced before the worker does.
   private runEpoch = 0;
 
-  constructor(worker: Worker) {
+  /** `again` makes another worker when this one's script does not come. */
+  constructor(worker: EmulatorWorker, again: () => EmulatorWorker = () => worker) {
     this.worker = worker;
-    this.worker.addEventListener("message", (e: MessageEvent<WorkerMessage>) => {
-      const msg = e.data;
-      if (msg.kind === "heartbeat") {
-        this.notify(msg.snapshot);
-        return;
-      }
-      const slot = this.pending.get(msg.id);
-      if (!slot) return;
-      this.pending.delete(msg.id);
-      if (msg.kind === "ok") {
-        // If the value carries a snapshot, fire the listener too so the
-        // caller can update React state without unwrapping every method.
-        if (typeof msg.value === "object" && msg.value !== null && "snapshot" in (msg.value as object)) {
-          const snap = (msg.value as { snapshot: StateSnapshot }).snapshot;
-          this.notify(snap);
-        } else if (looksLikeSnapshot(msg.value)) {
-          this.notify(msg.value as StateSnapshot);
-        }
-        slot.resolve(msg.value);
-      } else {
-        slot.reject(new Error(msg.message));
-      }
+    let tries = 0;
+    untilItComes(() => {
+      if (tries++ && !this.disposed) this.worker = again();
+      return this.start();
+    }).catch((error: Error) => this.fail(error));
+  }
+
+  /** Resolves at the worker's first word. An error before it is a script that
+   *  did not come when the event has no message, and the script's own when it has. */
+  private start(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    const { worker } = this;
+    return new Promise((speaks, fails) => {
+      let spoke = false;
+      worker.addEventListener("message", (e: MessageEvent<WorkerMessage>) => {
+        spoke = true;
+        speaks();
+        this.hear(e.data);
+      });
+      worker.addEventListener("error", (e: ErrorEvent) => {
+        const error = new Error(e.message || "worker error");
+        if (spoke) this.fail(error);
+        else fails(e.message ? error : Object.assign(error, { request: worker.address }));
+      });
+      for (const { msg } of this.pending.values()) worker.postMessage(msg);
     });
-    this.worker.addEventListener("error", (e: ErrorEvent) => {
-      for (const slot of this.pending.values()) {
-        slot.reject(new Error(e.message || "worker error"));
+  }
+
+  private hear(msg: WorkerMessage): void {
+    if (msg.kind === "heartbeat") {
+      this.notify(msg.snapshot);
+      return;
+    }
+    const slot = this.pending.get(msg.id);
+    if (!slot) return;
+    this.pending.delete(msg.id);
+    if (msg.kind === "ok") {
+      // If the value carries a snapshot, fire the listener too so the
+      // caller can update React state without unwrapping every method.
+      if (typeof msg.value === "object" && msg.value !== null && "snapshot" in (msg.value as object)) {
+        const snap = (msg.value as { snapshot: StateSnapshot }).snapshot;
+        this.notify(snap);
+      } else if (looksLikeSnapshot(msg.value)) {
+        this.notify(msg.value as StateSnapshot);
       }
-      this.pending.clear();
-    });
+      slot.resolve(msg.value);
+    } else {
+      slot.reject(new Error(msg.message));
+    }
+  }
+
+  private fail(error: Error): void {
+    for (const slot of this.pending.values()) slot.reject(error);
+    this.pending.clear();
   }
 
   get epoch(): number {
@@ -244,6 +275,7 @@ export class WorkerClient implements EmulatorBackend {
   // unhandled error.
   dispose(): void {
     this.runEpoch++;
+    this.disposed = true;
     this.worker.terminate();
     this.pending.clear();
     this.listeners.clear();
@@ -253,14 +285,16 @@ export class WorkerClient implements EmulatorBackend {
     for (const listener of this.listeners) listener(snap);
   }
 
-  private send<T>(msg: Request): Promise<T> {
+  private send<T>(request: Request): Promise<T> {
     const id = this.nextId++;
+    const msg = { ...request, id };
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, {
+        msg,
         resolve: (v) => resolve(v as T),
         reject,
       });
-      this.worker.postMessage({ ...msg, id });
+      this.worker.postMessage(msg);
     });
   }
 }
@@ -282,12 +316,26 @@ function looksLikeSnapshot(v: unknown): boolean {
 export function spawnEmulatorWorker(): WorkerClient | null {
   if (typeof Worker === "undefined") return null;
   try {
-    const worker = new Worker(
-      new URL("./emulator.worker.ts", import.meta.url),
-      { type: "module" },
-    );
-    return new WorkerClient(worker);
+    return new WorkerClient(newWorker(), newWorker);
   } catch {
     return null;
+  }
+}
+
+/** webpack puts the script's address in here, and only where it reads `new Worker(new URL(...))`. So the address is
+ *  taken down on its way to the browser. */
+function newWorker(): EmulatorWorker {
+  const Browsers = Worker;
+  globalThis.Worker = class extends Browsers {
+    readonly address: string;
+    constructor(url: string | URL, options?: WorkerOptions) {
+      super(url, options);
+      this.address = String(url);
+    }
+  };
+  try {
+    return new Worker(new URL("./emulator.worker.ts", import.meta.url), { type: "module" });
+  } finally {
+    globalThis.Worker = Browsers;
   }
 }
