@@ -1029,7 +1029,8 @@ mod tests {
         // 0.0 encodes as integer zero moves, not an FMOV immediate.
         rejects(assemble("fmov d0, 0.1"), "Put any other in .data, as in `num: .double 0.1`");
         rejects(assemble("fmov d0, 100.0"), "`num: .double 100.0`");
-        rejects(assemble("fmov d0, 0.0"), "`num: .double 0.0`");
+        rejects(assemble("fmov d0, 0.0"), "no form for the number 0: write `fmov d0, xzr`");
+        rejects(assemble("fmov s0, 0.0"), "write `fmov s0, wzr`");
         rejects(assemble("fmov s0, 0.1"), "`num: .float 0.1`");
     }
 
