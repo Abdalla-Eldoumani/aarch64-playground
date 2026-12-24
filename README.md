@@ -289,9 +289,14 @@ m4 on each.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
-- **`.section rodata` without its dot.** Here it is `.rodata`. On the server it
-  is a section of that name that is never loaded, so the program reads other
-  bytes or stops with `Segmentation fault`. Write `.section .rodata`.
+- **A whole number in hex, binary or with a leading 0 after `.double` or
+  `.float`**, such as `.double 0x10`. Here it is 16. The server's assembler
+  drops the `0x` and reads 10. Write the number in decimal.
+- **`.section rodata` without its dot, or `.section .rodata # note`.** Here
+  both are `.rodata`. The server's assembler makes a section named `rodata` or
+  `.rodata#note`, which is never loaded, so the program reads other bytes or
+  stops with `Segmentation fault`. Write `.section .rodata`, with `//` before
+  a note.
 - **A label where an instruction takes a number**, such as `mov x9, total` or
   `add x1, x1, total`. Neither place gives the label's address: both put in how
   far it is from the start of its section. On the server that is the part of
