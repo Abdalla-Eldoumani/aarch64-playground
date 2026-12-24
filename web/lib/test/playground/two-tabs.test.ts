@@ -170,6 +170,12 @@ const program = (mark: string, helper = true): OpenProgram => ({
 const marksIn = (text: string) => new Set(text.match(/M\d+/g) ?? []);
 const everything = () => Object.values(KEY).map((key) => store.get(key) ?? "").join();
 
+/** Programs in the list that nobody had: one's main.asm beside another's file. */
+const mixedInList = () =>
+  (JSON.parse(store.get(KEY.recent) ?? "[]") as OpenProgram[])
+    .filter((e) => [...marksIn(e.body)].slice(-1)[0] !== [...marksIn(JSON.stringify(e.files))][0])
+    .map((e) => `${e.body}${JSON.stringify(e.files)}`);
+
 type Act = "type" | "load" | "leave" | "clear";
 const next = (program: OpenProgram) => ({ source: program.body, files: program.files, kept: false }) as NextProgram;
 
@@ -201,6 +207,26 @@ async function settle() {
     await pass(8, () => 0.4);
   }
 }
+
+it.each([1, 2])("lists no program of another tab's write that it has %i keys of when it saves", async (sent) => {
+  const start = program("M0");
+  store.set(KEY.current, start.body);
+  store.set(KEY.files, JSON.stringify(start.files));
+  tabs = [await openTab(0, start), await openTab(1, start)];
+  doIn(tabs[1], "load", "M1");
+  await pass(20, () => 0.4);
+  doIn(tabs[0], "load", "M2");
+  await pass(476, () => 0.4);
+  // Tab 1 saves M1, and what tab 0 sees of it when it saves M2 is only the first of the write.
+  await act(() => vi.advanceTimersByTimeAsync(8));
+  expect(tabs[1].sent.length).toBeGreaterThan(sent);
+  for (let n = 0; n < sent; n++) send(tabs[1]);
+  for (let n = 0; n < sent; n++) hear(tabs[0]);
+  await act(() => vi.advanceTimersByTimeAsync(20));
+  await settle();
+  expect(mixedInList()).toEqual([]);
+  expect([...marksIn(everything())].sort()).toEqual(["M0", "M1", "M2"]);
+});
 
 it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("loses nothing in walk %i", async (seed) => {
   const random = dice(seed);
@@ -242,6 +268,7 @@ it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("lose
     // Of two tabs, one's main.asm never stays beside the other's files.
     const [oldest] = [...marksIn(store.get(KEY.current)!)].slice(-1);
     if (many === 2) expect([...marksIn(store.get(KEY.files)!)], log.join(", ")).toEqual([oldest]);
+    if (many === 2) expect(mixedInList(), log.join(", ")).toEqual([]);
   }
   // Cleared in one tab, long after the last of it: it stays cleared, whatever is typed in the others then.
   const cleaner = one(tabs);
