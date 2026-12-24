@@ -24,7 +24,7 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
         if let EmuError::ParseError { line, message } = &mut e {
             if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
                 *message = "junk at end of line, first unrecognized character is `#'\n\
-                            write the note with `//`: a `#` opens one only at the start of a line"
+                            a `#` opens a note only at the start of a line: write the note with `//`"
                     .to_string();
             }
         }
