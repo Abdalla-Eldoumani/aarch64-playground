@@ -652,8 +652,8 @@ An address in the unmapped first page faults here exactly as it does for
 | `.global` / `.globl` | Mark a symbol as externally visible, or several with commas between them: `.global main, helper`. |
 | `.extern NAME` | Says that another file defines the name. Accepted and ignored, as in GAS, which needs no such line. |
 | `.balign N`   | Pad to an N-byte boundary (byte count, a power of 2). |
-| `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. The second argument is the byte to pad with, 0 when it is left out. `.balign` takes the same three. |
-| `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over names (`.skip STACKSIZE * 4`), and an equate may stand further down or in another section. A second operand is the byte to fill with (`.space 4, 7`), ignored in `.bss` as GAS does. A count below 0 reserves nothing, with a warning. |
+| `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. The second argument is the byte to pad with; left out, it is 0, and in `.text` the padding is no-ops. `.balign` takes the same three. |
+| `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over names (`.skip STACKSIZE * 4`), and an equate may stand further down or in another section. A second operand is the byte to fill with (`.space 4, 7`), ignored in `.bss` as GAS does. A count of 0 or less reserves nothing, with a warning. |
 | `.fill COUNT, SIZE, VALUE` | `COUNT` copies of a value `SIZE` bytes wide: `.fill 10, 4, 1` is ten 4-byte ones. `SIZE` is 1 and `VALUE` 0 when left out. As in GAS, a size over 8 counts as 8, and only the low 4 bytes of the value are written, with 0 above them. |
 | `.comm NAME, SIZE, ALIGN` | `SIZE` zeroed bytes under a name that several files may share. `ALIGN` counts bytes; left out, it is the size rounded up to a power of 2, up to 16. The space comes after everything in `.bss`. |
 | `.lcomm NAME, SIZE` | The same for a name of this file alone. It takes no alignment: 8 bytes or more start at a multiple of 8. |
@@ -662,7 +662,7 @@ An address in the unmapped first page faults here exactly as it does for
 | `.hword` / `.short` / `.2byte` | Two bytes little-endian.             |
 | `.word` / `.long` / `.int` / `.4byte` | Four bytes little-endian.     |
 | `.quad` / `.dword` / `.xword` / `.8byte` | Eight bytes little-endian. Course files write `.dword`; AArch64 GCC writes `.xword` for every 8-byte value, numbers and addresses alike; `.quad` is the name the GAS manual gives. Values may name labels (`table: .dword msg_one, msg_two`): each slot receives the label's absolute address at link time, which is how assignment-style pointer tables are built and then indexed with `ldr Xt, [table, Wi, SXTW 3]`. |
-| `.double`     | IEEE 754 double (use `0r3.14` literal form).          |
+| `.double`     | IEEE 754 double (use `0r3.14` literal form). `inf` and `nan` are numbers here too, as in GAS. |
 | `.float` / `.single` | IEEE 754 float.                                |
 | `.string` / `.asciz` | Null-terminated string, or several with commas between them, each with its own terminator. |
 | `.ascii`      | The same with no null terminator.                     |
@@ -674,7 +674,7 @@ An address in the unmapped first page faults here exactly as it does for
 | `.end` | Ends the file: nothing after it is read. The program's other files are. |
 | `name .req reg` | Register alias, integer or FP (`fp .req x29`, `sum .req d19`). Takes effect on the lines after it; string literals are never rewritten. |
 
-A directive's name is read in capitals too, as in GAS. In a program of several files, each file starts in `.text`, and its part of a section starts at the widest alignment that the file asks for there, as the server's linker places it.
+A directive's name is read in capitals too, as in GAS. A number too large for its directive, such as `.byte 1000`, keeps its low bits, with a warning when a number or an equate above the line gives it; one that an equate further down gives is refused. In a program of several files, each file starts in `.text`, and its part of a section starts at the widest alignment that the file asks for there, as the server's linker places it.
 
 ## Pseudo-instructions
 
@@ -693,7 +693,7 @@ A directive's name is read in capitals too, as in GAS. In a program of several f
 | ------------------------ | ---------------------------------------------------- |
 | `define(NAME, BODY)`     | Token-boundary substitution. Use for register aliases. |
 | `NAME(ARG, ...)`         | A macro with arguments: `$1`, `$2`, ... in the body take the arguments, `$#` their count and `$*` all of them. Quote a body that holds commas or spans lines: ``define(sq, `mul $1, $1, $1')``. The arguments of a use close on its own line, except in GNU m4's order. |
-| `NAME = EXPRESSION`      | Symbol assignment. `.` is the address at the line where the assignment appears. In every expression the operators bind as in GAS, not as in C: `*`, `/`, `%`, `<<` and `>>` first, then `\|`, `^` and `&`, then `+` and `-`, so `1<<3+4` is 12. After those come `==`, `!=`, `<`, `<=`, `>` and `>=`, which are -1 when they hold, then `&&`, then `\|\|`, which are 1. A division by zero divides by 1, and a shift by 64 or more gives 0; the playground warns about both. |
+| `NAME = EXPRESSION`      | Symbol assignment. `.` is the address at the line where the assignment appears. In every expression the operators bind as in GAS, not as in C: `*`, `/`, `%`, `<<` and `>>` first, then `\|`, `^` and `&`, then `+` and `-`, so `1<<3+4` is 12. After those come `==`, `!=`, `<`, `<=`, `>` and `>=`, which are -1 when they hold, then `&&`, then `\|\|`, which are 1. A division by zero divides by 1, and a shift by 64 or more gives 0; the playground warns about both, unless the distance between two labels is the number. A division by a name that is 0 from a line further down is refused, as in GAS. |
 | `dnl`                    | GNU m4's order only: deletes the rest of its line and the newline. |
 | `divert(-1)` ... `divert` | GNU m4's order only: throws away what m4 writes in between; `divert(0)` ends it too, and `divnum` gives the diversion in use. |
 | `changecom`              | GNU m4's order only: alone, turns `#` comments off; ``changecom(`//')`` makes `//` the comment start, and a second argument sets the end string (a newline when none is given). |

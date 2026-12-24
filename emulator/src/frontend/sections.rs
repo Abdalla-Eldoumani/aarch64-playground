@@ -167,9 +167,9 @@ pub struct Program {
     /// The section and the line of every item, in the order they were written.
     pub order: Vec<(SectionKind, usize)>,
     pub commons: Vec<Common>,
-    /// Where each section's part of the file being read starts: `start_file`'s
-    /// item in it, `None` in a program's first file.
-    part: [Option<usize>; 4],
+    /// Where each section's parts of the files after the first start:
+    /// `start_file`'s items in it.
+    pub parts: [Vec<usize>; 4],
     pub symbols: HashMap<String, SymbolValue>,
     pub aliases: HashMap<String, String>,
     pub globals: HashSet<String>,
@@ -187,7 +187,7 @@ impl Program {
             sections: Vec::new(),
             order: Vec::new(),
             commons: Vec::new(),
-            part: [None; 4],
+            parts: Default::default(),
             symbols: HashMap::new(),
             aliases: HashMap::new(),
             globals: HashSet::new(),
@@ -211,7 +211,7 @@ impl Program {
 
     /// Put the item of a line at the end of a section.
     pub fn push(&mut self, kind: SectionKind, line: usize, item: Item) {
-        let part = self.part[kind as usize];
+        let part = self.parts[kind as usize].last().copied();
         let items = &mut self.section_or_insert(kind).items;
         if let (Item::AlignToBytes { bytes, .. }, Some(part)) = (&item, part) {
             if let Item::AlignToBytes { bytes: widest, .. } = &mut items[part] {
@@ -228,10 +228,9 @@ impl Program {
     pub fn start_file(&mut self, line: usize) {
         for kind in SectionKind::ALL {
             if let Some(start) = self.section(kind).map(|section| section.items.len()) {
-                self.part[kind as usize] = None;
                 let bytes = if kind == SectionKind::Text { 4 } else { 1 };
                 self.push(kind, line, Item::AlignToBytes { bytes, max_skip: None, fill: None });
-                self.part[kind as usize] = Some(start);
+                self.parts[kind as usize].push(start);
             }
         }
     }

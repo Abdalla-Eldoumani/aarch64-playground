@@ -273,6 +273,20 @@ main:
         ret
 "#;
 
+/// A file starts in .text, so a helper file needs no `.text` line, whatever
+/// the file before it ended in.
+#[test]
+fn a_function_in_a_second_file_has_its_name_and_its_local_with_no_text_line() {
+    let main = "        .global main\nmain:   stp     x29, x30, [sp, -16]!\n        mov     x29, sp\n        bl      twice\n        \
+                ldp     x29, x30, [sp], 16\n        ret\n        .data\ncount:  .word   1\n";
+    let helper = "        .global twice\na_s = 16\ntwice:  stp     x29, x30, [sp, -32]!\n        mov     x29, sp\n        \
+                  str     w0, [x29, a_s]\n        ldp     x29, x30, [sp], 32\n        ret\n";
+    let p = load(&format!("{main}# 1 \"twice.s\"\n{helper}"));
+    let functions: Vec<&str> = p.layout.functions.iter().map(|f| p.name(f.name)).collect();
+    assert_eq!(functions, ["main", "twice"]);
+    assert_eq!(slots_of(&p, p.image.symbols["twice"])[..1], [(16, 4, "a_s")]);
+}
+
 #[test]
 fn a_padded_frame_matches_the_hand_worked_layout() {
     let mut p = load(PADDED);

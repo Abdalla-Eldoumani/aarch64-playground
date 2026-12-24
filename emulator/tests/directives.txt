@@ -1,14 +1,14 @@
 # What GNU as and ld 2.42 make of each program, written by a script that asks them. tests/directives.rs says how to read a row.
-.data ~ a: .long 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.data ~ a: .long 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12 | value 0x1ffffffff truncated to 0xffffffff
 .section .rodata ~ a: .long 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
 a: .long 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
-.data ~ a: .int 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.data ~ a: .int 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12 | value 0x1ffffffff truncated to 0xffffffff
 .section .rodata ~ a: .int 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
 a: .int 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
-.data ~ a: .word 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.data ~ a: .word 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12 | value 0x1ffffffff truncated to 0xffffffff
 .section .rodata ~ a: .word 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
 a: .word 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
-.data ~ a: .4byte 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12
+.data ~ a: .4byte 1, -1, 0x1ffffffff ~ b: | .text=c0035fd6 .data=01000000ffffffffffffffff a=.data+0 b=.data+12 | value 0x1ffffffff truncated to 0xffffffff
 .section .rodata ~ a: .4byte 5 ~ b: | .text=c0035fd6 .rodata=05000000 a=.rodata+0 b=.rodata+4
 a: .4byte 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8
 .data ~ a: .long b-a, 7 ~ b: | .text=c0035fd6 .data=0800000007000000 a=.data+0 b=.data+8
@@ -29,8 +29,8 @@ a: .4byte 0xd503201f ~ b: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text
 .bss ~ .string "hi" | refused: attempt to store non-empty string in section `.bss'
 .bss ~ .string "" ~ a: | .text=c0035fd6 .bss=1 a=.bss+1
 .bss ~ Z = 0 ~ .word Z ~ a: | .text=c0035fd6 .bss=4 Z=0 a=.bss+4
-.data ~ .byte 256, -129, 255 | .text=c0035fd6 .data=007fff
-.data ~ .hword 0x12345 | .text=c0035fd6 .data=4523
+.data ~ .byte 256, -129, 255 | .text=c0035fd6 .data=007fff | value 0x100 truncated to 0x0
+.data ~ .hword 0x12345 | .text=c0035fd6 .data=4523 | value 0x12345 truncated to 0x2345
 .data ~ .WORD 5 ~ .Long 6 ~ a: | .text=c0035fd6 .data=0500000006000000 a=.data+8
 .data ~ .string "a", "b" ~ z: | .text=c0035fd6 .data=61006200 z=.data+4
 .data ~ .ascii "a" "b" ~ z: | .text=c0035fd6 .data=6162 z=.data+2
@@ -99,7 +99,7 @@ V = 9 ~ .data ~ .fill 2, 4, V ~ a: | .text=c0035fd6 .data=0900000009000000 V=9 a
 .data ~ .space -1 ~ a: | .text=c0035fd6 a=.data+0 | .space repeat count is negative, ignored
 .data ~ .space ~ a: | .text=c0035fd6 a=.data+0
 .data ~ .space 1, 2, 3 | refused: junk at end of line, first unrecognized character is `,'
-.data ~ .skip 4, 0x101 ~ a: | .text=c0035fd6 .data=01010101 a=.data+4
+.data ~ .skip 4, 0x101 ~ a: | .text=c0035fd6 .data=01010101 a=.data+4 | value 0x101 truncated to 0x1; value 0x101 truncated to 0x1; value 0x101 truncated to 0x1; value 0x101 truncated to 0x1
 .data ~ .skip , 4 ~ a: | .text=c0035fd6 a=.data+0
 .data ~ .skip 4 * 2 + 1 ~ a: | .text=c0035fd6 .data=000000000000000000 a=.data+9
 .data ~ .skip 4 5 | refused: junk at end of line, first unrecognized character is `5'
@@ -432,9 +432,9 @@ v: .word 1, 2 ~ ldr w0, v+1 | refused: pc-relative load offset not word aligned
 a = 1.5 | refused: junk at end of line, first unrecognized character is `.'
 a = 5 6 | refused: junk at end of line, first unrecognized character is `6'
 a = . - 1.5 | refused: junk at end of line, first unrecognized character is `.'
-.bss ~ a: .word 4294967296 | refused: attempt to store non-zero value in section `.bss'
-.bss ~ a: .byte 256 | refused: attempt to store non-zero value in section `.bss'
-.bss ~ a: .hword 0, 65536 | refused: attempt to store non-zero value in section `.bss'
+.bss ~ a: .word 4294967296 | refused: attempt to store non-zero value in section `.bss' | value 0x100000000 truncated to 0x0
+.bss ~ a: .byte 256 | refused: attempt to store non-zero value in section `.bss' | value 0x100 truncated to 0x0
+.bss ~ a: .hword 0, 65536 | refused: attempt to store non-zero value in section `.bss' | value 0x10000 truncated to 0x0
 .data ~ a: .byte a | refused: cannot represent BFD_RELOC_8 relocation in this object file format
 .data ~ a: .hword a | refused: relocation truncated to fit: R_AARCH64_ABS16 against `.data'
 .data ~ a: .hword 1, a+2 | refused: relocation truncated to fit: R_AARCH64_ABS16 against `.data'
@@ -447,3 +447,92 @@ a = . - 1.5 | refused: junk at end of line, first unrecognized character is `.'
 .section .rodata, "a" # note ~ a: .byte 1 | refused: junk at end of line, first unrecognized character is `#'
 .section .rodata #note ~ a: .byte 1 | .text=c0035fd6 a=.rodata#note+0
 .section .rodata, "a", @progbits # note ~ a: .byte 1 | refused: junk at end of line, first unrecognized character is `#'
+ldr x0, =10/N ~ N = 0 | refused: constant expression expected at operand 2 -- `ldr x0,=10/N'
+ldr x0, =(10%N)+1 ~ N = 0 | refused: constant expression expected at operand 2 -- `ldr x0,=(10%N)+1'
+ldr w0, =10/(N) ~ .data ~ .equ N, 0 | refused: constant expression expected at operand 2 -- `ldr w0,=10/(N)'
+ldr x0, =10/(b-a) ~ a: ~ b: | refused: constant expression expected at operand 2 -- `ldr x0,=10/(b-a)'
+mov x0, 10/(N) ~ N = 0 | refused: division by zero
+mov x0, 10/(N-N) ~ N = 5 | .text=c0035fd6400180d2 N=5 | division by zero
+mov x0, 10/(N+1-N) ~ N = 5 | .text=c0035fd6400180d2 N=5
+mov x0, 10/(N*0) ~ N = 5 | refused: division by zero
+mov x0, 10/(M-N) ~ N = 5 ~ M = 5 | refused: division by zero
+mov x0, 10/-N ~ N = 0 | refused: division by zero
+mov x0, 10/!N ~ N = 3 | refused: division by zero
+mov x0, 10/!N ~ N = 0 | .text=c0035fd6400180d2 N=0
+mov x0, 10/(N==1) ~ N = 0 | refused: division by zero
+mov x0, 10/(4/N) ~ N = 5 | refused: division by zero
+mov x0, (10/(N))*0 ~ N = 0 | refused: division by zero
+mov x0, 10/(N) ~ N = 2 | .text=c0035fd6a00080d2 N=2
+add x0, x0, 10%(N) ~ N = 0 | refused: division by zero
+cmp x0, 10/(N) ~ N = 0 | refused: division by zero
+ldr x0, [x1, 8/(N)] ~ N = 0 | refused: division by zero
+stp x0, x1, [sp, 16/(N)]! ~ N = 0 | refused: division by zero
+svc 10/(N) ~ N = 0 | refused: division by zero
+b main+4/(N) ~ N = 0 | refused: division by zero
+adrp x0, main+4/(N) ~ N = 0 | refused: division by zero
+ldr x0, main+4/(N) ~ N = 0 | refused: division by zero
+movi v0.4s, 2/(N) ~ N = 0 | refused: division by zero
+mov x0, 10/(b-a) ~ a: ~ b: | refused: division by zero
+.word 10/(N) ~ N = 0 | refused: division by zero
+.word 10/-N ~ N = 0 | refused: division by zero
+.word 1, 10/(N-N), 2 ~ N = 5 | .text=c0035fd6010000000a00000002000000 N=5 | division by zero
+.data ~ .byte 10%(N) ~ N = 0 | refused: division by zero
+.data ~ .dword 10/(N-1) ~ N = 1 | refused: division by zero
+A = 10/(N) ~ N = 0 | refused: division by zero when setting `A'
+A = 10/-N ~ N = 0 ~ mov x0, A | refused: division by zero when setting `A'
+.set A, 10%(N) ~ .set N, 0 | refused: division by zero when setting `A'
+A = 10/(N-N) ~ N = 5 ~ mov x0, A | .text=c0035fd6400180d2 A=10 N=5 | division by zero
+A = N ~ mov x0, 10/A ~ N = 5 | .text=c0035fd6400080d2 A=5 N=5
+A = N ~ N = 0 ~ mov x0, 10/A | refused: division by zero
+A = N-1 ~ N = 1 ~ .word 10/(A) | refused: division by zero
+A = N ~ N = 3 ~ lsl x0, x0, A | refused: constant expression required at operand 3 -- `lsl x0,x0,A'
+.skip 10/(N) ~ N = 0 | .text=c0035fd600000000000000000000 N=0
+.data ~ .fill 10/(N), 1, 3 ~ N = 0 | .text=c0035fd6 .data=03030303030303030303 N=0
+N = 0 ~ mov x0, 10/-N | .text=c0035fd6400180d2 N=0 | division by zero
+N = 0 ~ .word 10/(N) | .text=c0035fd60a000000 N=0 | division by zero
+.data ~ .double +1.5, + 2, -3 | .text=c0035fd6 .data=000000000000f83f000000000000004000000000000008c0
+.data ~ .double inf, -inf, INFINITY, nan, -NaN | .text=c0035fd6 .data=000000000000f07f000000000000f0ff000000000000f07fffffffffffffff7fffffffffffffffff
+.data ~ .float inf, -Infinity, nan, -nan, +2.5 | .text=c0035fd6 .data=0000807f000080ffffffff7fffffffff00002040
+.data ~ .double 18446744073709551615 | .text=c0035fd6 .data=000000000000f043
+.data ~ .double +-1.5 | refused: junk at end of line, first unrecognized character is `-'
+.data ~ .double nano | refused: junk at end of line, first unrecognized character is `o'
+.data ~ .double 1e400 | refused: cannot create floating-point number
+.data ~ .float 1e50 | refused: cannot create floating-point number
+.data ~ .2BYTE 5 ~ .4Byte 6 ~ .8BYTE 7 | .text=c0035fd6 .data=0500060000000700000000000000
+b 2f ~ 2 : nop | .text=c0035fd6010000141f2003d5
+2 : 3 : nop ~ b 2b | .text=c0035fd61f2003d5ffffff17
+nop ~ 2 : | .text=c0035fd61f2003d5
+.data ~ .byte 1000 | .text=c0035fd6 .data=e8 | value 0x3e8 truncated to 0xe8
+.data ~ .byte 1, -255, 255 | .text=c0035fd6 .data=0101ff
+.data ~ .byte -256 | .text=c0035fd6 .data=00 | value 0xffffffffffffff00 truncated to 0x0
+.data ~ .BYTE 'a'*3 | .text=c0035fd6 .data=23 | value 0x123 truncated to 0x23
+.data ~ N = 256 ~ .byte N | .text=c0035fd6 .data=00 N=256 | value 0x100 truncated to 0x0
+.data ~ .hword 65536 | .text=c0035fd6 .data=0000 | value 0x10000 truncated to 0x0
+.data ~ .short 65535, -65535 | .text=c0035fd6 .data=ffff0100
+.data ~ .word 0x1ffffffff | .text=c0035fd6 .data=ffffffff | value 0x1ffffffff truncated to 0xffffffff
+.data ~ .int 0xffffffff, -4294967295 | .text=c0035fd6 .data=ffffffff01000000
+.data ~ .long 1<<32 | .text=c0035fd6 .data=00000000 | value 0x100000000 truncated to 0x0
+.data ~ .quad 0xffffffffffffffff | .text=c0035fd6 .data=ffffffffffffffff
+.data ~ .byte N ~ N = 255 | .text=c0035fd6 .data=ff N=255
+.data ~ .byte N ~ N = 256 | refused: value of 256 too large for field of 1 byte at 0000000000000000
+.data ~ .byte N ~ N = -256 | refused: value of ffffffffffffff00 too large for field of 1 byte at 0000000000000000
+.data ~ .byte N ~ N = -255 | .text=c0035fd6 .data=01 N=-255
+.data ~ .hword N+1 ~ N = 65535 | refused: value of 0000000000010000 too large for field of 2 bytes at 0000000000000000
+.data ~ .word N ~ N = 0x100000000 | refused: value of 0000000100000000 too large for field of 4 bytes at 0000000000000000
+.data ~ .byte b-a ~ a: ~ .skip 300 ~ b: | refused: value of 300 too large for field of 1 byte at 0000000000000000
+.data ~ A = N ~ .byte A ~ N = 256 | refused: value of 256 too large for field of 1 byte at 0000000000000000
+.data ~ .skip 0 | .text=c0035fd6 | .space repeat count is zero, ignored
+.data ~ N = 0 ~ .space N | .text=c0035fd6 N=0 | .space repeat count is zero, ignored
+.bss ~ .zero 0 | .text=c0035fd6 | .space repeat count is zero, ignored
+.data ~ .skip N ~ N = 0 | .text=c0035fd6 N=0
+.data ~ .fill 0, 4, 1 | .text=c0035fd6
+.byte 1, 2, 3, 4 ~ .balign 16 ~ nop | .text=c0035fd6010203041f2003d51f2003d51f2003d5
+nop ~ .align 4, 0 ~ nop | .text=c0035fd61f2003d500000000000000001f2003d5
+.data ~ .word 5 # five | refused: junk at end of line, first unrecognized character is `#'
+.data ~ .quad 5 # it's five | refused: junk at end of line, first unrecognized character is `#'
+.data ~ .double 1.5 # half | refused: junk at end of line, first unrecognized character is `#'
+.data ~ .string "a#b" # text | refused: junk at end of line, first unrecognized character is `#'
+.skip 8 # five | refused: junk at end of line, first unrecognized character is `#'
+.global main # it | refused: junk at end of line, first unrecognized character is `#'
+.comm a, 8 # five | refused: junk at end of line, first unrecognized character is `#'
+.equ N, 5# five | refused: junk at end of line, first unrecognized character is `#'

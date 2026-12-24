@@ -219,7 +219,8 @@ export function labelElementSize(source: string, name: string): ElementSize {
     else if (UNSIZED_DATA.has(directive)) unsized = true;
     else state = "after";
   }
-  if (defined === 0) return { error: "its label is not in the source" };
+  // A `.comm` name has a place and no label line either.
+  if (defined === 0) return { error: `no ${name}: line in the source` };
   if (sizes.size === 0) return { error: "no .byte, .hword, .word or .dword after its label" };
   if (sizes.size > 1 || unsized) return { error: "its label mixes data sizes" };
   return { size: [...sizes][0] };

@@ -141,7 +141,9 @@ m4 on each.
 - **Arithmetic on a label in data or after `ldr x1, =`**, such as
   `.dword total*2` or `ldr x1, =end-start` with `end` further down. The
   server's assembler refuses both (`constant expression expected` for the
-  `ldr`). Load each address, and do the arithmetic in registers.
+  `ldr`), and `ldr x1, =SIZE*2` with `SIZE = 8` further down too. Load each
+  address, and do the arithmetic in registers; set a number above the lines
+  that use it.
 - **A distance with `.balign` in it as a shift amount**, such as
   `lsl x0, x1, end-start` with a `.balign` between the two labels. The
   server's assembler does not know that distance yet when it reads the line
@@ -214,9 +216,10 @@ m4 on each.
   `.org`, `.include`, and the rest that the
   [instruction reference](docs/instruction-reference.md#directives) does not
   list. In the ones it takes, it refuses a value left out of a list, as in
-  `.word 1,,2` (write the 0), a number of more than 64 bits, a name with a
-  `$` in it or in quotes, a subsection number, as in `.text 1`, and a `.comm`
-  or `.lcomm` for a name that is already a number.
+  `.word 1,,2` (write the 0), a number of more than 64 bits, a character with
+  no closing quote, as in `.byte 'a` (write `'a'`), a name with a `$` in it or
+  in quotes, a subsection number, as in `.text 1`, and a `.comm` or `.lcomm`
+  for a name that is already a number.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
@@ -288,6 +291,9 @@ m4 on each.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
+- **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
+  system call that returns an error, and the program goes on. Put 93 in `x8`
+  to end a program.
 - **A whole number in hex, binary or with a leading 0 after `.double` or
   `.float`**, such as `.double 0x10`. Here it is 16. The server's assembler
   drops the `0x` and reads 10. Write the number in decimal.

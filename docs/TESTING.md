@@ -96,12 +96,12 @@ A few suites are worth knowing by name:
   file is written from the two tools' output, never by hand.
 - `directives`: what each directive lays down in each section, where a label
   or a `#` comment may stand, and what is refused.
-  `emulator/tests/directives.txt` has 448 short programs with the bytes and
+  `emulator/tests/directives.txt` has 537 short programs with the bytes and
   symbols GNU `as` and `ld` 2.42 give each one, or the first line of their
-  refusal. The emulator must match them, and warn where the assembler does.
-  The file is written from the tools' output, never by hand. The suite also
-  runs `fgetc`, `svc` with any number, and a program in two files against what
-  qemu prints.
+  refusal. The emulator must match them, and warn about the same programs when
+  the assembler makes up a number, cuts one, or leaves a line out. The file is
+  written from the tools' output, never by hand. The suite also runs `fgetc`,
+  `svc` with any number, and a program in two files against what qemu prints.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the

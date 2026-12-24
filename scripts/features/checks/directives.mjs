@@ -103,6 +103,29 @@ rec_size = . - rec
 copies: .skip   2 * rec_size
 after:  .dword  1000
 `;
+// The helper has no .text line, and the file before it ends in .data.
+const CALLER = `        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        mov     w0, 5
+        bl      twice
+        ldp     x29, x30, [sp], 16
+        ret
+        .data
+count:  .word   1
+`;
+const HELPER = `        .global twice
+a_s = 16
+twice:  stp     x29, x30, [sp, -32]!
+        mov     x29, sp
+        str     w0, [x29, a_s]
+        ldr     w9, [x29, a_s]
+        add     w0, w9, w9
+        ldp     x29, x30, [sp], 32
+        ret
+`;
 
 export default (check) => {
   check("a program with the server's other directives and calls prints what it prints there", { ...NEW, at: ["wide", "phone"], open: { source: DIRECTIVES } }, async ({ page, where }) => {
@@ -118,6 +141,17 @@ export default (check) => {
   check("a program's second file starts as a file does on the server", { ...NEW, open: { source: TWO_FILES, files: [{ name: "records.s", body: RECORDS }] } }, async ({ page, where }) => {
     await where.press(page, "run");
     await has(() => where.output(page), "1077", "the output");
+  });
+
+  check("a function in a second file has its name and its local in the stack, with no .text line there", { ...NEW, open: { source: CALLER, files: [{ name: "twice.s", body: HELPER }] } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    for (let i = 0; i < 7; i++) await where.press(page, "step");
+    await has(async () => (await where.frames(page)).map((frame) => `${frame.name}: ${frame.slots.map((slot) => slot.words).join(", ")}`).join("; "), /twice: .*a_s = 5/, "the frame of the second file's function");
+  });
+
+  check("a # note after a directive says to write it with //", { ...NEW, open: { source: `${CALLER}five:   .word   5 # it's five\n` } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await has(() => where.problem(page), "write the note with //", "what to write");
   });
 
   check("bal is refused, as the server refuses it", { ...NEW, open: { source: ALWAYS } }, async ({ page, where }) => {

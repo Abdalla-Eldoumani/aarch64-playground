@@ -235,7 +235,7 @@ the line that would take a section past its 1 MiB window. Each one stops
 the program with a plain message, never a crash, except the heap's, where
 `malloc` returns NULL. Three more caps keep the tab answering without
 stopping the program: the check that runs when a program loads keeps
-at most 1,000 macro warnings, a run hands control back to the page once its
+at most 1,000 warnings, a run hands control back to the page once its
 library calls have done 16 MiB of work, and step back's records of large
 writes share 32 MiB. [security.md](security.md) lists them all.
 
