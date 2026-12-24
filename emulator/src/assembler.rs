@@ -33,7 +33,7 @@ mod simd_float;
 mod load_store;
 mod branch;
 
-pub(crate) use operands::{is_condition, is_register, plain_register, split_keyword, split_operands};
+pub(crate) use operands::{any_of, is_condition, is_register, listed, plain_register, split_keyword, split_operands};
 use operands::*;
 use arith::*;
 use bitwise::*;
@@ -656,44 +656,28 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     let name = gas_name(mnemonic);
     let end = mnemonic.find(|c: char| !(is_word(c) || matches!(c, ':' | '-')));
     let (mnemonic, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
-    if mark == "," && is_mnemonic(&name) {
-        return asm_error(
-            ln,
-            &format!(
-                "unexpected comma after the mnemonic name `{name}' -- `{echo}'\nno comma goes after the instruction's name"
-            ),
-        );
-    }
-    // `COUNT == 8`, which GAS takes.
-    if let Some(value) = operands.strip_prefix("==") {
-        return asm_error(ln, &format!("a name gets its value with one `=`: write `{mnemonic} = {}`", value.trim()));
-    }
-    // `COUNT, 8`: one value after the comma, and no instruction has that.
-    if mark == "," && !operands.is_empty() && !operands.contains([',', ' ', ')', '[']) {
-        return asm_error(
-            ln,
-            &format!(
-                "unknown mnemonic `{name}' -- `{echo}'\na name gets its value with an `=`: write `{mnemonic} = {operands}`"
-            ),
-        );
-    }
-    if name == "define" && operands.starts_with('(') {
-        return asm_error(
-            ln,
-            &format!(
-                "unknown mnemonic `{name}' -- `{echo}'\na `define` needs its bracket right after it, with no blank \
-                 between: write `define{operands}`"
-            ),
-        );
-    }
-    let advice = format!(
-        "There is no instruction called `{mnemonic}` here. Check the spelling, or look it up in the instruction reference"
-    );
-    // GAS has other words for one of these.
-    if KNOWN_TO_GAS.split(' ').any(|known| known == name) {
-        return asm_error(ln, &advice);
-    }
-    asm_error(ln, &format!("unknown mnemonic `{name}' -- `{echo}'\n{advice}"))
+    let mut words = format!("unknown mnemonic `{name}' -- `{echo}'\n");
+    let advice = if mark == "," && is_mnemonic(&name) {
+        words = format!("unexpected comma after the mnemonic name `{name}' -- `{echo}'\n");
+        "no comma goes after the instruction's name".to_string()
+    } else if let Some(value) = operands.strip_prefix("==") {
+        words.clear(); // `COUNT == 8`, which GAS takes
+        format!("a name gets its value with one `=`: write `{mnemonic} = {}`", value.trim())
+    } else if mark == "," && !operands.is_empty() && !operands.contains(any_of(", )[")) {
+        // `COUNT, 8`: one value after the comma, and no instruction has that.
+        format!("a name gets its value with an `=`: write `{mnemonic} = {operands}`")
+    } else if name == "define" && operands.starts_with('(') {
+        format!("a `define` needs its bracket right after it, with no blank between: write `define{operands}`")
+    } else {
+        if listed(KNOWN_TO_GAS, &name) {
+            words.clear(); // GAS has other words for one of these
+        }
+        format!(
+            "There is no instruction called `{mnemonic}` here. Check the spelling, or look it up in the instruction \
+             reference"
+        )
+    };
+    asm_error(ln, &format!("{words}{advice}"))
 }
 
 /// Instructions GAS knows and the playground does not, as far as a slip of one
