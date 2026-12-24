@@ -131,12 +131,13 @@ so prompts, starters, and answers stay off the index pages.
 </picture>
 
 The pipeline runs m4 (`m4.rs`, which hands a program it cannot run line by
-line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups the lines by
-section, and links (`pipeline.rs`). Linking places the labels, and
-places them again while a size waits for a name further down. Then it writes the
-bytes, builds the pool that `ldr xN, =label` loads from, and plants a two-instruction jump for each library function a program
-calls. Every error keeps the line number from before m4 ran, so the editor
-marks the line the student wrote.
+line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups
+the lines by section, and links (`pipeline.rs`). Linking places the labels,
+and places them again while a size waits for a name further down. Then it
+writes the bytes, builds the pool that `ldr xN, =label` loads from, and plants
+a two-instruction jump for each library function a program calls. Every error
+keeps the line number from before m4 ran, so the editor marks the line the
+student wrote.
 
 ## Encoding and decoding
 
