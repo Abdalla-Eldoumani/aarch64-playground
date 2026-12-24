@@ -451,8 +451,8 @@ fn pair_offset(offset: i64, scale: i64, ln: usize) -> Result<u32, EmuError> {
             ln,
             &format!(
                 "immediate offset out of range {low} to {high} at operand 3 -- `...'\n\
-                 a pair reaches {low} to {high} bytes from its base: for a larger frame, push the pair first with \
-                 `stp x29, x30, [sp, -16]!`, then take the rest with `sub sp, sp, 512`"
+                 a pair reaches {low} to {high} bytes from its base: a larger frame takes two steps, as in \
+                 `stp x29, x30, [sp, -16]!` and then `sub sp, sp, 512`, and two to give it back"
             ),
         );
     }
