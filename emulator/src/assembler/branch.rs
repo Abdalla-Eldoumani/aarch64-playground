@@ -24,7 +24,6 @@ pub(super) fn encode_adr(
     } else {
         *labels
             .get(target)
-            .or_else(|| labels.get(&target.to_lowercase()))
             .ok_or_else(|| undefined_label(ln, target))?
     };
 
@@ -125,7 +124,9 @@ pub(super) fn encode_test_branch(
     let (rt, sf) = parse_register(ops[0], ln)?;
     let bit = parse_immediate(ops[1], ln)?;
     if bit < 0 || bit > if sf { 63 } else { 31 } {
-        return asm_err(ln, "TBZ/TBNZ bit index out of range");
+        let last = if sf { 63 } else { 31 };
+        let words = format!("immediate value out of range 0 to {last} at operand 2 -- {ECHO}");
+        return asm_err(ln, &format!("{words}\nthe bits of this register go from 0 to {last}, and `{bit}` is past them"));
     }
     let target = ops[2].trim();
     let offset_bytes = resolve_branch_target(target, pc, labels, ln)?;
@@ -181,11 +182,8 @@ fn resolve_branch_target(
     if is_immediate(target) {
         parse_immediate(target, ln)
     } else {
-        // Labels in the cpsc 355 corpus are lowercase; the frontend
-        // pipeline preserves case so GCC-emitted `.L2` works. Try both.
         let addr = labels
             .get(target)
-            .or_else(|| labels.get(&target.to_lowercase()))
             .ok_or_else(|| undefined_label(ln, target))?;
         // The PC wraps at 2^64, so the distance does too.
         Ok(addr.wrapping_sub(pc) as i64)
