@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
@@ -146,6 +147,8 @@ export interface EmulatorState {
   exitCode: number | null;
   hostedMode: boolean;
   vfsFiles: string[];
+  /** Told each file the program writes, as it is once written. */
+  filesTapRef: RefObject<((files: WrittenFile[]) => void) | null>;
   /** Resolves true on a successful assemble, false on any failure, so
    *  callers can chain work (input seeding, run) on a loaded program.
    *  `workspace` is the files `source` joins, when it joins more than one:

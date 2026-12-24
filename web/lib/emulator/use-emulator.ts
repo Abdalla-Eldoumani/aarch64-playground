@@ -5,6 +5,7 @@ import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
 import { at, clobberNoteTexts, place, wipedFault } from "@/lib/emulator/clobber-note";
 import { buildDisassembly, listingLength, type DecodedInstruction } from "@/lib/emulator/disassembly";
 import { detectHostedMode } from "@/lib/emulator/emulator";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type {
@@ -201,6 +202,7 @@ export function useEmulator(start = true): EmulatorState {
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [hostedMode, setHostedMode] = useState(false);
   const [vfsFiles, setVfsFiles] = useState<string[]>([]);
+  const filesTapRef = useRef<((files: WrittenFile[]) => void) | null>(null);
   const [savedStates, setSavedStates] = useState<string[]>([]);
   // Most-recent snapshot's `(addr, len)` writes. Drives memory-cell
   // diff highlighting in the replay scrubber and MemoryPanel. Cleared
@@ -308,6 +310,7 @@ export function useEmulator(start = true): EmulatorState {
     setExitCode(snap.exitCode);
     setCanStepBack(snap.canStepBack);
     setVfsFiles(snap.vfsFiles);
+    if (snap.writtenFiles) filesTapRef.current?.(snap.writtenFiles);
     setSavedStates(snap.savedStates);
     if (snap.stdoutDelta) appendStdout(snap.stdoutDelta);
     if (snap.stderrDelta) appendStderr(snap.stderrDelta);
@@ -1027,6 +1030,7 @@ export function useEmulator(start = true): EmulatorState {
       exitCode,
       hostedMode,
       vfsFiles,
+      filesTapRef,
       assemble,
       assembleForTool,
       step,
