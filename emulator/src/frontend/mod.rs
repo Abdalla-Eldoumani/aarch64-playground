@@ -14,6 +14,7 @@ pub mod linker;
 pub mod lint;
 pub mod m4;
 pub mod m4_gnu;
+pub mod names;
 pub mod parser;
 pub mod pipeline;
 pub mod sections;
