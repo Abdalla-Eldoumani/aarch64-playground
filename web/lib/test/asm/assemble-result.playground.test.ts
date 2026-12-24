@@ -109,7 +109,7 @@ describe.each(LOADS)("$name", ({ load }) => {
       expect(load(emu, hosted("        add     x0, x1"))).toStrictEqual(
         failed(
           5,
-          [25, 2],
+          [21, 2],
           "`add` takes three operands: a register or a number is missing at the end, or, to change `x0` itself, write `add x0, x0, x1`.",
           "comma expected between operands at operand 3 -- `add x0,x1'",
         ),
