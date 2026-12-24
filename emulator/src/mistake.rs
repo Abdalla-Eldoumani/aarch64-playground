@@ -413,8 +413,18 @@ impl<'a> Reader<'a> {
             return self.no_main(plain);
         }
         if server.starts_with("Warning: unterminated string") {
-            return self.close_string(plain);
+            // `.string %d"` has another mistake, and gas other words for it.
+            let text = self.open_string();
+            self.server_takes_it = text.is_some();
+            return text.unwrap_or_else(|| self.close_string(plain));
         }
+        // Vector forms have words of their own for these two.
+        let a_vector = |&(start, end): &Span| {
+            let number = self.code[start..end].strip_prefix(['v', 'V']).and_then(|rest| rest.split_once('.'));
+            number.is_some_and(|(number, _)| number.parse::<u8>().is_ok())
+        };
+        let theirs = ["comma expected", "expected a register or register list"].iter().any(|words| server.starts_with(words));
+        self.server_takes_it = theirs && tokens(self.code).iter().any(a_vector);
         let of_the_line = [
             Self::stray_character,
             Self::open_string,
@@ -456,7 +466,7 @@ impl<'a> Reader<'a> {
             // the name, before it or ld looks for that.
             let after = self.find(&word, self.start).and_then(|(_, end)| self.code[end..].trim_start().strip_prefix(','));
             let shift = |after: &str| assembler::is_modifier(after.trim(), true) && after.ends_with(|c: char| c.is_ascii_digit());
-            self.server_takes_it = word.starts_with('@') || server.starts_with("undefined ") && after.is_some_and(|after| !shift(after));
+            self.server_takes_it |= word.starts_with('@') || server.starts_with("undefined ") && after.is_some_and(|after| !shift(after));
             return self.no_name(&word, plain);
         }
         let what = self.as_written(plain);
@@ -774,7 +784,7 @@ impl<'a> Reader<'a> {
                 return Some(format!("The address of `{label}` goes in with an `=`, not a `{mark}`: write `ldr {to}, ={label}`"));
             }
             (name, [to, ",", "*", from]) if name.starts_with("ldr") || name == "mov" => {
-                self.server_takes_it = name != "mov"; // GAS names the `*` of a load
+                self.server_takes_it |= name != "mov"; // GAS names the `*` of a load
                 return Some(format!("What a register points at goes in square brackets: write `ldr {to}, [{from}]`"));
             }
             _ => {}
@@ -1610,6 +1620,8 @@ mod tests {
     fn no_server_words_where_gas_stops_at_what_follows_the_name() {
         let server = |line: &str| record(&format!("{HEAD}{line}\n        ret\n")).server;
         assert_eq!(server("ldr     x0, buf, 8"), None);
+        assert_eq!(server("ld1     {v0.4s} [x9]"), None);
+        assert_eq!(server("nop\n        .string %d\""), None);
         assert_eq!(server("add     x0, x1, n, y"), None);
         assert_eq!(server("add     x0, x1, n, lsl 12").as_deref(), Some("undefined symbol n used as an immediate value"));
     }
