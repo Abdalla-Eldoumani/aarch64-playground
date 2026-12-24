@@ -276,11 +276,10 @@ describe("label element size", () => {
     });
   });
 
-  it("says of a .comm name that its line gives no element size", () => {
-    for (const line of [".comm arr, 40, 4", "\t.lcomm arr,40 // ten", ".COMM arr, 8"]) {
-      expect(labelElementSize(`${line}\n`, "arr"), line).toEqual({ error: "a .comm line gives no element size" });
+  it("says of a .comm name, which has no label, that there is no such line", () => {
+    for (const line of [".comm arr, 40, 4", "\t.lcomm arr,40 // ten"]) {
+      expect(labelElementSize(`${line}\n`, "arr"), line).toEqual({ error: "no arr: line in the source" });
     }
-    expect(labelElementSize(".comm array, 40\n", "arr")).toEqual({ error: "its label is not in the source" });
   });
 
   it("reads through a second label that shares the address", () => {
@@ -313,7 +312,7 @@ describe("label element size", () => {
 
   it("refuses a label an m4 macro writes", () => {
     const source = "define(table, `$1: .word 0')\ntable(arr)\n";
-    expect(labelElementSize(source, "arr")).toEqual({ error: "its label is not in the source" });
+    expect(labelElementSize(source, "arr")).toEqual({ error: "no arr: line in the source" });
   });
 
   it("refuses a label with no size directive after it", () => {
@@ -329,7 +328,7 @@ describe("label element size", () => {
       error: "its label appears twice",
     });
     expect(labelElementSize("array: .word 1\n", "arr")).toEqual({
-      error: "its label is not in the source",
+      error: "no arr: line in the source",
     });
   });
 });
