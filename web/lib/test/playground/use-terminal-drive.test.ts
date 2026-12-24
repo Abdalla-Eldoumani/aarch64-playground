@@ -66,6 +66,7 @@ function foregroundOf(io: IO) {
 type Props = {
   wantsTerminal: boolean;
   blocked: boolean;
+  restoring: boolean;
   stdout: string;
   terminalTabActive: boolean;
 };
@@ -85,6 +86,7 @@ function setup(
       initialProps: {
         wantsTerminal: false,
         blocked: false,
+        restoring: false,
         stdout: "",
         terminalTabActive: false,
         ...initial,
@@ -94,6 +96,7 @@ function setup(
   const props: Props = {
     wantsTerminal: false,
     blocked: false,
+    restoring: false,
     stdout: "",
     terminalTabActive: false,
     ...initial,
@@ -291,6 +294,20 @@ describe("attaching a session", () => {
       machine.isHalted = true;
       await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledWith(0));
     });
+  });
+
+  it("lets a bookmark's restore come to its step before it takes the program over", async () => {
+    const machine = makeMachine({ wantsTerminal: true, isRunning: true });
+    const h = setup({ wantsTerminal: true, restoring: true }, machine);
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io as TerminalProgramIO));
+    expect(io.setForeground).not.toHaveBeenCalled();
+    machine.isRunning = false;
+    await h.update({ restoring: false });
+    expect(io.setForeground).toHaveBeenCalledTimes(1);
+    expect(machine.run).toHaveBeenCalledTimes(1);
+    machine.isHalted = true;
+    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
   });
 
   it("refuses a second drive while one owns the pane, and honours a held request after", async () => {

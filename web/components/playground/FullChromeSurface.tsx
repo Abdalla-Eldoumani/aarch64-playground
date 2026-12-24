@@ -290,6 +290,7 @@ export function FullChromeSurface({
     machine: emuRef,
     wantsTerminal: emu.wantsTerminal,
     blocked: emu.blocked,
+    restoring: emu.isRunning && emu.restoring,
     stdout: emu.stdout,
     launchModeRef,
     terminalTabActive: shownPane === "term",
@@ -643,12 +644,12 @@ export function FullChromeSurface({
   // A run that stops because the program finished brings the console
   // forward on a phone, where the code view gave no sign the run was over. A
   // stop at a breakpoint, a pause, or a read leaves the view alone, and so
-  // does a finish reached by stepping. The halt lands a beat before the run
-  // flag drops, so both are read at the drop.
+  // does a finish reached by stepping or by a bookmark. The halt lands a beat
+  // before the run flag drops, so both are read at the drop.
   const [wasRunning, setWasRunning] = useState(emu.isRunning);
   if (wasRunning !== emu.isRunning) {
     setWasRunning(emu.isRunning);
-    if (phone && wasRunning && emu.isHalted && outputLength > 0) {
+    if (phone && wasRunning && emu.isHalted && !emu.restoring && outputLength > 0) {
       setPaneRequest((prev) => ({ pane: "console", nonce: (prev?.nonce ?? 0) + 1 }));
     }
   }

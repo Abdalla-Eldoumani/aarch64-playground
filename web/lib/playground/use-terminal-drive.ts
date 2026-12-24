@@ -81,6 +81,8 @@ export function useTerminalDrive(opts: {
   /** Render-time hub facts the two rising edges key on. */
   wantsTerminal: boolean;
   blocked: boolean;
+  /** A bookmark is on its way to its step, which is no run to take over. */
+  restoring: boolean;
   stdout: string;
   /** The launch mode as a ref: the blocked jump must not re-subscribe. */
   launchModeRef: RefObject<LaunchMode>;
@@ -93,6 +95,7 @@ export function useTerminalDrive(opts: {
     machine,
     wantsTerminal,
     blocked,
+    restoring,
     stdout,
     launchModeRef,
     terminalTabActive,
@@ -405,7 +408,7 @@ export function useTerminalDrive(opts: {
   // pane, the pane takes the program over and prints the exit line itself when
   // the session ends.
   useEffect(() => {
-    if (!wantsTerminal) return;
+    if (!wantsTerminal || restoring) return;
     if (!termIO || foregroundActiveRef.current) return;
     const io = termIO;
     // The first attach takes the replay; a remount later in the run finds none.
@@ -414,7 +417,7 @@ export function useTerminalDrive(opts: {
     void driveForeground(io, { replayAfter }).then((exitCode) => {
       io.sessionEnded?.(exitCode);
     });
-  }, [wantsTerminal, termIO, driveForeground]);
+  }, [wantsTerminal, restoring, termIO, driveForeground]);
 
   return {
     terminalOwnedFrom,
