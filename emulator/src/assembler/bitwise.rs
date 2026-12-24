@@ -76,13 +76,13 @@ pub(super) fn encode_bitfield_alias(
     let reg_size: i64 = if sf { 64 } else { 32 };
 
     if width < 1 {
-        return asm_err(ln, &format!("{name} width must be at least 1"));
+        return asm_err(ln, "the last number is how many bits to take: 1 or more");
     }
     if lsb < 0 || lsb >= reg_size {
-        return asm_err(ln, &format!("{name} lsb is out of range for the register width"));
+        return Err(shift_too_far(lsb, reg_size as u8, ln));
     }
     if lsb + width > reg_size {
-        return asm_err(ln, &format!("{name} field runs past the top of the register"));
+        return asm_err(ln, &format!("bits {lsb} to {} go past the register's last, {}", lsb + width - 1, reg_size - 1));
     }
 
     let (immr, imms) = match form {
@@ -120,14 +120,7 @@ pub(super) fn encode_ror(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         let reg_size: i64 = if sf { 64 } else { 32 };
         let amount = parse_immediate(op3, ln)?;
         if !(0..reg_size).contains(&amount) {
-            return asm_err(
-                ln,
-                &format!(
-                    "rotate amount {amount} is out of range for a {reg_size}-bit register \
-                     (valid: 0-{})",
-                    reg_size - 1
-                ),
-            );
+            return Err(shift_too_far(amount, reg_size as u8, ln));
         }
         // EXTR Rd, Rn, Rn, #amount. N tracks sf, as it does for every
         // other extract/bitfield encoding.
@@ -299,13 +292,7 @@ pub(super) fn encode_shift(ops: &[&str], shift_type: u8, ln: usize) -> Result<u3
         // rejects anything outside the register width.
         let raw = parse_immediate(op3, ln)?;
         if !(0..reg_size as i64).contains(&raw) {
-            return asm_err(
-                ln,
-                &format!(
-                    "shift amount {raw} is out of range for a {reg_size}-bit register (valid: 0-{})",
-                    reg_size - 1
-                ),
-            );
+            return Err(shift_too_far(raw, reg_size, ln));
         }
         let amt = raw as u8;
         let (opc, immr, imms) = match shift_type {
@@ -840,11 +827,11 @@ mod tests {
     #[test]
     fn assemble_ubfx_rejects_out_of_range_fields() {
         // Field runs past the register top.
-        rejects(assemble("UBFX W0, W1, #28, #8"), "UBFX field runs past the top of the register");
+        rejects(assemble("UBFX W0, W1, #28, #8"), "bits 28 to 35 go past the register's last, 31");
         // Zero width.
-        rejects(assemble("UBFX X0, X1, #4, #0"), "UBFX width must be at least 1");
+        rejects(assemble("UBFX X0, X1, #4, #0"), "how many bits to take: 1 or more");
         // lsb outside the register.
-        rejects(assemble("UBFX W0, W1, #32, #1"), "UBFX lsb is out of range");
+        rejects(assemble("UBFX W0, W1, #32, #1"), "`32` is too far: the bits of a w register go from 0 to 31");
     }
 
     // -- bitfield insert --
@@ -956,8 +943,8 @@ mod tests {
 
     #[test]
     fn assemble_bfi_rejects_out_of_range_fields() {
-        rejects(assemble("BFI W0, W1, #30, #4"), "BFI field runs past the top of the register");
-        rejects(assemble("BFI X0, X1, #0, #0"), "BFI width must be at least 1");
-        rejects(assemble("BFI W0, W1, #32, #1"), "BFI lsb is out of range");
+        rejects(assemble("BFI W0, W1, #30, #4"), "bits 30 to 33 go past the register's last, 31");
+        rejects(assemble("BFI X0, X1, #0, #0"), "how many bits to take: 1 or more");
+        rejects(assemble("BFI W0, W1, #32, #1"), "`32` is too far: the bits of a w register go from 0 to 31");
     }
 }
