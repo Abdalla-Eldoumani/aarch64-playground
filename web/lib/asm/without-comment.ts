@@ -1,4 +1,6 @@
-const LITERAL_OR_COMMENT = /("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)'?)|\/\/|[;#]/g;
+// In order: a `#` comment, with the labels before it; a string or a character,
+// which may hold any of the marks; a `//` or `;` comment.
+const LABELS_LITERAL_OR_COMMENT = /^((?:[\s\w.$]*:)*\s*)#.*|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)'?)|(?:\/\/|;).*/g;
 
 /**
  * A line without its comment, for every reader of a line. As the assembler
@@ -6,11 +8,4 @@ const LITERAL_OR_COMMENT = /("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)'?)|\/\/|[;#]/g;
  * `#` only where nothing but labels stands before it, since it marks a number
  * after that.
  */
-export function withoutComment(line: string): string {
-  for (const mark of line.matchAll(LITERAL_OR_COMMENT)) {
-    if (mark[1]) continue;
-    const before = line.slice(0, mark.index);
-    if (mark[0] !== "#" || /(^|:)\s*$/.test(before)) return before;
-  }
-  return line;
-}
+export const withoutComment = (line: string): string => line.replace(LABELS_LITERAL_OR_COMMENT, "$1$2");
