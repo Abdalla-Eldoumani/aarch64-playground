@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { explainError } from "@/lib/asm/error-explain";
+import { serverLast, type Mistake } from "@/lib/emulator/mistake";
 
 // The explainer matches on the emulator's wording, so its inputs here come
 // from the emulator itself: each broken program runs on the real node build
@@ -14,7 +15,7 @@ const nodeRequire = createRequire(import.meta.url);
 const wasmNodePath = path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js");
 const { Emulator } = nodeRequire(wasmNodePath) as typeof import("@/lib/wasm-node/aarch64_emulator");
 
-/** The message a student sees: the assembler's, or the run's stop reason. */
+/** The message as a terminal prints it: the assembler's, or the run's stop reason. */
 function messageFor(source: string, args: string[] = []): string {
   const emu = new Emulator();
   const asm = emu.assemble_and_load_with_args(source, args) as { error?: string | null };
@@ -22,6 +23,13 @@ function messageFor(source: string, args: string[] = []): string {
   const run = emu.run_until_break(1_000_000) as { error?: string | null };
   if (!run.error) throw new Error(`program ran clean:\n${source}`);
   return run.error;
+}
+
+/** The record of a program that does not build. The explainer adds nothing to it. */
+function refused(source: string): Mistake {
+  const { error, mistake } = new Emulator().assemble_and_load(source) as { error: string; mistake: Mistake };
+  expect(explainError(serverLast(error))).toBeNull();
+  return mistake;
 }
 
 function explained(source: string, args: string[] = []) {
@@ -73,38 +81,20 @@ describe("error guidance for the programs the course server rejects", () => {
     expect(cases.length).toBeGreaterThanOrEqual(11);
   });
 
-  // These carry all their guidance in the message's own second line, which
-  // is what the editor shows when the explainer adds nothing.
-  const MESSAGE_ONLY = [
-    "duplicate-label",
-    "missing-ldr-fmt",
-    "local-label-no-backward",
-    "local-label-no-forward",
-    "movi-range",
-    "fcmp-immediate",
-  ];
-
   it.each(cases)("%s opens with the server's line and gets guidance", (name) => {
     const source = fs.readFileSync(path.join(PARITY_DIR, `${name}.s`), "utf8");
     const transcript = fs.readFileSync(path.join(PARITY_DIR, `${name}.server.txt`), "utf8");
     const message = messageFor(source);
     const [first, guidance] = message.split("\n");
     expect(first).toBe(serverKey(transcript));
-    if (MESSAGE_ONLY.includes(name)) {
-      expect(explainError(message)).toBeNull();
-      expect(guidance?.trim(), message).toBeTruthy();
-    } else {
-      expect(explainError(message), message).not.toBeNull();
-    }
+    expect(guidance?.trim(), message).toBeTruthy();
   });
 
   it("explains a main that is not global and keeps the student on main", () => {
     const source = fs.readFileSync(path.join(PARITY_DIR, "main-not-global.s"), "utf8");
-    const e = explained(source);
-    expect(e.why).toContain(".global");
-    // A source that defines its own _start links here but not on the servers,
-    // where the startup file already has one.
-    expect(e.fix).toContain("multiple definition of '_start'");
+    const { what, line, column, length } = refused(source);
+    expect(what).toContain("write `.global main` on the line above `main:`");
+    expect(source.split(/\r?\n/)[line - 1].slice(column - 1, column - 1 + length)).toBe("main");
   });
 });
 
@@ -162,12 +152,13 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("recognizes both register-file messages", () => {
-    expect(explained(withBody("        mov     x32, 1")).styleSection).toBe("naming conventions");
-    expect(explained(withBody("        fmov    d99, 1.0")).styleSection).toBe("naming conventions");
+    expect(refused(withBody("        mov     x32, 1")).what).toContain("There is no register called `x32`. The numbers stop at 30");
+    expect(refused(withBody("        fmov    d99, 1.0")).what).toContain("There is no register called `d99`. The numbers of these stop at 31");
   });
 
   it("offers the nearest supported mnemonics for a misspelled one", () => {
-    expect(explained(withBody("        mvo     w0, 0")).fix).toBe("did you mean `mov` or `mvn`?");
+    // mvn is as near, and takes no number.
+    expect(refused(withBody("        mvo     w0, 0"))).toMatchObject({ what: expect.stringContaining("Did you mean `mov`?"), fix: "mov" });
   });
 
   it("explains the sp-alignment fault without repeating the message's fix", () => {
@@ -190,13 +181,16 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("recognizes an undefined name in an immediate, and warns about -lm for the math names", () => {
-    const e = explained(withBody("        mov     x0, score_1_r + 1"));
-    expect(e.styleSection).toBe("naming conventions");
-    expect(e.fix).toContain("-lm");
+    expect(refused(withBody("        mov     x0, score_1_r + 1")).what).toContain("There is no `score_1_r` in this program");
+    // pow and the rest are here with no flag, so the README says what gcc needs.
+    expect(refused(withBody("        bl      powr"))).toMatchObject({ fix: "pow" });
+    expect(fs.readFileSync(path.join(process.cwd(), "../README.md"), "utf8")).toContain("gcc calc.s -o calc -lm");
   });
 
   it("recognizes ld's undefined reference for an ldr =", () => {
-    expect(explained(withBody("        ldr     x0, =fmtt")).styleSection).toBe("naming conventions");
+    const { what, server } = refused(withBody("        ldr     x0, =fmtt"));
+    expect(server).toBe("undefined reference to `fmtt'");
+    expect(what).toContain("There is no `fmtt` in this program");
   });
 
   it("recognizes an immediate too wide for one mov", () => {
@@ -205,27 +199,30 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("recognizes an unbalanced bracket", () => {
-    expect(explained(withBody("        ldr     x0, [sp, 8")).styleSection).toBe("addressing modes");
+    expect(refused(withBody("        ldr     x0, [sp, 8"))).toMatchObject({
+      what: "The address is not closed: write `[sp, 8]`.",
+      fix: "8]",
+    });
   });
 
   it("explains an unterminated string with the same-line rule and the escape fix", () => {
-    const e = explained(withBody("", 'msg:    .string "abc\n'));
-    expect(e.what).toContain("never closed");
-    expect(e.why).toContain("cannot span lines");
-    expect(e.fix).toContain("\\n");
+    const { what, fix } = refused(withBody("", 'msg:    .string "abc\n'));
+    expect(what).toContain("no closing quote");
+    expect(what).toContain("on the same line");
+    expect(what).toContain("\\n");
+    expect(fix).toBe('"abc"');
   });
 
   it("points mixed S and D operands at fcvt and a same-width fcvt at fmov", () => {
-    const mixed = explained(withBody("        fadd    s0, s1, d2"));
-    expect(mixed.why).toContain("precision");
-    expect(mixed.fix).toContain("fcvt");
+    const mixed = refused(withBody("        fadd    s0, s1, d2"));
+    expect(mixed.what).toContain("`s0` holds a float and `d2` a double");
+    expect(mixed.what).toContain("fcvt");
     expect(messageFor(withBody("        fcvt    d0, d1"))).toContain("use fmov to copy at the same width");
   });
 
   it("explains an unencodable fmov immediate with the data-section fallback", () => {
-    const e = explained(withBody("        fmov    d0, 0.1"));
-    expect(e.styleSection).toBe("literal pool");
-    expect(e.fix).toContain(".float");
+    expect(refused(withBody("        fmov    d0, 0.1")).what).toContain("Put any other in .data, as in `num: .double 0.1`");
+    expect(refused(withBody("        fmov    s0, 0.1")).what).toContain("`num: .float 0.1`");
   });
 
   it("tells an unsupported metadata section to be deleted", () => {
@@ -237,24 +234,25 @@ describe("error guidance for the messages the emulator really sends", () => {
   it("explains the escapes the lexer rejects", () => {
     // GNU as keeps an unknown letter after a backslash, so "C:\dir" assembles;
     // a backslash that ends a string's line is still refused.
-    expect(explained(withBody("", 'msg:    .string "abc\\\n')).fix.toLowerCase()).toContain("backslash");
+    expect(refused(withBody("", 'msg:    .string "abc\\\n')).what).toContain("no closing quote");
   });
 
   it("explains a backslash with nothing after it, and names the one-letter define trap", () => {
     // The source ends right after the backslash, so it has nothing to escape.
-    const e = explained(withBody("", 'msg:    .string "abc\\'));
-    expect(e.fix).toContain("write two");
-    expect(e.fix).toContain("one-letter name changes the letter after a backslash");
-    expect(e.fix).toContain("define(n, w19)");
-    expect(`${e.what} ${e.why} ${e.fix}`).not.toMatch(/windows|path|only the standard/i);
+    const { what } = refused(withBody("", 'msg:    .string "abc\\'));
+    expect(what).toContain("no closing quote");
+    expect(what).not.toMatch(/windows|path|only the standard/i);
+    // The program below builds, and prints a w for its new line: the lint says so.
+    const trap = "define(n, w19)\n" + withBody("", '        .data\nmsg:    .string "abc\\n"\n');
+    const [warning] = new Emulator().lint_source(trap) as { message: string }[];
+    expect(warning.message).toContain("`n` is defined as a macro (w19)");
   });
 
   it("says mul takes registers only, without sending the student a line up", () => {
-    const e = explained(withBody("        mul     x23, x19, 3"));
-    expect(e.fix).toContain("`mul`");
-    expect(e.fix).toContain("registers only");
-    expect(e.fix).toContain("`mov x9, 3`");
-    expect(e.fix).not.toContain("line above");
+    const { what } = refused(withBody("        mul     x23, x19, 3"));
+    expect(what).toContain("`mul` takes a register there, not a number");
+    expect(what).toContain("`mov x9, 3`");
+    expect(what).not.toContain("line above");
   });
 
   it("names the m4 traps: recursion, an unclosed quote, and an unsupported macro", () => {
