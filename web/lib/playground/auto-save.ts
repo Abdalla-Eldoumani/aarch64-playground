@@ -89,7 +89,9 @@ export function useAutoSave(
   const savedRef = useRef<OpenProgram | null>(null);
   const typedRef = useRef<Open | null>(null);
   const shownRef = useRef<Open>({ body, files });
-  const withTheirs = useCallback<WithTheirs>((open, read = readRecents) => {
+  const waitingRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const withTheirs = useCallback<WithTheirs>((open, read = readRecents, replaces = false) => {
+    if (replaces) clearTimeout(waitingRef.current);
     const [mine, theirs] = [savedRef.current, loadSavedProgram()];
     if (!mine || isSaved(mine, theirs)) return null;
     // What the other tab listed when it last did this is an older version of what this page has now.
@@ -144,8 +146,8 @@ export function useAutoSave(
       save(open);
       return;
     }
-    const id = setTimeout(() => save(open), DEBOUNCE_MS);
-    return () => clearTimeout(id);
+    waitingRef.current = setTimeout(() => save(open), DEBOUNCE_MS);
+    return () => clearTimeout(waitingRef.current);
   }, [body, files, enabled, typed, save, about]);
   useOnLeave(
     useCallback(() => {
