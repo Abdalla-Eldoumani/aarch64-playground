@@ -41,11 +41,12 @@ impl Cpu {
     /// A libc routine read through an address no section covers. On the
     /// servers the program dies with a segmentation fault, and when x0 holds
     /// that address the usual cause is an `ldr x0, =fmt` left out before
-    /// `bl printf`, so the message says so. Any other bad pointer keeps the
-    /// plain memory-fault text.
+    /// `bl printf`, so the message says so. A pointer that is near something of
+    /// the program's (a local array nothing has filled, the end of the data)
+    /// and any other than x0 keep the plain memory-fault text, which says that.
     pub(super) fn libc_read_fault(&self, pc: u64, address: u64) -> EmuError {
         match self.host_call_name(pc) {
-            Some(call) if self.regs.read_gpr(0, true) == address => EmuError::RuntimeError {
+            Some(call) if self.regs.read_gpr(0, true) == address && crate::errors::why_unmapped(address).is_none() => EmuError::RuntimeError {
                 message: format!(
                     "Segmentation fault\n{call} reads memory at x0, but x0 holds 0x{address:x}, \
                      not an address: put `ldr x0, =fmt` right before `bl {call}`, where fmt is \
