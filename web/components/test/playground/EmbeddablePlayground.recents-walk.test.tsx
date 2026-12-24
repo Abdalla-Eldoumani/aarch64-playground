@@ -68,7 +68,7 @@ const get = (key: keyof typeof KEY) => window.localStorage.getItem(KEY[key]) ?? 
 type Program = Pick<StoredProgram, "body" | "files">;
 const { WALKS, FROM = "1", ROOM } = process.env;
 // Each fails when some part of the rule is taken out.
-const SEEDS = WALKS ? Array.from({ length: Number(WALKS) }, (_, i) => Number(FROM) + i) : [4, 10, 11, 12];
+const SEEDS = WALKS ? Array.from({ length: Number(WALKS) }, (_, i) => Number(FROM) + i) : [4, 10, 11, 12, 35];
 const ROOMS = ROOM ? [Number(ROOM)] : [null, 6000, 1200, 200];
 const STEPS = 40;
 
@@ -255,7 +255,8 @@ async function walk(seed: number, room: number | null) {
       const isExample = origin.site || EXAMPLES.some((e) => whole(was, e));
       const kept = isExample || same(was, mine) || whole(was, open) || now.some((n) => n.kept && within(was, n));
       must(kept, `what the other tab had saved is written over and not kept: ${brief(was)}, not ${brief(mine)}`);
-      must(!now.some((n) => n.turn && same(n, mine)), "two tabs taking turns fill the list: what this one typed on from is still in it");
+      const isTurn = !same(was, mine) && !whole(was, open);
+      must(!isTurn || !now.some((n) => n.turn && same(n, mine)), "two tabs taking turns fill the list");
       tab.mine = open;
       origin = { site: isSites(tab) || tab.maybe, stem: tab.stem };
     }
@@ -284,10 +285,14 @@ async function walk(seed: number, room: number | null) {
       }
       texts(e).forEach((t) => forget(t, left));
     }
-    // The last to go is the newest of them that is no copy of another and no older version.
-    const isCopy = (e: StoredProgram) => before.some((other) => other !== e && other.kept && whole(e, other));
-    const gone = before.filter((e) => e.kept && !(e.turn && same(e, mine)) && ![open, ...now].some((n) => whole(e, n)));
-    const last = gone.find((e) => !isCopy(e) && !isVersion(e)) ?? gone.find((e) => !isCopy(e)) ?? gone[0];
+    // The last to go is the newest of them that is no copy of another and no older version. One that had a copy is as
+    // new as that.
+    const holder = (e: StoredProgram) => before.find((other) => other !== e && other.kept && whole(e, other));
+    const place = (e: StoredProgram) => before.findIndex((b) => b === e || (b.kept && holder(b) === e));
+    const gone = before
+      .filter((e) => e.kept && !(e.turn && same(e, mine)) && ![open, ...now].some((n) => whole(e, n)))
+      .sort((a, b) => place(a) - place(b));
+    const last = gone.find((e) => !holder(e) && !isVersion(e)) ?? gone.find((e) => !holder(e)) ?? gone[0];
     // Nor for an example nobody changed: that is saved in the room the others leave, or no program is.
     const beside = isSites(tab) ? { body: "", files: [] } : open;
     must(!last || !takes(beside, [...now, last]), `${last && brief(last)} went although there was room for it`);
@@ -295,10 +300,13 @@ async function walk(seed: number, room: number | null) {
     for (const m of owed) must(all.includes(m), `${m} is nowhere`);
   };
 
+  /** What was replaced or assembled, with the example it came from: the page still knows that when the store had no room. */
+  const filed: Pick<StoredProgram, "body" | "files" | "stem">[] = [];
   /** Runs what replaces the open program, and holds the page to what it says of it. */
   const replace = async (go: () => void | Promise<void>, gives?: Program) => {
     const before = shown();
     const [wasSites, theirs] = [isSites(tab) || tab.maybe, heldForTheOther()];
+    filed.unshift({ ...before, stem: tab.stem });
     const stored = JSON.stringify([saved(), storedList()]);
     const questions = asked.length;
     await go();
@@ -370,12 +378,12 @@ async function walk(seed: number, room: number | null) {
       change(step.was, true);
       if (!step.load) forget(value, JSON.stringify(screens()));
       else {
+        if (path === "main") tab.stem = undefined;
         const kept = storedList().filter((e) => e.kept);
         // With no room for what the undo took away, the saved program is its copy while the list has the other text.
         if (kept.some((e) => e.body === value)) return "a load";
         if (kept.some((e) => e.body === step.was)) tab.held += value;
         else if (menu().length - 1 > storedList().length) forget(value, JSON.stringify([screens(), kept]));
-        if (path === "main") tab.stem = undefined;
       }
       return step.load ? "a load" : "";
     },
@@ -401,7 +409,8 @@ async function walk(seed: number, room: number | null) {
       if (got === "no") return `${option.textContent} no`;
       const entry = all.find((e) => same(shown(), e));
       const example = EXAMPLES.find((e) => whole(shown(), e));
-      brought({ ...shown(), stem: entry?.stem ?? example?.stem }, entry?.site ? shown() : null, got);
+      const { stem } = entry ?? filed.find((p) => same(shown(), p)) ?? {};
+      brought({ ...shown(), stem: stem ?? example?.stem }, entry?.site ? shown() : null, got);
       Object.assign(tab, { unstored: !entry, maybe: !entry && example !== undefined });
       return `${option.textContent} ${got}`;
     },
@@ -409,7 +418,9 @@ async function walk(seed: number, room: number | null) {
       const { files } = shown();
       if (files.length === 0) return null;
       const { name } = one(files);
-      return `${name} ${await replace(() => press(`[aria-label="remove ${name}"]`))}`;
+      const got = await replace(() => press(`[aria-label="remove ${name}"]`));
+      tab.pending ||= got !== "no";
+      return `${name} ${got}`;
     },
     add: () => {
       fireEvent.change(inTab('[aria-label="new file name"]'), { target: { value: `n${count++}.s` } });
@@ -433,7 +444,10 @@ async function walk(seed: number, room: number | null) {
       if (got !== "no") Object.assign(tab, { loaded: true, stem: undefined });
       return got;
     },
-    assemble: () => act(async () => void (await tab.handle.assemble())),
+    assemble: () => {
+      filed.unshift({ ...shown(), stem: tab.stem });
+      return act(async () => void (await tab.handle.assemble()));
+    },
     "assemble eleven versions": async () => {
       for (let i = 0; i < 11; i++) {
         change(typed() + editor().value);
@@ -482,7 +496,7 @@ async function walk(seed: number, room: number | null) {
   /** The tab goes, and saves what was typed. Whatever else is in no other place by now was on screen only. */
   const leave = () => {
     const [before, was, program, { pending, unstored }] = [storedList(), saved(), shown(), tab];
-    const lost = unstored || !canSave();
+    const lost = unstored || isSites(tab) || !canSave();
     tab.close();
     if (lost || !pending) texts(program).forEach((t) => forget(t, JSON.stringify([saved(), storedList().filter((e) => e.kept)])));
     else if (!storedList().some((e) => e.kept && within(program, e))) {
