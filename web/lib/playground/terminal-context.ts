@@ -51,8 +51,9 @@ export type TerminalContextDeps = {
   machine: RefObject<EmulatorState>;
   /** The editor's live workspace: main plus any extra files. */
   workspace: () => Workspace;
-  /** Put the home directory back after a tool assemble wipes the machine. */
-  applySeeds: () => void;
+  /** Put the home directory back after a tool assemble wipes the machine; a
+   *  run waits until it is. */
+  applySeeds: () => Promise<void> | undefined;
   /** The playground's working-set write paths, so a terminal redirect or an
    *  `rm` lands in the same persisted map an upload does. */
   stageVfsFile: (path: string, body: string) => void;
@@ -115,7 +116,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     // goes back whatever the outcome. The emulator adds argv[0] itself, so
     // passing args[0] too would double the program name.
     const verdict = await machine.current.assembleForTool(text, args.slice(1), workspace);
-    applySeeds();
+    await applySeeds();
     if (!verdict.success) {
       // The verdict is the only carrier of the assemble error here;
       // dropping it left the student with a bare "[no exit]" line.
@@ -260,7 +261,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       // The gcc assemble wiped the home directory with the rest of the
       // machine; reseed it either way so `ls` right after a build (or
       // a failed one) still shows the student's files.
-      applySeeds();
+      await applySeeds();
       if (verdict.success) return { success: true, errors: [] };
       const errors = verdict.error
         ? [
