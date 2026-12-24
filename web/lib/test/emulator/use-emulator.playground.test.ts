@@ -1254,6 +1254,8 @@ wipe:   mov     x19, 0
         ret
 `;
 
+const LATER = LOSES_X19.replace("ldr     x0, [x19]", "add     x9, x19, 8\n        mov     x0, 0\n        ldr     x0, [x0]");
+
 describe("a restored bookmark", () => {
   async function loaded() {
     const view = renderHook(() => useEmulator());
@@ -1308,6 +1310,7 @@ describe("a restored bookmark", () => {
     ["one that dies", NULL_READ, [1, 2, 1_000]],
     ["one that dies halfway through a write", WIPE_PAST, [8, 9, 1_000]],
     ["one that dies by a register a call changed", LOSES_X19, [5, 6, 1_000]],
+    ["one that dies later than it read one", LATER, [5, 6, 1_000]],
     ["one that sleeps and draws", DRAWS, [200, 1_500]],
   ])("leaves of %s what as many single steps leave", async (_, source, counts, stdin = "") => {
     for (const count of counts) {
