@@ -800,6 +800,11 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
             if b == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
                 in_block = false;
                 i += 2;
+                // GAS reads a comment as a blank, which parts the two words of `.word/**/4`.
+                let text = |byte: Option<&u8>| byte.is_some_and(|b| !b.is_ascii_whitespace());
+                if text(out.last()) && text(bytes.get(i)) {
+                    out.push(b' ');
+                }
                 continue;
             }
             i += 1;
