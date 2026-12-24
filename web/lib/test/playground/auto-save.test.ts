@@ -195,6 +195,15 @@ describe("useAutoSave", () => {
       expect(readRecents()).toMatchObject([{ files: file("// b8") }, { files: file("// a8") }]);
     });
 
+    it("saves what was typed and taken back when the other tab has saved since", () => {
+      const { rerender } = open({ v: "saved work", files: mine });
+      rerender({ v: "saved work", files: file("// mine, typed in"), typed: true });
+      localStorage.setItem(CURRENT_KEY, "the other tab's");
+      rerender({ v: "saved work", files: file("// mine, typed in"), typed: true });
+      expect(saved()).toEqual(["saved work", JSON.stringify(file("// mine, typed in"))]);
+      expect(readRecents()).toMatchObject([{ body: "the other tab's", kept: true }]);
+    });
+
     it("leaves a version the student assembled when it takes out the other tab's copy of it", () => {
       const [a, b] = [open({ v: "saved work", files: mine }), open({ v: "saved work", files: mine })];
       const recents = renderHook(() => useRecentPrograms()).result;
