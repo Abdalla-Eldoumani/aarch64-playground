@@ -65,14 +65,7 @@ pub fn evaluate_placed(
     here: Placed,
     line: usize,
 ) -> Result<Placed, EmuError> {
-    let mut p = Parser {
-        toks: tokens,
-        pos: 0,
-        resolve,
-        here,
-        line,
-        depth: 0,
-    };
+    let mut p = Parser { here, line, ..Parser::at_start(tokens, resolve) };
     let result = p.parse_from(0)?;
     if p.pos != tokens.len() {
         return Err(err(
@@ -81,6 +74,21 @@ pub fn evaluate_placed(
         ));
     }
     Ok(result)
+}
+
+/// The number after the operator that `tokens` starts just past. A product, a
+/// quotient and a shift bind so tightly that it is one value, with the signs
+/// and parentheses around it.
+pub fn right_operand(tokens: &[Token], resolve: &dyn Fn(&str) -> Option<Placed>) -> Option<i64> {
+    Parser::at_start(tokens, resolve).parse_unary().ok().map(|(n, _)| n)
+}
+
+/// What stands where an expression should have ended, as the 6 of `5 6`. GAS
+/// has read the 1 of `1.5` as a number of its own by then.
+pub fn leftover(tokens: &[Token]) -> Option<&Token> {
+    let mut p = Parser::at_start(tokens, &|_| Some((0, 0)));
+    let read = p.parse_from(0);
+    tokens.get(p.pos).filter(|next| read.is_ok() || matches!(next.kind, TokenKind::FloatLit(_)))
 }
 
 struct Parser<'a> {
@@ -92,7 +100,11 @@ struct Parser<'a> {
     depth: usize,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn at_start(toks: &'a [Token], resolve: &'a dyn Fn(&str) -> Option<Placed>) -> Self {
+        Parser { toks, pos: 0, resolve, here: (0, 0), line: 0, depth: 0 }
+    }
+
     fn peek(&self) -> Option<&TokenKind> {
         self.toks.get(self.pos).map(|t| &t.kind)
     }
