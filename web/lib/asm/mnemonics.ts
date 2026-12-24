@@ -3,7 +3,7 @@
  * order. The names live apart from the hover-card prose so the landing page's
  * highlighter does not pull that table into its bundle; mnemonics.test.ts
  * keeps the two lists equal. The `b.<cond>` branches are left out because the
- * table folds them into one `B.COND` entry and both highlighters match them.
+ * table folds them into one `B.COND` entry and the highlighter matches them.
  */
 export const ARM64_MNEMONIC_NAMES: readonly string[] = [
   "mov", "movz", "movk", "movn", "add", "adds", "sub", "subs", "ccmp",

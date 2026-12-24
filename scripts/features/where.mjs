@@ -102,6 +102,15 @@ export async function source(page) {
     .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
     .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n"));
 }
+/** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
+export async function drawn(page) {
+  return page.evaluate(() => {
+    const { top, bottom } = document.querySelector("textarea[aria-label='assembly source' i]").getBoundingClientRect();
+    const rows = [...document.querySelectorAll("pre[aria-hidden] > div")];
+    const middle = (row) => (row.getBoundingClientRect().top + row.getBoundingClientRect().bottom) / 2;
+    return rows.filter((row) => middle(row) > top && middle(row) < bottom).map((row) => row.textContent).join("\n");
+  });
+}
 /** Puts the caret at the end of a line, with the keys, so the page hears of it. */
 export async function caretOn(page, line) {
   if (await touch(page)) await page.locator("textarea[aria-label='assembly source' i]").focus();
@@ -109,6 +118,11 @@ export async function caretOn(page, line) {
   await goTo(page);
   for (let n = 1; n < line; n++) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("End");
+}
+/** Puts the caret at the very end of the code, which brings its last line on screen. */
+export async function toEnd(page) {
+  await caretOn(page, 1);
+  await goTo(page, true);
 }
 /** Clicks beside a line number. */
 export async function clickMargin(page, line) {
@@ -132,6 +146,8 @@ export async function breakpoints(page) {
 export async function underlined(page) {
   return page.evaluate(() => ({ errors: document.querySelectorAll(".monaco-editor .squiggly-error").length, warnings: document.querySelectorAll(".monaco-editor .squiggly-warning").length }));
 }
+/** The web addresses in the open file that are shown as links. */
+export const links = (page) => page.locator(".monaco-editor .detected-link").allInnerTexts();
 /** The lines marked as not building. */
 export const badLines = (page) => marked(page, ".error-line-highlight");
 /** The words of the note that opens over a word on a line. */
