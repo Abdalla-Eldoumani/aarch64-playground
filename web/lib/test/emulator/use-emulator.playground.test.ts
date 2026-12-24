@@ -211,8 +211,12 @@ const paused = (goal: string) =>
   "or check for a loop whose exit condition never becomes true";
 
 /** A hub with `source` assembled and run to `line`, the bl the tests step over. */
-async function stoppedAt(source: string, line: number) {
-  const view = renderHook(() => useEmulator());
+async function stoppedAt(source: string, line: number, eachRender?: (hub: ReturnType<typeof useEmulator>) => void) {
+  const view = renderHook(() => {
+    const hub = useEmulator();
+    eachRender?.(hub);
+    return hub;
+  });
   await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
   await act(async () => {
     await expect(view.result.current.assemble(source)).resolves.toBe(true);
@@ -1094,8 +1098,8 @@ done:   ldr     x0, =fmt_out
 `;
 
 describe("input typed faster than a slow computer runs the program", () => {
-  async function waiting() {
-    const view = await stoppedAt(ADD_UP, 19);
+  async function waiting(eachRender?: Parameters<typeof stoppedAt>[2]) {
+    const view = await stoppedAt(ADD_UP, 19, eachRender);
     act(() => void view.result.current.run());
     await waitFor(() => expect(view.result.current.isRunning).toBe(false));
     expect(view.result.current.blocked).toBe(true);
@@ -1119,6 +1123,20 @@ describe("input typed faster than a slow computer runs the program", () => {
     });
     await waitFor(() => expect(view.result.current.isHalted).toBe(true));
     expect(view.result.current.stdout).toContain("sum = 42\n");
+  });
+
+  it("waits or runs at every moment, on the page's own thread too", async () => {
+    const seen: string[] = [];
+    const view = await waiting((hub) => seen.push(hub.isRunning ? "runs" : hub.blocked ? "waits" : "neither"));
+    slow.ms = 0;
+    seen.length = 0;
+    for (const line of ["20\n", "7\n", "15\n"]) {
+      act(() => send(view, line));
+      await act(() => new Promise((done) => setTimeout(done, 5)));
+      expect(view.result.current.blocked).toBe(true);
+    }
+    expect(BigInt(view.result.current.registers[19])).toBe(42n);
+    expect(new Set(seen)).toEqual(new Set(["runs", "waits"]));
   });
 
   it("steps back after it, and leaves a step that reaches the read there", async () => {
