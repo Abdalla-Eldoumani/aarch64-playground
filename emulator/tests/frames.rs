@@ -140,7 +140,7 @@ fn shipped_examples() -> Vec<(String, String)> {
         .map(|stem| {
             let mut source = read(&dir.join(format!("{stem}.s")));
             for name in example_files(&stem) {
-                source.push_str(&format!("\n// ---- {name} ----\n"));
+                source.push_str(&format!("\n# 1 \"{name}\"\n"));
                 source.push_str(&read(&dir.join(&stem).join(&name)));
             }
             (stem, source)
