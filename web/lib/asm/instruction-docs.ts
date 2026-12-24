@@ -287,7 +287,7 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
     summary: "Supervisor call (a system call): `svc #0` runs the call whose number is in `x8`.",
     details: [
       "System calls the playground handles: 63 read, 64 write, 93 exit, 56 openat, 57 close, 62 lseek.",
-      "The number after `svc` changes nothing: Linux takes the call from `x8`.",
+      "The number after `svc` is ignored.",
     ],
   },
   BRK: {
