@@ -176,7 +176,12 @@ impl Cpu {
                     Item::Reserve(n) => {
                         offset += *n;
                     }
-                    Item::AlignToBytes { bytes, max_skip } => {
+                    Item::Fill { unit, count } => {
+                        let bytes = unit.repeat(*count as usize);
+                        self.mem.write_bytes(base + offset, &bytes)?;
+                        offset += bytes.len() as u64;
+                    }
+                    Item::AlignToBytes { bytes, max_skip, .. } => {
                         offset += align_padding(offset, *bytes, *max_skip);
                     }
                     Item::Label { .. } => {}
@@ -192,7 +197,7 @@ impl Cpu {
                         // `assemble_hosted` + `load_linked_image`.
                         offset += (exprs.len() * width) as u64;
                     }
-                    Item::ReserveExpr { .. } => {
+                    Item::Sized { .. } => {
                         // Same story: sizing needs the symbol table this
                         // loader does not have. The linker path resolves
                         // it; here the reserve contributes no bytes.

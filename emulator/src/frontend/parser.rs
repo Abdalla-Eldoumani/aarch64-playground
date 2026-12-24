@@ -6,12 +6,11 @@
 
 use std::collections::HashMap;
 
-use super::expr::evaluate;
+use super::directives::parse_directive;
 use super::lexer::{lex, Token, TokenKind};
 use super::m4::expand;
 use super::sections::{Item, Program, SectionKind, SymbolValue};
 use crate::errors::EmuError;
-use crate::layout::SECTION_WINDOW;
 
 /// Parse a cpsc 355 source string end to end: m4 expansion, the `.req`
 /// register-alias pass, lexing, then statement-per-line dispatch into
@@ -23,7 +22,7 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
     // Tokens keep the output line, which is how the linker finds the text.
     let map = expanded.line_map;
     let editor_line = |line: usize| map.get(line.wrapping_sub(1)).copied().unwrap_or(line);
-    let mut prog = parse_expanded(&expanded.text, expanded.defines).map_err(|mut e| {
+    let mut prog = parse_expanded(&expanded.text, expanded.defines, &expanded.file_starts).map_err(|mut e| {
         if let EmuError::ParseError { line, .. } | EmuError::PreprocError { line, .. } = &mut e {
             *line = editor_line(*line);
         }
@@ -33,17 +32,21 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
         if let Item::Label { original_line, .. }
         | Item::SymbolAssignment { original_line, .. }
         | Item::Instruction { original_line, .. }
-        | Item::ReserveExpr { original_line, .. }
         | Item::DataExprs { original_line, .. } = item
         {
             *original_line = editor_line(*original_line);
         }
     }
+    for line in prog.commons.iter_mut().map(|c| &mut c.original_line).chain(prog.order.iter_mut().map(|(_, l)| l)) {
+        *line = editor_line(*line);
+    }
     prog.written_source = expanded.text;
     Ok(prog)
 }
 
-fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Program, EmuError> {
+/// `file_starts`: the lines of `text` where a program's second file and the
+/// ones after it start. GAS reads each one from `.text`.
+fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[usize]) -> Result<Program, EmuError> {
     let (text, req_aliases) = apply_req_aliases(text)?;
     let text = name_local_labels(&text)?;
     let mut prog = Program::new();
@@ -55,15 +58,17 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Progra
     // expect a section to be present.
     prog.section_or_insert(SectionKind::Text);
     let mut current = SectionKind::Text;
-    // Filled `.space`/`.skip` bytes built so far, indexed by `section_slot`.
-    let mut filled = [0u64; 4];
     // ld throws `.note.GNU-stack` away with whatever is in it, so once the
     // note opens, a line that places bytes, defines a label or sets an
-    // equate is refused until a section line ends the note. The parser sees
-    // a program's files joined into one text, where GNU as starts each file
-    // in .text, hence the message.
+    // equate is refused until a section line or the next file ends the note.
     let mut in_stack_note = false;
+    let mut file_starts = file_starts.iter().peekable();
     for line_tokens in group_by_line(&tokens) {
+        while let Some(&start) = file_starts.next_if(|start| **start <= line_tokens[0].line) {
+            prog.start_file(start);
+            current = SectionKind::Text;
+            in_stack_note = false;
+        }
         if is_stack_note(line_tokens) {
             in_stack_note = true;
             continue;
@@ -71,18 +76,17 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Progra
         if in_stack_note {
             match line_directive(line_tokens) {
                 Some(".text" | ".data" | ".bss" | ".section") => in_stack_note = false,
-                Some(".global" | ".globl" | ".type" | ".size" | ".arch" | ".ltorg") => {}
+                Some(".global" | ".globl" | ".type" | ".size" | ".arch" | ".ltorg" | ".end") => {}
                 _ => {
                     return Err(err(
                         line_tokens[0].line,
                         "this line follows `.section .note.GNU-stack`, which the linker throws \
-                         away: put `.text` (or `.data`, `.bss`, `.section .rodata`) above it. A program's \
-                         files are joined here, so each file should open with its own section line",
+                         away: put `.text` (or `.data`, `.bss`, `.section .rodata`) above it",
                     ))
                 }
             }
         }
-        parse_line(line_tokens, &mut prog, &mut current, &mut filled)?;
+        parse_line(line_tokens, &mut prog, &mut current)?;
     }
     Ok(prog)
 }
@@ -91,6 +95,9 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>) -> Result<Progra
 fn is_stack_note(tokens: &[Token]) -> bool {
     let kinds: Vec<&TokenKind> = tokens.iter().map(|t| &t.kind).collect();
     match kinds.as_slice() {
+        [TokenKind::DirectiveIdent(section), TokenKind::StringLit(name), ..] => {
+            section == ".section" && name == b".note.GNU-stack"
+        }
         [TokenKind::DirectiveIdent(section), TokenKind::DirectiveIdent(note), TokenKind::DirectiveIdent(gnu), TokenKind::Minus, TokenKind::Ident(stack), rest @ ..] => {
             section == ".section"
                 && note == ".note"
@@ -313,7 +320,6 @@ fn parse_line(
     line_tokens: &[Token],
     prog: &mut Program,
     current: &mut SectionKind,
-    filled: &mut [u64; 4],
 ) -> Result<(), EmuError> {
     // Labels can stack on one line (`a: b: c: ret`). Peel them in a loop,
     // not by recursion: a stack frame per label overflows the wasm stack
@@ -335,11 +341,7 @@ fn parse_line(
                 .is_some_and(|t| matches!(t.kind, TokenKind::Colon)) =>
         {
             let label = name.clone();
-            let section = prog.section_or_insert(*current);
-            section.items.push(Item::Label {
-                name: label.clone(),
-                original_line: first.line,
-            });
+            prog.push(*current, first.line, Item::Label { name: label.clone(), original_line: first.line });
             prog.symbols.insert(
                 label,
                 SymbolValue::Address {
@@ -367,16 +369,11 @@ fn parse_line(
             // right meaning.
             let body_tokens = &line_tokens[2..];
             let body = stringify_tokens_space(body_tokens);
-            let section = prog.section_or_insert(*current);
-            section.items.push(Item::SymbolAssignment {
-                name: name.clone(),
-                body,
-                original_line: first.line,
-            });
+            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
             Ok(())
         }
         TokenKind::DirectiveIdent(name) => {
-            parse_directive(name, &line_tokens[1..], prog, current, filled, first.line)
+            parse_directive(name, &line_tokens[1..], prog, current, first.line)
         }
         TokenKind::Ident(name)
             if line_tokens
@@ -386,11 +383,7 @@ fn parse_line(
             // Label definition, possibly followed by an instruction on the
             // same line. Emit the label, then go round with the remainder.
             let label = name.clone();
-            let section = prog.section_or_insert(*current);
-            section.items.push(Item::Label {
-                name: label.clone(),
-                original_line: first.line,
-            });
+            prog.push(*current, first.line, Item::Label { name: label.clone(), original_line: first.line });
             prog.symbols.insert(
                 label,
                 SymbolValue::Address {
@@ -403,20 +396,12 @@ fn parse_line(
         }
         TokenKind::Ident(_) => {
             // Instruction line: hand the whole slice to the linker later.
-            let line = first.line;
-            let section = prog.section_or_insert(*current);
-            section.items.push(Item::Instruction {
-                tokens: line_tokens.to_vec(),
-                original_line: line,
-            });
+            prog.push(*current, first.line, Item::Instruction { tokens: line_tokens.to_vec(), original_line: first.line });
             Ok(())
         }
-        // `#` starts a comment in x86/MIPS/ARM32 assembly but not here;
-        // name the habit and the fix rather than a bare "unexpected token".
-        TokenKind::Hash => Err(err(
-            first.line,
-            "`#` is not a comment character here. Write comments with `//` or `;`",
-        )),
+        // A comment, which `strip_comment` takes out where it is written in
+        // the source. This one is from a macro's body.
+        TokenKind::Hash => Ok(()),
         other => Err(err(
             first.line,
             &format!(
@@ -429,463 +414,7 @@ fn parse_line(
     }
 }
 
-/// Every directive spelling `parse_directive` recognizes, aliases included.
-/// `detect_hosted_mode` in lib.rs reads this list, and
-/// `every_directive_reaches_an_arm` checks no entry falls through.
-pub const DIRECTIVES: &[&str] = &[
-    // sections
-    ".text", ".data", ".bss", ".section",
-    // symbol attributes
-    ".global", ".globl", ".type", ".size",
-    // alignment and reservation
-    ".balign", ".align", ".p2align", ".skip", ".zero", ".space",
-    // strings
-    ".string", ".asciz", ".ascii",
-    // integers
-    ".byte", ".hword", ".short", ".2byte", ".word", ".4byte", ".quad", ".dword", ".xword",
-    ".8byte",
-    // floats
-    ".double", ".float", ".single",
-    // equates, and the gcc lines that place nothing
-    ".equ", ".set", ".arch", ".ltorg",
-];
-
-fn parse_directive(
-    name: &str,
-    rest: &[Token],
-    prog: &mut Program,
-    current: &mut SectionKind,
-    filled: &mut [u64; 4],
-    line: usize,
-) -> Result<(), EmuError> {
-    match name {
-        ".text" => {
-            require_no_args(rest, line, name)?;
-            *current = SectionKind::Text;
-            prog.section_or_insert(SectionKind::Text);
-            Ok(())
-        }
-        ".data" => {
-            require_no_args(rest, line, name)?;
-            *current = SectionKind::Data;
-            prog.section_or_insert(SectionKind::Data);
-            Ok(())
-        }
-        ".bss" => {
-            require_no_args(rest, line, name)?;
-            *current = SectionKind::Bss;
-            prog.section_or_insert(SectionKind::Bss);
-            Ok(())
-        }
-        // GAS names .text, .data and .bss for you, and no other section.
-        ".rodata" => Err(err(
-            line,
-            "unknown pseudo-op: `.rodata'\nonly .text, .data and .bss stand alone: write \
-             `.section .rodata`",
-        )),
-        ".section" => {
-            let kind = parse_section_name(rest, line)?;
-            *current = kind;
-            prog.section_or_insert(kind);
-            Ok(())
-        }
-        ".global" | ".globl" => {
-            let name = require_single_ident(rest, line, ".global")?;
-            prog.globals.insert(name);
-            Ok(())
-        }
-        ".type" | ".size" => {
-            // Decorative, not useful to the emulator. Consume and move on.
-            Ok(())
-        }
-        ".balign" => {
-            let value = eval_const(rest, line)?;
-            if value <= 0 {
-                return Err(err(line, ".balign needs a positive byte count"));
-            }
-            if value & (value - 1) != 0 {
-                return Err(err(
-                    line,
-                    "alignment not a power of 2\n`.balign` counts bytes, in powers of 2: write \
-                     2, 4, 8 or 16",
-                ));
-            }
-            prog.section_or_insert(*current)
-                .items
-                .push(Item::AlignToBytes { bytes: value as u64, max_skip: None });
-            Ok(())
-        }
-        ".align" | ".p2align" => {
-            // On AArch64 GAS both align to 2^N bytes and take `N, fill,
-            // max`; gcc writes `.p2align 5,,15`. A max of 0 means no limit.
-            let groups = split_comma_groups(rest);
-            if groups.is_empty() || groups[0].is_empty() || groups.len() > 3 {
-                return Err(err(line, &format!("expected `{name} N` or `{name} N,,max`")));
-            }
-            if groups.get(1).is_some_and(|fill| !fill.is_empty()) {
-                return Err(err(
-                    line,
-                    "an alignment fill value is not supported: the padding is zero \
-                     bytes (no-ops in .text). Leave the fill out, as in `.p2align 4,,15`",
-                ));
-            }
-            let n = eval_const(groups[0], line)?;
-            if !(0..=32).contains(&n) {
-                return Err(err(line, &format!("{name} exponent out of range")));
-            }
-            let max_skip = match groups.get(2) {
-                Some(max) => match eval_const(max, line)? {
-                    0 => None,
-                    m if m > 0 => Some(m as u64),
-                    _ => return Err(err(line, &format!("{name} needs a non-negative max"))),
-                },
-                None => None,
-            };
-            prog.section_or_insert(*current)
-                .items
-                .push(Item::AlignToBytes { bytes: 1u64 << n, max_skip });
-            Ok(())
-        }
-        ".skip" | ".zero" | ".space" => {
-            // GAS: `.skip size[, fill]` and `.space size[, fill]` reserve
-            // `size` bytes holding the low byte of `fill` (default 0);
-            // `.zero size` takes the size alone. A nonzero fill only means
-            // something in a data section; in .bss GAS ignores it and
-            // zero-fills.
-            let groups = split_comma_groups(rest);
-            if groups.len() > 2 || groups.iter().any(|g| g.is_empty()) {
-                return Err(err(
-                    line,
-                    "expected `.space size` or `.space size, fill`",
-                ));
-            }
-            if name == ".zero" && groups.len() == 2 {
-                return Err(err(
-                    line,
-                    "`.zero` takes a size only. Use `.space size, fill` to fill with a byte",
-                ));
-            }
-            // GAS builds a line with no size as zero bytes, with no message.
-            let Some(&count) = groups.first() else {
-                return Ok(());
-            };
-            let fill = match groups.get(1) {
-                Some(g) => (eval_const(g, line)? & 0xFF) as u8,
-                None => 0,
-            };
-            // A count naming an equate (`.skip STACKSIZE * 4`) resolves
-            // in the linker's layout walk; constants resolve right here.
-            let symbolic = count
-                .iter()
-                .any(|t| matches!(t.kind, TokenKind::Ident(_) | TokenKind::Dot));
-            if symbolic {
-                if fill != 0 {
-                    return Err(err(
-                        line,
-                        "a symbolic size cannot take a nonzero fill. \
-                         Write the size as a plain constant",
-                    ));
-                }
-                prog.section_or_insert(*current).items.push(Item::ReserveExpr {
-                    tokens: count.to_vec(),
-                    original_line: line,
-                });
-                return Ok(());
-            }
-            let n = eval_const(count, line)?;
-            if n < 0 {
-                return Err(err(line, ".skip needs a non-negative byte count"));
-            }
-            if fill != 0 && !matches!(*current, SectionKind::Bss) {
-                // Refuse before materializing: the filled bytes are
-                // allocated here, ahead of the linker's 1 MiB window
-                // check, and on wasm32 a giant Vec is an allocation
-                // abort rather than an error message. The total is per
-                // section, so many lines cannot add up past it either.
-                let total = &mut filled[section_slot(*current)];
-                *total += n as u64;
-                if *total > SECTION_WINDOW {
-                    return Err(err(
-                        line,
-                        "the filled .space and .skip lines here would outgrow the \
-                         section's 1 MiB window. The usual cause is a size with a \
-                         digit too many: shrink it",
-                    ));
-                }
-                prog.section_or_insert(*current)
-                    .items
-                    .push(Item::Bytes(vec![fill; n as usize]));
-            } else {
-                prog.section_or_insert(*current)
-                    .items
-                    .push(Item::Reserve(n as u64));
-            }
-            Ok(())
-        }
-        ".string" | ".asciz" => {
-            let mut bytes = parse_string_arg(rest, line)?;
-            bytes.push(0);
-            prog.section_or_insert(*current)
-                .items
-                .push(Item::Bytes(bytes));
-            Ok(())
-        }
-        ".ascii" => {
-            let bytes = parse_string_arg(rest, line)?;
-            prog.section_or_insert(*current)
-                .items
-                .push(Item::Bytes(bytes));
-            Ok(())
-        }
-        ".byte" => emit_int_list(rest, prog, *current, line, 1),
-        ".hword" | ".short" | ".2byte" => emit_int_list(rest, prog, *current, line, 2),
-        ".word" | ".4byte" => emit_int_list(rest, prog, *current, line, 4),
-        // `.dword` is the spelling course files write for 8-byte values;
-        // AArch64 gcc writes `.xword` for every 8-byte value. Same emission.
-        ".quad" | ".dword" | ".xword" | ".8byte" => emit_int_list(rest, prog, *current, line, 8),
-        ".double" => emit_float_list(rest, prog, *current, line, true),
-        ".float" | ".single" => emit_float_list(rest, prog, *current, line, false),
-        // GAS reads both as `NAME = expression`, so they share its item.
-        ".equ" | ".set" => match rest {
-            [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, Token { kind: TokenKind::Comma, .. }, body @ ..]
-                if !body.is_empty() =>
-            {
-                prog.section_or_insert(*current).items.push(Item::SymbolAssignment {
-                    name: symbol.clone(),
-                    body: stringify_tokens_space(body),
-                    original_line: line,
-                });
-                Ok(())
-            }
-            _ => Err(err(line, &format!("expected `{name} NAME, expression`"))),
-        },
-        // gcc opens every file with `.arch armv8-a`. The playground runs that
-        // base set and no extension, so another name is refused.
-        ".arch" => match rest {
-            [Token { kind: TokenKind::Ident(base), .. }, Token { kind: TokenKind::Minus, .. }, Token { kind: TokenKind::Ident(profile), .. }]
-                if base == "armv8" && profile == "a" =>
-            {
-                Ok(())
-            }
-            _ => Err(err(
-                line,
-                "only `.arch armv8-a` is supported: the playground runs the base \
-                 ARMv8-A instruction set",
-            )),
-        },
-        // shortcut: the pool stays after .text, so a `. - label` span across a
-        // .ltorg misses the pool GAS places there and code that runs into one
-        // keeps going; revisit if a program depends on either.
-        ".ltorg" => require_no_args(rest, line, name),
-        other => Err(err(
-            line,
-            &format!(
-                "unknown directive `{other}`: the directives the playground \
-                 recognizes are {}",
-                directive_list()
-            ),
-        )),
-    }
-}
-
-/// The directive spellings, read off `DIRECTIVES` rather than written out,
-/// so a directive added to the match cannot leave the message behind.
-fn directive_list() -> String {
-    match DIRECTIVES.split_last() {
-        Some((last, rest)) => format!("{}, and {last}", rest.join(", ")),
-        None => String::new(),
-    }
-}
-
-fn require_no_args(rest: &[Token], line: usize, name: &str) -> Result<(), EmuError> {
-    if !rest.is_empty() {
-        return Err(err(line, &format!("{name} takes no arguments")));
-    }
-    Ok(())
-}
-
-fn parse_section_name(rest: &[Token], line: usize) -> Result<SectionKind, EmuError> {
-    let tok = rest
-        .first()
-        .ok_or_else(|| err(line, ".section needs a name"))?;
-    let name = match &tok.kind {
-        TokenKind::DirectiveIdent(n) => n.as_str(),
-        TokenKind::Ident(n) => n.as_str(),
-        _ => return Err(err(line, ".section needs a name")),
-    };
-    match name.trim_start_matches('.') {
-        "text" => Ok(SectionKind::Text),
-        "data" => Ok(SectionKind::Data),
-        "rodata" => Ok(SectionKind::Rodata),
-        "bss" => Ok(SectionKind::Bss),
-        other => Err(err(line, &format!("unsupported section `{other}`"))),
-    }
-}
-
-fn require_single_ident(rest: &[Token], line: usize, name: &str) -> Result<String, EmuError> {
-    match rest {
-        [Token {
-            kind: TokenKind::Ident(n),
-            ..
-        }] => Ok(n.clone()),
-        _ => Err(err(line, &format!("{name} expects a single identifier"))),
-    }
-}
-
-fn parse_string_arg(rest: &[Token], line: usize) -> Result<Vec<u8>, EmuError> {
-    match rest {
-        [Token {
-            kind: TokenKind::StringLit(bytes),
-            ..
-        }] => Ok(bytes.clone()),
-        _ => Err(err(line, "expected a single string literal")),
-    }
-}
-
-fn emit_int_list(
-    rest: &[Token],
-    prog: &mut Program,
-    current: SectionKind,
-    line: usize,
-    width: usize,
-) -> Result<(), EmuError> {
-    let exprs = split_comma_groups(rest);
-    // Catch a doubled/leading/trailing comma here, where the directive is
-    // known, instead of letting the evaluator (or the linker, for deferred
-    // symbol lists) report a baffling "end of input" for a file that ends
-    // nowhere near this line.
-    reject_empty_groups(&exprs, rest, line)?;
-    // A value naming a label or `.` waits for the linker, which alone knows
-    // addresses (`.dword label_january, ...`; `.quad .L2` lexes as a
-    // DirectiveIdent). The whole list waits so its slots stay together;
-    // an all-constant list becomes bytes here and reports errors here.
-    let needs_link_resolution = exprs.iter().any(|group| {
-        group.iter().any(|t| {
-            matches!(
-                t.kind,
-                TokenKind::Ident(_) | TokenKind::DirectiveIdent(_) | TokenKind::Dot
-            )
-        })
-    });
-    if needs_link_resolution {
-        prog.section_or_insert(current).items.push(Item::DataExprs {
-            exprs: exprs.iter().map(|g| g.to_vec()).collect(),
-            width,
-            original_line: line,
-        });
-        return Ok(());
-    }
-    let mut out = Vec::with_capacity(exprs.len() * width);
-    for expr in exprs {
-        let value = evaluate(expr, &|_| None, 0, line)?;
-        append_le(&mut out, value, width);
-    }
-    prog.section_or_insert(current)
-        .items
-        .push(Item::Bytes(out));
-    Ok(())
-}
-
-/// Reject the empty slots a doubled, leading, or trailing comma leaves in
-/// a data-directive value list, naming the fix. GAS rejects all three.
-fn reject_empty_groups(
-    exprs: &[&[Token]],
-    rest: &[Token],
-    line: usize,
-) -> Result<(), EmuError> {
-    if exprs.iter().any(|g| g.is_empty())
-        || (!rest.is_empty() && matches!(rest[rest.len() - 1].kind, TokenKind::Comma))
-    {
-        return Err(err(
-            line,
-            "empty value in this list: remove the extra comma",
-        ));
-    }
-    Ok(())
-}
-
-fn emit_float_list(
-    rest: &[Token],
-    prog: &mut Program,
-    current: SectionKind,
-    line: usize,
-    is_double: bool,
-) -> Result<(), EmuError> {
-    let exprs = split_comma_groups(rest);
-    reject_empty_groups(&exprs, rest, line)?;
-    let mut out = Vec::new();
-    for expr in exprs {
-        let value = single_float(expr, line)?;
-        if is_double {
-            out.extend_from_slice(&value.to_bits().to_le_bytes());
-        } else {
-            out.extend_from_slice(&(value as f32).to_bits().to_le_bytes());
-        }
-    }
-    prog.section_or_insert(current)
-        .items
-        .push(Item::Bytes(out));
-    Ok(())
-}
-
-fn single_float(tokens: &[Token], line: usize) -> Result<f64, EmuError> {
-    // Accept either a plain `0r...` float literal, or a `-0r...` negated
-    // literal. The corpus uses both forms.
-    match tokens {
-        [Token {
-            kind: TokenKind::FloatLit(v),
-            ..
-        }] => Ok(*v),
-        [Token {
-            kind: TokenKind::Minus,
-            ..
-        }, Token {
-            kind: TokenKind::FloatLit(v),
-            ..
-        }] => Ok(-*v),
-        [Token {
-            kind: TokenKind::IntLit(v),
-            ..
-        }] => Ok(*v as f64),
-        [Token {
-            kind: TokenKind::Minus,
-            ..
-        }, Token {
-            kind: TokenKind::IntLit(v),
-            ..
-        }] => Ok(-(*v as f64)),
-        _ => Err(err(
-            line,
-            "expected a number for .double/.float, like 3.14, -2.5, 0r1.5e10, or an integer",
-        )),
-    }
-}
-
-fn split_comma_groups(tokens: &[Token]) -> Vec<&[Token]> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for (i, tok) in tokens.iter().enumerate() {
-        if matches!(tok.kind, TokenKind::Comma) {
-            out.push(&tokens[start..i]);
-            start = i + 1;
-        }
-    }
-    if start < tokens.len() {
-        out.push(&tokens[start..]);
-    }
-    out
-}
-
-fn eval_const(tokens: &[Token], line: usize) -> Result<i64, EmuError> {
-    evaluate(tokens, &|_| None, 0, line)
-}
-
-fn append_le(out: &mut Vec<u8>, value: i64, width: usize) {
-    let bytes = value.to_le_bytes();
-    out.extend_from_slice(&bytes[..width]);
-}
-
-fn err(line: usize, message: &str) -> EmuError {
+pub(super) fn err(line: usize, message: &str) -> EmuError {
     EmuError::ParseError {
         line,
         message: message.to_string(),
@@ -895,7 +424,7 @@ fn err(line: usize, message: &str) -> EmuError {
 /// Render a token slice as source text, space-separated. Good enough for
 /// round-tripping an expression body into the linker for later evaluation;
 /// the lexer is the authoritative parser, so whitespace is just a separator.
-fn stringify_tokens_space(tokens: &[Token]) -> String {
+pub(super) fn stringify_tokens_space(tokens: &[Token]) -> String {
     let mut out = String::new();
     for t in tokens {
         match &t.kind {
@@ -936,20 +465,10 @@ fn stringify_tokens_space(tokens: &[Token]) -> String {
     out.trim().to_string()
 }
 
-/// A section's index into the parser's per-section totals. Exhaustive, so a
-/// new section kind fails to compile here rather than index past the array.
-fn section_slot(kind: SectionKind) -> usize {
-    match kind {
-        SectionKind::Text => 0,
-        SectionKind::Data => 1,
-        SectionKind::Rodata => 2,
-        SectionKind::Bss => 3,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frontend::directives::DIRECTIVES;
     use crate::test_support::rejects;
 
     fn parse_ok(src: &str) -> Program {
@@ -1122,14 +641,11 @@ mod tests {
     }
 
     #[test]
-    fn space_with_fill_emits_bytes() {
-        let p = parse_ok(".data\ntbl: .space 4, 7\n");
-        let data = p.section(SectionKind::Data).unwrap();
-        let bytes = data
-            .items
-            .iter()
-            .find_map(|i| if let Item::Bytes(b) = i { Some(b.clone()) } else { None });
-        assert_eq!(bytes, Some(vec![7, 7, 7, 7]));
+    fn space_with_fill_keeps_the_byte_and_its_count() {
+        let p = parse_ok(".data\ntbl: .space 4, 7\n.zero 8, 0x101\n");
+        let items = &p.section(SectionKind::Data).unwrap().items;
+        assert!(matches!(&items[1], Item::Fill { unit, count: 4 } if unit == &[7]), "{items:?}");
+        assert!(matches!(&items[2], Item::Fill { unit, count: 8 } if unit == &[1]), "{items:?}");
     }
 
     #[test]
@@ -1141,64 +657,8 @@ mod tests {
     }
 
     #[test]
-    fn zero_rejects_a_fill_operand() {
-        let e = parse(".data\n.zero 8, 1\n").unwrap_err();
-        assert!(e.to_string().contains(".zero"), "got: {e}");
-    }
-
-    #[test]
     fn space_rejects_a_third_operand() {
-        let e = parse(".data\n.space 8, 1, 2\n").unwrap_err();
-        assert!(e.to_string().contains(".space size"), "got: {e}");
-    }
-
-    #[test]
-    fn space_fill_refuses_a_window_sized_allocation() {
-        let e = parse(".data\n.space 1048577, 1\n").unwrap_err();
-        assert!(e.to_string().contains("1 MiB"), "got: {e}");
-    }
-
-    fn filled_bytes(items: &[Item]) -> usize {
-        items.iter().map(|i| if let Item::Bytes(b) = i { b.len() } else { 0 }).sum()
-    }
-
-    #[test]
-    fn space_fills_stop_where_the_section_total_passes_the_window() {
-        // Each line fits the window alone; only a per-section running total
-        // stops every later line from building another MiB before the
-        // linker's window check runs.
-        let line = ".space 1048576, 1\n";
-        let mut built = Vec::new();
-        for k in [2, 4, 8] {
-            let started = std::time::Instant::now();
-            match parse(&format!(".data\n{}", line.repeat(k))) {
-                Ok(p) => built.push((k, filled_bytes(&p.section(SectionKind::Data).unwrap().items))),
-                Err(e) => assert!(matches!(e, EmuError::ParseError { line: 3, .. }), "{k} lines: {e}"),
-            }
-            assert!(
-                started.elapsed() < std::time::Duration::from_secs(5),
-                "{k} lines took {:?}",
-                started.elapsed()
-            );
-        }
-        assert!(built.is_empty(), "parsed, building (lines, filled bytes) {built:?}");
-        // Leaving the section and coming back keeps its total.
-        let r = parse(&format!(".data\n{line}.text\n.data\n.space 1, 1\n"));
-        assert!(matches!(r, Err(EmuError::ParseError { line: 5, .. })), "got: {:?}", r.err());
-    }
-
-    #[test]
-    fn space_fills_may_fill_each_section_window_exactly() {
-        let p = parse_ok(".data\n.space 524288, 1\n.space 524288, 2\n.section .rodata\n.space 1048576, 3\n");
-        for kind in [SectionKind::Data, SectionKind::Rodata] {
-            assert_eq!(filled_bytes(&p.section(kind).unwrap().items), 1 << 20, "{kind:?}");
-        }
-    }
-
-    #[test]
-    fn space_symbolic_size_with_fill_names_the_fix() {
-        let e = parse("SZ = 8\n.data\n.space SZ, 1\n").unwrap_err();
-        assert!(e.to_string().contains("plain constant"), "got: {e}");
+        rejects(parse(".data\n.space 8, 1, 2\n"), "junk at end of line, first unrecognized character is `,'");
     }
 
     #[test]
@@ -1208,7 +668,7 @@ mod tests {
         assert!(text
             .items
             .iter()
-            .any(|i| matches!(i, Item::AlignToBytes { bytes: 4, max_skip: None })));
+            .any(|i| matches!(i, Item::AlignToBytes { bytes: 4, max_skip: None, fill: None })));
     }
 
     #[test]
@@ -1219,19 +679,17 @@ mod tests {
         assert!(text
             .items
             .iter()
-            .any(|i| matches!(i, Item::AlignToBytes { bytes: 16, max_skip: None })));
+            .any(|i| matches!(i, Item::AlignToBytes { bytes: 16, max_skip: None, fill: None })));
     }
 
     #[test]
-    fn p2align_takes_gccs_max_skip_and_refuses_a_fill() {
-        let p = parse_ok(".text\n.p2align 5,,15\n.p2align 2,,0\n");
+    fn p2align_takes_gccs_max_skip_and_a_fill() {
+        let p = parse_ok(".text\n.p2align 5,,15\n.p2align 2,,0\n.p2align 3, 0x101\n.p2align 3,,-1\n");
         let items = &p.section(SectionKind::Text).unwrap().items;
-        assert!(matches!(items[0], Item::AlignToBytes { bytes: 32, max_skip: Some(15) }));
-        assert!(matches!(items[1], Item::AlignToBytes { bytes: 4, max_skip: None }));
-        let e = parse(".data\n.p2align 3, 0\n").unwrap_err().to_string();
-        assert!(e.contains("fill value is not supported"), "got: {e}");
-        let e = parse(".data\n.p2align 3,,-1\n").unwrap_err().to_string();
-        assert!(e.contains("non-negative max"), "got: {e}");
+        assert!(matches!(items[0], Item::AlignToBytes { bytes: 32, max_skip: Some(15), fill: None }));
+        assert!(matches!(items[1], Item::AlignToBytes { bytes: 4, max_skip: None, fill: None }));
+        assert!(matches!(items[2], Item::AlignToBytes { bytes: 8, max_skip: None, fill: Some(1) }));
+        assert!(matches!(items[3], Item::AlignToBytes { bytes: 8, max_skip: None, fill: None }));
     }
 
     #[test]
@@ -1383,7 +841,7 @@ mod tests {
         assert!(bss
             .items
             .iter()
-            .any(|i| matches!(i, Item::ReserveExpr { .. })));
+            .any(|i| matches!(i, Item::Sized { .. })));
     }
 
     #[test]
@@ -1593,14 +1051,16 @@ mod tests {
     }
 
     #[test]
-    fn balign_requires_positive_argument() {
-        rejects(parse(".text\n.balign 0\n"), ".balign needs a positive byte count");
-        rejects(parse(".text\n.balign -4\n"), ".balign needs a positive byte count");
+    fn balign_refuses_a_count_below_0_and_takes_0() {
+        rejects(parse(".text\n.balign -4\n"), "alignment not a power of 2");
+        let p = parse_ok(".text\n.balign 0\n");
+        assert!(matches!(p.section(SectionKind::Text).unwrap().items[0], Item::AlignToBytes { bytes: 1, .. }));
     }
 
     #[test]
-    fn skip_rejects_negative_count() {
-        rejects(parse(".bss\n.skip -1\n"), ".skip needs a non-negative byte count");
+    fn a_skip_with_a_count_below_0_leaves_nothing() {
+        let p = parse_ok(".bss\n.skip -1\n");
+        assert!(matches!(p.section(SectionKind::Bss).unwrap().items[0], Item::Reserve(0)));
     }
 
     // -- source-map correctness --

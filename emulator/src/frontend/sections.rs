@@ -7,10 +7,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::directives::Sizing;
 use super::lexer::Token;
 use crate::layout::{BSS_BASE, CODE_BASE, DATA_BASE, RODATA_BASE};
 
-/// Which section an item lives in.
+/// Which section an item lives in. `SectionKind::ALL` has them in this order,
+/// so `kind as usize` finds a section's place in an array over `ALL`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SectionKind {
     Text,
@@ -69,13 +71,16 @@ pub enum Item {
     /// Raw bytes. Emitted by `.byte`, `.hword`/`.short`, `.word`, `.quad`,
     /// `.double`, `.float`, `.string`, `.asciz`, `.ascii`.
     Bytes(Vec<u8>),
-    /// Reserve N zero-initialized bytes. Emitted by `.skip`/`.zero`, and by
-    /// the BSS path (no initial data, just a size).
+    /// Reserve N zero-initialized bytes (no initial data, just a size).
     Reserve(u64),
+    /// `count` copies of `unit`, kept as a count until the linker has checked
+    /// that they fit: a short `.fill` line can ask for exabytes.
+    Fill { unit: Vec<u8>, count: u64 },
     /// Realign the offset to a byte boundary. `.balign N` sets `N`;
     /// `.align N` and `.p2align N` convert to `2^N` for us, and their
-    /// third argument is `max_skip`. Padding bytes are zero.
-    AlignToBytes { bytes: u64, max_skip: Option<u64> },
+    /// third argument is `max_skip`. Without a `fill` the padding is no-ops
+    /// in `.text` and zeros elsewhere.
+    AlignToBytes { bytes: u64, max_skip: Option<u64>, fill: Option<u8> },
     /// A label fixed at the current offset, captured during parsing. The
     /// line lets the linker reject a duplicate definition where it is
     /// discovered, naming both sites.
@@ -97,15 +102,11 @@ pub enum Item {
         tokens: Vec<Token>,
         original_line: usize,
     },
-    /// A `.skip`/`.zero` whose byte count references symbols (`.skip
-    /// STACKSIZE * 4` with `STACKSIZE = 5` above it). The linker
-    /// evaluates the size during its layout walk, where equates seen so
-    /// far are known; the count must resolve there because every later
-    /// offset in the section depends on it.
-    ReserveExpr {
-        tokens: Vec<Token>,
-        original_line: usize,
-    },
+    /// A `.skip`, `.fill` or `.align` with a name in it (`.skip STACKSIZE *
+    /// 4` with `STACKSIZE = 5` above it). The linker's layout walk knows the
+    /// names, and puts `sizing.item(..)` in its place: every later offset in
+    /// the section depends on it.
+    Sized { sizing: Sizing, operands: Vec<Vec<Token>> },
     /// Integer data slots whose values name a label or `.`, one token group
     /// per comma-separated value (`.dword label_january, label_february`).
     /// Label addresses exist only once the linker has placed every section,
@@ -115,6 +116,18 @@ pub enum Item {
         width: usize,
         original_line: usize,
     },
+}
+
+/// A name `.comm` or `.lcomm` gives some bytes of `.bss`. They come after all
+/// the bytes the lines under `.bss` reserve, `.lcomm`'s first, so the linker
+/// places them once it has walked the program.
+#[derive(Debug, Clone)]
+pub struct Common {
+    pub name: String,
+    /// The size, then for `.comm` the alignment.
+    pub operands: Vec<Vec<Token>>,
+    pub local: bool,
+    pub original_line: usize,
 }
 
 /// The padding an `AlignToBytes` item adds at `offset`: up to the next
@@ -151,6 +164,12 @@ pub enum SymbolValue {
 #[derive(Debug, Clone)]
 pub struct Program {
     pub sections: Vec<Section>,
+    /// The section and the line of every item, in the order they were written.
+    pub order: Vec<(SectionKind, usize)>,
+    pub commons: Vec<Common>,
+    /// Where each section's part of the file being read starts: `start_file`'s
+    /// item in it, `None` in a program's first file.
+    part: [Option<usize>; 4],
     pub symbols: HashMap<String, SymbolValue>,
     pub aliases: HashMap<String, String>,
     pub globals: HashSet<String>,
@@ -166,6 +185,9 @@ impl Program {
     pub fn new() -> Self {
         Program {
             sections: Vec::new(),
+            order: Vec::new(),
+            commons: Vec::new(),
+            part: [None; 4],
             symbols: HashMap::new(),
             aliases: HashMap::new(),
             globals: HashSet::new(),
@@ -185,6 +207,33 @@ impl Program {
         self.sections.push(Section::new(kind));
         let last = self.sections.len() - 1;
         &mut self.sections[last]
+    }
+
+    /// Put the item of a line at the end of a section.
+    pub fn push(&mut self, kind: SectionKind, line: usize, item: Item) {
+        let part = self.part[kind as usize];
+        let items = &mut self.section_or_insert(kind).items;
+        if let (Item::AlignToBytes { bytes, .. }, Some(part)) = (&item, part) {
+            if let Item::AlignToBytes { bytes: widest, .. } = &mut items[part] {
+                *widest = (*widest).max(*bytes);
+            }
+        }
+        items.push(item);
+        self.order.push((kind, line));
+    }
+
+    /// The program's next file starts here. The server's linker starts each
+    /// file's part of a section at the widest alignment the part asks for,
+    /// so an item that pads to it opens the part, and `push` widens it.
+    pub fn start_file(&mut self, line: usize) {
+        for kind in SectionKind::ALL {
+            if let Some(start) = self.section(kind).map(|section| section.items.len()) {
+                self.part[kind as usize] = None;
+                let bytes = if kind == SectionKind::Text { 4 } else { 1 };
+                self.push(kind, line, Item::AlignToBytes { bytes, max_skip: None, fill: None });
+                self.part[kind as usize] = Some(start);
+            }
+        }
     }
 }
 

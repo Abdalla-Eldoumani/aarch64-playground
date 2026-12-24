@@ -7,6 +7,7 @@
 //! `detect_hosted_mode` in lib.rs routes each program to the right path, and
 //! the linker reuses `assembler::encode_line_absolute` for ordinary instructions.
 
+pub mod directives;
 pub mod expr;
 pub mod lexer;
 pub mod linker;
