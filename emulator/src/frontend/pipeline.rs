@@ -1210,8 +1210,8 @@ pub(crate) fn undefined_main(main_is_label: bool, main_is_global: bool) -> Strin
         // A local label is invisible to the startup code in another
         // object file, so ld reports main as undefined even though the
         // label is right there.
-        "`main` is here, but the code that starts a program cannot see it: write `.global main` on the line \
-         above `main:`"
+        "`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: write \
+         `.global main` on the line above `main:`"
     } else if main_is_global {
         "`.global main` is here, but no line is called `main`: write `main:` above main's first instruction"
     } else {
