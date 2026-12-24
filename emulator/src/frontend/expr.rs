@@ -1,42 +1,70 @@
-//! Constant expressions for the parser and the linker, lowest precedence
-//! first:
+//! Constant expressions for the parser and the linker. The operators bind as
+//! in GAS, not as in C, tightest first:
 //!
 //! ```text
-//! or    := xor ('|' xor)*
-//! xor   := and ('^' and)*
-//! and   := shift ('&' shift)*
-//! shift := add (('<<' | '>>') add)*
-//! add   := mul (('+' | '-') mul)*
-//! mul   := unary (('*' | '/' | '%') unary)*
-//! unary := ('-' | '~' | '+') unary | primary
-//! primary := IntLit | CharLit | Ident | '.' | '(' or ')'
+//! -  ~  !              before a value
+//! *  /  %  <<  >>
+//! |  ^  &  !           `a ! b` is `a | ~b`
+//! +  -
+//! ==  <>  !=  <  <=  >=  >     -1 when it holds
+//! &&                   1 when it holds
+//! ||                   1 when it holds
 //! ```
+//!
+//! So `1<<2+3` is 7 and `8 + 12 & 4` is 12. A shift by 64 or more gives 0,
+//! and a division by zero divides by one, where GAS warns and does the same.
 //!
 //! An unknown symbol is an error rather than a guess, so the linker can
 //! retry it once every label is placed. A float is refused: only data
 //! directives such as `.double` take one.
 
 use super::lexer::{Token, TokenKind};
+use super::sections::SectionKind;
 use crate::errors::EmuError;
 
 /// Nesting ceiling for parentheses and stacked unary operators. The
-/// grammar recurses ~8 stack frames per level, and a wasm stack overflow
+/// grammar recurses up to 9 stack frames per level, and a wasm stack overflow
 /// is unrecoverable (the trap skips wasm-bindgen's borrow-guard Drop and
 /// every later call fails on the stuck borrow flag), so depth is counted
 /// and refused long before the stack is at risk. Real course expressions
 /// nest two or three levels.
 const MAX_EXPR_DEPTH: usize = 128;
 
-/// Evaluate a token slice as an integer expression.
-pub fn evaluate<F>(
+/// A number with 0, or an address with the start of its section. Two labels
+/// of one section are a number apart. A label of another section less one of
+/// the code is neither: it has the difference of the two starts, which is
+/// below every section's.
+pub type Placed = (i64, i64);
+
+const CODE: i64 = crate::layout::CODE_BASE as i64;
+
+/// Whether a sum is a label of another section, or a number, less a label
+/// of the code. GAS adds a number to one and does nothing else with it.
+fn is_apart(base: i64) -> bool {
+    base != 0 && base < CODE
+}
+
+/// Evaluate a token slice as an integer expression in which every name is
+/// a number.
+pub fn evaluate(
     tokens: &[Token],
-    resolve: &F,
+    resolve: &dyn Fn(&str) -> Option<i64>,
     here: i64,
     line: usize,
-) -> Result<i64, EmuError>
-where
-    F: Fn(&str) -> Option<i64>,
-{
+) -> Result<i64, EmuError> {
+    evaluate_placed(tokens, &|name| resolve(name).map(|n| (n, 0)), (here, 0), line).map(|(n, _)| n)
+}
+
+/// Evaluate one that can name addresses, and refuse arithmetic on them that
+/// GAS has no answer for. Those refusals have `{x}` for a register to work
+/// in, which `assembler::name_spare` fills in. `resolve` is a `dyn` so the
+/// crate holds one copy of the parser, not one for each caller.
+pub fn evaluate_placed(
+    tokens: &[Token],
+    resolve: &dyn Fn(&str) -> Option<Placed>,
+    here: Placed,
+    line: usize,
+) -> Result<Placed, EmuError> {
     let mut p = Parser {
         toks: tokens,
         pos: 0,
@@ -45,7 +73,7 @@ where
         line,
         depth: 0,
     };
-    let result = p.parse_or()?;
+    let result = p.parse_from(0)?;
     if p.pos != tokens.len() {
         return Err(err(
             p.current_line(),
@@ -55,16 +83,16 @@ where
     Ok(result)
 }
 
-struct Parser<'a, F: Fn(&str) -> Option<i64>> {
+struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
-    resolve: &'a F,
-    here: i64,
+    resolve: &'a dyn Fn(&str) -> Option<Placed>,
+    here: Placed,
     line: usize,
     depth: usize,
 }
 
-impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
+impl Parser<'_> {
     fn peek(&self) -> Option<&TokenKind> {
         self.toks.get(self.pos).map(|t| &t.kind)
     }
@@ -80,112 +108,106 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
             .unwrap_or(self.line)
     }
 
-    fn parse_or(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_xor()?;
-        while matches!(self.peek(), Some(TokenKind::Pipe)) {
-            self.advance();
-            let right = self.parse_xor()?;
-            left |= right;
-        }
-        Ok(left)
+    /// The operator that comes next: the name GAS has for it, how tightly it
+    /// binds, and how many tokens it is.
+    fn operator(&self) -> Option<(&'static str, u8, usize)> {
+        use TokenKind::*;
+        let next = self.toks.get(self.pos + 1).map(|t| &t.kind);
+        Some(match (self.peek()?, next) {
+            (Plus, _) => ("+", 3, 1),
+            (Minus, _) => ("-", 3, 1),
+            (Star, _) => ("*", 5, 1),
+            (Slash, _) => ("/", 5, 1),
+            (Percent, _) => ("%", 5, 1),
+            (LShift, _) => ("<<", 5, 1),
+            (RShift, _) => (">>", 5, 1),
+            (Pipe, Some(Pipe)) => ("||", 0, 2),
+            (Amp, Some(Amp)) => ("&&", 1, 2),
+            (Pipe, _) => ("|", 4, 1),
+            (Amp, _) => ("&", 4, 1),
+            (Caret, _) => ("^", 4, 1),
+            (Bang, Some(Bang)) => ("^", 4, 2),
+            (Bang, Some(Equals)) | (Less, Some(Greater)) => ("<>", 2, 2),
+            (Bang, _) => ("|~", 4, 1),
+            (Equals, Some(Equals)) => ("==", 2, 2),
+            (Less, Some(Equals)) => ("<=", 2, 2),
+            (Greater, Some(Equals)) => (">=", 2, 2),
+            (Less, _) => ("<", 2, 1),
+            (Greater, _) => (">", 2, 1),
+            _ => return None,
+        })
     }
 
-    fn parse_xor(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_and()?;
-        while matches!(self.peek(), Some(TokenKind::Caret)) {
-            self.advance();
-            let right = self.parse_and()?;
-            left ^= right;
-        }
-        Ok(left)
-    }
-
-    fn parse_and(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_shift()?;
-        while matches!(self.peek(), Some(TokenKind::Amp)) {
-            self.advance();
-            let right = self.parse_shift()?;
-            left &= right;
-        }
-        Ok(left)
-    }
-
-    fn parse_shift(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_add()?;
-        loop {
-            match self.peek() {
-                Some(TokenKind::LShift) => {
-                    self.advance();
-                    let right = self.parse_add()?;
-                    if !(0..64).contains(&right) {
-                        return Err(err(self.line, "shift amount out of range"));
-                    }
-                    left = (left as u64).wrapping_shl(right as u32) as i64;
-                }
-                Some(TokenKind::RShift) => {
-                    self.advance();
-                    let right = self.parse_add()?;
-                    if !(0..64).contains(&right) {
-                        return Err(err(self.line, "shift amount out of range"));
-                    }
-                    // Arithmetic shift: preserves sign, matching asr semantics.
-                    left = left.wrapping_shr(right as u32);
-                }
-                _ => break,
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_add(&mut self) -> Result<i64, EmuError> {
-        let mut left = self.parse_mul()?;
-        loop {
-            match self.peek() {
-                Some(TokenKind::Plus) => {
-                    self.advance();
-                    let right = self.parse_mul()?;
-                    left = left.wrapping_add(right);
-                }
-                Some(TokenKind::Minus) => {
-                    self.advance();
-                    let right = self.parse_mul()?;
-                    left = left.wrapping_sub(right);
-                }
-                _ => break,
-            }
-        }
-        Ok(left)
-    }
-
-    fn parse_mul(&mut self) -> Result<i64, EmuError> {
+    /// A value and every operator after it that binds at `level` or tighter.
+    fn parse_from(&mut self, level: u8) -> Result<Placed, EmuError> {
         let mut left = self.parse_unary()?;
-        loop {
-            match self.peek() {
-                Some(TokenKind::Star) => {
-                    self.advance();
-                    let right = self.parse_unary()?;
-                    left = left.wrapping_mul(right);
-                }
-                Some(TokenKind::Slash) => {
-                    self.advance();
-                    let right = self.parse_unary()?;
-                    if right == 0 {
-                        return Err(err(self.line, "division by zero in expression"));
-                    }
-                    left = left.wrapping_div(right);
-                }
-                Some(TokenKind::Percent) => {
-                    self.advance();
-                    let right = self.parse_unary()?;
-                    if right == 0 {
-                        return Err(err(self.line, "modulo by zero in expression"));
-                    }
-                    left = left.wrapping_rem(right);
-                }
-                _ => break,
-            }
+        while let Some((op, binds, tokens)) = self.operator().filter(|(_, binds, _)| *binds >= level) {
+            self.pos += tokens;
+            let right = self.parse_from(binds + 1)?;
+            left = self.apply(op, left, right)?;
         }
         Ok(left)
+    }
+
+    fn apply(&self, op: &str, (a, from): Placed, (b, by): Placed) -> Result<Placed, EmuError> {
+        let truth = |holds: bool| -i64::from(holds);
+        let one_section = from == by && !is_apart(by);
+        let value = match op {
+            "+" if from == 0 || by == 0 => return Ok((a.wrapping_add(b), from + by)),
+            "-" if by == 0 || one_section || by == CODE && !is_apart(from) => {
+                return Ok((a.wrapping_sub(b), from - by));
+            }
+            "==" if one_section || from == 0 || by == 0 => truth(from == by && a == b),
+            "<>" if one_section || from == 0 || by == 0 => truth(from != by || a != b),
+            "<" if one_section => truth(a < b),
+            "<=" if one_section => truth(a <= b),
+            ">=" if one_section => truth(a >= b),
+            ">" if one_section => truth(a > b),
+            _ if from != 0 || by != 0 => return Err(self.no_arithmetic(op, Some(from), by)),
+            "*" => a.wrapping_mul(b),
+            "/" => a.wrapping_div(if b == 0 { 1 } else { b }),
+            "%" => a.wrapping_rem(if b == 0 { 1 } else { b }),
+            "|" => a | b,
+            "^" => a ^ b,
+            "&" => a & b,
+            "|~" => a | !b,
+            "&&" => i64::from(a != 0 && b != 0),
+            "||" => i64::from(a != 0 || b != 0),
+            // The bits that come in are zeros, as in GAS.
+            _ if !(0..64).contains(&b) => 0,
+            "<<" => ((a as u64) << b) as i64,
+            _ => ((a as u64) >> b) as i64,
+        };
+        Ok((value, 0))
+    }
+
+    /// GAS's words for an operator with an address on one side or on both.
+    /// Of a distance between two sections it says that it "can't resolve" a
+    /// symbol of its own making, so that has the playground's words alone.
+    fn no_arithmetic(&self, op: &str, from: Option<i64>, by: i64) -> EmuError {
+        let two_sections = |from: i64| op == "-" || from != by && from != 0 && by != 0;
+        if is_apart(by) || from.is_some_and(|from| is_apart(from) || two_sections(from)) {
+            return err(
+                self.line,
+                "only the distance between two labels of one section is a number here: load both addresses \
+                 into registers, as in `ldr {x}, =label`, and do the arithmetic there",
+            );
+        }
+        let section = |base: i64| {
+            let kind = SectionKind::ALL.iter().find(|kind| kind.default_base() as i64 == base);
+            kind.map_or("*ABS*", |kind| kind.name())
+        };
+        let sides = match from {
+            Some(from) => format!("operands ({} and {} sections)", section(from), section(by)),
+            None => format!("operand ({} section)", section(by)),
+        };
+        err(
+            self.line,
+            &format!(
+                "invalid {sides} for `{op}'\nonly a number can be added to an address or taken from it here: \
+                 load the address into a register, as in `ldr {{x}}, =label`, and do the arithmetic there"
+            ),
+        )
     }
 
     /// Count one level of nesting, refusing past the ceiling. Callers
@@ -205,34 +227,29 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
         Ok(())
     }
 
-    fn parse_unary(&mut self) -> Result<i64, EmuError> {
-        match self.peek() {
-            Some(TokenKind::Minus) => {
-                self.enter_nested()?;
-                self.advance();
-                let inner = self.parse_unary()?;
-                self.depth -= 1;
-                Ok(inner.wrapping_neg())
-            }
-            Some(TokenKind::Tilde) => {
-                self.enter_nested()?;
-                self.advance();
-                let inner = self.parse_unary()?;
-                self.depth -= 1;
-                Ok(!inner)
-            }
-            Some(TokenKind::Plus) => {
-                self.enter_nested()?;
-                self.advance();
-                let inner = self.parse_unary()?;
-                self.depth -= 1;
-                Ok(inner)
-            }
-            _ => self.parse_primary(),
+    fn parse_unary(&mut self) -> Result<Placed, EmuError> {
+        let op = match self.peek() {
+            Some(TokenKind::Minus) => "-",
+            Some(TokenKind::Tilde) => "~",
+            Some(TokenKind::Bang) => "!",
+            Some(TokenKind::Plus) => "+",
+            _ => return self.parse_primary(),
+        };
+        self.enter_nested()?;
+        self.advance();
+        let (n, base) = self.parse_unary()?;
+        self.depth -= 1;
+        match op {
+            "+" => Ok((n, base)),
+            // GAS asks it of an address too, by its distance from its section's start.
+            "!" => Ok((i64::from(n == base), 0)),
+            _ if base != 0 => Err(self.no_arithmetic(op, None, base)),
+            "-" => Ok((n.wrapping_neg(), 0)),
+            _ => Ok((!n, 0)),
         }
     }
 
-    fn parse_primary(&mut self) -> Result<i64, EmuError> {
+    fn parse_primary(&mut self) -> Result<Placed, EmuError> {
         let tok = self
             .toks
             .get(self.pos)
@@ -241,11 +258,11 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
         match &tok.kind {
             TokenKind::IntLit(v) => {
                 self.advance();
-                Ok(*v)
+                Ok((*v, 0))
             }
             TokenKind::CharLit(v) => {
                 self.advance();
-                Ok(*v as i64)
+                Ok((*v as i64, 0))
             }
             TokenKind::FloatLit(_) => Err(err(
                 line,
@@ -276,7 +293,7 @@ impl<'a, F: Fn(&str) -> Option<i64>> Parser<'a, F> {
             TokenKind::LParen => {
                 self.enter_nested()?;
                 self.advance();
-                let inner = self.parse_or()?;
+                let inner = self.parse_from(0)?;
                 self.depth -= 1;
                 match self.peek() {
                     Some(TokenKind::RParen) => {
@@ -379,6 +396,34 @@ mod tests {
         assert_eq!(run("2 * 3 + 1").unwrap(), 7);
     }
 
+    /// The numbers are GNU as 2.42's for the same lines in a `.quad`.
+    #[test]
+    fn shifts_and_bit_operators_bind_as_in_gas() {
+        for (source, value) in [
+            ("1<<3+4", 12),
+            ("1<<3-1", 7),
+            ("1 + 2 << 1", 5),
+            ("1 << 2 & 3", 0),
+            ("7>>2 + 3", 4),
+            ("2*3<<1", 12),
+            ("16 >> 2*2", 8),
+            ("8 + 12 & 4", 12),
+            ("4 & 31-1", 3),
+            ("1|2+4", 7),
+            ("-16 - 8 & -16", -16),
+            ("6 ^ 3 | 8", 13),
+            ("-1 >> 60", 15),
+            ("1 + 2 == 3", -1),
+            ("1 | 2 == 3", -1),
+            ("2 < 3 == 1", 0),
+            ("5 ! 3 + 1", -2),
+            ("1 || 0 && 0", 1),
+            ("!1 << 3", 0),
+        ] {
+            assert_eq!(run(source).unwrap(), value, "{source}");
+        }
+    }
+
     #[test]
     fn parens_override_precedence() {
         assert_eq!(run("(1 + 2) * 3").unwrap(), 9);
@@ -423,19 +468,80 @@ mod tests {
         assert_eq!(run("10 / 3").unwrap(), 3);
     }
 
+    /// The numbers are GNU as 2.42's. It warns about each of these lines.
     #[test]
-    fn division_by_zero_errors() {
-        rejects(run("1 / 0"), "division by zero");
+    fn a_division_by_zero_and_a_shift_past_the_register_have_gas_s_number() {
+        for (source, value) in [
+            ("7 / 0", 7), ("-7 / 0", -7), ("7 % 0", 0), ("0 / 0", 0),
+            ("1 << 64", 0), ("-1 >> 64", 0), ("1 << -1", 0),
+        ] {
+            assert_eq!(run(source).unwrap(), value, "{source}");
+        }
+    }
+
+    /// The numbers are GNU as 2.42's: a comparison that holds is -1, and a
+    /// logical operator that holds is 1.
+    #[test]
+    fn comparisons_and_logical_operators_answer_as_in_gas() {
+        for (source, value) in [
+            ("5 == 5", -1), ("5 == 6", 0), ("5 <> 6", -1), ("5 != 5", 0), ("5 < 6", -1), ("6 < 5", 0),
+            ("5 <= 5", -1), ("5 >= 6", 0), ("6 > 5", -1), ("-5 < 3", -1), ("0x8000000000000000 < 1", -1),
+            ("!5", 0), ("!0", 1), ("!!5", 1), ("5 ! 3", -3), ("5 !! 3", 6),
+            ("5 && 3", 1), ("5 && 0", 0), ("0 || 7", 1), ("0 || 0", 0),
+        ] {
+            assert_eq!(run(source).unwrap(), value, "{source}");
+        }
+        rejects(run("5 = 5"), "unexpected tokens");
+        rejects(run("5 >< 6"), "unexpected `<`");
+    }
+
+    /// `text` and `more` are 4 and 12 bytes into the code, `data` 16 into the
+    /// data. The verdicts and numbers are GNU as 2.42's for a `mov` operand.
+    #[test]
+    fn an_address_keeps_its_section_through_a_sum_and_nothing_else() {
+        const DATA: i64 = 0x60_0000;
+        let place = |source: &str| {
+            let names = |name: &str| match name {
+                "text" => Some((CODE + 4, CODE)),
+                "more" => Some((CODE + 12, CODE)),
+                "data" => Some((DATA + 16, DATA)),
+                _ => None,
+            };
+            evaluate_placed(&lex(source, 1).unwrap(), &names, (CODE + 8, CODE), 1)
+        };
+        for (source, value) in [
+            ("text + 4", (CODE + 8, CODE)), ("4 + data", (DATA + 20, DATA)), ("text - 8", (CODE - 4, CODE)),
+            ("more - text", (8, 0)), (". - text", (4, 0)), ("(more - text) * 2", (16, 0)),
+            ("more - text + data", (DATA + 24, DATA)), ("-(text - more)", (8, 0)),
+            ("data - text + 4", (DATA + 16 - CODE, DATA - CODE)), ("8 - more", (-4 - CODE, -CODE)),
+            ("text == text", (-1, 0)), ("text == more", (0, 0)), ("text < more", (-1, 0)), ("text == 4", (0, 0)),
+            ("!text", (0, 0)), ("!(text - 4)", (1, 0)),
+        ] {
+            assert_eq!(place(source).unwrap(), value, "{source}");
+        }
+        for (source, words) in [
+            ("text * 2", "operands (.text and *ABS* sections) for `*'"),
+            ("2 << data", "operands (*ABS* and .data sections) for `<<'"),
+            ("text + more", "operands (.text and .text sections) for `+'"),
+            ("text && 1", "operands (.text and *ABS* sections) for `&&'"),
+            ("text ! 1", "operands (.text and *ABS* sections) for `|~'"),
+            ("text < 5", "operands (.text and *ABS* sections) for `<'"),
+            ("-text", "operand (.text section) for `-'"),
+            ("~data", "operand (.data section) for `~'"),
+        ] {
+            rejects(place(source), &format!("invalid {words}\n"));
+        }
+        for source in [
+            "text - data", "4 - data", "data - text + more", "4 - text + text", "(data - text) * 2",
+            "(data - text) - (data - text)", "4 - (data - text)", "text == data", "-(data - text)",
+        ] {
+            rejects(place(source), "only the distance between two labels of one section");
+        }
     }
 
     #[test]
     fn modulo() {
         assert_eq!(run("10 % 3").unwrap(), 1);
-    }
-
-    #[test]
-    fn modulo_by_zero_errors() {
-        rejects(run("1 % 0"), "modulo by zero");
     }
 
     #[test]
@@ -507,20 +613,6 @@ mod tests {
     #[test]
     fn unclosed_paren_errors() {
         rejects(run("(1 + 2"), "expected closing paren");
-    }
-
-    #[test]
-    fn shift_precedence_below_bitwise_and_above_additive() {
-        // 1 + 2 << 1 = (1 + 2) << 1 = 6 (shifts lower than additive).
-        assert_eq!(run("1 + 2 << 1").unwrap(), 6);
-        // 1 << 2 & 3 = (1 << 2) & 3 = 4 & 3 = 0 (and lower than shifts).
-        assert_eq!(run("1 << 2 & 3").unwrap(), 0);
-    }
-
-    #[test]
-    fn shift_amount_out_of_range_errors() {
-        rejects(run("1 << 64"), "shift amount out of range");
-        rejects(run("1 << -1"), "shift amount out of range");
     }
 
     #[test]

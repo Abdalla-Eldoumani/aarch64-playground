@@ -88,6 +88,230 @@ fn every_operand_shape_gets_the_answer_gnu_as_gives() {
     assert!(counts.0 > 1500 && counts.1 > 1500, "the table was not read whole: {counts:?}");
 }
 
+/// `line` with each name, register or number in it put through `f`.
+fn with_words(line: &str, f: impl Fn(&str) -> String) -> String {
+    let edge = |c: char| !c.is_ascii_alphanumeric();
+    line.split_inclusive(edge)
+        .map(|part| {
+            let word = part.trim_end_matches(edge);
+            f(word) + &part[word.len()..]
+        })
+        .collect()
+}
+
+/// The number of a general register, by any of its names.
+fn register(word: &str) -> Option<u32> {
+    match word.to_ascii_lowercase().as_str() {
+        "fp" => Some(29),
+        "lr" => Some(30),
+        word => word.strip_prefix(['x', 'w'])?.parse().ok(),
+    }
+}
+
+fn registers(code: &str) -> Vec<u32> {
+    code.split(|c: char| !c.is_ascii_alphanumeric()).filter_map(register).collect()
+}
+
+/// The general registers, sp and the flags after `lines`, from a state in
+/// which they all differ. `None` for lines that do not build.
+fn after(lines: &[String], given: &[(u8, u64)]) -> Option<(Vec<u64>, u64, u8)> {
+    let mut cpu = Cpu::new();
+    let image = assemble_hosted(&program(&lines.join("\n        ")), &cpu.host).ok()?;
+    cpu.load_linked_image(&image).unwrap();
+    for r in 0..31u8 {
+        cpu.regs.write_gpr(r, true, 0x8000_0003_F000_0105 + 0x11_0000_0101 * u64::from(r));
+    }
+    for (r, value) in given {
+        cpu.regs.write_gpr(*r, true, *value);
+    }
+    for _ in lines {
+        cpu.step().unwrap();
+    }
+    Some(((0..31).map(|r| cpu.regs.read_gpr(r, true)).collect(), cpu.regs.read_sp(), cpu.regs.nzcv.pack()))
+}
+
+/// The lines a student has after doing what `advice` says to `line`, or
+/// `None` when it does not say what to write.
+fn followed(line: &str, advice: &str) -> Option<Vec<String>> {
+    let (name, operands) = line.split_once(' ')?;
+    let ops: Vec<&str> = operands.split(", ").collect();
+    let code: Vec<&str> = advice.split('`').skip(1).step_by(2).filter(|c| c.contains(' ')).collect();
+    let writes_first = !matches!(name, "cmp" | "cmn" | "tst" | "ccmp" | "ccmn" | "cbz" | "cbnz");
+    // The operand `from` in the register `to`, in the width the line has it.
+    let swap = |from: &str, to: &str| {
+        let to_w = to.replace('x', "w");
+        let swapped = |op: &&str| if op.eq_ignore_ascii_case(from) { if from.starts_with(['w', 'W']) { &to_w } else { to } } else { op }.to_string();
+        format!("{name} {}", ops.iter().map(swapped).collect::<Vec<_>>().join(", "))
+    };
+    if advice.contains("to read sp") {
+        let spare = code[0].strip_prefix("mov ")?.split(", ").next()?;
+        let sp = ops.iter().find(|op| matches!(op.to_ascii_lowercase().as_str(), "sp" | "wsp"))?;
+        let read = ops[usize::from(writes_first)..].contains(sp);
+        let mut lines = vec![code[0].to_string(); usize::from(read)];
+        lines.push(swap(sp, spare));
+        if writes_first && ops[0] == *sp {
+            lines.push(code[1].to_string());
+        }
+        return Some(lines);
+    }
+    if let Some(zero) = code.iter().find(|c| c.starts_with("mov ") && c.ends_with(", 0")) {
+        let spare = zero[4..].split(", ").next()?;
+        let zero_name = ops.iter().rfind(|op| op.to_ascii_lowercase().ends_with("zr"))?;
+        return Some(vec![zero.to_string(), swap(zero_name, spare)]);
+    }
+    if let Some((_, then)) = advice.split_once(", and use that") {
+        let spare = code[0].strip_prefix("ldr ")?.split(", ").next()?;
+        let mut lines = vec![code[0].to_string(), format!("{name} {}, {spare}", ops[..ops.len() - 1].join(", "))];
+        if !then.is_empty() {
+            lines[1] = lines[1].replacen(ops[0], spare, 1);
+            lines.push(code.last()?.to_string());
+        }
+        return Some(lines);
+    }
+    let writes = advice.split("write `").nth(1)?;
+    let named = code.iter().position(|c| writes.starts_with(*c))?;
+    // `write X, or uxtw in place of sxtw` is one line, `write X, then Y` two.
+    let many = writes.contains("`, then `");
+    Some(code[named..].iter().take(if many { usize::MAX } else { 1 }).map(|c| c.to_string()).collect())
+}
+
+/// The refused line itself, with a register of its own in place of each
+/// operand the instruction cannot have there: x20 for a number, x21 for sp,
+/// x22 for the zero register, x23 for a w register that has to be widened.
+fn meant(line: &str, lines: &[String]) -> Option<(String, Vec<(u8, u64)>)> {
+    let (name, operands) = line.split_once(' ')?;
+    let mut given = Vec::new();
+    // Where a number goes, a label is one that turns on how long the program is.
+    let loads_label = lines.iter().any(|l| l.contains("=lab"));
+    if line.contains("=lab") || line.contains("lab") && !loads_label {
+        return None;
+    }
+    let label = 0x40_0000 + 4 * lines.len() as u64;
+    let state = after(&["nop".to_string()], &[])?;
+    let is_x = operands.starts_with(['x', 'X', 's', 'S']);
+    let last = operands.split(", ").count() - 1;
+    let widens = lines.iter().any(|l| l.contains("sxtw"));
+    let ops: Vec<String> = operands
+        .split(", ")
+        .enumerate()
+        .map(|(i, op)| {
+            let wide = |n: u8| format!("{}{n}", if op.starts_with(['w', 'W']) { 'w' } else { 'x' });
+            let number = op.trim_start_matches('#');
+            let value = match number {
+                "lab" => Some(label),
+                "'a'" => Some(97),
+                n => n.parse::<i64>().map(|n| n as u64).ok().or_else(|| u64::from_str_radix(n.strip_prefix("0x")?, 16).ok()),
+            };
+            match op.to_ascii_lowercase().as_str() {
+                "sp" | "wsp" => {
+                    given.push((21, state.1));
+                    wide(21)
+                }
+                "xzr" | "wzr" => {
+                    given.push((22, 0));
+                    wide(22)
+                }
+                w if widens && i == last.min(2) && w.starts_with('w') => {
+                    given.push((23, state.0[register(w).unwrap() as usize] as i32 as i64 as u64));
+                    "x23".to_string()
+                }
+                _ => match value {
+                    Some(value) if i == last => {
+                        given.push((20, value));
+                        if is_x { "x20" } else { "w20" }.to_string()
+                    }
+                    _ => op.to_string(),
+                },
+            }
+        })
+        .collect();
+    Some((format!("{name} {}", ops.join(", ")), given))
+}
+
+/// What the advice says to write does what the refused line meant: the same
+/// value in the same register, the same flags, and no other register the line
+/// names is written over. Each line is tried a second time with x9 to x12 for
+/// its registers, which is where the advice looks for one to work in.
+#[test]
+fn following_the_advice_gives_the_value_the_line_meant() {
+    let mut wrong = Vec::new();
+    let mut followed_lines = 0;
+    let mut answer = "";
+    for row in include_str!("operand-shapes.txt").lines().filter(|l| !l.starts_with('#')) {
+        if row.starts_with('[') {
+            answer = row;
+            continue;
+        }
+        let higher = with_words(row, |word| match register(word) {
+            Some(n) if n < 8 => format!("{}{}", &word[..1], n + 8),
+            _ => word.to_string(),
+        });
+        for line in [row, higher.as_str()].into_iter().filter(|_| answer != "[builds]") {
+            let message = build(&program(line)).expect_err(line);
+            let advice = message.lines().nth(1).unwrap_or_default();
+            // Whatever the instruction, no register it names is loaded with something else first.
+            for code in advice.split('`').skip(1).step_by(2) {
+                let sets = ["ldr ", "mov ", "sxtw ", "adrp "].iter().find_map(|name| code.strip_prefix(name));
+                let set = sets.and_then(|ops| registers(ops.split(',').next().unwrap()).first().copied());
+                // The line put right writes its own register, and so does the `ldr` that takes a mov's place.
+                let name = line.split(' ').next().unwrap().to_ascii_lowercase();
+                let instead = code.starts_with(&format!("{name} ")) || name == "mov";
+                if set.is_some_and(|set| registers(line).contains(&set)) && !instead {
+                    wrong.push(format!("`{line}` names a register that `{code}` writes over"));
+                }
+            }
+            let Some(lines) = followed(line, advice) else { continue };
+            // A line with a second mistake is refused for that one next.
+            let lines: Vec<String> = lines
+                .into_iter()
+                .flat_map(|line| match build(&program(&line)) {
+                    Err(message) => followed(&line, message.lines().nth(1).unwrap_or_default()).unwrap_or(vec![line]),
+                    Ok(()) => vec![line],
+                })
+                .collect();
+            let Some((line_meant, given)) = meant(line, &lines) else { continue };
+            let Some(want) = after(std::slice::from_ref(&line_meant), &given) else { continue };
+            let Some(got) = after(&lines, &given) else {
+                wrong.push(format!("`{line}`: {lines:?} does not build"));
+                continue;
+            };
+            followed_lines += 1;
+            let result = line.split([' ', ',']).nth(1).unwrap();
+            let sets_flags = want.2 != after(&["nop".to_string()], &[]).unwrap().2;
+            let in_sp = matches!(result.to_ascii_lowercase().as_str(), "sp" | "wsp");
+            let same_value = match register(result) {
+                Some(r) => want.0[r as usize] == got.0[r as usize],
+                None => !in_sp || line.starts_with('c') || want.0[21] == got.1,
+            };
+            let kept = registers(line).into_iter().all(|r| want.0[r as usize] == got.0[r as usize]);
+            if !same_value || !kept || sets_flags && want.2 != got.2 {
+                wrong.push(format!("`{line}` means `{line_meant}`, and {lines:?} does something else"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {followed_lines} go wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    assert!(followed_lines > 500, "only {followed_lines} lines were followed");
+}
+
+/// A register behind a `define` or a `.req` name is one the line names too.
+#[test]
+fn the_advice_leaves_a_named_register_alone() {
+    let source = |line: &str| {
+        format!("define(count, w9)\nindex   .req w10\ntotal   .req x11\n        .text\n        .global main\nmain:   {line}\n        ret\n")
+    };
+    for (line, advice) in [
+        ("orr count, index, 9", "`ldr w11, =9`"),
+        ("orr index, count, 9", "`ldr w11, =9`"),
+        ("bics index, count, 5", "write `mov w11, 5`, then `bics index, w9, w11`"),
+        ("and total, x9, 5", "`ldr x10, =5`"),
+        ("add total, x9, index, lsl 5", "write `sxtw x12, index`"),
+        ("mul total, sp, x9", "`mov x10, sp` to read sp"),
+    ] {
+        let message = build(&source(line)).expect_err(line);
+        assert!(message.contains(advice), "`{line}`: the advice does not say {advice}: {message}");
+    }
+}
+
 /// The advice for each mistake names what to write, with the operands the
 /// student wrote where that is possible.
 #[test]
@@ -109,6 +333,7 @@ fn the_advice_says_what_to_write_instead() {
         ("sxtw w1, w1", "write `sxtw x1, w1`"),
         ("smull w1, x2, x3", "write `smull x1, w2, w3`"),
         ("add w0, sp, w1", "write them all as x registers"),
+        ("eor sp, x1, 5", "`ldr x9, =5`, and use that, with the result in it too, then `mov sp, x9`"),
         ("and sp, sp, -16", "`mov x9, sp` to read sp, `mov sp, x9` to set it"),
         ("mov sp, 5", "write `mov x9, 5`, then `mov sp, x9`"),
         ("add x1, xzr, 5", "`mov x9, 0`"),
@@ -191,13 +416,10 @@ fn a_name_is_no_floating_point_number() {
     }
     for line in [
         "fmov d0, 8", "fmov d0, -1.5", "fmov s0, +1", "fmov d0, 1e1", "fmov v0.2d, 1.0", "fmov d0, - 1", "fcmp d0, 0",
-        "fcmp d0, #0.0", "fcmp d0, + 0",
+        "fcmp d0, #0.0", "fcmp d0, + 0", "fmov d0, - 2.0",
     ] {
         build(&source(line)).unwrap();
     }
-    // GNU as takes the space before 2.0 and the playground does not: no words of the server's, then.
-    let message = build(&source("fmov d0, - 2.0")).unwrap_err();
-    assert!(!message.contains(" -- `"), "{message}");
 }
 
 /// GNU as says `operand mismatch` only of a line with no other mistake. Of

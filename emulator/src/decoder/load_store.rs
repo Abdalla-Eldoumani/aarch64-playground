@@ -247,9 +247,9 @@ fn decode_ldst_pair(instr: u32) -> Result<Instruction, EmuError> {
         });
     }
 
-    // The integer no-allocate pair is out of scope; it must not fall
-    // through as an ordinary LDP/STP.
-    if no_allocate {
+    // The no-allocate pair (LDNP/STNP) is an LDP/STP with a cache hint, so
+    // it decodes as one; it has no LDPSW.
+    if no_allocate && opc == 0b01 {
         return Err(EmuError::UnknownInstruction(instr));
     }
 

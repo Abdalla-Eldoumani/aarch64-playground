@@ -98,6 +98,18 @@ Z = Rd == 0;
 C = C ? Rn >= Rm : Rn > Rm;            // 1 when nothing was borrowed
 V = ((Rn ^ Rm) & (Rn ^ Rd)) >> 63;`,
   },
+  NGC: {
+    c: `// uint64_t Rd, Rm; int C (the carry flag: 1 means no borrow)
+Rd = 0 - Rm - (1 - C);`,
+  },
+  NGCS: {
+    c: `// uint64_t Rd, Rm; int N, Z, C, V (C arrives as the carry in)
+Rd = 0 - Rm - (1 - C);
+N = Rd >> 63;
+Z = Rd == 0;
+C = C && Rm == 0;                      // 0 - Rm borrows unless both are 0
+V = (Rm & Rd) >> 63;                   // -2^63 has no positive twin`,
+  },
   MUL: {
     c: `// uint64_t Rd, Rn, Rm
 Rd = Rn * Rm;                          // the low 64 bits of the product
@@ -233,12 +245,20 @@ for (int i = 0; i < 16; i++) Vd[i] = ~Vn[i];`,
     intrinsic: "vmvnq_u8",
   },
   BIC: {
-    c: `// uint64_t Rd, Rn, Rm
-Rd = Rn & ~Rm;
+    c: `// uint64_t Rd, Rn, op2 (op2 is Rm or an immediate)
+Rd = Rn & ~op2;
 
 // .16b: uint8_t Vd[16], Vn[16], Vm[16]
 for (int i = 0; i < 16; i++) Vd[i] = Vn[i] & ~Vm[i];`,
     intrinsic: "vbicq_u8",
+  },
+  BICS: {
+    c: `// uint64_t Rd, Rn, Rm; int N, Z, C, V
+Rd = Rn & ~Rm;
+N = Rd >> 63;                          // the sign bit
+Z = Rd == 0;
+C = 0;
+V = 0;`,
   },
   ORN: {
     c: `// uint64_t Rd, Rn, Rm
@@ -327,6 +347,23 @@ Rd = Rn >> shift;                      // copies of the sign bit shift in`,
 Rd = shift == 0 ? Rn : Rn >> shift | Rn << (64 - shift);`,
     intrinsic: "__rorll",
   },
+  LSLV: {
+    c: `// uint64_t Rd, Rn, Rm
+Rd = Rn << (Rm % 64);                  // % 32 for w registers`,
+  },
+  LSRV: {
+    c: `// uint64_t Rd, Rn, Rm
+Rd = Rn >> (Rm % 64);                  // % 32 for w registers`,
+  },
+  ASRV: {
+    c: `// int64_t Rd, Rn; uint64_t Rm
+Rd = Rn >> (Rm % 64);                  // copies of the sign bit shift in`,
+  },
+  RORV: {
+    c: `// uint64_t Rd, Rn, Rm
+int shift = Rm % 64;                   // % 32 for w registers
+Rd = shift == 0 ? Rn : Rn >> shift | Rn << (64 - shift);`,
+  },
   EXTR: {
     c: `// uint64_t Rd, Rn, Rm; int lsb (0 to 63)
 Rd = lsb == 0 ? Rm : Rm >> lsb | Rn << (64 - lsb);   // Rn's low bits land on top`,
@@ -368,6 +405,11 @@ Rd = Rn >> lsb & mask;`,
     c: `// uint64_t Rd, Rn; int lsb, width
 uint64_t mask = ~0ULL >> (64 - width);
 Rd = (Rd & ~(mask << lsb)) | (Rn & mask) << lsb;   // the rest of Rd stays`,
+  },
+  BFC: {
+    c: `// uint64_t Rd; int lsb, width
+uint64_t mask = ~0ULL >> (64 - width);
+Rd = Rd & ~(mask << lsb);              // the rest of Rd stays`,
   },
   BFXIL: {
     c: `// uint64_t Rd, Rn; int lsb, width
@@ -547,6 +589,34 @@ Dt = *(double *)(Xn + off);            // off counts bytes and is never scaled`,
   STUR: {
     c: `// double Dt; char *Xn; int64_t off (-256 to 255)
 *(double *)(Xn + off) = Dt;            // off counts bytes and is never scaled`,
+  },
+  LDURB: {
+    c: `// uint32_t Wt; char *Xn; int64_t off (-256 to 255)
+Wt = *(uint8_t *)(Xn + off);           // one byte, the rest zero`,
+  },
+  STURB: {
+    c: `// uint32_t Wt; char *Xn; int64_t off (-256 to 255)
+*(uint8_t *)(Xn + off) = Wt;           // the low byte only`,
+  },
+  LDURH: {
+    c: `// uint32_t Wt; char *Xn; int64_t off (-256 to 255)
+Wt = *(uint16_t *)(Xn + off);          // two bytes, the rest zero`,
+  },
+  STURH: {
+    c: `// uint32_t Wt; char *Xn; int64_t off (-256 to 255)
+*(uint16_t *)(Xn + off) = Wt;          // the low halfword only`,
+  },
+  LDURSB: {
+    c: `// int64_t Xt; char *Xn; int64_t off (-256 to 255)
+Xt = *(int8_t *)(Xn + off);            // one byte, sign-extended`,
+  },
+  LDURSH: {
+    c: `// int64_t Xt; char *Xn; int64_t off (-256 to 255)
+Xt = *(int16_t *)(Xn + off);           // two bytes, sign-extended`,
+  },
+  LDURSW: {
+    c: `// int64_t Xt; char *Xn; int64_t off (-256 to 255)
+Xt = *(int32_t *)(Xn + off);           // four bytes, sign-extended`,
   },
   LDNP: {
     c: `// double Dt1, Dt2; char *Xn; int64_t off
@@ -733,7 +803,10 @@ if (cond) {                            // compare, exactly as fcmpe does
 Dd = Sn;                               // fcvt dd, sn: widening is exact
 
 // float Sd; double Dn
-Sd = (float)Dn;                        // fcvt sd, dn: rounds to the nearest float`,
+Sd = (float)Dn;                        // fcvt sd, dn: rounds to the nearest float
+
+// _Float16 Hd; double Dn
+Hd = Dn;                               // fcvt hd, dn: the 16-bit float nearest Dn`,
   },
   SCVTF: {
     c: `// double Dd; int64_t Xn; int fbits (0 when there is no third operand)

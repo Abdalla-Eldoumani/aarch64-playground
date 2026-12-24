@@ -445,11 +445,11 @@ jobs:
           - browser: chromium
           - browser: firefox
           - browser: webkit
-            areas: editing editor-worker frames input-output keeps machine
+            areas: editing editor-worker frames input-output keeps long-files machine
           - browser: webkit
             areas: program running
           - browser: webkit
-            areas: site sizes tools
+            areas: site sizes spellings tools
     steps:
       - uses: actions/checkout@v7
 

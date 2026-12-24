@@ -103,19 +103,38 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
     example: "sbc x9, x10, x11",
   },
   SBCS: { summary: "Rd = Rn - Rm - (1 - C), sets NZCV.", example: "sbcs w0, w1, w2" },
+  NGC: {
+    summary: "Rd = 0 - Rm - (1 - C). No flags. Alias for `SBC Rd, ZR, Rm`.",
+    details: ["The high half of a wide negation: `NEGS` the low word, then `NGC` the high one."],
+    example: "ngc x1, x1",
+  },
+  NGCS: { summary: "Rd = 0 - Rm - (1 - C), sets NZCV.", example: "ngcs x1, x1" },
   AND: { summary: "Bitwise AND; register or bitmask immediate." },
   ANDS: { summary: "Bitwise AND with flag update (the basis of `TST`)." },
   ORR: { summary: "Bitwise OR; register or bitmask immediate." },
   EOR: { summary: "Bitwise XOR; register or bitmask immediate." },
   BIC: {
     summary: "Bit clear: Rd = Rn & ~Rm.",
-    details: ["Register form only; AArch64 has no BIC-immediate. Clear a constant mask with `AND` and the inverted bits instead."],
+    details: ["With a number, `bic w0, w1, 1` assembles as `AND` with the number inverted, so the number must be a repeating bit pattern."],
     example: "bic w19, w20, w21",
+  },
+  BICS: {
+    summary: "Bit clear with flag update: Rd = Rn & ~Rm, sets NZCV.",
+    details: ["Registers only: unlike `BIC` it takes no number."],
+    example: "bics w19, w20, w21",
   },
   LSL: { summary: "Logical shift left (Rd = Rn << amount)." },
   LSR: { summary: "Logical shift right (unsigned)." },
   ASR: { summary: "Arithmetic shift right (sign-extending)." },
   ROR: { summary: "Rotate right: bits leaving the bottom re-enter at the top." },
+  LSLV: {
+    summary: "Shift left by the amount in a register, modulo the width.",
+    details: ["The instruction `LSL Rd, Rn, Rm` stands for. It takes no number."],
+    example: "lslv x0, x1, x2",
+  },
+  LSRV: { summary: "Logical shift right by the amount in a register: `LSR Rd, Rn, Rm`.", example: "lsrv x0, x1, x2" },
+  ASRV: { summary: "Arithmetic shift right by the amount in a register: `ASR Rd, Rn, Rm`.", example: "asrv x0, x1, x2" },
+  RORV: { summary: "Rotate right by the amount in a register: `ROR Rd, Rn, Rm`.", example: "rorv x0, x1, x2" },
   EXTR: {
     summary: "Extract a register-width field from the pair Rn:Rm, starting at bit lsb.",
     details: ["The low bits come from `Rm` and the high ones from `Rn`. With `Rn` and `Rm` the same register it is `ROR`."],
@@ -131,6 +150,11 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
     summary: "Bitfield insert: low `width` bits of Rn land in Rd at `lsb`; other Rd bits survive.",
     details: ["The write is a merge, not a replace, so Rd keeps everything outside the field. UBFX is the matching read."],
     example: "bfi w19, w20, #8, #4",
+  },
+  BFC: {
+    summary: "Bitfield clear: `width` bits of Rd from `lsb` up become 0; the other bits survive.",
+    details: ["Alias for `BFI Rd, ZR, lsb, width`."],
+    example: "bfc w19, #8, #4",
   },
   BFXIL: {
     summary: "Bitfield extract and insert low: the field lands at bit 0 of Rd, the rest of Rd survives.",
@@ -356,6 +380,7 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
     summary: "Convert between the float views: `FCVT Dd, Sn` widens exactly, `FCVT Sd, Dn` narrows with rounding.",
     details: [
       "The step before printing a float: printf takes doubles, so widen with `fcvt d0, s0` first.",
+      "An `h` register holds a 16-bit float: `ldr h0` and `str h0` move one, and `FCVT` is the one scalar instruction that converts it.",
     ],
     example: "fcvt d0, s0",
   },
@@ -389,7 +414,7 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
   FCVTMU: { summary: "Float -> unsigned integer, floor. Negatives saturate to 0.", example: "fcvtmu w0, d0" },
   FCVTPS: { summary: "Float -> signed integer, rounding toward plus infinity (ceiling).", example: "fcvtps w0, d0" },
   FCVTPU: { summary: "Float -> unsigned integer, ceiling.", example: "fcvtpu w0, d0" },
-  // the unscaled spellings, and the no-allocate pairs (SIMD&FP registers only)
+  // the unscaled spellings, and the no-allocate pairs
   LDUR: {
     summary: "Unscaled signed-offset load into a general or SIMD&FP register.",
     details: [
@@ -399,6 +424,17 @@ export const INSTRUCTION_DOCS: Record<string, InstructionDoc> = {
     example: "ldur d3, [sp, 4]",
   },
   STUR: { summary: "Unscaled signed-offset store from a general or SIMD&FP register.", example: "stur d1, [sp, 4]" },
+  LDURB: {
+    summary: "Load a byte at an unscaled offset, zero-extended into Wt.",
+    details: ["`imm` runs [-256, 255]. `LDRB` takes the same offsets and picks this encoding for a negative one."],
+    example: "ldurb w0, [x1, -1]",
+  },
+  STURB: { summary: "Store the low byte of Wt at an unscaled offset.", example: "sturb w0, [x1, -1]" },
+  LDURH: { summary: "Load a halfword at an unscaled offset, zero-extended into Wt.", example: "ldurh w0, [x1, -2]" },
+  STURH: { summary: "Store the low halfword of Wt at an unscaled offset.", example: "sturh w0, [x1, -2]" },
+  LDURSB: { summary: "Load a byte at an unscaled offset, sign-extended into Wt or Xt.", example: "ldursb w0, [x1, -1]" },
+  LDURSH: { summary: "Load a halfword at an unscaled offset, sign-extended into Wt or Xt.", example: "ldursh w0, [x1, -2]" },
+  LDURSW: { summary: "Load a word at an unscaled offset, sign-extended into Xt.", example: "ldursw x0, [x1, -4]" },
   LDNP: {
     summary: "No-allocate pair load: a plain signed offset, no writeback.",
     details: ["Identical here to `LDP`; on hardware it differs only in a cache hint."],

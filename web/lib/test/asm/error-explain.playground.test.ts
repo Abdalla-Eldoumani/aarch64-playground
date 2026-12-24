@@ -118,6 +118,8 @@ describe("a refusal in the server's own words", () => {
     ["a w register as an address", withBody("        ldr     w19, [w19]"), "expected a 64-bit base register at operand 2"],
     ["a label for a shift", withBody("        lsl     x1, x2, main"), "constant expression required at operand 3"],
     ["a number for sp", withBody("        mov     sp, 5"), "immediate cannot be moved by a single instruction"],
+    ["a number too wide for mov", withBody("        mov     x0, 70000"), "immediate cannot be moved by a single instruction"],
+    ["fcvt to its own width", withBody("        fcvt    d0, d1"), "operand mismatch"],
     ["a big svc number", withBody("        svc     70000"), "immediate value out of range 0 to 65535 at operand 1"],
     ["a bare .rodata", `        .rodata\n${withBody("        nop")}`, "unknown pseudo-op: `.rodata'"],
     ["an alignment of 3", `        .data\n        .balign 3\n${withBody("        nop")}`, "alignment not a power of 2"],
@@ -198,7 +200,8 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("recognizes an immediate too wide for one mov", () => {
-    expect(explained(withBody("        mov     x0, 70000")).styleSection).toBe("literal pool");
+    // The refusal is the server's, and its second line says what to write.
+    expect(messageFor(withBody("        mov     x0, 70000"))).toContain("write `ldr x0, =70000`");
   });
 
   it("recognizes an unbalanced bracket", () => {
@@ -216,7 +219,7 @@ describe("error guidance for the messages the emulator really sends", () => {
     const mixed = explained(withBody("        fadd    s0, s1, d2"));
     expect(mixed.why).toContain("precision");
     expect(mixed.fix).toContain("fcvt");
-    expect(explained(withBody("        fcvt    d0, d1")).fix).toContain("fmov");
+    expect(messageFor(withBody("        fcvt    d0, d1"))).toContain("use fmov to copy at the same width");
   });
 
   it("explains an unencodable fmov immediate with the data-section fallback", () => {

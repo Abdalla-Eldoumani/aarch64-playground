@@ -604,9 +604,15 @@ export function decodeFields(word: number): DecodedWord {
   // Load/store register (unsigned imm / pre / post): size 111 V 0x opc ...
   if (bits(w, 29, 27) === 0b111 && bits(w, 25, 24) !== 0b10) {
     const unsignedImm = bits(w, 25, 24) === 0b01;
-    const load = bits(w, 23, 22) !== 0b00;
+    const opc = bits(w, 23, 22);
     const size = bits(w, 31, 30);
-    const regSf = size === 0b11 ? 1 : 0;
+    // V = 1 is the FP file, where opc 1x is a q register and opc x1 a load.
+    // On the general one opc 10 sign-extends into an x register, 11 into a w.
+    const fp = bits(w, 26, 26) === 1;
+    const load = fp ? (opc & 1) === 1 : opc !== 0b00;
+    const fpName = opc >= 0b10 ? "q" : "bhsd"[size];
+    const isX = opc === 0b10 || (size === 0b11 && opc < 0b10);
+    const rt = (x: number) => (fp ? `${fpName}${bits(x, 4, 0)}` : xreg(isX ? 1 : 0, bits(x, 4, 0)));
     if (unsignedImm) {
       return slice(
         w,
@@ -615,10 +621,10 @@ export function decodeFields(word: number): DecodedWord {
           { label: "111", hi: 29, lo: 27, kind: "opcode" },
           { label: "V", hi: 26, lo: 26, kind: "opcode" },
           { label: "01", hi: 25, lo: 24, kind: "opcode" },
-          { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: (x) => (bits(x, 23, 22) ? "ldr" : "str") },
+          { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: () => (load ? "ldr" : "str") },
           { label: "imm12", hi: 21, lo: 10, kind: "immediate", meaning: (x) => `${bits(x, 21, 10)}` },
           { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
-          { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(regSf, bits(x, 4, 0)) },
+          { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: rt },
         ],
         load ? "Rt" : null,
       );
@@ -640,7 +646,7 @@ export function decodeFields(word: number): DecodedWord {
           { label: "111", hi: 29, lo: 27, kind: "opcode" },
           { label: "V", hi: 26, lo: 26, kind: "opcode" },
           { label: "00", hi: 25, lo: 24, kind: "opcode" },
-          { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: (x) => (bits(x, 23, 22) ? "ldr" : "str") },
+          { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: () => (load ? "ldr" : "str") },
           { label: "1", hi: 21, lo: 21, kind: "opcode" },
           {
             label: "Rm",
@@ -666,7 +672,7 @@ export function decodeFields(word: number): DecodedWord {
           },
           { label: "10", hi: 11, lo: 10, kind: "opcode" },
           { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
-          { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(regSf, bits(x, 4, 0)) },
+          { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: rt },
         ],
         load ? "Rt" : null,
       );
@@ -678,19 +684,22 @@ export function decodeFields(word: number): DecodedWord {
         { label: "111", hi: 29, lo: 27, kind: "opcode" },
         { label: "V", hi: 26, lo: 26, kind: "opcode" },
         { label: "00", hi: 25, lo: 24, kind: "opcode" },
-        { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: (x) => (bits(x, 23, 22) ? "ldr" : "str") },
+        { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: () => (load ? "ldr" : "str") },
         { label: "0", hi: 21, lo: 21, kind: "opcode" },
         { label: "imm9", hi: 20, lo: 12, kind: "immediate" },
         { label: "idx", hi: 11, lo: 10, kind: "opcode" },
         { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
-        { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(regSf, bits(x, 4, 0)) },
+        { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: rt },
       ],
       load ? "Rt" : null,
     );
   }
 
   // Load register (literal): opc(2) 011 V 00 imm19 Rt, the `ldr xN, =label` pool path.
+  // The same row holds `ldr dN, label` (V = 1) and ldrsw (opc 10).
   if (bits(w, 29, 27) === 0b011 && bits(w, 25, 24) === 0b00) {
+    const opc = bits(w, 31, 30);
+    const fp = bits(w, 26, 26) === 1;
     return slice(
       w,
       [
@@ -699,7 +708,7 @@ export function decodeFields(word: number): DecodedWord {
         { label: "V", hi: 26, lo: 26, kind: "opcode" },
         { label: "00", hi: 25, lo: 24, kind: "opcode" },
         { label: "imm19", hi: 23, lo: 5, kind: "immediate" },
-        { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(1, bits(x, 4, 0)) },
+        { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => (fp ? `${"sdq"[opc]}${bits(x, 4, 0)}` : xreg(opc, bits(x, 4, 0))) },
       ],
       "Rt",
     );
