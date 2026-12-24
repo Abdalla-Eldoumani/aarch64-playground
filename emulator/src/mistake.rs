@@ -1714,6 +1714,10 @@ mod tests {
             assert!(!itself.what.contains("Did you mean"), "{line}: {}", itself.what);
             assert_eq!(itself.fix, None, "{line}");
         }
+        // The advice may say it, since a comma is what is missing.
+        let comma = record(&format!("{HEAD}mov     w9 w9\n        ret\n"));
+        assert_eq!(comma.what, "A comma is missing after `w9`: write `mov w9, w9`.");
+        assert_eq!(comma.fix, None);
         for (line, says) in [
             ("ret x0", false),
             ("ret w19", false),
