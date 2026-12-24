@@ -4,6 +4,8 @@ Every instruction the playground understands. If it isn't listed here, the assem
 
 Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low half `WSP`, and `XZR`/`WZR`. A register, a shift or an extend is written in small letters or in capitals, never in a mix such as `Sp` or `Uxtb`, as GAS requires. Immediates can be written decimal (`#42`), hex (`#0x2a`), or binary (`#0b101010`). The `#` is conventional and optional: `add x0, x1, 8` and `movk x4, 0x10, lsl 16` assemble exactly like their hashed forms, so GCC's immediates, which never carry the hash, need no edit (a whole `gcc -S` file still needs the few edits under [GCC output compatibility](#gcc-output-compatibility)). Labels end with a colon. A numeric label such as `1:` may be defined many times: `1b` names the nearest `1:` above the reference and `1f` the nearest one below, as in GAS.
 
+A comment runs from `//` or `;` to the end of its line, or from `/*` to `*/`. A `#` opens one too, but only where a statement could start, which is at the start of a line or after its labels: after a mnemonic it marks a number.
+
 ## Data processing
 
 | Mnemonic | Form                             | Notes                                    |
@@ -176,7 +178,7 @@ The `adrp` / `add :lo12:` pair forms an address in two steps: `adrp Xd, sym` giv
 | Mnemonic | Form     | Notes                                  |
 | -------- | -------- | -------------------------------------- |
 | `NOP`    | `NOP`    | Does nothing, still advances PC.       |
-| `SVC`    | `SVC #0` | A Linux system call: reads the call number from `x8`. `SVC #N` with `N != 0` halts the CPU. |
+| `SVC`    | `SVC #0` | A Linux system call: reads the call number from `x8`. The number after `SVC` changes nothing, as on Linux. |
 | `BRK`    | `BRK #imm` | Breakpoint trap: stops the program with `Trace/breakpoint trap`, as it does on the servers. `imm` runs 0 to 65535. GCC plants one where it proved the code can only fault, such as a use of a pointer that is NULL on that path. |
 
 ## Floating point
@@ -646,25 +648,33 @@ An address in the unmapped first page faults here exactly as it does for
 | Directive     | Notes                                                 |
 | ------------- | ----------------------------------------------------- |
 | `.text` / `.data` / `.bss` | Switch current section.                  |
-| `.section <name>` | Named form: `.section .rodata` for read-only data, which has no short form, as in GAS. |
-| `.global` / `.globl` | Mark a symbol as externally visible.           |
+| `.section <name>` | Named form: `.section .rodata` for read-only data, which has no short form, as in GAS. The name may stand in quotes, and flags and a type may follow it, as in `.section ".rodata", "a", @progbits`. The flags are read and change nothing. |
+| `.global` / `.globl` | Mark a symbol as externally visible, or several with commas between them: `.global main, helper`. |
+| `.extern NAME` | Says that another file defines the name. Accepted and ignored, as in GAS, which needs no such line. |
 | `.balign N`   | Pad to an N-byte boundary (byte count, a power of 2). |
-| `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. A fill value (the second argument) is refused. |
-| `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over equates defined above it (`.skip STACKSIZE * 4`). `.skip` and `.space` take an optional fill byte (`.space 4, 7`), ignored in `.bss` as GAS does; `.zero` takes the size alone. |
+| `.align N` / `.p2align N` | Pad to 2^N bytes (power-of-two form). A third argument caps the padding: `.p2align 5,,15` pads to 32 bytes only when that takes 15 bytes or fewer, and skips the padding otherwise. The second argument is the byte to pad with, 0 when it is left out. `.balign` takes the same three. |
+| `.skip N` / `.zero N` / `.space N` | Reserve N zero-initialized bytes. `N` may be a constant expression over names (`.skip STACKSIZE * 4`), and an equate may stand further down or in another section. A second operand is the byte to fill with (`.space 4, 7`), ignored in `.bss` as GAS does. A count below 0 reserves nothing, with a warning. |
+| `.fill COUNT, SIZE, VALUE` | `COUNT` copies of a value `SIZE` bytes wide: `.fill 10, 4, 1` is ten 4-byte ones. `SIZE` is 1 and `VALUE` 0 when left out. As in GAS, a size over 8 counts as 8, and only the low 4 bytes of the value are written, with 0 above them. |
+| `.comm NAME, SIZE, ALIGN` | `SIZE` zeroed bytes under a name that several files may share. `ALIGN` counts bytes; left out, it is the size rounded up to a power of 2, up to 16. The space comes after everything in `.bss`. |
+| `.lcomm NAME, SIZE` | The same for a name of this file alone. It takes no alignment: 8 bytes or more start at a multiple of 8. |
+| `.local NAME` | Accepted and ignored: GCC writes it before a `.comm` for a `static` variable. |
 | `.byte`       | One byte.                                             |
 | `.hword` / `.short` / `.2byte` | Two bytes little-endian.             |
-| `.word` / `.4byte` | Four bytes little-endian.                        |
+| `.word` / `.long` / `.int` / `.4byte` | Four bytes little-endian.     |
 | `.quad` / `.dword` / `.xword` / `.8byte` | Eight bytes little-endian. Course files write `.dword`; AArch64 GCC writes `.xword` for every 8-byte value, numbers and addresses alike; `.quad` is the name the GAS manual gives. Values may name labels (`table: .dword msg_one, msg_two`): each slot receives the label's absolute address at link time, which is how assignment-style pointer tables are built and then indexed with `ldr Xt, [table, Wi, SXTW 3]`. |
 | `.double`     | IEEE 754 double (use `0r3.14` literal form).          |
 | `.float` / `.single` | IEEE 754 float.                                |
-| `.string` / `.asciz` | Null-terminated string.                        |
-| `.ascii`      | String, no null terminator.                           |
+| `.string` / `.asciz` | Null-terminated string, or several with commas between them, each with its own terminator. |
+| `.ascii`      | The same with no null terminator.                     |
 | `.type` / `.size` | Accepted and ignored, so the ones GCC writes need no edit. |
 | `.equ NAME, expr` / `.set NAME, expr` | The same as `NAME = expr` (see m4 preprocessing below), so `.equ alloc, -(16 + 8) & -16` gives a frame offset. |
 | `.arch armv8-a` | Accepted, as GCC writes it. The playground runs that base instruction set, so any other name is refused. |
 | `.ltorg` | Accepted. The literal pool stays at the end of `.text`, so a `. - label` span across a `.ltorg` does not count the pool GNU `as` places there, and code that runs into a `.ltorg` keeps going here, where the GNU-built program runs the pool's words as instructions, which usually stops it with an illegal instruction. |
-| `.section .note.GNU-stack` | Accepted, as GCC writes it at the end of a file. The linker throws that section away, so a line after it that places bytes, defines a label or sets an equate is refused until a section line ends the note; `.global`, `.globl`, `.type`, `.size`, `.arch` and `.ltorg` may follow it. The playground joins a program's files into one text, so a file that follows one ending with the note must open with its own section line. |
+| `.section .note.GNU-stack` | Accepted, as GCC writes it at the end of a file. The linker throws that section away, so a line after it that places bytes, defines a label or sets an equate is refused until a section line or the end of the file ends the note; `.global`, `.globl`, `.type`, `.size`, `.arch` and `.ltorg` may follow it. |
+| `.end` | Ends the file: nothing after it is read. The program's other files are. |
 | `name .req reg` | Register alias, integer or FP (`fp .req x29`, `sum .req d19`). Takes effect on the lines after it; string literals are never rewritten. |
+
+A directive's name is read in capitals too, as in GAS. In a program of several files, each file starts in `.text`, and its part of a section starts at the widest alignment that the file asks for there, as the server's linker places it.
 
 ## Pseudo-instructions
 
@@ -693,12 +703,11 @@ Line by line, `ifdef`, `ifelse`, `forloop`, and `dnl` are rejected, and so is a 
 
 ## GCC output compatibility
 
-Most of what AArch64 GCC `-S` writes assembles as it stands: the lexer accepts `@ident` attribute tokens (`.type foo, @function`, `@progbits`), `.L2:` / `.Ltext0:` dotted names are labels when they end in `:`, a symbol keeps the dots GCC puts after its first character (`twice.constprop.0`, `f.isra.0`, `f.part.0`, `f.cold`, a static local's `count.0`) wherever a label can go, lowercase `bgt` / `beq` / `blt` route to the encoding for `B.GT` / `B.EQ` / `B.LT`, immediates assemble with or without the `#` prefix, label lookups are case-preserving so mixed-case `.L<N>` targets resolve as GCC emitted them, and GCC's data and alignment spellings (`.2byte` jump tables, `.xword`, `.p2align 5,,15`) and its `.arch armv8-a`, `.set` and `.section .note.GNU-stack` lines are in the table above.
+Most of what AArch64 GCC `-S` writes assembles as it stands: the lexer accepts `@ident` attribute tokens (`.type foo, @function`, `@progbits`), `.L2:` / `.Ltext0:` dotted names are labels when they end in `:`, a symbol keeps the dots GCC puts after its first character (`twice.constprop.0`, `f.isra.0`, `f.part.0`, `f.cold`, a static local's `count.0`) wherever a label can go, lowercase `bgt` / `beq` / `blt` route to the encoding for `B.GT` / `B.EQ` / `B.LT`, immediates assemble with or without the `#` prefix, label lookups are case-preserving so mixed-case `.L<N>` targets resolve as GCC emitted them, and GCC's data and alignment spellings (`.2byte` jump tables, `.xword`, `.p2align 5,,15`), its `.local` and `.comm` pairs, its `#APP` / `#NO_APP` lines around inline assembly, and its `.arch armv8-a`, `.set` and `.section .note.GNU-stack` lines are in the table above.
 
 A whole `-S` file still needs these edits before it assembles:
 
-- Delete the metadata lines: `.file`, `.ident`, every `.cfi_` directive, `.aeabi_subsection` / `.aeabi_attribute`, and the `#APP` / `#NO_APP` markers around inline assembly.
-- Replace `.local NAME` plus `.comm NAME, SIZE, ALIGN` with `.balign ALIGN`, `NAME:`, and `.skip SIZE` in `.bss`.
+- Delete the metadata lines: `.file`, `.ident`, every `.cfi_` directive, and `.aeabi_subsection` / `.aeabi_attribute`.
 - Write a `.base64` string out as `.byte` rows.
 - Call `strtol` by that name where glibc's headers renamed it `__isoc23_strtol`.
 
@@ -713,7 +722,7 @@ Built into the playground, so `bl` reaches them with no setup:
 | `scanf`  | `%d %i %u %x %o %p %f %e %g %a %s %c %[...] %% %n` with widths, `*` and the `hh h l ll z j t` length modifiers, reading, storing and waiting as glibc 2.43 on the course servers does. A number takes the bytes its modifier names: 1 for `%hhd`, 2 for `%hd`, 4 for `%d` and `%f`, 8 for `%ld`, `%zd` and `%lf`. White space at the end of a format (`"%d\n"`) reads on to the next byte that is not blank, so the call waits for more typing after the number. `%f` takes decimal and hexadecimal floats (`0x1p3` is 8), and `inf`, `infinity`, `nan` and `nan(chars)` in any case. A sign, a `0x` or an exponent letter with no digit after it fails the field and stays read, so the next `scanf` starts after it. `%lc`, `%ls` and `%l[...]` store each character in 4 bytes; a letter outside ASCII stops `%lc` and `%ls`, as on the servers. A long double (`%Lf`) stops the call. Returns `WaitingForInput` when stdin runs dry. `__isoc99_scanf`, the name `gcc -S` writes, is the same function. |
 | `puts` / `putchar` / `getchar` | Standard libc semantics.                  |
 | `fgets` / `fputs`              | Line in, string out, over stdin/stdout/stderr or a virtual file. `fgets` keeps the newline and answers NULL at end of input. |
-| `putc` / `fputc` / `getc` / `fwrite` | One byte out, one byte in, and a block of `size * n` bytes out, over the same streams. Optimized GCC output calls these where the C wrote `putchar`, `getchar` or `fputs`. |
+| `putc` / `fputc` / `getc` / `fgetc` / `fwrite` | One byte out, one byte in, and a block of `size * n` bytes out, over the same streams. Optimized GCC output calls these where the C wrote `putchar`, `getchar` or `fputs`. |
 | `strlen` / `strcmp` / `strcpy` | Standard libc semantics.                  |
 | `strncmp` / `strncpy` / `strcat` / `strchr` / `strstr` | glibc-exact where glibc has an opinion: `strncmp` returns the byte difference, `strncpy` NUL-pads the field and omits the terminator when the source fills it, `strchr` can find the terminator itself. |
 | `strtok`                       | glibc's static cursor, kept host-side so step-back re-hands the same token. Cuts the string in place. |
