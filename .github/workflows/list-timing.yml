@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. Runs the webkit parts of the feature checks on f6d0b806,
-# each time with nothing compiled yet, times four pages before and after it,
-# and measures what each kind of drawing costs. Only this branch runs it.
+# Not for merging. The check of an answer typed just before the page closes,
+# in webkit, with the program's first lines read before and after the press on
+# the editor. The site is the one built from f6d0b806. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -13,64 +13,28 @@ permissions:
 
 env:
   NEXT_TELEMETRY_DISABLED: 1
-  TREE: f6d0b806020c04586a17718283a838f5a328ccac
 
 jobs:
-  build:
-    name: next build
+  top:
+    name: exercise ${{ matrix.n }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TREE }}
 
       - uses: ./.github/actions/node-setup
         with:
           node-version: "24"
 
-      # The emulator is the one of cf633d4a, so its bundles fit.
       - uses: actions/download-artifact@v8
         with:
-          name: wasm-bundles
-          run-id: 51516920860
+          name: site
+          run-id: 51532222617
           github-token: ${{ github.token }}
-          path: web/lib
-
-      - run: npm run build
-        working-directory: web
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: site
-          path: |
-            web/.next/
-            web/public/sw.js
-            !web/.next/cache/
-          include-hidden-files: true
-          retention-days: 1
-
-  cold:
-    name: cold ${{ matrix.n }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TREE }}
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: "24"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: site
           path: web
 
       - name: install webkit
@@ -79,112 +43,13 @@ jobs:
 
       - uses: ./.github/actions/next-start
 
-      - name: run the parts with nothing compiled
-        run: |
-          git fetch -q --depth=1 origin "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD -- scripts/lists
-          bash scripts/lists/lands.sh "$RUNNER_TEMP/lands" ${{ matrix.n }}
+      - name: come back to an exercise
+        run: bash scripts/lists/top.sh "$RUNNER_TEMP/top"
 
       - name: upload every log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-lands-${{ matrix.n }}
-          path: ${{ runner.temp }}/lands/
-          retention-days: 7
-
-  pages:
-    name: pages ${{ matrix.n }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TREE }}
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: "24"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: site
-          path: web
-
-      - name: install webkit
-        working-directory: web
-        run: npx playwright install --with-deps webkit
-
-      - uses: ./.github/actions/next-start
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: site
-          run-id: 51523068402
-          github-token: ${{ github.token }}
-          path: web/site/before
-
-      - name: time four pages before and after
-        run: |
-          git fetch -q --depth=1 origin "$GITHUB_SHA" 924b63fa43d4c8403afae084fd9920549c35ed83
-          git archive 924b63fa43d4c8403afae084fd9920549c35ed83:web public next.config.mjs package.json | tar -x -C web/site/before
-          git checkout -q "$GITHUB_SHA" -- scripts/lists
-          bash scripts/lists/pages.sh "$RUNNER_TEMP/pages"
-
-      - name: upload every log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: lists-pages-${{ matrix.n }}
-          path: ${{ runner.temp }}/pages/
-          retention-days: 7
-
-  kinds:
-    name: kinds ${{ matrix.n }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.TREE }}
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: "24"
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: site
-          path: web
-
-      - name: install webkit
-        working-directory: web
-        run: npx playwright install --with-deps webkit
-
-      - uses: ./.github/actions/next-start
-
-      - name: measure each kind of drawing
-        run: |
-          git fetch -q --depth=1 origin "$GITHUB_SHA"
-          git checkout -q FETCH_HEAD -- scripts/lists
-          mkdir -p "$RUNNER_TEMP/kinds"
-          lscpu | grep 'Model name' | tee "$RUNNER_TEMP/kinds/kinds.txt"
-          WEB=$PWD/web node scripts/lists/kinds.mjs 5 | tee -a "$RUNNER_TEMP/kinds/kinds.txt"
-
-      - name: upload every log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: lists-kinds-${{ matrix.n }}
-          path: ${{ runner.temp }}/kinds/
+          name: lists-top-${{ matrix.n }}
+          path: ${{ runner.temp }}/top/
           retention-days: 7
