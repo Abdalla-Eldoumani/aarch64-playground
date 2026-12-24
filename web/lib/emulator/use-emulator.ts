@@ -728,6 +728,15 @@ export function useEmulator(start = true): EmulatorState {
     });
   }, [markProgramLoaded, resetReplayHistory]);
 
+  // A run's last snapshot hid any library call, since the run was still on. A
+  // stop inside printf, or at a scanf's read, marks the `bl` line.
+  const showCall = useCallback(() => {
+    const call = lastCallRef.current;
+    if (!call || !programLoadedRef.current) return;
+    setExternalCall(call);
+    markCurrentLine(call.callSiteLine);
+  }, [markCurrentLine]);
+
   // With a goal, a step over, step out or run to cursor: it resolves to the
   // words for why it stopped, null for a plain run or nothing to say.
   const run = useCallback((goal?: Goal | null): Promise<string | null> | null => {
@@ -806,13 +815,7 @@ export function useEmulator(start = true): EmulatorState {
         }
         runBlockedRef.current = snapshot.blocked && !runResult.error;
         if (snapshot.frames?.[5] && !frameCards) await loadFrameCards();
-        // That snapshot hid any library call, since the run was still on. A
-        // stop inside printf, or at a scanf's read, marks the `bl` line.
-        const call = lastCallRef.current;
-        if (call && programLoadedRef.current) {
-          setExternalCall(call);
-          markCurrentLine(call.callSiteLine);
-        }
+        showCall();
         setStepCount((c) => {
           const next = c + total;
           if (runResult.error) surfaceRuntimeError(runResult.error, runResult.error_line);
@@ -869,7 +872,7 @@ export function useEmulator(start = true): EmulatorState {
       });
     runOverRef.current = over;
     return over;
-  }, [markCurrentLine, programLines, pushReplayFrame, surfaceRuntimeError]);
+  }, [programLines, pushReplayFrame, showCall, surfaceRuntimeError]);
 
   // Step over and step out aim at a call depth, run to cursor at the
   // instruction the line stands for, and gdb's n and s off the line.
@@ -970,24 +973,48 @@ export function useEmulator(start = true): EmulatorState {
       // The persisted count is untrusted (an imported bundle passes a
       // bare typeof check); clamp it to the same ceiling run() uses.
       const target = Math.min(Math.max(0, Math.floor(params.stepCount)), 1_000_000);
+      const { epoch } = backend;
       let stepped = 0;
-      while (stepped < target) {
-        const { stepResult } = await backend.step();
-        stepped++;
-        setStepCount(stepped);
-        if (stepResult.halted || stepResult.error) break;
-        if (stepResult.outcome === "waiting") break;
-        // On the main-thread backend each await is only a microtask;
-        // without a real yield this loop starves rendering and input
-        // for the whole restore.
-        if (stepped % 1024 === 0) {
-          await new Promise<void>((r) => setTimeout(r, 0));
+      let over = target === 0;
+      // All but the last step is one run, which goes on past breakpoints and
+      // sleeps: a trip and a render for each step took minutes. The page shows
+      // it as a run, so Pause stops it where it is.
+      const mine = ++driveRef.current;
+      const going = () => runningRef.current && driveRef.current === mine;
+      runningRef.current = true;
+      setIsRunning(true);
+      try {
+        while (stepped < target - 1 && !over && going()) {
+          // The page's turn: on the main thread a part that stops early is
+          // only a microtask, and React throws past fifty updates in one task.
+          await yieldToEventLoop();
+          if (!going()) break;
+          const { runResult, snapshot } = await backend.runUntilBreak(target - 1 - stepped);
+          if (backend.epoch !== epoch) break;
+          stepped += runResult.steps_executed;
+          setStepCount(stepped);
+          over = runResult.halted || runResult.error != null || snapshot.blocked;
+        }
+        over ||= !going();
+      } finally {
+        if (driveRef.current === mine) {
+          runningRef.current = false;
+          setIsRunning(false);
         }
       }
+      // The last one is a step, so the panes mark what it changed.
+      if (!over) {
+        await backend.step();
+        if (backend.epoch === epoch) setStepCount(++stepped);
+      }
+      // A reset, another program or leaving the page ended it: nobody waits
+      // for an answer, as when a worker is gone.
+      if (backend.epoch !== epoch) return new Promise(() => {});
+      showCall();
       pushReplayFrame(stepped);
       return { success: true, stepped };
     },
-    [assembleWith, pushReplayFrame, resetReplayHistory],
+    [assembleWith, pushReplayFrame, resetReplayHistory, showCall],
   );
 
   // Memoized return so consumers' useCallback/useMemo dependents don't
