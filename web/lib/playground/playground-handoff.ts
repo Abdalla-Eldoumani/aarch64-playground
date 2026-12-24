@@ -332,7 +332,7 @@ export async function fetchExample(stem: string): Promise<HandoffPayload> {
   const extraNames = example?.files;
   if (extraNames) {
     // Names checked before a single fetch goes out: each one is pasted into
-    // a URL path and then into combineSources' `// ---- name ----` marker,
+    // a URL path and then into combineSources' `# 1 "name"` marker,
     // so a name outside the file-name shape is undeliverable, not repaired.
     const seen: SourceFile[] = [];
     for (const name of extraNames) {
