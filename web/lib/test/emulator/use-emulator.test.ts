@@ -2740,8 +2740,9 @@ describe("useEmulator replay + bookmarks", () => {
   // A machine that runs to the count a run is given, unless it stops before.
   function makeRunner(stop: Partial<RunResultPayload> = {}, snapshot: Partial<StateSnapshot> = {}) {
     const fake = makeBackend();
-    fake.backend.runUntilBreak = (steps) => {
+    fake.backend.runUntilBreak = (steps, until) => {
       fake.calls.run.push(steps);
+      fake.calls.until.push(until);
       const runResult = { pc: CODE_BASE, halted: false, steps_executed: steps, hit_breakpoint: false, error: null, ...stop };
       return Promise.resolve({ runResult, snapshot: fake.fire(snapshot) });
     };
@@ -2768,19 +2769,15 @@ describe("useEmulator replay + bookmarks", () => {
     await waitFor(() => expect(result.current.stepCount).toBe(2));
   });
 
-  it("restoreBookmark goes on past every breakpoint and sleep on the way", async () => {
-    for (const stop of [{ hit_breakpoint: true }, { sleep_ms: 100 }]) {
-      const fake = makeRunner({ steps_executed: 7, ...stop });
-      const { result, unmount } = await mountLoaded(fake);
-      await act(async () => {
-        const verdict = await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 701 });
-        expect(verdict).toEqual({ success: true, stepped: 701 });
-      });
-      expect(fake.calls.run).toHaveLength(100);
-      expect(fake.calls.step).toBe(1);
-      expect(result.current.stepCount).toBe(701);
-      unmount();
-    }
+  it("restoreBookmark goes to the last step but one in one run, past breakpoints and sleeps", async () => {
+    const fake = makeRunner();
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      const verdict = await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 701 });
+      expect(verdict).toEqual({ success: true, stepped: 701 });
+    });
+    expect(fake.calls).toMatchObject({ run: [700], until: [{ through: true }], step: 1, stepBack: 0 });
+    expect(result.current.stepCount).toBe(701);
   });
 
   it("restoreBookmark shows as a run, which Pause stops where it is", async () => {
@@ -2800,6 +2797,7 @@ describe("useEmulator replay + bookmarks", () => {
     });
     await waitFor(() => expect(fake.calls.run).toEqual([999]));
     expect(result.current.isRunning).toBe(true);
+    expect(result.current.restoring).toBe(true);
     // A run or a Back pressed meanwhile starts nothing beside it.
     await act(async () => {
       void result.current.run();
@@ -2811,21 +2809,11 @@ describe("useEmulator replay + bookmarks", () => {
     expect(verdict).toEqual({ success: true, stepped: 400 });
     expect(result.current.stepCount).toBe(400);
     expect(fake.calls).toMatchObject({ run: [999], step: 0, stepBack: 0, pause: 1 });
-  });
-
-  it("restoreBookmark moves nothing in the press's own task", async () => {
-    // React counts what a main-thread machine changes there as updates inside
-    // an update, and throws past fifty.
-    const fake = makeRunner();
-    const { result } = await mountLoaded(fake);
+    // The student's own run is no restore.
     await act(async () => {
-      void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 });
-      for (let i = 0; i < 1_000; i++) await Promise.resolve();
-      expect(fake.calls.assemble).toHaveLength(1);
-      expect(fake.calls.run).toEqual([]);
-      expect(fake.calls.step).toBe(0);
+      void result.current.run();
     });
-    await waitFor(() => expect(result.current.stepCount).toBe(60));
+    expect(result.current).toMatchObject({ isRunning: true, restoring: false });
   });
 
   it("restoreBookmark moves no machine that a reset or another program took over", async () => {
@@ -2833,25 +2821,28 @@ describe("useEmulator replay + bookmarks", () => {
       (hub: ReturnType<typeof useEmulator>) => void hub.reset(),
       (hub: ReturnType<typeof useEmulator>) => void hub.assemble(HOSTED_SOURCE),
     ]) {
-      const fake = makeRunner({ steps_executed: 7, hit_breakpoint: true });
-      const { result, unmount } = await mountLoaded(fake);
-      const run = fake.backend.runUntilBreak;
-      const settled = vi.fn();
-      // The student presses while the third part is out.
-      fake.backend.runUntilBreak = (steps) => {
-        if (fake.calls.run.length === 2) replace(result.current);
-        return run(steps);
-      };
-      await act(async () => {
-        void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }).then(settled);
-        await new Promise((done) => setTimeout(done, 50));
-      });
-      expect(fake.calls.run).toHaveLength(3);
-      expect(fake.calls.step).toBe(0);
-      expect(result.current.stepCount).toBe(0);
-      expect(result.current.replayFrames).toHaveLength(0);
-      expect(settled).not.toHaveBeenCalled();
-      unmount();
+      // The student presses while the run is out, or while a program that
+      // ended takes a step back.
+      for (const call of ["runUntilBreak", "stepBack"] as const) {
+        const fake = makeRunner({ halted: true, steps_executed: 7 });
+        const { result, unmount } = await mountLoaded(fake);
+        const settled = vi.fn();
+        const go = fake.backend[call] as (...args: unknown[]) => Promise<never>;
+        fake.backend[call] = (...args: unknown[]) => {
+          queueMicrotask(() => replace(result.current));
+          return go(...args);
+        };
+        await act(async () => {
+          void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }).then(settled);
+          await new Promise((done) => setTimeout(done, 50));
+        });
+        expect(fake.calls).toMatchObject({ run: [59], step: 0, stepBack: call === "stepBack" ? 1 : 0 });
+        expect(result.current.stepCount).toBe(0);
+        expect(result.current.isRunning).toBe(false);
+        expect(result.current.replayFrames).toHaveLength(0);
+        expect(settled).not.toHaveBeenCalled();
+        unmount();
+      }
     }
   });
 
@@ -2881,8 +2872,8 @@ describe("useEmulator replay + bookmarks", () => {
       await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 5 });
     });
 
-    expect(fake.calls.run).toHaveLength(1);
-    expect(fake.calls.step).toBe(0);
+    // It takes its last step again, for the marks of that step alone.
+    expect(fake.calls).toMatchObject({ run: [4], stepBack: 1, step: 1 });
     await waitFor(() => expect(result.current.stepCount).toBe(1));
   });
 
@@ -2894,8 +2885,19 @@ describe("useEmulator replay + bookmarks", () => {
       await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 5 });
     });
 
-    expect(fake.calls.run).toHaveLength(1);
-    expect(fake.calls.step).toBe(0);
+    expect(fake.calls).toMatchObject({ run: [4], stepBack: 1, step: 1 });
+  });
+
+  it("restoreBookmark goes no further than an error", async () => {
+    // A machine that makes no progress says so without a halt.
+    const fake = makeRunner({ error: "no progress", steps_executed: 3 });
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      const verdict = await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 });
+      expect(verdict).toEqual({ success: true, stepped: 3 });
+    });
+    expect(fake.calls).toMatchObject({ run: [59], stepBack: 2, step: 2 });
+    expect(result.current.stepCount).toBe(3);
   });
 });
 
