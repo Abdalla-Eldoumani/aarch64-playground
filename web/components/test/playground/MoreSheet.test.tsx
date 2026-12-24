@@ -20,6 +20,13 @@ describe("MoreSheet", () => {
     expect(source.getAttribute("target")).toBe("_blank");
   });
 
+  // A blurred shadow takes WebKit seconds to draw the first time on a computer
+  // without a graphics card, and over the backdrop nobody can see it.
+  it("has no shadow over its backdrop", () => {
+    render(<MoreSheet open onClose={vi.fn()} sections={[]} />);
+    expect(screen.getByRole("dialog").className).not.toContain("shadow");
+  });
+
   it("switches the theme from a swatch and stays open", () => {
     const onClose = vi.fn();
     render(<MoreSheet open onClose={onClose} sections={[]} />);
