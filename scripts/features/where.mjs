@@ -773,13 +773,12 @@ export async function frameSource(box) {
   const editor = box.locator(".monaco-editor").first();
   if (!(await editor.isVisible())) return lines();
   await editor.click({ position: { x: 160, y: 40 } });
-  // A read ends with the editor at the program's end, so the next one goes back to the top first.
-  const read = async (end) => {
-    await goTo(box.page(), end);
-    await box.page().waitForTimeout(150);
-    return lines();
-  };
-  return `${await read(false)}\n${await read(true)}`;
+  // Read after the press, which waits for the editor to hold still: one that has only just come has no lines yet, and
+  // the next read finds it at its end.
+  const top = await lines();
+  await goTo(box.page(), true);
+  await box.page().waitForTimeout(150);
+  return `${top}\n${await lines()}`;
 }
 /** What the frame's program printed. */
 export async function frameOutput(box) {
