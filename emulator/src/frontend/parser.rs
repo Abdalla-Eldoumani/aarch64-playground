@@ -17,11 +17,9 @@ use crate::errors::EmuError;
 /// `Program`.
 pub fn parse(source: &str) -> Result<Program, EmuError> {
     let expanded = expand(source)?;
-    // Everything below counts lines of m4's output, which gains lines where
-    // a macro body spans several; items and errors carry the editor's line.
-    // Tokens keep the output line, which is how the linker finds the text.
-    let map = expanded.line_map;
-    let editor_line = |line: usize| map.get(line.wrapping_sub(1)).copied().unwrap_or(line);
+    // Everything below counts lines of m4's output, items too: what one macro
+    // call writes is one line in the editor, and the linker has to know which
+    // statement of it comes first.
     let mut prog = parse_expanded(&expanded.text, expanded.defines, &expanded.file_starts).map_err(|mut e| {
         if let EmuError::ParseError { line, message } = &mut e {
             if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
@@ -30,24 +28,10 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
                     .to_string();
             }
         }
-        if let EmuError::ParseError { line, .. } | EmuError::PreprocError { line, .. } = &mut e {
-            *line = editor_line(*line);
-        }
-        e
+        e.in_the_editor(&expanded.line_map)
     })?;
-    for item in prog.sections.iter_mut().flat_map(|s| s.items.iter_mut()) {
-        if let Item::Label { original_line, .. }
-        | Item::SymbolAssignment { original_line, .. }
-        | Item::Instruction { original_line, .. }
-        | Item::DataExprs { original_line, .. } = item
-        {
-            *original_line = editor_line(*original_line);
-        }
-    }
-    for line in prog.commons.iter_mut().map(|c| &mut c.original_line).chain(prog.order.iter_mut().map(|(_, l)| l)) {
-        *line = editor_line(*line);
-    }
     prog.written_source = expanded.text;
+    prog.editor_lines = expanded.line_map;
     Ok(prog)
 }
 
