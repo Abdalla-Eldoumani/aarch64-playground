@@ -615,7 +615,8 @@ fn every_conditional_branch() {
         };
         for cc in std::iter::once(primary).chain(aliases.iter()) {
             let cc = cc.to_ascii_lowercase();
-            for spelling in [format!("b.{cc}"), format!("b{cc}")] {
+            // GNU as has no `bal`.
+            for spelling in [format!("b.{cc}"), format!("b{cc}")].into_iter().filter(|b| b != "bal") {
                 assert!(bcond_taken(taken, &spelling), "{spelling} taken");
                 if let Some(fall) = fall {
                     assert!(!bcond_taken(fall, &spelling), "{spelling} fall-through");
