@@ -447,7 +447,7 @@ jobs:
           - browser: webkit
             areas: editing editor-worker frames input-output keeps long-files machine no-worker
           - browser: webkit
-            areas: program running typing-ahead
+            areas: program recents running typing-ahead
           - browser: webkit
             areas: leaving site sizes spellings tools
     steps:

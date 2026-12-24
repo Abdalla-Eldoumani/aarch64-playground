@@ -907,11 +907,15 @@ export function useEmulator(start = true): EmulatorState {
   // goes on, and only when no Pause or newer run came between.
   const resumeAfterInput = useCallback(() => {
     const drive = driveRef.current;
-    void runOverRef.current.then(() => {
+    const goOn = () => {
       if (!runBlockedRef.current || driveRef.current !== drive) return;
       runBlockedRef.current = false;
       void run(goalRef.current);
-    });
+    };
+    // At once when that run is over: without a worker the input has already
+    // ended the wait, and a render before the run would show neither.
+    if (!runningRef.current) goOn();
+    void runOverRef.current.then(goOn);
   }, [run]);
 
   const pause = useCallback(() => {

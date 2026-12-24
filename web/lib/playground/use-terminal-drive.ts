@@ -253,6 +253,15 @@ export function useTerminalDrive(opts: {
       // enter. Raw-mode programs (termios) get every byte untouched and
       // draw their own screens.
       let lineBuf = "";
+      // Set at a wait the drive has seen, so it goes on when that ends. Input
+      // from this pane clears it: the hub goes on then, and a stop the drive
+      // sees next (a breakpoint) is a stop.
+      let resumeArmed = false;
+      const send = (text: string) => {
+        machine.current.pushStdin(text);
+        machine.current.resumeAfterInput();
+        resumeArmed = false;
+      };
       io.setForeground({
         pushInput: (d) => {
           const e = machine.current;
@@ -266,16 +275,14 @@ export function useTerminalDrive(opts: {
             return;
           }
           if (e.wantsTerminal) {
-            e.pushStdin(d);
-            e.resumeAfterInput();
+            send(d);
             return;
           }
           for (let i = 0; i < d.length; i++) {
             const ch = d[i];
             if (ch === "\r" || ch === "\n") {
               io.write("\r\n");
-              e.pushStdin(`${lineBuf}\n`);
-              e.resumeAfterInput();
+              send(`${lineBuf}\n`);
               lineBuf = "";
             } else if (ch === "\x7f" || ch === "\b") {
               if (lineBuf.length > 0) {
@@ -336,6 +343,12 @@ export function useTerminalDrive(opts: {
           if (started && !e.programLoaded) break;
           if (e.isRunning || e.blocked) {
             started = true;
+            resumeArmed = !e.isRunning;
+            continue;
+          }
+          if (resumeArmed) {
+            resumeArmed = false;
+            machine.current.run();
             continue;
           }
           // Nothing observed yet: give the machine a moment to commit
