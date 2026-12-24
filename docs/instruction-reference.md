@@ -12,7 +12,7 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low
 | `MOVZ`   | `MOVZ Xd, #imm, LSL #shift`      | Zero upper bits, shift is 0/16/32/48.    |
 | `MOVK`   | `MOVK Xd, #imm, LSL #shift`      | Keep other halfwords.                    |
 | `MOVN`   | `MOVN Xd, #imm, LSL #shift`      | Bitwise NOT, same shifts.                |
-| `ADD`    | `ADD Xd, Xn, Xm` / `..., #imm` / `ADD Xd, Xn, Xm, LSL #k` / `ADD Xd, Xn, Wm, SXTW #s` | No flags. The plain register form is the shifted-register one: an optional `LSL`/`LSR`/`ASR` amount of 0 to 63 (31 for a W destination) rides the second source, and `add x0, x1, x2` is that form with an amount of zero. The last form is the extended-register one: the index register is widened (`UXTB`/`UXTH`/`UXTW`/`UXTX`/`SXTB`/`SXTH`/`SXTW`/`SXTX`) and then shifted left by 0 to 4. It is the only register form that reaches `SP`. GAS also accepts the bare `add x0, sp, x1` spelling, which is the same extended form with `UXTX #0`, and `add x0, sp, x1, lsl #k` with `k` from 0 to 4, which is `UXTX #k` (`UXTW #k` for a W index). `LSR` and `ASR` have no form that reaches `SP`. |
+| `ADD`    | `ADD Xd, Xn, Xm` / `..., #imm` / `ADD Xd, Xn, Xm, LSL #k` / `ADD Xd, Xn, Wm, SXTW #s` | No flags. The plain register form is the shifted-register one: an optional `LSL`/`LSR`/`ASR` amount of 0 to 63 (31 for a W destination) rides the second source, and `add x0, x1, x2` is that form with an amount of zero. The last form is the extended-register one: the index register is widened (`UXTB`/`UXTH`/`UXTW`/`UXTX`/`SXTB`/`SXTH`/`SXTW`/`SXTX`) and then shifted left by 0 to 4. It is the only register form that reaches `SP`. GAS also accepts the bare `add x0, sp, x1` spelling, which is the same extended form with `UXTX #0` (`add x0, sp, w1` is `UXTW #0`, the low 32 bits of `x1`), and `add x0, sp, x1, lsl #k` with `k` from 0 to 4, which is `UXTX #k` (`UXTW #k` for a W index). `LSR` and `ASR` have no form that reaches `SP`. |
 | `ADDS`   | same                             | Sets NZCV.                               |
 | `SUB`    | `SUB Xd, Xn, Xm` / `..., #imm` / `SUB Xd, Xn, Xm, LSL #k` / `SUB Xd, Xn, Wm, SXTW #s` | No flags. Same shifted- and extended-register forms as `ADD`. |
 | `SUBS`   | same                             | Sets NZCV.                               |
@@ -732,7 +732,7 @@ Built into the playground, so `bl` reaches them with no setup:
 | `malloc` / `free`              | A fixed 16 MiB heap window at `0x0090_0000`. Allocator state is host-side, so a stray store cannot corrupt the free list; a wild or double free halts with a plain message, and exhaustion returns NULL. |
 | `usleep`                       | Pauses the run for the requested time. A real-time runner waits it out, counting from where the previous sleep ended; the step budget is refunded at a capped rate so a paced program is not punished for sleeping. |
 | `fflush`                       | Accepted and ignored: output is never buffered here. |
-| `fopen`                        | Opens a virtual-filesystem file by C mode string (`r`, `w`, `a`, with `+`); returns an opaque FILE* handle, NULL on a missing `r` file or a refused wall. The handle is not a real pointer; dereferencing it faults. |
+| `fopen`                        | Opens a virtual-filesystem file by C mode string (`r`, `w`, `a`, with `+`); returns an opaque FILE* handle, NULL on a missing `r` file, a path through a folder that does not exist, or a refused wall. The handle is not a real pointer; dereferencing it faults. |
 | `fprintf`                      | The printf engine writing to a FILE* (x0 = stream, x1 = format, varargs from x2). Bytes land in the virtual file under the same caps as the write syscall; the file appears in the console's files view. A stream that never came from fopen stops the program with a message naming the fix. |
 | `fclose`                       | Drops the stream's descriptor; returns 0, or EOF for a handle that is not open (a second fclose answers EOF, as glibc does). Nothing is buffered, so there is nothing to flush. |
 | `sqrt`                         | Argument in `d0`, result in `d0`. Of a negative it is NaN, the IEEE answer rather than an error. |
@@ -777,7 +777,7 @@ finishes on the next step.
 | 113 | clock_gettime | `x0=clock_id`, `x1=timespec`            |
 | 278 | getrandom  | `x0=buf`, `x1=buflen`, `x2=flags` (deterministic, so replay matches) |
 
-A call that fails puts a negative Linux error number in `x0`, as on the server: -2 for a file that does not exist, -9 for a descriptor that is not open, -22 for a bad argument, and -25 when ioctl asks a file whether it is a terminal (stdin is a file under `./program < input`), or asks TIOCGWINSZ outside the terminal pane.
+A call that fails puts a negative Linux error number in `x0`, as on the server: -2 for a file that does not exist or a path through a folder that does not, -9 for a descriptor that is not open, -20 for a path that uses a file as a folder, -22 for a bad argument, and -25 when ioctl asks a file whether it is a terminal (stdin is a file under `./program < input`), or asks TIOCGWINSZ outside the terminal pane.
 
 ## NZCV flags
 

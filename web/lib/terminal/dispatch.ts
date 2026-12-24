@@ -277,7 +277,14 @@ export async function dispatchCommand(
   const parsed = parseCommandLine(line);
   if (!parsed.cmd) return { status: "ok", lines: [] };
 
-  const { cmd, args, stdinFrom, stdoutTo } = parsed;
+  const { cmd } = parsed;
+  // ./out.txt is out.txt, the name a program's ./out.txt is kept under, unless a file saved earlier is ./out.txt.
+  const files = ctx.listVfs();
+  const named = (path: string) => (files.includes(path) ? path : path.replace(/^(\.\/+)+/, ""));
+  // A program gets its arguments as typed.
+  const args = cmd === "program" || cmd.startsWith("./") ? parsed.args : parsed.args.map(named);
+  const stdinFrom = parsed.stdinFrom && named(parsed.stdinFrom);
+  const stdoutTo = parsed.stdoutTo && named(parsed.stdoutTo);
 
   if (cmd === "clear") return { status: "ok", lines: [], control: "clear" };
   if (cmd === "help") return { status: "ok", lines: HELP_LINES, table: true };

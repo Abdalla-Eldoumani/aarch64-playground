@@ -243,7 +243,8 @@ export function decodeFields(word: number): DecodedWord {
         { label: "01011", hi: 28, lo: 24, kind: "opcode" },
         { label: "00", hi: 23, lo: 22, kind: "opcode" },
         { label: "1", hi: 21, lo: 21, kind: "opcode" },
-        { label: "Rm", hi: 20, lo: 16, kind: "register", meaning: (x) => xreg(sf, bits(x, 20, 16)) },
+        // uxtx and sxtx (option x11) read all 64 bits of Rm, the others a w register.
+        { label: "Rm", hi: 20, lo: 16, kind: "register", meaning: (x) => xreg(bits(x, 14, 13) === 0b11 ? sf : 0, bits(x, 20, 16)) },
         { label: "option", hi: 15, lo: 13, kind: "opcode", meaning: (x) => extendNames[bits(x, 15, 13)] },
         { label: "imm3", hi: 12, lo: 10, kind: "immediate" },
         { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spName(x, 9, 5) },
