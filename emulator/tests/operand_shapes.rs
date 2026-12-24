@@ -23,18 +23,31 @@ fn program(line: &str) -> String {
 }
 
 /// The instructions a line of advice says to write, in the order it has them.
-/// An address (`[x9]`), a name (`name = 8`) and a label that stands for the
-/// student's own are left out.
+/// An address (`[x9]`), a name (`name = 8`), a `define` and a label that
+/// stands for the student's own are left out.
 fn suggested(advice: &str) -> String {
     let quoted = advice.split('`').skip(1).step_by(2);
-    let code = quoted.filter(|c| c.contains(' ') && !c.starts_with('[') && !c.contains(" = ") && !c.ends_with("=label"));
+    let is_code = |c: &&str| {
+        let part = c.starts_with(['[', '#', '=']) || c.starts_with("define(") || c.contains(" = ") || c.ends_with("=label");
+        c.contains(' ') && !part
+    };
+    let code = quoted.filter(is_code);
     code.collect::<Vec<_>>().join("\n        ")
 }
 
-/// The line as GNU as quotes it: no space after a comma, a character as its
-/// number.
+/// The line as GNU as quotes it: a blank after the name, and in the operands
+/// only between two words. A character is its number.
 fn quoted(line: &str) -> String {
-    line.replace(", ", ",").replace("'a'", "97")
+    let (name, operands) = line.split_once(' ').unwrap_or((line, ""));
+    let in_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$');
+    let mut out = format!("{name} ");
+    for word in operands.replace("'a'", "97").split_whitespace() {
+        if out.ends_with(in_word) && word.starts_with(in_word) {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out.trim_end().to_string()
 }
 
 /// The server's words first, then one line that is the playground's own.
@@ -169,7 +182,7 @@ fn followed(line: &str, advice: &str) -> Option<Vec<String>> {
         return Some(lines);
     }
     let writes = advice.split("write `").nth(1)?;
-    let named = code.iter().position(|c| writes.starts_with(*c))?;
+    let named = code.iter().position(|c| writes.starts_with(*c) && !c.starts_with('['))?;
     // `write X, or uxtw in place of sxtw` is one line, `write X, then Y` two.
     let many = writes.contains("`, then `");
     Some(code[named..].iter().take(if many { usize::MAX } else { 1 }).map(|c| c.to_string()).collect())
@@ -211,7 +224,7 @@ fn meant(line: &str, lines: &[String]) -> Option<(String, Vec<(u8, u64)>)> {
                     given.push((22, 0));
                     wide(22)
                 }
-                w if widens && i == last.min(2) && w.starts_with('w') => {
+                w if widens && i == last.min(2) && w.starts_with('w') && register(w).is_some_and(|n| n < 31) => {
                     given.push((23, state.0[register(w).unwrap() as usize] as i32 as i64 as u64));
                     "x23".to_string()
                 }
@@ -423,16 +436,30 @@ fn a_name_is_no_floating_point_number() {
 }
 
 /// GNU as says `operand mismatch` only of a line with no other mistake. Of
-/// each of these it names the other one, so the refusal is the playground's
-/// own line, with no words that are not the server's.
+/// each of these it names the other one first, and so does the playground,
+/// or it says its own line with no words that are not the server's.
 #[test]
 fn a_line_with_a_second_mistake_quotes_no_words() {
-    for line in [
-        "csel w2, w4, x1, w2", "extr x1, w2, x3, 70000", "add x1, w4, x1, v1.4s", "add x1, w2, lsl 2", "and x1, w4, x1, x2",
-        "adr w2, [x1]", "adr w2, =lab", "bfi w4, x3, d1, w4", "ubfx w4, x1, w4, lab", "stp w4, x3, [x1, x2]", "lsl w4, x3, lsl 2", "tst x1, =lab",
+    for (line, words) in [
+        ("csel w2, w4, x1, w2", "invalid condition at operand 4"),
+        ("extr x1, w2, x3, 70000", ""),
+        ("add x1, w4, x1, v1.4s", "unexpected register in the immediate operand at operand 3"),
+        ("add x1, w2, lsl 2", ""),
+        ("and x1, w4, x1, x2", "unexpected register in the immediate operand at operand 3"),
+        ("adr w2, [x1]", "invalid pc-relative address at operand 2"),
+        ("adr w2, =lab", "invalid use of \"=immediate\" at operand 2"),
+        ("bfi w4, x3, d1, w4", ""),
+        ("ubfx w4, x1, w4, lab", ""),
+        ("stp w4, x3, [x1, x2]", ""),
+        ("lsl w4, x3, lsl 2", ""),
+        ("tst x1, =lab", "integer register expected in the extended/shifted operand register at operand 2"),
     ] {
         let message = build(&program(line)).expect_err(line);
-        assert!(!message.contains(" -- `") && !message.starts_with("invalid immediate\n"), "`{line}`: {message}");
+        if words.is_empty() {
+            assert!(!message.contains(" -- `") && !message.starts_with("invalid immediate\n"), "`{line}`: {message}");
+        } else {
+            assert_eq!(message.lines().next(), Some(format!("{words} -- `{}'", quoted(line)).as_str()));
+        }
     }
 }
 
