@@ -656,12 +656,11 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     let name = gas_name(mnemonic);
     let end = mnemonic.find(|c: char| !(is_word(c) || matches!(c, ':' | '-')));
     let (mnemonic, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
-    if mark == "," && !operands.is_empty() && is_mnemonic(&name) {
+    if mark == "," && is_mnemonic(&name) {
         return asm_error(
             ln,
             &format!(
-                "unexpected comma after the mnemonic name `{name}' -- `{echo}'\nno comma goes after the instruction's \
-                 name: write `{name} {operands}`"
+                "unexpected comma after the mnemonic name `{name}' -- `{echo}'\nno comma goes after the instruction's name"
             ),
         );
     }
