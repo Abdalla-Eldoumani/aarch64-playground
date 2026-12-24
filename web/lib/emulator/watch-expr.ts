@@ -17,7 +17,7 @@
  *
  * Unsupported syntax returns an error rather than throwing.
  */
-import { withoutComment } from "@/lib/asm/line-comment";
+import { withoutComment } from "@/lib/asm/without-comment";
 
 /** A memory read is three-valued: bytes, a definite fault, or a verdict
  *  still in flight (the panel reads a sync view over an async cache). */

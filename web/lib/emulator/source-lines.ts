@@ -4,7 +4,7 @@
  * is one instruction, and give the disassembly its per-line text.
  */
 
-import { withoutComment } from "@/lib/asm/line-comment";
+import { withoutComment } from "@/lib/asm/without-comment";
 
 /** One line with its comment stripped and its indentation trimmed. */
 function stripLine(line: string): string {

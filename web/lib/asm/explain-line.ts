@@ -4,7 +4,7 @@
  * instruction" line is its one reader.
  */
 import { lookupDoc } from "@/lib/asm/instruction-docs";
-import { withoutComment } from "@/lib/asm/line-comment";
+import { withoutComment } from "@/lib/asm/without-comment";
 
 /**
  * Collect `define(name, value)` aliases so a gloss can show `score1_r = w19`.

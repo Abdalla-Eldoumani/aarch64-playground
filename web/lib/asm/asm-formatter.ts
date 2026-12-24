@@ -6,7 +6,7 @@
  * instructions.
  */
 
-import { withoutComment } from "@/lib/asm/line-comment";
+import { withoutComment } from "@/lib/asm/without-comment";
 
 const INSTRUCTION_INDENT = "        "; // 8 spaces
 const MNEMONIC_WIDTH = 8; // chars including trailing whitespace
