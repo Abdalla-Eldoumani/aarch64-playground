@@ -782,6 +782,49 @@ server: undefined reference to `sqrtt'
 There is no register called `j_r`. Did you mean `i_r`, on line 4? If `j_r` is to be another register, write a line such as `define(j_r, w22)` above.
 server: expected a register at operand 2 -- `add w20,j_r,1'
 
+# a register's name nothing defines, where a number may go
+-         mov     w0, 0
++         mov     w0, total_r
+29:21 `total_r`
+There is no `total_r` in this program. To give a register that name, write a line such as `define(total_r, w22)` above.
+server: undefined symbol total_r used as an immediate value
+
+# a name for an address that nothing defines
+-         ldr     w9, [x21, w20, sxtw 2]
++         ldr     w9, [total_r]
+21:22 `total_r`
+There is no register called `total_r`. To give one that name, write a line such as `define(total_r, x22)` above.
+server: invalid base register at operand 2 -- `ldr w9,[total_r]'
+
+# a name before a shift that nothing defines
+-         ldr     w1, [fp, x_s]
++         add     x1, x21, total_r, lsl 2
+27:26 `total_r`
+There is no register called `total_r`. To give one that name, write a line such as `define(total_r, x22)` above.
+server: shift amount must be 0 or 12 at operand 3 -- `add x1,x21,total_r,lsl 2'
+
+# sp with one operand
+-         mov     fp, sp
++         sub     sp, 16
+15:21 `16`
+`sub` takes the register for the result, and then two values: to change `sp` itself, write `sub sp, sp, 16`.
+server: expected an integer or stack pointer register at operand 2 -- `sub sp,16'
+
+# an index cut off after its comma
+-         ldr     w9, [x21, w20, sxtw 2]
++         ldr     w9, [x21, w20,
+21:21 `[x21, w20,`
+The address is not closed: `sxtw` and a `]` go after its last comma, as in `[x1, w2, sxtw 2]`.
+server: shift expression expected at operand 2 -- `ldr w9,[x21,w20,'
+
+# a name split before its equals sign
+- SIZE = 3
++ SI ZE = 3
+10:1 `SI ZE`
+A blank has come into `SIZE`: write it as one word.
+fix: `SIZE`
+server: unknown mnemonic `si' -- `si ZE=3'
+
 # a label misspelt where it stands
 - done:   str     sum_r, [fp, x_s]
 + dne:    str     sum_r, [fp, x_s]
