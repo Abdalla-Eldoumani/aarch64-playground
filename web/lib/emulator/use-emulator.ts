@@ -148,6 +148,7 @@ export function useEmulator(start = true): EmulatorState {
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [restoring, setRestoring] = useState(false);
   const [isAssembling, setIsAssembling] = useState(false);
   const [isHalted, setIsHalted] = useState(false);
   const [programLoaded, setProgramLoaded] = useState(false);
@@ -755,6 +756,7 @@ export function useEmulator(start = true): EmulatorState {
     // that is over; step clears it the same way.
     setError(null);
     setIsRunning(true);
+    setRestoring(false);
     runningRef.current = true;
     const mine = ++driveRef.current;
     const drive = async (): Promise<string | null> => {
@@ -977,43 +979,51 @@ export function useEmulator(start = true): EmulatorState {
       // The persisted count is untrusted (an imported bundle passes a
       // bare typeof check); clamp it to the same ceiling run() uses.
       const target = Math.min(Math.max(0, Math.floor(params.stepCount)), 1_000_000);
-      const { epoch } = backend;
+      let { epoch } = backend;
       let stepped = 0;
-      let over = target === 0;
-      // All but the last step is one run, which goes on past breakpoints and
-      // sleeps: a trip and a render for each step took minutes. The page shows
-      // it as a run, so Pause stops it where it is.
+      // All but the last step is one run, past breakpoints and sleeps: a trip
+      // and a render for each step took minutes. The page shows it as a run,
+      // so Pause stops it where it is.
       const mine = ++driveRef.current;
       const going = () => runningRef.current && driveRef.current === mine;
       runningRef.current = true;
       setIsRunning(true);
+      setRestoring(true);
       try {
-        while (stepped < target - 1 && !over && going()) {
-          // The page's turn: on the main thread a part that stops early is
-          // only a microtask, and React throws past fifty updates in one task.
-          await yieldToEventLoop();
-          if (!going()) break;
-          const { runResult, snapshot } = await backend.runUntilBreak(target - 1 - stepped);
-          if (backend.epoch !== epoch) break;
-          stepped += runResult.steps_executed;
-          setStepCount(stepped);
+        let over = target === 0;
+        let noted = NO_LINES;
+        if (target > 1) {
+          const { runResult, snapshot } = await backend.runUntilBreak(target - 1, { through: true });
+          stepped = runResult.steps_executed;
           over = runResult.halted || runResult.error != null || snapshot.blocked;
+          const line = pcToSourceLineFromMap(runResult.pc, lineMapRef.current);
+          noted = (snapshot.clobberNotes ?? NO_LINES).filter((_, i, rows) => rows[i | 3] === line);
         }
-        over ||= !going();
+        // The last one is a step, so the panes mark what it changed and no
+        // more. A program that stopped before it takes its own last two again:
+        // a step that faults leaves the register marks of the step before.
+        if (going()) {
+          const last = over ? Math.min(stepped, 2) : 1;
+          for (let i = 0; over && i < last && backend.epoch === epoch; i++) {
+            const back = backend.stepBack();
+            epoch = backend.epoch;
+            await back;
+          }
+          for (let i = 0; i < last && backend.epoch === epoch; i++) await backend.step();
+          if (!over) stepped++;
+          // The machine notes a lost register once, so not in a step made again.
+          else if (backend.epoch === epoch) setNoteRows(noted);
+        }
       } finally {
         if (driveRef.current === mine) {
           runningRef.current = false;
           setIsRunning(false);
         }
       }
-      // The last one is a step, so the panes mark what it changed.
-      if (!over) {
-        await backend.step();
-        if (backend.epoch === epoch) setStepCount(++stepped);
-      }
       // A reset, another program or leaving the page ended it: nobody waits
       // for an answer, as when a worker is gone.
       if (backend.epoch !== epoch) return new Promise(() => {});
+      setStepCount(stepped);
       showCall();
       pushReplayFrame(stepped);
       return { success: true, stepped };
@@ -1036,6 +1046,7 @@ export function useEmulator(start = true): EmulatorState {
       nzcv,
       changedRegs,
       isRunning,
+      restoring,
       isAssembling,
       isHalted,
       programLoaded,
@@ -1110,7 +1121,7 @@ export function useEmulator(start = true): EmulatorState {
     }),
     [
       isLoaded, loadError, registers, fpRegisters, changedFpRegs, vectorRegisters, sp, pc, nzcv, changedRegs,
-      isRunning, isAssembling, isHalted, programLoaded, error, pauseText, errorCard, assemblyErrors, breakpoints,
+      isRunning, restoring, isAssembling, isHalted, programLoaded, error, pauseText, errorCard, assemblyErrors, breakpoints,
       droppedBreakpoints, resumeAfterInput,
       currentLine, externalCall, frames, frameLayout, callCard, lineLabel, programLines, noteRows, instructions, codeBase, memoryRegions,
       stdout, stderr, notes, blocked,
