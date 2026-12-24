@@ -46,9 +46,10 @@ const ROUTES = [
     // router, React and link chunks: 212,222 -> 213,309 B locally. Raised 856 B
     // (2026-12-23) for the presses kept before React answers, the words for a
     // register a library call wiped, the save on leaving and a list's focus:
-    // 213,309 -> 214,165 B locally. Raised 300 B (2026-12-23) for asking again
-    // for a part or a style sheet that did not load: 214,243 -> 214,541 B.
-    limit: 214_653,
+    // 213,309 -> 214,165 B locally. Raised 540 B (2026-12-24) for asking again
+    // for a part, a style sheet or the emulator that did not load: 214,243 ->
+    // 214,783 B.
+    limit: 214_893,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -60,9 +61,9 @@ const ROUTES = [
     // Raised 223 B (2026-11-22) for gdb's n and s in the hub: 226,028 ->
     // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
     // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
-    // four as above: 227,343 -> 228,193 B locally. Raised 300 B (2026-12-23)
-    // for the last one above: 228,273 -> 228,569 B.
-    limit: 228_585,
+    // four as above: 227,343 -> 228,193 B locally. Raised 540 B (2026-12-24)
+    // for the last one above: 228,273 -> 228,811 B.
+    limit: 228_825,
   },
 ];
 
