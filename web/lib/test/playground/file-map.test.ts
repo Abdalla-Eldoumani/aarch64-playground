@@ -32,10 +32,10 @@ describe("combineSources", () => {
       "line a",
       "line b",
       "line c",
-      "// ---- helpers.asm ----",
+      '# 1 "helpers.asm"',
       "h1",
       "h2",
-      "// ---- data.asm ----",
+      '# 1 "data.asm"',
       "d1",
       "d2",
       "d3",
@@ -152,7 +152,7 @@ describe("validateFileName", () => {
   });
 
   it("refuses a name that would write its own line into the combined source", () => {
-    // combineSources puts the name inside a `// ---- name ----` marker, so
+    // combineSources puts the name inside a `# 1 "name"` marker, so
     // everything after a newline in it is assembled as program text.
     expect(validateFileName("helpers.s\n.global main\nmain:", files)).toBe(
       "file names may use letters, digits, dot, dash, and underscore only",

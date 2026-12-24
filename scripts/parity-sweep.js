@@ -101,12 +101,12 @@ const { EXAMPLES } = require(path.join(webRoot, "lib", "playground", "example-ca
 
 // Mirrors combineSources in web/lib/playground/file-map.ts: main first so
 // line numbers still point at the editor buffer, each helper behind its
-// `// ---- name ----` boundary in the loader manifest's order.
+// `# 1 "name"` boundary in the loader manifest's order.
 function combineSources(main, extras) {
   if (extras.length === 0) return main;
   const parts = [main];
   for (const f of extras) {
-    parts.push(`// ---- ${f.name} ----`);
+    parts.push(`# 1 "${f.name}"`);
     parts.push(f.body);
   }
   return parts.join("\n");
