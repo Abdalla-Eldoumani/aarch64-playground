@@ -471,18 +471,6 @@ jobs:
       - name: start the production server
         uses: ./.github/actions/next-start
 
-      # A runner has no graphics card. What WebKit draws for the first time it
-      # compiles for the processor, up to 3 s a frame, and then keeps on disk:
-      # these three checks, whose result nobody reads, take that time.
-      - name: draw a few pages first
-        if: matrix.browser == 'webkit'
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          BROWSER: webkit
-          ONLY: watched expressions|opens with its input|the same menu
-        run: node scripts/features/run.mjs keeps program site > /dev/null
-
       - name: feature checks
         timeout-minutes: 12
         env:
