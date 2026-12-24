@@ -136,7 +136,44 @@ tick:
         b       tick
 `;
 
+// Counts forever.
+const COUNTING = `
+        .text
+        .balign 4
+        .global main
+main:   mov     w19, 0
+top:    add     w19, w19, 1
+        b       top
+`;
+
 describe("useEmulator main-thread lifecycle", () => {
+  it("stops restoring a bookmark when it unmounts on the way", async () => {
+    window.localStorage.setItem("aarch64-playground:backend", "main");
+    const view = await mountBooted();
+    // The student leaves right after the machine moved for the third time.
+    let moves = 0;
+    const moved = () => {
+      if (++moves === 3) queueMicrotask(view.unmount);
+    };
+    const machine = machines[0];
+    const { step, run_until_break: run } = machine;
+    machine.step = () => {
+      moved();
+      return step.call(machine);
+    };
+    machine.run_until_break = (steps) => {
+      moved();
+      return run.call(machine, steps);
+    };
+    const settled = vi.fn();
+    act(() => {
+      void view.result.current.restoreBookmark({ source: COUNTING, stepCount: 100_000 }).then(settled);
+    });
+    await new Promise((settle) => setTimeout(settle, 300));
+    expect(moves).toBe(3);
+    expect(settled).not.toHaveBeenCalled();
+  });
+
   it("stops a run paced by sleeps when it unmounts during a sleep", async () => {
     // With no worker to terminate, only the hub can stop its run drive:
     // otherwise the program runs on after the student leaves the playground.
