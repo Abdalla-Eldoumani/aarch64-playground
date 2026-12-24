@@ -12,7 +12,9 @@
 
 use crate::errors::EmuError;
 use crate::hosted::printf::{format_into, read_c_string};
-use crate::hosted::syscalls::{open_vfs, write_to_fd};
+use crate::hosted::syscalls::{
+    open_vfs, write_to_fd, O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY,
+};
 use crate::hosted::{HostContext, HostOutcome};
 use crate::memory::Memory;
 
@@ -107,9 +109,10 @@ fn fd_of(ctx: &HostContext<'_>, handle: u64) -> Option<u32> {
 
 /// fopen(path, mode) -> FILE* or NULL.
 /// Modes follow C: `r` read, `w` write+create+truncate, `a` append
-/// (create, offset at end), a `+` anywhere adds the other direction,
-/// `b` means nothing here. An unrecognized mode or any refused wall
-/// answers NULL, which is the value course code checks.
+/// (create, every write at the end), a `+` anywhere adds the other
+/// direction, an `x` refuses a file that is there, `b` means nothing here.
+/// An unrecognized mode or any refused wall answers NULL, which is the
+/// value course code checks.
 pub fn fopen(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let path_ptr = ctx.regs.read_gpr(0, true);
     let mode_ptr = ctx.regs.read_gpr(1, true);
@@ -119,12 +122,15 @@ pub fn fopen(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let mode = String::from_utf8_lossy(&mode_bytes).into_owned();
 
     let plus = mode.contains('+');
-    let opened = match mode.chars().next() {
-        Some('r') => open_vfs(ctx, &path, plus, false, false, false).ok(),
-        Some('w') => open_vfs(ctx, &path, true, true, true, false).ok(),
-        Some('a') => open_vfs(ctx, &path, true, true, false, true).ok(),
+    let write = if plus { O_RDWR } else { O_WRONLY };
+    let only_new = if mode.contains('x') { O_EXCL } else { 0 };
+    let flags = match mode.chars().next() {
+        Some('r') => Some(if plus { O_RDWR } else { O_RDONLY }),
+        Some('w') => Some(write | O_CREAT | O_TRUNC | only_new),
+        Some('a') => Some(write | O_CREAT | O_APPEND | only_new),
         _ => None,
     };
+    let opened = flags.and_then(|flags| open_vfs(ctx, &path, flags).ok());
     match opened {
         Some(fd) => ctx.regs.write_gpr(0, true, handle_of(fd)),
         None => ctx.regs.write_gpr(0, true, 0),
@@ -394,7 +400,7 @@ mod tests {
             self.vfs.insert(path.to_string(), contents.to_vec());
             self.open_files.insert(
                 fd,
-                OpenFile { path: path.to_string(), offset: 0, writable: true },
+                OpenFile { path: path.to_string(), offset: 0, writable: true, append: false },
             );
             handle_of(fd)
         }
