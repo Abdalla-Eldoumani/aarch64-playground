@@ -94,6 +94,8 @@ describe("error guidance for the programs the course server rejects", () => {
     const source = fs.readFileSync(path.join(PARITY_DIR, "main-not-global.s"), "utf8");
     const { what, line, column, length } = refused(source);
     expect(what).toContain("write `.global main` on the line above `main:`");
+    // A source with a _start of its own links here and not on the servers.
+    expect(what).toContain("gcc has its own `_start`");
     expect(source.split(/\r?\n/)[line - 1].slice(column - 1, column - 1 + length)).toBe("main");
   });
 });
@@ -182,8 +184,10 @@ describe("error guidance for the messages the emulator really sends", () => {
 
   it("recognizes an undefined name in an immediate, and warns about -lm for the math names", () => {
     expect(refused(withBody("        mov     x0, score_1_r + 1")).what).toContain("There is no `score_1_r` in this program");
-    // pow and the rest are here with no flag, so the README says what gcc needs.
-    expect(refused(withBody("        bl      powr"))).toMatchObject({ fix: "pow" });
+    // pow and the rest are here with no flag, and the message says what gcc needs.
+    const math = refused(withBody("        bl      powr"));
+    expect(math).toMatchObject({ what: expect.stringContaining("On the servers gcc finds it with `-lm`"), fix: "pow" });
+    expect(refused(withBody("        bl      prinf")).what).not.toContain("-lm");
     expect(fs.readFileSync(path.join(process.cwd(), "../README.md"), "utf8")).toContain("gcc calc.s -o calc -lm");
   });
 
@@ -199,10 +203,13 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("recognizes an unbalanced bracket", () => {
-    expect(refused(withBody("        ldr     x0, [sp, 8"))).toMatchObject({
-      what: "The address is not closed: write `[sp, 8]`.",
-      fix: "8]",
-    });
+    // Two addresses fit, so the message has both and neither is the fix.
+    const open = refused(withBody("        ldr     x0, [sp, 8"));
+    expect(open.what).toBe(
+      "The address is not closed: `[sp, 8]` adds the number for this access, and `[sp], 8` also moves `sp` by it, after the access.",
+    );
+    expect(open.fix).toBeUndefined();
+    expect(refused(withBody("        stp     x19, x20, [sp, -16!"))).toMatchObject({ what: expect.stringContaining("write `stp x19, x20, [sp, -16]!`"), fix: "16]" });
   });
 
   it("explains an unterminated string with the same-line rule and the escape fix", () => {
@@ -210,7 +217,8 @@ describe("error guidance for the messages the emulator really sends", () => {
     expect(what).toContain("no closing quote");
     expect(what).toContain("on the same line");
     expect(what).toContain("\\n");
-    expect(fix).toBe('"abc"');
+    expect(fix).toBeUndefined();
+    expect(refused(withBody("", 'msg:    .string "abc\\n\n')).fix).toBe('"abc\\n"');
   });
 
   it("points mixed S and D operands at fcvt and a same-width fcvt at fmov", () => {
