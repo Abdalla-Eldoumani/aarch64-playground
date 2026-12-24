@@ -577,6 +577,20 @@ describe("standing down", () => {
     expectRealTimeInsideThePause(machine);
   });
 
+  it("starts nothing when an assemble is over before it looks again", async () => {
+    const machine = makeMachine({ instructions: ["the old program"] });
+    const { session } = await startSession(machine);
+    machine.isRunning = false;
+    machine.blocked = true;
+    await new Promise((r) => setTimeout(r, 80));
+    machine.blocked = false;
+    machine.instructions = ["the new program"];
+    await act(async () => {
+      await session;
+    });
+    expect(machine.run).toHaveBeenCalledTimes(1);
+  });
+
   it("lets go when the host surface unmounts", async () => {
     const machine = makeMachine();
     const { h, session } = await startSession(machine);

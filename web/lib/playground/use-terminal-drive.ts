@@ -12,6 +12,8 @@ export type TerminalDriveMachine = {
   isHalted: boolean;
   blocked: boolean;
   programLoaded: boolean;
+  /** The program's listing: each assemble brings another. */
+  instructions?: unknown;
   wantsTerminal: boolean;
   error: string | null;
   exitCode: number | null;
@@ -318,6 +320,7 @@ export function useTerminalDrive(opts: {
         // program that was only just starting, and handed its blocked
         // read to the console. Wait for real evidence it began.
         let started = false;
+        let listing: unknown;
         const openedAt = Date.now();
         for (;;) {
           // 32ms: two frames, slow enough not to starve the machine and fast
@@ -339,9 +342,11 @@ export function useTerminalDrive(opts: {
           const e = machine.current;
           if (cancelled || e.isHalted || e.error) break;
           // An assemble or a reset mid-session drops the loaded flag: the
-          // program this drive was running no longer exists.
-          if (started && !e.programLoaded) break;
+          // program this drive was running no longer exists. An assemble can
+          // be over between two polls, and then only the listing tells.
+          if (started && (!e.programLoaded || e.instructions !== listing)) break;
           if (e.isRunning || e.blocked) {
+            if (!started) listing = e.instructions;
             started = true;
             resumeArmed = !e.isRunning;
             continue;
