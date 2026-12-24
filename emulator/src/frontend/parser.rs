@@ -918,7 +918,7 @@ mod tests {
 
     #[test]
     fn unknown_directive_errors() {
-        rejects(parse(".nosuch 1\n"), "unknown directive `.nosuch`");
+        rejects(parse(".nosuch 1\n"), "There is no directive called `.nosuch`");
     }
 
     #[test]
@@ -1098,7 +1098,7 @@ mod tests {
         // cannot pass without testing anything.
         let unknown = parse(".nosuchthing 1\n").unwrap_err().to_string();
         assert!(
-            unknown.contains("unknown directive"),
+            unknown.contains("There is no directive called"),
             "the probe must reach the fallthrough, got: {unknown}"
         );
         for name in DIRECTIVES {
@@ -1117,7 +1117,7 @@ mod tests {
             if let Err(e) = parse(&format!("{name}{operand}\n")) {
                 let message = e.to_string();
                 assert!(
-                    !message.contains("unknown directive"),
+                    !message.contains("There is no directive called"),
                     "`{name}` is listed in DIRECTIVES but falls through the \
                      match: {message}"
                 );

@@ -211,7 +211,12 @@ pub(super) fn parse_directive(
                 let missing = if global { "expected symbol name" } else { "Missing symbol name in directive" };
                 let (symbol, after) = symbol_name(symbol, missing, line)?;
                 if let Some(next) = after.first() {
-                    return Err(junk(next, "names have a comma between them, as in `.global main, helper`"));
+                    let advice = if matches!(next.kind, TokenKind::Colon) {
+                        format!("the colon goes where the label itself is: write `{name} {symbol}`")
+                    } else {
+                        "names have a comma between them, as in `.global main, helper`".to_string()
+                    };
+                    return Err(junk(next, &advice));
                 }
                 if global {
                     prog.globals.insert(symbol);
@@ -284,7 +289,17 @@ pub(super) fn parse_directive(
                 let body = stringify_tokens_space(body);
                 prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, original_line: line });
             }
-            _ => return Err(err(line, &format!("expected `{name} NAME, expression`"))),
+            [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, body @ ..] => {
+                let value = if body.is_empty() { "8".to_string() } else { stringify_tokens_space(body) };
+                return Err(err(
+                    line,
+                    &format!(
+                        "expected comma after \"{symbol}\"\na comma goes between the name and its value: write \
+                         `{name} {symbol}, {value}`"
+                    ),
+                ));
+            }
+            _ => return Err(err(line, &format!("expected symbol name\nwrite a name and its value, as in `{name} SIZE, 8`"))),
         },
         // gcc opens every file with `.arch armv8-a`. The playground runs that
         // base set and no extension, so another name is refused.
@@ -294,8 +309,7 @@ pub(super) fn parse_directive(
             _ => {
                 return Err(err(
                     line,
-                    "only `.arch armv8-a` is supported: the playground runs the base \
-                     ARMv8-A instruction set",
+                    "the playground runs the base instruction set only: write `.arch armv8-a`",
                 ))
             }
         },
@@ -303,7 +317,7 @@ pub(super) fn parse_directive(
         None if name == ".rodata" => {
             return Err(err(
                 line,
-                "unknown pseudo-op: `.rodata'\nonly .text, .data and .bss stand alone: write \
+                "unknown pseudo-op: `.rodata'\nonly `.text`, `.data` and `.bss` stand alone: write \
                  `.section .rodata`",
             ))
         }
@@ -311,23 +325,13 @@ pub(super) fn parse_directive(
             return Err(err(
                 line,
                 &format!(
-                    "unknown pseudo-op: `{name}'\nunknown directive `{name}`: the directives the playground \
-                     recognizes are {}",
-                    directive_list()
+                    "unknown pseudo-op: `{name}'\nThere is no directive called `{name}` here. Check the spelling: \
+                     the course programs use .text, .data, .bss, .global, .balign, .string, .word and .skip"
                 ),
             ))
         }
     }
     Ok(())
-}
-
-/// The directive spellings, read off `DIRECTIVES` rather than written out,
-/// so a directive added to the table cannot leave the message behind.
-fn directive_list() -> String {
-    match DIRECTIVES.split_last() {
-        Some((last, rest)) => format!("{}, and {last}", rest.join(", ")),
-        None => String::new(),
-    }
 }
 
 fn is_comma(token: &Token) -> bool {
@@ -498,7 +502,7 @@ fn values(rest: &[Token], line: usize) -> Result<Vec<&[Token]>, EmuError> {
     }
     let values: Vec<_> = rest.split(is_comma).collect();
     if values.iter().any(|value| value.is_empty()) {
-        return Err(err(line, "empty value in this list: remove the extra comma"));
+        return Err(err(line, "there is nothing between two of the commas here: take one out"));
     }
     Ok(values)
 }
@@ -535,7 +539,7 @@ fn single_float(tokens: &[Token], line: usize) -> Result<f64, EmuError> {
         Some(TokenKind::IntLit(v)) => Ok(sign * *v as f64),
         _ => Err(err(
             line,
-            "expected a number for .double/.float, like 3.14, -2.5, 0r1.5e10, or an integer",
+            "`.double` and `.float` take numbers, such as 3.14 or -2.5, with a comma between two",
         )),
     }
 }
