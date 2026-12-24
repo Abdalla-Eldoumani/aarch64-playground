@@ -1,0 +1,74 @@
+name: list timing
+
+# Not for merging. Runs the webkit feature checks on two saved builds in
+# turns on one runner, four runners at once, to compare how often a phone's
+# list is not answered. Only this branch runs it.
+on:
+  push:
+    branches: [test/webkit-list-timing]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  lists:
+    name: webkit lists ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: "24"
+
+      - name: download the build of 42c82a72
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build
+          run-id: 51360304975
+          github-token: ${{ github.token }}
+          path: web/site/42c82a72
+
+      - name: download the build of ebbb76af
+        uses: actions/download-artifact@v8
+        with:
+          name: next-build
+          run-id: 51404636741
+          github-token: ${{ github.token }}
+          path: web/site/ebbb76af
+
+      # A saved build holds only what `next build` wrote: the other public
+      # files, the config and package.json come from its commit.
+      - name: complete the builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for s in 42c82a72 ebbb76af; do
+            git fetch -q --depth=1 origin "$(gh api "repos/$GITHUB_REPOSITORY/commits/$s" -q .sha)"
+            git archive FETCH_HEAD:web public next.config.mjs package.json | tar -x -C "web/site/$s"
+          done
+
+      # The browser that matches web/'s pinned playwright.
+      - name: install webkit
+        working-directory: web
+        run: npx playwright install --with-deps webkit
+
+      - name: run the checks and the lists in turns
+        run: bash scripts/lists/run.sh 4 "$RUNNER_TEMP/lists"
+
+      - name: upload every log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lists-${{ matrix.n }}
+          path: ${{ runner.temp }}/lists/
+          retention-days: 7
