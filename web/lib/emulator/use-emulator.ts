@@ -100,8 +100,10 @@ export function useEmulator(start = true): EmulatorState {
   const backendRef = useRef<EmulatorBackend | null>(null);
   const runningRef = useRef(false);
   // Bumped by every run, so a drive woken from a sleep knows whether a newer
-  // run has taken over.
+  // run has taken over, and by Pause, so input sent before it starts nothing.
   const driveRef = useRef(0);
+  // Settled once the run in flight is over, or when none has started yet.
+  const runOverRef = useRef<Promise<unknown>>(Promise.resolve());
   const sourceRef = useRef("");
   // The files that source joins: the notes name lines per file.
   const workspaceRef = useRef<Workspace>({ main: "", extras: [] });
@@ -121,9 +123,8 @@ export function useEmulator(start = true): EmulatorState {
   // fills the replay ring with steps that never ran. A ref, like haltedRef,
   // so callbacks captured before an awaited assemble see the fresh flag.
   const programLoadedRef = useRef(false);
-  // The latest snapshot's blocked and canStepBack flags, for the same reason
-  // as haltedRef: the callbacks below act on them before a render lands.
-  const blockedRef = useRef(false);
+  // The latest snapshot's canStepBack flag, for the same reason as haltedRef:
+  // Back acts on it before a render lands.
   const canStepBackRef = useRef(false);
   // Set when a RUN stopped at a read, so the console's answer can resume it.
   // Every other way the machine moves on clears it.
@@ -297,7 +298,6 @@ export function useEmulator(start = true): EmulatorState {
     setIsHalted(snap.halted);
     haltedRef.current = snap.halted;
     setBlocked(snap.blocked);
-    blockedRef.current = snap.blocked;
     canStepBackRef.current = snap.canStepBack;
     // A halted machine wants no terminal: the emulator sets raw mode (a
     // termios call) but never clears it on exit, so the flag would outlive
@@ -804,9 +804,7 @@ export function useEmulator(start = true): EmulatorState {
             continue;
           }
         }
-        // The snapshot this result carries has already landed, so the ref
-        // says whether the run stopped at a read rather than for good.
-        runBlockedRef.current = blockedRef.current && !runResult.error;
+        runBlockedRef.current = snapshot.blocked && !runResult.error;
         if (snapshot.frames?.[5] && !frameCards) await loadFrameCards();
         // That snapshot hid any library call, since the run was still on. A
         // stop inside printf, or at a scanf's read, marks the `bl` line.
@@ -858,7 +856,7 @@ export function useEmulator(start = true): EmulatorState {
         return said?.text ?? null;
       }
     };
-    return drive()
+    const over = drive()
       .catch((e: unknown) => {
         setError(e instanceof Error ? e.message : String(e));
         return null;
@@ -869,6 +867,8 @@ export function useEmulator(start = true): EmulatorState {
         setIsRunning(false);
         runningRef.current = false;
       });
+    runOverRef.current = over;
+    return over;
   }, [markCurrentLine, programLines, pushReplayFrame, surfaceRuntimeError]);
 
   // Step over and step out aim at a call depth, run to cursor at the
@@ -899,16 +899,23 @@ export function useEmulator(start = true): EmulatorState {
     [run, resolveBreakpointAddr],
   );
 
+  // Input sent while a run is on can reach the machine after the run's read
+  // found none, so it waits for that run to be over. Only a stop at a read
+  // goes on, and only when no Pause or newer run came between.
   const resumeAfterInput = useCallback(() => {
-    if (!runBlockedRef.current) return;
-    runBlockedRef.current = false;
-    void run(goalRef.current);
+    const drive = driveRef.current;
+    void runOverRef.current.then(() => {
+      if (!runBlockedRef.current || driveRef.current !== drive) return;
+      runBlockedRef.current = false;
+      void run(goalRef.current);
+    });
   }, [run]);
 
   const pause = useCallback(() => {
     const backend = backendRef.current;
     if (!backend) return;
     runningRef.current = false;
+    driveRef.current++;
     runBlockedRef.current = false;
     setIsRunning(false);
     void backend.pause();
