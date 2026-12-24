@@ -65,11 +65,11 @@ const ROUTES = [
     // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
     // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
     // four as above: 227,343 -> 228,193 B locally. Raised 500 B (2026-12-24)
-    // for the last one above: 228,695 B locally with it. Raised 80 B (2026-12-24)
-    // for the one place that ends a line at its comment and a watch's size after
-    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 533 B (2026-12-23) and 1,728 B
-    // (2026-12-24) for the same recent programs as above: 230,902 B locally with
-    // all of it but the 80.
+    // for asking again, as above: 228,695 B locally with it. Raised 533 B
+    // (2026-12-23) and 1,728 B (2026-12-24) for the same recent programs as
+    // above: 230,902 B locally with all of it. Raised 80 B (2026-12-24) for the
+    // one place that ends a line at its comment and a watch's size after
+    // `.fill`: 228.73 -> 228.81 kB in CI.
     limit: 231_126,
   },
 ];

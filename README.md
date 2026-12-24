@@ -148,6 +148,11 @@ m4 on each.
   `lsl x0, x1, end-start` with a `.balign` between the two labels. The
   server's assembler does not know that distance yet when it reads the line
   (`constant expression required`). Write the number.
+- **A name that waits for one further down**, as `A` does after `A = N` with
+  `N` set below. With `N = 2`, `lsl x1, x1, A` and `ubfx x1, x1, A, 4` build
+  here, and with `N = 300`, `.byte A` keeps the low 8 bits. The server's
+  assembler refuses them (`constant expression required`, `value of 300 too
+  large for field of 1 byte`). Set `N` above `A`.
 - **A mistake in a `.type` or `.size` line, and a `.comm` for a name the same
   file already marks `.global` and defines.** The playground does not read the
   first two and lets the third share the name. The server's assembler refuses
@@ -220,6 +225,14 @@ m4 on each.
   no closing quote, as in `.byte 'a` (write `'a'`), a name with a `$` in it or
   in quotes, a subsection number, as in `.text 1`, and a `.comm` or `.lcomm`
   for a name that is already a number.
+- **A name that waits for one further down, in `.fill`, `.balign`, `.align` or
+  `.comm`**, such as `.fill 1, A, 5`, `.balign 4, A`, `.align A` or
+  `.comm c, A` after `A = N` with `N` set below (`bad or irreducible absolute
+  expression`). Set `N` above `A`.
+- **A division by a 0 that one macro call sets beside a name that waits**, as
+  when the call writes `A = N` and `B = 0`, `N` is set further down, and a
+  later line has `10/B` (`division by zero`). The server's assembler divides
+  by 1, with a warning. Divide by another number.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
@@ -291,6 +304,10 @@ m4 on each.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
+- **A name that a helper file uses above its own line for it**, such as
+  `mov w1, K` above `K = 7`, when `main.asm` sets a `K` too. The playground
+  joins the files into one source, so the line takes `main.asm`'s `K`. On the
+  server it takes the file's own. Set a name above the lines that use it.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.

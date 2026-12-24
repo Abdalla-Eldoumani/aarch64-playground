@@ -99,9 +99,12 @@ A few suites are worth knowing by name:
   `emulator/tests/directives.txt` has 537 short programs with the bytes and
   symbols GNU `as` and `ld` 2.42 give each one, or the first line of their
   refusal. The emulator must match them, and warn about the same programs when
-  the assembler makes up a number, cuts one, or leaves a line out. The file is
-  written from the tools' output, never by hand. The suite also runs `fgetc`,
-  `svc` with any number, and a program in two files against what qemu prints.
+  the assembler makes up a number, cuts one, or leaves a line out, but for two
+  that the README's differences name. The file is written from the tools'
+  output, never by hand. The suite also runs `fgetc`, `svc` with any number,
+  and a program in two files against what qemu prints, and holds 19,008
+  programs whose names one macro call sets to the same programs with a line
+  for each name.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the

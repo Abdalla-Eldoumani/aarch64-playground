@@ -284,6 +284,9 @@ struct Layout<'a> {
     /// (name, body, the address the line sits at, 1-based source line).
     assignments: Vec<(String, String, u64, usize)>,
     /// The lines of the assignments that waited.
+    /// shortcut: one macro call can write several equates on a line, and all of
+    /// them count as waiting; keep the names too to know anything but a zero
+    /// divisor by it.
     late: HashSet<usize>,
 }
 
@@ -300,21 +303,28 @@ impl<'a> Layout<'a> {
     /// Whether GAS has the value of an expression by `line`: every name is
     /// defined there or above, and no address is compared, which it puts off.
     /// It needs a shift amount that early, and leaves other numbers for later.
+    /// A name that waits for one further down counts as defined here, where GAS
+    /// has no value for it; the README lists what that lets through.
     fn knows(&self, tokens: &[Token], line: usize) -> bool {
         if compares(tokens) && tokens.iter().any(|t| is_address(t, self, line)) {
             return false;
         }
-        tokens.iter().filter_map(name_of).all(|name| self.known(name, line))
+        tokens.iter().filter_map(name_of).all(|name| self.defined_above(name, line).is_some())
     }
 
-    /// Whether GAS has the value of a name by `line`. It has none for `A = N`
-    /// with `N` further down, however far below both `A` is used.
-    fn known(&self, name: &str, line: usize) -> bool {
-        let defined = match self.equates.get(name) {
-            Some(runs) => definition_at(runs, line).map(|(at, _)| at).filter(|at| !self.late.contains(at)),
+    /// The line at or above `line` that defines a name.
+    fn defined_above(&self, name: &str, line: usize) -> Option<usize> {
+        let at = match self.equates.get(name) {
+            Some(runs) => definition_at(runs, line).map(|(at, _)| at),
             None => self.label_lines.get(name).copied(),
         };
-        defined.is_some_and(|at| at <= line)
+        at.filter(|at| *at <= line)
+    }
+
+    /// Whether GAS has the value of a divisor's name by `line`. It has none for
+    /// `A = N` with `N` further down, however far below both `A` is used.
+    fn divides_by(&self, name: &str, line: usize) -> bool {
+        self.defined_above(name, line).is_some_and(|at| !self.late.contains(&at))
     }
 
     /// The first name in an expression that nothing defines.
@@ -340,9 +350,9 @@ impl<'a> Layout<'a> {
             let divisor = &tokens[at + 1..];
             if matches!(token.kind, TokenKind::Slash | TokenKind::Percent)
                 && right_operand(divisor, &|name| self.place(name, line)) == Some(0)
-                && right_operand(divisor, &|name| self.place(name, line).filter(|_| self.known(name, line))) != Some(0)
+                && right_operand(divisor, &|name| self.place(name, line).filter(|_| self.divides_by(name, line))) != Some(0)
             {
-                let later = divisor.iter().filter_map(name_of).find(|name| !self.known(name, line));
+                let later = divisor.iter().filter_map(name_of).find(|name| !self.divides_by(name, line));
                 return Err(err(
                     line,
                     &format!(
