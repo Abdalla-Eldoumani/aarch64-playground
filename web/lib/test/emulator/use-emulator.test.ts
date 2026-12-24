@@ -462,6 +462,8 @@ describe("useEmulator load + snapshot application", () => {
     const fake = makeBackend();
     const { result } = await mountLoaded(fake);
     const regs = Array.from({ length: 31 }, (_, i) => toHex(i));
+    const told: unknown[] = [];
+    result.current.filesTapRef.current = (files) => told.push(files);
 
     act(() => {
       fake.fire({
@@ -475,6 +477,7 @@ describe("useEmulator load + snapshot application", () => {
         exitCode: 42,
         canStepBack: true,
         vfsFiles: ["data.bin"],
+        writtenFiles: [["data.bin", new Uint8Array([7])]],
         savedStates: ["chk1"],
         stdoutDelta: "hello ",
         stderrDelta: "warn",
@@ -491,6 +494,7 @@ describe("useEmulator load + snapshot application", () => {
     expect(result.current.exitCode).toBe(42);
     expect(result.current.canStepBack).toBe(true);
     expect(result.current.vfsFiles).toEqual(["data.bin"]);
+    expect(told).toEqual([[["data.bin", new Uint8Array([7])]]]);
     expect(result.current.savedStates).toEqual(["chk1"]);
     expect(result.current.stdout).toBe("hello ");
     expect(result.current.stderr).toBe("warn");
