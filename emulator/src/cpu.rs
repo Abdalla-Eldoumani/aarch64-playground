@@ -402,8 +402,6 @@ pub struct Cpu {
     /// Open file descriptors keyed by fd number. fds 0/1/2 stay reserved
     /// for stdin/stdout/stderr; user opens begin at 3.
     pub open_files: HashMap<u32, OpenFile>,
-    /// Next fd number to hand out from `openat`.
-    pub next_fd: u32,
     /// State for the rand/srand host stubs. Starts at 1 (C's unseeded
     /// default) and rides in every snapshot so step-back replays draws.
     pub rand_state: crate::hosted::libc::RandState,
@@ -543,7 +541,6 @@ impl Cpu {
             exit_code: None,
             vfs: HashMap::new(),
             open_files: HashMap::new(),
-            next_fd: 3,
             rand_state: crate::hosted::libc::RandState::default(),
             term: TermState::default(),
             heap: crate::hosted::heap::HeapState::default(),
@@ -642,7 +639,6 @@ impl Cpu {
                 stdin_closed,
                 vfs,
                 open_files,
-                next_fd,
                 rand_state,
                 term,
                 heap,
@@ -674,7 +670,6 @@ impl Cpu {
             if !(open_files.is_empty() && self.open_files.is_empty()) {
                 *open_files = self.open_files.clone();
             }
-            *next_fd = self.next_fd;
             *rand_state = self.rand_state;
             *term = self.term;
             *strtok_save = self.strtok_save;

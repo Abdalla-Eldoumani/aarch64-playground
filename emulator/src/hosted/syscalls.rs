@@ -559,8 +559,8 @@ pub(crate) fn open_vfs(
     } else {
         0
     };
-    let fd = *ctx.next_fd;
-    *ctx.next_fd += 1;
+    // The lowest number nothing has open, so a closed one is given out again.
+    let fd = (3..).find(|fd| !ctx.open_files.contains_key(fd)).unwrap_or(3);
     ctx.open_files.insert(
         fd,
         OpenFile {
