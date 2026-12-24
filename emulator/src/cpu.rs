@@ -247,6 +247,8 @@ pub struct OpenFile {
     pub path: String,
     pub offset: u64,
     pub writable: bool,
+    /// O_APPEND: every write goes to the end.
+    pub append: bool,
 }
 
 /// One push worth of queued stdin, in arrival order. `Cpu::stdin` holds
