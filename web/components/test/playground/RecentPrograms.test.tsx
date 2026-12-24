@@ -55,6 +55,27 @@ describe("RecentPrograms", () => {
     expect(onClear).toHaveBeenCalled();
   });
 
+  it.each([
+    [[{ kept: true }], "It deletes the program in it, and you cannot get it back. Press OK to delete it,"],
+    [[{ kept: true }, {}, {}], "It deletes all 3 programs in it, and you cannot get them back. Press OK to delete them,"],
+    [
+      [{ kept: true, files: [{ name: "a.s", body: "" }] }, {}],
+      "It deletes all 2 programs in it, one of them with helper files, and you cannot get them back. Press OK to delete them,",
+    ],
+  ])("asks before clearing a list with a program of the student's, whatever its files", (list, says) => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const onClear = vi.fn();
+    const entries = list.map((e, i) => ({ id: `${i}`, name: `lab ${i}`, body: `${i}`, savedAt: i, ...e }));
+    render(<RecentPrograms entries={entries} onLoad={() => {}} onClear={onClear} />);
+    pick("clear history");
+    expect(confirm.mock.calls).toEqual([[`Clear the recent list? ${says} or Cancel to keep the list.`]]);
+    expect(onClear).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    pick("clear history");
+    expect(onClear).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
+  });
+
   it("keeps the focus on its button when clearing the list empties it, until the focus moves on", () => {
     const entries = [{ id: "a", name: "first.asm", body: "// a", savedAt: 1 }];
     const show = (list: typeof entries) => <RecentPrograms entries={list} onLoad={() => {}} onClear={() => {}} />;
