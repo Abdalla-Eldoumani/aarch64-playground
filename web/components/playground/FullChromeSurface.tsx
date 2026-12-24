@@ -5,8 +5,8 @@ import { createPortal } from "react-dom";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-breakpoint";
-import type { useRecentPrograms } from "@/lib/playground/auto-save";
-import type { NextProgram, OpenProgram } from "@/lib/playground/recent-programs";
+import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
+import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
@@ -64,9 +64,8 @@ export type FullChromeBridge = {
   /** Whether a program from a link may take the place of the one on screen,
    *  asking the student when something would be gone for good. */
   mayOpen: (payload: HandoffPayload) => boolean;
-  /** Where a run starts and the example it came from, as a recent entry
-   *  keeps them. */
-  launch: () => Pick<OpenProgram, "launch" | "stem">;
+  /** Where a run starts, as a recent entry keeps it. */
+  launch: () => OpenProgram["launch"];
   /** The buffer was replaced without a payload, so the launch mode it
    *  belonged to goes with it. */
   onSourceReplaced: () => void;
@@ -93,11 +92,11 @@ export interface FullChromeSurfaceProps {
   emuRef: React.RefObject<EmulatorState>;
   source: string;
   /** `typed` marks the student's own edit, which leaving the page saves. */
-  setSource: (next: string, typed?: boolean) => void;
+  setSource: (next: string, typed?: Typed) => void;
   sourceRef: React.RefObject<string>;
   extraFiles: SourceFile[];
   /** The student's own change unless `typed` is false. */
-  setExtraFiles: (next: SourceFile[], typed?: boolean) => void;
+  setExtraFiles: (next: SourceFile[], typed?: Typed) => void;
   extraFilesRef: React.RefObject<SourceFile[]>;
   activeFile: number;
   setActiveFile: (next: number) => void;
@@ -116,10 +115,11 @@ export interface FullChromeSurfaceProps {
   assemble: () => Promise<boolean>;
   loadProgram: (payload: HandoffPayload) => void;
   recent: ReturnType<typeof useRecentPrograms>;
-  /** The program on screen as a recent entry holds it, and the way to file it
-   *  before `next` takes its place. */
-  openProgram: () => OpenProgram;
+  /** The program on screen as a recent entry holds it, or with other files,
+   *  and the way to file it before `next` takes its place. */
+  openProgram: (files?: SourceFile[]) => OpenProgram;
   fileProgram: (open: OpenProgram, next?: NextProgram) => boolean;
+  withTheirs: WithTheirs;
   applySeeds: WorkingSet["applySeeds"];
   stageVfsFile: WorkingSet["stageVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
@@ -165,6 +165,7 @@ export function FullChromeSurface({
   recent,
   openProgram,
   fileProgram,
+  withTheirs,
   applySeeds,
   stageVfsFile,
   removeVfsFile,
@@ -232,7 +233,6 @@ export function FullChromeSurface({
   const {
     mode: launchMode,
     modeRef: launchModeRef,
-    stem,
     offersControl: offersRunMode,
     changeMode: handleLaunchModeChange,
     adoptLaunch,
@@ -260,6 +260,7 @@ export function FullChromeSurface({
     checks,
     openProgram,
     fileProgram,
+    withTheirs,
     setArgsText,
     toast,
     onPhone: phone !== null,
@@ -331,7 +332,6 @@ export function FullChromeSurface({
     launchInteractive,
     mayOpen,
     launch: launchMode === "terminal" ? launchMode : undefined,
-    stem: stem ?? undefined,
   });
   useEffect(() => {
     liveRef.current = {
@@ -345,7 +345,6 @@ export function FullChromeSurface({
       launchInteractive,
       mayOpen,
       launch: launchMode === "terminal" ? launchMode : undefined,
-      stem: stem ?? undefined,
     };
   });
   useEffect(() => {
@@ -374,7 +373,7 @@ export function FullChromeSurface({
         liveRef.current.noteAssembled();
       },
       mayOpen: (payload) => liveRef.current.mayOpen(payload),
-      launch: () => ({ launch: liveRef.current.launch, stem: liveRef.current.stem }),
+      launch: () => liveRef.current.launch,
       onSourceReplaced: () => liveRef.current.resetLaunch(),
       resetMachine: () => liveRef.current.restartProgram(),
       run: () => handleRunRef.current(),
