@@ -1,0 +1,468 @@
+# a library function misspelt
+-         bl      printf
++         bl      prinf
+28:17 `prinf`
+There is no `prinf` in this program or in the C library. Did you mean `printf`?
+fix: `printf`
+server: undefined reference to `prinf'
+
+# a library function in capitals
+-         bl      printf
++         bl      Printf
+28:17 `Printf`
+There is no `Printf` in this program or in the C library. Did you mean `printf`? Capitals count.
+fix: `printf`
+server: undefined reference to `Printf'
+
+# an instruction misspelt
+-         mov     fp, sp
++         mvo     fp, sp
+15:9 `mvo`
+There is no instruction called `mvo`. Did you mean `mov`?
+fix: `mov`
+server: unknown mnemonic `mvo' -- `mvo x29,sp'
+
+# an instruction a letter short, near two
+-         add     w20, w20, 1             // the next number
++         ad      w20, w20, 1             // the next number
+23:9 `ad`
+There is no instruction called `ad`. Did you mean `add` or `and`?
+server: unknown mnemonic `ad' -- `ad w20,w20,1'
+
+# a label misspelt in a branch
+-         b       loop
++         b       lopo
+24:17 `lopo`
+There is no `lopo` in this program. Did you mean `loop`, on line 19?
+fix: `loop`
+server: undefined reference to `lopo'
+
+# a label misspelt after an =
+-         ldr     x0, =fmt
++         ldr     x0, =fmtt
+26:22 `fmtt`
+There is no `fmtt` in this program. Did you mean `fmt`, on line 7?
+fix: `fmt`
+server: undefined reference to `fmtt'
+
+# a register's name in capitals
+-         ldr     w1, [fp, x_s]
++         mov     w1, SUM_R
+27:21 `SUM_R`
+There is no `SUM_R` in this program. Did you mean `sum_r`, on line 3? Capitals count.
+fix: `sum_r`
+server: undefined symbol SUM_R used as an immediate value
+
+# a register's name misspelt
+-         mov     sum_r, 0
++         mov     smu_r, 0
+16:17 `smu_r`
+There is no register called `smu_r`. Did you mean `sum_r`, on line 3?
+fix: `sum_r`
+server: expected a register or register list at operand 1 -- `mov smu_r,0'
+
+# a register's name nothing defines
+-         mov     sum_r, 0
++         mov     total_r, 0
+16:17 `total_r`
+There is no register called `total_r`. To give one that name, write a line such as `define(total_r, w22)` above.
+server: expected a register or register list at operand 1 -- `mov total_r,0'
+
+# a register's name used above its define
+- define(sum_r, w19)
+- 
++ 
+-         ret
++         ret
++ define(sum_r, w19)
+15:17 `sum_r`
+`sum_r` gets its meaning on line 31, below this line, and m4 reads from the top: move that `define` up, above this line.
+server: expected a register or register list at operand 1 -- `mov sum_r,0'
+
+# a number's name misspelt
+- loop:   cmp     w20, SIZE
++ loop:   cmp     w20, SZIE
+19:22 `SZIE`
+There is no `SZIE` in this program. Did you mean `SIZE`, on line 10?
+fix: `SIZE`
+server: undefined symbol SZIE used as an immediate value
+
+# an offset misspelt
+- done:   str     sum_r, [fp, x_s]
++ done:   str     sum_r, [fp, y_s]
+25:29 `y_s`
+There is no `y_s` in this program. Did you mean `x_s`, on line 11?
+fix: `x_s`
+server: undefined symbol y_s used as an immediate value
+
+# a directive misspelt
+- nums:   .word   3, 4, 5
++ nums:   .wrod   3, 4, 5
+6:9 `.wrod`
+There is no directive called `.wrod`. Did you mean `.word`?
+fix: `.word`
+server: unknown pseudo-op: `.wrod'
+
+# a directive without its dot
+-         .global main
++         global main
+13:9 `global`
+There is no instruction called `global`. Did you mean `.global`?
+fix: `.global`
+server: unknown mnemonic `global' -- `global main'
+
+# a colon after .global's name
+-         .global main
++         .global main:
+13:17 `main:`
+The colon goes where the label itself is: write `.global main`.
+fix: `main`
+server: junk at end of line, first unrecognized character is `:'
+
+# .global misspells main
+-         .global main
++         .global mian
+13:17 `mian`
+`main:` has to be global, and this line says `mian`. Did you mean `main`?
+fix: `main`
+server: undefined reference to `main'
+
+# main misspelt
+- main:   stp     fp, lr, [sp, -32]!
++ mian:   stp     fp, lr, [sp, -32]!
+14:1 `mian`
+Every program starts at `main:`, and there is none here. Did you mean `main` where this line says `mian`?
+fix: `main`
+server: undefined reference to `main'
+
+# no .global main
+-         .global main
+- main:   stp     fp, lr, [sp, -32]!
++ main:   stp     fp, lr, [sp, -32]!
+13:1 `main`
+`main` is here, but the code that starts a program cannot see it: write `.global main` on the line above `main:`.
+server: undefined reference to `main'
+
+# no main at all
+-         .global main
+- main:   stp     fp, lr, [sp, -32]!
++         stp      fp, lr, [sp, -32]!
+0:0 ``
+Every program starts at `main`, and no line here is called that: write `.global main` and then `main:` above the first instruction.
+server: undefined reference to `main'
+
+# a label without its colon
+- done:   str     sum_r, [fp, x_s]
++ done    str     sum_r, [fp, x_s]
+25:1 `done`
+There is no instruction called `done`. The name of a line ends with a colon: write `done:`.
+fix: `done:`
+server: unknown mnemonic `done' -- `done str w19,[x29,x_s]'
+
+# a string's label without its colon
+- fmt:    .string "sum = %d\n"
++ fmt     .string "sum = %d\n"
+7:1 `fmt`
+There is no instruction called `fmt`. The name of a line ends with a colon: write `fmt:`.
+fix: `fmt:`
+server: unknown mnemonic `fmt' -- `fmt .string "sum = %d\n"'
+
+# a label twice
+- done:   str     sum_r, [fp, x_s]
++ loop:   str     sum_r, [fp, x_s]
+25:1 `loop`
+`loop` first appears on line 19, and a name stands for one line of the whole program: give this one another name.
+server: symbol `loop' is already defined
+
+# x31
+-         ldr     x0, =fmt
++         mov     x31, 7
+26:17 `x31`
+There is no register called `x31`. Write xzr or wzr for the register that is always 0, and sp for the stack pointer.
+server: expected a register or register list at operand 1 -- `mov x31,7'
+
+# w32
+-         mov     w20, 0
++         mov     w32, 0
+17:17 `w32`
+There is no register called `w32`. The numbers stop at 30: x0 to x30, or w0 to w30 for 32 bits.
+server: expected a register or register list at operand 1 -- `mov w32,0'
+
+# a register by its name on 32-bit ARM
+-         mov     w0, 0
++         mov     r0, 0
+29:17 `r0`
+There is no register called `r0`. Did you mean `x0` or `w0`?
+server: expected a register or register list at operand 1 -- `mov r0,0'
+
+# a letter O for a zero
+-         mov     w0, 0
++         mov     wO, 0
+29:17 `wO`
+There is no register called `wO`. Did you mean `w0`?
+fix: `w0`
+server: expected a register or register list at operand 1 -- `mov wO,0'
+
+# an x and a w register in one mov
+-         ldr     w1, [fp, x_s]
++         mov     x1, sum_r
+27:17 `x1`
+`x1` is a 64-bit register and `sum_r` a 32-bit one, and mov takes two of one width: write `sxtw x1, sum_r` to widen a signed number, or `mov w1, sum_r`.
+server: operand mismatch -- `mov x1,w19'
+
+# a w index without sxtw
+-         ldr     w9, [x21, w20, sxtw 2]
++         ldr     w9, [x21, w20, lsl 2]
+21:32 `lsl`
+`w20` is 32 bits and an address is 64, so say how to widen it: write `[x21, w20, sxtw 2]`.
+fix: `sxtw`
+server: invalid use of 32-bit register offset at operand 2 -- `ldr w9,[x21,w20,lsl 2]'
+
+# a w register as the address
+-         ldr     w9, [x21, w20, sxtw 2]
++         ldr     w9, [w21]
+21:21 `[w21]`
+An address is 64 bits, so its base is an x register or sp: write `[x21]`, not `[w21]`.
+server: expected a 64-bit base register at operand 2 -- `ldr w9,[w21]'
+
+# a byte loaded into an x register
+-         ldr     w9, [x21, w20, sxtw 2]
++         ldrb    x9, [x21]
+21:17 `x9`
+`x9` is a 64-bit register, and `ldrb` takes a w one there: write `ldrb w9, [x21]`.
+fix: `w9`
+server: operand mismatch -- `ldrb x9,[x21]'
+
+# a missing comma
+-         add     w20, w20, 1             // the next number
++         add     w20 w20, 1             // the next number
+23:17 `w20`
+A comma is missing after `w20`: write `add w20, w20, 1`.
+fix: `w20,`
+server: comma expected between operands at operand 2 -- `add w20 w20,1'
+
+# a missing comma before the 32 of an ldp
+-         ldp     fp, lr, [sp], 32
++         ldp     fp, lr, [sp] 32
+30:25 `[sp]`
+A comma is missing after `[sp]`: write `ldp fp, lr, [sp], 32`.
+fix: `[sp],`
+server: unexpected characters following instruction at operand 3 -- `ldp x29,x30,[sp]32'
+
+# a comma too many
+-         mov     w20, 0
++         mov     w20, 0,
+17:9 `mov     w20, 0,`
+Nothing comes after the last comma: write `mov w20, 0`.
+fix: `mov w20, 0`
+server: unexpected characters following instruction at operand 2 -- `mov w20,0,'
+
+# two commas in a row
+-         add     w20, w20, 1             // the next number
++         add     w20, w20,, 1             // the next number
+23:9 `add     w20, w20,, 1`
+One comma goes between two operands: write `add w20, w20, 1`.
+fix: `add w20, w20, 1`
+server: bad expression at operand 3 -- `add w20,w20,,1'
+
+# a line cut off after its comma
+- loop:   cmp     w20, SIZE
++ loop:   cmp     w20,
+19:9 `cmp     w20,`
+Something is missing after the last comma.
+server: bad expression at operand 2 -- `cmp w20,'
+
+# two operands where three go
+-         add     w20, w20, 1             // the next number
++         add     w20, 1             // the next number
+23:22 `1`
+`add` takes three operands, the first for the result: write `add w20, w20, 1`.
+fix: `w20, 1`
+server: expected a register at operand 2 -- `add w20,1'
+
+# mov with an =
+-         ldr     x0, =fmt
++         mov     x0, =fmt
+26:9 `mov`
+`mov` copies a register or a number: write `ldr x0, =fmt`.
+fix: `ldr`
+server: bad expression at operand 2 -- `mov x0,=fmt'
+
+# mov from memory
+-         ldr     w9, [x21, w20, sxtw 2]
++         mov     w9, [x21]
+21:9 `mov`
+`mov` copies a register or a number: write `ldr w9, [x21]`.
+fix: `ldr`
+server: undefined symbol x21 used as an immediate value
+
+# a constant stored
+- done:   str     sum_r, [fp, x_s]
++ done:   str     5, [fp, x_s]
+25:17 `5`
+`str` takes a register there, not a number: write `mov w9, 5`, then `str w9, [fp, x_s]`.
+server: expected a register at operand 1 -- `str 5,[x29,x_s]'
+
+# a multiply by a number
+-         add     sum_r, sum_r, w9
++         mul     sum_r, sum_r, 4
+22:31 `4`
+`mul` takes a register there, not a number: write `mov w9, 4`, then `mul sum_r, sum_r, w9`.
+server: expected an integer or zero register at operand 3 -- `mul w19,w19,4'
+
+# a number too big for add
+-         add     w20, w20, 1             // the next number
++         add     w20, w20, 5000             // the next number
+23:27 `5000`
+`5000` is too big for `add`, which takes a number up to 4095: write `mov w9, 5000`, then `add w20, w20, w9`.
+server: immediate out of range
+
+# a number too big for mov
+-         mov     w20, 0
++         mov     w20, 100000
+17:9 `mov     w20, 100000`
+`mov` takes 16 bits of a number at a time, and `100000` needs more: write `ldr w20, =100000`.
+fix: `ldr w20, =100000`
+server: immediate cannot be moved by a single instruction
+
+# an address without its ]
+-         ldr     w9, [x21, w20, sxtw 2]
++         ldr     w9, [x21, w20, sxtw 2
+21:37 `2`
+The address is not closed: write `[x21, w20, sxtw 2]`.
+fix: `2]`
+server: ']' expected at operand 2 -- `ldr w9,[x21,w20,sxtw 2'
+
+# a condition of another assembler
+-         b.ge    done
++         b.gte   done
+20:9 `b.gte`
+There is no instruction called `b.gte`. Did you mean `b.ge`?
+fix: `b.ge`
+server: unknown mnemonic `b.gte' -- `b.gte done'
+
+# mod
+-         add     sum_r, sum_r, w9
++         mod     sum_r, sum_r, w9
+22:9 `mod`
+No instruction gives a remainder. Divide, then take the whole parts away: write `sdiv w22, sum_r, w9`, then `msub sum_r, w22, w9, sum_r`.
+server: unknown mnemonic `mod' -- `mod w19,w19,w9'
+
+# printf without bl
+-         bl      printf
++         printf
+28:9 `printf`
+`printf` is a function, and `bl` is what calls one: write `bl printf`.
+fix: `bl printf`
+server: unknown mnemonic `printf' -- `printf'
+
+# a float and a double in one fadd
+-         add     sum_r, sum_r, w9
++         fadd    d0, d0, s1
+22:25 `s1`
+`s1` holds a float and `d0` a double, and `fadd` works on one kind: `fcvt` turns one into the other, as in `fcvt d1, s1`.
+server: operand mismatch -- `fadd d0,d0,s1'
+
+# a string without its closing quote
+- fmt:    .string "sum = %d\n"
++ fmt:    .string "sum = %d\n
+7:17 `"sum = %d\n`
+This text has no closing quote: put a `"` at its end, on the same line (`\n` stands for a new line in it).
+fix: `"sum = %d\n"`
+server: Warning: unterminated string; newline inserted
+
+# a comment with one slash
+-         add     w20, w20, 1             // the next number
++         add     w20, w20, 1             / the next number
+23:41 `/`
+A comment starts with two slashes: write `// the next number`.
+fix: `//`
+server: unexpected characters following instruction at operand 3 -- `add w20,w20,1/the next number'
+
+# a # after an instruction
+-         add     w20, w20, 1             // the next number
++         add     w20, w20, 1             # the next number
+23:41 `#`
+A comment starts with two slashes: write `// the next number`.
+fix: `//`
+server: unexpected characters following instruction at operand 3 -- `add w20,w20,1#the next number'
+
+# a comment that never ends
+-         add     w20, w20, 1             // the next number
++         add     w20, w20, 1             /* the next number
+23:41 `/*`
+`/*` opens a comment here, and no `*/` closes it: put one where the comment stops.
+server: Warning: end of file in multiline comment
+
+# a # before a name of m4
+- define(sum_r, w19)
++ define(sum_r, w19)
++ define(N, 3)
+- loop:   cmp     w20, SIZE
++ loop:   cmp     w20, #N
+20:22 `#N`
+After a `#`, m4 puts nothing in for a name: write `N` without the `#`.
+fix: `N`
+server: undefined symbol N used as an immediate value
+
+# DEFINE in capitals
+- define(sum_r, w19)
++ DEFINE(sum_r, w19)
+3:1 `DEFINE`
+There is no `DEFINE` in m4, and capitals count. Did you mean `define`?
+fix: `define`
+server: unknown mnemonic `define' -- `define(sum_r, w19)'
+
+# a space before define's bracket
+- define(sum_r, w19)
++ define (sum_r, w19)
+3:1 `define (sum_r, w19)`
+A `define` needs its bracket right after it, with no blank between: write `define(sum_r, w19)`.
+fix: `define(sum_r, w19)`
+server: unknown mnemonic `define' -- `define (sum_r,w19)'
+
+# define without its comma
+- define(sum_r, w19)
++ define(sum_r w19)
+3:8 `sum_r`
+A comma goes between the name and what it stands for: write `define(sum_r, w19)`.
+fix: `sum_r,`
+
+# define without its closing bracket
+- define(sum_r, w19)
++ define(sum_r, w19
+3:15 `w19`
+The bracket of this `define` is not closed: write `define(sum_r, w19)`.
+fix: `w19)`
+server: ERROR: end of file in argument list
+
+# curly quotes from a web page
+- fmt:    .string "sum = %d\n"
++ fmt:    .string “sum = %d\n”
+7:17 `“sum = %d\n”`
+This is a curly quote from a web page or a PDF, which the assembler does not read. Type a plain `"` there.
+fix: `"sum = %d\n"`
+
+# a space from a web page
+-         mov     w20, 0
++         mov     w20, 0
+17:21 ` `
+This is a space of another kind from a web page or a PDF, which the assembler does not read. Type a space with the space bar there.
+fix: ` `
+
+# code under .data
+-         .text
+- SIZE = 3
++ SIZE = 3
+13:9 `stp     fp, lr, [sp, -32]!`
+This instruction is under `.data`, where the data goes: write `.text` on a line above the first instruction.
+
+# two mistakes, the server's first one
+-         mov     w0, 0
++         mvo     w0, 0
+-         b.ge    done
++         b.ge    doen
+29:9 `mvo`
+There is no instruction called `mvo`. Did you mean `mov`?
+fix: `mov`
+server: unknown mnemonic `mvo' -- `mvo w0,0'
