@@ -71,8 +71,10 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if rm_sf != sf {
         let (x, w) = if sf { (ops[0].trim(), op2) } else { (op2, ops[0].trim()) };
         let mut advice = format!("`{x}` is a 64-bit register and `{w}` a 32-bit one, and mov takes two of one width");
-        advice.push_str(&if beside_sp || rd == 31 || rm == 31 {
+        advice.push_str(&if beside_sp || rd == 31 {
             String::new()
+        } else if rm == 31 {
+            format!(": write `mov {}, {}zr`", ops[0].trim(), if sf { 'x' } else { 'w' })
         } else if sf {
             format!(": write `sxtw {x}, {w}` to widen a signed number, or `mov w{rd}, {w}`")
         } else {
