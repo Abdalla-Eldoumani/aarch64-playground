@@ -10,6 +10,7 @@ pub mod frontend;
 pub mod hosted;
 pub mod layout;
 pub mod memory;
+pub mod mistake;
 pub mod registers;
 pub mod snapshot;
 #[cfg(test)]
@@ -424,9 +425,30 @@ struct HostCallJs {
 #[derive(Serialize)]
 struct AssembleResultJs {
     success: bool,
+    /// The refusal as a terminal prints it, and its line: what `mistake` has
+    /// in parts.
     error: Option<String>,
     error_line: Option<usize>,
     instruction_count: usize,
+    mistake: Option<mistake::Mistake>,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn assembled(instruction_count: usize) -> JsValue {
+    let result = AssembleResultJs { success: true, error: None, error_line: None, instruction_count, mistake: None };
+    serde_wasm_bindgen::to_value(&result).unwrap()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn refused(mistake: mistake::Mistake) -> JsValue {
+    let result = AssembleResultJs {
+        success: false,
+        error: Some(mistake.printed()),
+        error_line: Some(mistake.line),
+        instruction_count: 0,
+        mistake: Some(mistake),
+    };
+    serde_wasm_bindgen::to_value(&result).unwrap()
 }
 
 /// The D view of the register file, as `get_fp_registers` hands it to
@@ -494,33 +516,19 @@ impl Emulator {
                     match self.cpu.load_linked_image_with_args(&image, args) {
                         Ok(()) => {
                             self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
-                            serde_wasm_bindgen::to_value(&AssembleResultJs {
-                                success: true,
-                                error: None,
-                                error_line: None,
-                                instruction_count: count,
-                            })
-                            .unwrap()
+                            assembled(count)
                         }
                         Err(e) => serde_wasm_bindgen::to_value(&AssembleResultJs {
                             success: false,
                             error: Some(e.to_string()),
                             error_line: None,
                             instruction_count: 0,
+                            mistake: None,
                         })
                         .unwrap(),
                     }
                 }
-                Err(e) => {
-                    let (line, message) = e.into_line_and_message();
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: false,
-                        error: Some(message),
-                        error_line: line,
-                        instruction_count: 0,
-                    })
-                    .unwrap()
-                }
+                Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
             }
         } else {
             match assembler::assemble_bare(source) {
@@ -528,32 +536,9 @@ impl Emulator {
                     let count = code.len();
                     self.cpu.reset();
                     self.cpu.load_program(&code);
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: true,
-                        error: None,
-                        error_line: None,
-                        instruction_count: count,
-                    }).unwrap()
+                    assembled(count)
                 }
-                Err(
-                    errors::EmuError::AssemblyError { line, message }
-                    | errors::EmuError::LinkError { line, message },
-                ) => {
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: false,
-                        error: Some(message),
-                        error_line: Some(line),
-                        instruction_count: 0,
-                    }).unwrap()
-                }
-                Err(e) => {
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: false,
-                        error: Some(e.to_string()),
-                        error_line: None,
-                        instruction_count: 0,
-                    }).unwrap()
-                }
+                Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
             }
         }
     }
@@ -571,10 +556,9 @@ impl Emulator {
             return self.line_map.chunks_exact(2).last().map(|pair| pair[1]);
         }
         let target = self.cpu.host.call_site(pc, self.cpu.regs.read_gpr(30, true)) as u32;
-        self.line_map
-            .chunks_exact(2)
-            .find(|pair| pair[0] == target)
-            .map(|pair| pair[1])
+        let line = |pc: u32| self.line_map.chunks_exact(2).find(|pair| pair[0] == pc).map(|pair| pair[1]);
+        // A jump out of the program is the work of the `ret` or `br` it ran last.
+        line(target).or_else(|| line(self.cpu.last_program_pc() as u32))
     }
 
     /// Execute one instruction.
