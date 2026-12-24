@@ -43,19 +43,19 @@ export function useActiveFile({
   | "setActiveFile"
   | "lintWarnings"
   | "assembledLayout"
-> & { fileBeforeUndo: (text: string) => void }) {
+> & { fileBeforeUndo: (text: string) => boolean }) {
   // Editor wiring: main buffer vs an extra file tab.
   const isMain = activeFile === -1;
   const editorValue = isMain ? source : extraFiles[activeFile]?.body ?? "";
   const onEditorChange = useCallback(
     (next: string, typed?: boolean, undone?: boolean) => {
+      const how = undone ? "undone" : typed;
       if (isMain) {
-        if (undone) fileBeforeUndo(next);
-        setSource(next, typed);
+        setSource(next, undone && !fileBeforeUndo(next) ? "held" : how);
       } else {
         setExtraFiles(
           extraFiles.map((f, i) => (i === activeFile ? { ...f, body: next } : f)),
-          typed,
+          how,
         );
       }
     },
