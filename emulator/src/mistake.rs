@@ -67,6 +67,8 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("bneq", "b.ne"),
     ("b.eql", "b.eq"),
     ("jmp", "b"),
+    ("jump", "b"),
+    ("goto", "b"),
     ("bal", "b"),
     ("call", "bl"),
     ("return", "ret"),
@@ -125,6 +127,11 @@ const NOT_OURS: &str = "abort accept access acos acosf acosl alarm asctime asin 
      timegm times tmpfile tmpnam tolower_l toupper_l towlower towupper trunc tsearch ungetc unlink utime \
      valloc vfork vfprintf vprintf vscanf vsnprintf vsprintf wait waitpid wcstombs wctomb wmemcmp wmemcpy \
      wmemmove wmemset wprintf write wscanf";
+
+/// What GNU m4 defines besides the words the playground reads.
+const M4_WORDS: &str = "eval incr decr len index substr translit regexp patsubst format include sinclude shift changequote \
+     syscmd esyscmd sysval maketemp mkstemp m4exit m4wrap errprint dumpdef traceon traceoff pushdef popdef defn builtin \
+     indir debugmode debugfile";
 
 /// The functions gcc links only when its line ends in `-lm`.
 const IN_LIBM: &str = "sqrt pow sin cos tan log log10 exp floor fabs fmod sincos";
@@ -411,9 +418,12 @@ impl<'a> Reader<'a> {
         let of_the_line = [
             Self::stray_character,
             Self::open_string,
+            Self::of_m4,
             Self::nearly_define,
             Self::bare,
             Self::whole_word,
+            Self::comma_first,
+            Self::last_bang,
             Self::as_in_c,
             Self::note,
             Self::empty_name,
@@ -443,7 +453,7 @@ impl<'a> Reader<'a> {
             // the name, before it or ld looks for that.
             let after = self.find(&word, self.start).and_then(|(_, end)| self.code[end..].trim_start().strip_prefix(','));
             let shift = |after: &str| assembler::is_modifier(after.trim(), true) && after.ends_with(|c: char| c.is_ascii_digit());
-            self.server_takes_it = server.starts_with("undefined ") && after.is_some_and(|after| !shift(after));
+            self.server_takes_it = word.starts_with('@') || server.starts_with("undefined ") && after.is_some_and(|after| !shift(after));
             return self.no_name(&word, plain);
         }
         let what = self.as_written(plain);
@@ -698,6 +708,43 @@ impl<'a> Reader<'a> {
         Some(text)
     }
 
+    /// `mov x0, eval(16 + 8)`: a word of m4 that the server's m4 knows.
+    fn of_m4(&mut self) -> Option<String> {
+        let calls = |&(start, end): &Span| {
+            self.code[end..].starts_with('(') && M4_WORDS.split(' ').any(|word| *word == self.code[start..end])
+        };
+        let (start, end) = tokens(self.code).into_iter().find(calls)?;
+        self.mark = Some((start, end));
+        self.server_takes_it = true;
+        let word = &self.code[start..end];
+        let value = if "eval incr decr len index".split(' ').any(|known| known == word) { ": write what it comes to" } else { "" };
+        Some(format!("`{word}` is a word of m4 that works on the servers and not in the playground{value}"))
+    }
+
+    /// `bl, printf`
+    fn comma_first(&mut self) -> Option<String> {
+        let statement = self.code[self.start..].trim_end();
+        let (word, rest) = statement.split_at(statement.find(|c| !is_part(c))?);
+        let operands = rest.trim_start().strip_prefix(',')?;
+        if !is_mnemonic(word) || operands.trim().is_empty() {
+            return None;
+        }
+        let end = self.start + statement.len() - operands.len();
+        let blank = if operands.starts_with([' ', '\t']) { "" } else { " " };
+        self.mend((self.start, end), &format!("{word}{blank}"));
+        Some(format!("No comma goes after the instruction's name: write `{word} {}`", operands.trim()))
+    }
+
+    /// `[sp], 16!`, which GAS takes with a warning.
+    fn last_bang(&mut self) -> Option<String> {
+        let statement = self.code[self.start..].trim_end().strip_suffix('!')?;
+        let (_, number) = statement.rsplit_once("],").filter(|(_, number)| !number.contains(['[', ']']))?;
+        let end = self.start + statement.len();
+        self.mend((end - number.trim_start().len(), end + 1), number.trim());
+        self.server_takes_it = true;
+        Some(format!("An address with its number after the `]` takes no `!`: write `{statement}`"))
+    }
+
     /// `sum_r = sum_r + w9` and `i_r += 1`: C, where an instruction goes.
     fn as_in_c(&mut self) -> Option<String> {
         let statement = self.code[self.start..].trim();
@@ -709,6 +756,12 @@ impl<'a> Reader<'a> {
             ("ldr", ["=", label, ",", to]) => {
                 return Some(format!("`ldr` takes the register first: write `ldr {to}, ={label}`"));
             }
+            ("adrp", [to, ",", "=", label]) => {
+                return Some(format!("Only `ldr` takes an `=`: write `ldr {to}, ={label}`"));
+            }
+            (name, [equ, value @ ..]) if equ.eq_ignore_ascii_case("equ") && !value.is_empty() => {
+                return Some(format!("A name gets its value with an `=`: write `{name} = {}`", value.join(" ")));
+            }
             ("ldr", [to, ",", label, "="]) => {
                 let right = format!("ldr {to}, ={label}");
                 self.mend((self.start, self.start + statement.len()), &right);
@@ -718,6 +771,7 @@ impl<'a> Reader<'a> {
                 return Some(format!("The address of `{label}` goes in with an `=`, not a `{mark}`: write `ldr {to}, ={label}`"));
             }
             (name, [to, ",", "*", from]) if name.starts_with("ldr") || name == "mov" => {
+                self.server_takes_it = name != "mov"; // GAS names the `*` of a load
                 return Some(format!("What a register points at goes in square brackets: write `ldr {to}, [{from}]`"));
             }
             _ => {}
@@ -826,6 +880,9 @@ impl<'a> Reader<'a> {
     /// `word` stands where an instruction goes, and is none.
     fn no_instruction(&mut self, word: &str, plain: &str) -> String {
         let function = |name: &Name| name.text == word && name.kind == Kind::Code;
+        if self.code.trim_end().ends_with('{') {
+            return format!("A function starts with its name and a colon: write `{word}:`"); // `main() {`
+        }
         if self.desk.host.lookup(word).is_some() || self.names.iter().any(function) {
             if self.code[self.start..].trim() == word {
                 self.fix_word(word, &format!("bl {word}"));
@@ -871,9 +928,9 @@ impl<'a> Reader<'a> {
             let joined = name.split_whitespace().collect::<Vec<_>>().join("_");
             return format!("The name of a line has no blank in it: `{joined}:`");
         }
-        let elsewhere =
-            |(line, text): (usize, &&str)| line != self.line && find(m4::strip_comment(text), word, 0).is_some();
-        let named = (1..).zip(&self.written).any(elsewhere);
+        // `.text` is no use of the name `text`.
+        let uses = |text: &str| tokens(text).iter().any(|&(start, end)| text[start..end] == *word);
+        let named = (1..).zip(&self.written).any(|(line, text)| line != self.line && uses(m4::strip_comment(text)));
         // A directive without its dot, unless a `bl fill` says that `fill` is a label.
         let dotted = format!(".{word}");
         if DIRECTIVES.contains(&dotted.as_str()) && !(named && statement == word) {
@@ -1523,6 +1580,27 @@ mod tests {
         assert_eq!(fill.fix.as_deref(), Some("fill:"), "{}", fill.what);
         let size = record(&format!("S IZE = 8\n{HEAD}mov     w0, SIZE\n        ret\n"));
         assert_eq!(size.fix.as_deref(), Some("SIZE"), "{}", size.what);
+        let text = record(&format!(".data\nn: .word 1\ntext\n{HEAD}ret\n"));
+        assert_eq!(text.fix.as_deref(), Some(".text"), "{}", text.what);
+    }
+
+    #[test]
+    fn the_operands_are_quoted_as_they_were_written() {
+        let comma = record(&format!("{HEAD}b, done\ndone:   ret\n"));
+        assert_eq!(comma.what, "No comma goes after the instruction's name: write `b done`.");
+        assert_eq!(comma.fix.as_deref(), Some("b"));
+        let equ = record(&format!("SIZE equ 5\n{HEAD}ret\n"));
+        assert_eq!((equ.what.as_str(), equ.fix), ("A name gets its value with an `=`: write `SIZE = 5`.", None));
+    }
+
+    #[test]
+    fn words_the_servers_know_are_not_called_unknown() {
+        for line in ["mov     x0, eval(16 + 8)", ".macro  add_one", ".include \"a.s\"", "ldp     x0, x1, [sp], 16!"] {
+            let mistake = record(&format!("{HEAD}{line}\n        ret\n"));
+            assert_eq!(mistake.server, None, "{line}: {mistake:?}");
+        }
+        let mistake = record(&format!("{HEAD}.marco  add_one\n        ret\n"));
+        assert_eq!(mistake.server.as_deref(), Some("unknown pseudo-op: `.marco'"));
     }
 
     #[test]
