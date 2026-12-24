@@ -74,8 +74,13 @@ A few suites are worth knowing by name:
   in `emulator/tests/error-parity/` has the program and what the course server
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
+- `common_mistakes`: 60 slips, one at a time, in one small program that works:
+  a misspelled name, a missing comma, a number that does not fit.
+  `emulator/tests/common-mistakes.txt` has what a student reads for each: the
+  word that is marked, what is wrong, the fix when it is certain, and the
+  server's words. Each fix, put in the marked word's place, must mend the line.
 - `operand_shapes`: which registers and numbers each instruction takes. The
-  4,634 lines in `emulator/tests/operand-shapes.txt` are grouped under the
+  7,946 lines in `emulator/tests/operand-shapes.txt` are grouped under the
   answer GNU `as` 2.42 gives each one. A line it builds must build here, and a
   line it refuses must be refused here in the same words, with one line of
   advice under them. An instruction the advice says to write must build too,
@@ -111,9 +116,10 @@ A few suites are worth knowing by name:
   disassembler. `any_source` (`emulator/tests/any_source.rs`) sends 4,000
   sources up to the editor's 1 MiB cap, a quarter random bytes and the rest
   lines built from the assembler's mnemonics, directives, and library names,
-  through the lint, both assemblers, and the loader. An error, a fault, or a
-  halt passes; a panic fails and names the seed and the case. The seed is
-  fixed, so a rerun repeats every case in order:
+  through the lint, both assemblers, the loader, and the message a refusal
+  becomes; then it gives every instruction each kind of operand, and none, in
+  each place. An error, a fault, or a halt passes; a panic fails and names the
+  seed and the case. The seed is fixed, so a rerun repeats every case in order:
   `cargo test --manifest-path emulator/Cargo.toml --test any_word`.
 
 On Windows, if a debug test build fails with
@@ -200,7 +206,8 @@ What the comparisons with the course server found, read on 2026-11-23:
   with its code at every level; the other 3 crash on purpose and must stop
   with the playground's own fault message.
 - **Error messages.** `error_parity` holds 15 common mistakes with the
-  server's own error on record.
+  server's own error on record, and `common_mistakes` 56 with GNU `m4`, `as`
+  and `ld`'s.
 - **Vector instructions.** Each of the 2,208 Advanced SIMD forms in
   `emulator/tests/simd-inventory.txt` assembles to the word GNU `as` gives on
   the server, and the results match the server's in all 6,618 recorded cases
