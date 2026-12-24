@@ -4,7 +4,7 @@
 // tinted so the last write stays visible, and the jump trigger naming the
 // region the window is in (derived from the emulator's exported map).
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryPanel } from "@/components/panels/MemoryPanel";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 
@@ -189,7 +189,7 @@ describe("MemoryPanel region label", () => {
     expect(addrInput().value).toBe("0x7fffff00");
   });
 
-  it("shows 8 bytes a row in a pane too narrow for 16, whatever the screen", () => {
+  it("shows 8 bytes a row in a pane too narrow for 16, whatever the screen, after the observer's call and not in it", () => {
     // jsdom has no layout: report the pane's width and fire the observer
     // as soon as it is attached, as a browser does.
     class FireOnObserve {
@@ -202,15 +202,20 @@ describe("MemoryPanel region label", () => {
     vi.stubGlobal("ResizeObserver", FireOnObserve);
     const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get");
     const byteHeaders = () => screen.getAllByRole("columnheader").length - 2;
+    vi.useFakeTimers();
     try {
       width.mockReturnValue(320);
       renderPanel();
+      expect(byteHeaders()).toBe(16);
+      act(() => vi.runAllTimers());
       expect(byteHeaders()).toBe(8);
       cleanup();
       width.mockReturnValue(600);
       renderPanel();
+      act(() => vi.runAllTimers());
       expect(byteHeaders()).toBe(16);
     } finally {
+      vi.useRealTimers();
       width.mockRestore();
       vi.unstubAllGlobals();
     }
