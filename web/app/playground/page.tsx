@@ -14,6 +14,7 @@ import {
   type PlaygroundBoot,
 } from "@/lib/playground/playground-handoff";
 import { isEmbedAddress, loadAutoSavedBuffer } from "@/lib/playground/auto-save";
+import { canReplaceSaved } from "@/lib/playground/room-to-file";
 import { useTheme } from "@/lib/hooks/use-theme";
 import type { Action } from "@/lib/playground/commands";
 import type { Shortcut } from "@/components/playground/ShortcutsHelp";
@@ -119,12 +120,13 @@ function initialBoot(): PlaygroundBoot {
       fromBundle: false,
     };
   }
-  return resolveBoot(
-    window.location.search,
-    window.location.hash,
-    loadAutoSavedBuffer(),
-    DEFAULT_SOURCE,
-  );
+  const saved = loadAutoSavedBuffer();
+  const boot = resolveBoot(window.location.search, window.location.hash, saved, DEFAULT_SOURCE);
+  // No room to keep the saved program: it opens itself, and the pass after
+  // mount brings the link's in as it would to an open page, which asks first.
+  return boot.fromShare && !isEmbedAddress() && !canReplaceSaved(boot)
+    ? resolveBoot("", "", saved, DEFAULT_SOURCE)
+    : boot;
 }
 
 export default function Home() {

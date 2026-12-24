@@ -48,8 +48,11 @@ const ROUTES = [
     // register a library call wiped, the save on leaving and a list's focus:
     // 213,309 -> 214,165 B locally. Raised 500 B (2026-12-24) for asking again
     // for a part, a style sheet or the emulator that did not load: 214,691 B
-    // locally with it.
-    limit: 214_853,
+    // locally with it. Raised 371 B (2026-12-23) for recent programs that hold
+    // every file and the rule for a full store, and 1,717 B (2026-12-24) for
+    // long files stored once, room worked out before the write, and the other
+    // tab's program: 216,730 B locally with all of it.
+    limit: 216_941,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -64,8 +67,10 @@ const ROUTES = [
     // four as above: 227,343 -> 228,193 B locally. Raised 500 B (2026-12-24)
     // for the last one above: 228,695 B locally with it. Raised 80 B (2026-12-24)
     // for the one place that ends a line at its comment and a watch's size after
-    // `.fill`: 228.73 -> 228.81 kB in CI.
-    limit: 228_865,
+    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 533 B (2026-12-23) and 1,728 B
+    // (2026-12-24) for the same recent programs as above: 230,902 B locally with
+    // all of it but the 80.
+    limit: 231_126,
   },
 ];
 

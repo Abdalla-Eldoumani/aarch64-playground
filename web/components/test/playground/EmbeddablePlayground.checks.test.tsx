@@ -157,7 +157,8 @@ describe("checks in the full playground", () => {
     try {
       pickFirstRecent();
       expect(confirm).toHaveBeenCalledWith(
-        "Load this program? It removes your check. Checks are not saved anywhere, so you cannot get them back.",
+        "Load this program? It removes your check. Checks are not saved anywhere, so you cannot get them back. " +
+          "Press OK to load it, or Cancel to keep your check.",
       );
       expect(ref.current?.getChecks()).toEqual(SHARED);
       confirm.mockReturnValue(true);

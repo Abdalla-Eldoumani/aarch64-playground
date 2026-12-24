@@ -447,7 +447,7 @@ jobs:
           - browser: webkit
             areas: editing editor-worker frames input-output keeps long-files machine
           - browser: webkit
-            areas: program running
+            areas: program recents running
           - browser: webkit
             areas: directives errors leaving site sizes spellings tools
     steps:
