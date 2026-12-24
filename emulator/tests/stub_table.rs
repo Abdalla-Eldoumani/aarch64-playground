@@ -89,6 +89,7 @@ const ADDRESSES: &[(&str, u64)] = &[
     ("__main_return", 0xffff_0430),
     ("__isoc99_scanf", 0xffff_0440),
     ("atol", 0xffff_0450),
+    ("fgetc", 0xffff_0460),
 ];
 
 #[test]
@@ -194,6 +195,7 @@ const CALLS: &[(&str, &str, &str)] = &[
     ("sincos", "fmov d0, 0.5\nldr x0, =buf\nadd x1, x0, 8", ""),
     ("__isoc99_scanf", "ldr x0, =infmt\nldr x1, =buf", "34\n"),
     ("atol", "ldr x0, =num", ""),
+    ("fgetc", "ldr x0, =stdin\nldr x0, [x0]", "q"),
 ];
 
 /// Call `name` once from main and describe the step that ran the stub:
@@ -338,6 +340,7 @@ const CALLED: &[&str] = &[
     "sincos: returned, returns nothing, x0 0xdeadbeefdeadbeef, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card []",
     "__isoc99_scanf: returned, returns x0, x0 0x1, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card [2 8 4194320 1 0 1 1 2 2 2 2 0 2 1 0 6291514 0 34 0 4 0 2 3 0 37 100 51 52 98 117 102]",
     "atol: returned, returns x0, x0 0x2a, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card []",
+    "fgetc: returned, returns x0, x0 0x71, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card []",
 ];
 
 #[test]
@@ -415,7 +418,7 @@ const ENTRY_RUNS: &[&str] = &[
 
 /// Every name a program calls through the rows detection reads makes a `bl`
 /// to it a hosted program; the runtime's own two entries and the rows after
-/// `__isoc99_scanf` (`atol`) do not.
+/// `__isoc99_scanf` (`atol`, `fgetc`) do not.
 #[test]
 fn a_bl_to_every_callable_stub_makes_a_hosted_program() {
     let last_read = ADDRESSES.iter().position(|(name, _)| *name == "__isoc99_scanf").expect("listed");
