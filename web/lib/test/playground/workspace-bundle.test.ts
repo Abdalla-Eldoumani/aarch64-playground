@@ -23,7 +23,7 @@ describe("readWorkspaceBundle", () => {
   });
 
   it("rejects a file name that would write its own assembly line", () => {
-    // The name is pasted into combineSources' `// ---- name ----` marker,
+    // The name is pasted into combineSources' `# 1 "name"` marker,
     // so a newline in it hands the linker lines nobody typed.
     const result = readWorkspaceBundle(
       JSON.stringify({
