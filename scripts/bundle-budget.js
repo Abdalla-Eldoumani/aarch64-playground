@@ -51,8 +51,10 @@ const ROUTES = [
     // locally with it. Raised 371 B (2026-12-23) for recent programs that hold
     // every file and the rule for a full store, and 1,717 B (2026-12-24) for
     // long files stored once, room worked out before the write, and the other
-    // tab's program: 216,730 B locally with all of it.
-    limit: 216_941,
+    // tab's program: 216,730 B locally with all of it. Raised 241 B
+    // (2026-12-24) for a bookmark restored in one run with the marks of its
+    // last step: 216,735 -> 216,976 B locally.
+    limit: 217_182,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -67,8 +69,9 @@ const ROUTES = [
     // four as above: 227,343 -> 228,193 B locally. Raised 500 B (2026-12-24)
     // for asking again, as above: 228,695 B locally with it. Raised 533 B
     // (2026-12-23) and 1,728 B (2026-12-24) for the same recent programs as
-    // above: 230,902 B locally with all of it.
-    limit: 231_046,
+    // above: 230,902 B locally with all of it. Raised 241 B (2026-12-24) for
+    // bookmarks, as above: 230,909 -> 231,150 B locally.
+    limit: 231_287,
   },
 ];
 
