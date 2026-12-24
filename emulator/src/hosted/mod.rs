@@ -179,6 +179,7 @@ pub const STUBS: &[Stub] = &[
     // The name gcc -S writes for scanf.
     Stub { card: CALL_SCANF, ..x0("__isoc99_scanf", scanf::scanf) },
     x0("atol", libc::atol),
+    x0("fgetc", stdio::getc),
 ];
 
 /// The rows through `__isoc99_scanf`, the only ones detection reads: each
