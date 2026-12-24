@@ -137,6 +137,25 @@ describe("decodeFields", () => {
     expect(condField?.meaning).toBe("ne");
   });
 
+  it("names the second register of an extended add by the width its extend reads", () => {
+    // uxtx and sxtx read all 64 bits; every other extend reads part of a w register.
+    const names = {
+      "add     x0, sp, w1": ["w1", "uxtw"],
+      "sub     x0, sp, w1, lsl 2": ["w1", "uxtw"],
+      "cmp     sp, w2": ["w2", "uxtw"],
+      "add     x0, sp, x1": ["x1", "uxtx"],
+      "add     x0, x2, w1, sxtw 3": ["w1", "sxtw"],
+      "add     x0, x2, x1, sxtx": ["x1", "sxtx"],
+      "add     w0, w2, w1, uxtb": ["w1", "uxtb"],
+    };
+    for (const [line, [register, extend]] of Object.entries(names)) {
+      const [word] = assembleWords(`        .text\n        .global main\nmain:\n        ${line}\n        ret\n`);
+      const { fields } = decodeFields(word);
+      const meaning = (label: string) => fields.find((field) => field.label === label)?.meaning;
+      expect([meaning("Rm"), meaning("option")], line).toEqual([register, extend]);
+    }
+  });
+
   it("slices adc into the with-carry layout with Rd as the destination", () => {
     // adc x0, x1, x2 assembles to 0x9a020020: sf=1 op=0 S=0 Rm=2 Rn=1 Rd=0.
     const decoded = decodeFields(0x9a020020);
