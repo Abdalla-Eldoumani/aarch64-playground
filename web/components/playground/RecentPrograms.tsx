@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import type { RecentEntry } from "@/lib/playground/recent-programs";
 import { Select } from "@/components/ui/Select";
 
@@ -36,25 +37,26 @@ function labelsFor(entries: RecentEntry[]): string[] {
     const named = files.length === 1 && first.name.length <= MAX_FILE_NAME_SHOWN;
     return withEnding(name || "(untitled)", first ? ` + ${named ? first.name : count}` : "");
   });
-  const tellApart = (texts: string[], more: (index: number) => string) =>
-    texts.map((text, i) =>
-      texts.indexOf(text) === texts.lastIndexOf(text) ? text : withEnding(text, more(i)),
-    );
+  const tellApart = (texts: string[], more: (index: number) => string) => {
+    const times = new Map<string, number>();
+    for (const text of texts) times.set(text, (times.get(text) ?? 0) + 1);
+    return texts.map((text, i) => (times.get(text) === 1 ? text : withEnding(text, more(i))));
+  };
   const timed = tellApart(labels, (i) => `, ${savedWhen(entries[i].savedAt)}`);
   return tellApart(timed, (i) => ` #${i + 1}`);
 }
 
-/** Up to 2.10.0 clearing the list left the helper files a load had displaced, so losing them asks. */
+/** Asks when the list holds what may be the only copy of a program. */
 function mayClear(entries: RecentEntry[]): boolean {
+  if (!entries.some((entry) => entry.kept)) return true;
   const pairs = entries.filter((entry) => entry.files).length;
-  if (pairs === 0) return true;
-  const what =
-    entries.length === 1
-      ? "the program in it and its helper files"
-      : `all ${entries.length} programs in it, ${pairs === 1 ? "one" : pairs} of them with helper files`;
+  const one = entries.length === 1;
+  const files = one ? " and its helper files" : `, ${pairs === 1 ? "one" : pairs} of them with helper files`;
+  const what = `${one ? "the program" : `all ${entries.length} programs`} in it${pairs > 0 ? files : ""}`;
+  const them = one && pairs === 0 ? "it" : "them";
   return window.confirm(
-    `Clear the recent list? It deletes ${what}, and you cannot get them back. ` +
-      "Press OK to delete them, or Cancel to keep the list.",
+    `Clear the recent list? It deletes ${what}, and you cannot get ${them} back. ` +
+      `Press OK to delete ${them}, or Cancel to keep the list.`,
   );
 }
 
@@ -64,7 +66,7 @@ function mayClear(entries: RecentEntry[]): boolean {
  */
 export function RecentPrograms({ entries, onLoad, onClear }: RecentProgramsProps) {
   const disabled = entries.length === 0;
-  const labels = labelsFor(entries);
+  const labels = useMemo(() => labelsFor(entries), [entries]);
   const options = entries.map((entry, i) => ({ value: entry.id, label: labels[i] }));
   if (entries.length > 0) {
     options.push({ value: "__clear__", label: "clear history" });
