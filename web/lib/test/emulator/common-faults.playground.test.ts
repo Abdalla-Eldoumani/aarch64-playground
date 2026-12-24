@@ -83,6 +83,20 @@ const FAULTS: [string, string, string, ...string[]][] = [
     "check its count",
   ],
   [
+    "an index below 0",
+    main("        ldr     x9, =nums\n        ldr     w10, [x9, -4]", "        .data\nnums:   .word   1, 2, 3"),
+    "line 5: memory fault: the program tried to read 0x",
+    "before the start of the program's data",
+    "check the first index the loop uses",
+  ],
+  [
+    "a library call on a large local array nothing has filled",
+    main("        sub     sp, sp, 32, lsl 12\n        mov     x0, sp\n        bl      puts"),
+    "line 6: memory fault: the program tried to read 0x",
+    "a part of the stack nothing has been written to",
+    "Fill the local array",
+  ],
+  [
     "a missing ret",
     "        .global main\n        .text\nmain:   mov     w0, 0\n",
     "line 3: ",
