@@ -6,6 +6,8 @@
 //! VFS-backed file calls (openat, close, lseek), and the terminal set
 //! (ioctl, fcntl, nanosleep, clock_gettime, getrandom).
 
+use std::collections::HashMap;
+
 use crate::cpu::OpenFile;
 use crate::errors::EmuError;
 use crate::hosted::printf::read_c_string;
@@ -35,12 +37,16 @@ const ENOENT: i64 = -2;
 const EBADF: i64 = -9;
 /// Returned by a non-blocking read on empty stdin.
 const EAGAIN: i64 = -11;
+const EACCES: i64 = -13;
 const EFAULT: i64 = -14;
+const ENOTDIR: i64 = -20;
+const EISDIR: i64 = -21;
 const EINVAL: i64 = -22;
 const EMFILE: i64 = -24;
 const ENOTTY: i64 = -25;
 const EFBIG: i64 = -27;
 const ENOSPC: i64 = -28;
+const ENAMETOOLONG: i64 = -36;
 
 /// termios request numbers (AArch64 Linux ABI). TCSETSW/TCSETSF drain
 /// or flush first on real hardware; here all three just apply.
@@ -92,9 +98,12 @@ pub const MAX_VFS_FILES: usize = 16;
 
 /// Most descriptors open at once. The file-count cap does not cover this:
 /// reopening one file in a loop grows `open_files`, and each entry copies
-/// its path (200 reopens of a 60 KiB path held 11 MiB, cloned into every
-/// snapshot). Linux answers EMFILE past its own limit.
+/// its path into every snapshot. Linux answers EMFILE past its own limit.
 pub const MAX_OPEN_FILES: usize = 16;
+
+/// Linux's PATH_MAX: a path this long, its zero byte counted, is refused.
+/// It also bounds what `locate` walks for one open.
+const PATH_MAX: usize = 4096;
 
 /// Linux `O_*` flag bits we care about. Matches the AArch64 Linux ABI.
 const O_WRONLY: u32 = 0o1;
@@ -403,8 +412,8 @@ pub fn sys_exit(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 }
 
 /// openat(dirfd, pathname, flags, mode) -> fd or a negated errno.
-/// `dirfd` is ignored (AT_FDCWD or any value; VFS paths are absolute-ish
-/// keys). `flags` picks writable vs read-only and whether to create or
+/// `dirfd` is ignored: every path that is not absolute starts from the
+/// program's folder. `flags` picks writable vs read-only and whether to create or
 /// truncate the file in the VFS. `mode` is ignored because the VFS
 /// doesn't model permissions.
 pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
@@ -426,6 +435,69 @@ pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     Ok(HostOutcome::Continue)
 }
 
+/// The parts of a path that name something: `./a//b` is `a` and `b`.
+fn parts(path: &str) -> impl Iterator<Item = &str> {
+    path.split('/').filter(|part| !matches!(*part, "" | "."))
+}
+
+/// The name `path`'s file is kept under, or will be once `create` has made
+/// it; otherwise what Linux answers. Files here have no folders of their
+/// own, so a folder is there when a file's name goes through it, as after
+/// `cp a.txt out/a.txt` in the terminal pane. The server has the folders
+/// above the program's, `/tmp`, `/dev` and home folders under `/home`, so
+/// a file can be made in those too.
+fn locate(
+    vfs: &HashMap<String, Vec<u8>>,
+    path: &str,
+    writable: bool,
+    create: bool,
+) -> Result<String, i64> {
+    if vfs.contains_key(path) {
+        return Ok(path.to_string());
+    }
+    let absolute = path.starts_with('/');
+    let names = || vfs.keys().filter(|name| name.starts_with('/') == absolute);
+    let file = |at: &[&str]| names().filter(|name| parts(name).eq(at.iter().copied())).min();
+    let folder = |at: &[&str]| match at {
+        [] | [.., ".."] => true,
+        ["tmp" | "dev" | "home"] if absolute => true,
+        _ => names().any(|name| {
+            let mut rest = parts(name);
+            at.iter().all(|part| rest.next() == Some(part)) && rest.next().is_some()
+        }),
+    };
+    let mut at = Vec::new();
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        if !folder(&at) {
+            if file(&at).is_some() {
+                return Err(ENOTDIR);
+            }
+            if !(absolute && at[0] == "home") {
+                return Err(ENOENT);
+            }
+        }
+        match part {
+            "." => {}
+            ".." if absolute || at.last().is_some_and(|last| *last != "..") => {
+                at.pop();
+            }
+            _ => at.push(part),
+        }
+    }
+    let slash = path.ends_with('/');
+    if (create && slash) || ((create || writable) && folder(&at)) {
+        return Err(EISDIR);
+    }
+    match file(&at) {
+        Some(_) if slash => Err(ENOTDIR),
+        Some(name) => Ok(name.clone()),
+        None if !create => Err(ENOENT),
+        // Only root may make a file in `/` and `/home`.
+        None if absolute && matches!(at[..], [_] | ["home", _]) => Err(EACCES),
+        None => Ok(path.to_string()),
+    }
+}
+
 /// The wall-checked open half of openat, shared with fopen: every cap
 /// (open descriptors, VFS file count, missing-without-create) refuses
 /// with the negated errno before anything is created, so an open loop
@@ -444,6 +516,9 @@ pub(crate) fn open_vfs(
         // is a filename buffer that was reserved (.skip) but never filled.
         return Err(ENOENT);
     }
+    if path.len() >= PATH_MAX {
+        return Err(ENAMETOOLONG);
+    }
 
     // Descriptor wall: refuse before creating anything, so an open loop
     // that never closes cannot grow the fd table (or the VFS behind it).
@@ -451,24 +526,24 @@ pub(crate) fn open_vfs(
         return Err(EMFILE);
     }
 
-    if !ctx.vfs.contains_key(path) {
-        if !create {
-            return Err(ENOENT);
-        }
+    // `locate` compares the path with every name, however long.
+    ctx.mem.note_host_work(ctx.vfs.keys().map(|name| name.len() as u64).sum());
+    let path = locate(ctx.vfs, path, writable, create)?;
+    if !ctx.vfs.contains_key(&path) {
         // File-count wall: a create loop could otherwise insert entries
         // without bound, each eligible for its own per-file growth.
         if ctx.vfs.len() >= MAX_VFS_FILES {
             return Err(ENOSPC);
         }
-        ctx.vfs.insert(path.to_string(), Vec::new());
+        ctx.vfs.insert(path.clone(), Vec::new());
     } else if truncate {
-        if let Some(data) = ctx.vfs.get_mut(path) {
+        if let Some(data) = ctx.vfs.get_mut(&path) {
             data.clear();
         }
     }
 
     let offset = if append {
-        ctx.vfs.get(path).map_or(0, |d| d.len() as u64)
+        ctx.vfs.get(&path).map_or(0, |d| d.len() as u64)
     } else {
         0
     };
@@ -477,7 +552,7 @@ pub(crate) fn open_vfs(
     ctx.open_files.insert(
         fd,
         OpenFile {
-            path: path.to_string(),
+            path,
             offset,
             writable,
         },
@@ -673,6 +748,96 @@ mod tests {
         dispatch(SYS_OPENAT, &mut h.ctx()).unwrap();
         assert_eq!(h.regs.read_gpr(0, true), 3);
         assert_eq!(h.vfs.get("new.txt").map(|v| v.as_slice()), Some(b"".as_slice()));
+    }
+
+    /// openat's answer for `path` in a folder that holds `files`, and the
+    /// names there afterwards.
+    fn open(files: &[&str], path: &str, flags: u32) -> (i64, Vec<String>) {
+        let mut h = Host::new();
+        for name in files {
+            h.vfs.insert(name.to_string(), b"hi".to_vec());
+        }
+        place_path(&mut h, 0x0060_0000, path);
+        h.regs.write_gpr(0, true, (-100i64) as u64); // AT_FDCWD
+        h.regs.write_gpr(1, true, 0x0060_0000);
+        h.regs.write_gpr(2, true, flags as u64);
+        dispatch(SYS_OPENAT, &mut h.ctx()).unwrap();
+        let mut names: Vec<String> = h.vfs.keys().cloned().collect();
+        names.sort();
+        (h.regs.read_gpr(0, true) as i64, names)
+    }
+
+    /// Each row is what Linux answered under qemu-aarch64, as an ordinary
+    /// user in a folder that held f.txt alone: to O_WRONLY, then with O_CREAT.
+    #[test]
+    fn openat_answers_a_path_as_linux_does() {
+        for (path, plain, creating) in [
+            ("x.txt", ENOENT, 3),
+            ("./x.txt", ENOENT, 3),
+            ("../x.txt", ENOENT, 3),
+            ("../../x.txt", ENOENT, 3),
+            ("/tmp/x.txt", ENOENT, 3),
+            ("f.txt", 3, 3),
+            ("./f.txt", 3, 3),
+            (".//f.txt", 3, 3),
+            // A folder on the way is missing.
+            ("out/x.txt", ENOENT, ENOENT),
+            ("./out/x.txt", ENOENT, ENOENT),
+            ("a//b", ENOENT, ENOENT),
+            ("a/b/c", ENOENT, ENOENT),
+            ("../nodir/x.txt", ENOENT, ENOENT),
+            ("/nodir/x.txt", ENOENT, ENOENT),
+            ("/tmp/nodir/x.txt", ENOENT, ENOENT),
+            ("~/x.txt", ENOENT, ENOENT),
+            ("out/../x.txt", ENOENT, ENOENT),
+            ("out/.", ENOENT, ENOENT),
+            ("out/x.txt/", ENOENT, ENOENT),
+            // A file is used as one.
+            ("f.txt/x", ENOTDIR, ENOTDIR),
+            ("./f.txt/x/y", ENOTDIR, ENOTDIR),
+            ("f.txt/..", ENOTDIR, ENOTDIR),
+            ("f.txt/../f.txt", ENOTDIR, ENOTDIR),
+            // The path names a folder.
+            ("f.txt/", ENOTDIR, EISDIR),
+            ("x.txt/", ENOENT, EISDIR),
+            (".", EISDIR, EISDIR),
+            ("..", EISDIR, EISDIR),
+            ("/", EISDIR, EISDIR),
+            ("/tmp", EISDIR, EISDIR),
+            // Only root may make a file here.
+            ("/x.txt", ENOENT, EACCES),
+            ("//x.txt", ENOENT, EACCES),
+            ("/home/x.txt", ENOENT, EACCES),
+        ] {
+            for (flags, answer) in [(O_WRONLY, plain), (O_WRONLY | O_CREAT, creating)] {
+                let (got, names) = open(&["f.txt"], path, flags);
+                assert_eq!(got, answer, "`{path}` with flags {flags:#o}");
+                let made = flags & O_CREAT != 0 && answer == 3 && !path.ends_with("f.txt");
+                assert_eq!(names.len(), 1 + usize::from(made), "`{path}` with flags {flags:#o} left {names:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_is_there_when_a_files_name_goes_through_it() {
+        // `cp f.txt out/f.txt` in the terminal pane names a file so.
+        let files = ["out/deep/f.txt"];
+        assert_eq!(open(&files, "out/x.txt", O_WRONLY | O_CREAT), (3, vec!["out/deep/f.txt".into(), "out/x.txt".into()]));
+        assert_eq!(open(&files, "./out/deep/../deep//f.txt", O_WRONLY), (3, vec!["out/deep/f.txt".into()]));
+        assert_eq!(open(&files, "out", O_WRONLY | O_CREAT).0, EISDIR);
+        assert_eq!(open(&files, "ou/x.txt", O_WRONLY | O_CREAT).0, ENOENT);
+        assert_eq!(open(&files, "/out/x.txt", O_WRONLY | O_CREAT).0, ENOENT);
+        // The server has home folders, so a file can be made in one here.
+        assert_eq!(open(&[], "/home/me/x.txt", O_WRONLY | O_CREAT).0, 3);
+        assert_eq!(open(&["/home/me/f.txt"], "/home/me/f.txt/x", O_WRONLY | O_CREAT).0, ENOTDIR);
+    }
+
+    #[test]
+    fn a_path_as_long_as_path_max_is_refused() {
+        let path = format!("{}f.txt", "./".repeat(2045)); // 4095 bytes and the zero byte
+        assert_eq!(path.len(), PATH_MAX - 1);
+        assert_eq!(open(&["f.txt"], &path, 0).0, 3);
+        assert_eq!(open(&["f.txt"], &format!("/{path}"), 0).0, ENAMETOOLONG);
     }
 
     #[test]
