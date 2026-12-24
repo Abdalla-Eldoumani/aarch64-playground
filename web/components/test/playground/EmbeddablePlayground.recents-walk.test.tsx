@@ -120,7 +120,9 @@ type Tab = {
   loaded: boolean;
   /** Opened from what the menu lists but the store had no room for, and not saved yet. */
   unstored: boolean;
-  /** What an undo took away and the list had no room for: it stays saved until something else is typed or loaded. */
+  /** On screen by an undo, which costs no other program, for as long as nothing else is typed or loaded. */
+  undone: boolean;
+  /** What the undo took away and the list had no room for: it stays saved for as long. */
   held: string;
   /** What the editor could undo in each file, as Monaco keeps it, and whether a load made the change. */
   undo: Map<string, { was: string; load: boolean }[]>;
@@ -186,11 +188,13 @@ async function walk(seed: number, room: number | null) {
       unmount();
       box.remove();
     };
-    const flags = { maybe: null, pending: false, loaded: false, unstored: false, held: "" };
+    const flags = { maybe: null, pending: false, loaded: false, unstored: false, undone: false, held: "" };
     return { id, box, handle: ref.current!, close, site: null, mine: saved(), ...flags, undo: new Map(), seen: new Map() };
   };
   const tabs: (Tab | null)[] = [open(0), null];
   let tab = tabs[0]!;
+  /** What was replaced or assembled, with the example it came from: the page still knows that when the store had no room. */
+  const filed: Pick<StoredProgram, "body" | "files" | "stem">[] = [];
   // What the saved program came from.
   let origin: { site: boolean; stem?: string } = { site: false };
   const editor = () => editors[tab.id];
@@ -215,10 +219,11 @@ async function walk(seed: number, room: number | null) {
   look(true);
   const letGo = () => {
     forget(tab.held, JSON.stringify([screens(), storedList().filter((e) => e.kept)]));
-    tab.held = "";
+    Object.assign(tab, { undone: false, held: "" });
   };
   const change = (value: string, undone = false) => {
-    if (!undone) {
+    if (undone) tab.undone = true;
+    else {
       tab.pending = true;
       letGo();
     }
@@ -241,9 +246,9 @@ async function walk(seed: number, room: number | null) {
     const open = saved();
     const isOld = (n: StoredProgram) => before.some((b) => b.savedAt === n.savedAt && whole(b, n));
     const newest = now.find((n) => n.kept);
-    // One that is whole in another goes first, and an older one that holds it takes its place.
+    // One that is whole in another goes first, unless it was listed last, and an older one that holds it takes its place.
     const holder = (e: StoredProgram) =>
-      whole(e, open) ? undefined : before.find((other) => other !== e && other.kept && whole(e, other));
+      whole(e, open) || (newest && same(e, newest)) ? undefined : before.find((other) => other !== e && other.kept && whole(e, other));
     const place = (n: Program) => before.findIndex((b) => same(b, n) || (b.kept && holder(b) && same(holder(b)!, n)));
     // One the student has changed again since, in the list or on screen.
     const isVersion = (e: StoredProgram) =>
@@ -262,7 +267,10 @@ async function walk(seed: number, room: number | null) {
       const isTurn = !same(was, mine) && !whole(was, open);
       must(!isTurn || !now.some((n) => n.turn && same(n, mine)), "two tabs taking turns fill the list");
       tab.mine = open;
-      origin = { site: mayBeSites(tab), stem: tab.stem };
+      // A tab that is left on a program nobody typed in may save what was typed before it.
+      origin = same(open, screenOf(tab))
+        ? { site: mayBeSites(tab), stem: tab.stem }
+        : { site: false, stem: filed.find((p) => same(p, open))?.stem };
     }
     // An assembled version may go at any time, so what is only in one is not kept.
     const left = JSON.stringify([screens(), open, now.filter((n) => n.kept)]);
@@ -301,8 +309,6 @@ async function walk(seed: number, room: number | null) {
     for (const m of owed) must(all.includes(m), `${m} is nowhere`);
   };
 
-  /** What was replaced or assembled, with the example it came from: the page still knows that when the store had no room. */
-  const filed: Pick<StoredProgram, "body" | "files" | "stem">[] = [];
   /** Runs what replaces the open program, and holds the page to what it says of it. */
   const replace = async (go: () => void | Promise<void>, gives?: Program) => {
     const before = shown();
@@ -351,6 +357,9 @@ async function walk(seed: number, room: number | null) {
     const program = shown();
     const list = storedList().filter((e) => e.kept);
     const theirs = heldForTheOther();
+    // With the undone main.asm in the list, the saved program may stay the copy of what the undo took away.
+    if (tab.undone && (tab.held || list.some((e) => e.body === program.body))) return false;
+    if (tab.undone) return takes(program, [...theirs, ...storedList()], 200);
     return takes(program, [...theirs, ...list.filter((e) => !whole(e, program))].slice(0, 2), 200);
   };
 
@@ -432,7 +441,7 @@ async function walk(seed: number, room: number | null) {
     drop: async () => {
       const name = inTab('[aria-label="source files"] [aria-current]').textContent!;
       const got = await replace(() => act(() => editor().onDropFile(text(name.split(".")[0]), "dropped.s")));
-      if (got !== "no") Object.assign(tab, { loaded: true, ...(name === "main.asm" && { stem: undefined }) });
+      if (got !== "no") Object.assign(tab, { pending: false, loaded: true, ...(name === "main.asm" && { stem: undefined }) });
       return got;
     },
     import: async () => {
@@ -442,7 +451,7 @@ async function walk(seed: number, room: number | null) {
         fireEvent.change(input, { target: { files } });
         await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
       });
-      if (got !== "no") Object.assign(tab, { loaded: true, stem: undefined });
+      if (got !== "no") Object.assign(tab, { pending: false, loaded: true, stem: undefined });
       return got;
     },
     assemble: () => {
@@ -554,11 +563,10 @@ async function walk(seed: number, room: number | null) {
         const isKept = isSaved || isSites(tab) || storedList().some((e) => e.kept && within(shown(), e));
         const isTyped = /^type|^erase|^add|eleven/.test(name) && tab.pending;
         must(isKept || !isTyped || !canSave(), "what was typed is not saved, and there is room");
-        const theirs = heldForTheOther();
-        const isUndone = name === "undo" && !tab.held && takes(shown(), [...theirs, ...storedList()], 200);
-        must(isKept || !isUndone, "what an undo brought back is not saved, and there is room");
-        if (isSaved) Object.assign(tab, { mine: saved(), pending: false, loaded: false, unstored: false });
+        must(isKept || name !== "undo" || !canSave(), "what an undo brought back is not saved, and there is room");
+        if (isSaved) Object.assign(tab, { pending: false, loaded: false, unstored: false });
       }
+      if (same(shown(), saved())) tab.mine = saved();
       [before, was] = [storedList(), saved()];
     }
   }
