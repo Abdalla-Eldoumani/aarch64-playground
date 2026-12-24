@@ -30,6 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::assembler::any_of;
 use crate::errors::EmuError;
 
 const MAX_RECURSION: usize = 32;
@@ -957,12 +958,12 @@ fn diagnose_define(trimmed: &str, raw: &str) -> String {
         return match inside_plus.split_once(',') {
             Some((_, body)) if !body.trim().is_empty() => no_closing_bracket(&format!("write `{trimmed})`")),
             _ => {
-                let name = inside_plus.trim_end_matches([',', ' ', '\t']);
+                let name = inside_plus.trim_end_matches(any_of(", \t"));
                 no_closing_bracket(&format!("it takes a name and what the name stands for, as in `define({name}, w19)`"))
             }
         };
     };
-    if after.trim_matches([')', ' ', '\t']).is_empty() && !after.trim().is_empty() {
+    if after.trim_matches(any_of(") \t")).is_empty() && !after.trim().is_empty() {
         let whole = &trimmed[..trimmed.len() - after.len()];
         return format!("one `)` closes the `define`: write `{whole}`");
     }
@@ -982,7 +983,7 @@ fn no_closing_bracket(advice: &str) -> String {
 
 fn no_comma(inside: &str) -> String {
     let advice = "a comma goes between the name and what it stands for: write";
-    let words = inside.split([' ', '\t', ':', ';', '=']).filter(|word| !word.is_empty());
+    let words = inside.split(any_of(" \t:;=")).filter(|word| !word.is_empty());
     match words.collect::<Vec<_>>().as_slice() {
         [name, body] => format!("{advice} `define({}, {body})`", name.trim_end_matches('.')),
         _ => format!("{advice} it as in `define(sum_r, w19)`"),
