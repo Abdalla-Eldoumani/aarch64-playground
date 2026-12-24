@@ -215,7 +215,7 @@ What the comparisons with the course server found, read on 2026-11-23:
   with its code at every level; the other 3 crash on purpose and must stop
   with the playground's own fault message.
 - **Error messages.** `error_parity` holds 15 common mistakes with the
-  server's own error on record, and `common_mistakes` 108 with GNU `m4`, `as`
+  server's own error on record, and `common_mistakes` 109 with GNU `m4`, `as`
   and `ld`'s.
 - **Vector instructions.** Each of the 2,208 Advanced SIMD forms in
   `emulator/tests/simd-inventory.txt` assembles to the word GNU `as` gives on
