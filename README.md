@@ -94,7 +94,7 @@ steps in [Run it locally](#run-it-locally).
   the last 128 instructions, fewer behind steps that write more than 64 KiB,
   such as a `memset` over a large buffer: the records of those steps share
   32 MiB. The editor shows at most
-  1,000 macro warnings and counts the rest on one line.
+  1,000 warnings and counts the rest on one line.
 - Your programs, files, and exercise progress are saved in this browser only.
   There are no accounts, and clearing the site's data deletes them. The
   practice page can export your progress to a file and import it elsewhere.
@@ -147,6 +147,10 @@ m4 on each.
   `lsl x0, x1, end-start` with a `.balign` between the two labels. The
   server's assembler does not know that distance yet when it reads the line
   (`constant expression required`). Write the number.
+- **A mistake in a `.type` or `.size` line, and a `.comm` for a name the same
+  file already marks `.global` and defines.** The playground does not read the
+  first two and lets the third share the name. The server's assembler refuses
+  all three. Leave `.type` and `.size` out, and define each name once.
 - **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `log`, and the rest link
   here with no flag. On the server gcc needs `-lm` at the end of the line
   (`gcc calc.s -o calc -lm`), or the link fails with
@@ -196,21 +200,27 @@ m4 on each.
   (`ADR/ADRP target out of +/-1MiB`). Write `ldr x0, =fmt`, or `adrp` with
   `add :lo12:`.
 - **A `:lo12:` load or store from data that is unaligned only here.** The
-  server aligns each file's part of a section on its own. The playground joins
-  a program's files first, so 8-byte data at the top of a second file can land
-  off a multiple of 8 here, and past the first 255 bytes of a 4096-byte page
-  no load reaches such an address, so the playground refuses the line. Put
-  `.balign 8` right above the data, or load its address with
-  `ldr x1, =total`.
-- **Some directives.** The playground refuses `.long`, `.int`, `.fill`,
-  `.lcomm`, `.extern`, `.end`, and `.section ".rodata"` with quotes. Write
-  `.word` for `.long` and `.int`, `.skip` with the count times the size for
-  a `.fill` of zeros (`.fill 100, 4, 0` is `.skip 400`), a label and `.skip`
-  in `.bss` for `.lcomm`, and `.section .rodata` without quotes. Leave out
-  `.extern` and `.end`, since library calls need no declaration.
-- **A library function the playground does not have**, such as `fgetc`. The
-  link fails here with ``undefined reference to `fgetc'``; gcc on the server
-  links it. Write `getc` for `fgetc`; the
+  server's linker puts a few bytes of the C startup code before a program's
+  own data: 4 in `.rodata` and 1 in `.bss`. So 8-byte data with no `.balign`
+  above it can land on a multiple of 8 there and off one here, and past the
+  first 255 bytes of a 4096-byte page no load reaches such an address, so the
+  playground refuses the line. Put `.balign 8` right above the data, or load
+  its address with `ldr x1, =total`.
+- **The same label in two files of a program**, such as a `fmt:` in each. The
+  playground reads the files as one source and refuses the second one
+  (``symbol `fmt' is already defined``). On the server a label is its own
+  file's unless `.global` marks it. Give the two different names.
+- **Some directives.** The playground refuses the assembler's own macros,
+  loops and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`,
+  `.org`, `.include`, and the rest that the
+  [instruction reference](docs/instruction-reference.md#directives) does not
+  list. In the ones it takes, it refuses a value left out of a list, as in
+  `.word 1,,2` (write the 0), a name with a `$` in it or in quotes, a
+  subsection number, as in `.text 1`, and a `.comm` or `.lcomm` for a name
+  that is already a number.
+- **A library function the playground does not have**, such as `ungetc`. The
+  link fails here with ``undefined reference to `ungetc'``; gcc on the server
+  links it. The
   [instruction reference](docs/instruction-reference.md#c-library-functions)
   lists the functions the playground has.
 - **Some operands.** The playground refuses gcc's `:got:` operands (write
@@ -228,9 +238,8 @@ m4 on each.
 - **An operand left out of an expression**, such as `mov w0, 1 *`. The
   server's assembler builds it with a warning and takes the missing operand
   as 0. Write the whole expression.
-- **`#` at the start of a line as a comment, and a `/*` comment left open at
-  the end of the file.** The server's assembler takes both. Write comments
-  with `//`, and close every `/*`.
+- **A `/*` comment left open at the end of the file.** The server's assembler
+  takes it with a warning. Close every `/*`.
 - **GNU m4 builtins the playground does not run**, such as `ifelse` and
   `eval`. They work on the server. The m4 line under
   [What it does not do](#what-it-does-not-do) says what the playground's m4
@@ -278,6 +287,12 @@ m4 on each.
   argument it was not given may crash here and run on the server. Check
   `argc` (`x0` at `main`) before you read an argument, and set a register
   before you read it.
+- **A branch to a number worked out from labels**, such as `b last-first` or
+  `b 8-main`. Here it jumps, the first one by that many bytes past the line
+  itself. The server's linker makes such a line do nothing. Branch to a label.
+- **`.section rodata` without its dot.** Here it is `.rodata`. On the server it
+  is a section of that name that is never loaded, so the program reads other
+  bytes or stops with `Segmentation fault`. Write `.section .rodata`.
 - **A label where an instruction takes a number**, such as `mov x9, total` or
   `add x1, x1, total`. Neither place gives the label's address: both put in how
   far it is from the start of its section. On the server that is the part of
