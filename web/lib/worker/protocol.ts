@@ -183,6 +183,8 @@ export interface RunGoal {
   range?: [number, number];
   /** With `range`, also into a call the line makes: s. */
   into?: boolean;
+  /** Past every breakpoint and sleep, to the step count: a bookmark. */
+  through?: boolean;
 }
 
 /**
