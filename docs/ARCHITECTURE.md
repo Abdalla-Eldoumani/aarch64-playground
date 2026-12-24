@@ -43,7 +43,7 @@ one kind of instruction or one job. All paths below are under
 | How a word decodes | `decoder/`, one file per instruction class (`data_processing.rs`, `load_store.rs`, `branch.rs`, `fp.rs`, `simd.rs`, `simd_fp.rs`) |
 | What an instruction does | `executor/`, with the decoder's class names; the flag helpers are in `executor.rs` |
 | The list of accepted mnemonics | `SUPPORTED_MNEMONICS` in `assembler.rs`, kept equal to [instruction-reference.md](instruction-reference.md) by a test |
-| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `expr.rs`, `sections.rs`, `pipeline.rs` |
+| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `sections.rs`, `pipeline.rs` |
 | A library function such as `printf` or `malloc` | `hosted/`, one file per family: `printf.rs`, `scanf.rs`, `libc.rs`, `stdio.rs`, `heap.rs`, `math.rs`, `ctype.rs`, `callback.rs` |
 | A system call or the virtual files | `hosted/syscalls.rs` |
 | The step loop and the memory layout | `cpu.rs`, with the fixed address map in `layout.rs`; loading in `cpu/loader.rs`, the limits in `cpu/bounds.rs`, input and output in `cpu/system.rs`, breakpoints, step back, and the runs behind step over, step out, and run to cursor (`run_until`) in `cpu/control.rs` |
@@ -132,9 +132,9 @@ so prompts, starters, and answers stay off the index pages.
 
 The pipeline runs m4 (`m4.rs`, which hands a program it cannot run line by
 line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups the lines by
-section, and links (`pipeline.rs`). Linking places the labels, resolves
-forward references in two passes, builds the pool that `ldr xN, =label` loads
-from, and plants a two-instruction jump for each library function a program
+section, and links (`pipeline.rs`). Linking places the labels, and
+places them again while a size waits for a name further down. Then it writes the
+bytes, builds the pool that `ldr xN, =label` loads from, and plants a two-instruction jump for each library function a program
 calls. Every error keeps the line number from before m4 ran, so the editor
 marks the line the student wrote.
 
@@ -152,7 +152,7 @@ in a table in `decoder/simd.rs` or `decoder/simd_fp.rs`.
 
 Facts that more than one module needs have one home and a test that walks
 them: the condition codes and the register aliases (`sp`, `xzr`, `fp`, `lr`)
-in `registers.rs`; the directive names in `parser.rs`; the load and store
+in `registers.rs`; the directives in `frontend/directives.rs`; the load and store
 extend keywords, access sizes, and scalar floating-point opcodes in
 `decoder.rs`; and every SIMD encoding class in `decoder/simd.rs`,
 `decoder/simd_fp.rs`, and `decoder/load_store.rs`. The SIMD tables serve both
@@ -201,7 +201,7 @@ from the real layout.
 
 ## Library calls and system calls
 
-`svc #0` reads the system call number from `x8` and runs it in
+`svc` reads the system call number from `x8` and runs it in
 `emulator/src/hosted/syscalls.rs`. A `bl` to a library function goes through
 the jump the linker planted to a stub address at `0xFFFF_0000` and up, where
 Rust code in `emulator/src/hosted/` answers the call. Both lists are in
