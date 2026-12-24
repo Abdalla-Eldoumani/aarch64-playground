@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pickBackend } from "@/lib/emulator/backend";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { StepTarget } from "@/lib/emulator/emulator-state";
@@ -1197,13 +1198,69 @@ frame:  mov     x0, 1
         b       frame
 `;
 
+// Asks for two numbers with one scanf.
+const TWO = `// Reads two numbers at once.
+define(fp, x29)
+define(lr, x30)
+
+        .data
+fmt:    .string "%d %d"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -32]!
+        mov     fp, sp
+        ldr     x0, =fmt
+        add     x1, fp, 16
+        add     x2, fp, 20
+        bl      scanf
+        mov     w0, 0
+        ldp     fp, lr, [sp], 32
+        ret
+`;
+
+// Wipes a megabyte from a buffer of 64 bytes: memset dies at the end of its page.
+const WIPE_PAST = `// Wipes more than its buffer holds.
+define(fp, x29)
+define(lr, x30)
+
+        .bss
+buf:    .skip   64
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x0, =buf
+        mov     w1, 65
+        mov     x2, 0x100000
+        bl      memset
+        ldp     fp, lr, [sp], 16
+        ret
+`;
+
+// wipe changes x19 and does not save it; main then loads through it.
+const LOSES_X19 = `// Loses a pointer to a call.
+        .text
+        .balign 4
+        .global main
+main:   mov     x19, sp
+        bl      wipe
+        ldr     x0, [x19]
+        ret
+wipe:   mov     x19, 0
+        ret
+`;
+
 describe("a restored bookmark", () => {
   async function loaded() {
     const view = renderHook(() => useEmulator());
     await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
     return { view, machine: machines[machines.length - 1] };
   }
-  const seen = ({ view, machine }: Awaited<ReturnType<typeof loaded>>, count: number) => {
+  const seen = ({ view, machine }: Awaited<ReturnType<typeof loaded>>) => {
     const hub = view.result.current;
     const state = {
       steps: hub.stepCount,
@@ -1212,8 +1269,9 @@ describe("a restored bookmark", () => {
       nzcv: hub.nzcv,
       registers: hub.registers,
       changed: [...hub.changedRegs],
-      // Stopped before its count, a restore marks the writes of all its steps, as a run does.
-      written: hub.stepCount === count ? hub.dirtyAddrs : null,
+      written: hub.dirtyAddrs,
+      notes: hub.notes,
+      noted: hub.noteRows,
       line: hub.currentLine,
       call: hub.externalCall,
       stdout: hub.stdout,
@@ -1227,20 +1285,37 @@ describe("a restored bookmark", () => {
     return { ...state, back };
   };
 
+  it("tells the page how it goes at a pace, not at each of a thousand sleeps", async () => {
+    const backend = pickBackend();
+    await backend.init();
+    await backend.assemble(DRAWS, []);
+    let told = 0;
+    backend.onSnapshot(() => told++);
+    const { runResult } = await backend.runUntilBreak(20_000, { through: true });
+    expect(runResult.steps_executed).toBe(20_000);
+    expect(told).toBeLessThan(200);
+  });
+
   // Each count is past the program's stop, or on the way there: 25 steps pass
   // the breakpoint on STEPS' loop three times, READ_ADD waits at its scanf,
-  // NULL_READ dies on its second step, and DRAWS sleeps on the way.
+  // which TWO is given one of its two numbers for, NULL_READ and WIPE_PAST die,
+  // the second after it has written, and DRAWS sleeps on the way.
   it.each([
     ["a program to its end", STEPS, [1, 2, 25, 1_000]],
-    ["one that waits for input", READ_ADD, [4, 1_000]],
+    ["one that waits for input", READ_ADD, [4, 7, 8, 1_000]],
+    ["one that is past its input", READ_ADD, [7, 8, 9, 10, 11, 1_000], "7 4\n"],
+    ["one that waits for half its input", TWO, [6, 9, 1_000], "7\n"],
     ["one that dies", NULL_READ, [1, 2, 1_000]],
+    ["one that dies halfway through a write", WIPE_PAST, [8, 9, 1_000]],
+    ["one that dies by a register a call changed", LOSES_X19, [5, 6, 1_000]],
     ["one that sleeps and draws", DRAWS, [200, 1_500]],
-  ])("leaves of %s what as many single steps leave", async (_, source, counts) => {
+  ])("leaves of %s what as many single steps leave", async (_, source, counts, stdin = "") => {
     for (const count of counts) {
       const stepped = await loaded();
       const hub = () => stepped.view.result.current;
       await act(async () => {
         await hub().assemble(source);
+        hub().pushStdin(stdin);
       });
       for (let i = 0; i < count && !hub().isHalted && !hub().blocked; i++) {
         await act(async () => hub().step());
@@ -1250,10 +1325,11 @@ describe("a restored bookmark", () => {
       const loop = source.split("\n").findIndex((line) => line.startsWith("loop:")) + 1;
       if (loop) act(() => restored.view.result.current.toggleBreakpoint(loop));
       await act(async () => {
-        const verdict = await restored.view.result.current.restoreBookmark({ source, stepCount: count });
+        const verdict = await restored.view.result.current.restoreBookmark({ source, stdin, stepCount: count });
         expect(verdict).toEqual({ success: true, stepped: hub().stepCount });
       });
-      expect(seen(restored, count), `${count} steps`).toEqual(seen(stepped, count));
+      expect(restored.view.result.current.replayFrames.map((stop) => stop.stepCount)).toEqual([hub().stepCount]);
+      expect(seen(restored), `${count} steps`).toEqual(seen(stepped));
     }
   }, 60_000);
 });
