@@ -349,12 +349,13 @@ m4 on each.
   exists opens here, where the server returns -17, and a name over 255 letters
   opens here, where the server returns -36. `/dev/null` and the server's other
   devices are plain files here: one keeps what a program writes to it, and
-  opening it to read returns -2 before that. A program that asks whether its
-  output is a terminal is told yes here, even under `> file` in the terminal
-  pane. A file the program writes itself lasts here only until the next build
-  or run (Run, `gcc`, `as`, or `./program`), which starts the machine again
-  with only your uploaded files, an example's own files, and the files you made
-  in the terminal pane with `>`, `cp` or `mv`; on the server it stays.
+  opening it without `O_CREAT` returns -2 before that. A program that asks
+  whether its output is a terminal is told yes here, even under `> file` in the
+  terminal pane. A file the program writes itself lasts here only until the
+  next build or run (Run, `gcc`, `as`, or `./program`), which starts the
+  machine again with only your uploaded files, an example's own files, and the
+  files you made in the terminal pane with `>`, `cp` or `mv`; on the server it
+  stays.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), each section holds at
   most 1 MiB, and `time` returns a fixed value, so a program that seeds `rand`
