@@ -21,7 +21,7 @@ pub(super) fn split_mnemonic(line: &str) -> (&str, &str) {
     }
 }
 
-pub(super) fn split_operands(s: &str) -> Vec<&str> {
+pub(crate) fn split_operands(s: &str) -> Vec<&str> {
     // split on commas but keep bracket groups together. A brace group is
     // one operand too: TBL's register list holds commas of its own.
     let mut result = Vec::new();
@@ -99,6 +99,11 @@ pub(super) fn parse_register(s: &str, line_num: usize) -> Result<(u8, bool), Emu
     Ok((num, sf))
 }
 
+/// Whether a word names a register there is.
+pub(crate) fn is_register(word: &str) -> bool {
+    parse_register(word, 0).is_ok() || super::fp::parse_fp_register(word, 0).is_ok()
+}
+
 /// A register for an advice to work in: one of those a function may change
 /// without saving it, that the line does not name in either width. x16 to
 /// x18 are left to the linker and the platform.
@@ -133,8 +138,7 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
                 asm_error(
                     line_num,
                     &format!(
-                        "`{s}` is not a valid hex number: hex literals are 0x followed \
-                         by hex digits"
+                        "`{s}` is not a number: after 0x go the digits 0 to 9 and a to f, 16 of them at most"
                     ),
                 )
             })?
@@ -146,8 +150,7 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
                 asm_error(
                     line_num,
                     &format!(
-                        "`{s}` is not a valid binary number: binary literals are 0b \
-                         followed by 0s and 1s"
+                        "`{s}` is not a number: after 0b go only 0 and 1, 64 of them at most"
                     ),
                 )
             })?
@@ -163,8 +166,7 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
                 asm_error(
                     line_num,
                     &format!(
-                        "`{s}` is not a number the assembler can read here: write \
-                         decimal as 42, hex as 0x2a, binary as 0b101010, and a \
+                        "`{s}` is not a number the assembler can read: write it as 42, as 0x2a in hex, or a \
                          character as 'a'"
                     ),
                 )
@@ -182,12 +184,12 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
 fn parse_char_body(body: &str, line_num: usize) -> Result<i64, EmuError> {
     use crate::frontend::lexer::{control_escape, CHAR_ESCAPE_TOO_LONG};
     match body.as_bytes() {
-        [] => Err(asm_error(line_num, "empty char literal")),
-        [b'\\'] => Err(asm_error(line_num, "dangling backslash in char literal")),
+        [] => Err(asm_error(line_num, "there is no character between the two single quotes")),
+        [b'\\'] => Err(asm_error(line_num, "a `\\` in single quotes needs a letter after it, as in `'\\n'`")),
         [b'\\', letter] => Ok(i64::from(control_escape(*letter))),
         [b'\\', ..] => Err(asm_error(line_num, CHAR_ESCAPE_TOO_LONG)),
         [byte] => Ok(i64::from(*byte)),
-        _ => Err(asm_error(line_num, "char literal must be one character")),
+        _ => Err(asm_error(line_num, "single quotes hold one character")),
     }
 }
 
@@ -235,6 +237,10 @@ pub(super) fn parse_condition_allowing_nv(s: &str, line_num: usize) -> Result<u8
     parse_condition(s, line_num)
 }
 
+pub(crate) fn is_condition(op: &str) -> bool {
+    parse_condition_allowing_nv(op, 0).is_ok()
+}
+
 /// Look a condition spelling up in the shared table.
 fn condition_bits(name: &str) -> Option<u8> {
     CONDITIONS.iter().find_map(|(primary, aliases, bits)| {
@@ -275,6 +281,18 @@ pub(super) fn shift_field(word: &str) -> Option<u32> {
     SHIFT_KEYWORDS.iter().position(|keyword| one_case_eq(word, keyword)).map(|at| at as u32)
 }
 
+/// Which bits a register of `bits` has.
+fn shift_range(amount: i64, bits: u8) -> String {
+    let kind = if bits == 64 { "an x" } else { "a w" };
+    format!("`{amount}` is too far: the bits of {kind} register go from 0 to {}", bits - 1)
+}
+
+/// The refusal of `lsl w0, w0, 40` and its kind.
+pub(super) fn shift_too_far(amount: i64, bits: u8, ln: usize) -> EmuError {
+    let words = format!("immediate value out of range 0 to {} at operand 3 -- {ECHO}", bits - 1);
+    asm_error(ln, &format!("{words}\n{}", shift_range(amount, bits)))
+}
+
 /// Parse a trailing shift-modifier operand: `lsl #3`, or the course
 /// spelling `LSL 3`. `allow_ror` admits ROR for the logical ops; ADD/SUB
 /// reserve that encoding.
@@ -296,13 +314,7 @@ pub(super) fn parse_shift_modifier(
     }
     let amt = parse_immediate(amount, ln)?;
     if !(0..reg_size as i64).contains(&amt) {
-        return asm_err(
-            ln,
-            &format!(
-                "shift amount {amt} is out of range for a {reg_size}-bit register (valid: 0-{})",
-                reg_size - 1
-            ),
-        );
+        return asm_err(ln, &shift_range(amt, reg_size));
     }
     Ok((shift_bits, amt as u8))
 }
@@ -551,26 +563,32 @@ fn parse_reg_offset(src: &str, parts: &[Seg], ln: usize) -> Result<AddressingMod
     let Some(&(keyword, option, needs_x)) =
         LDST_EXTENDS.iter().find(|(name, _, _)| one_case_eq(keyword, name))
     else {
-        return asm_err(ln, &format!("bad extend/shift keyword: {modifier}"));
+        return asm_err(
+            ln,
+            &format!(
+                "shift operator expected at operand 2 -- {ECHO}\n`{modifier}` is too much for an address: it takes a \
+                 register and at most one index, as in `[x1, x2, lsl 3]`"
+            ),
+        );
     };
     // UXTX is the architecture's name for option 011, but GNU as takes
     // only the LSL spelling of it in an address.
     if keyword == "uxtx" {
-        return asm_err(ln, "an address cannot use uxtx: write lsl, as in [x0, x1, lsl #3]");
+        return asm_err(ln, "an address takes no uxtx: write `lsl`, as in `[x0, x1, lsl 3]`");
     }
     // Require the extend keyword to match the Rm width ARM-spec rules:
     // UXTW/SXTW only make sense with Wm; LSL/SXTX with Xm. The table's
     // third column is that rule.
     if !needs_x && rm_is_x {
-        return asm_err(ln, "UXTW/SXTW require a W index register");
+        return asm_err(ln, "sxtw and uxtw widen a w register, and this index is an x one: write `lsl` before the number, or nothing");
     }
     if needs_x && !rm_is_x {
-        return asm_err(ln, "LSL/SXTX require an X index register");
+        return asm_err(ln, "a w index has to be widened: write `sxtw` before the number");
     }
     let shift_amount = if shift_str.is_empty() {
         // An extend may leave its amount out; a shift may not.
         if option == 0b011 {
-            return asm_err(ln, "lsl needs its amount: write lsl #0, or the scale, as in lsl #3");
+            return asm_err(ln, "after `lsl` goes how far to shift, as in `lsl 3`");
         }
         None
     } else {
@@ -607,7 +625,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     if toks.last().is_some_and(|t| t.kind == TokKind::Bang) {
         let n = toks.len();
         if n < 3 || toks[0].kind != TokKind::LBracket || toks[n - 2].kind != TokKind::RBracket {
-            return asm_err(ln, "expected [Xn, #imm]!");
+            return asm_err(ln, "a `!` goes right after an address, as in `[sp, -16]!`");
         }
         let parts = comma_segments(&toks, toks[0].end, toks[n - 2].start, 2);
         let (rn, _) = parse_register(parts[0].text(s), ln)?;
@@ -624,10 +642,13 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     }
 
     if !toks.first().is_some_and(|t| t.kind == TokKind::LBracket) {
-        return asm_err(ln, "expected [ for addressing mode");
+        return asm_err(
+            ln,
+            &format!("invalid address at operand 2 -- {ECHO}\nthe address is missing: it goes in brackets, as in `[x1]`"),
+        );
     }
     let Some(close) = toks.iter().position(|t| t.kind == TokKind::RBracket) else {
-        return asm_err(ln, "invalid addressing mode");
+        return asm_err(ln, "the address is not closed: put a `]` at its end");
     };
     let (inner_lo, inner_hi) = (toks[0].end, toks[close].start);
 
@@ -637,7 +658,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     if let Some(first_after) = toks.get(close + 1) {
         let (rn, _) = parse_register(s[inner_lo..inner_hi].trim(), ln)?;
         if first_after.kind != TokKind::Comma {
-            return asm_err(ln, "post-index needs a comma: [Xn], #imm");
+            return asm_err(ln, "a comma goes after the `]`, as in `[sp], 16`");
         }
         let from = first_after.end;
         let offset = parse_immediate(s[from..].trim(), ln)?;
@@ -665,7 +686,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
         if parts.len() > 2 {
             return asm_err(
                 ln,
-                "unexpected third operand in the address: the immediate form is [Xn, #imm]",
+                &format!("']' expected at operand 2 -- {ECHO}\nan address takes one number after its register, as in `[x1, 8]`"),
             );
         }
         let offset = parse_immediate(parts[1].text(s), ln)?;
@@ -728,7 +749,7 @@ mod tests {
     fn char_literal_escape_is_one_letter_like_gas() {
         assert_eq!(assemble("MOV W0, '\\0'").unwrap(), assemble("MOV W0, #48").unwrap());
         assert_eq!(assemble("MOV W0, '\\v'").unwrap(), assemble("MOV W0, #0x76").unwrap());
-        rejects(assemble("MOV W0, '\\x41'"), "write any other code as a number");
+        rejects(assemble("MOV W0, '\\x41'"), "write any other character by its number");
     }
 
     #[test]
@@ -770,22 +791,20 @@ mod tests {
 
     #[test]
     fn a_register_number_past_the_file_names_the_register_file() {
-        // The web layer picks its register teaching block off this wording,
-        // so a reworded message there silently stops explaining itself.
         let labels: HashMap<String, u64> = HashMap::new();
         let msg = match encode_line("ldr x1, [x99, #8]", 0, &labels, 1) {
             Err(EmuError::AssemblyError { message, .. }) => message,
             other => panic!("expected an assembly error, got {other:?}"),
         };
-        assert!(msg.contains("is not a register"), "message was: {msg}");
-        assert!(msg.contains("x0 through x30"), "message was: {msg}");
+        assert!(msg.contains("There is no register called `x99`"), "message was: {msg}");
+        assert!(msg.contains("x0 to x30"), "message was: {msg}");
 
         let msg = match encode_line("fadd d0, d1, d99", 0, &labels, 1) {
             Err(EmuError::AssemblyError { message, .. }) => message,
             other => panic!("expected an assembly error, got {other:?}"),
         };
         assert!(
-            msg.contains("is not a floating-point register"),
+            msg.contains("There is no register called `d99`"),
             "message was: {msg}"
         );
     }

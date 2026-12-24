@@ -33,7 +33,7 @@ mod simd_float;
 mod load_store;
 mod branch;
 
-pub(crate) use operands::split_keyword;
+pub(crate) use operands::{is_condition, is_register, split_keyword, split_operands};
 use operands::*;
 use arith::*;
 use bitwise::*;
@@ -43,6 +43,7 @@ use simd_integer::*;
 use simd_float::*;
 use load_store::*;
 pub(crate) use shapes::{check_line, is_modifier, Named};
+use shapes::{COMMENT, NO_NAME};
 use branch::*;
 
 /// Assemble ARM64 source text into a vector of 32-bit instruction words.
@@ -99,20 +100,15 @@ pub fn assemble_expanded(source: &str) -> Result<Vec<u32>, EmuError> {
         }
         let (label, rest) = split_label(trimmed);
         if let Some(label) = label {
-            let name = label.to_lowercase();
+            let name = label.to_string();
             if name.is_empty() {
                 return asm_err(*line_num, "empty label");
             }
             // GAS rejects a redefined label; a last-wins insert sends
             // branches to whichever copy comes later.
             if labels.contains_key(&name) {
-                return asm_err(
-                    *line_num,
-                    &format!(
-                        "label `{name}` is already defined. Give each label a \
-                         unique name (labels are file-wide, not per-function)"
-                    ),
-                );
+                let first = lines.iter().find(|(_, line)| split_label(line.trim()).0 == Some(label));
+                return Err(defined_twice(*line_num, &name, first.map_or(0, |(line, _)| *line)));
             }
             labels.insert(name, instr_count * 4);
         }
@@ -330,7 +326,12 @@ fn encode_line(
     labels: &HashMap<String, u64>,
     line_num: usize,
 ) -> Result<u32, EmuError> {
-    check_line(line, &|_| None, line_num)?;
+    // No line of a bare program sets a number's name, so a name is a label.
+    let named = |op: &str| {
+        let is_name = op.starts_with(|c| is_word(c) && !c.is_ascii_digit()) && op.chars().all(is_word);
+        (is_name && !labels.contains_key(op)).then(|| Named::Unknown(op.to_string()))
+    };
+    check_line(line, &named, line_num)?;
     encode_checked(line, pc, labels, line_num)
 }
 
@@ -341,6 +342,27 @@ fn encode_checked(
     line_num: usize,
 ) -> Result<u32, EmuError> {
     let (mnemonic, operands) = split_mnemonic(line);
+    encode_operands(mnemonic, operands, pc, labels, line_num).map_err(|mut e| {
+        // An encoder that has GAS's words leaves the line to be quoted here.
+        if let EmuError::AssemblyError { message, .. } = &mut e {
+            if message.contains(ECHO) {
+                *message = message.replacen(ECHO, &format!("`{}'", gas_echo(mnemonic, operands)), 1);
+            }
+        }
+        e
+    })
+}
+
+/// Where an encoder's refusal quotes the line back, as GAS does.
+const ECHO: &str = "`...'";
+
+fn encode_operands(
+    mnemonic: &str,
+    operands: &str,
+    pc: u64,
+    labels: &HashMap<String, u64>,
+    line_num: usize,
+) -> Result<u32, EmuError> {
     let mn = mnemonic.to_uppercase();
     let ops: Vec<&str> = if operands.is_empty() {
         vec![]
@@ -622,23 +644,57 @@ fn encode_checked(
     }
 }
 
-/// The tail every unknown-mnemonic complaint carries. A name the
-/// dispatch has no arm for is either a typo or an instruction the
-/// playground does not implement, and the student cannot tell which.
-const UNKNOWN_MNEMONIC_HINT: &str =
-    "check the spelling, or look it up in the instruction reference to see \
-     whether the playground implements it";
-
-/// GAS's complaint about a mnemonic it does not know. GAS lowercases the
-/// name and echoes the line with the spaces after its commas squeezed out;
-/// the first line repeats it exactly so it reads the same here as on the
-/// course servers. The nearest supported spellings are the web explainer's
-/// to add: the name table would cost the wasm about 2 KB compressed, and
-/// nothing else in it needs one.
+/// GAS's complaint about a mnemonic it does not know, then the playground's.
+/// GAS lowercases the name and echoes the line with the spaces after its
+/// commas squeezed out; the first line repeats it exactly so it reads the same
+/// here as on the course servers. A name the dispatch has no arm for is either
+/// a typo or an instruction the playground does not implement; `mistake` looks
+/// for the name a typo stands for.
 fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     let echo = gas_echo(mnemonic, operands);
-    let mnemonic = mnemonic.to_ascii_lowercase();
-    asm_error(ln, &format!("unknown mnemonic `{mnemonic}' -- `{echo}'\n{UNKNOWN_MNEMONIC_HINT}"))
+    // GAS reads the name up to the first mark: `printf(x0)` is a `printf`.
+    let end = mnemonic.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$' | ':' | '-')));
+    let (mnemonic, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
+    let name = mnemonic.to_ascii_lowercase();
+    if mark == "," && !operands.is_empty() {
+        let advice = if is_mnemonic(&name) {
+            format!("no comma goes after the instruction's name: write `{name} {operands}`")
+        } else {
+            format!("a name gets its value with an `=`: write `{mnemonic} = {operands}`")
+        };
+        return asm_error(ln, &format!("unexpected comma after the mnemonic name `{name}' -- `{echo}'\n{advice}"));
+    }
+    if name == "define" && operands.starts_with('(') {
+        return asm_error(
+            ln,
+            &format!(
+                "unknown mnemonic `{name}' -- `{echo}'\na `define` needs its bracket right after it, with no blank \
+                 between: write `define{operands}`"
+            ),
+        );
+    }
+    asm_error(
+        ln,
+        &format!(
+            "unknown mnemonic `{name}' -- `{echo}'\nThere is no instruction called `{mnemonic}` here. Check the \
+             spelling, or look it up in the instruction reference"
+        ),
+    )
+}
+
+/// Whether an instruction has this name here.
+pub(crate) fn is_mnemonic(word: &str) -> bool {
+    !word.is_empty() && SUPPORTED_MNEMONICS.iter().any(|name| name.eq_ignore_ascii_case(word))
+}
+
+/// The refusal of a line whose first word is no instruction, which GAS gives
+/// in any section.
+pub(crate) fn check_mnemonic(line: &str, ln: usize) -> Result<(), EmuError> {
+    let (mnemonic, operands) = split_mnemonic(line);
+    if is_mnemonic(mnemonic) {
+        return Ok(());
+    }
+    Err(unknown_mnemonic(mnemonic, operands, ln))
 }
 
 /// A line as GAS quotes it back after an error: the mnemonic lowercased, no
@@ -657,13 +713,16 @@ fn gas_echo(mnemonic: &str, operands: &str) -> String {
                 continue;
             }
         }
-        rest = &rest[c.len_utf8()..];
+        // Text in quotes keeps its blanks.
+        let quoted = if c == '"' { rest[1..].find('"').map(|end| end + 2) } else { None };
+        let (text, after) = rest.split_at(quoted.unwrap_or(c.len_utf8()));
+        rest = after;
         if !c.is_whitespace() {
-            echo.push(c);
+            echo.push_str(text);
             continue;
         }
         rest = rest.trim_start();
-        if echo.ends_with(is_word) && rest.starts_with(is_word) {
+        if echo.ends_with(is_word) && rest.starts_with(|c| is_word(c) || c == '"') {
             echo.push(' ');
         }
     }
@@ -747,10 +806,32 @@ pub(crate) fn undefined_label(ln: usize, target: &str) -> EmuError {
     asm_error(
         ln,
         &format!(
-            "undefined reference to `{target}'\nno line defines `{target}:`: check the \
-             spelling, and check that the label line ends with a `:`"
+            "undefined reference to `{target}'\nThere is no `{target}` in this program. Check the spelling, and \
+             that the line it names starts with `{target}:`"
         ),
     )
+}
+
+/// GAS rejects a redefined label; a last-wins insert would send branches to
+/// whichever copy comes later. The first line is its wording, quotes included.
+pub(crate) fn defined_twice(ln: usize, name: &str, first: usize) -> EmuError {
+    asm_error(
+        ln,
+        &format!(
+            "symbol `{name}' is already defined\n`{name}` first appears on line {first}, and a name stands for one \
+             line of the whole program: give this one another name"
+        ),
+    )
+}
+
+/// A name nothing defines in the number an instruction takes, or after a lone
+/// `/`, which GAS takes for a division.
+pub(crate) fn undefined_symbol(ln: usize, name: &str, number: &str) -> EmuError {
+    if let Some(at) = number.find(name).filter(|at| number[..*at].trim_end().ends_with('/')) {
+        let comment = COMMENT.replace("{a}", &number[at..]);
+        return asm_error(ln, &format!("invalid operands (*ABS* and *UND* sections) for `/'\n{comment}"));
+    }
+    asm_error(ln, &format!("undefined symbol {name} used as an immediate value\n{}", NO_NAME.replace("{a}", name)))
 }
 
 /// A selector the dispatch cannot produce reached an encoder. No source
@@ -811,14 +892,14 @@ mod tests {
 
     #[test]
     fn a_bare_program_with_no_start_label_is_refused_at_line_0() {
-        let no_main = "no line defines `main:`";
+        let no_main = "no line here is called that";
         for (source, fragment) in [
             ("", no_main),
             ("mov x0, 1\n", no_main),
             ("// _start:\nmov x0, 1\n", no_main),
             ("mov x0, 1 ; _start:\n", no_main),
             ("/* _start: */\nmov x0, 1\n", no_main),
-            ("main: mov x0, 1\n", "`main:` is here but not global"),
+            ("main: mov x0, 1\n", "`main` is here, but the code that starts a program cannot see it"),
         ] {
             rejects(assemble_bare(source), fragment);
             assert!(matches!(assemble_bare(source), Err(EmuError::LinkError { line: 0, .. })), "{source:?}");

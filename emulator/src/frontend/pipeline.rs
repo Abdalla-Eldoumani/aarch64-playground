@@ -300,6 +300,11 @@ impl<'a> Layout<'a> {
         })
     }
 
+    /// The first name in an expression that nothing defines.
+    fn unknown(&self, tokens: &[Token], line: usize) -> Option<String> {
+        tokens.iter().filter_map(name_of).find(|name| self.place(name, line).is_none()).map(str::to_string)
+    }
+
     /// A number a directive at `here` needs while GAS reads its line.
     fn absolute(&self, tokens: &[Token], here: Placed, line: usize) -> Result<i64, EmuError> {
         let plain = match evaluate_placed(tokens, &|name| self.place(name, line), here, line) {
@@ -351,16 +356,7 @@ impl<'a> Layout<'a> {
     /// Give a name an address. A name has one in the whole program.
     fn define(&mut self, name: &str, address: Placed, line: usize) -> Result<(), EmuError> {
         if let Some(&other) = self.label_lines.get(name) {
-            return Err(err(
-                line.max(other),
-                // The first line is GAS's own wording, quotes included.
-                &format!(
-                    "symbol `{name}' is already defined\n\
-                     `{name}:` first appears on line {}: give this one a \
-                     different name (labels are file-wide, not per-function)",
-                    line.min(other)
-                ),
-            ));
+            return Err(assembler::defined_twice(line.max(other), name, line.min(other)));
         }
         if self.symbols.contains_key(name) {
             return Err(label_and_equate(name, line));
@@ -680,7 +676,8 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
                 if let Some((target_text, dot_relative, dest)) = extract_ldr_eq_operand(tokens) {
-                    if dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line) {
+                    let value = tokens.splitn(2, |t| matches!(t.kind, TokenKind::Equals)).nth(1).unwrap_or_default();
+                    if dest.fp && !is_literal(value, pc, layout, *original_line) {
                         return Err(no_literal(prog, tokens, *original_line));
                     }
                     let here = if dot_relative { Some(pc) } else { None };
@@ -706,6 +703,9 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     if let std::collections::hash_map::Entry::Vacant(slot) =
                         pool_slots.entry((label_text, None))
                     {
+                        if let Some(name) = layout.unknown(&tokens[3..], *original_line) {
+                            return Err(assembler::undefined_label(*original_line, &name));
+                        }
                         // For its refusals: no linker can double an address.
                         let placed = try_evaluate_operand(&slot.key().0, pc, layout, *original_line)
                             .map_err(|e| assembler::name_spare(e, &stringify_tokens(tokens)))?;
@@ -897,11 +897,12 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                     // printf` would branch to garbage). The course toolchain
                     // faults at run time; here we say so while the line is known.
                     if section.kind != SectionKind::Text {
+                        assembler::check_mnemonic(&written_line(prog, tokens), *original_line)?;
                         return Err(EmuError::AssemblyError {
                             line: *original_line,
                             message: format!(
-                                "instruction in the {} section. Add a `.text` \
-                                 directive above your code",
+                                "this instruction is under `{}`, where the data goes: write `.text` on a line above \
+                                 the first instruction",
                                 section.kind.name()
                             ),
                         });
@@ -1031,8 +1032,13 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             )
                             .map_err(|e| as_written(e, &stripped))?;
                             layout.no_zero_below(tokens, *original_line)?;
-                            lower_operands(&stripped, pc, layout, *original_line)
-                                .map_err(|e| assembler::name_spare(e, &stripped))?
+                            // GAS looks the instruction up before it reads
+                            // what follows.
+                            lower_operands(&stripped, pc, layout, *original_line).map_err(|e| {
+                                assembler::check_mnemonic(&stripped, *original_line)
+                                    .err()
+                                    .unwrap_or_else(|| assembler::name_spare(e, &stripped))
+                            })?
                         };
                         encode(&line_text)
                             .or_else(|e| match address_as_zero(&line_text, tokens, layout, *original_line) {
@@ -1101,7 +1107,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
 /// The first line of what ld prints when gcc's startup code finds no
 /// `main` to call. Every missing-entry error opens with it, so the
 /// playground and the course servers say the same thing.
-const UNDEFINED_MAIN: &str = "undefined reference to `main'";
+pub(crate) const UNDEFINED_MAIN: &str = "undefined reference to `main'";
 
 /// The address execution starts at. gcc links a startup file whose
 /// `_start` calls `main`, so `main` has to be a label AND global. A program
@@ -1136,14 +1142,13 @@ pub(crate) fn undefined_main(main_is_label: bool, main_is_global: bool) -> Strin
         // A local label is invisible to the startup code in another
         // object file, so ld reports main as undefined even though the
         // label is right there.
-        "`main:` is here but not global, so the startup code \
-         cannot see it: add `.global main` on the line above `main:`"
+        "`main` is here, but the code that starts a program cannot see it: write `.global main` on the line \
+         above `main:`"
     } else if main_is_global {
-        "`.global main` is declared but no line defines \
-         the label: add `main:` above main's first instruction"
+        "`.global main` is here, but no line is called `main`: write `main:` above main's first instruction"
     } else {
-        "no line defines `main:`, where every program starts: add `.global main` \
-         and then `main:` above the first instruction"
+        "every program starts at `main`, and no line here is called that: write `.global main` and then `main:` \
+         above the first instruction"
     };
     format!("{UNDEFINED_MAIN}\n{guidance}")
 }
@@ -1165,17 +1170,29 @@ fn extract_ldr_eq_operand(
     if !mn.eq_ignore_ascii_case("ldr") {
         return None;
     }
-    // tokens: ident(ldr), ident(reg), comma, equals, ...
-    let (TokenKind::Ident(reg), TokenKind::Comma, TokenKind::Equals) =
-        (&tokens[1].kind, &tokens[2].kind, &tokens[3].kind)
+    // tokens: ident(ldr), ident(reg), comma, equals, ... GAS takes a `#`
+    // before the `=`.
+    let hash = usize::from(matches!(tokens[3].kind, TokenKind::Hash));
+    let (TokenKind::Ident(reg), TokenKind::Comma, Some(TokenKind::Equals)) =
+        (&tokens[1].kind, &tokens[2].kind, tokens.get(3 + hash).map(|t| &t.kind))
     else {
         return None;
     };
     let dest = parse_ldr_dest(reg).filter(|dest| dest.opc < 2)?;
     // The operand text is everything after the '='; stringify tokens.
-    let operand = &tokens[4..];
+    let operand = &tokens[4 + hash..];
+    if operand.is_empty() || runs_on(operand) {
+        return None;
+    }
     let dot_relative = operand.iter().any(|t| matches!(t.kind, TokenKind::Dot));
     Some((stringify_tokens(operand), dot_relative, dest))
+}
+
+/// Whether an operand is over before its tokens are: `fmt / the text`, which
+/// `assembler::check_line` refuses.
+fn runs_on(tokens: &[Token]) -> bool {
+    let is_name = |t: &Token| matches!(t.kind, TokenKind::Ident(_) | TokenKind::IntLit(_));
+    tokens.windows(2).any(|pair| is_name(&pair[0]) && (is_name(&pair[1]) || matches!(pair[1].kind, TokenKind::Hash)))
 }
 
 /// Recognize the GAS `ldr <reg>, <label-expr>` literal-load form (no
@@ -1211,7 +1228,7 @@ fn extract_ldr_label_load(
     ) {
         return None;
     }
-    if compares(tail) || tail.iter().any(|t| matches!(t.kind, TokenKind::LBracket | TokenKind::Hash)) {
+    if runs_on(tail) || compares(tail) || tail.iter().any(|t| matches!(t.kind, TokenKind::LBracket | TokenKind::Hash)) {
         return None;
     }
     if let TokenKind::Ident(first_name) = &first.kind {
@@ -1496,7 +1513,10 @@ fn named_operand(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: 
     }
     let addresses: Vec<&Token> = tokens.iter().filter(|t| is_address(t, layout, line)).collect();
     if addresses.is_empty() {
-        return (!layout.knows(&tokens, line)).then_some(Named::Later);
+        if layout.knows(&tokens, line) {
+            return None;
+        }
+        return Some(layout.unknown(&tokens, line).map_or(Named::Later, Named::Unknown));
     }
     let value = layout.evaluate(&tokens, pc, line).ok();
     if value.is_some_and(|(_, base)| base == 0) {
@@ -1720,9 +1740,15 @@ fn rewrite_operand(
     // either form, so we emit the decimal literal without the hash.
     let body = trimmed.strip_prefix('#').unwrap_or(trimmed).trim();
     if !looks_like_expression(body, &layout.symbols) {
+        if is_plain_ident(body) && !is_register_or_shift_keyword(body) && !assembler::is_condition(body) {
+            return Err(assembler::undefined_symbol(ln, body, body));
+        }
         return Ok(trimmed.to_string());
     }
-    let value = try_evaluate_operand(body, pc, layout, ln)?;
+    let value = try_evaluate_operand(body, pc, layout, ln).map_err(|e| {
+        let unknown = lex(body, ln).ok().and_then(|tokens| layout.unknown(&tokens, ln));
+        unknown.map_or(e, |name| assembler::undefined_symbol(ln, &name, body))
+    })?;
     Ok(value.map_or(trimmed.to_string(), |value| in_place(value, pc).to_string()))
 }
 

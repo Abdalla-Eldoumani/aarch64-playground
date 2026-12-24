@@ -24,6 +24,10 @@ enum Kind {
     Value,
     /// A number GNU as does not know yet on this line.
     Later,
+    /// A name nothing defines.
+    Unknown,
+    /// x31, w40, d32: a register's letter with a number past the last one.
+    NoSuch,
     /// A bracketed address, a vector operand, a register list, a shift.
     Other,
 }
@@ -46,7 +50,7 @@ impl Kind {
     }
 
     fn is_number(self) -> bool {
-        matches!(self, Kind::Value | Kind::Later | Kind::Label)
+        matches!(self, Kind::Value | Kind::Later | Kind::Label | Kind::Unknown)
     }
 }
 
@@ -57,46 +61,65 @@ pub(crate) enum Named {
     /// how far it is from the start of its section, or 0 where it is left to
     /// ld. `None` for arithmetic no address can have done to it.
     Address(Option<u64>),
-    /// A number that needs a name from further down, or one nothing defines.
+    /// A number that needs a name from further down.
     Later,
+    /// The first name in it that nothing defines.
+    Unknown(String),
 }
 
 /// The operand slots of each instruction whose operands follow one pattern;
 /// add, sub and the logical operations have rules of their own below.
 /// `z`: a register, all of them one width. `a`: a register of either width.
 /// `x`, `w`: a register of that width. `s`: a register like `z`, or a
-/// number. `n`: a number, which may be left out. `r`: a general or a SIMD&FP
-/// register. `v`: a general register or a vector. `m`: an address. `.`: left
-/// to the encoder.
+/// number. `n`: a number. `r`: a general or a SIMD&FP register. `f`: a SIMD&FP
+/// register, all of them one width. `v`: a general register or a vector.
+/// `g`: the same, whatever the width. `m`: an address, which a number can
+/// follow. `l`: a label. `c`: a condition. `i`: a number of the encoder's.
+/// `.`: left to the encoder. `o`: a number that may be left out. `*`: the
+/// encoder takes the rest.
 /// The commonest instructions stand first, since each line of a program is
 /// looked for from the top.
 const SLOTS: &[(&str, &str)] = &[
-    ("b bl", "."),
+    ("b bl", "l"),
     ("ldr str ldur stur", "rm"),
     ("ldp stp ldnp stnp", "rrm"),
-    ("adc adcs sbc sbcs mul mneg udiv sdiv csel csinc csinv csneg lslv lsrv asrv rorv", "zzz"),
+    ("adc adcs sbc sbcs mul mneg udiv sdiv lslv lsrv asrv rorv", "zzz"),
+    ("csel csinc csinv csneg", "zzzc"),
     ("madd msub", "zzzz"),
     ("smull umull smnegl umnegl", "xww"),
     ("smaddl smsubl umaddl umsubl", "xwwx"),
     ("smulh umulh", "xxx"),
-    ("cinc cinv cneg clz cls rbit rev rev16 rev32 ngc ngcs", "zz"),
-    ("cset csetm cbz cbnz movz movk movn umov smov", "z"),
-    ("tbz tbnz", "zn"),
+    ("clz cls rbit rev rev16 rev32 ngc ngcs", "zz"),
+    ("cinc cinv cneg", "zzc"),
+    ("cset csetm", "zc"),
+    ("cbz cbnz", "zl"),
+    ("umov smov", "z."),
+    ("movz movk movn", "zi*"),
+    ("tbz tbnz", "znl"),
     ("lsl lsr asr ror", "zzs"),
     ("extr", "zzzn"),
     ("ubfx sbfx bfi bfxil ubfiz sbfiz", "zznn"),
     ("bfc", "znn"),
-    ("ccmp ccmn", "zsn"),
+    ("ccmp ccmn", "zsnc"),
     ("sxtb sxth uxtb uxth uxtw", "aw"),
     ("sxtw", "xw"),
-    ("br blr adr adrp", "x"),
+    ("br blr", "x"),
+    ("adr", "xl"),
+    ("adrp", "x."),
     ("ldrb strb ldrh strh ldurb sturb ldurh sturh", "wm"),
     ("ldrsb ldrsh ldursb ldursh", "am"),
     ("ldrsw ldursw", "xm"),
     ("ldpsw", "xxm"),
     ("ld1 ld2 ld3 ld4 st1 st2 st3 st4 ld1r ld2r ld3r ld4r", ".m"),
-    ("scvtf ucvtf", ".rn"),
-    ("fcvtzs fcvtzu fcvtns fcvtnu fcvtas fcvtau fcvtms fcvtmu fcvtps fcvtpu", "r.n"),
+    ("fadd fsub fmul fdiv fnmul fmax fmin fmaxnm fminnm", "fff"),
+    ("fmadd fmsub fnmadd fnmsub", "ffff"),
+    ("fneg fabs fsqrt frinta frinti frintm frintn frintp frintx frintz", "ff"),
+    ("fcvt", "gg"),
+    ("fcsel", "fffc"),
+    ("fccmp fccmpe", "ffnc"),
+    ("scvtf ucvtf", "gro"),
+    ("fcvtzs fcvtzu", "rgo"),
+    ("fcvtns fcvtnu fcvtas fcvtau fcvtms fcvtmu fcvtps fcvtpu", "rg"),
     ("dup ins", ".v"),
     (
         "shl sshr ushr ssra usra srshr urshr srsra ursra sli sri sqshl uqshl sqshlu sshll sshll2 ushll ushll2 \
@@ -121,6 +144,25 @@ const FIRST_REGISTER: &[(&str, &str)] = &[
     ("neg rev", UNEXPECTED_REGISTER),
 ];
 
+/// GNU as words an operand that is no register of any kind by the registers
+/// the instruction has a form for there, its SVE forms included. The number
+/// after a name is the operand's.
+const NO_REGISTER: &[(&str, &str)] = &[
+    (
+        "add1 mov1 fmax1 fmin1 fmaxnm1 fminnm1 scvtf1 ucvtf1 fcvtzs1 fcvtzu1",
+        "expected a register or register list",
+    ),
+    (
+        "sub1 cmp1 cmn1 neg1 and1 orr1 eor1 bic1 rev1 ldr1 str1 ldur1 stur1 ldp1 stp1 ldnp1 stnp1 fadd1 fsub1 \
+         fmul1 fdiv1 fmov1 fneg1 frinta1 frinti1 frintm1 frintn1 frintp1 frintx1 frintz1 fabs1 fsqrt1 fcvt1 \
+         fcvtns1 fcvtnu1 fcvtas1 fcvtau1 fcvtms1 fcvtmu1 fcvtps1 \
+         fcvtpu1 add2 adds2 sub2 subs2 scvtf2 ucvtf2 fmov2 fmul3",
+        "expected a register",
+    ),
+    ("neg2 negs2 mvn2 bics3 orn3 eon3", NUMBER_FOR_REGISTER),
+    ("dup2 ins2", INTEGER_OR_VECTOR),
+];
+
 // GNU as's words, without the operand number and the echo of the line.
 const INTEGER_REGISTER: &str = "expected an integer or zero register";
 const INTEGER_OR_SP: &str = "expected an integer or stack pointer register";
@@ -133,9 +175,16 @@ const NO_EXTEND: &str = "extending shift is not permitted";
 const TRAILING: &str = "unexpected characters following instruction";
 const NO_SHIFT: &str = "shift operator expected";
 const NOT_FLOAT: &str = "invalid floating-point constant";
+const NO_COMMA: &str = "comma expected between operands";
+const NO_BRACKET: &str = "']' expected";
+const NO_ADDRESS: &str = "invalid addressing mode";
 const MISMATCH: &str = "operand mismatch";
-// GNU as finds this one after it has read the line, so it quotes no line.
+// GNU as finds these after it has read the line, so it quotes no line.
 const LOGICAL_LABEL: &str = "invalid immediate";
+const NO_ARGUMENTS: &str = "{name} takes only the name of a function: what the function needs goes in x0, x1 and so on \
+     before this line, so take out `{b}`";
+const OUT_OF_RANGE: &str = "immediate out of range";
+const UNDEFINED: &str = "undefined symbol ";
 
 // The advice under them. `{name}` is the mnemonic, `{a}` and `{b}` what
 // `Line::refuse` is given beside it, `{x}` and `{w}` a register the line does
@@ -147,8 +196,24 @@ const NO_ZERO: &str = "beside a number or an extend, {name} reads register 31 as
      stand there: use a numbered register, after `mov {x}, 0` if you need the 0";
 const NO_LABEL: &str = "`{a}` is an address, and {name} needs a plain number here: write the number, \
      or a name set to one with `name = 8`";
+pub(super) const COMMENT: &str = "a comment starts with two slashes: write `// {a}`";
+pub(super) const NO_NAME: &str = "There is no `{a}` in this program. Give a number that name with a line such as \
+     `{a} = 8`, or write the number itself";
 const NOT_YET: &str = "`{a}` is no number the assembler knows on this line, and {name} needs one here: write the \
      number, or a name set to one with `name = 8` above this line";
+
+/// The instructions that read their first operand, as stores do.
+const READS_FIRST: &[(&str, &str)] =
+    &[("cmp cmn tst ccmp ccmn cbz cbnz tbz tbnz fcmp fcmpe fccmp fccmpe br blr ret", "")];
+
+fn count(operands: usize) -> String {
+    format!("{operands} operand{}", if operands == 1 { "" } else { "s" })
+}
+
+/// GNU as's words for a name it finds no number for, which quote no line.
+fn undefined(name: &str) -> String {
+    format!("{UNDEFINED}{name} used as an immediate value")
+}
 
 /// The second column of the row whose space-separated names hold `name`.
 fn row(table: &[(&'static str, &'static str)], name: &str) -> Option<&'static str> {
@@ -169,17 +234,55 @@ pub(crate) fn check_line(
     // Folded as `encode_line` folds it, so no spelling it takes slips past.
     let name = mnemonic.to_uppercase().to_ascii_lowercase();
     let line = Line { ops: split_operands(operands), name, named, ln };
-    line.low12()?;
-    line.one_case()?;
-    match line.name.as_str() {
-        "add" | "adds" | "sub" | "subs" | "cmp" | "cmn" | "neg" | "negs" => line.arithmetic(),
-        "and" | "ands" | "tst" | "orr" | "eor" | "bic" | "bics" | "orn" | "eon" | "mvn" => line.logical(),
-        "mov" => line.mov(),
-        "fmov" | "fcmp" | "fcmpe" => line.float(),
-        "ret" => line.count().and_then(|()| line.slots("x")),
-        "svc" | "nop" => line.count(),
-        name => row(SLOTS, name).map_or(Ok(()), |slots| line.slots(slots)),
+    line.ops.iter().position(|op| op.is_empty()).map_or_else(|| line.check(), |gap| line.gap(gap))
+}
+
+/// Where an operand is over and something else goes on: a word after a word,
+/// or anything at all after a register.
+fn runs_on(op: &str) -> Option<usize> {
+    let bytes = op.as_bytes();
+    // Nearly every operand is one word, or an address.
+    let goes_on = |b: &u8| matches!(b, b' ' | b'\t' | b'#' | b'(' | b':' | b'/');
+    let is_address = op.starts_with('[') && op.trim_end_matches('!').ends_with(']');
+    if is_address || !bytes.iter().skip(1).any(goes_on) || op.trim_start_matches('#').starts_with(':') {
+        return None;
     }
+    let (keyword, _) = split_keyword(op);
+    let mut at = if is_modifier(op, false) { keyword.len() } else { 0 };
+    // What was read last: a whole value or not, and whether it was a register.
+    let (mut whole, mut register, mut slash) = (false, false, None);
+    while at < bytes.len() {
+        let (from, c, rest) = (at, bytes[at], &op[at..]);
+        let word = rest.find(|c| !is_word(c)).unwrap_or(rest.len());
+        let closes = match c {
+            b'[' => Some(']'),
+            b'(' => Some(')'),
+            b'{' => Some('}'),
+            b'"' => Some('"'),
+            _ => None,
+        };
+        at += match closes {
+            Some(end) => rest.rfind(end).map_or(rest.len(), |end| end + 1),
+            None if c == b'\'' => {
+                crate::frontend::lexer::parse_char_literal(rest, 0).map_or(rest.len(), |(_, len)| len)
+            }
+            None => word.max(rest.chars().next().map_or(1, char::len_utf8)),
+        };
+        let touches = from > 0 && !bytes[from - 1].is_ascii_whitespace();
+        // A lane is part of its register, and a `!` of its address.
+        let lane = c == b'[' && whole && !register && touches;
+        if c.is_ascii_whitespace() || lane || c == b'!' && op[..from].ends_with(']') {
+            continue;
+        }
+        let value = word > 0 || closes.is_some() || c == b'\'';
+        if whole && (value || register || matches!(c, b'#' | b':' | b')' | b']')) {
+            return slash.or(Some(from));
+        }
+        slash = if value { slash } else { (c == b'/').then_some(from) };
+        whole = value;
+        register = word > 0 && parse_register(&rest[..word], 0).is_ok();
+    }
+    None
 }
 
 /// Whether an operand is a shift or an extend: `lsl 2`, `sxtw`. After the
@@ -199,6 +302,90 @@ struct Line<'a> {
 }
 
 impl Line<'_> {
+    fn check(&self) -> Result<(), EmuError> {
+        self.low12()?;
+        self.one_case()?;
+        match self.name.as_str() {
+            "add" | "adds" | "sub" | "subs" => self.takes(2, 3).and_then(|()| self.arithmetic()),
+            "and" | "ands" | "orr" | "eor" | "bic" | "bics" | "orn" | "eon" => {
+                self.takes(2, 3).and_then(|()| self.logical())
+            }
+            "cmp" | "cmn" | "neg" | "negs" => self.takes(1, 2).and_then(|()| self.arithmetic()),
+            "tst" | "mvn" => self.takes(1, 2).and_then(|()| self.logical()),
+            "mov" => self.takes(1, 2).and_then(|()| self.mov()),
+            "fmov" | "fcmp" | "fcmpe" => self.takes(1, 2).and_then(|()| self.float()),
+            "ret" if !self.ops.is_empty() => self.count().and_then(|()| self.slots("x")),
+            "svc" | "nop" => self.count(),
+            name => match row(SLOTS, name) {
+                Some(slots) => self.slots(slots),
+                None if bcond_condition(&name.to_uppercase()).is_some() => self.slots("l"),
+                None => Ok(()),
+            },
+        }
+    }
+
+    /// Operand `i` is empty: `mov x0,, 5`, or a line cut off at its comma. A
+    /// mistake before it on the line comes first.
+    fn gap(&self, i: usize) -> Result<(), EmuError> {
+        let refused = self.check();
+        let mut words = refused.as_ref().err().map(|e| e.to_string()).unwrap_or_default();
+        words = words.split_once(": ").map_or("", |(_, message)| message.lines().next().unwrap_or("")).to_string();
+        let counted = words.split_once(" at operand ").and_then(|(_, after)| after.split(' ').next()?.parse().ok());
+        if !words.starts_with(TRAILING) && counted.is_some_and(|operand: usize| operand <= i) {
+            return refused;
+        }
+        let (too_many, too_few) = match i {
+            0 => ("no comma goes after the instruction's name", "between the instruction's name and the comma"),
+            _ if i + 1 == self.ops.len() => ("nothing comes after the last comma", "after the last comma"),
+            _ => ("one comma goes between two operands", "between the two commas"),
+        };
+        let ops = self.ops.iter().copied().filter(|op| !op.is_empty()).collect();
+        let short = Line { ops, name: self.name.clone(), named: self.named, ln: self.ln };
+        let advice = if !short.ops.is_empty() && short.check().is_ok() {
+            format!("{too_many}: write `{} {}`", short.name, short.ops.join(", "))
+        } else {
+            format!("something is missing {too_few}")
+        };
+        if let Some((words, operand)) = self.gap_words(i) {
+            return self.refuse(words, operand, &advice, "", "");
+        }
+        if i == 0 {
+            let words = format!("unexpected comma after the mnemonic name `{}'", self.name);
+            return self.refuse(&words, 0, &advice, "", "");
+        }
+        // GNU as takes a lone `fcmp d0,`.
+        if self.name.starts_with("fcmp") {
+            words.clear();
+        } else if !words.is_empty() {
+            words.push('\n');
+        }
+        asm_err(self.ln, &format!("{words}{advice}"))
+    }
+
+    /// What GNU as says when operand `i` is empty, and the operand it counts,
+    /// where that hangs on the operand's place alone.
+    fn gap_words(&self, i: usize) -> Option<(&'static str, usize)> {
+        let before = i.checked_sub(1).map(|i| self.ops[i])?;
+        if parse_vec_operand(self.ops[0]).is_some() {
+            return None;
+        }
+        if self.name.starts_with(['l', 's']) && before.strip_suffix(']').is_some_and(|op| !op.contains(',')) {
+            return Some(("invalid expression in the address", i));
+        }
+        let slot = row(SLOTS, &self.name).and_then(|slots| slots.as_bytes().get(i));
+        let words = match (self.name.as_str(), i, slot) {
+            ("add" | "adds" | "sub" | "subs" | "and" | "orr" | "eor" | "bic", 2, _) => "bad expression",
+            ("cmp" | "cmn" | "mov" | "movz" | "movn" | "movk" | "adrp", 1, _) => "bad expression",
+            ("ands", 2, _) | ("tst", 1, _) => "integer register expected in the extended/shifted operand register",
+            ("fmov", 1, _) => NOT_FLOAT,
+            ("fcmp" | "fcmpe", 1, _) if self.ops.len() > 2 => TRAILING,
+            ("ldr" | "str", 1, _) | ("ldp" | "stp" | "ldnp" | "stnp", 2, _) | (_, _, Some(b'm')) => "invalid address",
+            (_, _, Some(b's' | b'n' | b'o')) => "missing immediate expression",
+            _ => return None,
+        };
+        Some((words, i + 1))
+    }
+
     fn kind(&self, op: &str) -> Kind {
         let op = op.trim();
         if is_sp_name(op) {
@@ -212,6 +399,7 @@ impl Line<'_> {
                 Ok((31, x)) => return Kind::Zero { x },
                 Ok((_, x)) => return Kind::Gpr { x },
                 Err(_) if parse_fp_register(op, self.ln).is_ok() => return Kind::Fp,
+                Err(_) if op.starts_with(['v', 'V']) => return Kind::Other,
                 Err(_) => {}
             }
         }
@@ -222,8 +410,10 @@ impl Line<'_> {
         } else {
             match (self.named)(op) {
                 Some(Named::Address(_)) => Kind::Label,
-                _ if register || parse_vec_operand(op).is_some() => Kind::Other,
+                _ if register => Kind::NoSuch,
+                _ if parse_vec_operand(op).is_some() => Kind::Other,
                 Some(Named::Later) => Kind::Later,
+                Some(Named::Unknown(_)) => Kind::Unknown,
                 None => Kind::Value,
             }
         }
@@ -236,7 +426,7 @@ impl Line<'_> {
         let advice = advice.replace("{name}", &format!("`{}`", self.name)).replace("{a}", a).replace("{b}", b);
         let spare = |x| spare_register(&self.ops, x);
         let advice = advice.replace("{x}", &spare(true)).replace("{w}", &spare(false));
-        if words == LOGICAL_LABEL {
+        if matches!(words, LOGICAL_LABEL | OUT_OF_RANGE) || words.starts_with(UNDEFINED) {
             return asm_err(self.ln, &format!("{words}\n{advice}"));
         }
         let at = if operand > 0 { format!(" at operand {operand}") } else { String::new() };
@@ -250,18 +440,239 @@ impl Line<'_> {
         matches!((self.named)(label), Some(Named::Address(n)) if n.is_none_or(holds))
     }
 
-    /// A number or an address as operand `i`, which has to be a register.
-    fn no_number(&self, i: usize, x: bool) -> Result<(), EmuError> {
-        let number = self.ops[i].trim_start_matches('#');
+    /// The words GNU as has for operand `i` when it is no register.
+    fn register_words(&self, i: usize) -> &'static str {
+        let first = if i == 0 { row(FIRST_REGISTER, &self.name) } else { None };
+        row(NO_REGISTER, &format!("{}{}", self.name, i + 1)).or(first).unwrap_or(if self.name.starts_with('f') {
+            "expected a scalar SIMD or floating-point register"
+        } else {
+            INTEGER_REGISTER
+        })
+    }
+
+    /// The line with `op` as operand `i`.
+    fn with(&self, i: usize, op: &str) -> String {
+        format!("{} {}", self.name, [&self.ops[..i], &[op], &self.ops[i + 1..]].concat().join(", "))
+    }
+
+    /// The first `all` operands have to be there, and the first `registers`
+    /// of them to be registers. GNU as reads a line up to its first mistake.
+    fn takes(&self, registers: usize, all: usize) -> Result<(), EmuError> {
+        if self.ops.first().is_some_and(|op| parse_vec_operand(op).is_some()) {
+            return Ok(()); // a vector form, with operands of its own
+        }
+        for i in 0..all {
+            let Some(op) = self.ops.get(i) else { return self.missing(i, all) };
+            self.over(i, all, all, false)?;
+            if i < registers && self.is_stray(op) {
+                return self.no_register(i, all, None);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an operand is no register of any kind.
+    fn is_stray(&self, op: &str) -> bool {
+        let kind = self.kind(op);
+        kind.is_number() || kind == Kind::NoSuch || kind == Kind::Other && op.starts_with(['[', '=', '#'])
+    }
+
+    /// Operand `i`, of the `all` it takes and the `most` it can, is over before
+    /// its text is. GNU as reads the `/` after a `number` as a division.
+    fn over(&self, i: usize, all: usize, most: usize, number: bool) -> Result<(), EmuError> {
+        let op = self.ops[i];
+        let Some(at) = runs_on(op) else { return Ok(()) };
+        let (kept, rest) = (op[..at].trim_end(), &op[at..]);
+        let text = rest.trim_start_matches(['/', '#', ' ']);
+        let (words, operand) = match rest.as_bytes()[0] {
+            b'/' if number && self.kind(kept).is_x().is_none() => (NOT_CONSTANT, i + 1),
+            _ if i + 1 < most => (NO_COMMA, i + 2),
+            _ => (TRAILING, i + 1),
+        };
+        if rest == ":" {
+            let advice = "a colon goes after a name only where its line starts: write `{a}`";
+            return self.refuse(words, operand, advice, &self.with(i, kept), "");
+        }
+        // The number that moves the register of an address after the access.
+        let moves = kept.ends_with(']') && self.name.starts_with(['l', 's']) && parse_immediate(rest, self.ln).is_ok();
+        if moves {
+            let advice = "a comma is missing after `{a}`: write `{b}`";
+            return self.refuse(words, operand, advice, kept, &self.with(i, &format!("{kept}, {rest}")));
+        }
+        if rest.starts_with(['/', '#']) || i + 1 == self.ops.len() && i + 1 >= all && text.contains(' ') {
+            return self.refuse(words, operand, COMMENT, text, "");
+        }
+        if i + 1 < all {
+            let advice = "a comma is missing after `{a}`: write `{b}`";
+            return self.refuse(words, operand, advice, kept, &self.with(i, &format!("{kept}, {rest}")));
+        }
+        let over = "the instruction is over after `{a}`: take out `{b}`";
+        self.refuse(words, operand, if self.name == "bl" { NO_ARGUMENTS } else { over }, kept, rest)
+    }
+
+    /// Operand `i` of the `all` it takes is not there.
+    fn missing(&self, i: usize, all: usize) -> Result<(), EmuError> {
+        if let Some(line) = self.first_twice(i, all) {
+            let advice = "{name} takes three operands, the first for the result: write `{a}`";
+            return self.refuse(NO_COMMA, i + 1, advice, &line, "");
+        }
+        let words = match self.name.as_str() {
+            name if name.starts_with('b') && all == 1 && name != "br" && name != "blr" => "invalid address",
+            _ if i == 0 => self.register_words(0),
+            _ => NO_COMMA,
+        };
+        let advice = "{name} takes {a}, and this line has {b}: the instruction reference shows what goes where";
+        self.refuse(words, i + 1, advice, &count(all), &i.to_string())
+    }
+
+    /// `add w20, 1` as `add w20, w20, 1`, where the first operand holds the
+    /// result and the first value both.
+    fn first_twice(&self, i: usize, all: usize) -> Option<String> {
+        let &[first, second] = &self.ops[..] else { return None };
+        let (to, value) = (self.kind(first), self.kind(second));
+        let number = matches!(self.name.as_str(), "add" | "adds" | "sub" | "subs" | "lsl" | "lsr" | "asr" | "ror");
+        let registers = to.is_x().is_some() && to.is_x() == value.is_x() && !value.is_sp() || to == Kind::Fp && value == to;
+        let one_kind = matches!(row(SLOTS, &self.name), None | Some("zzz" | "fff" | "zzs"));
+        let fits = registers || number && to.is_x().is_some() && value == Kind::Value;
+        (all == 3 && i > 0 && one_kind && fits).then(|| self.with(0, &format!("{first}, {first}")))
+    }
+
+    /// Operand `i` is no register, and the instruction takes nothing else
+    /// there. `x` is the width it wants, when it wants one.
+    fn no_register(&self, i: usize, all: usize, x: Option<bool>) -> Result<(), EmuError> {
+        let (op, words) = (self.ops[i], self.register_words(i));
+        let kind = self.kind(op);
+        // The line is an operand short, and this one is its last.
+        if let Some(line) = self.first_twice(i, all) {
+            let advice = "{name} takes three operands, the first for the result: write `{a}`";
+            return self.refuse(words, i + 1, advice, &line, "");
+        }
+        if matches!(kind, Kind::NoSuch | Kind::Unknown) {
+            return self.no_such_register(words, i + 1, op);
+        }
+        if self.name.contains('p') && self.name.starts_with(['l', 's']) && op.starts_with('[') {
+            let advice = "{name} takes two registers and then the address: a second one goes before `{a}`";
+            return self.refuse(words, i + 1, advice, op, "");
+        }
+        let is_name = op.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+        if matches!(self.name.as_str(), "br" | "blr") && is_name && kind != Kind::Fp {
+            let advice = "{name} takes a register with an address in it: to go to a name, write `{b} {a}`";
+            return self.refuse(words, i + 1, advice, op, self.name.trim_end_matches('r'));
+        }
+        if let ([address, register], 0) = (&self.ops[..], i) {
+            let swapped = address.starts_with('[') && self.kind(register).is_x().is_some();
+            if swapped && self.name.starts_with("st") {
+                let advice = "{name} takes the register first and the address after it: write `{a}`";
+                return self.refuse(words, 1, advice, &format!("{} {register}, {address}", self.name), "");
+            }
+            if swapped && self.name == "mov" {
+                let advice = "{name} does not reach memory, and `str` does: write `{a}`";
+                return self.refuse(words, 1, advice, &format!("str {register}, {address}"), "");
+            }
+        }
+        if i == 0 && !self.name.starts_with("st") && row(READS_FIRST, &self.name).is_none() {
+            let advice = "the first operand of {name} is the register its result goes to, and `{a}` is not one";
+            return self.refuse(words, i + 1, advice, op, "");
+        }
+        if words.contains("floating-point") || self.name.starts_with('f') && !self.name.starts_with("fmov") {
+            let advice = "{name} takes a floating-point register there, and `{a}` is not one: load the value \
+                 into one first";
+            return self.refuse(words, i + 1, advice, op, "");
+        }
+        if self.ops.len() < all {
+            let advice = "{name} takes {a}, and this line has {b}: the instruction reference shows what goes where";
+            return self.refuse(words, i + 1, advice, &count(all), &self.ops.len().to_string());
+        }
+        self.through_register(words, i, x)
+    }
+
+    /// A general register where a SIMD&FP one goes.
+    fn no_fp_register(&self, i: usize, op: &str) -> Result<(), EmuError> {
+        let words = match (i, self.register_words(i)) {
+            (0, words) if !words.contains("floating-point") => UNEXPECTED_REGISTER,
+            (2, _) if self.name == "fmul" => UNEXPECTED_REGISTER,
+            (_, words) => words,
+        };
+        let advice = "`{a}` holds a whole number, and {name} takes a floating-point register there: `scvtf` turns \
+             one into the other, as in `scvtf d16, {x}`";
+        self.refuse(words, i + 1, advice, op, "")
+    }
+
+    /// Operand `i` is where a branch goes, or the address adr takes.
+    fn label(&self, i: usize) -> Result<(), EmuError> {
+        let op = self.ops[i];
+        let words = match op.bytes().next() {
+            None => "invalid address",
+            Some(b'[') => "invalid pc-relative address",
+            Some(b'=') if i > 0 => "invalid use of \"=immediate\"",
+            _ if self.name == "adr" => return Ok(()),
+            _ if parse_immediate(op, self.ln).is_ok_and(|n| n % 4 != 0) => "immediate value must be a multiple of 4",
+            _ => return Ok(()),
+        };
+        self.refuse(words, i + 1, "{name} takes the name of a line there, and `{a}` is not one", op, "")
+    }
+
+    /// A register nobody has, or a name nothing defines where one goes.
+    fn no_such_register(&self, words: &str, operand: usize, op: &str) -> Result<(), EmuError> {
+        let advice = match op {
+            _ if self.kind(op) == Kind::Unknown => {
+                "There is no register called `{a}`. To give one that name, write a line such as \
+                 `define({a}, w19)` above"
+            }
+            "x31" | "w31" | "X31" | "W31" => {
+                "There is no register called `{a}`. Write xzr or wzr for the register that is always 0, and sp \
+                 for the stack pointer"
+            }
+            _ if op.starts_with(['x', 'w', 'X', 'W']) => {
+                "There is no register called `{a}`. The numbers stop at 30: x0 to x30, or w0 to w30 for 32 bits"
+            }
+            _ => "There is no register called `{a}`. The numbers of these stop at 31",
+        };
+        self.refuse(words, operand, advice, op, "")
+    }
+
+    /// A number, an address, or what is in memory as operand `i`, which has to
+    /// be a register: it goes into one first.
+    fn through_register(&self, words: &str, i: usize, x: Option<bool>) -> Result<(), EmuError> {
+        let op = self.ops[i];
+        if self.kind(op) == Kind::Unknown {
+            return self.no_such_register(words, i + 1, op);
+        }
+        if self.name == "ret" {
+            let advice = if parse_immediate(op, self.ln).is_ok() {
+                "{name} stands alone: what a function gives back goes in w0 before it, as in `mov w0, {a}`"
+            } else {
+                "{name} stands alone: take out `{a}`"
+            };
+            return self.refuse(words, i + 1, advice, op, "");
+        }
+        let x = x.or_else(|| self.ops.iter().find_map(|op| self.kind(op).is_x())).unwrap_or(false);
         let spare = if x { "{x}" } else { "{w}" };
+        let number = op.trim_start_matches('#');
         // mov takes 16 bits, and `=` any number or address.
         let fits_mov = self.kind(number) != Kind::Label
             && parse_immediate(number, self.ln).map_or(true, |n| (-0x1_0000..0x1_0000).contains(&n));
-        let (load, sign) = if fits_mov { ("mov", "") } else { ("ldr", "=") };
-        let advice = "{name} takes a register, not a number: write `{a}`, then `{b}`";
-        let operands = [&self.ops[..i], &[spare], &self.ops[i + 1..]].concat().join(", ");
-        let first = format!("{load} {spare}, {sign}{number}");
-        self.refuse(NUMBER_FOR_REGISTER, i + 1, advice, &first, &format!("{} {operands}", self.name))
+        if self.name == "mov" && op.starts_with(['[', '=']) {
+            let advice = "{name} copies a register or a number: write `{a}`";
+            return self.refuse(words, i + 1, advice, &format!("ldr {}, {op}", self.ops[0]), "");
+        }
+        let too_big =
+            format!("`{number}` is too big for {{name}}, which takes a number up to 4095: write `{{a}}`, then `{{b}}`");
+        let (advice, first) = match op.as_bytes() {
+            _ if words == OUT_OF_RANGE => (
+                too_big.as_str(),
+                if fits_mov { format!("mov {spare}, {number}") } else { format!("ldr {spare}, ={number}") },
+            ),
+            [b'[', ..] => {
+                ("only a load, such as `ldr`, reads memory: write `{a}`, then `{b}`", format!("ldr {spare}, {op}"))
+            }
+            [b'=', ..] => ("only `ldr` takes an `=`: write `{a}`, then `{b}`", format!("ldr {spare}, {op}")),
+            _ => (
+                "{name} takes a register there, not a number: write `{a}`, then `{b}`",
+                if fits_mov { format!("mov {spare}, {number}") } else { format!("ldr {spare}, ={number}") },
+            ),
+        };
+        self.refuse(words, i + 1, advice, &first, &self.with(i, spare))
     }
 
     /// `sp` where the instruction has no form for it.
@@ -278,6 +689,26 @@ impl Line<'_> {
              one width: write them all as x registers (`sxtw {x}, {w}` first widens a signed value), \
              or all as w registers";
         self.refuse(MISMATCH, 0, advice, x, w)
+    }
+
+    /// A double beside a float, as `op` is beside the first operand.
+    fn one_precision(&self, op: &str) -> Result<(), EmuError> {
+        let first = self.ops[0];
+        let (a, b) = if first.starts_with(['d', 'D']) { (first, op) } else { (op, first) };
+        if !(a.starts_with(['d', 'D']) && b.starts_with(['s', 'S'])) {
+            return Ok(()); // one precision, or a half the encoder reads
+        }
+        let advice = "`{b}` holds a float and `{a}` a double, and {name} works on one kind: `fcvt` turns one into \
+             the other, as in `fcvt d1, s1`";
+        self.refuse(MISMATCH, 0, advice, a, b)
+    }
+
+    /// The name in an operand that nothing defines.
+    fn unknown(&self, op: &str) -> String {
+        match (self.named)(op) {
+            Some(Named::Unknown(name)) => name,
+            _ => op.to_string(),
+        }
     }
 
     /// The same register in the other width: x19 for w19, wzr for xzr, and
@@ -331,6 +762,9 @@ impl Line<'_> {
     /// The instructions with one operand at most.
     fn count(&self) -> Result<(), EmuError> {
         let takes = usize::from(self.name != "nop");
+        if let Some(text) = self.ops.first().filter(|op| op.starts_with(['/', '#']) && self.name == "ret") {
+            return self.refuse(INTEGER_REGISTER, 1, COMMENT, text.trim_start_matches(['/', '#', ' ']), "");
+        }
         if self.name == "ret" && self.ops.first().is_some_and(|op| self.kind(op).is_x().is_none()) {
             return Ok(()); // the encoder's to refuse
         }
@@ -338,7 +772,10 @@ impl Line<'_> {
             let advice = "{name} takes {a}: end the line there";
             return self.refuse(TRAILING, takes, advice, if takes == 0 { "no operand" } else { "one operand" }, "");
         }
-        if self.name == "svc" && self.ops.is_empty() {
+        if self.name == "svc" && !self.ops.is_empty() {
+            return self.over(0, 1, 1, false);
+        }
+        if self.name == "svc" {
             return self.refuse("missing immediate expression", 1, "write `svc 0`", "", "");
         }
         Ok(())
@@ -370,17 +807,26 @@ impl Line<'_> {
         self.refuse(words, operand, advice, label.split(']').next().unwrap_or_default().trim(), "")
     }
 
-    /// The walk over `SLOTS`. As in GNU as, an operand of the wrong kind is
-    /// named first, whatever the widths; only then do the widths have to fit.
+    /// The walk over `SLOTS`. As in GNU as, an operand that is missing or of the
+    /// wrong kind is named first, whatever the widths; only then do the widths
+    /// have to fit.
     fn slots(&self, slots: &str) -> Result<(), EmuError> {
-        if self.ops.len() < slots.trim_end_matches('n').len() {
-            return Ok(()); // the encoder says how many operands it takes
-        }
-        let first_is_fp = self.kind(self.ops[0]) == Kind::Fp;
+        let all = slots.trim_end_matches(['o', '*']).len();
+        let first_is_fp = self.ops.first().is_some_and(|op| self.kind(op) == Kind::Fp);
         // The first register of a `z` or `s` slot, which the others must match.
         let mut one_width: Option<&str> = None;
         let mut wrong_width: Option<(&str, Option<&str>)> = None;
-        for (i, (slot, op)) in slots.chars().zip(&self.ops).enumerate() {
+        for (i, slot) in slots.chars().enumerate() {
+            let Some(op) = self.ops.get(i) else {
+                if i < all {
+                    return self.missing(i, all);
+                }
+                break;
+            };
+            if slot == '*' {
+                break;
+            }
+            self.over(i, all, slots.trim_end_matches('*').len(), matches!(slot, 'n' | 'o' | 's'))?;
             if slot == 'm' {
                 if self.address(i)? {
                     continue;
@@ -389,9 +835,41 @@ impl Line<'_> {
             }
             let kind = self.kind(op);
             match (slot, kind) {
-                ('n' | 's', Kind::Label) => return self.refuse(NOT_CONSTANT, i + 1, NO_LABEL, op, ""),
-                ('n' | 's', Kind::Later) => return self.refuse(NOT_CONSTANT, i + 1, NOT_YET, op, ""),
+                ('n' | 'o' | 's', Kind::Label) => return self.refuse(NOT_CONSTANT, i + 1, NO_LABEL, op, ""),
+                ('n' | 'o' | 's', Kind::Later) => return self.refuse(NOT_CONSTANT, i + 1, NOT_YET, op, ""),
+                ('n' | 'o' | 's', Kind::Unknown | Kind::NoSuch) => {
+                    return self.refuse(NOT_CONSTANT, i + 1, NO_NAME, &self.unknown(op), "");
+                }
                 ('s', Kind::Sp { .. }) => return self.refuse(NOT_CONSTANT, i + 1, NO_SP, "", ""),
+                ('n' | 'o' | 's', Kind::Other) if op.starts_with(['[', '=']) => {
+                    if slot == 's' {
+                        return self.through_register(NOT_CONSTANT, i, None);
+                    }
+                    let advice = "{name} takes a plain number there, and `{a}` is not one";
+                    return self.refuse(NOT_CONSTANT, i + 1, advice, op, "");
+                }
+                ('i', Kind::Other) => {
+                    self.not_a_value(i, true)?;
+                    continue;
+                }
+                ('i', Kind::NoSuch) => return self.no_such_register(&undefined(op), 0, op),
+                ('l', _) => {
+                    self.label(i)?;
+                    continue;
+                }
+                ('z' | 'a' | 'x' | 'w' | 'r' | 'f' | 'g' | 'v', _) if self.is_stray(op) => {
+                    let x = match slot {
+                        'x' => Some(true),
+                        'w' => Some(false),
+                        _ => None,
+                    };
+                    return self.no_register(i, all, x);
+                }
+                ('c', _) if parse_condition_allowing_nv(op, self.ln).is_err() => {
+                    let advice = "`{a}` is not a condition: write eq, ne, lt, le, gt or ge, or for unsigned \
+                         numbers lo, ls, hi or hs";
+                    return self.refuse("invalid condition", i + 1, advice, op, "");
+                }
                 // ins writes one lane, dup a whole register.
                 ('v', Kind::Sp { .. })
                     if parse_vec_operand(self.ops[0])
@@ -401,10 +879,10 @@ impl Line<'_> {
                 }
                 // scvtf's first operand is an s or d register, and a pair is two
                 // registers of one kind: anything else is another form.
-                ('r', _) if i == 1 && first_is_fp != (slots.starts_with('.') || kind == Kind::Fp) => {
+                ('r', _) if i == 1 && first_is_fp != (slots.starts_with('g') || kind == Kind::Fp) => {
                     return Ok(());
                 }
-                ('r', Kind::Sp { .. }) if i == 0 || slots.starts_with('.') => {
+                ('r', Kind::Sp { .. }) if i == 0 || slots.starts_with('g') => {
                     return self.refuse(UNEXPECTED_REGISTER, i + 1, NO_SP, "", "");
                 }
                 ('z' | 'a' | 'x' | 'w' | 'r', Kind::Sp { .. }) => return self.no_sp(i + 1),
@@ -420,19 +898,26 @@ impl Line<'_> {
                 }
                 // Below 0 is out of a shift's range, which its encoder says.
                 ('s', Kind::Value) if !op.trim_start_matches('#').starts_with('-') => continue,
-                ('.' | 'v', _) | ('r', Kind::Fp) => continue,
+                ('f', Kind::Fp) => {
+                    self.one_precision(op)?;
+                    continue;
+                }
+                ('f' | 'g', Kind::Gpr { .. } | Kind::Zero { .. } | Kind::Sp { .. }) => {
+                    return self.no_fp_register(i, op);
+                }
+                ('.' | 'c' | 'i' | 'v', _) | ('r' | 'g', Kind::Fp) => continue,
                 // A bit field can be 64 bits wide.
-                ('n', Kind::Value)
+                ('n' | 'o', Kind::Value)
                     if parse_immediate(op, self.ln)
                         .map_or(true, |n| (0..64).contains(&n) || n == 64 && slots == "zznn") =>
                 {
                     continue
                 }
-                ('n', _) => return Ok(()), // the encoder's to refuse
+                ('n' | 'o', _) => return Ok(()), // the encoder's to refuse
                 _ => {}
             }
             let Some(x) = kind.is_x() else {
-                return Ok(()); // not a register: the encoder's to refuse
+                return Ok(()); // a vector, or a form of its own
             };
             let fits = match slot {
                 'a' => true,
@@ -444,18 +929,34 @@ impl Line<'_> {
                 wrong_width = Some((op, one_width));
             }
         }
-        // GNU as names the widths last. A mistake in the operand after the
-        // slots (a condition, or adr's label, which can be called `lsl`) comes
-        // first, for the encoder to name.
-        let after = self.ops.get(slots.len()).filter(|_| wrong_width.is_some() && !slots.ends_with('m'));
-        if after.is_some_and(|op| match slots.len() {
-            1 => {
-                let is_name = op.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.');
-                self.name.starts_with("adr") && self.kind(op) == Kind::Other && !is_name
+        if let Some(more) = self.ops.get(slots.len()).filter(|_| !slots.contains(['*', 'm', '.', 'v', 'o'])) {
+            if self.name == "bl" {
+                return self.refuse(TRAILING, all, NO_ARGUMENTS, "", more);
             }
-            _ => parse_condition_allowing_nv(op, self.ln).is_err(),
-        }) {
-            return Ok(());
+            if let ("l", [a, b, to]) = (slots, &self.ops[..]) {
+                let advice = "{name} goes by the last comparison: write `{a}`, then `{b}`";
+                return self.refuse(TRAILING, all, advice, &format!("cmp {a}, {b}"), &format!("{} {to}", self.name));
+            }
+            let advice = "{name} takes {a}: take out `{b}`";
+            return self.refuse(TRAILING, all, advice, &count(all), more);
+        }
+        // From one floating-point register to another, both hold the same width.
+        if let (true, [a, b, ..]) = (slots.contains('g') && slots != "gg", &self.ops[..]) {
+            let width = |op: &str| op.as_bytes()[0].to_ascii_lowercase();
+            if self.kind(a) == Kind::Fp && self.kind(b) == Kind::Fp && width(a) != width(b) {
+                let advice = "`{a}` and `{b}` are of two widths, and {name} between two of these registers takes one: \
+                     write two d or two s registers";
+                return self.refuse(MISMATCH, 0, advice, a, b);
+            }
+        }
+        // GNU as names the widths last. A mistake in adr's label, which can be
+        // called `lsl`, comes first, for the encoder to name.
+        if wrong_width.is_some() && self.name.starts_with("adr") {
+            let label = self.ops[1];
+            let is_name = label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.');
+            if self.kind(label) == Kind::Other && !is_name {
+                return Ok(());
+            }
         }
         match wrong_width {
             Some((op, Some(first))) => self.mixed(first, op),
@@ -495,6 +996,15 @@ impl Line<'_> {
             );
             return asm_err(self.ln, &message);
         }
+        if let Some(value) = op.strip_prefix('=').filter(|_| self.name == "ldrsw" || to.starts_with(['q', 'Q'])) {
+            let message = format!(
+                "the playground reads `=` only after ldr and an x, w, s or d register: write `ldr {0}, ={value}`, then \
+                 `{1} {to}, [{0}]`",
+                spare_register(&self.ops, true),
+                self.name
+            );
+            return asm_err(self.ln, &message);
+        }
         if self.kind(to) == Kind::Fp && to.starts_with(['b', 'h', 'B', 'H']) {
             let advice = "ldr takes a label only with an x, w, s, d or q register: write `ldr {x}, ={b}`, \
                  then `ldr {a}, [{x}]`";
@@ -509,35 +1019,114 @@ impl Line<'_> {
     fn address(&self, i: usize) -> Result<bool, EmuError> {
         let op = self.ops[i].trim();
         let Some(inside) = op.strip_prefix('[') else {
-            return if matches!(self.name.as_str(), "ldr" | "ldrsw") && i == 1 { self.no_brackets(op) } else { Ok(false) };
+            let loads_label = matches!(self.name.as_str(), "ldr" | "ldrsw") && i == 1;
+            if op.contains(']') {
+                let words = if loads_label { TRAILING } else { NO_ADDRESS };
+                let advice = "the address has no opening bracket: write `{a}`";
+                return self.refuse(words, i + 1, advice, &format!("[{op}"), "").map(|()| false);
+            }
+            if loads_label {
+                return self.no_brackets(op);
+            }
+            let advice = if self.kind(op).is_x().is_some() {
+                "an address goes in brackets, with any number inside them: `[{a}]`, or `[{a}, 16]`"
+            } else {
+                "an address goes in a register, and the register in brackets: `ldr {x}, =label` first, then `[{x}]`"
+            };
+            return self.refuse(NO_ADDRESS, i + 1, advice, op, "").map(|()| false);
         };
-        let mut parts = inside.split([',', ']']).map(str::trim);
+        let operand = i + 1;
+        let mut parts = inside.split(']').next().unwrap_or_default().split(',').map(str::trim);
         let base = parts.next().unwrap_or_default();
+        let register = base.split(|c| !is_word(c)).next().unwrap_or_default();
+        let more: String = base[register.len()..].split_whitespace().collect();
+        if !more.is_empty() && self.kind(register).is_x().is_some() {
+            let advice = "a comma goes between the register and the number: write `{a}`";
+            let number = more.trim_start_matches('+');
+            let right = op.replacen(base, &format!("{register}, {number}"), 1);
+            self.refuse(NO_BRACKET, operand, advice, &right, "")?;
+        }
         match self.kind(base) {
             Kind::Zero { .. } => {
                 let advice = "`{a}` always holds 0, so no address starts from it: put the address in \
                      an x register first, as in `ldr {x}, =label`";
-                self.refuse("invalid base register", i + 1, advice, base, "")?;
+                self.refuse("invalid base register", operand, advice, base, "")?;
             }
             Kind::Gpr { x: false } | Kind::Sp { x: false } => {
                 let advice = "an address is 64 bits, so its base is an x register or sp: write \
                      `{b}`, not `{a}`";
                 let right = self.ops[i].replacen(base, &self.other_width(base), 1);
-                self.refuse("expected a 64-bit base register", i + 1, advice, self.ops[i], &right)?;
+                self.refuse("expected a 64-bit base register", operand, advice, self.ops[i], &right)?;
             }
             Kind::Gpr { .. } | Kind::Sp { .. } => {}
-            _ => return Ok(false),
+            Kind::NoSuch | Kind::Unknown => self.no_such_register("invalid base register", operand, base)?,
+            Kind::Label | Kind::Later | Kind::Value | Kind::Other => {
+                let named = base.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '.'));
+                let words = if named { "invalid base register" } else { "expected a base register" };
+                let advice = "a register goes first in the brackets, with the address in it: `ldr {x}, =label` \
+                     puts one there";
+                self.refuse(words, operand, advice, "", "")?;
+            }
+            Kind::Fp => return Ok(false),
+        }
+        if !op.contains(']') {
+            self.refuse(NO_BRACKET, operand, "the address is not closed: write `{a}`", &format!("{op}]"), "")?;
         }
         let index = parts.next().unwrap_or_default();
         // A pair takes no index at all, which its encoder says.
         if i == 1 && self.kind(index).is_sp() {
             let advice = "sp can be the base of an address, not its index: write it first, as in \
                  `[sp, x1]`";
-            self.refuse("invalid offset register", i + 1, advice, "", "")?;
+            self.refuse("invalid offset register", operand, advice, "", "")?;
         }
         let after = self.ops.get(i + 1).copied().unwrap_or_default();
+        if !index.is_empty() && !after.is_empty() && op.ends_with(']') {
+            let advice = "the number goes in one place: `[{a}, {b}]` adds it for this access, and `[{a}], {b}` \
+                 also moves {a} by it, after the access";
+            self.refuse("cannot combine pre- and post-indexing", operand, advice, base, after)?;
+        }
+        if index.is_empty() && op.ends_with("]!") {
+            let advice = "the `!` moves {a} by the number in the brackets, and there is none: write one, as in \
+                 `[{a}, 16]!`, or leave out the `!`";
+            self.refuse("missing offset in the pre-indexed address", operand, advice, base, "")?;
+        }
         let by_register = [index, after].iter().any(|op| looks_like_register(op) || self.kind(op).is_sp());
-        Ok(!by_register || i == 1 && parse_addressing_mode(&self.ops[i..].join(","), self.ln).is_ok())
+        if !by_register {
+            return Ok(true);
+        }
+        if let (1, Some(x), true) = (i, self.kind(index).is_x(), after.is_empty()) {
+            self.index(op, base, index, x, parts.next().unwrap_or_default())?;
+        }
+        Ok(i == 1 && parse_addressing_mode(&self.ops[i..].join(","), self.ln).is_ok())
+    }
+
+    /// `[base, index, shift]`: a w index says how it is widened, and an x one
+    /// is as wide as an address already.
+    fn index(&self, op: &str, base: &str, index: &str, x: bool, shift: &str) -> Result<(), EmuError> {
+        let (keyword, amount) = split_keyword(shift);
+        let widens = matches!(keyword.to_ascii_lowercase().as_str(), "sxtw" | "uxtw");
+        if x != widens || !is_modifier(shift, true) && !shift.is_empty() {
+            return Ok(());
+        }
+        let (words, advice, keyword) = if x {
+            (
+                "invalid use of 64-bit register offset",
+                "`{a}` is 64 bits, as an address is, so it needs no widening: write `{b}`",
+                "lsl",
+            )
+        } else {
+            (
+                "invalid use of 32-bit register offset",
+                "`{a}` is 32 bits and an address is 64, so say how to widen it: write `{b}`",
+                "sxtw",
+            )
+        };
+        let right = match amount {
+            "" if x => format!("[{base}, {index}]"),
+            _ => format!("[{base}, {index}, {}]", format!("{keyword} {amount}").trim_end()),
+        };
+        let right = if op.ends_with('!') { right + "!" } else { right };
+        self.refuse(words, 2, advice, index, &right)
     }
 
     /// add, sub and their aliases. Two encodings read register 31 as sp (a
@@ -582,18 +1171,26 @@ impl Line<'_> {
                 self.no_sp(last)
             };
         }
+        if matches!(rm, Kind::Other | Kind::NoSuch) {
+            self.not_a_value(last - 1, rd_x)?;
+        }
         if rm.is_number() {
             return if negate {
-                self.no_number(last - 1, rd_x)
+                self.through_register(NUMBER_FOR_REGISTER, last - 1, Some(rd_x))
             } else if !sp_form {
                 self.refuse(NUMBER_FOR_REGISTER, last, NO_ZERO, zero, "")
             } else if rd_x != rn_x && (modifier.is_empty() || keyword == "lsl") {
                 self.mixed(to, source)
+            } else if modifier.is_empty()
+                && parse_immediate(register, self.ln)
+                    .is_ok_and(|n| n.unsigned_abs() > 4095 && (n % 4096 != 0 || n.unsigned_abs() > 0xFF_F000))
+            {
+                self.through_register(OUT_OF_RANGE, last - 1, Some(rd_x))
             } else {
                 Ok(()) // the encoder checks the number and its shift
             };
         }
-        // Not a register, or a shift add never takes: the encoder says which.
+        // A register of another kind, or a shift add never takes.
         let Some(rm_x) = rm.is_x().filter(|_| !(beside_sp && keyword == "ror")) else {
             return Ok(());
         };
@@ -607,7 +1204,7 @@ impl Line<'_> {
             return self.refuse(NO_EXTEND, last, advice, zero, "");
         }
         if !modifier.is_empty() && !is_modifier(modifier, true) {
-            return Ok(()); // the encoder's to refuse, as GNU as names the widths last
+            return self.no_shift(last, !negate); // GNU as names the widths last
         }
         if rd_x != rn_x {
             return self.mixed(to, source);
@@ -641,6 +1238,19 @@ impl Line<'_> {
         self.refuse(words, last, advice, &format!("{{x}}, {register}"), &shifted)
     }
 
+    /// What follows the last register, operand `last`, is no shift. GNU as reads
+    /// that register as a number in an instruction that `takes_number`.
+    fn no_shift(&self, last: usize, takes_number: bool) -> Result<(), EmuError> {
+        let after = self.ops[last];
+        let words = match self.kind(after) {
+            _ if takes_number => REGISTER_FOR_NUMBER,
+            Kind::Value => "shift expression expected",
+            _ => NO_SHIFT,
+        };
+        let advice = "after `{a}` only a shift can follow, such as lsl 2: take out `{b}`";
+        self.refuse(words, last, advice, self.ops[last - 1], after)
+    }
+
     /// and, orr, eor, bic and their aliases: with a number last the destination
     /// may be sp and not xzr; with a register last it is the other way round.
     fn logical(&self) -> Result<(), EmuError> {
@@ -666,7 +1276,7 @@ impl Line<'_> {
             return if takes_number {
                 self.refuse(NUMBER_FOR_REGISTER, last, NO_ZERO, to, "")
             } else {
-                self.no_number(last - 1, rd_x)
+                self.through_register(NUMBER_FOR_REGISTER, last - 1, Some(rd_x))
             };
         }
         if number_form && (rm.is_sp() || (rd.is_sp() && rm.is_x().is_some())) {
@@ -675,11 +1285,17 @@ impl Line<'_> {
         if rm.is_sp() {
             return self.no_sp(last);
         }
+        if matches!(rm, Kind::Other | Kind::NoSuch) {
+            self.not_a_value(last - 1, rd_x)?;
+        }
+        let modifier = self.ops.get(last);
+        if rm.is_x().is_some() && modifier.is_some_and(|m| !is_modifier(m, true)) {
+            return self.no_shift(last, matches!(self.name.as_str(), "and" | "orr" | "eor" | "bic"));
+        }
         // A shift beside a number, and an extend beside a register, are the
         // encoder's to refuse, and so is a register of another kind.
-        let modifier = self.ops.get(last);
         if !(rm.is_number() || rm.is_x().is_some())
-            || modifier.is_some_and(|m| rm.is_number() || !is_modifier(m, true) || parse_extend_modifier(m).is_some())
+            || modifier.is_some_and(|m| rm.is_number() || parse_extend_modifier(m).is_some())
         {
             return Ok(());
         }
@@ -695,12 +1311,60 @@ impl Line<'_> {
         Ok(())
     }
 
+    /// What is in memory, or an `=`, as operand `i`, where a register or a
+    /// number goes. GNU as takes the brackets of `[x1]` for parentheses.
+    fn not_a_value(&self, i: usize, x: bool) -> Result<(), EmuError> {
+        let op = self.ops[i];
+        let register_only = row(NO_REGISTER, &format!("{}{}", self.name, i + 1)).filter(|w| *w == NUMBER_FOR_REGISTER);
+        if self.kind(op) == Kind::NoSuch {
+            let operand = if register_only.is_some() { i + 1 } else { 0 };
+            return self.no_such_register(register_only.unwrap_or(&undefined(op)), operand, op);
+        }
+        let inside = op.strip_prefix('[').and_then(|op| op.strip_suffix(']'));
+        if self.name == "mov" && op.trim_start_matches('#').parse::<f64>().is_ok_and(|n| n.fract() != 0.0) {
+            let advice = "{name} takes whole numbers, and `{a}` has a point: it goes in a d or an s register, as in \
+                 `fmov d16, {a}`";
+            return self.refuse(TRAILING, i + 1, advice, op, "");
+        }
+        if op == "#" {
+            return self.refuse("bad expression", i + 1, "a number goes right after the `#`", "", "");
+        }
+        if self.name == "mov" && self.kind(op) == Kind::Fp {
+            let advice = "`{a}` is a floating-point register: `fcvtzs {b}, {a}` turns its value into a whole number";
+            return self.refuse(&undefined(op), 0, advice, op, self.ops[0]);
+        }
+        let words = match inside {
+            None if !op.starts_with(['=', '[']) => return Ok(()),
+            Some(name) if register_only.is_none() && self.kind(name).is_x().is_some() => undefined(name),
+            _ if matches!(self.name.as_str(), "tst" | "ands") => NUMBER_FOR_REGISTER.to_string(),
+            _ => register_only.unwrap_or("bad expression").to_string(),
+        };
+        if self.name.starts_with("mov") && self.name != "mov" {
+            return self.refuse(&words, i + 1, "{name} takes a number there, and `{a}` is not one", op, "");
+        }
+        self.through_register(&words, i, Some(x))
+    }
+
     fn mov(&self) -> Result<(), EmuError> {
         let [to, from] = self.ops[..] else {
             return self.mov_shifted();
         };
         let (rd, rm) = (self.kind(to), self.kind(from));
+        if let Some(x) = rd.is_x().filter(|_| match rm {
+            Kind::Value => from == "#" || from.contains('.'),
+            _ => matches!(rm, Kind::Other | Kind::NoSuch | Kind::Fp),
+        }) {
+            self.not_a_value(1, x)?;
+        }
         let lane = parse_vec_operand(from);
+        if rd == Kind::Fp && lane.is_none() {
+            let advice = if rm.is_x().is_some() {
+                "`{b}` holds a whole number and `{a}` is a floating-point register: write `scvtf {a}, {b}`"
+            } else {
+                "`fmov` is the mov of floating-point registers: write `fmov {a}, {b}`"
+            };
+            return self.refuse("expected an Advanced SIMD vector register", 2, advice, to, from);
+        }
         let to_lane = parse_vec_operand(to).is_some_and(|to| to.lane.is_some());
         let words = if rd.is_sp() && (rm.is_zero() || lane.is_some()) {
             INTEGER_OR_SP
@@ -750,6 +1414,26 @@ impl Line<'_> {
         if rd.is_sp() && !compare {
             return self.refuse(UNEXPECTED_REGISTER, 1, NO_SP, "", "");
         }
+        if rd.is_x().is_some() && self.is_stray(from) && !compare {
+            return self.no_register(1, 2, None);
+        }
+        if compare && rd.is_x().is_some() {
+            return self.no_fp_register(0, to);
+        }
+        if compare && rm == Kind::Fp {
+            return self.one_precision(from);
+        }
+        if compare && rm.is_x().is_some() && !rm.is_sp() {
+            return self.no_fp_register(1, from);
+        }
+        if rd == Kind::Fp && from.starts_with(['[', '=']) {
+            let (words, advice) = if compare {
+                (TRAILING, "{name} compares registers: load the value into one first, with `ldr d16, {b}`")
+            } else {
+                (NOT_FLOAT, "{name} copies a register or a small number: to load a value, write `ldr {a}, {b}`")
+            };
+            return self.refuse(words, 2, advice, to, from);
+        }
         if rm.is_sp() && vector.is_some_and(|to| to.lane.is_some() && to.esize == 8) {
             return self.no_sp(2);
         }
@@ -769,6 +1453,13 @@ impl Line<'_> {
         // A lone `.` is an address, and beside fcmp that one is 0.0.
         let one_number = digits && (number.parse::<f64>().is_ok() || first == number && rm != Kind::Label);
         if (one_number || compare && number == ".") && !(compare && negative) {
+            let value = number.parse::<f64>().ok().filter(|n| !compare && fmov_imm8(*n).is_none());
+            if value.is_some() && rd == Kind::Fp && !from.contains("0x") {
+                let advice = "fmov holds only a few numbers, such as 0.5, 1.0, 2.5 and 31.0. Put any other in \
+                     .data, as in `num: {b} {a}`, and load it with ldr";
+                let size = if to.starts_with(['s', 'S']) { ".float" } else { ".double" };
+                return self.refuse(NOT_FLOAT, 2, advice, from.trim_start_matches('#'), size);
+            }
             return Ok(()); // for the encoder to read
         }
         // Of `1b`, which is named `.L1_fb1` by now, it has read the 1.
