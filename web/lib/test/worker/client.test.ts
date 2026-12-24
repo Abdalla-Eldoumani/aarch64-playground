@@ -304,7 +304,6 @@ describe("WorkerClient", () => {
 
 // The page is left, or the connection drops: the worker's script does not come.
 describe("WorkerClient whose worker does not come", () => {
-  const ADDRESS = "https://site.example/_next/static/chunks/6733.js";
   const serverSays = vi.fn<() => Promise<{ status: number }>>();
 
   /** A worker that can be lost, and the ones made after it. */
@@ -313,14 +312,14 @@ describe("WorkerClient whose worker does not come", () => {
     const again = () => {
       const made = makeMockWorker();
       workers.push(made);
-      return Object.assign(made.w, { address: ADDRESS });
+      return made.w;
     };
     return { client: new WorkerClient(again(), again), workers };
   }
 
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", serverSays.mockReset().mockRejectedValue(new TypeError("Load failed")));
+    vi.stubGlobal("fetch", serverSays.mockReset().mockResolvedValue({ status: 404 }));
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -342,7 +341,7 @@ describe("WorkerClient whose worker does not come", () => {
     expect(workers[1].posted).toHaveLength(2);
   });
 
-  test("fails with the same words after ten seconds and four workers", async () => {
+  test("fails with the same words after ten seconds and four workers, though the script is gone from the server", async () => {
     const { client, workers } = makeClient();
     const heard = vi.fn();
     client.init().catch(heard);
@@ -355,17 +354,8 @@ describe("WorkerClient whose worker does not come", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(heard.mock.calls.map(([error]) => (error as Error).message)).toEqual(["worker error"]);
     expect(workers).toHaveLength(4);
-  });
-
-  test("fails at once when the server says the script is gone", async () => {
-    const { client, workers } = makeClient();
-    serverSays.mockResolvedValue({ status: 404 });
-    const started = expect(client.init()).rejects.toThrow("worker error");
-    workers[0].fail({});
-    await vi.advanceTimersByTimeAsync(0);
-    await started;
-    expect(serverSays.mock.calls).toEqual([[ADDRESS, { method: "HEAD" }]]);
-    expect(vi.getTimerCount()).toBe(0);
+    // A browser tells nobody where the script comes from, so nobody asks for it.
+    expect(serverSays).not.toHaveBeenCalled();
   });
 
   test("does not start a worker again that throws, before its first answer or after it", async () => {
