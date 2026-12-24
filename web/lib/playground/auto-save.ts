@@ -109,8 +109,10 @@ export function useAutoSave(
   const save = useCallback(
     (open: Open, isShown = true) => {
       const saved = savedRef.current;
-      if (open.typed === "held") return;
-      if (saved && !isSaved(open, saved) && !isEmbedAddress()) {
+      if (!saved || open.typed === "held") return;
+      // What was typed and taken back is saved again too, once another tab has saved over it.
+      const isDone = isSaved(open, saved) && (!open.typed || isSaved(open, loadSavedProgram()));
+      if (!isDone && !isEmbedAddress()) {
         // One replaced since is listed already, and an undo costs nothing. No kept program goes for an example.
         const mayGo = !isShown || open.typed === "undone" ? "nothing" : open.site ? "copies" : "any";
         // With no room now, leaving tries again.
