@@ -61,6 +61,11 @@ export interface HandoffPayload {
   checks?: ProgramCheck[];
   /** Drives the loaded-from-a-share-link banner. */
   fromShare?: boolean;
+  /** A tutorial's step, which has no stem. Like an example it is the site's
+   *  own: unchanged, it is always there to load again. */
+  site?: boolean;
+  /** The student's own, back from the recent list, so this may be its only copy. */
+  kept?: boolean;
 }
 
 /** The starter buffer resolved at first render. `fromShare` / `fromBundle`

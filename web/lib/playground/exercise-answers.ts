@@ -10,8 +10,8 @@ import {
   safeGetItem,
   safeKeys,
   safeRemoveItem,
-  safeSetItem,
 } from "@/lib/playground/safe-storage";
+import { storeWork } from "@/lib/playground/saved-work";
 
 const ANSWER_PREFIX = "aarch64-playground:practice:answer:";
 
@@ -116,7 +116,7 @@ export function readAnswer(slug: string): StoredAnswer | null {
 export function putAnswer(slug: string, answer: StoredAnswer): boolean {
   const serialized = JSON.stringify(answer);
   if (serialized.length > MAX_ANSWER_CHARS) return false;
-  return safeSetItem(keyFor(slug), serialized);
+  return storeWork({ [keyFor(slug)]: serialized });
 }
 
 /** Store the student's current work, stamped now. */
