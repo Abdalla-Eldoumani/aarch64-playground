@@ -111,7 +111,7 @@ type Tab = {
   /** The example as it was opened, for as long as this tab knows where the program came from. */
   site: Program | null;
   /** Reopened with the text of an example, which the page may or may not know it for. */
-  maybe: boolean;
+  maybe: Program | null;
   stem?: string;
   /** The saved program as this tab last read or wrote it: older than what it shows, or the same. */
   mine: Program;
@@ -186,7 +186,7 @@ async function walk(seed: number, room: number | null) {
       unmount();
       box.remove();
     };
-    const flags = { maybe: false, pending: false, loaded: false, unstored: false, held: "" };
+    const flags = { maybe: null, pending: false, loaded: false, unstored: false, held: "" };
     return { id, box, handle: ref.current!, close, site: null, mine: saved(), ...flags, undo: new Map(), seen: new Map() };
   };
   const tabs: (Tab | null)[] = [open(0), null];
@@ -199,6 +199,7 @@ async function walk(seed: number, room: number | null) {
   const screens = () => tabs.flatMap((t) => (t ? [screenOf(t)] : []));
   /** Nothing of the student's is in it, and the page can know that. */
   const isSites = (t: Tab) => t.site !== null && whole(screenOf(t), t.site);
+  const mayBeSites = (t: Tab) => isSites(t) || (t.maybe !== null && whole(screenOf(t), t.maybe));
   const inTab = (selector: string) => tab.box.querySelector<HTMLElement>(selector)!;
   const press = (selector: string) => void fireEvent.click(inTab(selector));
   const menu = () => {
@@ -240,12 +241,15 @@ async function walk(seed: number, room: number | null) {
     const open = saved();
     const isOld = (n: StoredProgram) => before.some((b) => b.savedAt === n.savedAt && whole(b, n));
     const newest = now.find((n) => n.kept);
-    const age = (n: Program) => before.findIndex((b) => within(b, n));
+    // One that is whole in another goes first, and an older one that holds it takes its place.
+    const holder = (e: StoredProgram) =>
+      whole(e, open) ? undefined : before.find((other) => other !== e && other.kept && whole(e, other));
+    const place = (n: Program) => before.findIndex((b) => same(b, n) || (b.kept && holder(b) && same(holder(b)!, n)));
     // One the student has changed again since, in the list or on screen.
     const isVersion = (e: StoredProgram) =>
       e.stem !== undefined &&
       ((e.stem === tab.stem && tab.pending && !isSites(tab)) ||
-        [...now.filter((n) => !isOld(n)), ...before.slice(0, age(e)).map((b) => now.find((n) => same(b, n)) ?? b)].some(
+        [...now.filter((n) => !isOld(n)), ...before.slice(0, place(e)).map((b) => now.find((n) => same(b, n)) ?? b)].some(
           (n) => n.kept && n.stem === e.stem,
         ));
 
@@ -258,7 +262,7 @@ async function walk(seed: number, room: number | null) {
       const isTurn = !same(was, mine) && !whole(was, open);
       must(!isTurn || !now.some((n) => n.turn && same(n, mine)), "two tabs taking turns fill the list");
       tab.mine = open;
-      origin = { site: isSites(tab) || tab.maybe, stem: tab.stem };
+      origin = { site: mayBeSites(tab), stem: tab.stem };
     }
     // An assembled version may go at any time, so what is only in one is not kept.
     const left = JSON.stringify([screens(), open, now.filter((n) => n.kept)]);
@@ -277,18 +281,15 @@ async function walk(seed: number, room: number | null) {
       for (const n of now.filter(isOld)) {
         must(!!n.kept, `${gone} went before one that is no student's only copy`);
         // Nor may the one go that holds what the other tab had saved.
-        if (n === newest || (!same(was, mine) && whole(was, n))) continue;
+        if (n === newest || holder(e) || (!same(was, mine) && whole(was, n))) continue;
         const spare = whole(n, open) || now.some((other) => other !== n && whole(n, other));
-        must(!spare, `${gone} went before a copy, ${age(n)}`);
-        must(isVersion(e) || !isVersion(n), `${gone} went before an older version of an example, ${age(n)}`);
-        must(isVersion(e) !== isVersion(n) || age(n) < i, `${gone} went before an older one, ${age(n)}`);
+        must(!spare, `${gone} went before a copy, ${place(n)}`);
+        must(isVersion(e) || !isVersion(n), `${gone} went before an older version of an example, ${place(n)}`);
+        must(isVersion(e) !== isVersion(n) || place(n) < i, `${gone} went before an older one, ${place(n)}`);
       }
       texts(e).forEach((t) => forget(t, left));
     }
-    // The last to go is the newest of them that is no copy of another and no older version. One that had a copy is as
-    // new as that.
-    const holder = (e: StoredProgram) => before.find((other) => other !== e && other.kept && whole(e, other));
-    const place = (e: StoredProgram) => before.findIndex((b) => b === e || (b.kept && holder(b) === e));
+    // The last to go is the newest of them that is no copy of another and no older version.
     const gone = before
       .filter((e) => e.kept && !(e.turn && same(e, mine)) && ![open, ...now].some((n) => whole(e, n)))
       .sort((a, b) => place(a) - place(b));
@@ -305,7 +306,7 @@ async function walk(seed: number, room: number | null) {
   /** Runs what replaces the open program, and holds the page to what it says of it. */
   const replace = async (go: () => void | Promise<void>, gives?: Program) => {
     const before = shown();
-    const [wasSites, theirs] = [isSites(tab) || tab.maybe, heldForTheOther()];
+    const [wasSites, theirs] = [mayBeSites(tab), heldForTheOther()];
     filed.unshift({ ...before, stem: tab.stem });
     const stored = JSON.stringify([saved(), storedList()]);
     const questions = asked.length;
@@ -332,7 +333,7 @@ async function walk(seed: number, room: number | null) {
     return "";
   };
   const brought = (next: Program & { stem?: string }, site: Tab["site"], got: string) => {
-    if (got !== "no") Object.assign(tab, { site, maybe: false, stem: next.stem, pending: false, loaded: !site, unstored: false });
+    if (got !== "no") Object.assign(tab, { site, maybe: null, stem: next.stem, pending: false, loaded: !site, unstored: false });
     return got;
   };
   const load = async (next: Program & { stem?: string }, site: Tab["site"] = null) => {
@@ -411,7 +412,7 @@ async function walk(seed: number, room: number | null) {
       const example = EXAMPLES.find((e) => whole(shown(), e));
       const { stem } = entry ?? filed.find((p) => same(shown(), p)) ?? {};
       brought({ ...shown(), stem: stem ?? example?.stem }, entry?.site ? shown() : null, got);
-      Object.assign(tab, { unstored: !entry, maybe: !entry && example !== undefined });
+      Object.assign(tab, { unstored: !entry, maybe: entry ? null : example ?? null });
       return `${option.textContent} ${got}`;
     },
     remove: async () => {
