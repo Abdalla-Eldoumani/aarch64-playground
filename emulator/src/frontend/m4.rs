@@ -267,7 +267,8 @@ pub(crate) fn label_prefix(s: &str) -> Option<&str> {
         return None;
     }
     let end = s.bytes().position(|c| !symbol(c)).unwrap_or(s.len());
-    s[end..].trim_start_matches(BLANKS).strip_prefix(':')
+    let after = &s[end..];
+    after.strip_prefix(':').or_else(|| after.trim_start_matches(BLANKS).strip_prefix(':'))
 }
 
 /// GNU m4's order: m4 over the source as written, then the same two
