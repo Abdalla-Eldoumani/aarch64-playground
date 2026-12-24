@@ -653,16 +653,30 @@ fn encode_operands(
 fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     let echo = gas_echo(mnemonic, operands);
     // GAS reads the name up to the first mark: `printf(x0)` is a `printf`.
-    let end = mnemonic.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$' | ':' | '-')));
+    let name = gas_name(mnemonic);
+    let end = mnemonic.find(|c: char| !(is_word(c) || matches!(c, ':' | '-')));
     let (mnemonic, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
-    let name = mnemonic.to_ascii_lowercase();
-    if mark == "," && !operands.is_empty() {
-        let advice = if is_mnemonic(&name) {
-            format!("no comma goes after the instruction's name: write `{name} {operands}`")
-        } else {
-            format!("a name gets its value with an `=`: write `{mnemonic} = {operands}`")
-        };
-        return asm_error(ln, &format!("unexpected comma after the mnemonic name `{name}' -- `{echo}'\n{advice}"));
+    if mark == "," && !operands.is_empty() && is_mnemonic(&name) {
+        return asm_error(
+            ln,
+            &format!(
+                "unexpected comma after the mnemonic name `{name}' -- `{echo}'\nno comma goes after the instruction's \
+                 name: write `{name} {operands}`"
+            ),
+        );
+    }
+    // `COUNT == 8`, which GAS takes.
+    if let Some(value) = operands.strip_prefix("==") {
+        return asm_error(ln, &format!("a name gets its value with one `=`: write `{mnemonic} = {}`", value.trim()));
+    }
+    // `COUNT, 8`: one value after the comma, and no instruction has that.
+    if mark == "," && !operands.is_empty() && !operands.contains([',', ' ', ')', '[']) {
+        return asm_error(
+            ln,
+            &format!(
+                "unknown mnemonic `{name}' -- `{echo}'\na name gets its value with an `=`: write `{mnemonic} = {operands}`"
+            ),
+        );
     }
     if name == "define" && operands.starts_with('(') {
         return asm_error(
@@ -673,13 +687,30 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
             ),
         );
     }
-    asm_error(
-        ln,
-        &format!(
-            "unknown mnemonic `{name}' -- `{echo}'\nThere is no instruction called `{mnemonic}` here. Check the \
-             spelling, or look it up in the instruction reference"
-        ),
-    )
+    let advice = format!(
+        "There is no instruction called `{mnemonic}` here. Check the spelling, or look it up in the instruction reference"
+    );
+    // GAS has other words for one of these.
+    if KNOWN_TO_GAS.split(' ').any(|known| known == name) {
+        return asm_error(ln, &advice);
+    }
+    asm_error(ln, &format!("unknown mnemonic `{name}' -- `{echo}'\n{advice}"))
+}
+
+/// Instructions GAS knows and the playground does not, as far as a slip of one
+/// letter in an everyday name reaches them, and the best known others.
+const KNOWN_TO_GAS: &str = "mova sel movs nand orrs nor eors psel nands movt bfcvt cadd subr sdivr udivr msb mad lslr \
+     lsrr asrr asrd bfadd bfsub fsubr bfmul fdivr fcvtx addg subg cmpp stg sb subp ldar ldg ldtr ldxr sttr stlr stxr \
+     ldxp swp stgp stxp ctz ldarb ldtrb ldxrb ldrab sttrb stlrb stxrb ldarh ldtrh ldxrh sttrh stlrh stxrh ldtrsw \
+     ldtrsb ldtrsh subps fjcvtzs cfp cpp ic setp msr andv orv eorv fadda faddv tsb hvc smc fcadd mrs cas ldadd dmb dsb \
+     isb wfi wfe sev yield hint eret hlt prfm crc32b crc32w crc32x";
+
+/// The name GAS reads at the start of a statement, as its messages have it: in
+/// small letters, and cut short past 30.
+fn gas_name(word: &str) -> String {
+    let end = word.find(|c| !is_word(c)).unwrap_or(word.len());
+    let name = word[..end].to_ascii_lowercase();
+    if name.len() > 30 { format!("{}...", &name[..28]) } else { name }
 }
 
 /// Whether an instruction has this name here.
@@ -700,7 +731,8 @@ pub(crate) fn check_mnemonic(line: &str, ln: usize) -> Result<(), EmuError> {
 /// A line as GAS quotes it back after an error: the mnemonic lowercased, no
 /// space left but one between two words, a character as its number.
 fn gas_echo(mnemonic: &str, operands: &str) -> String {
-    let mut echo = mnemonic.to_ascii_lowercase();
+    let name = mnemonic.find(|c| !is_word(c)).unwrap_or(mnemonic.len());
+    let mut echo = mnemonic[..name].to_ascii_lowercase() + &mnemonic[name..];
     let mut rest = operands.trim();
     if !rest.is_empty() {
         echo.push(' ');
@@ -722,7 +754,7 @@ fn gas_echo(mnemonic: &str, operands: &str) -> String {
             continue;
         }
         rest = rest.trim_start();
-        if echo.ends_with(is_word) && rest.starts_with(|c| is_word(c) || c == '"') {
+        if echo.ends_with(is_word) && rest.starts_with(|c| is_word(c) || matches!(c, '"' | '\'')) {
             echo.push(' ');
         }
     }
@@ -789,9 +821,22 @@ pub(crate) fn name_spare(mut error: EmuError, line: &str) -> EmuError {
 /// literal pool.
 pub(crate) fn no_constant(line: &str, ln: usize) -> EmuError {
     let (mnemonic, operands) = split_mnemonic(line);
+    let ops = split_operands(operands);
+    if let [to, value] = ops[..] {
+        let number = value.trim_start_matches(['=', ' ']);
+        if number.parse::<f64>().is_ok_and(|n| n.fract() != 0.0) {
+            let size = if to.starts_with(['s', 'S']) { ".float" } else { ".double" };
+            let x = spare_register(&ops, true);
+            let advice = format!(
+                "`=` takes no number with a point: put it in .data, as in `num: {size} {number}`, and load it from there \
+                 with `ldr {x}, =num`, then `ldr {to}, [{x}]`"
+            );
+            return gas_refusal(ln, "unexpected characters following instruction at operand 2", mnemonic, &ops, &advice);
+        }
+    }
     let advice = "after the `=` goes a number the assembler knows on this line, or a label with a number added at \
          most: load each address into an x register, as in `ldr x9, =label`, and do the arithmetic there";
-    gas_refusal(ln, "constant expression expected at operand 2", mnemonic, &split_operands(operands), advice)
+    gas_refusal(ln, "constant expression expected at operand 2", mnemonic, &ops, advice)
 }
 
 /// A branch, address, literal-pool constant, or data slot naming a label
@@ -899,7 +944,7 @@ mod tests {
             ("// _start:\nmov x0, 1\n", no_main),
             ("mov x0, 1 ; _start:\n", no_main),
             ("/* _start: */\nmov x0, 1\n", no_main),
-            ("main: mov x0, 1\n", "`main` is here, but the code that starts a program cannot see it"),
+            ("main: mov x0, 1\n", "`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it"),
         ] {
             rejects(assemble_bare(source), fragment);
             assert!(matches!(assemble_bare(source), Err(EmuError::LinkError { line: 0, .. })), "{source:?}");
