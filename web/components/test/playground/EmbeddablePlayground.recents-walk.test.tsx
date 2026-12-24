@@ -1,25 +1,30 @@
-// A student at random: everything they type carries a mark, and after every
-// step each mark not deleted since is on screen or in the stored recent list.
-// A full store may take one, but only with the oldest program, and never one
-// the page has just filed or said is under recent: that it must ask about
-// before it replaces anything. WALKS=300 FROM=1000 runs more of them.
+// A student at random, in one tab or two: everything they type carries a mark,
+// and after every step each mark not deleted since is on screen or in the
+// store. A program of theirs may leave the list only for the reasons and in
+// the order lib/playground/saved-work.ts gives, and only when the store would
+// not have taken it. WALKS=300 FROM=1000 runs more of them, ROOM=1200 one room.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, type ReactNode } from "react";
 
-const editorProps = vi.hoisted(() => ({
-  current: null as null | {
-    value: string;
-    path?: string;
-    onChange: (value: string, typed?: boolean, undone?: boolean) => void;
-    onDropFile: (text: string, name: string) => void;
-  },
-}));
+type EditorProps = {
+  value: string;
+  path?: string;
+  onChange: (value: string, typed?: boolean, undone?: boolean) => void;
+  onDropFile: (text: string, name: string) => void;
+};
+/** The editor of each tab, by the number on the box the tab is drawn in. */
+const editors = vi.hoisted(() => ({}) as Record<string, EditorProps>);
 vi.mock("@/components/playground/lazy-editor", () => ({
-  Editor: (props: NonNullable<typeof editorProps.current>) => {
-    editorProps.current = props;
-    return <div data-testid="editor" />;
-  },
+  Editor: (props: EditorProps) => (
+    <div
+      data-testid="editor"
+      ref={(node) => {
+        const tab = node?.closest("[data-tab]")?.getAttribute("data-tab");
+        if (tab) editors[tab] = props;
+      }}
+    />
+  ),
 }));
 vi.mock("@/components/playground/lazy-full-chrome", async () => ({
   FullChromeSurface: (await import("@/components/playground/FullChromeSurface")).FullChromeSurface,
@@ -50,6 +55,7 @@ vi.mock("@/lib/emulator/use-emulator", () => ({ useEmulator: useEmulatorMock }))
 import { EmbeddablePlayground, type EmbeddablePlaygroundHandle } from "@/components/playground/EmbeddablePlayground";
 import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
+import { listText, storedList, type StoredProgram } from "@/lib/test/playground/helpers/stored-list";
 
 const KEY = {
   current: "aarch64-playground:auto-save:current",
@@ -57,20 +63,25 @@ const KEY = {
   recent: "aarch64-playground:auto-save:recent",
 };
 const NO_ROOM = "no copy can be saved";
-const read = (key: keyof typeof KEY) => JSON.parse(window.localStorage.getItem(KEY[key]) ?? "null");
-const mount = () => {
-  const ref = createRef<EmbeddablePlaygroundHandle>();
-  render(
-    <EmbeddablePlayground ref={ref} chrome="full" startSource={window.localStorage.getItem(KEY.current) ?? ""} />,
-  );
-  return ref;
-};
+const get = (key: keyof typeof KEY) => window.localStorage.getItem(KEY[key]) ?? "";
 
-type Program = { body: string; files: { name: string; body: string }[]; kept?: boolean; savedAt?: number };
-// Each of the five fails when some part of the rule is taken out.
-const { WALKS, FROM = "1" } = process.env;
-const SEEDS = WALKS ? Array.from({ length: Number(WALKS) }, (_, i) => Number(FROM) + i) : [1, 2, 7, 9, 9127];
+type Program = Pick<StoredProgram, "body" | "files">;
+const { WALKS, FROM = "1", ROOM } = process.env;
+// Each fails when some part of the rule is taken out.
+const SEEDS = WALKS ? Array.from({ length: Number(WALKS) }, (_, i) => Number(FROM) + i) : [4, 10, 11, 12];
+const ROOMS = ROOM ? [Number(ROOM)] : [null, 6000, 1200, 200];
 const STEPS = 40;
+
+/** Three small ones, one long file, and two of four files that are long beside what the student types. */
+const helper = (example: number, n: number) => ({
+  name: `h${n}.s`,
+  body: `// example ${example}, file ${n}\n${`h${n}: ret // the site's\n`.repeat(60)}`,
+});
+const EXAMPLES: (Program & { stem: string })[] = [1, 2, 3, 4, 5, 6].map((n) => ({
+  stem: `example-${n}`,
+  body: `// example ${n}\nmain: ret\n${n === 4 ? "// the site's\n".repeat(150) : ""}`,
+  files: n > 4 ? [1, 2, 3].map((file) => helper(n, file)) : [],
+}));
 
 /** mulberry32: the same steps for the same seed. */
 const dice = (seed: number) => () => {
@@ -79,22 +90,42 @@ const dice = (seed: number) => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
-const texts = ({ body, files }: Program) => [body, ...(files ?? []).map((f) => f.body)];
+const texts = ({ body, files }: Program) => [body, ...files.map((f) => f.body)];
 const marks = (text: string) => text.match(/T\d+;/g) ?? [];
 // By selector: finding by role reads the whole page, a dozen times slower.
 const at = (selector: string) => document.querySelector<HTMLElement>(selector)!;
-const press = (selector: string) => void fireEvent.click(at(selector));
-const menu = () => {
-  if (!at('[role="option"]')) press('[aria-label="load recent program"]');
-  return [...document.querySelectorAll('[role="option"]')];
-};
 /** Every file of `a` is in `b`, by name and text. */
 const whole = (a: Program, b: Program) =>
   (a.body.trim() === "" || a.body === b.body) &&
   a.files.every((f) => b.files.some((g) => g.name === f.name && g.body === f.body));
-/** The same, but for a new file nobody wrote in. */
+const same = (a: Program, b: Program) => whole(a, b) && whole(b, a);
+/** The same as whole, but for a new file nobody wrote in. */
 const within = (a: Program, b: Program) =>
   whole({ ...a, files: a.files.filter((f) => f.body !== `// ${f.name}\n`) }, b);
+
+type Tab = {
+  id: number;
+  box: HTMLElement;
+  handle: EmbeddablePlaygroundHandle;
+  close: () => void;
+  /** The example as it was opened, for as long as this tab knows where the program came from. */
+  site: Program | null;
+  /** Reopened with the text of an example, which the page may or may not know it for. */
+  maybe: boolean;
+  stem?: string;
+  /** The saved program as this tab last read or wrote it: older than what it shows, or the same. */
+  mine: Program;
+  /** Typed and not saved yet, or brought in by a load and not saved yet. */
+  pending: boolean;
+  loaded: boolean;
+  /** Opened from what the menu lists but the store had no room for, and not saved yet. */
+  unstored: boolean;
+  /** What an undo took away and the list had no room for: it stays saved until something else is typed or loaded. */
+  held: string;
+  /** What the editor could undo in each file, as Monaco keeps it, and whether a load made the change. */
+  undo: Map<string, { was: string; load: boolean }[]>;
+  seen: Map<string, string>;
+};
 
 async function walk(seed: number, room: number | null) {
   const random = dice(seed);
@@ -108,12 +139,20 @@ async function walk(seed: number, room: number | null) {
     return `// ${mark}\n`;
   };
   const text = (label = "main") => `// ${label} ${seed}.${count++}\n${label}: ret\n${"// pad\n".repeat(one([1, 1, 20]))}`;
-  const list = () => ((read("recent") ?? []) as Program[]).map((e) => ({ ...e, files: e.files ?? [] }));
-  const saved = (): Program => ({ body: window.localStorage.getItem(KEY.current) ?? "", files: read("files") ?? [] });
+  const saved = (): Program => ({ body: get("current"), files: JSON.parse(get("files") || "[]") });
   const log: string[] = [];
   const must = (ok: boolean, what: string) => {
-    if (!ok) throw new Error(`seed ${seed}, room ${room}: ${what}\n  after ${log.join(", ")}`);
+    if (!ok) throw new Error(`seed ${seed}, room ${room}: ${what}\n  after ${log.join(", ")}\n${dump()}`);
   };
+
+  /** A program in a few words, for a walk that fails. */
+  const brief = (p: StoredProgram) =>
+    `${marks(p.body).slice(0, 3).join("") || p.body.slice(3).split("\n")[0]}${p.files.map((f) => `+${f.name}:${marks(f.body).join("")}`).join("")}` +
+    `${p.stem ? ` of ${p.stem}` : ""}${p.kept ? "*" : ""}${p.site ? "=" : ""}${p.turn ? "~" : ""}`;
+  let earlier: StoredProgram[] = [];
+  const dump = () =>
+    `  before: ${earlier.map(brief).join(" | ")}\n  now: ${storedList().map(brief).join(" | ")}\n  saved: ${brief(saved())}\n` +
+    `  on screen: ${tabs.map((t) => (t ? brief({ ...screenOf(t), stem: t.stem, site: isSites(t) }) : "closed")).join(" | ")}`;
 
   window.localStorage.clear();
   window.localStorage.setItem(KEY.current, typed() + text());
@@ -122,13 +161,14 @@ async function walk(seed: number, room: number | null) {
   const used = () => Object.entries(window.localStorage).reduce((sum, [key, value]) => sum + key.length + value.length, 0);
   const capacity = room === null ? Infinity : used() + room;
   if (room !== null) leaveRoomFor(room);
-  /** Whether `open` fits in the store beside nothing but the program last replaced. */
-  const canSave = (open: Program) => {
-    const newest = list().filter((e) => e.kept && !whole(e, open)).slice(0, 1);
-    const now = [saved().body, JSON.stringify(saved().files), window.localStorage.getItem(KEY.recent) ?? ""];
-    const then = [open.body, JSON.stringify(open.files), JSON.stringify(newest)];
-    return used() - now.join("").length + then.join("").length <= capacity;
+  /** Whether the store takes `open` as the open program beside exactly `list`, with `spare` left over. */
+  const takes = (open: Program, list: StoredProgram[], spare = 0) => {
+    const now = [get("current"), get("files"), get("recent")].join("").length;
+    const then = [open.body, JSON.stringify(open.files), listText(list)].join("").length;
+    return used() - now + then + spare <= capacity;
   };
+  const asEntry = (open: Program): StoredProgram => ({ ...open, name: open.body.slice(0, 48), savedAt: Date.now(), kept: true });
+
   let answer = true;
   const asked: string[] = [];
   vi.spyOn(window, "confirm").mockImplementation((question) => {
@@ -136,198 +176,351 @@ async function walk(seed: number, room: number | null) {
     return answer;
   });
 
-  let handle = mount().current!;
-  const screen_ = (): Program => ({ body: handle.getSource(), files: handle.getFiles() });
-  // The site's own program, for as long as nobody changes it.
-  let site: Program | null = null;
-  // Opened from what the menu lists but the store had no room for, and not saved yet.
-  let unsaved = false;
-  // What the editor could undo in each file, as Monaco keeps it, and whether a load made the change.
-  let undo = new Map<string, { was: string; load: boolean }[]>();
-  let seen = new Map<string, string>();
+  const open = (id: number, link?: Program): Tab => {
+    const box = document.body.appendChild(document.createElement("div"));
+    box.dataset.tab = `${id}`;
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    const start = link ? { startSource: link.body, startFiles: link.files, fromShare: true } : { startSource: get("current") };
+    const { unmount } = render(<EmbeddablePlayground ref={ref} chrome="full" {...start} />, { container: box });
+    const close = () => {
+      unmount();
+      box.remove();
+    };
+    const flags = { maybe: false, pending: false, loaded: false, unstored: false, held: "" };
+    return { id, box, handle: ref.current!, close, site: null, mine: saved(), ...flags, undo: new Map(), seen: new Map() };
+  };
+  const tabs: (Tab | null)[] = [open(0), null];
+  let tab = tabs[0]!;
+  // What the saved program came from.
+  let origin: { site: boolean; stem?: string } = { site: false };
+  const editor = () => editors[tab.id];
+  const screenOf = ({ handle }: Tab): Program => ({ body: handle.getSource(), files: handle.getFiles() });
+  const shown = () => screenOf(tab);
+  const screens = () => tabs.flatMap((t) => (t ? [screenOf(t)] : []));
+  /** Nothing of the student's is in it, and the page can know that. */
+  const isSites = (t: Tab) => t.site !== null && whole(screenOf(t), t.site);
+  const inTab = (selector: string) => tab.box.querySelector<HTMLElement>(selector)!;
+  const press = (selector: string) => void fireEvent.click(inTab(selector));
+  const menu = () => {
+    if (!at('[role="option"]')) press('[aria-label="load recent program"]');
+    return [...document.querySelectorAll('[role="option"]')];
+  };
   const look = (load: boolean) => {
-    const { path = "", value } = editorProps.current!;
-    const was = seen.get(path);
-    if (was !== undefined && was !== value) undo.set(path, [...(undo.get(path) ?? []), { was, load }]);
-    seen.set(path, value);
+    const { path = "", value } = editor();
+    const was = tab.seen.get(path);
+    if (was !== undefined && was !== value) tab.undo.set(path, [...(tab.undo.get(path) ?? []), { was, load }]);
+    tab.seen.set(path, value);
   };
   look(true);
-  const change = (value: string, undone = false) => act(() => editorProps.current!.onChange(value, true, undone));
+  const letGo = () => {
+    forget(tab.held, JSON.stringify([screens(), storedList().filter((e) => e.kept)]));
+    tab.held = "";
+  };
+  const change = (value: string, undone = false) => {
+    if (!undone) {
+      tab.pending = true;
+      letGo();
+    }
+    act(() => editor().onChange(value, true, undone));
+  };
   const forget = (from: string, to = "") => marks(from).forEach((m) => !to.includes(m) && owed.delete(m));
   const openTab = (name: string) => {
-    const tabs = [...document.querySelectorAll('[aria-label="source files"] button')];
-    fireEvent.click(tabs.find((button) => button.textContent === name)!);
+    const buttons = [...tab.box.querySelectorAll('[aria-label="source files"] button')];
+    fireEvent.click(buttons.find((button) => button.textContent === name)!);
   };
 
-  /** Nothing typed is gone, and what a full store took from the list as it was `before` was what may go first. */
-  const settle = (before: Program[], where: Program) => {
-    const now = list();
+  /**
+   * Nothing typed is gone, and what a full store took from the list as it was `before` is what had to go, for
+   * something that may cost the student a program: one of theirs that was replaced, or what they typed.
+   */
+  const settle = (before: StoredProgram[], was: Program, mayCost: boolean) => {
+    earlier = before;
+    const { mine } = tab;
+    const now = storedList();
+    const open = saved();
+    const isOld = (n: StoredProgram) => before.some((b) => b.savedAt === n.savedAt && whole(b, n));
     const newest = now.find((n) => n.kept);
-    // A program that has all of a newer one stands in its place.
     const age = (n: Program) => before.findIndex((b) => within(b, n));
-    for (const [i, e] of before.entries()) {
-      if (!e.kept || within(e, saved()) || now.some((n) => within(e, n))) continue;
+    // One the student has changed again since, in the list or on screen.
+    const isVersion = (e: StoredProgram) =>
+      e.stem !== undefined &&
+      ((e.stem === tab.stem && tab.pending && !isSites(tab)) ||
+        [...now.filter((n) => !isOld(n)), ...before.slice(0, age(e)).map((b) => now.find((n) => same(b, n)) ?? b)].some(
+          (n) => n.kept && n.stem === e.stem,
+        ));
+
+    must(window.localStorage.getItem("~") === null, "a trial of the room is left behind");
+    must(now.every((n, i) => now.every((other, j) => i >= j || !(whole(n, other) && whole(other, n)))), "one is listed twice");
+    if (!same(was, open)) {
+      const isExample = origin.site || EXAMPLES.some((e) => whole(was, e));
+      const kept = isExample || same(was, mine) || whole(was, open) || now.some((n) => n.kept && within(was, n));
+      must(kept, `what the other tab had saved is written over and not kept: ${brief(was)}, not ${brief(mine)}`);
+      must(!now.some((n) => n.turn && same(n, mine)), "two tabs taking turns fill the list: what this one typed on from is still in it");
+      tab.mine = open;
+      origin = { site: isSites(tab) || tab.maybe, stem: tab.stem };
+    }
+    // An assembled version may go at any time, so what is only in one is not kept.
+    const left = JSON.stringify([screens(), open, now.filter((n) => n.kept)]);
+    const went: StoredProgram[] = [];
+    for (const e of before) {
+      // Listed when the other tab took over from this one, which has typed over it since.
+      if (e.turn && same(e, mine)) texts(e).forEach((t) => forget(t, left));
+      else if (e.kept && !within(e, open) && !now.some((n) => within(e, n))) went.push(e);
+    }
+    for (const e of went) {
+      const i = before.indexOf(e);
       const gone = `program ${i} of ${before.length} (${marks(texts(e).join())})`;
       must(room !== null, `${gone} left a list with room`);
-      for (const n of now.filter((n) => before.some((b) => b.savedAt === n.savedAt && whole(b, n)))) {
-        must(!n.kept || age(n) < i, `${gone} went before an older one, ${age(n)}`);
-        must(!!n.kept, `${gone} went before a version`);
-        const spare = whole(n, saved()) || (n !== newest && now.some((other) => other !== n && whole(n, other)));
+      must(mayCost, `${gone} went for an undo, or for nothing of the student's`);
+      must(before.find((b) => b.kept) !== e || !!newest && !isOld(newest), `${gone} is the one last said to be listed`);
+      for (const n of now.filter(isOld)) {
+        must(!!n.kept, `${gone} went before one that is no student's only copy`);
+        // Nor may the one go that holds what the other tab had saved.
+        if (n === newest || (!same(was, mine) && whole(was, n))) continue;
+        const spare = whole(n, open) || now.some((other) => other !== n && whole(n, other));
         must(!spare, `${gone} went before a copy, ${age(n)}`);
+        must(isVersion(e) || !isVersion(n), `${gone} went before an older version of an example, ${age(n)}`);
+        must(isVersion(e) !== isVersion(n) || age(n) < i, `${gone} went before an older one, ${age(n)}`);
       }
-      texts(e).forEach((t) => forget(t, JSON.stringify([where, now])));
+      texts(e).forEach((t) => forget(t, left));
     }
-    const all = JSON.stringify([where, now]);
+    // The last to go is the newest of them that is no copy of another and no older version.
+    const isCopy = (e: StoredProgram) => before.some((other) => other !== e && other.kept && whole(e, other));
+    const gone = before.filter((e) => e.kept && !(e.turn && same(e, mine)) && ![open, ...now].some((n) => whole(e, n)));
+    const last = gone.find((e) => !isCopy(e) && !isVersion(e)) ?? gone.find((e) => !isCopy(e)) ?? gone[0];
+    // Nor for an example nobody changed: that is saved in the room the others leave, or no program is.
+    const beside = isSites(tab) ? { body: "", files: [] } : open;
+    must(!last || !takes(beside, [...now, last]), `${last && brief(last)} went although there was room for it`);
+    const all = JSON.stringify([screens(), open, now]);
     for (const m of owed) must(all.includes(m), `${m} is nowhere`);
   };
 
   /** Runs what replaces the open program, and holds the page to what it says of it. */
   const replace = async (go: () => void | Promise<void>, gives?: Program) => {
-    const before = screen_();
-    const stored = JSON.stringify([saved(), list()]);
+    const before = shown();
+    const [wasSites, theirs] = [isSites(tab) || tab.maybe, heldForTheOther()];
+    const stored = JSON.stringify([saved(), storedList()]);
     const questions = asked.length;
     await go();
     await act(async () => {});
     const question = asked.length > questions ? asked.at(-1)! : "";
     if (question && !answer) {
-      must(JSON.stringify(screen_()) === JSON.stringify(before), `a no changed the program: ${question}`);
-      must(JSON.stringify([saved(), list()]) === stored, `a no changed what is stored: ${question}`);
+      must(JSON.stringify(shown()) === JSON.stringify(before), `a no changed the program: ${question}`);
+      must(JSON.stringify([saved(), storedList()]) === stored, `a no changed what is stored: ${question}`);
       return "no";
     }
-    const now = screen_();
+    const now = shown();
     if (gives) must(within(gives, now) && within(now, gives), "the program did not open whole");
     if (question.includes(NO_ROOM)) {
+      must(!takes(now, [asEntry(before), ...theirs], 200), "it says there is no room, and there is");
       // A version of it may still be listed, and is no promise.
-      texts(before).forEach((t) => forget(t, JSON.stringify([now, list().filter((e) => e.kept)])));
+      texts(before).forEach((t) => forget(t, JSON.stringify([screens(), storedList().filter((e) => e.kept)])));
+      letGo();
       return "no copy";
     }
-    const fromSite = site !== null && within(before, site) && within(site, before);
-    must(fromSite || within(before, now) || list().some((e) => within(before, e)), "the program before is not listed");
+    const listed = wasSites || within(before, now) || storedList().some((e) => e.kept && within(before, e));
+    letGo();
+    must(listed, `the program before is not listed: ${brief(before)}`);
     return "";
+  };
+  const brought = (next: Program & { stem?: string }, site: Tab["site"], got: string) => {
+    if (got !== "no") Object.assign(tab, { site, maybe: false, stem: next.stem, pending: false, loaded: !site, unstored: false });
+    return got;
+  };
+  const load = async (next: Program & { stem?: string }, site: Tab["site"] = null) => {
+    const { body: source, files, stem } = next;
+    return brought(next, site, await replace(() => act(() => tab.handle.loadProgram({ source, files, stem })), next));
+  };
+
+  /** The program the other tab saved since this one last did: a save here has to keep it in the list. */
+  const heldForTheOther = () => {
+    if (same(saved(), tab.mine) || origin.site) return [];
+    return [storedList().find((e) => e.kept && whole(saved(), e)) ?? asEntry(saved())];
+  };
+  /** Whether what the tab shows fits in the store, beside the program that may not go for it. */
+  const canSave = () => {
+    const program = shown();
+    const list = storedList().filter((e) => e.kept);
+    const theirs = heldForTheOther();
+    return takes(program, [...theirs, ...list.filter((e) => !whole(e, program))].slice(0, 2), 200);
   };
 
   const steps: Record<string, () => unknown> = {
-    type: () => change(typed() + editorProps.current!.value),
+    type: () => change(typed() + editor().value),
     "type in a file": () => {
-      const files = screen_().files;
+      const { files } = shown();
       if (files.length === 0) return null;
       openTab(one(files).name);
       look(true);
-      change(typed() + editorProps.current!.value);
+      change(typed() + editor().value);
     },
     erase: () => {
-      const { value } = editorProps.current!;
+      const { value } = editor();
       const next = value.replace(/^\/\/ T\d+;\n/, "");
       if (next === value) return null;
       change(next);
       forget(value, next);
     },
     undo: () => {
-      const { path = "", value } = editorProps.current!;
-      const step = undo.get(path)?.pop();
+      const { path = "", value } = editor();
+      const step = tab.undo.get(path)?.pop();
       if (!step) return null;
-      seen.set(path, step.was);
+      tab.seen.set(path, step.was);
+      tab.loaded = false;
       change(step.was, true);
-      if (!step.load) forget(value, step.was);
-      // With no room for it, the page still lists what the undo took away, and cannot ask first.
-      else if (menu().length - 1 > list().length) forget(value, JSON.stringify([screen_(), list()]));
+      if (!step.load) forget(value, JSON.stringify(screens()));
+      else {
+        const kept = storedList().filter((e) => e.kept);
+        // With no room for what the undo took away, the saved program is its copy while the list has the other text.
+        if (kept.some((e) => e.body === value)) return "a load";
+        if (kept.some((e) => e.body === step.was)) tab.held += value;
+        else if (menu().length - 1 > storedList().length) forget(value, JSON.stringify([screens(), kept]));
+        if (path === "main") tab.stem = undefined;
+      }
       return step.load ? "a load" : "";
     },
     main: () => openTab("main.asm"),
-    link: async () => {
-      const next = { body: text(), files: random() < 0.5 ? [{ name: one(["a.s", "x.s"]), body: text("x") }] : [] };
-      const got = await replace(() => act(() => handle.loadProgram({ source: next.body, files: next.files })), next);
-      if (got !== "no") site = null;
-      return got;
+    link: () => load({ body: text(), files: random() < 0.5 ? [{ name: one(["a.s", "x.s"]), body: text("x") }] : [] }),
+    "the same main.asm": () => load({ body: shown().body, files: [{ name: "a.s", body: text("a") }] }),
+    example: () => {
+      const next = one(EXAMPLES);
+      return load(next, next);
     },
-    "the same main.asm": async () => {
-      const next = { body: screen_().body, files: [{ name: "a.s", body: text("a") }] };
-      const got = await replace(() => act(() => handle.loadProgram({ source: next.body, files: next.files })), next);
-      if (got !== "no") site = null;
-      return got;
-    },
-    example: async () => {
-      const next = { body: `// example ${one([1, 2, 3])}\nmain: ret\n`, files: [] };
-      const got = await replace(() => act(() => handle.loadProgram({ source: next.body, site: true })), next);
-      if (got !== "no") site = next;
-      return got;
+    "big example": () => {
+      const next = one(EXAMPLES.slice(3));
+      return load(next, next);
     },
     recent: async () => {
-      const all = list();
       const options = menu().slice(0, -1);
       if (options.length === 0) return null;
+      const all = storedList();
       const option = one(options);
       // In a store with room the menu is the stored list. In a full one it also has what found no room.
       const gives = room === null ? all[options.indexOf(option)] : undefined;
       const got = await replace(() => void fireEvent.pointerDown(option), gives);
-      if (got !== "no") site = null;
-      if (got !== "no") unsaved = !all.some((e) => whole(screen_(), e));
+      if (got === "no") return `${option.textContent} no`;
+      const entry = all.find((e) => same(shown(), e));
+      const example = EXAMPLES.find((e) => whole(shown(), e));
+      brought({ ...shown(), stem: entry?.stem ?? example?.stem }, entry?.site ? shown() : null, got);
+      Object.assign(tab, { unstored: !entry, maybe: !entry && example !== undefined });
       return `${option.textContent} ${got}`;
     },
     remove: async () => {
-      const { files } = screen_();
+      const { files } = shown();
       if (files.length === 0) return null;
       const { name } = one(files);
       return `${name} ${await replace(() => press(`[aria-label="remove ${name}"]`))}`;
     },
     add: () => {
-      fireEvent.change(at('[aria-label="new file name"]'), { target: { value: `n${count++}.s` } });
+      fireEvent.change(inTab('[aria-label="new file name"]'), { target: { value: `n${count++}.s` } });
+      tab.pending = true;
+      letGo();
       press('[aria-label="add file"]');
     },
-    drop: () => {
-      const label = at('[aria-label="source files"] [aria-current]').textContent!.split(".")[0];
-      return replace(() => act(() => editorProps.current!.onDropFile(text(label), "dropped.s")));
+    drop: async () => {
+      const name = inTab('[aria-label="source files"] [aria-current]').textContent!;
+      const got = await replace(() => act(() => editor().onDropFile(text(name.split(".")[0]), "dropped.s")));
+      if (got !== "no") Object.assign(tab, { loaded: true, ...(name === "main.asm" && { stem: undefined }) });
+      return got;
     },
-    import: () =>
-      replace(async () => {
-        const input = document.querySelector<HTMLInputElement>('input[type="file"][data-import-input]')!;
+    import: async () => {
+      const got = await replace(async () => {
+        const input = inTab('input[type="file"][data-import-input]') as HTMLInputElement;
         const files = [new File([text()], "main.s"), new File([text("a")], "a.s")].slice(0, one([1, 2]));
         fireEvent.change(input, { target: { files } });
         await act(async () => void (await vi.advanceTimersByTimeAsync(50)));
-      }),
-    assemble: () => act(async () => void (await handle.assemble())),
+      });
+      if (got !== "no") Object.assign(tab, { loaded: true, stem: undefined });
+      return got;
+    },
+    assemble: () => act(async () => void (await tab.handle.assemble())),
     "assemble eleven versions": async () => {
       for (let i = 0; i < 11; i++) {
-        change(typed() + editorProps.current!.value);
+        change(typed() + editor().value);
         look(false);
         await steps.assemble();
       }
     },
     clear: () => {
-      const options = random() < 0.3 ? menu() : [];
-      if (options.length === 0) return null;
+      if (random() < 0.7) return null;
+      still();
+      const options = menu();
+      if (options.length === 0) return "nothing";
+      const questions = asked.length;
+      const hadKept = storedList().some((e) => e.kept);
       fireEvent.pointerDown(options.at(-1)!);
-      if (list().length > 0) return "no";
-      forget([...owed].join(" "), JSON.stringify(screen_()));
+      must(!hadKept || asked.length > questions, "clearing a program of the student's did not ask");
+      if (storedList().length > 0) return "no";
+      forget([...owed].join(" "), JSON.stringify(shown()));
     },
-    reload: async () => {
-      const before = list();
-      const shown = screen_();
-      const lost = unsaved || !canSave(shown);
-      cleanup();
-      // Typed, and no room for it even so: it is on screen until the page goes.
-      if (lost) texts(shown).forEach((t) => forget(t, JSON.stringify([saved(), before])));
-      settle(before, saved());
-      handle = mount().current!;
-      [site, undo, seen] = [null, new Map(), new Map()];
+    reload: () => {
+      leave();
+      openSaved(tab.id);
+    },
+    "other tab": () => {
+      const other = tabs[1 - tab.id];
+      if (other) tab = other;
+      else openSaved(1 - tab.id);
+    },
+    "close the tab": () => {
+      const other = tabs[1 - tab.id];
+      if (!other) return null;
+      leave();
+      tabs[tab.id] = null;
+      tab = other;
     },
     "say no": () => String((answer = !answer)),
     wait: () => act(() => void vi.advanceTimersByTime(600)),
   };
+  /** Long enough for the page to save. */
+  const still = () => {
+    const [before, was] = [storedList(), saved()];
+    act(() => void vi.advanceTimersByTime(600));
+    settle(before, was, tab.pending || tab.loaded);
+    if (same(shown(), saved())) Object.assign(tab, { mine: saved(), pending: false, loaded: false, unstored: false });
+  };
+  /** The tab goes, and saves what was typed. Whatever else is in no other place by now was on screen only. */
+  const leave = () => {
+    const [before, was, program, { pending, unstored }] = [storedList(), saved(), shown(), tab];
+    const lost = unstored || !canSave();
+    tab.close();
+    if (lost || !pending) texts(program).forEach((t) => forget(t, JSON.stringify([saved(), storedList().filter((e) => e.kept)])));
+    else if (!storedList().some((e) => e.kept && within(program, e))) {
+      must(whole(program, saved()), "what was typed is not saved on leaving, and there is room");
+    }
+    tabs[tab.id] = null;
+    tab.handle = { ...tab.handle, getSource: () => program.body, getFiles: () => program.files };
+    settle(before, was, pending);
+  };
+  /** A page opens the saved program, and knows an example again when it is one to the letter. */
+  const openSaved = (id: number) => {
+    tab = tabs[id] = Object.assign(open(id), { site: origin.site ? saved() : null, stem: origin.stem });
+    look(true);
+  };
+
   // What a student tends to do next, and where the list has lost work before.
   const then: Record<string, string[]> = {
-    type: ["reload", "recent", "example"],
+    type: ["reload", "recent", "example", "big example", "other tab"],
     assemble: ["remove", "remove", "recent"],
     remove: ["assemble", "assemble eleven versions", "recent"],
     recent: ["recent", "undo", "reload"],
+    link: ["undo", "type"],
+    "big example": ["type", "type", "add", "undo"],
+    "other tab": ["type", "type", "assemble eleven versions", "big example"],
   };
-  const often = { type: 5, "type in a file": 3, recent: 4, remove: 3, link: 3, example: 2, assemble: 5, undo: 2, wait: 2 };
+  const often = { type: 5, "type in a file": 3, recent: 4, remove: 3, link: 3, example: 2, assemble: 4, undo: 3, wait: 2, "other tab": 3 };
   const bag = Object.keys(steps).flatMap((name) => Array<string>(often[name as keyof typeof often] ?? 1).fill(name));
+  const REPLACES = ["link", "the same main.asm", "example", "big example", "recent", "remove", "drop", "import"];
 
   let name = "";
   for (let step = 0; step < STEPS; step++) {
     name = random() < 0.4 ? one(then[name] ?? bag) : one(bag);
-    let before = list();
+    // A tab that is left saves what was typed in it, as one that goes to the background does.
+    if (name === "other tab" || name === "close the tab") {
+      still();
+      fireEvent.pointerDown(document.body);
+    }
+    let [before, was] = [storedList(), saved()];
     log.push(name);
     const got = await steps[name]();
     if (got === null) {
@@ -335,26 +528,32 @@ async function walk(seed: number, room: number | null) {
       continue;
     }
     if (got) log.push(`${log.pop()} (${String(got).trim()})`);
+    if (/reload|tab$|clear/.test(name)) [before, was] = [storedList(), saved()];
     look(!/^type|^erase/.test(name));
     for (const later of [false, true]) {
+      if (later && random() < 0.5) break;
+      act(() => void vi.advanceTimersByTime(later ? 600 : 2));
+      settle(before, was, tab.pending || tab.loaded || (!later && REPLACES.includes(name)));
       if (later) {
-        if (random() < 0.5) break;
-        act(() => void vi.advanceTimersByTime(600));
-        unsaved = false;
-      } else act(() => void vi.advanceTimersByTime(2));
-      settle(name === "clear" ? [] : before, screen_());
-      before = list();
+        const isSaved = same(shown(), saved());
+        const isKept = isSaved || isSites(tab) || storedList().some((e) => e.kept && within(shown(), e));
+        const isTyped = /^type|^erase|^add|eleven/.test(name) && tab.pending;
+        must(isKept || !isTyped || !canSave(), "what was typed is not saved, and there is room");
+        const theirs = heldForTheOther();
+        const isUndone = name === "undo" && !tab.held && takes(shown(), [...theirs, ...storedList()], 200);
+        must(isKept || !isUndone, "what an undo brought back is not saved, and there is room");
+        if (isSaved) Object.assign(tab, { mine: saved(), pending: false, loaded: false, unstored: false });
+      }
+      [before, was] = [storedList(), saved()];
     }
   }
-  cleanup();
-  vi.restoreAllMocks();
-  if (WALKS) console.log(`seed ${seed}, room ${room}, ${asked.length} questions, ${list().length} listed: ${log.join(", ")}`);
+  if (WALKS) console.log(`seed ${seed}, room ${room}, ${asked.length} questions, ${storedList().length} listed: ${log.join(", ")}`);
 }
 
 beforeEach(async () => {
   useEmulatorMock.mockReturnValue(makeHub());
   // The surface loads once, and the page then mounts at once, so the clock can stand still.
-  mount();
+  render(<EmbeddablePlayground chrome="full" startSource="" />);
   await screen.findByRole("group", { name: "source files" });
   cleanup();
 });
@@ -363,13 +562,20 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   cleanup();
+  document.body.replaceChildren();
   window.localStorage.clear();
 });
 
 describe("what the student typed", () => {
-  it.each([null, 6000, 1200, 200])("is on screen or in the list, with room for %s more characters", async (room) => {
+  it.each(ROOMS)("is on screen or in the list, with room for %s more characters", async (room) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    for (const seed of SEEDS) await walk(seed, room);
+    const failed: string[] = [];
+    for (const seed of SEEDS) {
+      await walk(seed, room).catch((error: Error) => failed.push(error.message));
+      cleanup();
+      vi.restoreAllMocks();
+    }
+    expect(failed.join("\n")).toBe("");
     expect(document.querySelector("[data-testid=editor]")).toBeNull();
   }, 30_000 + SEEDS.length * 5_000);
 });
