@@ -31,6 +31,7 @@ const DOM_LIB_TESTS = [
   "lib/test/playground/recent-programs.test.ts",
   "lib/test/playground/register-sw.test.ts",
   "lib/test/playground/solved-state.test.ts",
+  "lib/test/playground/two-tabs.test.ts",
   "lib/test/playground/use-terminal-drive.test.ts",
   "lib/test/playground/use-working-set.test.ts",
   "lib/test/playground/walkthrough.test.ts",
