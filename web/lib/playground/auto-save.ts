@@ -2,22 +2,26 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useOnLeave } from "@/lib/hooks/use-on-leave";
-import { subscribeStored, writeStored } from "@/lib/hooks/use-stored-setting";
+import { subscribeStored } from "@/lib/hooks/use-stored-setting";
 import { isSourceFiles, type SourceFile } from "@/lib/playground/file-map";
 import {
   fileBefore,
   nameForRecents,
   readRecents,
   recentsUnder,
+  sameProgram,
+  savedAs,
+  savedFrom,
   storeRecents,
   toEntry,
   withEntry,
   type NextProgram,
   type OpenProgram,
   type RecentEntry,
+  type WithTheirs,
 } from "@/lib/playground/recent-programs";
-import { KEY_CURRENT, loadAutoSavedBuffer, safeGetItem } from "@/lib/playground/safe-storage";
-import { isWithin, KEY_FILES, KEY_RECENT, storeAll, storeWork } from "@/lib/playground/saved-work";
+import { loadAutoSavedBuffer, safeGetItem } from "@/lib/playground/safe-storage";
+import { isWithin, KEY_FILES, KEY_RECENT, storeWork } from "@/lib/playground/saved-work";
 
 export { loadAutoSavedBuffer };
 
@@ -37,13 +41,9 @@ export function loadSavedFiles(): SourceFile[] {
 }
 
 /** The program the last visit left open, which may be the student's own. Its args are with the args box. */
-export function loadSavedProgram(): OpenProgram {
-  return {
-    body: loadAutoSavedBuffer() ?? "",
-    files: loadSavedFiles(),
-    launch: safeGetItem(KEY_LAUNCH) ?? undefined,
-    kept: true,
-  };
+export function loadSavedProgram(): OpenProgram & { files: SourceFile[] } {
+  const [body, files] = [loadAutoSavedBuffer() ?? "", loadSavedFiles()];
+  return { body, files, launch: safeGetItem(KEY_LAUNCH) ?? undefined, ...savedFrom(body, files) };
 }
 
 /**
@@ -55,10 +55,19 @@ export function isEmbedAddress(): boolean {
   return new URLSearchParams(window.location.search).get("embed") === "1";
 }
 
-type Open = { body: string; files?: SourceFile[] };
+/**
+ * Whether the student made the edit. False for a program that came in some
+ * other way, "undone" for what an undo brings back, and "held" when the list
+ * has that already and had no room for what the undo took away: the saved
+ * program is its only copy, and stays until the student types again.
+ */
+export type Typed = boolean | "undone" | "held";
+type Open = OpenProgram & { typed?: Typed };
 
-const isSaved = (open: Open, saved: Open): boolean =>
+const isSaved = (open: OpenProgram, saved: OpenProgram): boolean =>
   open.body === saved.body && (!open.files || JSON.stringify(open.files) === JSON.stringify(saved.files));
+
+const nothing = () => ({});
 
 /**
  * Save the open program once it has been still for 500ms, so typing does not
@@ -67,41 +76,66 @@ const isSaved = (open: Open, saved: Open): boolean =>
  * student `typed`: a program that came in any other way keeps the saved work
  * it would have replaced. Embedded copies (the hero, lessons, exercises) pass
  * `false` for `enabled` so their program never overwrites the playground's
- * saved work.
+ * saved work. `about` gives what else is known of the open program.
  */
 export function useAutoSave(
   body: string,
   enabled: boolean = true,
-  typed: boolean = false,
+  typed: Typed = false,
   files?: SourceFile[],
-): void {
+  about: () => Partial<OpenProgram> = nothing,
+): WithTheirs {
   // The saved program as this page last read or wrote it.
-  const savedRef = useRef<Open | null>(null);
+  const savedRef = useRef<OpenProgram | null>(null);
   const typedRef = useRef<Open | null>(null);
   const shownRef = useRef<Open>({ body, files });
-  const save = useCallback((open: Open, isShown = true) => {
-    const saved = savedRef.current;
-    if (saved && !isSaved(open, saved) && !isEmbedAddress()) {
-      const stored = loadSavedProgram();
-      // Another tab saved a program since, and this one takes its place: it is listed if there is room.
-      const theirs = !isSaved(saved, stored) && !isWithin(stored, open);
-      if (theirs && !readRecents().some((e) => isWithin(stored, e))) {
-        const entry = toEntry(nameForRecents(stored.body), { ...stored, kept: false });
-        writeStored(KEY_RECENT, JSON.stringify(withEntry(entry, readRecents())));
-      }
-      const values = { [KEY_CURRENT]: open.body, ...(open.files && { [KEY_FILES]: JSON.stringify(open.files) }) };
-      // One replaced since is listed already, and takes only the room there is. With none now, leaving tries again.
-      if (!(isShown ? storeWork(values, open) : storeAll(values))) return;
-      savedRef.current = open;
-    }
-    // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
-    typedRef.current = null;
+  const withTheirs = useCallback<WithTheirs>((open, read = readRecents) => {
+    const [mine, theirs] = [savedRef.current, loadSavedProgram()];
+    if (!mine || isSaved(mine, theirs)) return null;
+    // What the other tab listed when it last did this is an older version of what this page has now.
+    const older = read().find((e) => e.turn && sameProgram(e, mine));
+    const version = older?.turn === "version" ? [{ ...older, kept: undefined, turn: undefined }] : [];
+    const list = read().flatMap((e) => (e === older ? version : [e]));
+    if (theirs.site || isWithin(theirs, open)) return older ? { list, holding: [] } : null;
+    const holders = list.filter((e) => e.kept && isWithin(theirs, e));
+    // The largest: a smaller one may go as a copy of it.
+    const holder = holders.find((e) => holders.every((other) => isWithin(other, e))) ?? holders[0];
+    if (holder) return { list, holding: [holder] };
+    const turn = list.some((e) => sameProgram(e, theirs)) ? "version" : "new";
+    const entry = { ...toEntry(nameForRecents(theirs.body), { ...theirs, kept: true }), turn } as const;
+    const listed = withEntry(entry, list);
+    return { list: listed, holding: [listed[0]] };
   }, []);
+  const save = useCallback(
+    (open: Open, isShown = true) => {
+      const saved = savedRef.current;
+      if (open.typed === "held") return;
+      if (saved && !isSaved(open, saved) && !isEmbedAddress()) {
+        // One replaced since is listed already, and an undo costs nothing. No kept program goes for an example.
+        const mayGo = !isShown || open.typed === "undone" ? "nothing" : open.site ? "copies" : "any";
+        // With no room now, leaving tries again.
+        if (!storeWork(savedAs(open), { open, mayGo, ...withTheirs(open) })) return;
+        savedRef.current = open;
+      }
+      // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
+      typedRef.current = null;
+    },
+    [withTheirs],
+  );
   useEffect(() => {
     if (!enabled) return;
     savedRef.current ??= loadSavedProgram();
-    const open = { body, files };
-    const fileEdited = typed && files !== shownRef.current.files;
+    const open: Open = { ...about(), body, files, typed };
+    // With no room for both programs, a load has saved this one already, or none.
+    const stored = loadSavedProgram();
+    if (!typed && isWithin(stored, open)) savedRef.current = stored;
+    const { current: before } = shownRef;
+    if (typed === "undone") {
+      if (before.typed === "held") open.typed = "held";
+      // An undo right after typing still has some of what was typed and not saved.
+      if (before === typedRef.current && before.typed === true && !before.site) open.typed = true;
+    }
+    const fileEdited = typed && files !== before.files;
     shownRef.current = open;
     if (typed) typedRef.current = open;
     if (fileEdited) {
@@ -110,7 +144,7 @@ export function useAutoSave(
     }
     const id = setTimeout(() => save(open), DEBOUNCE_MS);
     return () => clearTimeout(id);
-  }, [body, files, enabled, typed, save]);
+  }, [body, files, enabled, typed, save, about]);
   useOnLeave(
     useCallback(() => {
       // A full store took in the program on screen the moment it was loaded, and what was typed before it is listed.
@@ -118,6 +152,7 @@ export function useAutoSave(
       if (typed && !isSaved(shown, loadSavedProgram())) save(typed, typed === shown);
     }, [save]),
   );
+  return withTheirs;
 }
 
 /**
@@ -125,18 +160,22 @@ export function useAutoSave(
  * list in storage, plus what storage had no room for, which stays listed for
  * as long as this page is open. `push` says whether it stored the program.
  * With `next`, the program taking its place, a `kept` one may cost the list
- * others; every other push takes only the room there is.
+ * others; every other push takes only the room there is. `withTheirs` is
+ * useAutoSave's, for the other tab's program that `next` may be saved over.
  */
-export function useRecentPrograms(enabled: boolean = true): {
+export function useRecentPrograms(
+  enabled: boolean = true,
+  withTheirs?: WithTheirs,
+): {
   entries: RecentEntry[];
   push: (name: string, body: string, rest?: Omit<OpenProgram, "body">, next?: NextProgram) => boolean;
   clear: () => void;
 } {
   const [entries, setEntries] = useState<RecentEntry[]>(() => (enabled ? readRecents() : []));
   const unstoredRef = useRef<RecentEntry[]>([]);
-  const relist = useCallback(() => {
-    const all = unstoredRef.current.reduceRight((list, e) => withEntry(e, list), readRecents());
-    setEntries(all.sort((a, b) => b.savedAt - a.savedAt));
+  const relist = useCallback((text?: string | null) => {
+    const all = unstoredRef.current.reduceRight((list, e) => withEntry(e, list), readRecents(text ?? undefined));
+    setEntries([...all].sort((a, b) => b.savedAt - a.savedAt));
   }, []);
   useEffect(() => (enabled ? subscribeStored(KEY_RECENT, relist) : undefined), [enabled, relist]);
 
@@ -145,7 +184,9 @@ export function useRecentPrograms(enabled: boolean = true): {
       if (isEmbedAddress()) return false;
       const entry = toEntry(name, { ...rest, body });
       const fits =
-        next && entry.kept ? fileBefore(next, entry) : storeRecents(withEntry(entry, recentsUnder(next)));
+        next && entry.kept
+          ? fileBefore(next, entry, withTheirs)
+          : storeRecents(withEntry(entry, recentsUnder(next)));
       const unstored = unstoredRef.current;
       unstoredRef.current = fits
         ? unstored.filter((e) => e.id !== entry.id && (e.kept || e.body !== body))
@@ -153,7 +194,7 @@ export function useRecentPrograms(enabled: boolean = true): {
       relist();
       return fits;
     },
-    [relist],
+    [relist, withTheirs],
   );
 
   const clear = useCallback(() => {
