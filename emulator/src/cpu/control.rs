@@ -170,6 +170,7 @@ impl Cpu {
         self.blocked = false;
         self.exit_code = None;
         self.vfs.clear();
+        self.file_log = Default::default();
         self.open_files.clear();
         self.rand_state = crate::hosted::libc::RandState::default();
         self.term = TermState::default();
@@ -304,7 +305,6 @@ impl Cpu {
             return false;
         };
         (self.regs, self.mem, self.heap, self.frames, self.vfs) = self.restore_from(snap);
-        self.file_log.changes = self.file_log.changes.wrapping_add(1);
         // The ring still holds frames recorded AFTER this save was taken,
         // so every one of them lies in the restored machine's future:
         // stepping back into one would move the program FORWARD past the
@@ -358,10 +358,7 @@ impl Cpu {
         self.mem.undo(mem);
         self.heap.undo(heap);
         self.frames.undo(frames);
-        if !files.is_empty() {
-            files.undo(&mut self.vfs);
-            self.file_log.changes = self.file_log.changes.wrapping_add(1);
-        }
+        files.undo(&mut self.vfs);
         self.abort_message = None;
         if self.halted {
             match self.exit_code {

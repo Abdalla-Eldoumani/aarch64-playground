@@ -2,7 +2,7 @@
 //! and never the files themselves, so files no step touches cost a run
 //! nothing, however many there are and however long.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 pub type Files = HashMap<String, Vec<u8>>;
 
@@ -44,12 +44,12 @@ impl FileUndo {
     }
 }
 
-/// The running step's log, and a count of every change since the machine
-/// was made, by which the web knows that a program wrote to a file.
+/// The running step's log, and the files the program has changed since the
+/// web last asked, so it can keep them for the next run.
 #[derive(Debug, Default)]
 pub struct FileLog {
     pub undo: FileUndo,
-    pub changes: u32,
+    pub changed: BTreeSet<String>,
 }
 
 impl FileLog {
@@ -61,7 +61,9 @@ impl FileLog {
     /// Note a change of `path` before it is made: the file is about to be
     /// made, emptied, or written over from `at` for `count` bytes.
     pub fn note(&mut self, files: &Files, path: &str, at: usize, count: usize) {
-        self.changes = self.changes.wrapping_add(1);
+        if !self.changed.contains(path) {
+            self.changed.insert(path.to_string());
+        }
         let data = files.get(path);
         let len = data.map_or(0, Vec::len);
         let (at, end) = (at.min(len), at.saturating_add(count).min(len));
@@ -96,6 +98,6 @@ mod tests {
         assert_eq!(log.undo.held(), 2 + 3);
         std::mem::take(&mut log.undo).undo(&mut files);
         assert_eq!(files, before);
-        assert_eq!(log.changes, 5);
+        assert_eq!(log.changed, ["a", "b", "c"].map(String::from).into());
     }
 }

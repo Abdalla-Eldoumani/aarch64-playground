@@ -1065,11 +1065,12 @@ impl Emulator {
             .upload_vfs_file(path.to_string(), data.to_vec())
     }
 
-    /// Moves on each time the program changes a file, and when stepping back
-    /// or a restored save changes one back. Uploads and removals are the
-    /// caller's own and do not count.
-    pub fn vfs_changes(&self) -> u32 {
-        self.cpu.file_log.changes
+    /// The files the program has made or changed since the last call. What a
+    /// step back or a restored save puts back does not count: the next run
+    /// gets a file as the program last wrote it.
+    pub fn take_changed_files(&mut self) -> Vec<String> {
+        let changed = std::mem::take(&mut self.cpu.file_log.changed);
+        changed.into_iter().filter(|path| self.cpu.vfs.contains_key(path)).collect()
     }
 
     /// Names of every file currently in the virtual filesystem.
