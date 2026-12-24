@@ -171,7 +171,6 @@ impl Cpu {
         self.exit_code = None;
         self.vfs.clear();
         self.open_files.clear();
-        self.next_fd = 3;
         self.rand_state = crate::hosted::libc::RandState::default();
         self.term = TermState::default();
         self.heap = crate::hosted::heap::HeapState::default();
@@ -250,7 +249,6 @@ impl Cpu {
             stdin_closed: self.stdin_closed,
             vfs: self.vfs.clone(),
             open_files: self.open_files.clone(),
-            next_fd: self.next_fd,
             rand_state: self.rand_state,
             term: self.term,
             heap: self.heap.clone(),
@@ -279,7 +277,6 @@ impl Cpu {
         self.stdin_closed = snap.stdin_closed;
         self.vfs = snap.vfs;
         self.open_files = snap.open_files;
-        self.next_fd = snap.next_fd;
         self.rand_state = snap.rand_state;
         self.term = snap.term;
         self.strtok_save = snap.strtok_save;

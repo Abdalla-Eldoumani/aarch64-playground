@@ -513,7 +513,6 @@ fn reset_clears_hosted_state() {
     cpu.vfs.insert("a.txt".into(), b"data".to_vec());
     cpu.open_files
         .insert(3, OpenFile { path: "a.txt".into(), offset: 0, writable: false });
-    cpu.next_fd = 42;
     cpu.reset();
     assert!(cpu.stdout.is_empty());
     assert!(cpu.stderr.is_empty());
@@ -522,7 +521,6 @@ fn reset_clears_hosted_state() {
     assert!(cpu.exit_code.is_none());
     assert!(cpu.vfs.is_empty());
     assert!(cpu.open_files.is_empty());
-    assert_eq!(cpu.next_fd, 3);
 }
 
 #[test]
