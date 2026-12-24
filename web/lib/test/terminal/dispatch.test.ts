@@ -445,6 +445,20 @@ describe("file command chains over one VFS", () => {
     expect(files.get("a.txt")).toBe("body");
   });
 
+  it("./out.txt is out.txt, the name a program's ./out.txt is kept under", async () => {
+    const { ctx, files } = vfsCtx({ "out.txt": "3 rows", "./old.txt": "kept" });
+    expect((await dispatchCommand("cat ./out.txt", ctx)).lines).toEqual(["3 rows"]);
+    expect((await dispatchCommand("mv ./out.txt out.txt", ctx)).status).toBe("err");
+    expect((await dispatchCommand("cp ./out.txt ./old.txt", ctx)).status).toBe("ok");
+    expect(files.get("./old.txt")).toBe("3 rows");
+    const run = vi.fn(async () => ({ stdout: "4 rows", stderr: "", exitCode: 0 }));
+    await dispatchCommand("./program ./out.txt < ./out.txt > ./out.txt", { ...ctx, runProgram: run });
+    expect(run).toHaveBeenCalledWith(["./program", "./out.txt"], "3 rows", undefined);
+    expect(files.get("out.txt")).toBe("4 rows");
+    expect((await dispatchCommand("rm ./out.txt", ctx)).status).toBe("ok");
+    expect([...files.keys()]).toEqual(["./old.txt"]);
+  });
+
   it("rm on a missing file reports an error", async () => {
     const { ctx } = vfsCtx({});
     const r = await dispatchCommand("rm ghost.txt", ctx);
