@@ -266,6 +266,15 @@ describe("label element size", () => {
     expect(labelElementSize(source, "arr")).toEqual({ size: 4 });
   });
 
+  it("ignores a # line, and reads the size a .fill gives", () => {
+    expect(labelElementSize("arr:\n# .byte once\n .word 7\n", "arr")).toEqual({ size: 4 });
+    expect(labelElementSize("arr: .fill 10, 4, 1\n", "arr")).toEqual({ size: 4 });
+    // One operand means one byte each, as `.skip` does, which names no size.
+    expect(labelElementSize("arr: .fill 10\n", "arr")).toEqual({
+      error: "no .byte, .hword, .word or .dword after its label",
+    });
+  });
+
   it("reads through a second label that shares the address", () => {
     expect(labelElementSize("arr:\nfirst: .dword 1, 2\n", "arr")).toEqual({ size: 8 });
   });
