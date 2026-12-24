@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useAutoSave, loadAutoSavedBuffer, useRecentPrograms, type Typed } from "@/lib/playground/auto-save";
 import type { SourceFile } from "@/lib/playground/file-map";
-import { readRecents } from "@/lib/playground/recent-programs";
+import { fileBefore, readRecents, toEntry } from "@/lib/playground/recent-programs";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 
 const CURRENT_KEY = "aarch64-playground:auto-save:current";
@@ -243,6 +243,21 @@ describe("useAutoSave", () => {
       rerender({ v: "saved work", files: file("x".repeat(500)), typed: true });
       expect(saved()[0]).toBe("saved work");
       expect(readRecents().map((e) => e.id)).toEqual(["c", "a"]);
+    });
+
+    it("does not save a program again that was replaced at a full store before its half second was over", async () => {
+      const typed = `saved work${"x".repeat(200)}`;
+      const { rerender, result } = open({ v: "saved work", files: mine });
+      rerender({ v: typed, files: mine, typed: true });
+      localStorage.setItem(RECENT_KEY, JSON.stringify([{ id: "old", name: "old", body: "o".repeat(300), savedAt: 1, kept: true }]));
+      leaveRoomFor(150);
+      const entry = toEntry("typed", { body: typed, files: mine, kept: true });
+      expect(fileBefore({ source: "y".repeat(100) }, entry, result.current)).toBe(true);
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect(saved()[0]).toBe("y".repeat(100));
+      expect(readRecents()).toMatchObject([{ body: typed, files: mine, kept: true }]);
     });
 
     it("gives up nothing for an undo, and an older program for the same text typed", async () => {
