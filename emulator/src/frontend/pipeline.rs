@@ -1808,6 +1808,9 @@ fn is_plain_ident(s: &str) -> bool {
 }
 
 fn is_register_or_shift_keyword(s: &str) -> bool {
+    if assembler::plain_register(s).is_some() {
+        return true;
+    }
     let lower = s.to_ascii_lowercase();
     // A vector operand carries its arrangement or its lane in the same
     // word (`v0.16b`, `v0.b[3]`), which the lexer keeps in one token; the

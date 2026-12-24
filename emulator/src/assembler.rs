@@ -33,7 +33,7 @@ mod simd_float;
 mod load_store;
 mod branch;
 
-pub(crate) use operands::{is_condition, is_register, split_keyword, split_operands};
+pub(crate) use operands::{is_condition, is_register, plain_register, split_keyword, split_operands};
 use operands::*;
 use arith::*;
 use bitwise::*;

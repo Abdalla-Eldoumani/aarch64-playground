@@ -66,8 +66,27 @@ pub(super) fn is_sp_name(operand: &str) -> bool {
     one_case_eq(t, "sp") || one_case_eq(t, "wsp")
 }
 
+/// A register as nearly every line writes one, `x19` or `w9`: its number and
+/// whether it is an x. Read in place, since a program has thousands of them.
+pub(crate) fn plain_register(op: &str) -> Option<(u8, bool)> {
+    let (x, digits) = match op.as_bytes() {
+        [b'x', digits @ ..] => (true, digits),
+        [b'w', digits @ ..] => (false, digits),
+        _ => return None,
+    };
+    let number = match digits {
+        [one @ b'0'..=b'9'] => one - b'0',
+        [ten @ b'1'..=b'3', one @ b'0'..=b'9'] => (ten - b'0') * 10 + one - b'0',
+        _ => return None,
+    };
+    (number <= 30).then_some((number, x))
+}
+
 pub(super) fn parse_register(s: &str, line_num: usize) -> Result<(u8, bool), EmuError> {
     let original = s.trim();
+    if let Some(plain) = plain_register(original) {
+        return Ok(plain);
+    }
     // sp/xzr/wzr/fp/lr come from the shared alias table in registers.rs so
     // the encoder and the operand recognizers cannot disagree about the set.
     if let Some((num, sf)) = reg_alias(original) {
@@ -385,7 +404,7 @@ pub(super) fn looks_like_register(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
-    if reg_alias(s).is_some() {
+    if plain_register(s).is_some() || reg_alias(s).is_some() {
         return true;
     }
     let lower = s.to_ascii_lowercase();
