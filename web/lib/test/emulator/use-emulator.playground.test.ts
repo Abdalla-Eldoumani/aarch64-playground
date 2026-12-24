@@ -35,7 +35,29 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
   };
 });
 
+// Above 0, a run and its input reach the machine this many ms after they are
+// sent, in their order, as they reach a worker on a slow computer.
+const slow = vi.hoisted(() => ({ ms: 0 }));
+vi.mock("@/lib/emulator/backend", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/backend")>();
+  const late = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
+    if (slow.ms) await new Promise((done) => setTimeout(done, slow.ms));
+    return call(...args);
+  };
+  return {
+    ...real,
+    pickBackend: () => {
+      const backend = real.pickBackend();
+      backend.runUntilBreak = late(backend.runUntilBreak.bind(backend));
+      backend.pushStdin = late(backend.pushStdin.bind(backend));
+      backend.closeStdin = late(backend.closeStdin.bind(backend));
+      return backend;
+    },
+  };
+});
+
 beforeEach(() => {
+  slow.ms = 0;
   window.localStorage.setItem("aarch64-playground:backend", "main");
 });
 
@@ -1030,5 +1052,98 @@ main:   stp     fp, lr, [sp, alloc]!
     });
     await waitFor(() => expect(view.result.current.stopReason).toBe("reached line 21"));
     expect(BigInt(view.result.current.registers[19])).toBe(41n);
+  });
+});
+
+// Adds up the numbers it reads until the input ends: w19 holds the sum, w20
+// how many there were.
+const ADD_UP = `// Adds up the numbers it reads.
+define(fp, x29)
+define(lr, x30)
+
+n_s = 16
+alloc = -(16 + 16) & -16
+dealloc = -alloc
+
+        .data
+fmt_in: .string "%d"
+fmt_out: .string "sum = %d\\n"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, alloc]!
+        mov     fp, sp
+        mov     w19, 0
+        mov     w20, 0
+next:   ldr     x0, =fmt_in
+        add     x1, fp, n_s
+        bl      scanf
+        cmp     w0, 1
+        b.ne    done
+        ldr     w9, [fp, n_s]
+        add     w19, w19, w9
+        add     w20, w20, 1
+        b       next
+done:   ldr     x0, =fmt_out
+        mov     w1, w19
+        bl      printf
+        mov     w0, 0
+        ldp     fp, lr, [sp], dealloc
+        ret
+`;
+
+describe("input typed faster than a slow computer runs the program", () => {
+  async function waiting() {
+    const view = await stoppedAt(ADD_UP, 19);
+    act(() => void view.result.current.run());
+    await waitFor(() => expect(view.result.current.isRunning).toBe(false));
+    expect(view.result.current.blocked).toBe(true);
+    slow.ms = 20;
+    return view;
+  }
+  const send = (view: Hub, line: string) => {
+    view.result.current.pushStdin(line, true);
+    view.result.current.resumeAfterInput();
+  };
+
+  it("reads every line, and the end of the input behind them", async () => {
+    const view = await waiting();
+    for (const line of ["20\n", "7\n", "15\n"]) {
+      act(() => send(view, line));
+      await act(() => new Promise((done) => setTimeout(done, 5)));
+    }
+    act(() => {
+      view.result.current.closeStdin();
+      view.result.current.resumeAfterInput();
+    });
+    await waitFor(() => expect(view.result.current.isHalted).toBe(true));
+    expect(view.result.current.stdout).toContain("sum = 42\n");
+  });
+
+  it("steps back after it, and leaves a step that reaches the read there", async () => {
+    const view = await waiting();
+    act(() => {
+      send(view, "20\n");
+    });
+    await act(() => new Promise((done) => setTimeout(done, 5)));
+    act(() => {
+      send(view, "22\n");
+    });
+    const read = () => BigInt(view.result.current.registers[20]);
+    await waitFor(() => expect(read()).toBe(2n));
+    await waitFor(() => expect(view.result.current.isRunning).toBe(false));
+    expect(view.result.current.blocked).toBe(true);
+    const steps = view.result.current.stepCount;
+
+    act(() => view.result.current.stepBack());
+    await waitFor(() => expect(view.result.current.stepCount).toBe(steps - 1));
+    act(() => view.result.current.step());
+    await waitFor(() => expect(view.result.current.stepCount).toBe(steps));
+    act(() => send(view, "1\n"));
+    await act(() => new Promise((done) => setTimeout(done, 60)));
+    expect(view.result.current.isRunning).toBe(false);
+    expect(view.result.current.stepCount).toBe(steps);
+    expect(read()).toBe(2n);
   });
 });
