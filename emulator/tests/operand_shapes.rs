@@ -509,7 +509,7 @@ fn balign_takes_powers_of_two_only() {
 /// one line between two.
 fn exit_code(files: &[&str]) -> Option<i64> {
     let mut cpu = Cpu::new();
-    let source = files.join("\n// ---- helper.s ----\n");
+    let source = files.join("\n# 1 \"helper.s\"\n");
     let image = assemble_hosted(&source, &cpu.host).unwrap_or_else(|e| panic!("{e}\n{source}"));
     cpu.load_linked_image(&image).unwrap();
     cpu.run_until_break(10_000).unwrap();
