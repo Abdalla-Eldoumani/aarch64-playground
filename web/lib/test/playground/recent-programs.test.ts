@@ -7,6 +7,8 @@ import {
   fileBefore,
   nameForRecents,
   readRecents,
+  savedAs,
+  savedFrom,
   storeRecents,
   toEntry,
   withEntry,
@@ -15,7 +17,7 @@ import {
 import { canReplace } from "@/lib/playground/room-to-file";
 import { KEY_CURRENT } from "@/lib/playground/safe-storage";
 import { KEY_FILES, KEY_RECENT, storeAll, storeWork } from "@/lib/playground/saved-work";
-import { leaveRoomFor, limitStorage } from "@/lib/test/playground/helpers/limit-storage";
+import { bytes, leaveRoomFor, limitStorage } from "@/lib/test/playground/helpers/limit-storage";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -190,17 +192,17 @@ describe("a full store", () => {
     store([one("a"), one("b")]);
     const raw = window.localStorage.getItem(KEY_RECENT);
     limitStorage(300);
-    expect(canReplace({ body: "c", kept: true }, NEXT)).toBe(true);
-    expect(canReplace({ body: sized("huge", 900), kept: true }, NEXT)).toBe(false);
+    expect(canReplace({ body: "c" }, NEXT)).toBe(true);
+    expect(canReplace({ body: sized("huge", 900) }, NEXT)).toBe(false);
     // The site can bring its own program again, so it needs no room.
-    expect(canReplace({ body: sized("huge", 900), kept: false }, NEXT)).toBe(true);
+    expect(canReplace({ body: sized("huge", 900), site: true }, NEXT)).toBe(true);
     expect(window.localStorage.getItem(KEY_RECENT)).toBe(raw);
   });
 
   it("counts the program that opens, not only the copy, down to the character", () => {
-    const open = { body: "// main", files: [{ name: "help.s", body: "help" }], kept: true };
+    const open = { body: "// main", files: [{ name: "help.s", body: "help" }] };
     const next = { source: sized("next", 300), files: [], args: "1 2" };
-    expect(fileBefore(next, toEntry("main", open))).toBe(true);
+    expect(fileBefore(next, toEntry("main", { ...open, kept: true }))).toBe(true);
     window.localStorage.setItem(KEY_CURRENT, next.source);
     window.localStorage.setItem(KEY_FILES, "[]");
     window.localStorage.setItem(argsKey(next.source), "1 2");
@@ -235,24 +237,144 @@ describe("a full store", () => {
     window.localStorage.setItem("b", "y");
     full();
     // Written in this order, "b" would find no room.
-    expect(storeAll({ b: "y".repeat(90), a: "x" })).not.toBeNull();
-    expect(storeAll({ a: "", b: "y".repeat(300), c: "new" })).toBeNull();
+    expect(storeAll({ b: "y".repeat(90), a: "x" })).toBe(true);
+    expect(storeAll({ a: "", b: "y".repeat(300), c: "new" })).toBe(false);
     expect({ ...window.localStorage }).toEqual({ a: "x", b: "y".repeat(90) });
   });
 
-  it("finds room among a thousand programs in a few writes", () => {
+  it("finds room among a thousand programs with the list written once", () => {
     store(Array.from({ length: 1000 }, (_, i) => kept(`${i}`)));
     full();
     const writes = vi.mocked(window.localStorage.setItem).mock.calls;
     expect(storeWork({ work: "y".repeat(20_000) })).toBe(true);
-    expect(writes.length).toBeLessThan(40);
+    expect(writes.filter(([key]) => key === KEY_RECENT)).toHaveLength(1);
+    expect(writes.length).toBeLessThan(20);
     expect(readRecents().length).toBeGreaterThan(500);
+  });
+});
+
+describe("a file that several programs have", () => {
+  const LONG = [{ name: "site.s", body: "s".repeat(5000) }, { name: "ui.s", body: "// ─ a frame ─\n".repeat(200) }];
+  const edit = (n: number, files = LONG): RecentEntry => ({ ...one(`edit ${n}`), kept: true, files, stem: "dsav" });
+  const raw = () => window.localStorage.getItem(KEY_RECENT)!;
+
+  it("is stored once, and every program has it when the list is read again", () => {
+    const list = [edit(1), pair("mine", "help"), edit(2), edit(3, [...LONG, { name: "copy.s", body: LONG[0].body }])];
+    expect(storeRecents(list)).toBe(true);
+    expect(raw().split("s".repeat(5000))).toHaveLength(2);
+    // 2.10.0 and a list read with nothing remembered.
+    expect((JSON.parse(raw()) as RecentEntry[]).map((e) => [e.id, e.name, e.body, e.savedAt])).toEqual(
+      list.map((e) => [e.id, e.name, e.body, e.savedAt]),
+    );
+    window.localStorage.setItem(KEY_RECENT, raw().replace("[", "[ "));
+    expect(readRecents()).toEqual(list);
+  });
+
+  it("goes to the next program that has it when the first one goes", () => {
+    storeRecents([edit(1), edit(2), edit(3)]);
+    storeRecents(readRecents().slice(1));
+    window.localStorage.setItem(KEY_RECENT, raw().replace("[", "[ "));
+    expect(readRecents()).toEqual([edit(2), edit(3)]);
+  });
+
+  it("is left out, and no other text put in its place, when the program that held it was cut from the list", () => {
+    storeRecents([edit(1), edit(2, [...LONG, { name: "own.s", body: "// own" }])]);
+    store((JSON.parse(raw()) as unknown[]).slice(1));
+    expect(readRecents()[0]).toMatchObject({ body: "edit 2", files: [{ name: "own.s", body: "// own" }] });
+  });
+
+  it.each([
+    ["characters", "", undefined],
+    ["bytes, as in Safari", "Apple Computer, Inc.", bytes],
+  ])("is counted once where the store counts %s, so the list is written once and loses no more than it must", (_, vendor, weigh) => {
+    vi.spyOn(navigator, "vendor", "get").mockReturnValue(vendor);
+    const labs = Array.from({ length: 6 }, (_, n) => ({ ...one(sized(`lab ${n}`, 300)), kept: true }));
+    storeRecents([edit(1), { ...edit(3), stem: undefined }, ...labs.slice(0, 3), edit(2), ...labs.slice(3)]);
+    const before = readRecents();
+    const cost = (list: RecentEntry[]) => {
+      storeRecents(list);
+      return (weigh ?? ((text: string) => text.length))(raw());
+    };
+    // The room of an older edit and one lab, to the character.
+    const left = before.filter((e) => e !== before[5] && e !== before[8]);
+    const spare = cost(before) - cost(left);
+    storeRecents(before);
+    leaveRoomFor(0, weigh);
+    const writes = vi.mocked(window.localStorage.setItem).mock.calls;
+    expect(storeWork({ w: "y".repeat(spare - 1) })).toBe(true);
+    expect(writes.filter(([key]) => key === KEY_RECENT)).toHaveLength(1);
+    expect(readRecents()).toEqual(left);
+    expect(storeWork({ w: "y".repeat(spare) })).toBe(true);
+    expect(readRecents()).toHaveLength(left.length - 1);
+    expect(window.localStorage.getItem("~")).toBeNull();
+  });
+});
+
+describe("the site's own examples at a full store", () => {
+  const kept = (body: string, stem?: string): RecentEntry => ({ ...one(sized(body, 200)), kept: true, stem });
+  const tags = () => readRecents().map((e) => e.body.replace(/x+$/, ""));
+  const start = (list: RecentEntry[], spare: number) => {
+    for (const [key, value] of Object.entries(savedAs({ body: sized("open", 200), files: [] }))) {
+      window.localStorage.setItem(key, value);
+    }
+    storeRecents(list);
+    leaveRoomFor(spare);
+  };
+
+  it("gives up the older versions of an example before the oldest program", () => {
+    start([kept("v3", "dsav"), kept("lab 2"), kept("v2", "dsav"), kept("v1", "dsav"), kept("lab 1")], 0);
+    expect(storeWork({ w: "y".repeat(900) })).toBe(true);
+    expect(tags()).toEqual(["v3", "lab 2", "lab 1"]);
+    vi.restoreAllMocks();
+    leaveRoomFor(0);
+    expect(storeWork({ w: "y".repeat(1500) })).toBe(true);
+    expect(tags()).toEqual(["v3", "lab 2"]);
+  });
+
+  it("gives up every listed version of the example the student has open and changed", () => {
+    const open = { body: sized("v4", 200), files: [], stem: "dsav", typed: true };
+    start([kept("lab 2"), kept("v3", "dsav"), kept("lab 1")], 0);
+    expect(storeWork(savedAs({ ...open, body: sized("v4", 300) }), { open })).toBe(true);
+    expect(tags()).toEqual(["lab 2", "lab 1"]);
+  });
+
+  it("gives up no program of the student's for an example nobody changed, and saves none as the open one", () => {
+    start([kept("lab 2"), one(sized("version", 200)), kept("lab 1")], 0);
+    const next = { source: "e".repeat(2000), files: [{ name: "e.s", body: "e".repeat(2000) }], stem: "dsav" };
+    expect(fileBefore(next, kept("open"))).toBe(true);
+    expect(tags()).toEqual(["open", "lab 2", "lab 1"]);
+    expect(window.localStorage.getItem(KEY_CURRENT)).toBe("");
+    // The same program from a link may be the student's.
+    expect(fileBefore({ ...next, stem: undefined }, kept("again"))).toBe(false);
+    expect(fileBefore({ ...next, source: "e".repeat(300), files: [], stem: undefined }, kept("again"))).toBe(true);
+    expect(tags()).toEqual(["again", "open"]);
+  });
+});
+
+describe("savedFrom", () => {
+  const files = [{ name: "a.s", body: "// theirs" }];
+  const put = (values: Record<string, string>) =>
+    Object.entries(values).forEach(([key, value]) => window.localStorage.setItem(key, value));
+
+  it("knows a saved example nobody changed, and the example an edited one came from", () => {
+    put(savedAs({ body: "main", files, stem: "dsav", site: true }));
+    expect(savedFrom("main", files)).toEqual({ stem: "dsav", site: true });
+    expect(savedFrom("main", [...files, { name: "mine.s", body: "" }])).toEqual({ stem: "dsav", site: false });
+    // A tab of 2.10.0 saves the program and says nothing of it.
+    expect(savedFrom("my own", [])).toMatchObject({ site: false });
+    put(savedAs({ body: "my own", files: [] }));
+    expect(savedFrom("my own", [])).toEqual({ stem: undefined, site: false });
+  });
+
+  it("takes a 2.10.0 store's program for the student's", () => {
+    expect(savedFrom("main", files)).toEqual({ stem: undefined, site: false });
+    expect(Object.keys(savedAs({ body: "main", files }))).toEqual([KEY_CURRENT, KEY_FILES]);
   });
 });
 
 describe("a browser that refuses every write", () => {
   it("never says there is no room, unlike a full one", () => {
-    const huge = { body: sized("huge", 900), kept: true };
+    const huge = { body: sized("huge", 900) };
     const next = { source: "next" };
     store([one("a")]);
     leaveRoomFor(0);
