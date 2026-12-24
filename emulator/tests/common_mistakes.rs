@@ -189,7 +189,7 @@ fn slip(line: &str, n: usize) -> Option<(String, bool)> {
         return None;
     }
     let commas: Vec<usize> = code.match_indices(',').map(|(at, _)| at).collect();
-    if n % 2 == 0 && !commas.is_empty() && !code.contains('"') {
+    if n.is_multiple_of(2) && !commas.is_empty() && !code.contains('"') {
         let gone = commas[n / 2 % commas.len()];
         let end = commas.iter().copied().find(|at| *at > gone).unwrap_or(code.len());
         // With its `[` gone too, the line is another one: `ldr x0, x1]`.
