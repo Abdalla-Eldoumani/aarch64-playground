@@ -4,7 +4,7 @@
 // how a machine-replacing request stands a running loop down, and what it
 // answers to a request it does not know.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Request } from "@/lib/worker/protocol";
+import type { Request, StateSnapshot } from "@/lib/worker/protocol";
 
 const wasm = vi.hoisted(() => {
   const state = {
@@ -13,12 +13,15 @@ const wasm = vi.hoisted(() => {
     built: 0,
     /** What the next step() throws, once. */
     stepThrows: null as unknown,
+    /** The files the program changed since the worker last asked. */
+    written: [] as string[],
   };
   class FakeEmulator {
     constructor() {
       state.built++;
     }
     assemble_and_load() {
+      state.written = [];
       return { success: true, instruction_count: 1 };
     }
     assemble_and_load_with_args() {
@@ -39,7 +42,15 @@ const wasm = vi.hoisted(() => {
     run_until_break(steps: number) {
       return { pc: 0x400000n, halted: false, steps_executed: steps, hit_breakpoint: false };
     }
-    reset() {}
+    reset() {
+      state.written = [];
+    }
+    take_changed_files() {
+      return state.written.splice(0);
+    }
+    read_vfs_file(name: string) {
+      return new TextEncoder().encode(`what ${name} holds`);
+    }
     load_state() {
       return true;
     }
@@ -106,7 +117,7 @@ async function send(request: Request): Promise<Reply> {
 }
 
 beforeEach(async () => {
-  Object.assign(wasm.state, { initCalls: 0, initFailures: 0, built: 0, stepThrows: null });
+  Object.assign(wasm.state, { initCalls: 0, initFailures: 0, built: 0, stepThrows: null, written: [] });
   posted = [];
   onMessage = null;
   vi.stubGlobal("self", {
@@ -127,6 +138,22 @@ afterEach(() => {
 });
 
 describe("the emulator worker", () => {
+  it("sends what a program wrote once, also with the assemble or reset that ends its run", async () => {
+    const files = (reply: Reply) => {
+      const value = reply.value as { snapshot?: StateSnapshot } & StateSnapshot;
+      return (value.snapshot ?? value).writtenFiles?.map(([name, data]) => [name, new TextDecoder().decode(data)]);
+    };
+    await send({ id: 1, kind: "assemble", source: "ret", args: [] });
+    wasm.state.written = ["best.sav"];
+    expect(files(await send({ id: 2, kind: "step" }))).toEqual([["best.sav", "what best.sav holds"]]);
+    expect(files(await send({ id: 3, kind: "step" }))).toBeUndefined();
+    wasm.state.written = ["best.sav"];
+    expect(files(await send({ id: 4, kind: "assemble", source: "ret", args: [] }))).toHaveLength(1);
+    wasm.state.written = ["best.sav"];
+    expect(files(await send({ id: 5, kind: "reset" }))).toHaveLength(1);
+    expect(files(await send({ id: 6, kind: "step" }))).toBeUndefined();
+  });
+
   it("answers init without downloading the wasm", async () => {
     const reply = await send({ id: 1, kind: "init" });
     expect(reply.kind).toBe("ok");
