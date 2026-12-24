@@ -53,13 +53,14 @@ export default (check) => {
     await is(() => where.output(page), `${print}: ${"x".repeat(n)}\n`, `run ${n}`);
   };
 
-  check("a file a program writes is there for its next run, for the next program and in every window, until rm", { ...NEW, open: { source: tally("tally.txt") } }, async ({ page, context, site, link, where }) => {
+  check("a file a program writes is there for its next run, for the next program and in every window, until rm", { ...NEW, open: { source: tally("tally.txt") } }, async ({ page, context, link, where }) => {
     await runs(page, where, 1);
     await runs(page, where, 2);
     await where.caretOn(page, 1);
     await where.insert(page, "// an edit\n");
     await runs(page, where, 3);
-    await page.goto(link({ source: tally("tally.txt", "another program") }));
+    const another = link({ source: tally("tally.txt", "another program") });
+    await page.goto(another);
     await where.ready(page);
     await runs(page, where, 4, "another program");
     await page.reload();
@@ -67,7 +68,7 @@ export default (check) => {
     await runs(page, where, 5, "another program");
     const second = await context.newPage();
     second.setDefaultTimeout(4000);
-    await second.goto(`${site}/playground`);
+    await second.goto(another);
     await where.ready(second);
     await runs(second, where, 6, "another program");
     await runs(page, where, 7, "another program");
