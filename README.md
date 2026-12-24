@@ -139,12 +139,11 @@ m4 on each.
   fails with ``multiple definition of `_start'`` and a program with no `main`
   fails with ``undefined reference to `main'``. In a program you build with
   gcc, write `.global main` and `main:`.
-- **Arithmetic on a label in data or after `ldr x1, =`**, such as
-  `.dword total*2` or `ldr x1, =end-start` with `end` further down. The
-  server's assembler refuses both (`constant expression expected` for the
-  `ldr`), and `ldr x1, =SIZE*2` with `SIZE = 8` further down too. Load each
-  address, and do the arithmetic in registers; set a number above the lines
-  that use it.
+- **Arithmetic on a label after `ldr x1, =`**, such as `ldr x1, =total*2` or
+  `ldr x1, =end-start` with `end` further down. The server's assembler refuses
+  both (`constant expression expected`), and `ldr x1, =SIZE*2` with `SIZE = 8`
+  further down too. Load each address, and do the arithmetic in registers; set
+  a number above the lines that use it.
 - **A distance with `.balign` in it as a shift amount**, such as
   `lsl x0, x1, end-start` with a `.balign` between the two labels. The
   server's assembler does not know that distance yet when it reads the line
@@ -221,10 +220,6 @@ m4 on each.
   no closing quote, as in `.byte 'a` (write `'a'`), a name with a `$` in it or
   in quotes, a subsection number, as in `.text 1`, and a `.comm` or `.lcomm`
   for a name that is already a number.
-- **A name that waits for one further down, in `.fill`, `.balign`, `.align` or
-  `.comm`**, such as `.fill 1, A, 5`, `.balign 4, A`, `.align A` or
-  `.comm c, A` after `A = N` with `N` set below (`bad or irreducible absolute
-  expression`). Set `N` above `A`.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
@@ -296,10 +291,6 @@ m4 on each.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
-- **A name that a helper file uses above its own line for it**, such as
-  `mov w1, K` above `K = 7`, when `main.asm` sets a `K` too. The playground
-  joins the files into one source, so the line takes `main.asm`'s `K`. On the
-  server it takes the file's own. Set a name above the lines that use it.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
