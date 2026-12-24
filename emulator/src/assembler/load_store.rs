@@ -17,10 +17,11 @@ fn offset_too_far(scale: u64) -> String {
 fn wrong_scale(shift: i64, size: i64, ln: usize) -> EmuError {
     let bytes = 1 << size;
     let one = if bytes == 1 { "byte" } else { "bytes" };
+    let words = if (0..64).contains(&shift) { "invalid shift amount" } else { "shift amount out of range 0 to 63" };
     asm_error(
         ln,
         &format!(
-            "invalid shift amount at operand 2 -- {ECHO}\n`{shift}` does not fit here: this instruction moves {bytes} \
+            "{words} at operand 2 -- {ECHO}\n`{shift}` does not fit here: this instruction moves {bytes} \
              {one}, so its index is shifted by {size}, or not at all"
         ),
     )
