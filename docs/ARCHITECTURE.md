@@ -388,11 +388,18 @@ draws the frames as they stood at that step.
 
 ## Where errors show
 
-- An assembly error marks the line in the editor and appears under the
-  controls.
+- A program that does not build has the word at fault underlined in the
+  editor, on a tinted line, and one message under the controls: what is wrong,
+  what to write, then the server's own words. All of it is one record, made in
+  `mistake.rs`. The passes stop at the first error each of them finds, so it
+  looks for the one the server prints first, finds the word on the line as the
+  student wrote it, and for a name nothing defines offers the nearest ones
+  that are there. It gives a fix only when one name is left and the line
+  builds with it. The terminal pane prints the same record with the server's
+  words first, as gcc does.
 - A runtime error, such as an unknown instruction, a bad memory access, a
-  misaligned `sp`, or a stack overflow, stops the program and appears under
-  the controls.
+  misaligned `sp`, or a stack overflow, stops the program, marks the line and
+  appears under the controls. `error-explain.ts` adds a cause and a fix to it.
 - If the wasm fails to load, the playground shows the error in place of the
   loading screen.
 - A page that throws while drawing shows `web/app/error.tsx` (or
