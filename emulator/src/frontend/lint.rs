@@ -14,8 +14,9 @@
 //!     follows the same rules (verified against the course toolchain),
 //!     so each of those spots gets a loud warning naming what the
 //!     rewrite does, because it is almost never what the author meant.
-//!   * A division by zero, a shift by 64 or more, and a size below 0, which
-//!     GAS builds with a warning of its own.
+//!   * A division by zero, a shift by 64 or more, a size below 0, and a
+//!     number its directive has no room for, which GAS builds with a warning
+//!     of its own.
 //!
 //! Everything here is heuristic and fails open: an offset that cannot be
 //! folded to a constant, or any write to sp the tracker does not model,
@@ -26,6 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::directives::{integer_width, is_cut, wider};
 use super::expr::{evaluate, right_operand};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4;
@@ -293,7 +295,7 @@ pub(crate) struct FunctionSegment {
 }
 
 fn frame_balance(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warnings: &mut Warnings) {
-    let segments = split_functions(&expanded.text);
+    let segments = split_functions(expanded);
     for segment in &segments {
         analyze_segment(segment, expanded, symbols, warnings);
     }
@@ -336,10 +338,27 @@ fn made_up_numbers(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warn
             [Token { kind: TokenKind::Ident(name), .. }, Token { kind: TokenKind::Equals, .. }, body @ ..] => Some((name, body)),
             [Token { kind: TokenKind::DirectiveIdent(directive), .. }, rest @ ..] => {
                 let operands: Vec<&[Token]> = rest.split(|token| token.kind == TokenKind::Comma).collect();
-                let number = |i: usize| operands.get(i).and_then(|operand| value(operand)).unwrap_or(0);
-                match directive.as_str() {
+                let given = |i: usize| operands.get(i).and_then(|operand| value(operand));
+                let number = |i: usize| given(i).unwrap_or(0);
+                let lower = directive.to_ascii_lowercase();
+                let width = integer_width(&lower).unwrap_or(8);
+                if (0..operands.len()).filter_map(given).any(|number| is_cut(number, width)) {
+                    warn(&format!(
+                        "a number here is too large for `{directive}`, so the assembler keeps only its low {} bits: \
+                         check the number, or write it under `{}`",
+                        8 * width,
+                        wider(width)
+                    ));
+                }
+                match lower.as_str() {
                     ".fill" | ".skip" | ".space" | ".zero" if number(0) < 0 => {
                         warn("a count below 0, so the assembler leaves this line out: check the number")
+                    }
+                    ".skip" | ".space" | ".zero" if given(0) == Some(0) => {
+                        warn("a count of 0, so this line leaves no room: check the number")
+                    }
+                    ".skip" | ".space" | ".zero" if is_cut(number(1), 1) => {
+                        warn("the byte to fill with is past 255, so the assembler keeps its low 8 bits: check the number")
                     }
                     ".fill" | ".comm" | ".lcomm" if number(1) < 0 => {
                         warn("a size below 0, so the assembler leaves this line out: check the number")
@@ -351,7 +370,7 @@ fn made_up_numbers(expanded: &m4::Expanded, symbols: &HashMap<String, i64>, warn
                 }
                 match rest {
                     [Token { kind: TokenKind::Ident(name), .. }, Token { kind: TokenKind::Comma, .. }, body @ ..]
-                        if directive == ".equ" || directive == ".set" =>
+                        if lower == ".equ" || lower == ".set" =>
                     {
                         Some((name, body))
                     }
@@ -398,7 +417,8 @@ fn fold_assignments(expanded: &m4::Expanded) -> HashMap<String, i64> {
 /// Split the expanded `.text` into function segments. A function starts at
 /// a label that is `.global`, a `bl` target, or the first label seen;
 /// other labels (loop targets) stay inside the current segment.
-pub(crate) fn split_functions(text: &str) -> Vec<FunctionSegment> {
+pub(crate) fn split_functions(expanded: &m4::Expanded) -> Vec<FunctionSegment> {
+    let text = &expanded.text;
     let mut globals: HashSet<String> = HashSet::new();
     let mut bl_targets: HashSet<String> = HashSet::new();
     for line in text.lines() {
@@ -419,6 +439,8 @@ pub(crate) fn split_functions(text: &str) -> Vec<FunctionSegment> {
     let mut seen_function = false;
     for (idx, raw) in text.lines().enumerate() {
         let line_no = idx + 1;
+        // A program's next file starts in .text, whatever the last one ended in.
+        in_text |= expanded.file_starts.binary_search(&line_no).is_ok();
         let mut rest = raw.trim();
         if rest.is_empty() {
             continue;
