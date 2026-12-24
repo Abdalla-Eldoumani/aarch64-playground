@@ -130,7 +130,7 @@ export function useAutoSave(
     const open: Open = { ...about(), body, files, typed };
     // With no room for both programs, a load has saved this one already, or none.
     const stored = loadSavedProgram();
-    if (!typed && isWithin(stored, open)) savedRef.current = stored;
+    if (!typed && (isSaved(open, stored) || isWithin(stored, { body: "" }))) savedRef.current = stored;
     const { current: before } = shownRef;
     if (typed === "undone") {
       if (before.typed === "held") open.typed = "held";
