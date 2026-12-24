@@ -167,6 +167,8 @@ pub struct Program {
     pub sections: Vec<Section>,
     /// The section and the line of every item, in the order they were written.
     pub order: Vec<(SectionKind, usize)>,
+    /// The lines of m4's output where the files after the first start.
+    pub file_starts: Vec<usize>,
     pub commons: Vec<Common>,
     /// Where each section's parts of the files after the first start:
     /// `start_file`'s items in it.
@@ -190,6 +192,7 @@ impl Program {
         Program {
             sections: Vec::new(),
             order: Vec::new(),
+            file_starts: Vec::new(),
             commons: Vec::new(),
             parts: Default::default(),
             symbols: HashMap::new(),
