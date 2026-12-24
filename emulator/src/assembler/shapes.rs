@@ -241,6 +241,7 @@ const TWO_PLACES: &str = "`[{a}, {b}]` adds the number for this access, and `[{a
      the access";
 const MOVES_FIRST: &str = "`[{a}, {b}]` adds the number for this access, and `[{a}, {b}]!` also moves `{a}` by it, before \
      the access";
+const ONLY_A_SHIFT: &str = "after its second register an address takes only a shift, as in `[x1, x2, lsl 3]`";
 const NOT_YET: &str = "`{a}` is no number the assembler knows on this line, and {name} needs one here: write the \
      number, or a name set to one with `name = 8` above this line";
 
@@ -509,6 +510,9 @@ impl Line<'_> {
 
     /// The words GNU as has for operand `i` when it is no register.
     fn register_words(&self, i: usize) -> &'static str {
+        if i == 1 && matches!(self.name.as_str(), "add" | "sub") && self.kind(self.ops[0]).is_sp() {
+            return INTEGER_OR_SP;
+        }
         let first = if i == 0 { row(FIRST_REGISTER, &self.name) } else { None };
         row(NO_REGISTER, &format!("{}{}", self.name, i + 1)).or(first).unwrap_or(if self.name.starts_with('f') {
             "expected a scalar SIMD or floating-point register"
@@ -1001,6 +1005,11 @@ impl Line<'_> {
                 break;
             };
             if slot == '*' {
+                let moves = matches!(self.name.as_str(), "movz" | "movk" | "movn");
+                if moves && self.kind(op) == Kind::Unknown && !is_modifier(op, true) {
+                    let advice = "after its number {name} takes only a shift, as in `{a}`";
+                    return self.refuse(NO_SHIFT, i, advice, &self.with(i, "lsl 16"), "");
+                }
                 break;
             }
             if slot == 'm' {
@@ -1208,7 +1217,18 @@ impl Line<'_> {
                  then `ldr {a}, [{x}]`";
             self.refuse(MISMATCH, 0, advice, to, op.trim_start_matches(['=', ' ']))?;
         }
-        Ok(false)
+        let (kind, more) = (self.kind(op), self.ops.len() > 2);
+        let advice = "the address is missing: it goes in brackets, as in `[x1]`";
+        let words = match kind {
+            _ if op == "#" => "invalid address",
+            _ if more && !op.starts_with('=') => TRAILING,
+            // GNU as takes it for a label, which ld does not find.
+            Kind::Fp | Kind::NoSuch => return asm_err(self.ln, &format!("undefined reference to `{op}'\n{advice}")),
+            Kind::Value if parse_immediate(op, self.ln).is_ok_and(|n| n % 4 != 0) => "immediate value must be a multiple of 4",
+            _ if op.contains('.') && kind == Kind::Value || is_modifier(op, true) => TRAILING,
+            _ => return Ok(false),
+        };
+        self.refuse(words, 2, advice, "", "").map(|()| false)
     }
 
     /// Refuse the address from operand `i` on when a bracket of it is missing,
@@ -1228,9 +1248,15 @@ impl Line<'_> {
         let loads_label = matches!(self.name.as_str(), "ldr" | "ldrsw") && i == 1;
         let words = if loads_label { TRAILING } else { NO_ADDRESS };
         if twice {
-            let words = if text.starts_with("[[") { "expected a base register" } else { TRAILING };
-            let right = line(&text.replace("]]", "]").replace("[[", "["));
-            return self.refuse(words, i + 1, "one bracket is enough: write `{a}`", &right, "");
+            let right = line(&text.replace("]]", "]").replace("[[", "[").replace(", [", ", "));
+            let advice = "one bracket is enough: write `{a}`";
+            let inner = op.rsplit_once(", [").map(|(before, inner)| (before.contains(','), inner.trim_end_matches([']', ' '])));
+            return match inner {
+                Some((false, index)) if is_register(index) => self.refuse(&undefined(index), 0, advice, &right, ""),
+                Some((true, _)) => self.refuse("shift expression expected", i + 1, ONLY_A_SHIFT, "", ""),
+                _ if text.starts_with("[[") => self.refuse("expected a base register", i + 1, advice, &right, ""),
+                _ => self.refuse(TRAILING, i + 1, advice, &right, ""),
+            };
         }
         // `x_s[fp]` and `fp[x_s]`, as C writes the element of an array.
         if let Some((a, b)) = text.strip_suffix(']').and_then(|text| text.split_once('[')) {
@@ -1273,7 +1299,15 @@ impl Line<'_> {
             None if after.starts_with(',') && bang.is_empty() => ("write `{a}`", line(&format!("[{inside}]{after}")), ""),
             _ if close.is_some() => return Ok(()),
             None => ("`[{a}]`, or `[{a}, 16]` with a number to add", base.to_string(), ""),
-            Some(_) if inside.ends_with(',') => ("a number and a `]` go after its comma, as in `[{a}, 16]`", base.to_string(), ""),
+            Some("") => ("a number and a `]` go after its comma, as in `[{a}, 16]`", base.to_string(), ""),
+            Some(index) if index.ends_with(',') => match self.kind(index.trim_end_matches([',', ' '])).is_x() {
+                Some(true) => ("a shift and a `]` go after its last comma, as in `[x1, x2, lsl 3]`", String::new(), ""),
+                Some(false) => ("`sxtw` and a `]` go after its last comma, as in `[x1, w2, sxtw 2]`", String::new(), ""),
+                None => ("a `]` goes where its last comma is, as in `[{a}, 16]`", base.to_string(), ""),
+            },
+            Some(index) if index.ends_with("lsl") => {
+                ("a number and a `]` go after its `lsl`, as in `[x1, x2, lsl 3]`", String::new(), "")
+            }
             Some(_) if inner || !bang.is_empty() => ("write `{a}`", line(&format!("[{inside}]{bang}")), ""),
             Some(number) if self.kind(base).is_sp() && self.name.starts_with("st") => (MOVES_FIRST, base.to_string(), number),
             Some(number) => (TWO_PLACES, base.to_string(), number),
@@ -1283,7 +1317,11 @@ impl Line<'_> {
         let words = match text.as_bytes()[0] {
             b'(' => "",
             b'[' if close.is_some() && !bang.is_empty() => "",
-            b'[' if inside.ends_with(',') => "invalid expression in the address",
+            b'[' if index.is_some_and(|index| index.is_empty() || index.starts_with(',')) => "invalid expression in the address",
+            b'[' if index.is_some_and(|index| index.ends_with("lsl")) => "missing shift amount",
+            b'[' if index.is_some_and(|index| index.ends_with(',') && is_register(index.trim_end_matches([',', ' ']))) => {
+                "shift expression expected"
+            }
             b'[' if index.is_some_and(|index| self.kind(index).is_x() == Some(false)) => "invalid use of 32-bit register offset",
             b'[' => NO_BRACKET,
             // One register alone, which `no_brackets` words.
@@ -1314,7 +1352,8 @@ impl Line<'_> {
             }
             let advice =
                 "an address goes in a register, and the register in brackets: `ldr {x}, =label` first, then `[{x}]`";
-            return self.refuse(NO_ADDRESS, i + 1, advice, op, "").map(|()| false);
+            let words = if op == "#" { "invalid address" } else { NO_ADDRESS };
+            return self.refuse(words, i + 1, advice, op, "").map(|()| false);
         };
         let operand = i + 1;
         let mut parts = inside.split(']').next().unwrap_or_default().split(',').map(str::trim);
@@ -1390,12 +1429,26 @@ impl Line<'_> {
                  `[{a}, 16]!`, or leave out the `!`";
             self.refuse("missing offset in the pre-indexed address", operand, advice, base, "")?;
         }
+        if index == "#" || index.starts_with('=') {
+            let advice = "a number or a register goes after the comma of an address, and `{a}` is neither";
+            self.refuse("invalid expression in the address", operand, advice, index, "")?;
+        }
+        let more = parts.next();
+        let shift = more.unwrap_or_default();
+        if self.kind(index) == Kind::Unknown && is_modifier(shift, true) {
+            self.no_such_register(NO_BRACKET, operand, index)?;
+        }
+        if i == 1 && more.is_some() && self.kind(index).is_x().is_some() && !is_modifier(shift, true) {
+            let is_word = shift.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_');
+            let words = if is_word { NO_SHIFT } else { "shift expression expected" };
+            self.refuse(words, operand, ONLY_A_SHIFT, "", "")?;
+        }
         let by_register = [index, after].iter().any(|op| looks_like_register(op) || self.kind(op).is_sp());
         if !by_register {
             return Ok(true);
         }
         if let (1, Some(x), true) = (i, self.kind(index).is_x(), after.is_empty()) {
-            self.index(op, base, index, x, parts.next().unwrap_or_default())?;
+            self.index(op, base, index, x, shift)?;
         }
         Ok(i == 1 && parse_addressing_mode(&self.ops[i..].join(","), self.ln).is_ok())
     }
@@ -1466,6 +1519,14 @@ impl Line<'_> {
                 self.no_sp(last)
             };
         }
+        // A number takes `lsl 12` at most.
+        let shifted = is_modifier(modifier, true) && (extend || !amount.is_empty());
+        let shifted = shifted && sp_form && (rd_x == rn_x || rm != Kind::Value);
+        if shifted && keyword != "lsl" {
+            self.before_shift("only 'LSL' shift is permitted", last, rd_x)?;
+        } else if shifted && parse_immediate(amount, self.ln).is_ok_and(|n| n != 0 && n != 12) {
+            self.before_shift("shift amount must be 0 or 12", last, rd_x)?;
+        }
         if matches!(rm, Kind::Other | Kind::NoSuch) {
             self.not_a_value(last - 1, rd_x)?;
         }
@@ -1517,6 +1578,7 @@ impl Line<'_> {
         }
         let words = match keyword.as_str() {
             _ if beside_sp => return Ok(()),
+            "" if self.ops.len() > last => REGISTER_FOR_NUMBER,
             "" => "missing extend operator",
             "lsl" => "'LSL' operator not allowed",
             "lsr" | "asr" => "extend operator expected",
@@ -1534,6 +1596,20 @@ impl Line<'_> {
              write `sxtw {a}`, or uxtw in place of sxtw if the value is unsigned, then `{b}`";
         let shifted = format!("{keyword} {{x}}, {{x}}, {amount}`, then `{} {operands}, {{x}}", self.name);
         self.refuse(words, last, advice, &format!("{{x}}, {register}"), &shifted)
+    }
+
+    /// Operand `last` stands before a shift that no number takes. A name
+    /// nothing defines was to be a register there.
+    fn before_shift(&self, words: &str, last: usize, x: bool) -> Result<(), EmuError> {
+        let op = self.ops[last - 1];
+        match self.kind(op) {
+            Kind::Unknown | Kind::NoSuch => self.no_such_register(words, last, op),
+            Kind::Other if op.starts_with('[') => self.through_register(words, last - 1, Some(x)),
+            Kind::Value if op != "#" && !op.contains('.') => {
+                self.refuse(words, last, "{name} takes no such shift after a number: write the number it comes to", "", "")
+            }
+            _ => Ok(()),
+        }
     }
 
     /// What follows the last register, operand `last`, is no shift. GNU as reads
@@ -1583,10 +1659,14 @@ impl Line<'_> {
         if rm.is_sp() {
             return self.no_sp(last);
         }
+        let modifier = self.ops.get(last);
+        if modifier.is_some_and(|m| is_modifier(m, true)) {
+            let words = if sets_flags { NUMBER_FOR_REGISTER } else { "unexpected shift operator" };
+            self.before_shift(words, last, rd_x)?;
+        }
         if matches!(rm, Kind::Other | Kind::NoSuch) {
             self.not_a_value(last - 1, rd_x)?;
         }
-        let modifier = self.ops.get(last);
         if rm.is_x().is_some() && modifier.is_some_and(|m| !is_modifier(m, true)) {
             return self.no_shift(last, matches!(self.name.as_str(), "and" | "orr" | "eor" | "bic"));
         }
@@ -1707,7 +1787,8 @@ impl Line<'_> {
             let extended = (rd.is_zero() || rm.is_zero()) && registers && parse_extend_modifier(shift).is_some();
             let advice = "only a shift can follow, and only after a register that is not sp, as in \
                  `mov w0, w1, lsl 2`";
-            return self.refuse(if extended { NO_EXTEND } else { TRAILING }, 2, advice, "", "");
+            let words = if from == "#" || from.starts_with('=') { "bad expression" } else { TRAILING };
+            return self.refuse(if extended { NO_EXTEND } else { words }, 2, advice, "", "");
         }
         if rd.is_x() != rm.is_x() { self.mixed(to, from) } else { Ok(()) }
     }
