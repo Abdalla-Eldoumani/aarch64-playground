@@ -48,9 +48,9 @@ function nameForRecents(source: string): string {
   const firstComment = source
     .split("\n")
     .map((l) => l.trim())
-    .find((l) => l.startsWith("//") || l.startsWith(";"));
+    .find((l) => /^(?:\/\/|[;#])/.test(l));
   return firstComment
-    ? firstComment.replace(/^(?:\/\/|;)\s*/, "").slice(0, 48)
+    ? firstComment.replace(/^(?:\/\/|[;#])\s*/, "").slice(0, 48)
     : `snippet ${new Date().toLocaleTimeString()}`;
 }
 
