@@ -87,7 +87,7 @@ repository root.
 | Watch expressions | `web/components/panels/WatchPanel.tsx`, `web/lib/emulator/watch-expr.ts` |
 | Memory watches | `web/components/panels/MemoryWatches.tsx` |
 | Number converter (binary, octal, decimal, hex, IEEE-754) | `web/components/panels/BaseConverter.tsx`, `web/lib/asm/base-convert.ts`, `ieee754.ts` |
-| Files that persist between visits (IndexedDB) | `web/lib/playground/vfs-persist.ts` |
+| Files that persist between visits (IndexedDB): the student's own, and the ones programs write | `web/lib/playground/vfs-persist.ts`, `written-files.ts` |
 
 ## Files, sharing, and import
 
