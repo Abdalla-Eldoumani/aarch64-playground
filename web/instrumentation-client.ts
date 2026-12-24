@@ -1,7 +1,7 @@
 // Next runs this file before the page starts. It has nothing to export, and TypeScript wants a module.
 export {};
 
-// webpack's name for the function behind every import() that fetches a file.
+// webpack's name for the function behind every import() that fetches a file. Its errors name the file as `request`.
 declare let __webpack_chunk_load__: (chunk: string) => Promise<unknown>;
 
 // shortcut: a page left for one that takes longer than these to answer still shows the error page; revisit if a visitor meets one
@@ -18,7 +18,10 @@ __webpack_chunk_load__ = async (chunk) => {
   for (const pause of PAUSES_MS) {
     try {
       return await load(chunk);
-    } catch {
+    } catch (error) {
+      const answer = await fetch((error as { request: string }).request, { method: "HEAD" }).catch(() => null);
+      // Gone, as a file of an older version of the site is: only a reload helps, and the error page offers it.
+      if (answer?.status === 404) throw error;
       await new Promise((again) => setTimeout(again, pause));
     }
   }
