@@ -1,8 +1,8 @@
 name: list timing
 
-# Not for merging. What a student sees on coming back to an exercise in
-# webkit, and the check of it with the program read from its top. The site is
-# the one built from b1bb0a72. Only this branch runs it.
+# Not for merging. Runs the webkit parts of the feature checks on 924b63fa,
+# each time with nothing compiled yet, on enough machines to meet the slowest
+# processor several times. Only this branch runs it.
 on:
   push:
     branches: [test/webkit-list-timing]
@@ -13,18 +13,56 @@ permissions:
 
 env:
   NEXT_TELEMETRY_DISABLED: 1
+  TREE: 924b63fa43d4c8403afae084fd9920549c35ed83
 
 jobs:
-  top:
-    name: exercise ${{ matrix.n }}
+  build:
+    name: next build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TREE }}
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: "24"
+
+      # The emulator is the one of cf633d4a, so its bundles fit.
+      - uses: actions/download-artifact@v8
+        with:
+          name: wasm-bundles
+          run-id: 51516920860
+          github-token: ${{ github.token }}
+          path: web/lib
+
+      - run: npm run build
+        working-directory: web
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: |
+            web/.next/
+            web/public/sw.js
+            !web/.next/cache/
+          include-hidden-files: true
+          retention-days: 1
+
+  cold:
+    name: cold ${{ matrix.n }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TREE }}
 
       - uses: ./.github/actions/node-setup
         with:
@@ -33,8 +71,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: site
-          run-id: 51516097362
-          github-token: ${{ github.token }}
           path: web
 
       - name: install webkit
@@ -43,13 +79,16 @@ jobs:
 
       - uses: ./.github/actions/next-start
 
-      - name: come back to an exercise
-        run: bash scripts/lists/top.sh "$RUNNER_TEMP/top"
+      - name: run the parts with nothing compiled
+        run: |
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD -- scripts/lists
+          bash scripts/lists/lands.sh "$RUNNER_TEMP/lands" ${{ matrix.n }}
 
       - name: upload every log
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: lists-top-${{ matrix.n }}
-          path: ${{ runner.temp }}/top/
+          name: lists-lands-${{ matrix.n }}
+          path: ${{ runner.temp }}/lands/
           retention-days: 7
