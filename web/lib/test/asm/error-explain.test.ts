@@ -41,6 +41,7 @@ describe("explainError", () => {
       "did you mean `ldr`, `ldrb` or `ldrh`?",
     );
     expect(explainError("unknown mnemonic `ldrsww' -- `ldrsww x0,[x1]'")!.fix).toBe("did you mean `ldrsw`?");
+    expect(explainError("unknown mnemonic `bal' -- `bal main'")!.fix).toBe("did you mean `b`?");
   });
 
   it("leaves a mnemonic nothing resembles to the message's own hint", () => {
