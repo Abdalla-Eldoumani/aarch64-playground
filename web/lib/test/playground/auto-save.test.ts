@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import { useAutoSave, loadAutoSavedBuffer, useRecentPrograms } from "@/lib/playground/auto-save";
+import { useAutoSave, loadAutoSavedBuffer, useRecentPrograms, type Typed } from "@/lib/playground/auto-save";
 import type { SourceFile } from "@/lib/playground/file-map";
 import { readRecents } from "@/lib/playground/recent-programs";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
@@ -177,7 +177,84 @@ describe("useAutoSave", () => {
         await flushDebounce();
       });
       expect(saved()).toEqual(["saved work, typed in", JSON.stringify(mine)]);
-      expect(readRecents()).toMatchObject([{ body: "the other tab's", files: file("// theirs") }]);
+      expect(readRecents()).toMatchObject([{ body: "the other tab's", files: file("// theirs"), kept: true }]);
+    });
+
+    it("keeps one program for each other tab, however often two tabs take turns", () => {
+      const [a, b] = [open({ v: "saved work", files: mine }), open({ v: "saved work", files: mine })];
+      for (let n = 1; n < 9; n++) {
+        a.rerender({ v: "saved work", files: file(`// a${n}`), typed: true });
+        b.rerender({ v: "saved work", files: file(`// b${n}`), typed: true });
+        expect(saved()[1]).toBe(JSON.stringify(file(`// b${n}`)));
+        expect(readRecents()).toMatchObject([{ files: file(`// a${n}`), kept: true }]);
+      }
+      // One that the other tab filed itself is no longer its to take out.
+      const recents = renderHook(() => useRecentPrograms()).result;
+      act(() => void recents.current.push("a", "saved work", { files: file("// a8"), kept: true }, { source: "next" }));
+      a.rerender({ v: "saved work", files: file("// a9"), typed: true });
+      expect(readRecents()).toMatchObject([{ files: file("// b8") }, { files: file("// a8") }]);
+    });
+
+    it("leaves a version the student assembled when it takes out the other tab's copy of it", () => {
+      const [a, b] = [open({ v: "saved work", files: mine }), open({ v: "saved work", files: mine })];
+      const recents = renderHook(() => useRecentPrograms()).result;
+      a.rerender({ v: "saved work", files: file("// a1"), typed: true });
+      act(() => void recents.current.push("a", "saved work", { files: file("// a1") }));
+      b.rerender({ v: "saved work", files: file("// b1"), typed: true });
+      expect(readRecents()).toMatchObject([{ files: file("// a1"), kept: true }]);
+      a.rerender({ v: "saved work", files: file("// a2"), typed: true });
+      expect(readRecents().map((e) => [e.files![0].body, !!e.kept])).toEqual([["// b1", true], ["// a1", false]]);
+    });
+
+    it("does not save over another tab's program that there is no room to list", () => {
+      const { rerender } = open({ v: "saved work", files: mine });
+      localStorage.setItem(CURRENT_KEY, `the other tab's${"x".repeat(300)}`);
+      leaveRoomFor(100);
+      rerender({ v: "saved work", files: file("// typed"), typed: true });
+      expect(saved()[0]).toMatch(/^the other tab's/);
+      expect(readRecents()).toEqual([]);
+    });
+
+    it("gives up a newer program before the one that the other tab has saved, which it saves over", () => {
+      const { rerender } = open({ v: "saved work", files: mine });
+      const listed = ["c", "b", "a"].map((id) => ({ id, name: id, body: id.repeat(300), savedAt: 1, kept: true }));
+      localStorage.setItem(RECENT_KEY, JSON.stringify(listed));
+      localStorage.setItem(CURRENT_KEY, listed[2].body);
+      localStorage.setItem(FILES_KEY, "[]");
+      leaveRoomFor(50);
+      rerender({ v: "saved work", files: file("x".repeat(500)), typed: true });
+      expect(saved()[0]).toBe("saved work");
+      expect(readRecents().map((e) => e.id)).toEqual(["c", "a"]);
+    });
+
+    it("gives up nothing for an undo, and an older program for the same text typed", async () => {
+      const old = { id: "old", name: "old", body: "o".repeat(300), savedAt: 1, kept: true };
+      localStorage.setItem(RECENT_KEY, JSON.stringify([{ ...old, id: "new", body: "n".repeat(300) }, old]));
+      const undo = renderHook(({ v, typed }: { v: string; typed: Typed }) => useAutoSave(v, true, typed), {
+        initialProps: { v: "saved work", typed: false as Typed },
+      });
+      leaveRoomFor(50);
+      const longer = `saved work${"x".repeat(200)}`;
+      undo.rerender({ v: longer, typed: "undone" });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect([readRecents().length, saved()[0]]).toEqual([2, "saved work"]);
+      undo.rerender({ v: `${longer}.`, typed: true });
+      undo.unmount();
+      expect([readRecents().length, saved()[0]]).toEqual([1, `${longer}.`]);
+    });
+
+    it("takes only the room there is for an example nobody changed", async () => {
+      localStorage.setItem(RECENT_KEY, JSON.stringify([1, 2].map((n) => ({ id: `${n}`, name: "", body: `${n}`.repeat(300), savedAt: n, kept: true }))));
+      const site = () => ({ stem: "dsav", site: true });
+      const { rerender } = renderHook(({ v }: { v: string }) => useAutoSave(v, true, false, [], site), { initialProps: { v: "saved work" } });
+      leaveRoomFor(100);
+      rerender({ v: "e".repeat(400) });
+      await act(async () => {
+        await flushDebounce();
+      });
+      expect([readRecents().length, saved()[0]]).toEqual([2, "saved work"]);
     });
 
     it("tries again on leaving what found no room when it was typed", async () => {
