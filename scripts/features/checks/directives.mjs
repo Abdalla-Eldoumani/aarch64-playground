@@ -151,7 +151,7 @@ export default (check) => {
 
   check("a # note after a directive says to write it with //", { ...NEW, open: { source: `${CALLER}five:   .word   5 # it's five\n` } }, async ({ page, where }) => {
     await where.press(page, "assemble");
-    await has(() => where.problem(page), "write the note with `//`", "what to write");
+    await has(() => where.problem(page), "write the note with //", "what to write");
   });
 
   check("bal is refused, as the server refuses it", { ...NEW, open: { source: ALWAYS } }, async ({ page, where }) => {
