@@ -45,7 +45,8 @@ fn base_of(section: &str) -> u64 {
     match section {
         ".text" => CODE_BASE,
         ".data" => DATA_BASE,
-        ".rodata" => RODATA_BASE,
+        // A `#` note after the name is part of it there, which the README says.
+        ".rodata" | ".rodata#note" => RODATA_BASE,
         ".bss" => BSS_BASE,
         other => panic!("the table names a section {other}"),
     }

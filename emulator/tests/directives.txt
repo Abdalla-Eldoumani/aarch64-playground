@@ -442,3 +442,8 @@ a = . - 1.5 | refused: junk at end of line, first unrecognized character is `.'
 .data ~ a: .byte 1 ~ b: .byte b-a, . - a | .text=c0035fd6 .data=010102 a=.data+0 b=.data+1
 .data ~ a: .hword 1 ~ b: .hword (b-a)/2 | .text=c0035fd6 .data=01000100 a=.data+0 b=.data+2
 .data ~ a: .word/* four */4 ~ b: | .text=c0035fd6 .data=04000000 a=.data+0 b=.data+4
+.section .rodata # note ~ a: .byte 1 | .text=c0035fd6 a=.rodata#note+0
+.section ".rodata" # note, two ~ a: .byte 1 | refused: junk at end of line, first unrecognized character is `#'
+.section .rodata, "a" # note ~ a: .byte 1 | refused: junk at end of line, first unrecognized character is `#'
+.section .rodata #note ~ a: .byte 1 | .text=c0035fd6 a=.rodata#note+0
+.section .rodata, "a", @progbits # note ~ a: .byte 1 | refused: junk at end of line, first unrecognized character is `#'

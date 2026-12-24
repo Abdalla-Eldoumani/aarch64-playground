@@ -399,8 +399,10 @@ fn section_named(rest: &[Token], line: usize) -> Result<SectionKind, EmuError> {
     let mut groups = rest.split(is_comma);
     let (name, touching) = match groups.next() {
         Some([Token { kind: TokenKind::DirectiveIdent(name) | TokenKind::Ident(name), col, .. }, after @ ..]) => {
-            // The lexer cuts `.rodata.str1.8` at its dots, and a blank ends the name.
-            (name.clone(), after.first().is_none_or(|next| next.col == col + name.len()))
+            // The lexer cuts `.rodata.str1.8` at its dots, and a blank ends the
+            // name. GAS puts a `#` and what follows it into the name.
+            let more = |next: &Token| next.col == col + name.len() || matches!(next.kind, TokenKind::Hash);
+            (name.clone(), after.first().is_none_or(more))
         }
         Some([Token { kind: TokenKind::StringLit(name), .. }, after @ ..]) => {
             (String::from_utf8_lossy(name).into_owned(), after.is_empty())
@@ -412,7 +414,10 @@ fn section_named(rest: &[Token], line: usize) -> Result<SectionKind, EmuError> {
     }
     match groups.next() {
         None | Some([]) => {}
-        Some([Token { kind: TokenKind::StringLit(flags), .. }]) => {
+        Some([Token { kind: TokenKind::StringLit(flags), .. }, after @ ..]) => {
+            if let Some(next) = after.first().or_else(|| groups.flatten().find(|t| matches!(t.kind, TokenKind::Hash))) {
+                return Err(junk(next, how));
+            }
             if !flags.iter().all(|flag| b"aeowxMSGTR?0123456789".contains(flag)) {
                 return Err(err(
                     line,
