@@ -3,9 +3,10 @@
 // and a text that no longer reaches those rows has to be taken as well.
 import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cloneElement } from "react";
 import { TouchEditor, type TouchEditorProps } from "@/components/playground/TouchEditor";
 import { KIND_CLASS } from "@/lib/asm/highlight-arm64";
-import type { AssemblyError } from "@/lib/emulator/use-emulator";
+import type { AssemblyError, LintWarning } from "@/lib/emulator/emulator-state";
 
 afterEach(cleanup);
 
@@ -21,8 +22,8 @@ const editorOf = (lines: string[], currentLine: number | null = null, errors: As
   />
 );
 
-function drawnAt(lines: string[], line: number): { text: string; classes: string[] } {
-  const { container } = render(editorOf(lines));
+function drawnAt(lines: string[], line: number, lintWarnings: LintWarning[] = []): { text: string; classes: string[] } {
+  const { container } = render(cloneElement(editorOf(lines), { lintWarnings }));
   const box = screen.getByLabelText("assembly source");
   box.scrollTop = line * 24;
   fireEvent.scroll(box);
@@ -96,6 +97,13 @@ it("colours the text after a `;` as the assembler read it, and marks the stateme
   const next = spans(0).filter((span) => span.className.includes("--amber"));
   expect(next.map((span) => span.textContent).join("")).toBe("mov w0, 1");
   expect(container.querySelectorAll("pre > div")[0].textContent).toBe(lines[0]);
+});
+
+it("colours that text far down a program too", () => {
+  const lines = FILE.with(499, "        nop ; b done");
+  const { text, classes } = drawnAt(lines, 500, [{ line: 500, column: 13, runs: false }]);
+  expect(text).toBe(lines[499]);
+  expect(classes.at(-1)).toBe(KIND_CLASS.comment);
 });
 
 it("draws a wavy line under the word at fault, over the same text, and leaves the rows as they are", () => {
