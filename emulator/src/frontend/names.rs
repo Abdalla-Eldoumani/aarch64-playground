@@ -546,8 +546,11 @@ impl Names {
                     return;
                 }
                 let object = &mut self.objects[id];
-                (object.busy, object.exact) = (true, None);
-                if !exact {
+                object.busy = true;
+                // The other value still holds: each has a stamp of its own.
+                if exact {
+                    object.exact = None;
+                } else {
                     object.now = 0;
                 }
                 let deeper = path.len();

@@ -158,6 +158,25 @@ fn a_size_can_ask_about_a_name_from_further_down() {
     assert!(refused.contains("bad or irreducible absolute expression"), "{refused}");
 }
 
+/// Two sizes made from one name that is set below them, with a line between
+/// that reads the name: the second one still has its number.
+#[test]
+fn a_name_read_on_its_own_stays_a_number_for_the_next_size() {
+    let sizes = "half = count*2\nwhole = count*4\ncount = 4\n";
+    for lines in [
+        ".comm ages, half, 8\n.comm seen, count\n.comm sums, whole, 8\n",
+        ".lcomm ages, half\n.word count\n.lcomm sums, whole\n",
+    ] {
+        build(&format!("{HEAD}{sizes}{lines}")).unwrap_or_else(|refused| panic!("{lines}{refused}"));
+    }
+    let bytes = |lines: &str| data(&format!("{HEAD}{sizes}{lines}")).unwrap_or_else(|refused| panic!("{lines}{refused}"));
+    let run = |byte: u8, times: usize| vec![byte; times];
+    assert_eq!(bytes(".fill 1, half, count\n.fill 1, whole/4, count\n"), [vec![4], run(0, 7), vec![4], run(0, 3)].concat());
+    assert_eq!(bytes(".balign half\n.byte count\n.balign whole\n.byte count\n"), [vec![4], run(0, 15), vec![4]].concat());
+    let skips = bytes(".skip half, MARK\n.byte count\n.skip whole, MARK\n.byte count\nMARK = 7\n");
+    assert_eq!(skips, [run(7, 8), vec![4], run(7, 16), vec![4]].concat());
+}
+
 /// GAS writes a fill it has no byte for yet as `.byte` would, so it is
 /// refused where a `.byte` is, and it needs the count on the line.
 #[test]
