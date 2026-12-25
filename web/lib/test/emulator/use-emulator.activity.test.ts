@@ -19,6 +19,7 @@ vi.mock("@/lib/emulator/backend", () => ({ pickBackend: () => h.backend }));
 vi.mock("@/lib/emulator/emulator", () => ({ detectHostedMode: () => Promise.resolve(true) }));
 
 const SOURCE = "mov x0, 1\nret";
+const BROKEN = "mvo x0, 1";
 const BASE = 0x400000;
 
 /** What the program does next: counts for ever, reads lines for ever, or stops. */
@@ -98,7 +99,7 @@ class SlowMachine {
       else this.lines = this.undone = [];
       this.blocked = this.halted = false;
     }
-    if (kind === "assemble") show({ result: { success: true, instruction_count: 2 } });
+    if (kind === "assemble") show({ result: { success: arg !== BROKEN, error: "no such instruction", instruction_count: 2 } });
     else if (kind === "loadState") show({ ok: true });
     else if (kind === "stepBack") show({ stepResult: { ...stepResult, outcome: "advance" } });
     else if (kind === "step") {
@@ -326,6 +327,63 @@ describe.each(Object.keys(WALK))("the hub, %s", (where) => {
 /** Every way to choose `count` moments out of the first `of`, in order, one more than once too. */
 const moments = (count: number, of: number, from = 0): number[][] =>
   count === 0 ? [[]] : Array.from({ length: of - from }, (_, i) => from + i).flatMap((at) => moments(count - 1, of, at).map((rest) => [at, ...rest]));
+
+describe("an answer to something the student has moved on from", () => {
+  const isStep = (kind: string) => kind === "step" || kind === "stepBack";
+
+  it.each(["running", "restoring", "answered"] as const)("no step reaches a machine that is %s", async (state) => {
+    const setup = await assembled();
+    await REACH[state](setup);
+    const sent = setup.machine.sent.length;
+    act(() => {
+      setup.hub().step();
+      setup.hub().stepBack();
+    });
+    expect(setup.machine.sent.slice(sent).filter(isStep)).toEqual([]);
+  });
+
+  it.each(["step", "back"])("a %s counts on no machine that came after it", async (name) => {
+    for (const next of ["reset", "assemble", "load"]) {
+      const { hub, passAll, unmount } = await assembled();
+      act(() => hub().step());
+      await passAll();
+      expect(hub().stepCount).toBe(1);
+      act(() => {
+        ACTS[name](hub());
+        void ACTS[next](hub());
+      });
+      await passAll();
+      // A loaded save that was never made here keeps the count there was.
+      expect(hub(), next).toMatchObject({ stepCount: next === "load" ? 1 : 0, activity: "idle" });
+      if (next !== "load") expect(hub().replayFrames).toEqual([]);
+      unmount();
+    }
+  });
+
+  it.each([
+    ["a reset", (hub: EmulatorState) => hub.reset(), false],
+    ["another assemble", (hub: EmulatorState) => hub.assemble(SOURCE), true],
+  ] as const)("an assemble leaves the machine to %s, at any moment", async (_, next, isLoaded) => {
+    for (const source of [SOURCE, BROKEN]) {
+      for (let at = 0; at < 12; at++) {
+        const { machine, hub, passAll, unmount } = await assembled();
+        let didWork: boolean | undefined;
+        act(() => void hub().assemble(source).then((worked) => (didWork = worked)));
+        for (let i = 0; i < at; i++) await act(async () => void machine.passOn());
+        const isUnderWay = didWork === undefined;
+        const sent = machine.sent.length;
+        act(() => void next(hub()));
+        await passAll();
+        if (isUnderWay) expect(didWork, `${source}, ${at}`).toBe(false);
+        expect(hub(), `${source}, ${at}`).toMatchObject({ programLoaded: isLoaded, activity: "idle", error: null });
+        expect(hub().instructions.length > 0).toBe(isLoaded);
+        // The first one puts nothing in the place of the second's machine.
+        expect(machine.sent.slice(sent).filter((kind) => kind === "reset" || kind === "assemble")).toHaveLength(1);
+        unmount();
+      }
+    }
+  });
+});
 
 describe("lines sent to a program that reads", () => {
   it("are read once each and in order, whatever messages are on their way", async () => {
