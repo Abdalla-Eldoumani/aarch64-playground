@@ -145,13 +145,13 @@ export function useDebugPanes({
         vfsFiles={emu.vfsFiles}
         filesNote={
           <>
+            {" (to remove one, type rm and its name in the terminal)"}
             {notKept && (
               <p>
-                Not kept for the next run: {notKept}. The playground keeps the 16 files that programs wrote last, 1
-                MiB together. A larger file stays as it was before this run.
+                Not kept for the next run: {notKept}. Of the files programs write, the last 16 stay, 1 MiB together; a
+                larger one stays as it was.
               </p>
             )}
-            <p>Files stay for later runs. To remove one, type rm and its name in the terminal.</p>
           </>
         }
         pushStdin={emu.pushStdin}
