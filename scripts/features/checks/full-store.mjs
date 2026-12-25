@@ -43,4 +43,22 @@ export default (check) => {
     await where.insert(page, `// ${"typed ".repeat(20)}\n`);
     await until(() => said.count(), (n) => n === 1, "the notice", "one");
   });
+
+  check("an undo that brings a program back into a full store does not say that typing is not saved", { ...NEW, open: { source: ADD2 } }, async ({ page, where }) => {
+    await where.caretOn(page, 1);
+    await where.insert(page, `// ${"typed ".repeat(400)}\n`);
+    await page.waitForTimeout(900);
+    await where.loadExample(page, "find max");
+    await until(() => where.source(page), (text) => !text.includes("typed typed"), "the example", "open");
+    await page.waitForTimeout(900);
+    await fill(page);
+    await where.caretOn(page, 1);
+    const undo = `${await where.cmd(page)}+z`;
+    await until(async () => {
+      await page.keyboard.press(undo);
+      return where.source(page);
+    }, (text) => text.includes("typed typed"), "Ctrl+Z", "the program back");
+    await page.waitForTimeout(1500);
+    await is(() => page.getByText(NOT_SAVED).count(), 0, "the notice, with nothing typed");
+  });
 };
