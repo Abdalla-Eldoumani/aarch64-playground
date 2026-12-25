@@ -22,6 +22,7 @@ export const DATA_DIRECTIVES: readonly DataDirective[] = [
   { directive: ".double", bytes: "8 per value", example: "rate: .double 0r0.045" },
   { directive: ".string", bytes: "the text plus a 0 byte", example: 'fmt: .string "%d\\n"' },
   { directive: ".ascii", bytes: "the text, no 0 byte", example: 'tag: .ascii "OK"' },
+  { directive: ".fill", bytes: "count times size (1 to 8)", example: "ones: .fill 10, 4, 1" },
   { directive: ".skip", bytes: "the count given, all 0", example: "buffer: .skip 256" },
 ];
 

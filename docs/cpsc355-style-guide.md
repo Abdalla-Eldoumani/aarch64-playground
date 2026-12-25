@@ -142,6 +142,10 @@ authoring guide) stays inside that set. A content test
 | `.space`           | `.skip`                               |
 | `.p2align`         | `.balign` (bytes) or `.align` (2^N)   |
 | `.equ` / `.set`    | m4 `define(...)` or `name = expr`     |
+| `.long` / `.int`   | `.word`                               |
+| `.fill`            | `.skip`, or the values written out    |
+| `.comm` / `.lcomm` | a label and `.skip` in `.bss`         |
+| `.extern` / `.end` | nothing                               |
 
 The playground accepts the wider set so that most of what gcc `-S` writes
 assembles as it is. A whole `-S` file still needs a few edits, listed under
@@ -207,7 +211,7 @@ malloc, free, calloc, realloc,
 fflush, fopen, fprintf, fgets, fputs, fclose
 ```
 
-`putc`, `fputc`, `getc`, `fwrite`, `qsort`, and `bsearch` are registered
+`putc`, `fputc`, `getc`, `fgetc`, `fwrite`, `qsort`, and `bsearch` are registered
 too; [instruction-reference.md](instruction-reference.md) has the full table.
 
 The `stdin`, `stdout`, and `stderr` symbols resolve to loader-written

@@ -204,13 +204,15 @@ fn load_sections_places_rodata_at_rodata_base() {
 fn load_sections_reserve_leaves_zeros_in_bss() {
     use crate::frontend::parser::parse;
     let mut cpu = Cpu::new();
-    // .skip 40 plus a .byte after so we verify the reserve's length.
-    let prog = parse(".bss\n.skip 40\n.byte 0xff\n").unwrap();
+    // The .byte after the .skip shows how far the reserve goes. It is in
+    // .data, since .bss takes no value.
+    let prog = parse(".bss\n.skip 40\n.data\n.skip 40\n.byte 0xff\n").unwrap();
     cpu.load_sections(&prog).unwrap();
-    // First 40 bytes should still be zero; byte 40 should be 0xff.
-    let head = cpu.mem.read_bytes(BSS_BASE, 40).unwrap();
-    assert!(head.iter().all(|&b| b == 0));
-    let marker = cpu.mem.read_bytes(BSS_BASE + 40, 1).unwrap();
+    for base in [BSS_BASE, DATA_BASE] {
+        let head = cpu.mem.read_bytes(base, 40).unwrap();
+        assert!(head.iter().all(|&b| b == 0));
+    }
+    let marker = cpu.mem.read_bytes(DATA_BASE + 40, 1).unwrap();
     assert_eq!(marker, vec![0xff]);
 }
 

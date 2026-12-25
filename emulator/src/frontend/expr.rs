@@ -18,6 +18,9 @@
 //! retry it once every label is placed. A float is refused: only data
 //! directives such as `.double` take one.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use super::lexer::{Token, TokenKind};
 use super::sections::SectionKind;
 use crate::errors::EmuError;
@@ -38,10 +41,28 @@ pub type Placed = (i64, i64);
 
 const CODE: i64 = crate::layout::CODE_BASE as i64;
 
+/// Where the numbers of the objects of `names` start, in the place of a
+/// section: a value that a line reads before it has one.
+pub const OBJECT: i64 = i64::MIN;
+
+pub fn is_object(base: i64) -> bool {
+    base < i64::MIN / 2
+}
+
+/// What an operator comes to with an object on one side at least. One with a
+/// single side has it on the right.
+type OnObjects<'a> = &'a dyn Fn(&'static str, Option<Placed>, Placed) -> Placed;
+
 /// Whether a sum is a label of another section, or a number, less a label
 /// of the code. GAS adds a number to one and does nothing else with it.
 fn is_apart(base: i64) -> bool {
     base != 0 && base < CODE
+}
+
+/// Whether a sum is a name GAS has no value for yet, which `right_operand`
+/// gives a section of its own, from the top of the numbers down.
+fn is_unknown(base: i64) -> bool {
+    base > i64::MAX / 2
 }
 
 /// Evaluate a token slice as an integer expression in which every name is
@@ -65,14 +86,18 @@ pub fn evaluate_placed(
     here: Placed,
     line: usize,
 ) -> Result<Placed, EmuError> {
-    let mut p = Parser {
-        toks: tokens,
-        pos: 0,
-        resolve,
-        here,
-        line,
-        depth: 0,
-    };
+    evaluate_with(tokens, resolve, None, here, line)
+}
+
+/// Evaluate one in which names can stand for objects.
+pub fn evaluate_with(
+    tokens: &[Token],
+    resolve: &dyn Fn(&str) -> Option<Placed>,
+    on_objects: Option<OnObjects>,
+    here: Placed,
+    line: usize,
+) -> Result<Placed, EmuError> {
+    let mut p = Parser { on_objects, here, line, ..Parser::at_start(tokens, resolve) };
     let result = p.parse_from(0)?;
     if p.pos != tokens.len() {
         return Err(err(
@@ -83,16 +108,46 @@ pub fn evaluate_placed(
     Ok(result)
 }
 
+/// The number after the operator that `tokens` starts just past. A product, a
+/// quotient and a shift bind so tightly that it is one value, with the signs
+/// and parentheses around it. A name `resolve` leaves out counts as the start
+/// of a section of its own, as in GAS: `N-N` is 0 whatever `N` turns out to
+/// be, and `N*0` is no number yet.
+pub fn right_operand(tokens: &[Token], resolve: &dyn Fn(&str) -> Option<Placed>) -> Option<i64> {
+    let unknown = RefCell::new(HashMap::new());
+    let names = |name: &str| {
+        resolve(name).or_else(|| {
+            let mut unknown = unknown.borrow_mut();
+            let next = i64::MAX - unknown.len() as i64;
+            Some((0, *unknown.entry(name.to_string()).or_insert(next)))
+        })
+    };
+    Parser::at_start(tokens, &names).parse_unary().ok().filter(|(_, base)| *base == 0).map(|(n, _)| n)
+}
+
+/// What stands where an expression should have ended, as the 6 of `5 6`. GAS
+/// has read the 1 of `1.5` as a number of its own by then.
+pub fn leftover(tokens: &[Token]) -> Option<&Token> {
+    let mut p = Parser::at_start(tokens, &|_| Some((0, 0)));
+    let read = p.parse_from(0);
+    tokens.get(p.pos).filter(|next| read.is_ok() || matches!(next.kind, TokenKind::FloatLit(_)))
+}
+
 struct Parser<'a> {
     toks: &'a [Token],
     pos: usize,
     resolve: &'a dyn Fn(&str) -> Option<Placed>,
+    on_objects: Option<OnObjects<'a>>,
     here: Placed,
     line: usize,
     depth: usize,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
+    fn at_start(toks: &'a [Token], resolve: &'a dyn Fn(&str) -> Option<Placed>) -> Self {
+        Parser { toks, pos: 0, resolve, on_objects: None, here: (0, 0), line: 0, depth: 0 }
+    }
+
     fn peek(&self) -> Option<&TokenKind> {
         self.toks.get(self.pos).map(|t| &t.kind)
     }
@@ -144,70 +199,18 @@ impl Parser<'_> {
         while let Some((op, binds, tokens)) = self.operator().filter(|(_, binds, _)| *binds >= level) {
             self.pos += tokens;
             let right = self.parse_from(binds + 1)?;
-            left = self.apply(op, left, right)?;
+            left = self.apply(op, Some(left), right)?;
         }
         Ok(left)
     }
 
-    fn apply(&self, op: &str, (a, from): Placed, (b, by): Placed) -> Result<Placed, EmuError> {
-        let truth = |holds: bool| -i64::from(holds);
-        let one_section = from == by && !is_apart(by);
-        let value = match op {
-            "+" if from == 0 || by == 0 => return Ok((a.wrapping_add(b), from + by)),
-            "-" if by == 0 || one_section || by == CODE && !is_apart(from) => {
-                return Ok((a.wrapping_sub(b), from - by));
+    fn apply(&self, op: &'static str, left: Option<Placed>, right: Placed) -> Result<Placed, EmuError> {
+        match self.on_objects {
+            Some(on_objects) if is_object(right.1) || left.is_some_and(|(_, base)| is_object(base)) => {
+                Ok(on_objects(op, left, right))
             }
-            "==" if one_section || from == 0 || by == 0 => truth(from == by && a == b),
-            "<>" if one_section || from == 0 || by == 0 => truth(from != by || a != b),
-            "<" if one_section => truth(a < b),
-            "<=" if one_section => truth(a <= b),
-            ">=" if one_section => truth(a >= b),
-            ">" if one_section => truth(a > b),
-            _ if from != 0 || by != 0 => return Err(self.no_arithmetic(op, Some(from), by)),
-            "*" => a.wrapping_mul(b),
-            "/" => a.wrapping_div(if b == 0 { 1 } else { b }),
-            "%" => a.wrapping_rem(if b == 0 { 1 } else { b }),
-            "|" => a | b,
-            "^" => a ^ b,
-            "&" => a & b,
-            "|~" => a | !b,
-            "&&" => i64::from(a != 0 && b != 0),
-            "||" => i64::from(a != 0 || b != 0),
-            // The bits that come in are zeros, as in GAS.
-            _ if !(0..64).contains(&b) => 0,
-            "<<" => ((a as u64) << b) as i64,
-            _ => ((a as u64) >> b) as i64,
-        };
-        Ok((value, 0))
-    }
-
-    /// GAS's words for an operator with an address on one side or on both.
-    /// Of a distance between two sections it says that it "can't resolve" a
-    /// symbol of its own making, so that has the playground's words alone.
-    fn no_arithmetic(&self, op: &str, from: Option<i64>, by: i64) -> EmuError {
-        let two_sections = |from: i64| op == "-" || from != by && from != 0 && by != 0;
-        if is_apart(by) || from.is_some_and(|from| is_apart(from) || two_sections(from)) {
-            return err(
-                self.line,
-                "only the distance between two labels of one section is a number here: load both addresses \
-                 into registers, as in `ldr {x}, =label`, and do the arithmetic there",
-            );
+            _ => apply(op, left, right, self.line),
         }
-        let section = |base: i64| {
-            let kind = SectionKind::ALL.iter().find(|kind| kind.default_base() as i64 == base);
-            kind.map_or("*ABS*", |kind| kind.name())
-        };
-        let sides = match from {
-            Some(from) => format!("operands ({} and {} sections)", section(from), section(by)),
-            None => format!("operand ({} section)", section(by)),
-        };
-        err(
-            self.line,
-            &format!(
-                "invalid {sides} for `{op}'\nonly a number can be added to an address or taken from it here: \
-                 load the address into a register, as in `ldr {{x}}, =label`, and do the arithmetic there"
-            ),
-        )
     }
 
     /// Count one level of nesting, refusing past the ceiling. Callers
@@ -237,16 +240,9 @@ impl Parser<'_> {
         };
         self.enter_nested()?;
         self.advance();
-        let (n, base) = self.parse_unary()?;
+        let value = self.parse_unary()?;
         self.depth -= 1;
-        match op {
-            "+" => Ok((n, base)),
-            // GAS asks it of an address too, by its distance from its section's start.
-            "!" => Ok((i64::from(n == base), 0)),
-            _ if base != 0 => Err(self.no_arithmetic(op, None, base)),
-            "-" => Ok((n.wrapping_neg(), 0)),
-            _ => Ok((!n, 0)),
-        }
+        if op == "+" { Ok(value) } else { self.apply(op, None, value) }
     }
 
     fn parse_primary(&mut self) -> Result<Placed, EmuError> {
@@ -321,6 +317,95 @@ impl Parser<'_> {
     }
 }
 
+/// An operator over numbers and addresses. One with a single side has it on
+/// the right.
+fn apply(op: &str, left: Option<Placed>, (b, by): Placed, line: usize) -> Result<Placed, EmuError> {
+    let Some((a, from)) = left else {
+        return match op {
+            // GAS asks it of an address too, by its distance from its section's start.
+            "!" if !is_unknown(by) => Ok((i64::from(b == by), 0)),
+            _ if by != 0 => Err(no_arithmetic(op, None, by, line)),
+            _ => Ok((on_number(op, b), 0)),
+        };
+    };
+    let one_section = from == by && !is_apart(by);
+    match op {
+        "+" if from == 0 || by == 0 => Ok((a.wrapping_add(b), from + by)),
+        "-" if by == 0 || one_section || by == CODE && !is_apart(from) => Ok((a.wrapping_sub(b), from - by)),
+        _ if is_unknown(from) || is_unknown(by) => Err(no_arithmetic(op, Some(from), by, line)),
+        "==" | "<>" if one_section || from == 0 || by == 0 => Ok((-i64::from((op == "==") == (from == by && a == b)), 0)),
+        "<" | "<=" | ">=" | ">" if one_section => Ok((on_numbers(op, a, b), 0)),
+        _ if from != 0 || by != 0 => Err(no_arithmetic(op, Some(from), by, line)),
+        _ => Ok((on_numbers(op, a, b), 0)),
+    }
+}
+
+/// `-`, `~` or `!` before a number.
+pub fn on_number(op: &str, n: i64) -> i64 {
+    match op {
+        "-" => n.wrapping_neg(),
+        "~" => !n,
+        _ => i64::from(n == 0),
+    }
+}
+
+/// An operator between two numbers, by the name `Parser::operator` gives it.
+pub fn on_numbers(op: &str, a: i64, b: i64) -> i64 {
+    let truth = |holds: bool| -i64::from(holds);
+    match op {
+        "+" => a.wrapping_add(b),
+        "-" => a.wrapping_sub(b),
+        "*" => a.wrapping_mul(b),
+        "/" => a.wrapping_div(if b == 0 { 1 } else { b }),
+        "%" => a.wrapping_rem(if b == 0 { 1 } else { b }),
+        "|" => a | b,
+        "^" => a ^ b,
+        "&" => a & b,
+        "|~" => a | !b,
+        "&&" => i64::from(a != 0 && b != 0),
+        "||" => i64::from(a != 0 || b != 0),
+        "==" => truth(a == b),
+        "<>" => truth(a != b),
+        "<" => truth(a < b),
+        "<=" => truth(a <= b),
+        ">=" => truth(a >= b),
+        ">" => truth(a > b),
+        // The bits that come in are zeros, as in GAS.
+        _ if !(0..64).contains(&b) => 0,
+        "<<" => ((a as u64) << b) as i64,
+        _ => ((a as u64) >> b) as i64,
+    }
+}
+
+/// GAS's words for an operator with an address on one side or on both.
+/// Of a distance between two sections it says that it "can't resolve" a
+/// symbol of its own making, so that has the playground's words alone.
+pub fn no_arithmetic(op: &str, from: Option<i64>, by: i64, line: usize) -> EmuError {
+    let two_sections = |from: i64| op == "-" || from != by && from != 0 && by != 0;
+    if is_apart(by) || from.is_some_and(|from| is_apart(from) || two_sections(from)) {
+        return err(
+            line,
+            "only the distance between two labels of one section is a number here: load both addresses \
+             into registers, as in `ldr {x}, =label`, and do the arithmetic there",
+        );
+    }
+    let section = |base: i64| {
+        let kind = SectionKind::ALL.iter().find(|kind| kind.default_base() as i64 == base);
+        kind.map_or("*ABS*", |kind| kind.name())
+    };
+    let sides = match from {
+        Some(from) => format!("operands ({} and {} sections)", section(from), section(by)),
+        None => format!("operand ({} section)", section(by)),
+    };
+    err(
+        line,
+        &format!(
+            "invalid {sides} for `{op}'\nonly a number can be added to an address or taken from it here: \
+             load the address into a register, as in `ldr {{x}}, =label`, and do the arithmetic there"
+        ),
+    )
+}
+
 fn err(line: usize, message: &str) -> EmuError {
     EmuError::ParseError {
         line,
@@ -333,7 +418,6 @@ mod tests {
     use super::*;
     use crate::test_support::rejects;
     use super::super::lexer::lex;
-    use std::collections::HashMap;
 
     fn nothing(_: &str) -> Option<i64> {
         None

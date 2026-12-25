@@ -40,6 +40,7 @@ describe("nameForRecents", () => {
   it.each([
     ["// my lab 4\nmain: ret", "my lab 4"],
     ["\n  ; semicolons too\nmain: ret", "semicolons too"],
+    ["# and a hash\nmain: ret", "and a hash"],
     ["//\n// --------\n// under a rule\n", "under a rule"],
     ["/*\n * CPSC 355, assignment 2\n */\nmain: ret", "CPSC 355, assignment 2"],
     ["/*\n   no star\n*/", "no star"],
@@ -266,14 +267,14 @@ describe("a file that several programs have", () => {
     expect((JSON.parse(raw()) as RecentEntry[]).map((e) => [e.id, e.name, e.body, e.savedAt])).toEqual(
       list.map((e) => [e.id, e.name, e.body, e.savedAt]),
     );
-    window.localStorage.setItem(KEY_RECENT, raw().replace("[", "[ "));
+    window.localStorage.setItem(KEY_RECENT, ` ${raw()}`);
     expect(readRecents()).toEqual(list);
   });
 
   it("goes to the next program that has it when the first one goes", () => {
     storeRecents([edit(1), edit(2), edit(3)]);
     storeRecents(readRecents().slice(1));
-    window.localStorage.setItem(KEY_RECENT, raw().replace("[", "[ "));
+    window.localStorage.setItem(KEY_RECENT, ` ${raw()}`);
     expect(readRecents()).toEqual([edit(2), edit(3)]);
   });
 

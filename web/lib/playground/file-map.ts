@@ -37,12 +37,14 @@ export interface FileLocation {
   line: number;
 }
 
+/** cpp's line for the start of a file, which the assembler reads as one: a
+ *  file starts in `.text`, on its own alignment, and ends at its `.end`. */
 function boundaryComment(name: string): string {
-  return `// ---- ${name} ----`;
+  return `# 1 "${name}"`;
 }
 
 /**
- * The marker comment goes before each extra file, never above main.asm: the
+ * The marker line goes before each extra file, never above main.asm: the
  * editor shows main.asm as it is, so a line above it would shift every error
  * line and breakpoint by one.
  */
@@ -80,7 +82,7 @@ const MAX_FILE_NAME_CHARS = 64;
 /**
  * Letters, digits, dot, dash, and underscore, starting with a letter or digit.
  * A newline in a name would write its own lines into the program through the
- * `// ---- name ----` marker, and a slash would allow `../` in a fetch path.
+ * `# 1 "name"` marker, and a slash would allow `../` in a fetch path.
  */
 const FILE_NAME_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 

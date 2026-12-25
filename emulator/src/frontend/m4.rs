@@ -82,6 +82,9 @@ pub struct Expanded {
     /// Names whose bindings are windowed (redefined or undefined) rather
     /// than file-wide. For every other name `defines` is exact everywhere.
     pub windowed: std::collections::HashSet<String>,
+    /// The 1-based lines of `text` where the files after a program's first
+    /// one start.
+    pub file_starts: Vec<usize>,
     index: EventIndex,
 }
 
@@ -142,6 +145,28 @@ impl Expanded {
             .checked_sub(1)?;
         self.define_events[indices[last]].2.as_deref()
     }
+
+    /// GAS reads a file as far as its `.end`, so what follows is blanked, up
+    /// to the next file. It may be notes the lexer could not read.
+    fn blank_after_end(&mut self) {
+        if !self.text.lines().any(|line| opens_with(line, ".end")) {
+            return;
+        }
+        let mut starts = self.file_starts.iter().peekable();
+        let mut ended = false;
+        let kept: Vec<&str> = (1..)
+            .zip(self.text.split('\n'))
+            .map(|(at, line)| {
+                while starts.next_if(|start| **start <= at).is_some() {
+                    ended = false;
+                }
+                let line = if ended { "" } else { line };
+                ended |= opens_with(line, ".end");
+                line
+            })
+            .collect();
+        self.text = kept.join("\n");
+    }
 }
 
 #[cfg(test)]
@@ -169,10 +194,19 @@ pub fn expand(source: &str) -> Result<Expanded, EmuError> {
             Ok(expanded) => builtin_as_mnemonic(&expanded.text),
             Err(_) => work <= MAX_EXPANSION_WORK_BYTES,
         };
-    if unread {
-        return expand_in_gnu_order(source, work);
-    }
-    by_line
+    let mut expanded = if unread { expand_in_gnu_order(source, work) } else { by_line }?;
+    let starts = source.lines().enumerate().filter(|(_, line)| starts_file(line));
+    // A start's line in the text is the first one from that source line on.
+    expanded.file_starts =
+        starts.map(|(above, _)| expanded.line_map.partition_point(|&from| from <= above) + 1).collect();
+    expanded.blank_after_end();
+    Ok(expanded)
+}
+
+/// `# 1 "helper.s"`, which cpp writes where a file starts. The site joins a
+/// program's files with one above each file after the first.
+fn starts_file(line: &str) -> bool {
+    line.strip_prefix("# 1 \"").and_then(|name| name.strip_suffix('"')).is_some_and(|name| !name.contains('"'))
 }
 
 /// The source holds a backtick or a word only GNU m4's order runs.
@@ -190,19 +224,38 @@ fn uses_gnu_order_forms(source: &str) -> bool {
 /// followed by `(` or the line's end: m4 the pass left unrun, which the
 /// encoder refuses as a mnemonic.
 fn builtin_as_mnemonic(text: &str) -> bool {
-    let blanks: &[char] = &[' ', '\t'];
     text.split('\n').any(|line| {
-        let mut rest = line.trim_start_matches(blanks);
-        while let Some(after) = label_prefix(rest) {
-            rest = after.trim_start_matches(blanks);
-        }
+        let rest = after_labels(line);
         ["divert", "undivert", "divnum", "changecom", "changequote"].iter().any(|name| {
             rest.strip_prefix(name).is_some_and(|after| {
-                let after = after.trim_start_matches(blanks);
+                let after = after.trim_start_matches(BLANKS);
                 after.is_empty() || after.starts_with('(')
             })
         })
     })
+}
+
+const BLANKS: &[char] = &[' ', '\t'];
+
+/// A line from its first word that is not a label.
+fn after_labels(line: &str) -> &str {
+    let mut rest = line.trim_start_matches(BLANKS);
+    while let Some(after) = label_prefix(rest) {
+        rest = after.trim_start_matches(BLANKS);
+    }
+    rest
+}
+
+/// Whether the statement on a line is `directive`, and not a label or an
+/// equate of that name.
+pub(crate) fn opens_with(line: &str, directive: &str) -> bool {
+    let rest = after_labels(line);
+    let Some((word, after)) = rest.split_at_checked(directive.len()) else {
+        return false;
+    };
+    word.eq_ignore_ascii_case(directive)
+        && !after.starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$'))
+        && !after.trim_start().starts_with([':', '='])
 }
 
 /// The text after a leading `name:` label, if the line opens with one.
@@ -234,7 +287,9 @@ fn expand_in_gnu_order(source: &str, spent: usize) -> Result<Expanded, EmuError>
     let kept: Vec<&str> = blanked
         .lines()
         .map(|line| {
-            let code = strip_comment(line);
+            // After a `dnl` on a file's last line, the next file's mark ends it.
+            let mark = line.find("# 1 \"").filter(|&at| starts_file(&line[at..]));
+            let code = strip_comment(&line[..mark.unwrap_or(line.len())]);
             if let Some((name, body)) = parse_assignment(code.trim()) {
                 assignments.insert(name, body);
             }
@@ -253,6 +308,7 @@ fn expand_in_gnu_order(source: &str, spent: usize) -> Result<Expanded, EmuError>
         assignments,
         define_events: scan.events,
         windowed,
+        file_starts: Vec::new(),
         index,
     })
 }
@@ -404,6 +460,7 @@ fn expand_by_line(source: &str, work: &mut usize) -> Result<Expanded, EmuError> 
         assignments,
         define_events,
         windowed,
+        file_starts: Vec::new(),
         index,
     })
 }
@@ -704,9 +761,17 @@ fn fill_args(body: &str, name: &str, args: &[&str], out: &mut String, limit: usi
     Ok(())
 }
 
+/// Whether a `#` after `before`, what the line has so far, opens a comment: it
+/// does where a statement could start, with nothing but labels before it.
+/// Anywhere else it is the `#` of a number.
+fn hash_opens_comment(before: &[u8]) -> bool {
+    let last = before.iter().rev().find(|c| !matches!(c, b' ' | b'\t'));
+    matches!(last, None | Some(b':' | b'\n'))
+}
+
 /// Blank `/* ... */` comments across the whole source, keeping their
 /// newlines so line numbers match the editor. A `/*` inside a literal or a
-/// `//` comment (left for `strip_comment`) never opens a block. Literal
+/// `//` or `#` comment (left for `strip_comment`) never opens a block. Literal
 /// state resets at each newline because assembly literals are single-line,
 /// so one stray quote cannot swallow the rest of the file.
 fn strip_block_comments(source: &str) -> Result<String, EmuError> {
@@ -735,6 +800,11 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
             if b == b'*' && i + 1 < bytes.len() && bytes[i + 1] == b'/' {
                 in_block = false;
                 i += 2;
+                // GAS reads a comment as a blank, which parts the two words of `.word/**/4`.
+                let text = |byte: Option<&u8>| byte.is_some_and(|b| !b.is_ascii_whitespace());
+                if text(out.last()) && text(bytes.get(i)) {
+                    out.push(b' ');
+                }
                 continue;
             }
             i += 1;
@@ -749,8 +819,12 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
         match b {
             b'"' if !in_char => in_string = !in_string,
             b'\'' if !in_string => in_char = !in_char,
-            b'/' if !in_string && !in_char && i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
-                // Copy the `//` comment through to the end of the line.
+            b'/' | b'#'
+                if !in_string
+                    && !in_char
+                    && if b == b'#' { hash_opens_comment(&out) } else { bytes.get(i + 1) == Some(&b'/') } =>
+            {
+                // Copy the comment through to the end of the line.
                 while i < bytes.len() && bytes[i] != b'\n' {
                     out.push(bytes[i]);
                     i += 1;
@@ -782,10 +856,20 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
-/// Shared by the legacy assembler's preprocess and the pipeline's
-/// `strip_leading_labels`: a `;` or `//` inside a string or character
-/// literal is content, not a comment opener.
+/// The line up to its `//`, `;` or `#` comment, for every reader of a line:
+/// both m4 passes, the bare-program path, the linker and the lint. One inside
+/// a string or character literal is content.
 pub(crate) fn strip_comment(line: &str) -> &str {
+    up_to_comment(line, hash_opens_comment)
+}
+
+/// The line up to its first `#`, wherever that is but in a literal.
+pub(super) fn up_to_hash(line: &str) -> &str {
+    up_to_comment(line, |_| true)
+}
+
+/// `hash_opens` says from the text before a `#` whether the line ends there.
+fn up_to_comment(line: &str, hash_opens: fn(&[u8]) -> bool) -> &str {
     let bytes = line.as_bytes();
     let mut in_string = false;
     let mut in_char = false;
@@ -824,6 +908,7 @@ pub(crate) fn strip_comment(line: &str) -> &str {
                 return &line[..i];
             }
             b';' => return &line[..i],
+            b'#' if hash_opens(&bytes[..i]) => return &line[..i],
             _ => {}
         }
         i += 1;
@@ -1456,6 +1541,49 @@ mod tests {
         // course style writes bare immediates, never `#alloc`.
         let r = exp("define(alloc, 16)\nsub sp, sp, alloc\nsub sp, sp, #alloc\n");
         assert_eq!(r.text, "\nsub sp, sp, 16\nsub sp, sp, #alloc");
+    }
+
+    /// Each line as GNU as reads it: what is left of it once the comment goes.
+    #[test]
+    fn a_hash_opens_a_comment_where_a_statement_could_start_and_nowhere_else() {
+        for (line, code) in [
+            ("# it's one, with a \"quote", ""),
+            ("\t#mov x0, 1", "\t"),
+            ("main: # note", "main: "),
+            ("a: b:# note", "a: b:"),
+            ("1: # note", "1: "),
+            ("# one ; mov x0, 1", ""),
+            ("mov x0, #5", "mov x0, #5"),
+            ("mov x0, #5 // five", "mov x0, #5 "),
+            ("mov w0, '#'", "mov w0, '#'"),
+            (".string \"# text\"", ".string \"# text\""),
+        ] {
+            assert_eq!(strip_comment(line), code, "{line}");
+        }
+        assert_eq!(exp("# /* opens nothing\nmov x0, 1\n# */\n").text, "\nmov x0, 1\n");
+        assert_eq!(exp("a: /* one */ # two /* three\nmov x0, 1\n").text, "a:  \nmov x0, 1");
+        // A name in one is no macro call, and its line is still there.
+        let r = exp("define(foo, x19)\n# foo is foo(1, 2\nmov foo, 1\n");
+        assert_eq!((r.text.as_str(), r.line_map), ("\n\nmov x19, 1", vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn a_file_is_read_as_far_as_its_end() {
+        let r = exp("ret\na: .END here\ndon't read\n# 1 \"b.s\"\n.long 1\n  .end\n\"nor this\n");
+        assert_eq!(r.text, "ret\na: .END here\n\n\n.long 1\n  .end\n");
+        assert_eq!((r.file_starts, r.line_map), (vec![4], vec![1, 2, 3, 4, 5, 6, 7]));
+        for kept in [".end: ret\nb .end", ".end = 5\nret", ".ended\nret", "nop .end\nret", ".string \".end\"\nret"] {
+            assert_eq!(exp(kept).text, kept);
+        }
+        // The start is a line of the text, past what a macro has added to it.
+        let r = exp("define(two, `nop\nnop')\ntwo\n# 1 \"b.s\"\nret\n");
+        assert_eq!((r.text.as_str(), r.file_starts), ("\nnop\nnop\n\nret", vec![4]));
+        // In GNU m4's order too, where the line of the start is the same.
+        let r = exp("dnl one\nnop\n.end\n%%%\n# 1 \"b.s\"\nret\n");
+        assert_eq!((r.text.as_str(), r.file_starts), ("nop\n.end\n\n\nret", vec![4]));
+        // `dnl` on a file's last line takes the line break before the start.
+        let r = exp("dnl one\nnop dnl two\n# 1 \"b.s\"\nret\n");
+        assert_eq!((r.text.as_str(), r.file_starts), ("nop \nret", vec![2]));
     }
 
     #[test]

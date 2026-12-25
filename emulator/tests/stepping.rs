@@ -315,6 +315,18 @@ after:  add     w0, w0, 1
     assert_eq!(cpu.exit_code(), Some(8), "the fall-through executed the add");
 }
 
+/// After a byte that ends in the middle of a word, GAS pads with zeros up to
+/// the next word and with NOPs from there.
+#[test]
+fn text_padding_after_an_odd_byte_is_nops_from_the_next_word() {
+    let src = "        .text\n        .global main\nmain:   ret\nmark:   .byte 1\n        .balign 16\nnext:   ret\n";
+    let mut cpu = Cpu::new();
+    let image = assemble_hosted(src, &cpu.host).expect("assemble");
+    cpu.load_linked_image(&image).expect("load");
+    let words: Vec<u32> = (0..4).map(|i| cpu.mem.read_u32(CODE_BASE + 4 + i * 4).expect("readable")).collect();
+    assert_eq!(words, [1, 0xD503_201F, 0xD503_201F, 0xD65F_03C0]);
+}
+
 // -- step-back across the whole ring --
 
 /// Mallocs, callocs, and frees in a loop (so the free list splits and

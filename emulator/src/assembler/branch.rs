@@ -243,6 +243,7 @@ pub(super) fn encode_brk(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::rejects;
     use crate::cpu::Cpu;
 
     #[test]
@@ -290,10 +291,11 @@ mod tests {
     #[test]
     fn b_al_assembles_as_the_always_branch() {
         let labels = HashMap::from([("target".to_string(), 8u64)]);
-        for spelling in ["b.al target", "bal target", "B.AL target"] {
+        for spelling in ["b.al target", "B.AL target"] {
             let word = encode_line(spelling, 0, &labels, 1).unwrap();
             assert_eq!(word, 0x5400_004E, "{spelling}");
         }
+        rejects(encode_line("bal target", 0, &labels, 1), "unknown mnemonic `bal' -- `bal target'");
     }
 
     #[test]

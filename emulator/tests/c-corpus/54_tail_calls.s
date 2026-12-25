@@ -351,6 +351,8 @@ st_other:
 	bl	next
 	ldp	x29, x30, [sp], 32
 	ret
+	.local	ack_calls
+	.comm	ack_calls,8,8
 	.align	2
 ack:
 	stp	x29, x30, [sp, -48]!
@@ -395,6 +397,8 @@ ack:
 	ldr	x19, [sp, 16]
 	ldp	x29, x30, [sp], 48
 	ret
+	.local	text
+	.comm	text,1800,8
 	.section .rodata
 	.align	3
 .LC1:
@@ -658,11 +662,3 @@ main:
 	.text
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-ack_calls:
-	.skip 8
-	.balign 8
-text:
-	.skip 1800

@@ -14,7 +14,7 @@ use aarch64_emulator::cpu::Cpu;
 use aarch64_emulator::frames::check::check_source;
 use aarch64_emulator::frames::layout::frame_layout;
 use aarch64_emulator::frontend::lint::lint;
-use aarch64_emulator::frontend::parser::DIRECTIVES;
+use aarch64_emulator::frontend::directives::DIRECTIVES;
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
 use aarch64_emulator::hosted::STUBS;
 

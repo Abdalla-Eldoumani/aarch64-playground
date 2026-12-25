@@ -67,12 +67,16 @@ const STRING_LITERAL = /"(?:[^"\\\n]|\\.)*"/.source;
 /**
  * Strip AArch64 comments so structural checks see only real code. One
  * left-to-right pass: a `//` inside a string stays text, and a `//` inside a
- * block comment goes with the block.
+ * block comment goes with the block. A `#` opens a comment only where nothing
+ * but labels stands before it on its line.
  */
 function stripComments(source: string): string {
-  const pieces = new RegExp(`(${STRING_LITERAL})|/\\*[\\s\\S]*?\\*/|//[^\\n]*`, "g");
-  return source.replace(pieces, (match, literal?: string) =>
-    literal ?? (match.startsWith("/*") ? " " : ""),
+  const pieces = new RegExp(
+    `(${STRING_LITERAL})|^((?:[ \\t]*[\\w.$]+[ \\t]*:)*[ \\t]*)#[^\\n]*|/\\*[\\s\\S]*?\\*/|//[^\\n]*`,
+    "gm",
+  );
+  return source.replace(pieces, (match, literal?: string, labels?: string) =>
+    literal ?? labels ?? (match.startsWith("/*") ? " " : ""),
   );
 }
 

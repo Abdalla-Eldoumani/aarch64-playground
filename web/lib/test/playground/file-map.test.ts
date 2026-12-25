@@ -2,6 +2,7 @@
 // error or the pc on a combined line lands on the right file and line.
 
 import { describe, expect, it } from "vitest";
+import joinedLesson from "@/content/lessons/separate-compilation.json";
 import {
   MAIN_FILE,
   combineSources,
@@ -32,15 +33,25 @@ describe("combineSources", () => {
       "line a",
       "line b",
       "line c",
-      "// ---- helpers.asm ----",
+      '# 1 "helpers.asm"',
       "h1",
       "h2",
-      "// ---- data.asm ----",
+      '# 1 "data.asm"',
       "d1",
       "d2",
       "d3",
     ]);
   });
+});
+
+// The lesson on programs in several files shows the joined text, and names
+// the line between the files in its prose.
+it("is what the separate compilation lesson shows", () => {
+  const [, line] = combineSources("", [{ name: "clamp.asm", body: "" }]).split("\n");
+  const prose = joinedLesson.body.map((block) => block.markdown ?? "").join("\n");
+  const editors = joinedLesson.body.map((block) => block.starter ?? "").join("\n");
+  expect(prose).toContain(`above the line \`${line}\` is \`main.asm\``);
+  expect(editors.split("\n").filter((text) => text === line)).toHaveLength(1);
 });
 
 describe("resolveLine", () => {
@@ -152,7 +163,7 @@ describe("validateFileName", () => {
   });
 
   it("refuses a name that would write its own line into the combined source", () => {
-    // combineSources puts the name inside a `// ---- name ----` marker, so
+    // combineSources puts the name inside a `# 1 "name"` marker, so
     // everything after a newline in it is assembled as program text.
     expect(validateFileName("helpers.s\n.global main\nmain:", files)).toBe(
       "file names may use letters, digits, dot, dash, and underscore only",

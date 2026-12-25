@@ -630,7 +630,9 @@ done:
 // GAS accepts `ldr <reg>, <label>`, LDR (literal), a load FROM the
 // label's address, and course code writes it alongside `ldr =label`.
 // The value must be read at run time: this program stores to the label
-// first and loads it back through the literal form.
+// first and loads it back through the literal form. As it stands, the server's
+// linker refuses it, because `n_var` is 5 bytes into .data, and the README says
+// so; with a `.balign 8` above `n_var` it builds there and prints the same.
 #[test]
 fn ldr_label_literal_load_reads_memory_at_run_time() {
     let source = r#"
@@ -676,6 +678,7 @@ define(lr, x30)
 
         .data
 fmt:            .string "%d %.1f\n"
+        .balign 8
 d_var:          .double 2.5
 
         .bss
@@ -1698,7 +1701,7 @@ helper: add     x0, x0, x0
         ret
 "#;
     // The join the playground's files strip makes.
-    let joined = format!("{main}\n// ---- helper.s ----\n{helper}");
+    let joined = format!("{main}\n# 1 \"helper.s\"\n{helper}");
     let (_, out) = run_with_stdin(&joined, "");
     assert_eq!(out, "helper returned 40\n");
 }

@@ -7,9 +7,11 @@ lsl_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 10 "programs/87_shift_width.c" 1
 	lsl w0, w0, w1
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -21,9 +23,11 @@ lsr_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 17 "programs/87_shift_width.c" 1
 	lsr w0, w0, w1
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -35,9 +39,11 @@ asr_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 24 "programs/87_shift_width.c" 1
 	asr w0, w0, w1
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -49,9 +55,11 @@ ror_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 31 "programs/87_shift_width.c" 1
 	ror w0, w0, w1
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -63,9 +71,11 @@ lsl_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 38 "programs/87_shift_width.c" 1
 	lsl x0, x0, x1
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -77,9 +87,11 @@ lsr_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 45 "programs/87_shift_width.c" 1
 	lsr x0, x0, x1
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -91,9 +103,11 @@ asr_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 52 "programs/87_shift_width.c" 1
 	asr x0, x0, x1
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -105,9 +119,11 @@ ror_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 59 "programs/87_shift_width.c" 1
 	ror x0, x0, x1
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32

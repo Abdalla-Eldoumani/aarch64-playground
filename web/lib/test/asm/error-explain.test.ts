@@ -41,6 +41,7 @@ describe("explainError", () => {
       "did you mean `ldr`, `ldrb` or `ldrh`?",
     );
     expect(explainError("unknown mnemonic `ldrsww' -- `ldrsww x0,[x1]'")!.fix).toBe("did you mean `ldrsw`?");
+    expect(explainError("unknown mnemonic `bal' -- `bal main'")!.fix).toBe("did you mean `b`?");
   });
 
   it("leaves a mnemonic nothing resembles to the message's own hint", () => {
@@ -99,8 +100,15 @@ describe("explainError", () => {
     // would otherwise claim.
     expect(
       explainError(
-        "unknown directive `.wrod`: the directives the playground recognizes are .text, .data, .bss, .rodata, .section, .global, .globl, .type, .size, .balign, .align, .skip, .zero, .space, .string, .asciz, .ascii, .byte, .hword, .short, .word, .quad, .dword, .double, .float, .equ, and .set",
+        "unknown pseudo-op: `.wrod'\nunknown directive `.wrod`: the directives the playground recognizes are .text, .data, .bss, .section, .global, .globl, .type, .size, .comm, and .end",
       ),
+    ).toBeNull();
+    // Nor does a line under a directive's refusal need a second reading of it.
+    expect(
+      explainError("junk at end of line, first unrecognized character is `h'\nexpected text in double quotes, as in `.string \"hi\"`"),
+    ).toBeNull();
+    expect(
+      explainError("missing name\nwrite the section's name, then its flags in quotes if it has any, as in `.section .rodata, \"a\"`"),
     ).toBeNull();
   });
 });

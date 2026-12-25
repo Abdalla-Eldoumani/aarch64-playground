@@ -396,6 +396,8 @@ export function errorHoverMarkdown(message: string, card?: ReturnCard | null): s
  */
 function nearestMnemonics(word: string): string[] {
   const w = word.toLowerCase();
+  // An always branch by its 32-bit ARM name, where one letter away is a call.
+  if (w === "bal") return ["b"];
   const limit = w.length <= 3 ? 1 : 2;
   let best = limit + 1;
   let found: string[] = [];

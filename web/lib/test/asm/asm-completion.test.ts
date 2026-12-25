@@ -15,6 +15,12 @@ describe("buildSuggestions", () => {
     expect(labels).toContain(".string");
     expect(labels).toContain(".skip");
     expect(labels).toContain(".section");
+    expect(labels).toEqual(expect.arrayContaining([".int", ".long", ".fill", ".comm", ".lcomm", ".extern", ".end"]));
+  });
+
+  it("suggests registers after bal, which is no branch", () => {
+    expect(buildSuggestions(ctx("main:\n", "  b.al m", 8)).map((s) => s.label)).toContain("main");
+    expect(buildSuggestions(ctx("main:\n", "  bal m", 7)).map((s) => s.label)).toContain("x0");
   });
 
   it("suggests libc functions and labels after `bl`", () => {
@@ -23,6 +29,7 @@ describe("buildSuggestions", () => {
     );
     const labels = got.map((s) => s.label);
     expect(labels).toContain("printf");
+    expect(labels).toContain("fgetc");
     // labels are always suggested in a bl context, so `main` survives the
     // `pr` prefix
     expect(labels).toContain("main");

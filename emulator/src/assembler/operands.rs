@@ -246,7 +246,7 @@ fn condition_bits(name: &str) -> Option<u8> {
 /// uppercase), or None for anything else. The bare form matches only when
 /// the whole tail is a condition spelling, so `BL`, `BLR` and `BIC` never
 /// strip to one. GAS takes `b.nv` (it branches, like `b.al`) but refuses
-/// the dotless `bnv`, so NV is accepted on the dotted form only.
+/// `bnv` and `bal`, so both conditions need the dot.
 pub(super) fn bcond_condition(mn: &str) -> Option<u8> {
     if let Some(tail) = mn.strip_prefix("B.") {
         if tail == "NV" {
@@ -254,7 +254,7 @@ pub(super) fn bcond_condition(mn: &str) -> Option<u8> {
         }
         return condition_bits(tail);
     }
-    condition_bits(mn.strip_prefix('B')?)
+    condition_bits(mn.strip_prefix('B').filter(|cc| *cc != "AL")?)
 }
 
 /// Split a shift or an extend operand into its keyword and its amount. GNU

@@ -556,20 +556,13 @@ fn nop_does_nothing() {
 }
 
 #[test]
-fn svc_zero_returns_syscall() {
-    // `svc #0` is now a Linux supervisor call; the Cpu layer decides
-    // halt vs dispatch based on x8.
+fn svc_makes_the_call_whatever_its_number() {
+    // Linux reads x8 alone; the Cpu layer decides halt vs dispatch from it.
     let (mut regs, mut mem) = fresh();
-    let result = execute(&Instruction::Svc { imm16: 0 }, &mut regs, &mut mem).unwrap();
-    assert_eq!(result, ExecResult::Syscall);
-}
-
-#[test]
-fn svc_nonzero_imm_halts() {
-    // Non-zero imm16 preserves the bare-metal halt semantics.
-    let (mut regs, mut mem) = fresh();
-    let result = execute(&Instruction::Svc { imm16: 1 }, &mut regs, &mut mem).unwrap();
-    assert_eq!(result, ExecResult::Halted);
+    for imm16 in [0, 1, 0x80, 0xFFFF] {
+        let result = execute(&Instruction::Svc { imm16 }, &mut regs, &mut mem).unwrap();
+        assert_eq!(result, ExecResult::Syscall, "svc {imm16}");
+    }
 }
 
 // -- flag edge cases --
