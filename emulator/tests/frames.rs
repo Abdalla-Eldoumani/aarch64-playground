@@ -1445,7 +1445,7 @@ fn a_ret_ends_a_call_up_to_sixty_four_deep_and_none_past_that() {
 #[test]
 fn the_frame_rows_are_the_views_without_the_chain_and_the_tree() {
     let mut p = load(&ret_past_every_caller(70));
-    while !p.cpu.halted {
+    while !p.cpu.is_halted() {
         let mut whole = view_numbers(&p.view());
         let rows = view_numbers(&frame_rows(&p.cpu, &p.layout));
         let tree = 17 + whole[8] as usize * 18 + whole[9] as usize * 2;
