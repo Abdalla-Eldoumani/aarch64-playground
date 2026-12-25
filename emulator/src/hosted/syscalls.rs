@@ -331,7 +331,14 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
                 return 0;
             }
             let path = file.path.clone();
-            let current_len = ctx.vfs.get(&path).map_or(0, Vec::len);
+            // `rm` in the terminal pane took the name away, and a write does not
+            // bring it back.
+            // shortcut: Linux keeps the bytes for the descriptor, here they are
+            // dropped; keep them once a program reads such a file back.
+            let Some(current_len) = ctx.vfs.get(&path).map(Vec::len) else {
+                file.offset += bytes.len() as u64;
+                return bytes.len() as i64;
+            };
             // With O_APPEND every write goes to the end, wherever a read or
             // an lseek left the offset and whatever another descriptor wrote.
             let offset = if file.append { current_len } else { file.offset as usize };
@@ -978,6 +985,23 @@ mod tests {
         dispatch(SYS_WRITE, &mut h.ctx()).unwrap();
         assert_eq!(h.regs.read_gpr(0, true), 3);
         assert_eq!(h.vfs["out.txt"], b"Hi!");
+    }
+
+    #[test]
+    fn a_file_removed_while_it_is_open_stays_gone() {
+        // As on Linux: the write succeeds, and the name does not come back.
+        let mut h = Host::new();
+        h.open_files.insert(
+            3,
+            crate::cpu::OpenFile { path: "gone.txt".into(), offset: 8, readable: true, writable: true, append: false },
+        );
+        h.regs.write_gpr(0, true, 3);
+        h.regs.write_gpr(1, true, 0x0060_0000);
+        h.regs.write_gpr(2, true, 5);
+        dispatch(SYS_WRITE, &mut h.ctx()).unwrap();
+        assert_eq!(h.regs.read_gpr(0, true), 5);
+        assert_eq!(h.open_files[&3].offset, 13);
+        assert!(h.vfs.is_empty());
     }
 
     #[test]
