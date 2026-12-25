@@ -122,12 +122,12 @@ m4 on each.
 
 ### Builds here, refused on the server
 
-- **A `;` in a line.** The playground reads the text after `;` as a comment.
-  The server's assembler reads `;` as the end of one statement and the start
-  of another, so `mov w19, 7 ; load the counter` does not build there, and
-  `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
-  here. The playground gives no warning, and some of its error messages still
-  suggest `;` for comments. Write comments with `//`.
+- **A note after a `;`.** The server's assembler reads `;` as the end of one
+  statement and the start of another, and so does the playground:
+  `mov w19, 1 ; mov w19, 7` runs both instructions. A text after a `;` that is
+  no statement, as in `mov w19, 7 ; load the counter`, does not build on the
+  server. The playground reads it as a comment and puts a warning on the line.
+  Write comments with `//`.
 - **A `:lo12:` load or store at an address that is not a multiple of its
   size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
   boundary. The server's linker refuses it with `relocation truncated to fit`.
@@ -240,8 +240,7 @@ m4 on each.
   above `end:`, which the server takes. After `mov x0, gap-gap`, with `gap` a
   distance to a label further down, a copy of `gap` can have another value
   there. The server also takes `A == A` in a `.balign` when a line such as
-  `C = A` stands above the one that gives `A` its value, and the same label
-  twice at one place. Take them out.
+  `C = A` stands above the one that gives `A` its value. Take it out.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
