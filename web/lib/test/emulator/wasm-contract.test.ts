@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import { uploadFile } from "@/lib/emulator/file-data";
 import { wordLint } from "@/lib/emulator/frame-check";
 import { FRAME_ROW, FRAMES_HEADER, readFrameLayout, readFrames } from "@/lib/emulator/frame-data";
 import { decodeFrameLayout, decodeFrames, FRAME_STATE } from "@/lib/emulator/stack-frames";
@@ -667,7 +668,27 @@ describe("VFS roundtrip through the machine", () => {
 
       emu.run_until_break(100_000);
       emu.reset();
+      emu.upload_vfs_file("log.txt", new Uint8Array());
       expect(emu.take_changed_files()).toEqual([]);
+    });
+  });
+
+  it("takes a copy the page held until the program's first step, and the student's upload at any time", () => {
+    withEmulator((emu) => {
+      const copy = new TextEncoder().encode("a copy");
+      const held = () => new TextDecoder().decode(emu.read_vfs_file("log.txt"));
+      assemble(emu, WRITE_LOG);
+      uploadFile(emu, "log.txt", copy, true);
+      expect(held()).toBe("a copy");
+      emu.step();
+      uploadFile(emu, "log.txt", new Uint8Array(), true);
+      uploadFile(emu, "other.txt", copy, true);
+      expect([held(), emu.list_vfs_files()]).toEqual(["a copy", ["log.txt"]]);
+      uploadFile(emu, "log.txt", new TextEncoder().encode("theirs"));
+      expect(held()).toBe("theirs");
+      emu.reset();
+      uploadFile(emu, "log.txt", copy, true);
+      expect(held()).toBe("a copy");
     });
   });
 
