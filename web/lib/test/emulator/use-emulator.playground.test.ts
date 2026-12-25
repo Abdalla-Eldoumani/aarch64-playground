@@ -1298,6 +1298,17 @@ describe("a restored bookmark", () => {
     expect(told).toBeLessThan(200);
   });
 
+  it("leaves an ordinary run to tell the page of every chunk", async () => {
+    const backend = pickBackend();
+    await backend.init();
+    await backend.assemble("        .text\n        .global main\nmain:   b       main\n", []);
+    let told = 0;
+    backend.onSnapshot(() => told++);
+    await backend.runUntilBreak(100_000);
+    // Ten chunks of 10,000 steps, and the end.
+    expect(told).toBe(11);
+  });
+
   // Each count is past the program's stop, or on the way there: 25 steps pass
   // the breakpoint on STEPS' loop three times, READ_ADD waits at its scanf,
   // which TWO is given one of its two numbers for, NULL_READ and WIPE_PAST die,
