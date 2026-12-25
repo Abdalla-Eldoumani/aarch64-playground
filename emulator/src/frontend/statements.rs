@@ -178,7 +178,7 @@ pub fn settle(
         let clean = refusals.is_empty();
         hard.extend(found.iter().copied().zip(refusals));
         // A text that is not refused yet may be what the line is refused for.
-        let open = rows.iter().zip(&program.tails).any(|(row, tail)| *tail && row.state == State::In && (to_the_end || bears(row.text(&lines))));
+        let open = rows.iter().zip(&program.tails).any(|(row, tail)| *tail && row.state == State::In && (to_the_end || !gives(row.text(&lines)).is_empty()));
         if !last && !clean && open && found.iter().all(Option::is_some) {
             for at in found.into_iter().flatten() {
                 let row = &mut rows[at];
@@ -233,31 +233,50 @@ fn cut(lines: &[&str]) -> Vec<Row> {
 /// Whether a text could be a statement by its first word and its marks. Most
 /// notes could not, and this spares the program a build for each of them.
 pub(crate) fn may_start(text: &str) -> bool {
-    let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$');
+    let (_, rest) = labels(text);
+    let (word, after) = first_word(rest);
+    let opens = rest.is_empty() || word.starts_with('.') || crate::assembler::is_mnemonic(word) || sets(word, after);
+    // Only the program around it can give a `1b` a meaning.
+    opens && (parser::reads(rest) || words(rest).any(|word| near_label(word).is_some()))
+}
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$')
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !is_word(c)).filter(|word| !word.is_empty())
+}
+
+fn first_word(text: &str) -> (&str, &str) {
+    let (word, after) = text.split_at(text.find(|c| !is_word(c)).unwrap_or(text.len()));
+    (word, after.trim_start())
+}
+
+/// The labels of a statement, `1:` too, and what stands after them.
+fn labels(text: &str) -> (Vec<&str>, &str) {
+    let mut names = Vec::new();
     let mut rest = text.trim();
     loop {
-        let (word, after) = rest.split_at(rest.find(|c| !is_word(c)).unwrap_or(rest.len()));
-        let after = after.trim_start();
+        let (word, after) = first_word(rest);
         match after.strip_prefix(':') {
-            Some(next) if !word.is_empty() => rest = next.trim_start(),
-            _ => {
-                let opens = rest.is_empty()
-                    || word.starts_with('.')
-                    || crate::assembler::is_mnemonic(word)
-                    || !word.is_empty() && (after.starts_with('=') || after.to_ascii_lowercase().starts_with(".req"));
-                return opens && (parser::reads(rest) || names_a_near_label(rest));
+            Some(next) if !word.is_empty() => {
+                names.push(word);
+                rest = next.trim_start();
             }
+            _ => return (names, rest),
         }
     }
 }
 
-/// Whether a text has a `1b` or a `1f` in it, which only the program around
-/// it can give a meaning.
-fn names_a_near_label(text: &str) -> bool {
-    text.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
-        let digits = word.trim_end_matches(['b', 'f']);
-        word.len() == digits.len() + 1 && digits.bytes().all(|c| c.is_ascii_digit())
-    })
+/// Whether what stands after a word gives it a value or a register.
+fn sets(word: &str, after: &str) -> bool {
+    !word.is_empty() && (after.starts_with('=') || after.to_ascii_lowercase().starts_with(".req"))
+}
+
+/// The `1` of `1b` and `1f`.
+fn near_label(word: &str) -> Option<&str> {
+    word.strip_suffix(['b', 'f']).filter(|digits| !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()))
 }
 
 /// What a row refuses is a comment from there to the end of its line.
@@ -273,25 +292,18 @@ fn on_from(rows: &mut [Row], at: usize) -> &mut [Row] {
     &mut rows[at..at + count]
 }
 
-/// Whether other lines may read a statement another way for it: it is a
-/// directive, or gives a name.
-fn bears(text: &str) -> bool {
-    m4::after_labels(text).starts_with('.') || !gives(text).is_empty()
-}
-
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$'))).filter(|word| !word.is_empty())
-}
-
-/// The names a statement gives: its labels, and `x` of `x = 1`, `x .req x0`
-/// and `.equ x, 1`.
+/// What other lines may read another way for a statement: `.` for one that is
+/// a directive, which says where the lines below it stand and so every label
+/// on them, and the names it gives, which are its labels and the `x` of
+/// `x = 1`, `x .req x0` and `.equ x, 1`.
 fn gives(text: &str) -> Vec<&str> {
-    let rest = m4::after_labels(text);
-    let mut names: Vec<&str> = words(&text[..text.len() - rest.len()]).collect();
-    let name = words(rest).nth(usize::from(rest.starts_with('.'))).unwrap_or("");
-    let after = rest.strip_prefix(name).unwrap_or(rest).trim_start().to_ascii_lowercase();
-    if !name.is_empty() && (rest.starts_with('.') || after.starts_with('=') || after.starts_with(".req")) {
-        names.push(name);
+    let (mut names, rest) = labels(text);
+    let (word, after) = first_word(rest);
+    if rest.starts_with('.') {
+        names.push(".");
+        names.extend(words(after).next());
+    } else if sets(word, after) {
+        names.push(word);
     }
     names
 }
@@ -304,16 +316,12 @@ fn put_back(rows: &mut [Row], lines: &[&str], rounds: u32) -> bool {
     // The rounds in which a row stood another way than now.
     let changed = |row: &Row| row.built ^ if row.state == State::In { every } else { 0 };
     let in_rounds = |set: u64| (0..rounds).filter(move |round| set >> round & 1 == 1);
-    // By round: the first such directive, and how many give each name.
-    let mut directive = vec![usize::MAX; rounds as usize];
+    // By round, how many such rows give a name.
     let mut given: HashMap<(&str, u32), usize> = HashMap::new();
-    for (at, row) in rows.iter().enumerate().filter(|(_, row)| changed(row) != 0) {
-        let text = row.text(lines);
+    for row in rows.iter().filter(|row| changed(row) != 0) {
+        let names = gives(row.text(lines));
         for round in in_rounds(changed(row)) {
-            if m4::after_labels(text).starts_with('.') {
-                directive[round as usize] = directive[round as usize].min(at);
-            }
-            gives(text).into_iter().for_each(|name| *given.entry((name, round)).or_default() += 1);
+            names.iter().for_each(|name| *given.entry((*name, round)).or_default() += 1);
         }
     }
     let is_first = |at: usize| at == 0 || rows[at - 1].line != rows[at].line || rows[at - 1].state != State::Refused;
@@ -329,13 +337,13 @@ fn put_back(rows: &mut [Row], lines: &[&str], rounds: u32) -> bool {
             let behind = rows[at..].iter().take_while(|row| row.line == rows[at].line);
             behind.filter(|row| changed(row) >> round & 1 == 1).flat_map(|row| gives(row.text(lines))).filter(|own| *own == name).count()
         };
-        directive[round as usize] < at
-            || words(rows[at].text(lines)).any(|word| given.get(&(word, round)).is_some_and(|count| *count > own(word)))
+        let read = words(rows[at].text(lines)).map(|word| near_label(word).unwrap_or(word));
+        read.chain(["."]).any(|name| given.get(&(name, round)).is_some_and(|count| *count > own(name)))
     };
     let mut again: Vec<usize> = (0..rows.len()).filter(|at| refused(*at) && stood_otherwise(*at)).collect();
     let bears_on_none = |at: &usize| {
         let line = rows[*at].line;
-        !rows[*at..].iter().take_while(|row| row.line == line).any(|row| bears(row.text(lines)))
+        rows[*at..].iter().take_while(|row| row.line == line).all(|row| gives(row.text(lines)).is_empty())
     };
     if again.iter().any(bears_on_none) {
         again.retain(bears_on_none);
