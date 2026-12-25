@@ -484,7 +484,8 @@ impl<'a> Reader<'a> {
             self.server_takes_it |= word.starts_with('@');
             return self.no_name(word, plain);
         }
-        self.word_to_write(server, self.as_written(plain))
+        let written = self.with_a_register(self.as_written(plain));
+        self.word_to_write(server, written)
     }
 
     /// Advice that ends in the word to write in place of the one at fault gives
@@ -503,6 +504,16 @@ impl<'a> Reader<'a> {
             what.truncate(before.len());
         }
         what
+    }
+
+    /// Advice that sends a number to a register names one that nothing in the
+    /// whole program does, when there is one.
+    fn with_a_register(&self, what: String) -> String {
+        let Some((before, _)) = what.split_once(" register first, with `ldr`") else { return what };
+        let used = |n: &u8| parts(self.source).iter().any(|word| word.to_ascii_lowercase().strip_prefix(['x', 'w']) == Some(&n.to_string()));
+        let Some(n) = (9..16).find(|n| !used(n)) else { return what };
+        let (width, number) = (from(before, before.len() - 1), quoted(before, "`").pop().unwrap_or(""));
+        format!("{before} register first, as in `ldr {width}{n}, ={number}`")
     }
 
     /// The statement at fault, from after its label to its comment.
@@ -1350,6 +1361,15 @@ mod tests {
         ] {
             assert_eq!(record(&format!("{HEAD}{line}\n        ret\n")).what, what, "{line}");
         }
+    }
+
+    #[test]
+    fn a_register_is_named_only_when_the_whole_program_leaves_it_alone() {
+        let told = |more: &str| record(&format!("{HEAD}bic     x1, x9, 5\n{more}\n        ret\n")).what;
+        assert!(told("").ends_with("it goes into a free x register first, as in `ldr x10, =5`."), "{}", told(""));
+        assert!(told("mov W10, 1 // x11").ends_with("`ldr x12, =5`."), "{}", told("mov W10, 1 // x11"));
+        let all = told("// x10 x11 x12 x13 x14 x15");
+        assert!(all.ends_with("with `ldr` and an `=`."), "{all}");
     }
 
     #[test]
