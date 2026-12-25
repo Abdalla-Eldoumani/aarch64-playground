@@ -265,6 +265,14 @@ broken program the reader fixes) add:
   never in the exercise file) against every case. A hidden run also fails
   when `main` returns with `sp` somewhere other than where it started, or
   when the program writes above `main`'s frame, into its caller's stack.
+  It fails too when a call to one of the program's own functions breaks a
+  rule of the stack or the registers: `sp` off a multiple of 16 at the call,
+  a write over a saved `fp` or `lr`, or `fp` or one of `x19` to `x28` not
+  put back. Two kinds of change to `x19` to `x28` are only told as a note:
+  one to a register the whole program uses as one shared variable (some
+  function reads the value it finds there before it sets one, and another
+  uses the register too), and one no waiting function can lose by, since
+  none of them uses any of `x19` to `x28`.
   A failing case shows the reader its input and their own output, never
   the expected text.
 
