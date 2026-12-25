@@ -584,8 +584,10 @@ impl<'a> Reader<'a> {
             n != self.line && (slip || parts(text).contains(&old))
         };
         let lost = (1..).zip(self.source.lines()).any(in_comment);
+        // `.skip ,AX` for `.skip MAX`: the comma is the letter.
+        let gap = self.operands().iter().any(|(start, end)| start == end);
         let line = self.with(span, new);
-        if !one || !mends(old, new) || self.glued(old).is_some() || one_letter || cut_off || lost || !says_something(&line) {
+        if gap || !one || !mends(old, new) || self.glued(old).is_some() || one_letter || cut_off || lost || !says_something(&line) {
             return false;
         }
         let table = std::mem::replace(&mut self.desk.lines, self.written.clone());
@@ -1333,6 +1335,8 @@ mod tests {
         assert_eq!(fix("mvo     x0, 5\n        ad x0, x0"), None, "the program does not build with it");
         assert_eq!(fix("mvo     x0, 5;1"), None);
         assert_eq!(fix("bb      main"), None, "`b` or `bl`");
+        let gap = record(&format!("MAX = 8\n{HEAD}ret\n        .bss\nbuf:    .skip   ,AX\n"));
+        assert_eq!(gap.fix, None, "{}", gap.what);
         assert_eq!(fix("bl      prinf").as_deref(), Some("printf"));
         for lost in ["// num1 = 5", "/* num1 = 5 */", ";um1:"] {
             let two = record(&format!("num2 = 3\n{lost}\n{HEAD}mov     x0, num1\n        ret\n"));
