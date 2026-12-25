@@ -28,6 +28,8 @@ const handle = vi.hoisted(() => ({
 // The last props the stub received, so boot tests can assert what start
 // buffer the page resolved without rendering the heavy surface.
 const receivedPropsRef = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+// What the page has set going before the playground's first write.
+const firstWriteRef = vi.hoisted(() => ({ current: () => {} }));
 
 vi.mock("@/components/playground/EmbeddablePlayground", async () => {
   const React = await import("react");
@@ -36,6 +38,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", async () => {
       props: Record<string, unknown>,
       ref: React.ForwardedRef<unknown>,
     ) {
+      React.useLayoutEffect(() => firstWriteRef.current(), []);
       React.useEffect(() => {
         receivedPropsRef.current = props;
       });
@@ -67,6 +70,7 @@ const toastError = () => handle.notifyError as ReturnType<typeof vi.fn>;
 import Home from "./page";
 import { buildShareHash } from "@/lib/playground/share";
 import { encodeBundle } from "@/lib/playground/diagnostic-bundle";
+import { storeAll, writes } from "@/lib/playground/saved-work";
 
 afterEach(() => {
   cleanup();
@@ -74,6 +78,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/playground");
   window.localStorage.clear();
+  firstWriteRef.current = () => {};
+  writes.onStored = null;
 });
 
 describe("page keyboard ownership", () => {
@@ -231,6 +237,21 @@ describe("page boot and handoff", () => {
     expect(handle.loadProgram).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["the saved program itself", "", "// my saved work"],
+    ["a link's", buildShareHash({ source: "mov x9, 1" }), "mov x9, 1"],
+  ])("hands on the saved program as it read it, when it opens %s", (_, hash, opened) => {
+    window.localStorage.setItem("aarch64-playground:auto-save:current", "// my saved work");
+    window.localStorage.setItem("aarch64-playground:multi-files", '[{"name":"a.s","body":"// a"}]');
+    window.history.replaceState({}, "", `/playground${hash}`);
+    render(<Home />);
+    const { startSource, startSaved } = receivedPropsRef.current;
+    expect([startSource, startSaved]).toMatchObject([
+      opened,
+      { body: "// my saved work", files: [{ name: "a.s", body: "// a" }] },
+    ]);
+  });
+
   it("delivers an ?example= deep link with its payload through loadProgram", async () => {
     window.history.replaceState({}, "", "/playground?example=echo");
     const routes: Record<string, string> = {
@@ -349,6 +370,32 @@ describe("page boot and handoff", () => {
     expect(handle.loadProgram).not.toHaveBeenCalled();
     await waitFor(() => expect(toastError()).toHaveBeenCalledTimes(1), { timeout: 2000 });
     expect(String(toastError().mock.calls[0][0])).toContain("damaged");
+  });
+});
+
+describe("what the other windows hear", () => {
+  const WRITE = "aarch64-playground:auto-save:write";
+  const save = (body: string) => storeAll({ "aarch64-playground:auto-save:current": body });
+
+  it("has a name from the playground's first write to the one it makes as the page is left", () => {
+    const names: (string | null)[] = [];
+    firstWriteRef.current = () => {
+      save("// filed");
+      names.push(window.localStorage.getItem(WRITE));
+    };
+    const { unmount } = render(<Home />);
+    unmount();
+    save("// left");
+    names.push(window.localStorage.getItem(WRITE));
+    expect(names).toEqual([expect.stringMatching(/^\w{6} /), expect.stringMatching(/^\w{6} /)]);
+    expect(names[0]).not.toBe(names[1]);
+  });
+
+  it("is nothing of a page opened with ?embed=1", () => {
+    window.history.replaceState({}, "", "/playground?embed=1");
+    render(<Home />);
+    save("// elsewhere");
+    expect(window.localStorage.getItem(WRITE)).toBeNull();
   });
 });
 
