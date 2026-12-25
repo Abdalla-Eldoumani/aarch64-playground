@@ -214,7 +214,9 @@ and memory, and copies it or a link that reopens the program.
 - **Practice**: a coding exercise gives you a starter program and a **check**
   button. Check runs your program on the visible input and on hidden ones and
   compares the output; it never looks at a stored answer, so any correct
-  approach passes. A frame drawing pauses a program inside one function and
+  approach passes. It also checks that the functions you call keep their
+  caller's frame and registers, and names the function and the line when one
+  does not. An exercise you have solved stays solved. A frame drawing pauses a program inside one function and
   asks for its frame: the size, each named slot's offset from `fp`, and where the
   saved `fp` and `lr` sit. Check runs the program to the pause and marks each
   field. Your progress and answers stay in this browser; the **progress** row
