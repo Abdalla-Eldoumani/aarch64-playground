@@ -12,7 +12,7 @@ use std::collections::{hash_map::Entry, HashMap};
 use crate::assembler::{self, Named};
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
 use crate::errors::{editor_line, EmuError};
-use crate::frontend::directives::{is_cut, not_in_bss, wider, Sizing, NON_ZERO_IN_BSS};
+use crate::frontend::directives::{is_cut, is_fill, not_in_bss, wider, Sizing, NON_ZERO_IN_BSS};
 use crate::frontend::expr::{evaluate, evaluate_placed, is_object, no_arithmetic, right_operand, Placed};
 use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
@@ -537,6 +537,9 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
     let mut layout = Layout { names, editor_lines: &prog.editor_lines, ..Layout::default() };
     let mut next = [0; 4];
     let mut commons = prog.commons.iter().peekable();
+    // Whether the last thing in .text is data, for which GAS has code start
+    // on a stretch of its own.
+    let mut after_data = false;
     for &(section, line) in &prog.order {
         while let Some(common) = commons.next_if(|common| common.original_line < line) {
             layout.size_common(common)?;
@@ -566,29 +569,32 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 let placed = layout.read(tokens, here, line).map_err(|e| no_number(words, e))?;
                 late |= i == 0 && is_object(placed.1);
                 if *sizing == Sizing::Space && i == 1 && section != SectionKind::Bss {
-                    by_byte = is_object(placed.1) || !(-0x80..0x100).contains(&placed.0);
+                    by_byte = is_object(placed.1) || !is_fill(placed.0);
                 }
                 if by_byte {
-                    if waits {
-                        return Err(err(
-                            line,
-                            "unsupported variable size or fill value\nthe size or the byte to fill with has to be a \
-                             number the lines above give: set its name above, as in `SIZE = 8`",
-                        ));
-                    }
+                    // Then it takes the size on the line too.
+                    values[0] = match read[0].map(|size| layout.names.now(size)) {
+                        Some(None) => {
+                            return Err(err(
+                                line,
+                                "unsupported variable size or fill value\nthe size or the byte to fill with has to be \
+                                 a number the lines above give: set its name above, as in `SIZE = 8`",
+                            ))
+                        }
+                        size => size.flatten(),
+                    };
+                    waits = false;
                     layout.late_fills.push((key, placed, line));
                     // Past a byte too, for a count below 0.
                     values.push(Some(0x100));
                     continue;
                 }
                 read.push(Some(placed));
-                values.push(match layout.names.now(placed) {
-                    Some(value) => Some(value),
-                    None if sizing.waits(i) => {
-                        waits = true;
-                        sizes.get(&key).map_or(Some(0), |settled| settled[i])
-                    }
-                    None => return Err(no_number_yet(line)),
+                values.push(if sizing.waits(i) && is_object(placed.1) {
+                    waits = true;
+                    sizes.get(&key).map_or(Some(0), |settled| settled[i])
+                } else {
+                    Some(layout.names.now(placed).ok_or_else(|| no_number_yet(line))?)
                 });
             }
             if waits {
@@ -633,6 +639,9 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 layout.names.read_instruction(tokens, line);
                 if section == SectionKind::Text {
                     layout.text_instr_pcs.push(base + offset);
+                    if after_data {
+                        layout.names.start_stretch(base as i64, offset as i64, false);
+                    }
                 }
                 // Data emitted into .text above this point knocked every
                 // following instruction off its 4-byte boundary; report
@@ -675,6 +684,13 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 layout.names.start_stretch(base as i64, end as i64, !late);
             }
             _ => {}
+        }
+        if section == SectionKind::Text {
+            after_data = match item {
+                Item::Bytes(_) | Item::Reserve(_) | Item::Fill { .. } | Item::DataExprs { .. } => true,
+                Item::Instruction { .. } | Item::AlignToBytes { bytes: 2.., .. } => false,
+                _ => after_data,
+            };
         }
     }
     for common in commons {
