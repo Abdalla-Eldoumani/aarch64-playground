@@ -1451,3 +1451,93 @@ fn string_and_file_calls_take_time_in_step_with_what_they_read() {
     }
     assert!(slow.is_empty(), "over {budget:?}: {slow:#?}");
 }
+
+/// Opens f.txt (O_RDWR|O_CREAT|O_APPEND) and adds a g to it.
+const ADD_G: &str = r#"
+path:   .string "f.txt"
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =path
+        mov     w2, 02102
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        mov     w19, w0
+        str     x30, [sp, -16]!
+        mov     w9, 'g'
+        strb    w9, [sp, 8]
+        add     x1, sp, 8
+        mov     x2, 1
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ldr     x30, [sp], 16
+        ret
+"#;
+
+/// Steps until f.txt is what `now` says; None is no such file.
+fn step_until(cpu: &mut Cpu, now: Option<&[u8]>) {
+    while cpu.vfs.get("f.txt").map(Vec::as_slice) != now {
+        assert!(!cpu.halted, "f.txt was never {now:?}");
+        cpu.step().unwrap();
+    }
+}
+
+#[test]
+fn stepping_back_undoes_an_upload_or_a_removal_made_after_the_step() {
+    let file = |cpu: &Cpu| cpu.vfs.get("f.txt").cloned();
+    for replaced in [None, Some(b"new".to_vec()), Some(vec![7; MAX_SNAPSHOT_SIDE_BYTES])] {
+        let mut cpu = load_hosted(ADD_G);
+        assert!(cpu.upload_vfs_file("f.txt".into(), b"abcdef".to_vec()));
+        step_until(&mut cpu, Some(b"abcdefg"));
+        match &replaced {
+            Some(data) => assert!(cpu.upload_vfs_file("f.txt".into(), data.clone())),
+            None => assert!(cpu.delete_vfs_file("f.txt")),
+        }
+        cpu.step().unwrap();
+        cpu.step_back();
+        assert_eq!(file(&cpu), replaced, "the step after it left the file alone");
+        cpu.step_back();
+        assert_eq!(file(&cpu), Some(b"abcdef".to_vec()));
+    }
+    // More than a frame may hold ends the history, as a step's own change does.
+    let mut cpu = load_hosted(ADD_G);
+    cpu.step().unwrap();
+    assert!(cpu.upload_vfs_file("f.txt".into(), vec![7; MAX_SNAPSHOT_SIDE_BYTES + 1]));
+    assert!(cpu.can_step_back());
+    assert!(cpu.delete_vfs_file("f.txt"));
+    assert!(!cpu.can_step_back());
+}
+
+#[test]
+fn stepping_back_leaves_what_an_unrecorded_run_wrote() {
+    let mut cpu = load_hosted(ADD_G);
+    cpu.snapshots_paused = true;
+    step_until(&mut cpu, Some(b"g"));
+    cpu.snapshots_paused = false;
+    cpu.step().unwrap();
+    cpu.step_back();
+    assert_eq!(cpu.vfs["f.txt"], b"g");
+}
+
+#[test]
+fn an_empty_file_the_program_makes_is_told_and_goes_with_a_step_back() {
+    let mut cpu = load_hosted(ADD_G);
+    step_until(&mut cpu, Some(b""));
+    assert_eq!(cpu.file_log.changed, ["f.txt"]);
+    cpu.step_back();
+    assert!(cpu.vfs.is_empty());
+}
+
+#[test]
+fn a_loaded_save_brings_its_files() {
+    let mut cpu = load_hosted(ADD_G);
+    step_until(&mut cpu, Some(b""));
+    cpu.save_state("opened");
+    step_until(&mut cpu, Some(b"g"));
+    assert!(cpu.upload_vfs_file("later.txt".into(), b"x".to_vec()));
+    assert!(cpu.load_state("opened"));
+    assert_eq!(cpu.vfs, [("f.txt".to_string(), Vec::new())].into());
+    step_until(&mut cpu, Some(b"g"));
+}
