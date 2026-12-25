@@ -266,7 +266,7 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
     };
   });
 
-  const isShared = (register: number, entry: number, returns: readonly number[]): boolean => {
+  const isShared = (register: number, entry: number, returns: Iterable<number>): boolean => {
     const { readsWhatItFinds, after } = uses(register);
     // A function that leaves a result there for one of its callers leaves it at each call, though none uses this one.
     if (readsWhatItFinds(entry) || sites.get(entry)?.some((at) => after(at).read)) return true;
