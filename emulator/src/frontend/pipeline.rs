@@ -552,7 +552,7 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
         let here = layout.names.place(base as i64, offset as i64);
         // Whether GAS has to work out the size, and whether each byte of a
         // `.skip` is a line of its own, as a `.byte` is.
-        let (mut late, mut by_byte) = (false, false);
+        let (mut late, mut by_byte) = (false, section != SectionKind::Bss && prog.by_byte.contains(&key));
         let sized;
         let written = &items[at][key.1];
         let item = if let Item::Sized { sizing, operands } = written {
