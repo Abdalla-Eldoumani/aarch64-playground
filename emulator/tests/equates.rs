@@ -132,6 +132,19 @@ fn a_fill_past_a_byte_starts_no_stretch() {
     }
 }
 
+/// A name that was a place still counts from it when it is set to something
+/// from further down, in any section, until a `.balign` or a `.skip` comes
+/// after that place in its own.
+#[test]
+fn a_name_that_was_a_place_counts_from_it_while_its_stretch_is_open() {
+    for (after, total) in [("", 24), (".quad 3\n", 24), (".balign 32\n", 8)] {
+        let lines = format!(
+            ".quad 1\n.balign 16\nd: .quad 2\nX = d\n{after}.text\nX = (b-a)&56\n.data\n.quad X\n.text\na: nop\nnop\nb:\n"
+        );
+        assert_eq!(numbers(&lines).unwrap().last(), Some(&total), "{after}");
+    }
+}
+
 /// `==` can tell a name with no value yet from everything but itself, and a
 /// size that goes round is worked out all the same.
 #[test]
