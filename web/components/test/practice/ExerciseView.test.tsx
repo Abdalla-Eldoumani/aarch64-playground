@@ -567,6 +567,17 @@ describe("ExerciseView hidden inputs", () => {
     expect(status).toContain('(args "7"): it breaks the same rule as hidden input 1');
   });
 
+  it("says each wrong output, though two are the same", async () => {
+    answerWith(PASSING);
+    printsFor({ ...RIGHT, "0\n": "sum = 1\n", "7": "sum = 1\n" });
+    render(<ExerciseView exercise={hiddenExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+
+    await screen.findByText(/hidden input 3/);
+    expect((screen.getByRole("status").textContent ?? "").split('got "sum = 1\\n"')).toHaveLength(3);
+  });
+
   it("marks solved past a register the whole program shares, and says it once as a note", async () => {
     answerWith(PASSING);
     notesOnCalls([SHARED]);
