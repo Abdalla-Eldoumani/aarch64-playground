@@ -10,6 +10,7 @@ import { validateStdin } from "@/lib/playground/upload-guard";
 export type TerminalDriveMachine = {
   stdout: string;
   activity: Activity;
+  stepCount: number;
   isHalted: boolean;
   wantsTerminal: boolean;
   error: string | null;
@@ -26,6 +27,10 @@ export type TerminalDriveMachine = {
   setWindowSize: (cols: number, rows: number) => void;
 };
 
+/** A run is on, one that stands at a read too. */
+const isRun = ({ activity }: TerminalDriveMachine) =>
+  activity === "running" || activity === "waiting" || activity === "answered";
+
 export type TerminalDrive = {
   /** Where in the console's stdout a terminal-owned session began, or null
    *  when no session has taken this program over (every classic run). */
@@ -39,6 +44,8 @@ export type TerminalDrive = {
   resetMachine: () => void;
   /** Clear the console, watermark included. */
   clearConsoleAll: () => void;
+  /** The pane is mounted, in front or behind another tab. */
+  terminalOpen: boolean;
   /** Ask for a terminal-pane run; honoured once the pane registers its io. */
   requestTerminalRun: () => void;
   /** The pane registers its io surface here, and deregisters with null. */
@@ -78,8 +85,6 @@ export function useTerminalDrive(opts: {
   /** Render-time hub facts the two rising edges key on. */
   wantsTerminal: boolean;
   blocked: boolean;
-  /** A bookmark is on its way to its step, which is no run to take over. */
-  restoring: boolean;
   stdout: string;
   /** The launch mode as a ref: the blocked jump must not re-subscribe. */
   launchModeRef: RefObject<LaunchMode>;
@@ -92,7 +97,6 @@ export function useTerminalDrive(opts: {
     machine,
     wantsTerminal,
     blocked,
-    restoring,
     stdout,
     launchModeRef,
     terminalTabActive,
@@ -306,15 +310,15 @@ export function useTerminalDrive(opts: {
         resize: (cols, rows) => machine.current.setWindowSize(cols, rows),
       });
       try {
-        {
-          const e = machine.current;
-          if (!runs(e.activity) && !e.isHalted) e.run();
-        }
+        const { activity, stepCount, isHalted, run } = machine.current;
+        if (!runs(activity) && !isHalted) run();
         // The hub's activity arrives through React state, so the first
         // polls after run() can still read the one from before the run.
         // Ending the session there printed "[program stopped]" over a
         // program that was only just starting, and handed its blocked
-        // read to the console. Wait for real evidence it began.
+        // read to the console. Wait for real evidence it began: a run seen
+        // under way, or its steps on the counter, since one that comes to a
+        // breakpoint at once is over before the first poll.
         let started = false;
         const openedAt = Date.now();
         for (;;) {
@@ -342,13 +346,13 @@ export function useTerminalDrive(opts: {
           if (cancelled || e.isHalted || e.error) break;
           // Anything else is no run of this session: the student paused it, it
           // stopped, or an assemble, a reset or a bookmark took its place.
-          if (e.activity === "running" || e.activity === "waiting" || e.activity === "answered") {
+          if (isRun(e)) {
             started = true;
             continue;
           }
           // Nothing observed yet: give the machine a moment to commit
           // its first state before deciding the session is over.
-          if (!started && Date.now() - openedAt < 4000) continue;
+          if (!started && e.stepCount === stepCount && Date.now() - openedAt < 4000) continue;
           break;
         }
       } finally {
@@ -395,17 +399,18 @@ export function useTerminalDrive(opts: {
   // pane, the pane takes the program over and prints the exit line itself when
   // the session ends.
   useEffect(() => {
-    if (!wantsTerminal || restoring) return;
+    if (!wantsTerminal) return;
     if (!termIO || foregroundActiveRef.current) return;
-    // One that was paused or stopped stays so until the student runs it.
-    const { activity } = machine.current;
-    if (activity === "paused" || activity === "stopped") return;
+    // One that stands, where a step, a breakpoint, a save or a bookmark left
+    // it, stays there until the student runs it. At a read it does so in the
+    // pane, since the key it waits for is typed there.
+    if (!isRun(machine.current) && !blocked) return;
     const io = termIO;
     // The first attach takes the replay; a remount later in the run finds none.
     void driveForeground(io, { replayAfter: takeReplay() }).then((exitCode) => {
       io.sessionEnded?.(exitCode);
     });
-  }, [wantsTerminal, restoring, termIO, driveForeground, takeReplay, machine]);
+  }, [wantsTerminal, blocked, termIO, driveForeground, takeReplay, machine]);
 
   return {
     terminalOwnedFrom,
@@ -413,6 +418,7 @@ export function useTerminalDrive(opts: {
     dropTerminalWatermark,
     resetMachine,
     clearConsoleAll,
+    terminalOpen: termIO !== null,
     requestTerminalRun,
     registerTermIO,
     driveForeground,

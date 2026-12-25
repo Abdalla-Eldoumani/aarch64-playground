@@ -19,6 +19,7 @@ export function useFullChromeRun({
   argsText,
   assembleWithHistory,
   requestPane,
+  terminalOpen,
   requestTerminalRun,
   resetMachine,
   foregroundLive,
@@ -26,6 +27,7 @@ export function useFullChromeRun({
 }: Pick<FullChromeSurfaceProps, "emu" | "emuRef" | "source" | "extraFiles" | "argsText"> & {
   assembleWithHistory: FullChromeSurfaceProps["assemble"];
   requestPane: (pane: RightTab) => void;
+  terminalOpen: Drive["terminalOpen"];
   requestTerminalRun: Drive["requestTerminalRun"];
   resetMachine: Drive["resetMachine"];
   foregroundLive: Drive["foregroundLive"];
@@ -62,10 +64,11 @@ export function useFullChromeRun({
   // Run starts the program on screen from the top, as a lesson's run does,
   // when nothing is loaded, the program finished, or the code, files or args
   // changed since the last assemble; only an unchanged program that paused
-  // carries on. Assemble alone loads without running. In terminal mode, or
-  // once it reads its keys there, a loaded program is handed the pane: the tab
-  // switches, and the attach effect starts the drive once the pane's io
-  // registration lands.
+  // carries on. Assemble alone loads without running. In terminal mode a
+  // loaded program is handed the pane: the tab switches, and the attach
+  // effect starts the drive once the pane's io registration lands. In the
+  // console's mode one that reads its keys there gets them back too, behind
+  // whatever tab the student has in front.
   const handleRun = useCallback(() => {
     if (emu.isAssembling || emu.isRunning) return;
     const loaded = loadedRef.current;
@@ -77,13 +80,10 @@ export function useFullChromeRun({
       void assembleAndRun();
       return;
     }
-    if (launchMode === "terminal" || emu.wantsTerminal) {
-      requestPane("term");
-      requestTerminalRun();
-      return;
-    }
-    emu.run();
-  }, [emu, argsText, source, extraFiles, assembleAndRun, launchMode, requestPane, requestTerminalRun]);
+    if (launchMode === "terminal") requestPane("term");
+    if (launchMode === "terminal" || (emu.wantsTerminal && terminalOpen)) requestTerminalRun();
+    else emu.run();
+  }, [emu, argsText, source, extraFiles, assembleAndRun, launchMode, requestPane, terminalOpen, requestTerminalRun]);
   const handleRunRef = useRef(handleRun);
   useEffect(() => {
     handleRunRef.current = handleRun;
