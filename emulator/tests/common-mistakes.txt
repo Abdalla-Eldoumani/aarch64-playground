@@ -222,8 +222,7 @@ server: expected a 64-bit base register at operand 2 -- `ldr w9,[w21]'
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldrb    x9, [x21]
 21:17 `x9`
-`x9` is a 64-bit register, and `ldrb` takes a w one there: write `w9`.
-fix: `w9`
+`x9` is a 64-bit register, and `ldrb` takes a w one there.
 server: operand mismatch -- `ldrb x9,[x21]'
 
 # a missing comma
