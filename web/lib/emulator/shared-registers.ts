@@ -119,6 +119,9 @@ interface Fate {
 const BY_REGISTER = 0xd61f0000;
 const BY_REGISTER_MASK = 0xff9ffc1f;
 
+/** Whether the instruction is `mov xto, xfrom`, or the same of their w halves. */
+const isMov = (word: number, to: number, from: number) => (word & 0x7fffffff) === (0x2a0003e0 | (from << 16) | to);
+
 function memo<T>(work: (key: number) => T): (key: number) => T {
   const known = new Map<number, T>();
   return (key) => {
@@ -128,13 +131,18 @@ function memo<T>(work: (key: number) => T): (key: number) => T {
 }
 
 /**
- * Answers whether the program shares x`register`, asked when the call that
- * entered `entry` has left it changed. `returns` are the addresses the calls
- * go back to: that call's first, then those of the functions still waiting,
- * main's last. `wordAt` gives the instruction at an address, null outside the
- * program.
+ * Two questions about x`register`, read off the instructions of a program that
+ * starts at `start`. `wordAt` gives the one at an address, null outside it.
+ *
+ * `isShared`: whether the program shares it, asked when the call that entered
+ * `entry` has left it changed. `returns` are the addresses the calls go back
+ * to: that call's first, then those of the functions still waiting, main's
+ * last.
+ *
+ * `untouched`: whether the program's first function may come to `site` before
+ * anything set the register. Of a site outside that function it says yes.
  */
-export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (pc: number) => number | null) {
+export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (pc: number) => number | null, start: number) {
   /** Where a jump at `pc` goes: its signed word offset is in bits `hi` down to `lo`. */
   const jump = (word: number, pc: number, hi: number, lo: number) =>
     pc + ((word << (31 - hi)) >> (31 - hi + lo)) * 4;
@@ -162,28 +170,52 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
     const fates = new Map<number, Fate>([...sites.keys()].map((entry) => [entry, { read: false, passed: false }]));
 
     /**
-     * Follow every path from `start` until the register is set. A function
+     * Whether `word` in `fn` keeps the register in one of x9 to x15 the way
+     * others save it on the stack. Only a function that goes nowhere else can,
+     * and nothing may read the copy but a mov back, in it or after it.
+     */
+    const keepsAside = (fn: FunctionLayout, word: number): boolean => {
+      const copy = word & 31;
+      if (register < 19 || copy < 9 || copy > 15 || !isMov(word, copy, register)) return false;
+      for (let pc = fn.entry; pc < fn.end; pc += 4) {
+        const at = wordAt(pc) ?? 0;
+        const target = jump(at, pc, 25, 0);
+        if ((at >>> 26 & 0b11111) === 0b00101 && (target < fn.entry || target >= fn.end)) return false; // b, bl
+        if ((at & BY_REGISTER_MASK) >>> 0 === BY_REGISTER && (at >>> 21 & 3) !== 2) return false; // br, blr
+        const { reads, sets } = registerUse(at);
+        const moves = isMov(at, copy, register) || isMov(at, register, copy);
+        if (!moves && (reads.includes(copy) || sets.includes(copy))) return false;
+      }
+      const from = sites.get(fn.entry) ?? [];
+      return from.length > 0 && from.every((at) => !uses(copy).after(at).read);
+    };
+
+    /**
+     * Follow every path from there until the register is set. A function
      * that was `called` and stores the register on the stack saves it there
      * if it sets one, and puts it back: there the value comes through.
+     * With a `site`, coming there is what counts as a read.
      */
-    const follow = (start: number, called: boolean): Fate => {
+    const follow = (from: number, called: boolean, site?: number): Fate => {
       const READ = { read: true, passed: true };
       const seen = new Set<number>();
-      const open = [start];
+      const open = [from];
       let passed = false;
       for (let pc = open.pop(); pc !== undefined; pc = open.pop()) {
         if (seen.has(pc)) continue;
         seen.add(pc);
+        if (pc === site) return READ;
         const within = pc;
         const isIn = (fn: FunctionLayout) => fn.entry <= within && within < fn.end;
+        const setter = setters.find(isIn);
         const word = wordAt(pc);
         if (word === null) {
           passed = true; // a b into a library function, which returns to this one's caller
           continue;
         }
         const { reads, sets, stacked } = registerUse(word);
-        if (called && stacked.includes(register) && setters.some(isIn)) passed = true;
-        else if (reads.includes(register)) return READ;
+        if (called && setter && (stacked.includes(register) || keepsAside(setter, word))) passed = true;
+        else if (site === undefined && reads.includes(register)) return READ;
         if (sets.includes(register)) continue;
 
         const top = word >>> 24;
@@ -211,7 +243,7 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
           open.push(jump(word, pc, 18, 5)); // tbz, tbnz
         }
 
-        if (entered.some((fate) => fate.read)) return READ;
+        if (site === undefined && entered.some((fate) => fate.read)) return READ;
         if (goesOn && (entered.length === 0 || entered.some((fate) => fate.passed))) open.push(pc + 4);
       }
       return { read: false, passed };
@@ -230,10 +262,11 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
     return {
       readsWhatItFinds: (entry: number) => fates.get(entry)?.read === true && setters.some((fn) => fn.entry !== entry),
       after: memo((at) => follow(at, false)),
+      untouched: memo((site) => follow(start, false, site).read),
     };
   });
 
-  return (register: number, entry: number, returns: readonly number[]): boolean => {
+  const isShared = (register: number, entry: number, returns: readonly number[]): boolean => {
     const { readsWhatItFinds, after } = uses(register);
     // A function that leaves a result there for one of its callers leaves it at each call, though none uses this one.
     if (readsWhatItFinds(entry) || sites.get(entry)?.some((at) => after(at).read)) return true;
@@ -243,4 +276,6 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
     }
     return false;
   };
+  const inFirst = (site: number) => functions.some((fn) => fn.entry === start && start <= site && site < fn.end);
+  return { isShared, untouched: (register: number, site: number) => !inFirst(site) || uses(register).untouched(site) };
 }
