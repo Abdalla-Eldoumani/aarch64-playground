@@ -150,6 +150,10 @@ export type EmbeddablePlaygroundProps = {
   /** Checker's Check button: gets the machine state after a run of the
    *  current source. */
   onCheck?: (state: EmbeddableState) => void;
+  /** Checker only: the registers (19 to 28) the last check found the whole
+   *  program sharing. The console and the stack view then keep back their
+   *  note that a call should have put one back. */
+  sharedRegisters?: readonly number[];
   // Page-chrome hooks: the host renders these modals and owns the theme;
   // the component's full-chrome header triggers them so there is no
   // duplicated palette / share / theme logic.

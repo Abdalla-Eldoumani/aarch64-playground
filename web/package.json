@@ -4,7 +4,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "engines": {
-    "node": ">=24"
+    "node": "24.x"
   },
   "scripts": {
     "dev": "next dev --webpack",
@@ -75,7 +75,7 @@
     {
       "name": "wasm emulator (lazy on first assemble)",
       "path": ".next/static/media/aarch64_emulator_bg.*.wasm",
-      "limit": "307.466 KB"
+      "limit": "307.785 KB"
     },
     {
       "name": "stylesheets (tailwind + fonts + monaco/xterm)",
@@ -107,7 +107,7 @@
     "react-dom": "19.3.1",
     "react-hot-toast": "2.6.1",
     "react-markdown": "10.1.0",
-    "react-resizable-panels": "4.23.0",
+    "react-resizable-panels": "4.27.5",
     "rehype-sanitize": "6.0.0",
     "remark-gfm": "4.0.1"
   },
@@ -115,10 +115,10 @@
     "@size-limit/file": "14.3.0",
     "@testing-library/react": "16.3.3",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitest/coverage-v8": "5.1.0",
-    "autoprefixer": "10.6.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "autoprefixer": "10.7.1",
     "concurrently": "9.2.5",
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
@@ -129,12 +129,9 @@
     "size-limit": "14.3.0",
     "tailwindcss": "3.4.19",
     "typescript": "5.9.3",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "overrides": {
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.21"
-    },
     "dompurify": "3.5.2",
     "postcss": "8.5.33"
   }
