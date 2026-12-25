@@ -501,6 +501,7 @@ export function FullChromeSurface({
           onChange={onEditorChange}
           onDropFile={handleDrop}
           currentLine={activeCurrentLine}
+          currentSpan={emu.currentSpan}
           currentLineInCall={emu.externalCall != null}
           breakpoints={activeBreakpoints}
           onToggleBreakpoint={toggleBreakpointInActive}
@@ -552,6 +553,7 @@ export function FullChromeSurface({
         <DecodeStrip
           source={decodeSource}
           currentLine={emu.currentLine}
+          currentSpan={emu.currentSpan}
           encodingHex={
             emu.instructions.find((instr) => instr.address === emu.pc)?.hex ?? null
           }
@@ -589,6 +591,7 @@ export function FullChromeSurface({
             vectorRegisters={emu.vectorRegisters}
             source={decodeSource}
             currentLine={emu.currentLine}
+            currentSpan={emu.currentSpan}
             sp={emu.sp}
             pc={emu.pc}
             nzcv={emu.nzcv}
