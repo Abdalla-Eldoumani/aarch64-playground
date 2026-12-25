@@ -305,9 +305,31 @@ describe("the per-call frame notes", () => {
     // main takes 3 steps to its loop of 6, the third of them lose's ret, and 5 from there to the halt.
     expect(await stepsOfRuns(callsLose("nop"))).toEqual([26, 18]);
     expect(await stepsOfRuns(callsLose("nop", "nop", "mov x9, 0"))).toEqual([26]);
+    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x9, 0", "mov x21, 1"))).toEqual([26]);
     expect(await stepsOfRuns(callsLose("nop", "mov x21, 0"))).toEqual([26]);
     // A rule that shows as broken settles the run, though x22 may be lost too.
     expect(await stepsOfRuns(callsLose("nop", "nop", "mov x21, 5\n        mov x22, 0"))).toEqual([29]);
+  });
+
+  it("mark a register shared that only a function further out reads", async () => {
+    // main calls pass, which calls lose and has no use for x21 itself.
+    const source = callsLose("mov x0, x21", "nop", "mov x21, 5")
+      .replace("again:  bl      lose", "again:  bl      pass")
+      .replace("        .balign 4\n        .global main", "        .balign 4\n        .global pass\npass:   stp     x29, x30, [sp, -16]!\n        bl      lose\n        ldp     x29, x30, [sp], 16\n        ret\n        .balign 4\n        .global main");
+    const { frameNotes } = await runHeadless(machine, source, [], undefined, {}, true);
+    expect(frameNotes).toEqual([{ kind: "callee", fn: "lose", line: 11, register: 21, shared: true }]);
+  });
+
+  it("note a register lost in a call main makes to itself", async () => {
+    // argc is 1, and 0 in the second call, which sets x21.
+    const { noted } = await bothRuns(
+      [
+        "        .text", "        .balign 4", "        .global main", "main:   stp     x29, x30, [sp, -16]!",
+        "        cbz     x0, 1f", "        mov     x0, 0", "        bl      main", "        b       2f",
+        "1:      mov     x21, 0", "2:      mov     w0, 0", "        ldp     x29, x30, [sp], 16", "        ret", "",
+      ].join("\n"),
+    );
+    expect(noted).toMatchObject({ error: null, finished: true, frameNotes: [{ kind: "callee", fn: "main", line: 7, register: 21 }] });
   });
 
   it("note a register lost in a call that a function qsort runs makes", async () => {
