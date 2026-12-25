@@ -1644,7 +1644,7 @@ fn a_mov_between_a_w_and_an_x_register_is_refused_like_gas() {
         assert_eq!(message.lines().count(), 2, "{ins}: GAS's line and one guidance line\n{message}");
     }
     let (_, message) = refusal("mov     x1, w3");
-    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "`mov w1, w3`", "`sxtw x1, w3`"] {
+    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "takes two of one width", "`sxtw` widens a signed number"] {
         assert!(message.contains(fix), "{fix} is missing from: {message}");
     }
 
