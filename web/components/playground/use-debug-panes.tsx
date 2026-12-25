@@ -134,7 +134,14 @@ export function useDebugPanes({
       <ConsolePanel
         stdout={emu.stdout}
         stderr={emu.stderr}
-        notes={emu.notes}
+        notes={
+          notKept
+            ? [
+                ...emu.notes,
+                `not kept for the next run: ${notKept}. Of the files programs write, the last 16 stay, 1 MiB together; a larger one stays as it was.`,
+              ]
+            : emu.notes
+        }
         // A terminal session's calls happen in the terminal pane, which this
         // console's card would describe from the wrong place.
         call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} />}
@@ -143,17 +150,7 @@ export function useDebugPanes({
         terminalOwnedFrom={terminalOwnedFrom}
         exitCode={emu.exitCode}
         vfsFiles={emu.vfsFiles}
-        filesNote={
-          <>
-            {" (to remove one, type rm and its name in the terminal)"}
-            {notKept && (
-              <p>
-                Not kept for the next run: {notKept}. Of the files programs write, the last 16 stay, 1 MiB together; a
-                larger one stays as it was.
-              </p>
-            )}
-          </>
-        }
+        filesNote=" (to remove one, type rm and its name in the terminal)"
         pushStdin={emu.pushStdin}
         onInputSent={emu.resumeAfterInput}
         closeStdin={emu.closeStdin}
