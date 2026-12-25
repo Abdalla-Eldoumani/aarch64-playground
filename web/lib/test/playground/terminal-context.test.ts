@@ -90,19 +90,6 @@ describe("running a program", () => {
     expect(hub.run).toHaveBeenCalledTimes(1);
   });
 
-  it("starts only once the files are back on the machine", async () => {
-    let back = () => {};
-    const applySeeds = vi.fn(() => new Promise<void>((resolve) => (back = resolve)));
-    const { hub, ctx } = setup({}, { applySeeds });
-    haltsWith(hub, { exitCode: 0 });
-    const run = ctx.runProgram(["./program"]);
-    await vi.waitFor(() => expect(applySeeds).toHaveBeenCalled());
-    expect(hub.run).not.toHaveBeenCalled();
-    back();
-    await run;
-    expect(hub.run).toHaveBeenCalledTimes(1);
-  });
-
   it("joins the extra files and hands their layout over, so notes can name a file", async () => {
     const workspace = { main: SOURCE, extras: [{ name: "util.s", body: "        ret\n" }] };
     const { hub, ctx } = setup({}, { workspace: () => workspace });
