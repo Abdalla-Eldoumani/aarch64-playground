@@ -1167,12 +1167,12 @@ describe("the phone playground's view", () => {
   afterEach(() => setSize(1024, 768));
 
   it.each([
-    ["goes to the console when a run ends the program", false, "console"],
-    ["stays when a bookmark's own steps end it", true, "more"],
-  ])("%s", async (_, restoring, shown) => {
+    ["goes to the console when a run ends the program", "running", "console"],
+    ["stays when a bookmark's own steps end it", "restoring", "more"],
+  ] as const)("%s", async (_, activity, shown) => {
     setSize(390, 844);
-    const program = { programLoaded: true, restoring, stdout: "hi", stepCount: 9 };
-    useEmulatorMock.mockReturnValue(makeHub({ ...program, isRunning: true }));
+    const program = { programLoaded: true, stdout: "hi", stepCount: 9 };
+    useEmulatorMock.mockReturnValue(makeHub({ ...program, activity, isRunning: true }));
     const view = () => <EmbeddablePlayground chrome="full" startSource="b ." />;
     const { rerender } = render(view());
     fireEvent.click(await screen.findByRole("tab", { name: "more" }));
