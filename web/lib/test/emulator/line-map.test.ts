@@ -6,6 +6,8 @@ import {
   lineToAddrFromMap,
   parseLineMap,
   pcToSourceLineFromMap,
+  sharedSpan,
+  textOf,
 } from "@/lib/emulator/line-map";
 
 const CODE_BASE = 0x400000;
@@ -144,5 +146,29 @@ describe("line map duplicate and gap handling", () => {
     const map = parseLineMap(COMPLEX_FLAT);
     expect(lineToAddrFromMap(0, map)).toBe(CODE_BASE);
     expect(lineToAddrFromMap(1, map)).toBe(CODE_BASE);
+  });
+});
+
+describe("a line that holds several statements", () => {
+  // Line 3 is `mov x0, 1 ; ldr x1, val ; ret`, whose load is two words, and
+  // line 4 is `ldr x2, val ;` alone, so nothing there needs telling apart.
+  const LINE = "mov x0, 1 ; ldr x1, val ; ret";
+  const at = (i: number) => CODE_BASE + 4 * i;
+  const map = parseLineMap(
+    [at(0), 3, at(1), 3, at(2), 3, at(3), 3, at(4), 4, at(5), 4],
+    [at(0), 1, 10, at(1), 13, 24, at(2), 13, 24, at(3), 27, 30, at(4), 1, 12, at(5), 1, 12],
+  );
+
+  it("tells which of them an instruction is", () => {
+    const next = [0, 1, 2, 3, 4, 5].map((i) => sharedSpan(at(i), map));
+    expect(next.slice(0, 4).map((span) => textOf(LINE, span))).toEqual(["mov x0, 1", "ldr x1, val", "ldr x1, val", "ret"]);
+    expect(next.slice(4)).toEqual([null, null]);
+    expect(sharedSpan(at(9), map)).toBeNull();
+    expect(textOf(LINE)).toBe(LINE);
+  });
+
+  it("puts a breakpoint on the first, and steps past them all as one line", () => {
+    expect(lineToAddrFromMap(3, map)).toBe(at(0));
+    expect(lineRange(at(1), map)).toEqual([at(0), at(4)]);
   });
 });
