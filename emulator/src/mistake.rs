@@ -55,7 +55,7 @@ const TRIED: usize = 12;
 /// everyday ones first. One of these is offered before any other as far away.
 const COMMON: &str = "mov add sub mul sdiv udiv msub madd cmp b bl ret ldr str ldp stp cbz cbnz b.eq b.ne b.lt \
      b.le b.gt b.ge lsl lsr asr and orr eor neg mvn ldrb strb ldrh strh ldrsw ldrsb ldrsh adr adrp tst csel cset \
-     sxtw sxtb sxth uxtw uxtb uxth ands subs adds bic tbz tbnz blr br svc nop fadd fsub fmul fdiv fmov fcmp scvtf \
+     sxtw sxtb sxth uxtw uxtb uxth ands subs adds bic adc ror tbz tbnz blr br svc nop fadd fsub fmul fdiv fmov fcmp scvtf \
      fcvtzs fcvt fneg fabs fsqrt";
 const COMMON_DIRECTIVES: &str = ".text .data .bss .section .global .balign .align .string .asciz .ascii .byte .hword .word .dword .quad .double \
      .float .single .skip .equ .set";
@@ -977,12 +977,8 @@ impl<'a> Reader<'a> {
             }
         }
         let alone = all && fit.len() == 1;
-        let nearest = fit.first().map_or(0, |(rank, ..)| *rank);
-        fit.retain(|(rank, ..)| rank / 2 == nearest / 2);
-        // With too many, the rare ones go: `.dword` is as near `.fword` as `.word`.
-        if fit.len() > OFFERED {
-            fit.retain(|(rank, ..)| *rank == nearest);
-        }
+        let nearest = fit.first().map(|(rank, ..)| *rank);
+        fit.retain(|(rank, ..)| Some(*rank) == nearest);
         if fit.is_empty() || fit.len() > OFFERED {
             return self.as_written(plain);
         }
