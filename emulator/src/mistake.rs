@@ -599,13 +599,12 @@ impl<'a> Reader<'a> {
 
     /// The rule for a fix: one word of the line is another word, in the same
     /// place, and nothing else of the line changes.
-    /// - The new word is a spelling of the old one, or the same register in the
-    ///   other width. It has every digit of the old one, and the old one is not
-    ///   two words that lost their blank: `.skip16` is no `.skip`.
-    /// - The line says something, and the whole program builds with it.
+    /// - The new word is one slip away, or the same register in the other width.
+    ///   It has every digit of the old one: `.skip16` is no `.skip`.
+    /// - Nothing says that the slip is somewhere else.
+    /// - The whole program builds with it.
     fn certain(&mut self, span: Span, new: &str) -> bool {
         let old = cut(self.code, span);
-        let one = new.chars().all(is_part) && tokens(self.code).contains(&span);
         // `j_r` beside `i_r` is no slip of the hand.
         let one_letter = old.len() == new.len() && old.find('_') == Some(1) && from(old, 1) == from(new, 1);
         // Nor is the rest of `mov x2, O_WRON;Y` a comment.
@@ -614,8 +613,7 @@ impl<'a> Reader<'a> {
         let gap = self.operands().iter().any(|(start, end)| start == end);
         // A slip in another line may have given the name its second meaning.
         let twice = self.names.iter().filter(|name| name.text == new).count() > 1;
-        let line = self.with(span, new);
-        if gap || twice || !one || !mends(old, new) || self.glued(old).is_some() || one_letter || cut_off || !says_something(&line) {
+        if gap || twice || !mends(old, new) || one_letter || cut_off {
             return false;
         }
         // The slip is where the name gets its meaning, and this line is right. An
@@ -626,6 +624,7 @@ impl<'a> Reader<'a> {
         if assembler::is_register(old) && self.takes_it_under_another_name() {
             return false;
         }
+        let line = self.with(span, new);
         let table = std::mem::replace(&mut self.desk.lines, self.written.clone());
         let built = self.desk.build(Some((self.line, &line)));
         self.desk.lines = table;
@@ -1425,12 +1424,11 @@ mod tests {
         assert_eq!(gap.fix, None, "{}", gap.what);
         assert_eq!(fix("bl      prinf").as_deref(), Some("printf"));
         // The slip is in the line that gives the name its meaning.
-        for lost in ["// num1 = 5", "/* num1 = 5 */", ";um1:", "define(nu,1, 5)", "define(n um1, 5)", "num2 = 5", "NUM_1 = 5"] {
-            let two = record(&format!("num2 = 3\n{lost}\n{HEAD}mov     x0, num1\n        ret\n"));
-            assert_eq!(two.fix, None, "{lost}: {}", two.what);
+        let rate = |lost: &str| record(&format!("date = 3\n{lost}\n{HEAD}mov     x0, rate\n        ret\n"));
+        for lost in ["// rate = 5", "/* rate = 5 */", ";ate:", "define(ra,te, 5)", "define(r ate, 5)", "date = 5", "RAT_E = 5"] {
+            assert_eq!(rate(lost).fix, None, "{lost}: {}", rate(lost).what);
         }
-        let two = record(&format!("num2 = 3\n{HEAD}mov     x0, num\n        ret\n"));
-        assert_eq!(two.fix.as_deref(), Some("num2"));
+        assert_eq!(rate("").fix.as_deref(), Some("date"));
         for far in ["O_RDONLY", "o_wronly"] {
             let far = record(&format!("{far} = 3\n{HEAD}mov     x0, O_WRONL\n        ret\n"));
             assert_eq!(far.fix, None, "{}", far.what);
