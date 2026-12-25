@@ -47,7 +47,8 @@ function shares({ helper, before = "mov x19, 5", after = "nop", leave = "ret", o
   const wordAt = (pc: number) => (pc < start || pc >= end ? null : Buffer.from(emu.get_memory_range(pc, 4)).readInt32LE());
   const at = (label: string) => Number(emu.resolve_label(label));
   // The last return goes to the C runtime, outside the program.
-  return sharedRegisters(functions, wordAt)(19, at("helper"), [at("back"), ...(outer ? [at("outer_back")] : []), 0]);
+  const { isShared } = sharedRegisters(functions, wordAt, at(outer ? "outer" : "main"));
+  return isShared(19, at("helper"), [at("back"), ...(outer ? [at("outer_back")] : []), 0]);
 }
 
 const SETS = "mov x19, x0; add x19, x19, 1";
@@ -88,6 +89,15 @@ describe("a register a helper leaves for the rest of the program", () => {
     ["a function a library call is given reads it", { by_x19: "add x0, x0, x19" }, "adr x3, by_x19; bl qsort", true],
     ["main reads what another function set since", { again: "mov x19, 1" }, "bl again; mov x0, x19", false],
     ["another function only saves it", { own: "str x19, [sp, -16]!; mov x19, 1; ldr x19, [sp], 16" }, "bl own", false],
+    ["another function only keeps it in x9 meanwhile", { own: "mov x9, x19; mov x19, 1; mov x19, x9" }, "bl own", false],
+    ["... and forgets to put it back", { own: "mov w15, w19; mov x19, 1" }, "bl own", false],
+    ["main reads it after a function that kept it in x9", { own: "mov x9, x19; mov x19, 1; mov x19, x9" }, "bl own; mov x0, x19", true],
+    ["another function adds to it in x9", { count: "mov x9, x19; add x9, x9, 1; mov x19, x9" }, "bl count", true],
+    ["another function trades it for x20 through x9", { swap: "mov x9, x19; mov x19, x20; mov x20, x9" }, "bl swap", true],
+    ["another function leaves it for main in x9", { take: "mov x9, x19; mov x19, 0" }, "bl take; mov x0, x9", true],
+    ["another function hands it on in x9", { pass: "mov x9, x19; mov x19, 0; b show", show: "mov x0, x9" }, "bl pass", true],
+    ["... through a register", { pass: "mov x9, x19; mov x19, 0; adr x10, show; br x10", show: "mov x0, x9" }, "bl pass", true],
+    ["another function hands it on in x0", { pass: "mov x0, x19; mov x19, 0" }, "bl pass", true],
   ])("follows the calls main makes: %s", (_, others, after, expected) => {
     expect(shares({ helper: SETS, after, others })).toBe(expected);
   });
