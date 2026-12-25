@@ -257,8 +257,9 @@ a step such as a `memset` over a large buffer, counts against a 32 MiB budget
 the ring's large records share. Past it the oldest frames go, so step back
 reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
-the restored frame had printed. Named save states live beside the ring, so
-stepping never pushes one out.
+the restored frame had printed. Input sent after a step goes into that step's
+frame too, so **back** never drops a line that was typed. Named save states live
+beside the ring, so stepping never pushes one out.
 
 ## Keeping the page in step
 
