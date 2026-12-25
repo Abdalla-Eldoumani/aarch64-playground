@@ -62,9 +62,10 @@ export function useFullChromeRun({
   // Run starts the program on screen from the top, as a lesson's run does,
   // when nothing is loaded, the program finished, or the code, files or args
   // changed since the last assemble; only an unchanged program that paused
-  // carries on. Assemble alone loads without running. In terminal mode a
-  // loaded program is handed the pane: the tab switches, and the attach
-  // effect starts the drive once the pane's io registration lands.
+  // carries on. Assemble alone loads without running. In terminal mode, or
+  // once it reads its keys there, a loaded program is handed the pane: the tab
+  // switches, and the attach effect starts the drive once the pane's io
+  // registration lands.
   const handleRun = useCallback(() => {
     if (emu.isAssembling || emu.isRunning) return;
     const loaded = loadedRef.current;
@@ -76,7 +77,7 @@ export function useFullChromeRun({
       void assembleAndRun();
       return;
     }
-    if (launchMode === "terminal") {
+    if (launchMode === "terminal" || emu.wantsTerminal) {
       requestPane("term");
       requestTerminalRun();
       return;
