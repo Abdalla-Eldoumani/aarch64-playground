@@ -3,7 +3,7 @@
 // is asked only when something would be gone for good.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { createRef, type ReactNode } from "react";
+import { createRef, useLayoutEffect, type ReactNode } from "react";
 
 const editorProps = vi.hoisted(() => ({
   current: null as null | {
@@ -13,9 +13,12 @@ const editorProps = vi.hoisted(() => ({
     onDropFile: (text: string, name: string) => void;
   },
 }));
+/** What happens between the page's first render and its first effect, when another window can write. */
+const whileLoading = vi.hoisted(() => ({ current: () => {} }));
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: NonNullable<typeof editorProps.current>) => {
     editorProps.current = props;
+    useLayoutEffect(() => whileLoading.current(), []);
     return <div data-testid="editor" />;
   },
 }));
@@ -91,6 +94,8 @@ function pick(label: string): void {
   fireEvent.click(screen.getByRole("combobox", { name: "load recent program" }));
   fireEvent.pointerDown(screen.getByRole("option", { name: label }));
 }
+/** Past the half second after which the open program is saved. */
+const later = () => act(async () => void (await new Promise((done) => setTimeout(done, 600))));
 const workspace = (handle: EmbeddablePlaygroundHandle) => ({
   main: handle.getSource(),
   files: handle.getFiles(),
@@ -108,6 +113,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  whileLoading.current = () => {};
   window.localStorage.clear();
   window.history.replaceState(null, "", "/");
   setWidth(1024);
@@ -282,6 +288,78 @@ describe("the other ways a file goes", () => {
   });
 });
 
+describe("a link that opens the page", () => {
+  const LINK = { startSource: EXAMPLE, startFiles: [{ name: "l.s", body: "// theirs\n" }], fromShare: true };
+  const saved = () => [window.localStorage.getItem(KEY.current), read("files")];
+  const listed = () => (read("recent") ?? []).map((e: { body: string }) => e.body);
+
+  it("is saved although nobody types in it, with the program it replaced under recent", async () => {
+    await open(LINK);
+    await later();
+    expect(saved()).toEqual([EXAMPLE, LINK.startFiles]);
+    expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER, kept: true }]);
+  });
+
+  it("is saved where nothing was", async () => {
+    window.localStorage.clear();
+    await open(LINK);
+    await later();
+    expect([...saved(), listed()]).toEqual([EXAMPLE, LINK.startFiles, []]);
+  });
+
+  it("is saved at once in a full store, and typing in it straight away lists nothing more", async () => {
+    const older = { id: "older", name: "older", body: `// older\n${"x".repeat(300)}`, savedAt: 1, kept: true };
+    put("recent", [older]);
+    leaveRoomFor(60);
+    await open(LINK);
+    expect([...saved(), listed()]).toEqual([EXAMPLE, LINK.startFiles, [MAIN]]);
+    act(() => editorProps.current!.onChange(`${EXAMPLE}// mine\n`, true));
+    await later();
+    expect([...saved(), listed()]).toEqual([`${EXAMPLE}// mine\n`, LINK.startFiles, [MAIN]]);
+  });
+
+  it("leaves the saved program as it is when the page is left within the half second", async () => {
+    await open(LINK);
+    cleanup();
+    expect([...saved(), listed()]).toEqual([MAIN, HELPER, [MAIN]]);
+  });
+});
+
+describe("another window that saves while this one is loading", () => {
+  const THEIRS = "// typed in the other window\nmain: ret\n";
+  const listed = () => (read("recent") ?? []).map((e: { body: string }) => e.body);
+  beforeEach(() => {
+    whileLoading.current = () => put("current", THEIRS);
+  });
+
+  it("keeps its program as the saved one until something is typed here, and under recent after that", async () => {
+    await open();
+    await later();
+    expect([window.localStorage.getItem(KEY.current), listed()]).toEqual([THEIRS, []]);
+    act(() => editorProps.current!.onChange(`${MAIN}// mine\n`, true));
+    await later();
+    expect([window.localStorage.getItem(KEY.current), listed()]).toEqual([`${MAIN}// mine\n`, [THEIRS]]);
+  });
+
+  it("keeps it whole, and this one whole, when it saved between the page's read and the first render here", async () => {
+    put("current", THEIRS);
+    put("files", [{ name: "theirs.s", body: "// theirs\n" }]);
+    const handle = await open({ startSaved: { body: MAIN, files: HELPER } });
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+    act(() => editorProps.current!.onChange(`${MAIN}// mine\n`, true));
+    await later();
+    expect([window.localStorage.getItem(KEY.current), read("files")]).toEqual([`${MAIN}// mine\n`, HELPER]);
+    expect(read("recent")).toMatchObject([{ body: THEIRS, files: [{ name: "theirs.s" }], kept: true }]);
+  });
+
+  it("finds its program under recent when a link opened here", async () => {
+    await open({ startSource: EXAMPLE, startFiles: [], fromShare: true });
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(EXAMPLE);
+    expect(listed().sort()).toEqual([MAIN, THEIRS].sort());
+  });
+});
+
 describe("no room for a copy", () => {
   it("asks before a link takes the program's place, and changes nothing on a no", async () => {
     const handle = await open();
@@ -372,7 +450,6 @@ describe("a full store and a recent program", () => {
     leaveRoomFor(spare);
     return handle;
   };
-  const later = () => act(async () => void (await new Promise((done) => setTimeout(done, 600))));
 
   it.each([
     ["there is room for only one of the two", 3000, 60],
