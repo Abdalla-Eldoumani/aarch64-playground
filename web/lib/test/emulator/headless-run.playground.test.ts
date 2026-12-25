@@ -7,7 +7,7 @@ import { runHeadless, type HeadlessMachine } from "@/lib/emulator/headless-run";
 import { codingExercise, solutionFor } from "@/lib/test/content/helpers/grade-exercise";
 
 // The per-call frame notes on real programs, on the node build, collected as
-// they are once FRAME_NOTES_COUNT is on. Each fixture is written to break one
+// the practice checker collects them. Each fixture is written to break one
 // rule; the lines named are counted by hand from the fixture's text.
 
 const nodeRequire = createRequire(import.meta.url);
@@ -27,7 +27,7 @@ const untracked: HeadlessMachine = Object.create(machine, {
 const fixture = (name: string) =>
   fs.readFileSync(path.join(process.cwd(), "lib/test/emulator/fixtures", name), "utf8");
 
-/** A run's outcome with the notes, the same run without them, and the run as the switch leaves it. */
+/** A run's outcome with the notes and the same run without them, which is what a run that asks for none gives. */
 async function bothRuns(source: string, stdin?: string) {
   const noted = await runHeadless(machine, source, [], stdin, {}, true);
   const plain = await runHeadless(untracked, source, [], stdin, {}, true);
@@ -44,7 +44,7 @@ describe("the per-call frame notes", () => {
 
   it("note a call made with sp off a multiple of 16", async () => {
     const { noted, plain } = await bothRuns(fixture("call-sp-off.s"));
-    expect(noted.frameNotes).toEqual([{ kind: "sp", fn: "twice", line: 27 }]);
+    expect(noted.frameNotes).toEqual([{ kind: "sp", fn: "twice", line: 27, by: "main" }]);
     expect(noted).toMatchObject({ error: null, finished: true, stdout: "42\n", exitCode: 0, stackBalanced: true });
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
   });
@@ -57,14 +57,14 @@ describe("the per-call frame notes", () => {
     ["numeric-label-sp-off.s", "0x00400030", 20],
   ])("note the call in %s made with sp off, by its address", async (name, fn, line) => {
     const { noted, plain } = await bothRuns(fixture(name));
-    expect(noted.frameNotes).toEqual([{ kind: "sp", fn, line }]);
+    expect(noted.frameNotes).toEqual([{ kind: "sp", fn, line, by: "main" }]);
     expect(noted).toMatchObject({ error: null, finished: true, stdout: "42\n", exitCode: 0 });
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
   });
 
   it("note a write over main's saved fp, and the program still passes as before", async () => {
     const { noted, plain } = await bothRuns(fixture("fp-overwrite.s"));
-    expect(noted.frameNotes).toEqual([{ kind: "fp", fn: "main", line: null, at: 28 }]);
+    expect(noted.frameNotes).toEqual([{ kind: "fp", fn: "main", line: null, at: 28, by: "fill" }]);
     expect(noted).toMatchObject({ error: null, finished: true, stdout: "done\n", exitCode: 0, frameIntact: true });
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
   });
@@ -73,8 +73,8 @@ describe("the per-call frame notes", () => {
     const { noted, plain } = await bothRuns(fixture("lr-overwrite.s"));
     // fill's writes 4 to 7 cover main's saved fp (4, 5) and saved lr (6, 7).
     expect(noted.frameNotes).toEqual([
-      { kind: "fp", fn: "main", line: null, at: 27 },
-      { kind: "lr", fn: "main", line: null, at: 27 },
+      { kind: "fp", fn: "main", line: null, at: 27, by: "fill" },
+      { kind: "lr", fn: "main", line: null, at: 27, by: "fill" },
     ]);
     expect(noted.error).not.toBeNull();
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
@@ -107,7 +107,7 @@ describe("the per-call frame notes", () => {
     const { noted, plain } = await bothRuns(fixture("tail-then-callee-writes.s"));
     // main's call to tidy on line 53 holds outer's record once tidy reaches outer by b.
     expect(noted.frameNotes).toEqual([
-      { kind: "fp", fn: "tidy", line: 53, at: 20 },
+      { kind: "fp", fn: "tidy", line: 53, at: 20, by: "clear" },
       { kind: "fpChanged", fn: "tidy", line: 53 },
     ]);
     expect(noted).toMatchObject({ error: null, finished: true, stdout: "7\n", exitCode: 0 });
@@ -175,6 +175,46 @@ describe("the per-call frame notes", () => {
     expect(noted.frameNotes).toEqual([{ kind: "callee", fn: "double_it", line: 42, register: 19 }]);
     expect(noted.stdout).toBe("total = 80\n");
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
+  });
+
+  const sharedBy = (reader: string) =>
+    `${reader} reads the value it finds in x19, so the whole program uses x19 as one shared variable`;
+  const UNUSED = "no function waiting for the call uses x19 to x28, so none of them loses a value";
+
+  // A shared register is noted once, at its first call, however many calls change it.
+  it.each([
+    ["a counter main sets and a helper adds to", "shared-counter.s", "6\n", "tick", 49, "tick"],
+    ["a count one helper sets and another reads, though a third saves x19", "shared-set-by-helper.s", "5\n9\n", "start", 62, "show"],
+  ])("excuse a register the whole program shares: %s", async (_, name, stdout, fn, line, reader) => {
+    const { noted, plain } = await bothRuns(fixture(name));
+    expect(noted.frameNotes).toEqual([{ kind: "callee", fn, line, register: 19, excuse: sharedBy(reader) }]);
+    expect(noted).toMatchObject({ error: null, finished: true, stdout, exitCode: 0 });
+    expect({ ...noted, frameNotes: [] }).toEqual(plain);
+  });
+
+  it("excuse x19 to x28 changed under a caller that uses none of them", async () => {
+    const { noted } = await bothRuns(fixture("own-registers.s"));
+    expect(noted.stdout).toBe("1\n4\n9\n");
+    expect(noted.frameNotes).toEqual([
+      { kind: "callee", fn: "squares", line: 45, register: 19, excuse: UNUSED },
+      { kind: "callee", fn: "squares", line: 45, register: 20, excuse: UNUSED },
+    ]);
+  });
+
+  it("excuse nothing for a save that is never put back, nor for a loop written above its setup", async () => {
+    const { noted } = await bothRuns(fixture("saved-not-restored.s"));
+    expect(noted.stdout).toBe("6\n");
+    expect(noted.frameNotes).toEqual([{ kind: "callee", fn: "total", line: 50, register: 19 }]);
+  });
+
+  it("find a broken rule after more excused changes than a run keeps notes", async () => {
+    // Twenty more calls change the shared x19, then spoil leaves main's x20 changed.
+    const source = fixture("shared-counter.s")
+      .replace("        bl      show\n", `${"        mov     x0, 0\n        bl      tick\n".repeat(20)}        mov     x20, 7\n        bl      spoil\n        bl      show\n`)
+      .replace("// show() prints", "        .balign 4\n        .global spoil\nspoil:\n        mov     x20, 8\n        ret\n\n// show() prints");
+    const { frameNotes } = await runHeadless(machine, source, [], undefined, {}, true);
+    expect(frameNotes.filter((note) => !note.excuse)).toMatchObject([{ kind: "callee", fn: "spoil", register: 20 }]);
+    expect(frameNotes.filter((note) => note.excuse)).toHaveLength(1);
   });
 
   // Each run takes the whole 5,000,000-step budget, about 2.5 s on this
