@@ -43,7 +43,7 @@ one kind of instruction or one job. All paths below are under
 | How a word decodes | `decoder/`, one file per instruction class (`data_processing.rs`, `load_store.rs`, `branch.rs`, `fp.rs`, `simd.rs`, `simd_fp.rs`) |
 | What an instruction does | `executor/`, with the decoder's class names; the flag helpers are in `executor.rs` |
 | The list of accepted mnemonics | `SUPPORTED_MNEMONICS` in `assembler.rs`, kept equal to [instruction-reference.md](instruction-reference.md) by a test |
-| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `pipeline.rs` |
+| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `statements.rs` (what a `;` is), `pipeline.rs` |
 | A library function such as `printf` or `malloc` | `hosted/`, one file per family: `printf.rs`, `scanf.rs`, `libc.rs`, `stdio.rs`, `heap.rs`, `math.rs`, `ctype.rs`, `callback.rs` |
 | A system call or the virtual files | `hosted/syscalls.rs` |
 | The step loop and the memory layout | `cpu.rs`, with the fixed address map in `layout.rs`; loading in `cpu/loader.rs`, the limits in `cpu/bounds.rs`, input and output in `cpu/system.rs`, breakpoints, step back, and the runs behind step over, step out, and run to cursor (`run_until`) in `cpu/control.rs` |
@@ -135,7 +135,10 @@ line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups
 the lines by section, and links (`pipeline.rs`). Linking places the labels,
 and places them again while a size waits for a name further down. Then it
 writes the bytes, builds the pool that `ldr xN, =label` loads from, and plants
-a two-instruction jump for each library function a program calls. Every error
+a two-instruction jump for each library function a program calls. When a line
+has text after a `;`, `statements.rs` gives each statement a line of its own
+and runs the parser and the linker again without the texts they refuse, which
+are comments. Every error
 keeps the line number from before m4 ran, so the editor marks the line the
 student wrote.
 
