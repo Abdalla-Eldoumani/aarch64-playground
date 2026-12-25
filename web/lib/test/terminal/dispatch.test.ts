@@ -391,6 +391,17 @@ describe("the course toolchain", () => {
     expect(executables.size).toBe(0);
   });
 
+  it("gcc says what became of the text after a `;`, whether the program builds or not", async () => {
+    const note = "Line 1: the text after ; is only a comment here";
+    for (const [errors, status, lines] of [[[], "ok", [`p.s: ${note}`]], [["line 2: no"], "err", ["p.s: line 2: no", `p.s: ${note}`]]] as const) {
+      const ctx = makeCtx({
+        readVfs: () => "nop ; one\n",
+        assembleSource: async () => ({ success: errors.length === 0, errors: [...errors], notes: [note] }),
+      });
+      expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
+    }
+  });
+
   it("gcc defaults the output name to a.out", async () => {
     const executables = new Map<string, string>();
     const ctx = makeCtx({
