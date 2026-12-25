@@ -25,6 +25,15 @@ impl FileUndo {
         self.0.is_empty()
     }
 
+    /// Note `path` before `count` bytes from `at` are written over.
+    pub fn note(&mut self, files: &Files, path: &str, at: usize, count: usize) {
+        let data = files.get(path);
+        let len = data.map_or(0, Vec::len);
+        let (at, end) = (at.min(len), at.saturating_add(count).min(len));
+        let was = data.map_or(Vec::new(), |data| data[at..end].to_vec());
+        self.0.push(FileEdit { path: path.to_string(), len: data.map(Vec::len), at, was });
+    }
+
     /// Bytes of the files' own that the log holds.
     pub fn held(&self) -> usize {
         self.0.iter().map(|edit| edit.was.len()).sum()
@@ -64,11 +73,7 @@ impl FileLog {
         if !self.changed.iter().any(|name| name == path) {
             self.changed.push(path.to_string());
         }
-        let data = files.get(path);
-        let len = data.map_or(0, Vec::len);
-        let (at, end) = (at.min(len), at.saturating_add(count).min(len));
-        let was = data.map_or(Vec::new(), |data| data[at..end].to_vec());
-        self.undo.0.push(FileEdit { path: path.to_string(), len: data.map(Vec::len), at, was });
+        self.undo.note(files, path, at, count);
     }
 }
 
