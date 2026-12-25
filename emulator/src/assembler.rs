@@ -136,9 +136,9 @@ fn encode_lines(source: &str, all: bool) -> Result<Vec<(usize, u32)>, Refusals> 
             if name.is_empty() {
                 return Err(asm_error(index + 1, "empty label").into());
             }
-            // GAS rejects a redefined label; a last-wins insert sends
-            // branches to whichever copy comes later.
-            if labels.contains_key(&name) {
+            // GAS rejects a redefined label, except at the same place; a
+            // last-wins insert sends branches to whichever copy comes later.
+            if labels.get(&name).is_some_and(|at| *at != instr_count * 4) {
                 let first = lines.iter().position(|line| split_label(line).0 == Some(label));
                 return Err(defined_twice(index + 1, &name, first.map_or(0, |at| at + 1)).into());
             }
