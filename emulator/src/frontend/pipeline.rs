@@ -1111,9 +1111,9 @@ fn encode<'a>(
     // slot or trampoline (`ldr xN, =sym` would panic, `bl
     // printf` would branch to garbage). The course toolchain
     // faults at run time; here we say so while the line is known.
-    let as_written = || written_line(written.get_or_init(|| prog.written_source.lines().collect()), tokens);
+    let quoted = || written_line(written.get_or_init(|| prog.written_source.lines().collect()), tokens);
     if section != SectionKind::Text {
-        assembler::check_mnemonic(&as_written(), line)?;
+        assembler::check_mnemonic(&quoted(), line)?;
         return Err(EmuError::AssemblyError {
             line,
             message: format!(
@@ -1174,10 +1174,7 @@ fn encode<'a>(
         let encode = |text: &str| {
             assembler::encode_line_absolute(text, pc, &layout.symbols, line)
         };
-        let as_written = |e: EmuError, encoded: &str| {
-            let written = written.get_or_init(|| prog.written_source.lines().collect());
-            assembler::quote_as_written(e, encoded, &stripped, &written_line(written, tokens))
-        };
+        let as_written = |e: EmuError, encoded: &str| assembler::quote_as_written(e, encoded, &stripped, &quoted());
         // Resolve aliases and constant expressions into
         // plain numeric literals so the legacy encoder
         // sees `[sp, -32]!` instead of `[sp, alloc]!`.
