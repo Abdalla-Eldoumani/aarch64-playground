@@ -149,8 +149,9 @@ function watchFrames(machine: HeadlessMachine) {
   // By the code it is in, as the frames view's cards name a line.
   const functionAt = (pc: number) => layout.functions.find((fn) => fn.entry <= pc && pc < fn.end)?.name ?? hex(pc);
   const program = new Map<number, number>();
-  // The registers a call can lose: those set outside the function the program starts in.
+  // Where the program starts, and the registers set there and in its other functions.
   const first = decodeFrames(start)?.frames[0]?.entry ?? 0;
+  const setHere = new Set<number>();
   const setInCalls = new Set<number>();
   for (const fn of layout.functions) {
     machine.setBreakpoint(fn.entry);
@@ -160,10 +161,13 @@ function watchFrames(machine: HeadlessMachine) {
     for (let at = 0; at + 4 <= code.byteLength; at += 4) {
       const word = words.getUint32(at, true);
       program.set(fn.entry + at, word);
-      if (fn.entry !== first) for (const register of registerUse(word).sets) setInCalls.add(register);
+      for (const register of registerUse(word).sets) (fn.entry === first ? setHere : setInCalls).add(register);
       if (((word & RET_MASK) >>> 0) === RET) machine.setBreakpoint(fn.entry + at);
     }
   }
+  // A register that no instruction sets comes back from every call.
+  const watched = KEPT.filter((register) => setHere.has(register) || setInCalls.has(register));
+  const canLose = (register: number, entry: number) => register !== 29 && (setInCalls.has(register) || entry === first);
   const { isShared, untouched } = sharedRegisters(layout.functions, (pc) => program.get(pc) ?? null, first);
 
   const broken = new Map<string, FrameNote>();
@@ -204,14 +208,19 @@ function watchFrames(machine: HeadlessMachine) {
         const { row, kept } = ended;
         const fn = nameOf(row.entry);
         const line = lineOf(row.callPc);
-        const returns = () => [pc, ...snapshot.frames.map((waiting) => waiting.retAddr).reverse()];
+        // Where the calls go back to. Past this one's own they need the whole call stack, which is asked for once, if at all.
+        let waiting: FrameRow[] | undefined;
+        const returns = function* () {
+          yield pc;
+          waiting ??= decodeFrames(machine.frames() ?? [])?.frames.reverse() ?? [];
+          for (const { retAddr } of waiting) yield retAddr;
+        };
         // The first function's own call, which this one is or was made inside of; past the cap it is not drawn.
         const outer = snapshot.frames[1] ?? row;
         const mayBeLoaders = (register: number) => outer.index !== 1 || untouched(register, outer.callPc);
-        KEPT.forEach((register, i) => {
+        watched.forEach((register, i) => {
           if (machine.getRegister(register) === kept[i]) {
-            const canLose = register !== 29 && (setInCalls.has(register) || row.entry === first);
-            if (canLose && kept[i] === ZERO && mayBeLoaders(register)) open = { steps, pc };
+            if (kept[i] === ZERO && canLose(register, row.entry) && mayBeLoaders(register)) open = { steps, pc };
           } else if (register === 29) add({ kind: "fpChanged", fn, line });
           else if (!isShared(register, row.entry, returns())) add({ kind: "callee", fn, line, register });
           else if (!shared.has(register)) shared.set(register, { kind: "callee", fn, line, register, shared: true });
@@ -229,7 +238,7 @@ function watchFrames(machine: HeadlessMachine) {
       }
 
       if (inner && inner.index > 0 && pc === inner.entry && sp === inner.spEntry && (calls.at(-1)?.depth ?? 0) < depth) {
-        calls.push({ depth, row: inner, kept: KEPT.map((register) => machine.getRegister(register)) });
+        calls.push({ depth, row: inner, kept: watched.map((register) => machine.getRegister(register)) });
       }
     },
     notes: () => [...broken.values(), ...shared.values()],
