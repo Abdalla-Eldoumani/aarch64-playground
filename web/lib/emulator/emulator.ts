@@ -191,6 +191,12 @@ export class EmulatorInstance {
     return readFrames(this.inner);
   }
 
+  /** `frames` without the chain mark and the call tree, so it costs the same
+   *  however deep the calls go. An older wasm build sends them all the same. */
+  frameRows(): ArrayLike<number> | null {
+    return this.inner.frames?.(true) ?? null;
+  }
+
   /** The last assemble's frame layout; null on an older wasm build. */
   frameLayout(): FrameLayoutPayload | null {
     return readFrameLayout(this.inner);
