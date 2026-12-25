@@ -62,7 +62,7 @@ pub fn detect_hosted_mode(source: &str) -> bool {
     if anywhere.iter().any(|directive| lower.contains(directive))
         || lower.contains("define(")
         || lower.lines().any(|line| as_statement.iter().any(|directive| opens_with(line, directive)))
-        || source.contains(';') && source.lines().any(|line| m4::tails(line).any(is_hosted_statement))
+        || source.contains(';') && source.lines().any(|line| m4::statements_on(line).skip(1).any(is_hosted_statement))
     {
         return true;
     }

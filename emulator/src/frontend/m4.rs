@@ -984,10 +984,13 @@ pub(super) fn statements(line: &str) -> impl Iterator<Item = std::ops::Range<usi
     })
 }
 
-/// The texts after each `;` of a line as it is written, a comment left out.
-pub(crate) fn tails(line: &str) -> impl Iterator<Item = &str> {
+/// The statements of a line as it is written, a comment left out. A `;` among
+/// a define's arguments is a part of them.
+pub(crate) fn statements_on(line: &str) -> impl Iterator<Item = &str> {
     let line = strip_comment(line);
-    statements(line).skip(1).map(move |range| &line[range])
+    let whole = is_attempted_define(line.trim());
+    let mut cut = statements(line);
+    std::iter::from_fn(move || cut.next().map(|range| if whole { cut.by_ref().last(); line } else { &line[range] }))
 }
 
 /// A line's first statement, and the rest of the line from its `;` on.
