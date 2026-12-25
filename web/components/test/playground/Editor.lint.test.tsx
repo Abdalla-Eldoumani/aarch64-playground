@@ -67,7 +67,12 @@ const fake = vi.hoisted(() => {
     MarkerSeverity: { Warning: 4 },
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
     KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    Range: class {},
+    Range: class {
+      args: number[];
+      constructor(...args: number[]) {
+        this.args = args;
+      }
+    },
   };
   return {
     state,
@@ -335,6 +340,20 @@ describe("Editor before Monaco has loaded", () => {
     expect(fake.editor.focus).toHaveBeenCalledTimes(1);
     const painted = fake.editor.deltaDecorations.mock.calls.at(-1)![1];
     expect(painted.filter((d) => d.options.className === "error-line-highlight")).toHaveLength(1);
+  });
+
+  it("underlines the word at fault, and only the line when there is no word", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const mistake = { line: 2, column: 9, length: 3, what: "There is no instruction called `mvo`." };
+    const errors = [{ line: 2, message: mistake.what, mistake }];
+    const { rerender } = render(<Editor {...base} assemblyErrors={errors} />);
+    const marks = () => fake.editor.deltaDecorations.mock.calls.at(-1)![1].map((d) => d.options.className);
+    await waitFor(() => expect(marks()).toEqual(["error-line-highlight", "squiggly-error"]));
+    const word = fake.editor.deltaDecorations.mock.calls.at(-1)![1][1] as unknown as { range: object };
+    expect(word.range).toMatchObject({ args: [2, 9, 2, 12] });
+
+    rerender(<Editor {...base} assemblyErrors={[{ line: 2, message: "memory fault" }]} />);
+    expect(marks()).toEqual(["error-line-highlight"]);
   });
 
   // The touch editor's rule: a remount never steals the focus.

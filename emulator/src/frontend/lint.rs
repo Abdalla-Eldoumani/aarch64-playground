@@ -187,6 +187,23 @@ fn macro_hygiene(source: &str, expanded: &m4::Expanded, hygiene: &mut Warnings) 
     }
 }
 
+/// How long the m4 quote at the start of `text` is, to its own `'` or the end
+/// of the line.
+fn quoted_len(text: &[u8]) -> usize {
+    let mut depth = 0usize;
+    for (i, b) in text.iter().enumerate() {
+        match b {
+            b'`' => depth += 1,
+            b'\'' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 {
+            return i + 1;
+        }
+    }
+    text.len()
+}
+
 fn scan_line_for_hygiene(
     raw: &str,
     line: usize,
@@ -207,6 +224,12 @@ fn scan_line_for_hygiene(
     while i < bytes.len() {
         let b = bytes[i];
         match b {
+            // m4 takes its quotes off and leaves what they hold alone, so a
+            // name in them is written the right way.
+            b'`' => {
+                i += quoted_len(&bytes[i..]);
+                continue;
+            }
             b'\\' if (in_string || in_char) && i + 1 < bytes.len() => {
                 // Skip only escaped delimiters and backslashes, which
                 // would break the quote tracking. An escaped LETTER
@@ -1057,6 +1080,17 @@ ret
         assert_eq!(w[0].0, 3);
         assert!(w[0].1.contains("university servers"), "{}", w[0].1);
         assert!(w[0].1.contains("w19"), "{}", w[0].1);
+    }
+
+    #[test]
+    fn a_macro_name_in_m4_quotes_is_left_alone() {
+        // m4 takes the quotes off and puts nothing in: both print `register`.
+        let src = "define(register, w19)\n\
+                   .data\n\
+                   msg: .string \"the `register' count\"\n\
+                   two: .string \"`a `register' b' register\"\n";
+        let w = lint_lines(src);
+        assert_eq!(w.iter().map(|(line, _)| *line).collect::<Vec<_>>(), [4], "only the name outside: {w:?}");
     }
 
     #[test]

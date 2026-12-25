@@ -240,6 +240,17 @@ impl<'a> Layout<'a> {
         self.names.known(name, line).unwrap_or_else(|| self.label_lines.get(name).is_some_and(|at| *at <= line))
     }
 
+    /// Whether nothing in the program gives a name a value or an address. One
+    /// that only has none by `line` waits for it.
+    fn is_unknown(&self, name: &str, line: usize) -> bool {
+        self.place(name, line).is_none() && !self.names.sets(name)
+    }
+
+    /// The first such name in an expression.
+    fn unknown(&self, tokens: &[Token], line: usize) -> Option<String> {
+        tokens.iter().filter_map(name_of).find(|name| self.is_unknown(name, line)).map(str::to_string)
+    }
+
     /// The value of a slot of `width` bytes at `here`, from what the line read.
     fn slot_value(&self, read: Placed, here: Placed, width: usize, line: usize) -> Result<i64, EmuError> {
         let (value, start) = self.names.in_data(read, here, line).map_err(no_linked_value)?;
@@ -329,16 +340,8 @@ impl<'a> Layout<'a> {
     /// Give a name an address. A name has one in the whole program.
     fn define(&mut self, name: &str, place: Place, line: usize) -> Result<(), EmuError> {
         if let Some(&other) = self.label_lines.get(name) {
-            return Err(err(
-                line.max(other),
-                // The first line is GAS's own wording, quotes included.
-                &format!(
-                    "symbol `{name}' is already defined\n\
-                     `{name}:` first appears on line {}: give this one a \
-                     different name (labels are file-wide, not per-function)",
-                    editor_line(self.editor_lines, line.min(other))
-                ),
-            ));
+            let first = editor_line(self.editor_lines, line.min(other));
+            return Err(assembler::defined_twice(line.max(other), name, first));
         }
         if self.names.sets(name) {
             return Err(label_and_equate(name, line));
@@ -445,7 +448,7 @@ fn no_value((line, fault): (usize, Fault)) -> EmuError {
             let token = Token { kind: TokenKind::Ident(name), line, col: 0 };
             return evaluate(&[token], &|_| None, 0, line).unwrap_err();
         }
-        Fault::Operands(op, left, right) => return assembler::name_spare(no_arithmetic(op, left, right, line), ""),
+        Fault::Operands(op, left, right) => return no_arithmetic(op, left, right, line),
         Fault::Zero(name) => format!(
             "division by zero\n`{name}` has its value from a line further down, which makes this a division \
              by 0: divide by another number"
@@ -737,15 +740,15 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                 let pc = *text_pcs
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
-                if let Some((text, dest)) = extract_ldr_eq_operand(tokens) {
-                    if dest.fp && !is_literal(&tokens[4..], pc, layout, *original_line) {
+                if let Some((operand, dest)) = extract_ldr_eq_operand(tokens) {
+                    if dest.fp && !is_literal(operand, pc, layout, *original_line) {
                         return Err(no_literal(prog, tokens, *original_line));
                     }
                     layout
                         .no_zero_below(tokens, *original_line)
                         .map_err(|_| no_literal(prog, tokens, *original_line))?;
-                    let value = evaluate_linked(&tokens[4..], layout, pc, *original_line)? as u64;
-                    slots.push(slot_of(text, value).0);
+                    let value = evaluate_linked(operand, layout, pc, *original_line)? as u64;
+                    slots.push(slot_of(stringify_tokens(operand), value).0);
                     continue;
                 }
                 if let Some((_, _, text)) = extract_ldr_label_load(tokens, prog) {
@@ -753,9 +756,11 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                     // The label's address goes into the pool like an
                     // `ldr xN, =label` constant would; the two forms
                     // share a slot when both appear.
+                    if let Some(name) = layout.unknown(&tokens[3..], *original_line) {
+                        return Err(assembler::undefined_label(*original_line, &name));
+                    }
                     // For its refusals: no linker can double an address.
-                    let placed = try_evaluate_operand(&text, pc, layout, *original_line)
-                        .map_err(|e| assembler::name_spare(e, &stringify_tokens(tokens)))?;
+                    let placed = try_evaluate_operand(&text, pc, layout, *original_line)?;
                     let value = evaluate_linked(&tokens[3..], layout, pc, *original_line)? as u64;
                     let (slot, first) = slot_of(text, value);
                     // shortcut: a load whose label an `ldr xN, =label` above names is not looked at, and ld
@@ -937,11 +942,12 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                     // printf` would branch to garbage). The course toolchain
                     // faults at run time; here we say so while the line is known.
                     if section.kind != SectionKind::Text {
+                        assembler::check_mnemonic(&written_line(prog, tokens), *original_line)?;
                         return Err(EmuError::AssemblyError {
                             line: *original_line,
                             message: format!(
-                                "instruction in the {} section. Add a `.text` \
-                                 directive above your code",
+                                "this instruction is under `{}`, where the data goes: `.text` goes on a line above the \
+                                 first instruction",
                                 section.kind.name()
                             ),
                         });
@@ -1044,8 +1050,11 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             )
                             .map_err(|e| as_written(e, &stripped))?;
                             layout.no_zero_below(tokens, *original_line)?;
-                            lower_operands(&stripped, pc, layout, *original_line)
-                                .map_err(|e| assembler::name_spare(e, &stripped))?
+                            // GAS looks the instruction up before it reads
+                            // what follows.
+                            lower_operands(&stripped, pc, layout, *original_line).map_err(|e| {
+                                assembler::check_mnemonic(&stripped, *original_line).err().unwrap_or(e)
+                            })?
                         };
                         encode(&line_text)
                             .or_else(|e| match address_as_zero(&line_text, tokens, layout, *original_line) {
@@ -1113,7 +1122,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
 /// The first line of what ld prints when gcc's startup code finds no
 /// `main` to call. Every missing-entry error opens with it, so the
 /// playground and the course servers say the same thing.
-const UNDEFINED_MAIN: &str = "undefined reference to `main'";
+pub(crate) const UNDEFINED_MAIN: &str = "undefined reference to `main'";
 
 /// The address execution starts at. gcc links a startup file whose
 /// `_start` calls `main`, so `main` has to be a label AND global. A program
@@ -1148,24 +1157,22 @@ pub(crate) fn undefined_main(main_is_label: bool, main_is_global: bool) -> Strin
         // A local label is invisible to the startup code in another
         // object file, so ld reports main as undefined even though the
         // label is right there.
-        "`main:` is here but not global, so the startup code \
-         cannot see it: add `.global main` on the line above `main:`"
+        "`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: \
+         `.global main` goes on the line above `main:`"
     } else if main_is_global {
-        "`.global main` is declared but no line defines \
-         the label: add `main:` above main's first instruction"
+        "`.global main` is here, but no line is called `main`: `main:` goes above main's first instruction"
     } else {
-        "no line defines `main:`, where every program starts: add `.global main` \
-         and then `main:` above the first instruction"
+        "every program starts at `main`, and no line here is called that: `.global main` and then `main:` go \
+         above the first instruction"
     };
     format!("{UNDEFINED_MAIN}\n{guidance}")
 }
 
-/// Return the operand text of an `ldr xN, =<expr>` pseudo and the
-/// destination, or None if the instruction is something else. A pool slot is
+/// Return the operand of an `ldr xN, =<expr>` pseudo and the destination, or None if the instruction is something else. A pool slot is
 /// 8 bytes, so a q register keeps its encoder's error.
 fn extract_ldr_eq_operand(
     tokens: &[crate::frontend::lexer::Token],
-) -> Option<(String, LdrDest)> {
+) -> Option<(&[Token], LdrDest)> {
     if tokens.len() < 4 {
         return None;
     }
@@ -1175,15 +1182,24 @@ fn extract_ldr_eq_operand(
     if !mn.eq_ignore_ascii_case("ldr") {
         return None;
     }
-    // tokens: ident(ldr), ident(reg), comma, equals, ...
-    let (TokenKind::Ident(reg), TokenKind::Comma, TokenKind::Equals) =
-        (&tokens[1].kind, &tokens[2].kind, &tokens[3].kind)
+    // tokens: ident(ldr), ident(reg), comma, equals, ... GAS takes a `#`
+    // before the `=`.
+    let hash = usize::from(matches!(tokens[3].kind, TokenKind::Hash));
+    let (TokenKind::Ident(reg), TokenKind::Comma, Some(TokenKind::Equals)) =
+        (&tokens[1].kind, &tokens[2].kind, tokens.get(3 + hash).map(|t| &t.kind))
     else {
         return None;
     };
     let dest = parse_ldr_dest(reg).filter(|dest| dest.opc < 2)?;
-    // The operand text is everything after the '='; stringify tokens.
-    Some((stringify_tokens(&tokens[4..]), dest))
+    let operand = &tokens[4 + hash..];
+    (!runs_on(operand)).then_some((operand, dest))
+}
+
+/// Whether an operand is over before its tokens are: `fmt / the text`, which
+/// `assembler::check_line` refuses.
+fn runs_on(tokens: &[Token]) -> bool {
+    let is_name = |t: &Token| matches!(t.kind, TokenKind::Ident(_) | TokenKind::IntLit(_));
+    tokens.windows(2).any(|pair| is_name(&pair[0]) && (is_name(&pair[1]) || matches!(pair[1].kind, TokenKind::Hash)))
 }
 
 /// Recognize the GAS `ldr <reg>, <label-expr>` literal-load form (no
@@ -1219,7 +1235,7 @@ fn extract_ldr_label_load(
     ) {
         return None;
     }
-    if compares(tail) || tail.iter().any(|t| matches!(t.kind, TokenKind::LBracket | TokenKind::Hash)) {
+    if runs_on(tail) || compares(tail) || tail.iter().any(|t| matches!(t.kind, TokenKind::LBracket | TokenKind::Hash)) {
         return None;
     }
     if let TokenKind::Ident(first_name) = &first.kind {
@@ -1478,7 +1494,10 @@ fn named_operand(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: 
     }
     let addresses: Vec<&Token> = tokens.iter().filter(|t| is_address(t, layout, line)).collect();
     if addresses.is_empty() {
-        return (!layout.knows(&tokens, line)).then_some(Named::Later);
+        if layout.knows(&tokens, line) {
+            return None;
+        }
+        return Some(layout.unknown(&tokens, line).map_or(Named::Later, Named::Unknown));
     }
     let value = layout.evaluate(&tokens, pc, line).ok();
     if value.is_some_and(|(_, base)| base == 0) {
@@ -1702,9 +1721,16 @@ fn rewrite_operand(
     // either form, so we emit the decimal literal without the hash.
     let body = trimmed.strip_prefix('#').unwrap_or(trimmed).trim();
     if !looks_like_expression(body, &layout.symbols) {
+        let is_name = is_plain_ident(body) && !is_register_or_shift_keyword(body) && !assembler::is_condition(body);
+        if is_name && layout.is_unknown(body, ln) {
+            return Err(assembler::undefined_symbol(ln, body, body));
+        }
         return Ok(trimmed.to_string());
     }
-    let value = try_evaluate_operand(body, pc, layout, ln)?;
+    let value = try_evaluate_operand(body, pc, layout, ln).map_err(|e| {
+        let unknown = lex(body, ln).ok().and_then(|tokens| layout.unknown(&tokens, ln));
+        unknown.map_or(e, |name| assembler::undefined_symbol(ln, &name, body))
+    })?;
     Ok(value.map_or(trimmed.to_string(), |value| in_place(value, pc).to_string()))
 }
 
@@ -1764,6 +1790,9 @@ fn is_plain_ident(s: &str) -> bool {
 }
 
 fn is_register_or_shift_keyword(s: &str) -> bool {
+    if assembler::plain_register(s).is_some() {
+        return true;
+    }
     let lower = s.to_ascii_lowercase();
     // A vector operand carries its arrangement or its lane in the same
     // word (`v0.16b`, `v0.b[3]`), which the lexer keeps in one token; the

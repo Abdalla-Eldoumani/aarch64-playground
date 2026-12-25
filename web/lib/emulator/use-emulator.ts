@@ -23,6 +23,7 @@ import {
   type LineMap,
 } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
+import { serverLast } from "@/lib/emulator/mistake";
 import { hasAssemblableContent, pcToSourceLine } from "@/lib/emulator/source-lines";
 import { useBackendPassthroughs } from "@/lib/emulator/use-backend-passthroughs";
 import { useBreakpoints } from "@/lib/emulator/use-breakpoints";
@@ -33,7 +34,7 @@ import { formatSteps } from "@/lib/emulator/format-steps";
 import { yieldToEventLoop } from "@/lib/emulator/run-loop";
 import { parseArgs } from "@/lib/playground/args";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
-import type { Workspace } from "@/lib/playground/file-map";
+import { placeLines, type Workspace } from "@/lib/playground/file-map";
 import type { ExternalCall, RunGoal, StateSnapshot } from "@/lib/worker/protocol";
 
 // The hub is the import site every consumer already uses, so the contract
@@ -511,24 +512,19 @@ export function useEmulator(start = true): EmulatorState {
         .assemble(source, args)
         .then(async ({ result }): Promise<AssembleOutcome> => {
           if (!result.success) {
-            // A non-positive line means "no line available" (a few linker
-            // errors); Monaco clamps a 0 range to line 1, which paints the
-            // error onto an unrelated first line.
-            const errorLine =
-              result.error_line != null && result.error_line > 0 ? result.error_line : null;
+            // Line 0 means "no line available" (a few linker errors); Monaco
+            // clamps a 0 range to line 1, which paints the error onto an
+            // unrelated first line.
+            const errorLine = result.error_line || null;
+            const error = placeLines(result.error ?? "", workspace) || null;
             if (surfaceErrors) {
-              const errors: AssemblyError[] = [];
-              if (errorLine != null && result.error != null) {
-                errors.push({ line: errorLine, message: result.error });
-              }
-              setAssemblyErrors(errors);
-              setError(result.error ?? null);
+              const message = error && serverLast(error);
+              const { mistake } = result;
+              if (mistake) mistake.what = placeLines(mistake.what, workspace);
+              setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
+              setError(message);
             }
-            return fail({
-              success: false,
-              error: result.error ?? null,
-              errorLine,
-            });
+            return fail({ success: false, error, errorLine });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
@@ -629,7 +625,7 @@ export function useEmulator(start = true): EmulatorState {
     const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
     // Only the notes that came with the fault: none is kept for a later one.
     const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
-    const text = said ? said.error : message;
+    const text = serverLast(said ? said.error : message);
     const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
     setError(shown);
     if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);

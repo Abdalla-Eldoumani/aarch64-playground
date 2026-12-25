@@ -387,9 +387,12 @@ describe("Controls", () => {
     const h = allHandlers();
     render(
       <Controls {...h} canStepBack={false} isRunning={false} isHalted={false} programLoaded={true}
-        error="undefined reference to `main'" />,
+        error={"line 13: `main` is here, but the code that starts a program cannot see it: write `.global main` on the line above `main:`.\nundefined reference to `main'"} />,
     );
-    expect(screen.getByText(/multiple definition of '_start'/).textContent).not.toContain("`");
+    const [what, server] = screen.getByRole("alert").textContent!.split("\n");
+    expect(what).toMatch(/^line 13: main is here, .*: write \.global main on the line above main:\.$/);
+    expect(what).not.toContain("`");
+    expect(server).toBe("undefined reference to `main'");
   });
 
   // One announcement per event. The hub leaves the card out of a later

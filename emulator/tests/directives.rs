@@ -195,7 +195,8 @@ fn a_hash_note_after_a_directive_or_an_equate_says_to_write_it_with_slashes() {
     ] {
         for note in [" # five", " # it's \"five", "\t# five?", " #five", "# 5% of N"] {
             let refused = refusal(&format!("{HEAD}{line}{note}\n"));
-            assert!(refused.contains("character is `#'\nwrite the note with `//`"), "{line}{note}: {refused}");
+            let words = "character is `#'\na `#` opens a note only at the start of a line: write the note with `//`";
+            assert!(refused.contains(words), "{line}{note}: {refused}");
         }
     }
     // A number with a `#`, and a line that is wrong before the note, keep their own words.

@@ -46,7 +46,8 @@ repository root.
 | Editor (Monaco), loaded on demand | `web/components/playground/Editor.tsx`, `monaco-setup.ts`, `lazy-editor.tsx` |
 | Editor on touch screens | `web/components/playground/TouchEditor.tsx` |
 | Suggestion list in the editor (`Ctrl+Space`): mnemonics, registers, directives, C library functions, and the program's own labels and names | `web/lib/asm/asm-completion.ts`, `web/components/playground/monaco-setup.ts` |
-| Hover cards and error explanations | `web/lib/asm/instruction-docs.ts`, `error-explain.ts` |
+| Hover cards | `web/lib/asm/instruction-docs.ts` |
+| Error messages: the word at fault marked, the name that was meant, what goes there, and the server's words | `emulator/src/mistake.rs`, `web/lib/emulator/mistake.ts`, `web/lib/asm/error-explain.ts` |
 | The list of mnemonics behind the reference, hover cards, and highlighting | `web/lib/asm/mnemonics.ts`, `highlight-arm64.ts` |
 | Source formatter (`Ctrl+Shift+F`) | `web/lib/asm/asm-formatter.ts` |
 | Assemble, run, step, back, and reset | `web/components/playground/Controls.tsx`, `web/lib/emulator/use-emulator.ts` |

@@ -126,8 +126,7 @@ m4 on each.
   The server's assembler reads `;` as the end of one statement and the start
   of another, so `mov w19, 7 ; load the counter` does not build there, and
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
-  here. The playground gives no warning, and some of its error messages still
-  suggest `;` for comments. Write comments with `//`.
+  here. The playground gives no warning. Write comments with `//`.
 - **A `:lo12:` load or store at an address that is not a multiple of its
   size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
   boundary. The server's linker refuses it with `relocation truncated to fit`.
