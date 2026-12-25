@@ -384,7 +384,8 @@ impl Names {
         (self.objects[id].line, self.objects[id].stamps) = (line, [0; 2]);
         let value = self.read(tokens, label, here, line)?;
         let stretch = self.objects[id].stretch;
-        let kept = if here.stretch == stretch { stretch } else { 0 };
+        // The place it had still counts while nothing has closed its stretch.
+        let kept = if self.current.iter().any(|(_, open)| *open == stretch) { stretch } else { 0 };
         match self.object(value) {
             None => self.put(id, NUMBER, What::Number, value.0, stretch),
             Some((part, true)) => {
