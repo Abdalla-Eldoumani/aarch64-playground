@@ -180,15 +180,6 @@ fn line_at(line_map: &[u32], pc: u64) -> Option<u32> {
         .map(|pair| pair[1])
 }
 
-/// Turn the two pcs of each `Cpu::take_clobber_notes` row into the editor
-/// lines the web words the note from, 0 where the map has none.
-pub fn clobber_note_lines(rows: &mut [u32], line_map: &[u32]) {
-    for row in rows.as_chunks_mut::<4>().0 {
-        row[2] = line_at(line_map, u64::from(row[2])).unwrap_or(0);
-        row[3] = line_at(line_map, u64::from(row[3])).unwrap_or(0);
-    }
-}
-
 /// `call_card`'s header length, and its numbers per conversion: the
 /// conversion's place in the format, where its argument came from, what
 /// went wrong, the argument and what scanf stored there (each as low and
@@ -931,12 +922,11 @@ impl Emulator {
     }
 
     /// The caller-saved registers the program read after a library call
-    /// overwrote them, as `[register, read_by, call_line, read_line]` rows
-    /// (see `Cpu::take_clobber_notes`), drained: each arrives once.
+    /// overwrote them, as `[register, read_by, call_pc, read_pc]` rows (see
+    /// `Cpu::take_clobber_notes`), drained: each arrives once. A line can
+    /// hold several instructions, so the rows name addresses.
     pub fn take_clobber_notes(&mut self) -> Vec<u32> {
-        let mut rows = self.cpu.take_clobber_notes();
-        clobber_note_lines(&mut rows, &self.line_map);
-        rows
+        self.cpu.take_clobber_notes()
     }
 
     /// The printf or scanf call the last step ran, as the numbers
