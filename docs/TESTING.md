@@ -84,7 +84,7 @@ A few suites are worth knowing by name:
   next or with its neighbour on the keyboard, a blank, a mark or an operand too
   many or too few, another width, capitals. It does what the message says, to
   the letter, and what comes out must run like the program it started from. The
-  suite takes a sample; this takes every slip on every line, for half an hour:
+  suite takes a sample; this takes every slip on every line, in some minutes:
   `cargo test --release --test common_mistakes -- --ignored --nocapture`.
 - `operand_shapes`: which registers and numbers each instruction takes. The
   8,103 lines in `emulator/tests/operand-shapes.txt` are grouped under the
