@@ -40,7 +40,7 @@ export function runChecks(
     }
     const outcomes: HiddenRunOutcome[] = [];
     for (const check of checks) {
-      const run = await runHeadless(machine, combined, parseArgs(check.args), check.stdin, files, undefined, workspace);
+      const run = await runHeadless(machine, combined, parseArgs(check.args), check.stdin, files, false, workspace);
       outcomes.push(run.error === null ? run : { ...run, error: located(run.error, run.errorLine) });
     }
     return { kind: "ran", outcomes };
