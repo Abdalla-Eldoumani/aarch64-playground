@@ -123,6 +123,25 @@ describe("a Run's bad return, said once", () => {
   });
 });
 
+describe("a register the host found the program sharing", () => {
+  const COUNTER = readFileSync(path.join(process.cwd(), "lib/test/emulator/fixtures/shared-counter.s"), "utf8").replace(/\r\n/g, "\n");
+
+  it("gets no card in the stack side's frames", async () => {
+    const view = (sharedRegisters?: number[]) => (
+      <EmbeddablePlayground chrome="embed" startSource={COUNTER} sharedRegisters={sharedRegisters} />
+    );
+    const { rerender } = render(view());
+    fireEvent.click(within(screen.getByRole("group", { name: "registers or stack" })).getByRole("button", { name: "stack" }));
+    fireEvent.mouseDown(screen.getByRole("button", { name: "run" }));
+    fireEvent.click(screen.getByRole("button", { name: "run" }));
+    const cards = await screen.findByRole("list", { name: "what went wrong" }, { timeout: 5000 });
+    expect(cards.textContent).toContain("reads x19, but tick changed it");
+
+    rerender(view([19]));
+    expect(screen.queryByRole("list", { name: "what went wrong" })).toBeNull();
+  });
+});
+
 // lr-not-saved.s never ends, so every Run stops at its million steps. Each
 // pause's alert says the pause; only the first says the card.
 describe("a bad return under a run's pauses", () => {

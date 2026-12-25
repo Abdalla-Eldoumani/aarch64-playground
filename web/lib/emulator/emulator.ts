@@ -295,6 +295,10 @@ export class EmulatorInstance {
     return formatWord64(this.inner.get_register(index));
   }
 
+  setRegister(index: number, value: bigint): void {
+    this.inner.set_register(index, value);
+  }
+
   getSp(): string {
     return formatWord64(this.inner.get_sp());
   }
@@ -433,6 +437,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports {
   reset(): void;
   get_pc(): bigint;
   get_register(index: number): bigint;
+  set_register(index: number, value: bigint): void;
   get_sp(): bigint;
   get_nzcv(): number;
   get_all_registers(): unknown;

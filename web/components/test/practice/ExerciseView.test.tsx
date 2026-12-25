@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { act, forwardRef, useEffect, useImperativeHandle, type Ref } from "react";
+import type { FrameNote } from "@/lib/content/exercise-checker";
 import type { Exercise } from "@/lib/content/exercise-schema";
 import { runHeadless } from "@/lib/emulator/headless-run";
-import { isSolved } from "@/lib/playground/solved-state";
+import { isSolved, markSolved } from "@/lib/playground/solved-state";
 import { readShareHash } from "@/lib/playground/share";
 
 // readShareHash returns either a state or the reason it failed; these tests
@@ -77,6 +78,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       showArgs?: boolean;
       onCheck?: (snapshot: unknown) => void;
       onSourceChange?: (source: string, typed: boolean) => void;
+      sharedRegisters?: readonly number[];
     },
     ref: Ref<{ getSource: () => string; loadSource: (source: string) => void }>,
   ) {
@@ -104,6 +106,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
         data-startargs={props.startArgs}
         data-startstdin={props.startStdin}
         data-showargs={props.showArgs ? "1" : undefined}
+        data-shared={props.sharedRegisters?.join(" ")}
       >
         <button type="button" onClick={() => props.onCheck?.(ANSWER.snapshot)}>
           check
@@ -494,9 +497,9 @@ describe("ExerciseView hidden inputs", () => {
 
     await screen.findByText(/hidden input 3/);
     expect(runHeadlessMock).toHaveBeenCalledTimes(3);
-    // The live source and each case's own input reach the runner.
-    expect(runHeadlessMock.mock.calls[0].slice(1)).toEqual([PASSING.source, [], "3\n"]);
-    expect(runHeadlessMock.mock.calls[2].slice(1)).toEqual([PASSING.source, ["7"], undefined]);
+    // The live source and each case's own input reach the runner, which is asked for the frame notes.
+    expect(runHeadlessMock.mock.calls[0].slice(1)).toEqual([PASSING.source, [], "3\n", {}, true]);
+    expect(runHeadlessMock.mock.calls[2].slice(1)).toEqual([PASSING.source, ["7"], undefined, {}, true]);
     const status = screen.getByRole("status").textContent ?? "";
     expect(status).toContain('input "0\\n"');
     expect(status).toContain('it prints something else: got "sum = 1\\n"');
@@ -514,6 +517,97 @@ describe("ExerciseView hidden inputs", () => {
 
     await screen.findByText("all checks passed");
     expect(isSolved("hidden-exercise")).toBe(true);
+  });
+
+  const RIGHT: Record<string, string> = { "3\n": "sum = 6\n", "0\n": "sum = 0\n", "7": "sum = 28\n" };
+  // Every run prints the right output and makes these notes on its calls.
+  const notesOnCalls = (frameNotes: FrameNote[]) =>
+    runHeadlessMock.mockImplementation(async (_emu, _source, argv, stdin) => ({
+      ...outcome,
+      stdout: RIGHT[stdin ?? argv.join(" ")],
+      frameNotes,
+    }));
+  const X20: FrameNote = { kind: "callee", fn: "double_it", line: 42, register: 20 };
+  const SHARED: FrameNote = { kind: "callee", fn: "tick", line: 49, register: 19, shared: true };
+
+  it("does not mark solved when a call broke a stack rule, and says which function and on which line", async () => {
+    answerWith(PASSING);
+    notesOnCalls([SHARED, X20]);
+    render(<ExerciseView exercise={hiddenExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+
+    await screen.findByText(/hidden input 3/);
+    const status = screen.getByRole("status").textContent ?? "";
+    expect(status).toContain("a call in it breaks a stack rule: double_it, called on line 42, changed x20 and did not put it back.");
+    expect(status).not.toContain("all checks passed");
+    expect(isSolved("hidden-exercise")).toBe(false);
+    // A register is called shared only beside results that are all right.
+    expect(status).not.toContain("x19 and did not");
+    expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("");
+  });
+
+  it("says a rule broken for several hidden inputs once, and sends the others to it", async () => {
+    answerWith(PASSING);
+    const outputs: Record<string, string> = { ...RIGHT, "0\n": "sum = 1\n" };
+    runHeadlessMock.mockImplementation(async (_emu, _source, argv, stdin) => ({
+      ...outcome,
+      stdout: outputs[stdin ?? argv.join(" ")],
+      frameNotes: [X20],
+    }));
+    render(<ExerciseView exercise={hiddenExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+
+    await screen.findByText(/hidden input 3/);
+    const status = screen.getByRole("status").textContent ?? "";
+    expect(status.split("changed x20 and did not put it back")).toHaveLength(2);
+    expect(status).toContain('(input "3\\n"): a call in it breaks a stack rule: double_it');
+    expect(status).toContain('(input "0\\n"): it prints something else: got "sum = 1\\n"');
+    expect(status).toContain('(args "7"): it breaks the same rule as hidden input 1');
+  });
+
+  it("says each wrong output, though two are the same", async () => {
+    answerWith(PASSING);
+    printsFor({ ...RIGHT, "0\n": "sum = 1\n", "7": "sum = 1\n" });
+    render(<ExerciseView exercise={hiddenExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+
+    await screen.findByText(/hidden input 3/);
+    expect((screen.getByRole("status").textContent ?? "").split('got "sum = 1\\n"')).toHaveLength(3);
+  });
+
+  it("marks solved past a register the whole program shares, and says it once as a note", async () => {
+    answerWith(PASSING);
+    notesOnCalls([SHARED]);
+    render(<ExerciseView exercise={hiddenExercise} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+
+    await screen.findByText("all checks passed");
+    expect(isSolved("hidden-exercise")).toBe(true);
+    const status = screen.getByRole("status").textContent ?? "";
+    expect(status.split("tick, called on line 49, changed x19")).toHaveLength(2);
+    expect(status).toContain("note: tick, called on line 49");
+    expect(status).toContain("That is not counted: the whole program uses x19 as one shared variable.");
+    // The console, which knows no more than that x19 changed, keeps quiet on it.
+    expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("19");
+  });
+
+  it("keeps an exercise solved when its old answer fails a check today", async () => {
+    markSolved("another");
+    markSolved("hidden-exercise");
+    answerWith(PASSING);
+    notesOnCalls([X20]);
+    render(<ExerciseView exercise={hiddenExercise} />);
+    expect(isSolved("hidden-exercise")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+
+    await screen.findByText(/hidden input 3/);
+    expect(screen.getByRole("status").textContent).toContain("a call in it breaks a stack rule");
+    expect(window.localStorage.getItem("aarch64-playground:practice:solved")).toBe('["another","hidden-exercise"]');
   });
 
   it("holds the hidden inputs back while the visible checks fail", () => {

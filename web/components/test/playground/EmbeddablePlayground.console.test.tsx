@@ -106,6 +106,22 @@ describe("embed console rendering", () => {
     expect(screen.getByText("exit 3")).toBeTruthy();
   });
 
+  it("keeps back its notes on the registers the host found the program sharing, and no other", () => {
+    const changed = (register: number) =>
+      `Line 31 reads x${register}, but tick changed it and its ret on line 20 did not put it back.`;
+    useEmulatorMock.mockReturnValue(makeHub({ stdout: "6\n", notes: [changed(19), changed(20)] }));
+    const view = (sharedRegisters?: number[]) => (
+      <EmbeddablePlayground chrome="embed" startSource="mov x0, #1" sharedRegisters={sharedRegisters} />
+    );
+    const { container, rerender } = render(view());
+    engage(container);
+    expect(screen.getByText(/reads x19, but/)).toBeTruthy();
+
+    rerender(view([19]));
+    expect(screen.queryByText(/reads x19, but/)).toBeNull();
+    expect(screen.getByText(/reads x20, but/)).toBeTruthy();
+  });
+
   it("sends stdin from the embed console to the hub, newline-terminated", () => {
     const hub = makeHub({ blocked: true });
     useEmulatorMock.mockReturnValue(hub);
