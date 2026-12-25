@@ -80,8 +80,8 @@ fn every_operand_shape_gets_the_answer_gnu_as_gives() {
             Some(server) => wrong.push(format!("`{line}`: the server says: {words}\n    here: {server}")),
             None => {}
         }
-        // Advice about one line sees no other line, so it gives no line to
-        // write and no register to work in. One word it can put right.
+        // Advice about one line sees no other line, so it gives none to write.
+        // One word it can put right.
         let Some(fix) = &record.fix else {
             if record.what.contains("write `") {
                 wrong.push(format!("`{line}`: {}", record.what));
