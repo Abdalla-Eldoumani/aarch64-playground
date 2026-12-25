@@ -655,7 +655,7 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     // GAS reads the name up to the first mark: `printf(x0)` is a `printf`.
     let name = gas_name(mnemonic);
     let end = mnemonic.find(|c: char| !(is_word(c) || matches!(c, ':' | '-')));
-    let (mnemonic, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
+    let (mut word, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
     let mut words = format!("unknown mnemonic `{name}' -- `{echo}'\n");
     let advice = if mark == "," && is_mnemonic(&name) {
         words = format!("unexpected comma after the mnemonic name `{name}' -- `{echo}'\n");
@@ -666,11 +666,14 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     } else if name == "define" && operands.starts_with('(') {
         "a `define` needs its bracket right after it, with no blank between".to_string()
     } else {
-        if listed(KNOWN_TO_GAS, &name) {
+        if is_mnemonic(&name) {
+            word = mnemonic.trim_end_matches(','); // `b,lt loop`: there is a `b`
+        }
+        if is_mnemonic(&name) || listed(KNOWN_TO_GAS, &name) {
             words.clear(); // GAS has other words for one of these
         }
         format!(
-            "There is no instruction called `{mnemonic}` here. Check the spelling, or look it up in the instruction \
+            "There is no instruction called `{word}` here. Check the spelling, or look it up in the instruction \
              reference"
         )
     };
