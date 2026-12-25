@@ -246,7 +246,7 @@ describe("a file the program wrote", () => {
     expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n" });
   });
 
-  it("is named under the console's list when it is not kept, beside how to remove one", async () => {
+  it("is named after the console's list when it is not kept, beside how to remove one", async () => {
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
     setWidth(800);
@@ -254,9 +254,9 @@ describe("a file the program wrote", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "console" }));
     const said = () => screen.getByTestId("console").textContent;
     await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
-    expect(said()).toBe("Files stay for later runs. To remove one, type rm and its name in the terminal.");
+    expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
     act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]]));
-    expect(said()).toMatch(/^Not kept for the next run: big\.bin\. /);
+    expect(said()).toContain("Not kept for the next run: big.bin.");
   });
 
   it("goes into the report of the run that wrote it, and not into a later one's", async () => {
