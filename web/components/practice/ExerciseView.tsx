@@ -19,6 +19,7 @@ import type {
 import {
   checkExercise,
   checkHiddenCase,
+  frameNoteText,
   type CheckResult,
   type HiddenCaseCheck,
   type StructuralCheck,
@@ -64,6 +65,10 @@ function openingSource(slug: string, starter: string): string {
   const saved = readAnswer(slug);
   return saved?.kind === "write" ? saved.source : starter;
 }
+
+/** A line of the results that is neither passed nor failed. */
+const RESULT_NOTE_CLASS =
+  "border-b border-[var(--border)] px-4 py-2.5 font-mono text-[13px] leading-snug text-[var(--text-secondary)] last:border-b-0";
 
 const CRITERION_CODE =
   "rounded-[var(--radius-control)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[max(0.9em,12px)] text-[var(--text-primary)]";
@@ -209,17 +214,25 @@ type HiddenState =
   | { status: "waiting" }
   | { status: "running" }
   | { status: "failed" }
-  | { status: "done"; checks: HiddenCaseCheck[] };
+  | { status: "done"; checks: HiddenCaseCheck[]; notes: string[] };
 
-async function runHiddenCases(source: string, cases: HiddenCase[]): Promise<HiddenCaseCheck[]> {
+/** Every hidden case graded, and what each register left changed with an excuse did, once. */
+async function runHiddenCases(
+  source: string,
+  cases: HiddenCase[],
+): Promise<{ checks: HiddenCaseCheck[]; notes: string[] }> {
   const { runHeadless, withHeadlessMachine } = await import("@/lib/emulator/headless-run");
   return withHeadlessMachine(async (machine) => {
     const checks: HiddenCaseCheck[] = [];
+    const notes = new Map<number | undefined, string>();
     for (const testCase of cases) {
-      const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin);
+      const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin, {}, true);
       checks.push(checkHiddenCase(testCase, outcome));
+      for (const note of outcome.frameNotes) {
+        if (note.excuse && !notes.has(note.register)) notes.set(note.register, frameNoteText(note));
+      }
     }
-    return checks;
+    return { checks, notes: [...notes.values()] };
   });
 }
 
@@ -337,8 +350,8 @@ export function ExerciseView({
     hiddenBusyRef.current = true;
     setHidden({ status: "running" });
     runHiddenCases(source, hiddenCases)
-      .then((checks) => {
-        setHidden({ status: "done", checks });
+      .then(({ checks, notes }) => {
+        setHidden({ status: "done", checks, notes });
         setCheckCount((n) => n + 1);
         if (checks.every((check) => check.pass)) markSolved(exercise.slug);
       })
@@ -497,7 +510,7 @@ export function ExerciseView({
                 </div>
               ))}
               {hidden.status !== "idle" && hidden.status !== "done" && (
-                <p className="border-b border-[var(--border)] px-4 py-2.5 font-mono text-[13px] leading-snug text-[var(--text-secondary)] last:border-b-0">
+                <p className={RESULT_NOTE_CLASS}>
                   {hidden.status === "running" && `running ${hiddenCases.length} hidden inputs...`}
                   {hidden.status === "waiting" &&
                     `${hiddenCases.length} hidden inputs run once the checks above pass`}
@@ -526,6 +539,12 @@ export function ExerciseView({
                   </span>
                 </div>
               ))}
+              {hidden.status === "done" &&
+                hidden.notes.map((note) => (
+                  <p key={note} className={RESULT_NOTE_CLASS}>
+                    note: {note}
+                  </p>
+                ))}
               {allPass && (
                 <div className="flex items-center gap-3 px-4 py-2.5">
                   <CheckSquare pass />
