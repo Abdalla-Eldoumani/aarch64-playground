@@ -134,6 +134,8 @@ class MainThreadBackend implements EmulatorBackend {
       error: raw.error ?? undefined,
       error_line: raw.error_line ?? undefined,
       instruction_count: raw.instruction_count,
+      semicolons: raw.semicolons,
+      statements: raw.statements,
     };
     this.frame++;
     return this.notifyAndReturn({ result, snapshot: this.snapshot() });
