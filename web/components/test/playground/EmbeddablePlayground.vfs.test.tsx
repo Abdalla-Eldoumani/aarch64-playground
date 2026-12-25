@@ -19,7 +19,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/panels/ConsolePanel", () => ({
-  ConsolePanel: (props: { filesNote?: ReactNode }) => <div data-testid="console">{props.filesNote}</div>,
+  ConsolePanel: (props: { filesNote?: string; notes?: string[] }) => (
+    <div data-testid="console">
+      {props.notes}
+      {props.filesNote}
+    </div>
+  ),
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
   ResizableLayout: () => <div data-testid="layout" />,
@@ -246,7 +251,7 @@ describe("a file the program wrote", () => {
     expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n" });
   });
 
-  it("is named after the console's list when it is not kept, beside how to remove one", async () => {
+  it("is named in the console when it is not kept, and the list says how to remove one", async () => {
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
     setWidth(800);
@@ -256,7 +261,7 @@ describe("a file the program wrote", () => {
     await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
     expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
     act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]]));
-    expect(said()).toContain("Not kept for the next run: big.bin.");
+    expect(said()).toMatch(/^not kept for the next run: big\.bin\. /);
   });
 
   it("goes into the report of the run that wrote it, and not into a later one's", async () => {
