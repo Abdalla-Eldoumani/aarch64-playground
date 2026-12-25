@@ -466,7 +466,7 @@ jobs:
           - browser: webkit
             areas: editing editor-worker frames input-output keeps long-files machine no-worker
           - browser: webkit
-            areas: practice-calls program recents running two-windows typing-ahead
+            areas: debugging-games practice-calls program recents running two-windows typing-ahead
           - browser: webkit
             areas: directives errors leaving site sizes spellings tools
     steps:
