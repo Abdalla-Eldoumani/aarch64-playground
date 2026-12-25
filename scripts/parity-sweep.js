@@ -32,7 +32,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
-const { spawnSync } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 
 const repoRoot = path.join(__dirname, "..");
 const webRoot = path.join(repoRoot, "web");
@@ -44,7 +44,7 @@ const RECORD = args.includes("--record");
 const CHECK = args.includes("--check");
 const WRITE_REPORT = !args.includes("--no-report");
 
-const RECORD_PATH = path.join(__dirname, "server-record.json");
+const RECORD_FILE = "scripts/server-record.json";
 const NOT_READ = "not yet read";
 
 const SSH_HOST = process.env.PARITY_HOST;
@@ -58,10 +58,12 @@ const STEP_CAP = 20_000_000;
 // included, passes this size, and each program is followed by a pause.
 const FILE_LIMIT_KB = 8192;
 const PAUSE_S = 0.2;
-// The runner stops itself at the first, also when the connection is lost.
+// The runner stops itself after the first, and when no beat has come over the
+// connection for SILENCE_S.
 const RUNNER_TIMEOUT_S = 25 * 60;
-const SSH_RUN_TIMEOUT_MS = (RUNNER_TIMEOUT_S + 60) * 1000;
-const SSH_CALL_TIMEOUT_MS = 2 * 60 * 1000;
+const SILENCE_S = 30;
+const BEAT_MS = 10_000;
+const SSH_TIMEOUT_MS = (RUNNER_TIMEOUT_S + 60) * 1000;
 const SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=15"];
 
 // ---------------------------------------------------------------------
@@ -421,7 +423,7 @@ function enumerateHero(mods) {
 }
 
 function enumerate(mods) {
-  const groups = [
+  return listOf([
     ["examples", enumerateExamples()],
     ["lessons", enumerateLessons()],
     ["exercises", enumerateExercises()],
@@ -430,10 +432,17 @@ function enumerate(mods) {
     ["pitfalls", enumeratePitfalls(mods)],
     ["guide", enumerateGuide(mods)],
     ["hero", enumerateHero(mods)],
-  ];
+  ]);
+}
+
+// A kind with no program is a folder that moved or a file whose form changed,
+// never a site without lessons. A kind that lost some of its programs shows
+// in the check, since the record still names them.
+function listOf(groups) {
   console.log("=== program set ===");
   let total = 0;
   for (const [name, list] of groups) {
+    if (list.length === 0) throw new Error(`no ${name} found: the sweep no longer looks where they are`);
     console.log(`  ${name.padEnd(10)} ${String(list.length).padStart(4)}`);
     total += list.length;
   }
@@ -549,19 +558,61 @@ function runPlaygroundSide(programs) {
 }
 
 // ---------------------------------------------------------------------
+// What the runner prints around the results, apart from what the login shell says.
+const STARTED = "=== started";
+const RESULTS_START = "=== results";
+const RESULTS_END = "=== end of results";
+const GONE = "=== folder gone";
+
 // The server's half. Both scripts are written from here rather than kept as
 // checked-in files, so a rerun after the tree changes is one command and they
 // can never drift from the directory layout they walk.
 //
-// The runner uses absolute paths and `env -C` in place of `cd`, deletes each
-// program's build as it goes, and stops by itself once its folder is gone.
-const RUNNER = `#!/usr/bin/env bash
-# Builds and runs every program under $1/programs with the course toolchain
-# and records what came back under $1/server-results. One folder a program:
+// The runner uses absolute paths and `env -C` in place of `cd`. It takes its
+// own folder away however it ends. sshd sends a command nothing when its
+// connection drops: it closes the command's stdin and leaves it running
+// (measured on the course server). So this end writes a line every BEAT_MS,
+// and the runner stops at the end of its stdin or after SILENCE_S without one,
+// which is a connection that went without a word.
+const RUNNER = `# <folder in the home> <bytes of the archive that comes first on stdin>
+# Builds and runs every program of the archive with the course toolchain and
+# prints an archive of what came back. One folder a program under programs/:
 # program.s and, where the program has them, stdin, args (one argv token a
 # line), vfs/ (its files), keys (typed on a terminal), limit (seconds), and
 # flags or split/ (the README's way to build a program gcc refuses).
-ROOT="$1"
+ROOT="$HOME/$1"
+mkdir "$ROOT" || exit 1
+job=
+watch=
+leave() {
+  trap - EXIT
+  trap "" HUP INT TERM PIPE
+  # The job is a process group of its own: the program and all it was run by.
+  [ -n "$job" ] && kill -KILL -- "-$job" 2> /dev/null
+  [ -n "$watch" ] && kill -KILL -- "-$watch" 2> /dev/null
+  wait
+  for i in 1 2 3; do
+    find "$ROOT" ! -type d -delete
+    find "$ROOT" -depth -type d -exec rmdir {} \\;
+    [ -e "$ROOT" ] || { echo "${GONE}"; break; }
+    sleep 1
+  done
+}
+trap leave EXIT
+trap "exit 1" HUP INT TERM PIPE
+echo "${STARTED}"
+timeout 120 head -c "$2" > "$ROOT/upload.tgz"
+tar -xzf "$ROOT/upload.tgz" -C "$ROOT" || exit 1
+exec 3<&0 < /dev/null
+# set -m gives a job a process group of its own.
+set -m
+(
+  while [ "$SECONDS" -lt ${RUNNER_TIMEOUT_S} ] && read -r -t ${SILENCE_S} -u 3; do :; done
+  kill -TERM $$
+) &
+watch=$!
+set +m
+
 RESULTS="$ROOT/server-results"
 WORK="$ROOT/work"
 # gcc's own temporary files, in the folder it runs in: its messages name them.
@@ -582,28 +633,29 @@ one() {
   local limit=${RUN_TIMEOUT_S} input=/dev/null flags=() argv=() parts=() tok f
   ulimit -c 0
   ulimit -f ${FILE_LIMIT_KB}
+  # --foreground keeps timeout in the job's process group, which leave kills.
   # m4 is bounded: a source that defines the same alias twice makes GNU m4
   # rescan forever (the second define's first argument expands first, so
   # define(fp, x29) becomes define(x29, x29)), and an unbounded m4 stalls
   # the whole sweep on one program.
-  timeout -k 2 ${M4_TIMEOUT_S} m4 "$dir/program.s" > "$src/program.m4.s" 2> "$out/m4.err"
+  timeout --foreground -k 2 ${M4_TIMEOUT_S} m4 "$dir/program.s" > "$src/program.m4.s" 2> "$out/m4.err"
   echo "$?" > "$out/m4.exit"
   if [ "$(cat "$out/m4.exit")" = 0 ]; then
-    env -C "$src" timeout -k 2 ${GCC_TIMEOUT_S} gcc program.m4.s -o "$run/program" > "$out/compile" 2>&1
+    env -C "$src" timeout --foreground -k 2 ${GCC_TIMEOUT_S} gcc program.m4.s -o "$run/program" > "$out/compile" 2>&1
     echo "$?" > "$out/compile.exit"
   fi
   if [ ! -x "$run/program" ] && { [ -f "$dir/flags" ] || [ -d "$dir/split" ]; }; then
     if [ -d "$dir/split" ]; then
       mkdir "$src/split"
       for f in "$dir"/split/*; do
-        timeout -k 2 ${M4_TIMEOUT_S} m4 "$f" > "$src/split/\${f##*/}" 2>> "$out/listed"
+        timeout --foreground -k 2 ${M4_TIMEOUT_S} m4 "$f" > "$src/split/\${f##*/}" 2>> "$out/listed"
         parts+=("split/\${f##*/}")
       done
     else
       parts=(program.m4.s)
     fi
     [ -f "$dir/flags" ] && read -r -a flags < "$dir/flags"
-    env -C "$src" timeout -k 2 ${GCC_TIMEOUT_S} gcc "\${parts[@]}" -o "$run/program" "\${flags[@]}" >> "$out/listed" 2>&1
+    env -C "$src" timeout --foreground -k 2 ${GCC_TIMEOUT_S} gcc "\${parts[@]}" -o "$run/program" "\${flags[@]}" >> "$out/listed" 2>&1
   fi
   [ -x "$run/program" ] || return
   [ -d "$dir/vfs" ] && cp "$dir"/vfs/* "$run/"
@@ -619,7 +671,7 @@ one() {
     # stdbuf keeps stdout line-buffered so a program that prints and then
     # faults leaves the same bytes behind that it does on a student's
     # terminal, which is what the emulator models.
-    env -C "$run" timeout -k 2 "$limit" stdbuf -oL ./program "\${argv[@]}" \\
+    env -C "$run" timeout --foreground -k 2 "$limit" stdbuf -oL ./program "\${argv[@]}" \\
       < "$input" > "$out/stdout" 2> "$out/stderr"
   fi
   echo "$?" > "$out/exit"
@@ -633,11 +685,20 @@ for dir in "$ROOT"/programs/*/; do
   dir="\${dir%/}"
   id="\${dir##*/}"
   mkdir "$RESULTS/$id" "$WORK/$id" "$WORK/$id/src" "$WORK/$id/run" || exit 1
-  ( one "$dir" "$RESULTS/$id" "$WORK/$id/src" "$WORK/$id/run" )
+  # Without fd 3, the connection: a program's first file is its fd 3.
+  set -m
+  one "$dir" "$RESULTS/$id" "$WORK/$id/src" "$WORK/$id/run" 3<&- 2> /dev/null &
+  job=$!
+  set +m
+  wait "$job"
+  job=
   find "$WORK/$id" -delete
   sleep ${PAUSE_S}
 done
-tar -czf "$ROOT/results.tgz" -C "$ROOT" server-results
+tar -czf "$ROOT/results.tgz" -C "$ROOT" server-results || exit 1
+echo "${RESULTS_START}"
+base64 "$ROOT/results.tgz"
+echo "${RESULTS_END}"
 `;
 
 // The keys go in once the program has drawn something and then been quiet for
@@ -651,7 +712,7 @@ master, slave = pty.openpty()
 attrs = termios.tcgetattr(slave)
 attrs[1] &= ~termios.OPOST
 termios.tcsetattr(slave, termios.TCSANOW, attrs)
-program = subprocess.Popen(["./program"] + sys.argv[3:], stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+program = subprocess.Popen(["./program"] + sys.argv[3:], stdin=slave, stdout=slave, stderr=slave)
 os.close(slave)
 end = time.monotonic() + float(sys.argv[2])
 out = b""
@@ -669,21 +730,26 @@ while not late:
 if late:
     program.kill()
 code = program.wait()
-sys.stdout.buffer.write(out)
+sys.stdout.buffer.write(out[:${FILE_LIMIT_KB} * 1024])
 sys.stdout.flush()
 sys.exit(124 if late else 128 - code if code < 0 else code)
 `;
 
-// BatchMode keeps a missing key from parking on a password prompt instead of
-// failing. What the login shell prints is dropped.
-function remote(tool, toolArgs, failure, timeout = SSH_CALL_TIMEOUT_MS) {
-  const step = spawnSync(tool, [...SSH_OPTS, ...toolArgs], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout,
+// Runs one command on the server. Resolves when the connection is over, with
+// what it printed and why it ended. BatchMode keeps a missing key from parking
+// on a password prompt instead of failing.
+function ssh(command, begin = (child) => child.stdin.end()) {
+  return new Promise((resolve) => {
+    const child = spawn("ssh", [...SSH_OPTS, SSH_HOST, command], { timeout: SSH_TIMEOUT_MS });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.stderr.on("data", (chunk) => { err += chunk; });
+    child.stdin.on("error", () => {}); // the connection went first, and close says why
+    child.on("error", (error) => resolve({ out, why: error.message }));
+    child.on("close", (code, signal) => resolve({ out, why: err.trim() || `ssh ended with ${signal ?? code}` }));
+    begin(child);
   });
-  if (step.status !== 0 && failure) {
-    throw new Error(`${failure}: ${step.error?.message || step.stderr.trim() || `exit ${step.status}`}`);
-  }
-  return step.stdout ?? "";
 }
 
 function tar(...tarArgs) {
@@ -693,41 +759,64 @@ function tar(...tarArgs) {
   if (step.status !== 0) throw new Error(`tar ${tarArgs.join(" ")}: ${step.error?.message || step.stderr}`);
 }
 
-// One connection at a time, in one new folder of the account's home that is
-// taken away at the end, file by file and then the empty folders.
-function runServerSide(programs) {
+// The whole reading is one connection: the programs go up its stdin, the
+// results come down its stdout, and the runner takes its folder away. False
+// when the person stopped it.
+async function runServerSide(programs) {
   if (!SSH_HOST) throw new Error("PARITY_HOST is not set");
-  fs.writeFileSync(path.join(scratchRoot, "runner.sh"), RUNNER.replace(/\r\n/g, "\n"));
   fs.writeFileSync(path.join(scratchRoot, "on-a-terminal.py"), ON_A_TERMINAL.replace(/\r\n/g, "\n"));
-  tar("-czf", "upload.tgz", "programs", "runner.sh", "on-a-terminal.py");
-
+  tar("-czf", "upload.tgz", "programs", "on-a-terminal.py");
+  const upload = fs.readFileSync(path.join(scratchRoot, "upload.tgz"));
+  const runner = Buffer.from(RUNNER.replace(/\r\n/g, "\n")).toString("base64");
   const folder = `parity-${Date.now().toString(36)}`;
-  const there = `"$HOME/${folder}"`;
-  console.log(`\n=== server side ===\n  scratch folder: ${folder}`);
-  remote("ssh", [SSH_HOST, `mkdir ${there}`], "the server did not answer");
-  try {
-    remote("scp", ["-q", path.join(scratchRoot, "upload.tgz"), `${SSH_HOST}:${folder}/`], "upload failed");
-    console.log(`  running ${programs.length} programs there, one at a time`);
-    remote(
-      "ssh",
-      [SSH_HOST, `tar -xzf ${there}/upload.tgz -C ${there} && nice timeout ${RUNNER_TIMEOUT_S} bash ${there}/runner.sh ${there}`],
-      "the runner did not finish",
-      SSH_RUN_TIMEOUT_MS,
-    );
-    remote("scp", ["-q", `${SSH_HOST}:${folder}/results.tgz`, path.join(scratchRoot, "results.tgz")], "download failed");
-  } finally {
-    // Tried again because a file a killed program still holds open stays for a moment.
-    const left = remote("ssh", [
-      SSH_HOST,
-      `for i in 1 2 3; do find ${there} ! -type d -delete; find ${there} -depth -type d -exec rmdir {} \\;; ` +
-        `[ -e ${there} ] || { echo nothing-left; break; }; sleep 5; done`,
-    ]);
-    console.log(left.includes("nothing-left") ? "  nothing left there" : `  STILL THERE: remove ~/${folder} by hand`);
+  console.log(`\n=== server side ===\n  running ${programs.length} programs there, one at a time, in ~/${folder}`);
+
+  let stopped = false;
+  let child;
+  const stop = () => {
+    stopped = true;
+    child.kill();
+  };
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  for (const signal of signals) process.on(signal, stop);
+  let beat;
+  const run = await ssh(`exec nice bash -c "$(printf %s ${runner} | base64 -d)" runner ${folder} ${upload.length}`, (started) => {
+    child = started;
+    child.stdin.write(upload);
+    beat = setInterval(() => child.stdin.write("\n"), BEAT_MS);
+  });
+  clearInterval(beat);
+
+  if (stopped) console.error("  stopped: the record stays as it was");
+  let last = run.out;
+  if (!last.includes(GONE) && (stopped || last.includes(STARTED))) {
+    // The connection went before the runner could say so. It takes its folder
+    // away by itself: look, and after ten seconds remove what is left.
+    const there = `"$HOME/${folder}"`;
+    const gone = `[ -e ${there} ] || { echo "${GONE}"; exit; }`;
+    const look =
+      `for i in 1 2 3 4 5; do sleep 2; ${gone}; done; ` +
+      `find ${there} ! -type d -delete; find ${there} -depth -type d -exec rmdir {} \\;; ${gone}`;
+    last = (await ssh(look)).out;
+    if (!last.includes(GONE)) {
+      process.once("exit", () => console.error(`could not see that ~/${folder} is gone from the server: look, and remove it there`));
+    }
   }
+  if (last.includes(GONE)) console.log("  nothing left there");
+  for (const signal of signals) process.off(signal, stop);
+  if (stopped) {
+    process.exitCode = 130;
+    return false;
+  }
+  if (!run.out.includes(STARTED)) throw new Error(`the server did not answer: ${run.why}`);
+  const results = run.out.split(`${RESULTS_START}\n`)[1]?.split(RESULTS_END);
+  if (results?.length !== 2) throw new Error(`the runner did not finish: ${run.why}`);
+  fs.writeFileSync(path.join(scratchRoot, "results.tgz"), Buffer.from(results[0], "base64"));
   // Retried: Windows refuses to delete a folder another program is reading.
   fs.rmSync(serverResultsRoot, { recursive: true, force: true, maxRetries: 10 });
   tar("-xzf", "results.tgz");
   console.log(`  results in ${serverResultsRoot}`);
+  return true;
 }
 
 function readServerResults(programs) {
@@ -775,61 +864,77 @@ const firstDiff = (a, b) => {
   for (let i = 0; i < n; i++) if (a[i] !== b[i]) return i;
   return a.length === b.length ? -1 : n;
 };
-const lf = (s) => (s == null ? "" : s.replace(/\r\n/g, "\n"));
-const head = (s) => JSON.stringify(lf(s).slice(0, 200));
+const head = (s) => JSON.stringify((s ?? "").slice(0, 200));
 
-// timeout(1) reports 124; a signal-killed child reports 128+n.
-function serverFault(r) {
-  if (r.exit == null) return null;
-  if (r.exit === 124) return "timed out";
-  if (r.exit > 128) return `signal ${r.exit - 128}`;
-  return null;
+// The signal the server ends a program with where the playground has words of
+// its own for it (the README's "Some faults have other words here").
+const SIGNALS = [
+  [/^(Segmentation fault|memory fault:|stack overflow:|stopped: tried to )/, 11],
+  [/^Bus error/, 7],
+  [/^(Illegal instruction|unknown instruction )/, 4],
+  [/^Trace\/breakpoint trap/, 5],
+];
+// Programs that never end, by design. The step limit here and the time limit
+// there prove no more than that neither run ended, so no other program may
+// rest on it.
+const ENDLESS = new Set(["pitfall-20-broken"]);
+
+// How a run ended: with an exit code, by a signal, or not at all.
+function endHere(pg) {
+  const words = oneLine(pg.fault);
+  if (pg.blocked) return { words: "still waiting for input" };
+  if (pg.capped || /^stopped after \d+ million steps/.test(words)) return { endless: true, words: "still running at the step limit" };
+  if (pg.fault) return { signal: SIGNALS.find(([start]) => start.test(words))?.[1], words };
+  return { exit: pg.exit === null ? null : pg.exit & 0xff, words: `exit ${pg.exit}` };
 }
 
-function compareRuns(pg, sv) {
-  const a = lf(pg.stdout);
-  const b = lf(sv.stdout);
+// timeout(1) reports 124; a signal-killed child reports 128+n.
+function endThere(sv) {
+  if (sv.exit === 124) return { endless: true, words: "still running at the time limit" };
+  if (sv.exit > 128) return { signal: sv.exit - 128, words: `signal ${sv.exit - 128}` };
+  return { exit: sv.exit, words: `exit ${sv.exit}` };
+}
+
+function compareEnds(p, pg, sv) {
+  const here = endHere(pg);
+  const there = endThere(sv);
+  const both = `here: ${here.words}; there: ${there.words}`;
+  if (here.endless && there.endless) {
+    return ENDLESS.has(p.id)
+      ? { same: true, note: `never ends, here or there -- ${both}` }
+      : { same: false, note: `neither run ended, and the program is not known to be endless -- ${both}` };
+  }
+  if (here.signal && here.signal === there.signal) return { same: true, note: `the same fault -- ${both}` };
+  if (here.exit != null && here.exit === there.exit) return { same: true };
+  return { same: false, note: `they end differently -- ${both}` };
+}
+
+function compareRuns(p, pg, sv) {
+  const end = compareEnds(p, pg, sv);
   const notes = [];
-  let verdict = "same";
-  if (a !== b) {
-    verdict = "differs";
-    const off = firstDiff(a, b);
-    notes.push(`stdout differs at byte ${off}`);
+  if (pg.stdout !== sv.stdout) notes.push(`stdout differs at byte ${firstDiff(pg.stdout, sv.stdout)}`);
+  for (const name of new Set([...Object.keys(pg.vfs), ...Object.keys(sv.files)])) {
+    if (pg.vfs[name] !== sv.files[name]) notes.push(`file ${name} differs`);
   }
-  const pgFault = pg.fault || (pg.blocked ? "blocked on stdin" : null) || (pg.capped ? "hit the step cap" : null);
-  const svFault = serverFault(sv);
-  if (pgFault && svFault) {
-    notes.push(`both fault (playground: ${oneLine(pgFault)}; server: ${svFault})`);
-  } else if (pgFault) {
-    verdict = "differs";
-    notes.push(`only the playground faults: ${oneLine(pgFault)}`);
-  } else if (svFault) {
-    verdict = "differs";
-    notes.push(`only the server faults: ${svFault}`);
-  } else if (pg.exit !== null && sv.exit !== null && (pg.exit & 0xff) !== sv.exit) {
-    verdict = "differs";
-    notes.push(`exit ${pg.exit} vs ${sv.exit}`);
-  }
-  const names = new Set([...Object.keys(pg.vfs || {}), ...Object.keys(sv.files || {})]);
-  for (const name of names) {
-    if (lf((pg.vfs || {})[name]) !== lf((sv.files || {})[name])) {
-      verdict = "differs";
-      notes.push(`file ${name} differs`);
-    }
-  }
+  const same = end.same && notes.length === 0;
+  if (end.note) notes.push(end.note);
   return {
-    verdict,
+    verdict: same ? "same" : "differs",
     note: notes.join("; ") || "stdout, exit code, and files all match",
-    detail: { playground: a, server: b },
+    detail: { playground: pg.stdout, server: sv.stdout },
   };
 }
 
 function compare(p, pg, sv) {
-  if (!sv) return { verdict: NOT_READ, note: "no result from the server for this program" };
+  if (!sv || (sv.built && sv.exit === null)) return { verdict: NOT_READ, note: "no result from the server for this program" };
   if (!pg.built && !sv.built) {
+    // The playground's first line is the server's own words for the mistake.
+    const refusal = sv.m4err || sv.compile;
+    const same = refusal.includes(pg.error.split("\n")[0]);
     return {
-      verdict: "same",
-      note: `both refuse it -- playground: ${oneLine(pg.error)}; gcc: ${oneLine(sv.m4err || sv.compile)}`,
+      verdict: same ? "same" : "differs",
+      note: `both refuse it${same ? "" : ", for different reasons"} -- here: ${oneLine(pg.error)}; there: ${oneLine(refusal)}`,
+      detail: { playground: pg.error, server: refusal },
     };
   }
   let row;
@@ -840,7 +945,7 @@ function compare(p, pg, sv) {
       detail: { playground: pg.error, server: "built cleanly" },
     };
   } else if (sv.built) {
-    row = compareRuns(pg, sv);
+    row = compareRuns(p, pg, sv);
   } else {
     const refusal = sv.m4err || sv.compile;
     row = {
@@ -848,7 +953,7 @@ function compare(p, pg, sv) {
       note: `the server rejects what the playground accepts -- ${oneLine(refusal)}`,
       detail: { playground: "assembled cleanly", server: refusal },
     };
-    const run = sv.exit === null ? null : compareRuns(pg, sv);
+    const run = sv.exit === null ? null : compareRuns(p, pg, sv);
     if (LISTED[p.id] && run?.verdict !== "same") {
       return { ...row, ...run, note: `${row.note}; built the README's way: ${run?.note ?? "refused too"}` };
     }
@@ -912,7 +1017,7 @@ function report(programs, pgAll, svAll, machine) {
     for (const s of sources) lines.push(cells(s, rows.filter((row) => row.p.source === s)));
     lines.push(cells("total", rows));
     lines.push("");
-    lines.push("`same` means stdout, exit code, and every written file matched byte for byte, or that both sides refused the program. `listed` is a difference the README's list names. The `listed` and `differs` rows are in full at the bottom.");
+    lines.push("`same` means stdout, the exit code or the signal, and every written file matched byte for byte, or that both sides refused the program in the same words. `listed` is a difference the README's list names. The `listed` and `differs` rows are in full at the bottom.");
     lines.push("");
     lines.push("## every row");
     lines.push("");
@@ -975,20 +1080,32 @@ function nextRecord(previous, programs, rows, machine) {
   return { date, tools, programs: Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1))) };
 }
 
+const readTree = (file) => fs.readFileSync(path.join(repoRoot, file), "utf8");
+
+/** The record, or null when it is missing, broken or names no program. */
+function readRecord(read) {
+  try {
+    const record = JSON.parse(read(RECORD_FILE));
+    return Object.keys(record.programs).length > 0 ? record : null;
+  } catch {
+    return null;
+  }
+}
+
 function writeRecord(programs, rows, machine) {
-  const previous = fs.existsSync(RECORD_PATH)
-    ? JSON.parse(fs.readFileSync(RECORD_PATH, "utf8"))
-    : { programs: {} };
+  const previous = readRecord(readTree) ?? { programs: {} };
   const record = nextRecord(previous, programs, rows, machine);
   const lines = Object.entries(record.programs).map(([id, read]) => `    ${JSON.stringify(id)}: ${JSON.stringify(read)}`);
   fs.writeFileSync(
-    RECORD_PATH,
+    path.join(repoRoot, RECORD_FILE),
     `{\n  "date": ${JSON.stringify(record.date)},\n  "tools": ${JSON.stringify(record.tools)},\n` +
       `  "programs": {\n${lines.join(",\n")}\n  }\n}\n`,
   );
-  const unread = programs.filter((p) => record.programs[p.id].verdict === NOT_READ);
-  console.log(`\nwrote ${path.relative(repoRoot, RECORD_PATH)}: ${programs.length} programs, ${unread.length} not yet read`);
-  for (const p of unread) console.log(`  ${p.id}`);
+  const dropped = Object.keys(previous.programs).filter((id) => !record.programs[id]);
+  const unread = Object.keys(record.programs).filter((id) => record.programs[id].verdict === NOT_READ);
+  console.log(`\nwrote ${RECORD_FILE}: ${programs.length} programs`);
+  if (dropped.length > 0) console.log(`  no longer on the site, so dropped: ${dropped.join(", ")}`);
+  if (unread.length > 0) console.log(`  not yet read: ${unread.join(", ")}`);
   if (unread.length > 0 || !rows) {
     console.error(`run this again when the server answers: ${COMMAND}`);
     process.exitCode = 1;
@@ -1009,30 +1126,36 @@ function recordProblems(programs, record, entries, version) {
     if (read.text !== textHash(p)) return "its text changed since the server read it";
     if (read.verdict === "same") return null;
     if (read.verdict === NOT_READ) {
-      return version.includes("-") ? null : `not yet read on the server, which only a pre-release may ship (this is ${version})`;
+      return /^\d+\.\d+\.\d+-/.test(version) ? null : `not yet read on the server, which only a pre-release may ship (this is ${version})`;
     }
+    if (read.verdict !== "differs") return `the record gives it "${read.verdict}", which is no verdict`;
     if (!read.entry) return "the server does something else, and the README's list does not name it";
     return entries.includes(read.entry) ? null : `the README's list has no entry "${read.entry}"`;
   };
-  return programs.flatMap((p) => (why(p) ? [`${p.id}: ${why(p)}`] : []));
+  const ids = new Set(programs.map((p) => p.id));
+  const gone = Object.keys(record.programs).filter((id) => !ids.has(id));
+  return [
+    ...programs.flatMap((p) => (why(p) ? [`${p.id}: ${why(p)}`] : [])),
+    ...gone.map((id) => `${id}: the record names it, and the site no longer has it`),
+  ];
 }
 
-function check(programs) {
-  const read = (file) => fs.readFileSync(path.join(repoRoot, file), "utf8");
-  const record = JSON.parse(fs.readFileSync(RECORD_PATH, "utf8"));
-  const { version } = JSON.parse(read("package.json"));
-  const problems = recordProblems(programs, record, readmeEntries(read("README.md")), version);
+function check(programs, read = readTree) {
+  const record = readRecord(read);
+  const problems = record
+    ? recordProblems(programs, record, readmeEntries(read("README.md")), JSON.parse(read("package.json")).version)
+    : [`${RECORD_FILE} is missing, broken or empty`];
   if (problems.length === 0) {
     console.log(`\nthe server record of ${record.date} holds for all ${programs.length} programs`);
     return;
   }
-  console.error(`\nthe server record fails for ${problems.length} of ${programs.length} programs:\n  ${problems.join("\n  ")}`);
-  console.error(`read them on the server and commit scripts/server-record.json: ${COMMAND}`);
+  console.error(`\nthe server record fails:\n  ${problems.join("\n  ")}`);
+  console.error(`write it again and commit it (a new difference needs a fix or a README entry first): ${COMMAND}`);
   process.exitCode = 1;
 }
 
 // ---------------------------------------------------------------------
-function main() {
+async function main() {
   const programs = enumerate(loadWebModules());
   if (CHECK) {
     check(programs);
@@ -1050,7 +1173,7 @@ function main() {
   if (RECORD && SERVER_ONLY) throw new Error("--record reads the server: leave out --server-only");
   if (!SERVER_ONLY) {
     try {
-      runServerSide(programs);
+      if (!(await runServerSide(programs))) return;
     } catch (error) {
       if (!RECORD) throw error;
       console.error(`  no reading: ${error.message}`);
@@ -1064,10 +1187,13 @@ function main() {
   }
   const machine = fs.readFileSync(machinePath, "utf8");
   const rows = report(programs, pgAll, readServerResults(programs), machine);
-  if (RECORD) writeRecord(programs, rows, machine);
+  if (RECORD) {
+    writeRecord(programs, rows, machine);
+    check(programs);
+  }
 }
 
 // A test loads the report helpers without starting a sweep.
 if (require.main === module) main();
 
-module.exports = { compare, markdownCell, nextRecord, readmeEntries, recordProblems };
+module.exports = { check, compare, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readmeEntries, recordProblems };
