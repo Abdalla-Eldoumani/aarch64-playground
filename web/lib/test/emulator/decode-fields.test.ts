@@ -396,6 +396,17 @@ main:
     expect(field(svc, "opc")?.meaning).toBe("svc");
   });
 
+  it("names both sides of an fmov, a vector's high half among them", () => {
+    const words = assembleWords(
+      "        .text\n        .global main\nmain:   fmov    d0, x19\n        fmov    x19, d0\n        fmov    v3.d[1], x20\n        fmov    x20, v3.d[1]\n        ret\n",
+    );
+    const named = words.slice(0, 4).map((word) => {
+      const { fields } = decodeFields(word);
+      return ["Rd", "Rn"].map((label) => fields.find((field) => field.label === label)?.meaning);
+    });
+    expect(named).toEqual([["d0", "x19"], ["x19", "d0"], ["v3.d[1]", "x20"], ["x20", "v3.d[1]"]]);
+  });
+
   it("reads the fixed-point scale as 64 minus the field", () => {
     // fcvtzs w1, d0, #3 = 0x1e58f401: bit 21 is 0 and the scale field
     // holds 61, which is what a reader has to invert to see the #3.
