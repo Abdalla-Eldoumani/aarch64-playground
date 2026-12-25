@@ -194,12 +194,13 @@ describe("Editor lint markers", () => {
 
   it("marks the text after a `;`, and colours it as the assembler read it", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
-    const value = "main: nop ; ret\n  nop ; b done\n  ret";
+    const value = "main: nop ; ret // it ends\n  nop ; b done\n  nop ; ret ; the end";
     const rows = [{ line: 1, column: 11, runs: true }, { line: 2, column: 7, runs: false }];
+    const both = [{ line: 3, column: 7, runs: true }, { line: 3, column: 13, runs: false }];
     const { rerender } = render(<Editor {...base} value={value} lintWarnings={rows} />);
     await waitFor(() =>
       expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(fake.model, "lint", [
-        expect.objectContaining({ severity: 2, startLineNumber: 1, startColumn: 11, message: expect.stringMatching(/runs as another statement/) }),
+        expect.objectContaining({ severity: 2, startLineNumber: 1, startColumn: 11, endColumn: 16, message: expect.stringMatching(/runs as another statement/) }),
         expect.objectContaining({ severity: 4, startLineNumber: 2, startColumn: 7, message: expect.stringMatching(/only a comment here/) }),
       ]),
     );
@@ -209,8 +210,23 @@ describe("Editor lint markers", () => {
     expect(colours().map(({ options }) => options.inlineClassName)).toEqual(["read-as-text", "read-as-keyword", "read-as-text", "read-as-comment"]);
     expect(colours().at(-1)!.range).toMatchObject({ args: [2, 7, 2, 15] });
 
-    rerender(<Editor {...base} value={value} lintWarnings={[rows[0]]} />);
+    // Each mark ends where its text does, so no place on the line has two.
+    rerender(<Editor {...base} value={value} lintWarnings={[rows[0], ...both]} />);
     expect(colours()).toEqual([]);
+    expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(fake.model, "lint", [
+      expect.objectContaining({ startLineNumber: 1 }),
+      expect.objectContaining({ severity: 2, startLineNumber: 3, startColumn: 7, endColumn: 12 }),
+      expect.objectContaining({ severity: 4, startLineNumber: 3, startColumn: 13 }),
+    ]);
+  });
+
+  it("hands a phone's editor the answer and the next statement too", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 375 });
+    const value = "main: nop ; ret\n  nop ; b done";
+    const { container } = render(<Editor {...base} value={value} lintWarnings={[{ line: 2, column: 7, runs: false }]} currentLine={1} currentSpan={[13, 16]} />);
+    const spans = (row: number) => [...container.querySelectorAll("pre > div")[row].querySelectorAll("span")];
+    expect(spans(1).at(-1)!.textContent).toBe("; b done");
+    expect(spans(0).filter((span) => span.className.includes("--amber")).map((span) => span.textContent)).toEqual(["ret"]);
   });
 
   it("marks the statement that is next on a line that holds several", async () => {
