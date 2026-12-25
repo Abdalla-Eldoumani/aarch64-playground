@@ -389,14 +389,15 @@ draws the frames as they stood at that step.
 ## Where errors show
 
 - A program that does not build has the word at fault underlined in the
-  editor, on a tinted line, and one message under the controls: what is wrong,
-  what to write, then the server's own words. All of it is one record, made in
-  `mistake.rs`. The passes stop at the first error each of them finds, so it
-  looks for the one the server prints first, finds the word on the line as the
-  student wrote it, and for a name nothing defines offers the nearest ones
-  that are there. It gives a fix only when the line then keeps every word the
-  student wrote, no other line would do as well, and it builds. The terminal
-  pane prints the same record with the server's words first, as gcc does.
+  editor, on a tinted line, and one message under the controls: what is wrong
+  and what goes there, then the server's own words where they are known. All of
+  it is one record, made in `mistake.rs`. The passes stop at the first error
+  each of them finds, so it looks for the one the server prints first, finds
+  the word on the line as the student wrote it, and for a name nothing defines
+  offers the nearest ones that are there. A fix is one word for the word at
+  fault, and only when the whole program builds with it and with no other. The
+  terminal pane prints the same record with the server's words first, as gcc
+  does.
 - A runtime error, such as an unknown instruction, a bad memory access, a
   misaligned `sp`, or a stack overflow, stops the program, marks the line and
   appears under the controls. `error-explain.ts` adds a cause and a fix to it.
