@@ -8,7 +8,7 @@
 import init, { Emulator, memoryMap } from "@/lib/wasm/aarch64_emulator";
 import { readFrameLayout, readFrames, type FrameExports } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
-import { takeWrittenFiles } from "@/lib/emulator/file-data";
+import { takeWrittenFiles, uploadFile } from "@/lib/emulator/file-data";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
 import { untilItComes } from "@/lib/until-it-comes";
@@ -355,7 +355,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
       case "uploadVfsFile": {
         await ensureWasm();
         const emu = require_emulator();
-        emu.upload_vfs_file(msg.path, msg.data);
+        uploadFile(emu, msg.path, msg.data, msg.isCopy);
         post({ id: msg.id, kind: "ok", value: snapshot() });
         return;
       }
