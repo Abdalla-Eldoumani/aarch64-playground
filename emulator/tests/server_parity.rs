@@ -2721,6 +2721,7 @@ fn o_excl_refuses_a_file_that_exists_and_a_closed_number_is_given_out_again() {
         open("=path", "0302"), // O_RDWR|O_CREAT|O_EXCL makes it once
         open("=path", "0302"),
         open("=here", "0302"),
+        open("=slash", "0302"), // a name with a slash after it is no file to make
         open("=path", "0202"), // without O_CREAT, O_EXCL means nothing
         open("=path", "02"),
         close("3"),
@@ -2729,13 +2730,14 @@ fn o_excl_refuses_a_file_that_exists_and_a_closed_number_is_given_out_again() {
         open("=path", "02"),
         open("=path", "02"),
     ];
-    let (_, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
-    assert_eq!(out, "3\n-17\n-17\n4\n5\n0\n0\n3\n4\n6\n");
+    let names = format!("{LOG}\nslash:          .string \"new/\"");
+    let (_, out) = run_with_stdin(&small_program(&names, "", &body.concat()), "");
+    assert_eq!(out, "3\n-17\n-17\n-21\n4\n5\n0\n0\n3\n4\n6\n");
 }
 
 #[test]
 fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
-    let modes = format!("{LOG}\nmade:           .string \"wx\"\nboth:           .string \"a+\"");
+    let modes = format!("{LOG}\nmade:           .string \"wx\"\nadd:            .string \"ax\"\nboth:           .string \"a+\"");
     let fopen = |mode| format!("        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n");
     let body = [
         &fopen("made"),
@@ -2743,13 +2745,15 @@ fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
         "        ldr     x0, [sp, 16]\n        bl      fclose\n",
         &fopen("made"),
         PRINT_X0,
+        &fopen("add"),
+        PRINT_X0,
         &fopen("both"),
         "        str     x0, [sp, 16]\n        mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 5\n        bl      fgets\n",
         "        ldr     x0, =arr\n        bl      puts\n",
         "        ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n",
     ];
     let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
-    assert_eq!(out, "0\none,\n");
+    assert_eq!(out, "0\n0\none,\n");
     assert_eq!(cpu.vfs["log.txt"], b"one,two,over,.");
 }
 
