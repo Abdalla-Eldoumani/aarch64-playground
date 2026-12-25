@@ -222,7 +222,7 @@ pub(super) fn encode_svc(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             "immediate value out of range 0 to 65535 at operand 1",
             "svc",
             ops,
-            "Linux ignores this number: write `svc 0`, and put the system call's number in x8",
+            "Linux ignores this number, and the usual one is 0: the system call's number goes in x8",
         ));
     }
     Ok(0xD400_0001 | ((imm as u32) << 5))
