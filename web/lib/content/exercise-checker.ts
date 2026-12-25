@@ -244,13 +244,27 @@ function hasInstruction(text: string, mnemonic: string): boolean {
   return standaloneTokenRegex(token).test(instructionText(text).replace(/[ \t]+/g, " "));
 }
 
+/** A `stp` to sp or fp: a frame's record, or registers saved in a frame. */
+const FRAME_PAIR = /\bstp\b[^[\n]*\[\s*(?:sp|fp|x29)\b[^;\n]*/gi;
+
+/**
+ * Whether the text has the instruction a rule asks for, or one of those that
+ * do the same work, as in "str or stp". Every frame is pushed with a `stp`, so
+ * beside another name only one that stores through a pointer counts.
+ */
+function usesInstruction(text: string, mnemonic: string): boolean {
+  const names = mnemonic.split(" or ");
+  const code = names.length > 1 ? text.replace(FRAME_PAIR, "") : text;
+  return names.some((name) => hasInstruction(code, name));
+}
+
 /** Evaluate one structural assertion against the comment-stripped source. */
 function evaluateStructural(assertion: StructuralAssertion, strippedSource: string): StructuralCheck {
   const scope = assertion.in === undefined ? strippedSource : functionBody(strippedSource, assertion.in);
   if (scope === null) return { assertion, pass: false, scopeMissing: true };
   switch (assertion.kind) {
     case "uses-instruction":
-      return { assertion, pass: hasInstruction(scope, assertion.mnemonic) };
+      return { assertion, pass: usesInstruction(scope, assertion.mnemonic) };
     case "forbids-instruction": {
       const found = assertion.mnemonics.find((m) => hasInstruction(scope, m));
       return found === undefined ? { assertion, pass: true } : { assertion, pass: false, found };
