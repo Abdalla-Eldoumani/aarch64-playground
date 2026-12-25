@@ -169,52 +169,87 @@ describe("the per-call frame notes", () => {
     expect(noted.stdout).toBe("total = 140\n");
   });
 
+  // main goes on with x19, so it reads like a shared one. What tells on
+  // double_it is the total it prints, which is graded first.
   it("note the forgetful helper's starter, which leaves x19 changed", async () => {
     const { starter } = codingExercise("the-forgetful-helper");
     const { noted, plain } = await bothRuns(starter, "100 20\n");
-    expect(noted.frameNotes).toEqual([{ kind: "callee", fn: "double_it", line: 42, register: 19 }]);
+    expect(noted.frameNotes).toEqual([{ kind: "callee", fn: "double_it", line: 42, register: 19, shared: true }]);
     expect(noted.stdout).toBe("total = 80\n");
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
   });
 
-  const sharedBy = (reader: string) =>
-    `${reader} reads the value it finds in x19, so the whole program uses x19 as one shared variable`;
-  const UNUSED = "no function waiting for the call uses x19 to x28, so none of them loses a value";
-
   // A shared register is noted once, at its first call, however many calls change it.
   it.each([
-    ["a counter main sets and a helper adds to", "shared-counter.s", "6\n", "tick", 49, "tick"],
-    ["a count one helper sets and another reads, though a third saves x19", "shared-set-by-helper.s", "5\n9\n", "start", 62, "show"],
-  ])("excuse a register the whole program shares: %s", async (_, name, stdout, fn, line, reader) => {
+    ["a counter main sets and a helper adds to", "shared-counter.s", "6\n", "tick", 49],
+    ["a count one helper sets and another reads, though a third saves x19", "shared-set-by-helper.s", "5\n9\n", "start", 62],
+  ])("mark a register the whole program shares: %s", async (_, name, stdout, fn, line) => {
     const { noted, plain } = await bothRuns(fixture(name));
-    expect(noted.frameNotes).toEqual([{ kind: "callee", fn, line, register: 19, excuse: sharedBy(reader) }]);
+    expect(noted.frameNotes).toEqual([{ kind: "callee", fn, line, register: 19, shared: true }]);
     expect(noted).toMatchObject({ error: null, finished: true, stdout, exitCode: 0 });
     expect({ ...noted, frameNotes: [] }).toEqual(plain);
   });
 
-  it("excuse x19 to x28 changed under a caller that uses none of them", async () => {
+  it("note x19 to x28 changed under a caller that uses none of them", async () => {
     const { noted } = await bothRuns(fixture("own-registers.s"));
     expect(noted.stdout).toBe("1\n4\n9\n");
     expect(noted.frameNotes).toEqual([
-      { kind: "callee", fn: "squares", line: 45, register: 19, excuse: UNUSED },
-      { kind: "callee", fn: "squares", line: 45, register: 20, excuse: UNUSED },
+      { kind: "callee", fn: "squares", line: 45, register: 19 },
+      { kind: "callee", fn: "squares", line: 45, register: 20 },
     ]);
   });
 
-  it("excuse nothing for a save that is never put back, nor for a loop written above its setup", async () => {
+  it("share nothing for a save that is never put back, nor for a loop written above its setup", async () => {
     const { noted } = await bothRuns(fixture("saved-not-restored.s"));
     expect(noted.stdout).toBe("6\n");
     expect(noted.frameNotes).toEqual([{ kind: "callee", fn: "total", line: 50, register: 19 }]);
   });
 
-  it("find a broken rule after more excused changes than a run keeps notes", async () => {
+  it("find a broken rule after more shared changes than a run keeps notes", async () => {
     // Twenty more calls change the shared x19, then spoil leaves main's x20 changed.
     const source = fixture("shared-counter.s")
       .replace("        bl      show\n", `${"        mov     x0, 0\n        bl      tick\n".repeat(20)}        mov     x20, 7\n        bl      spoil\n        bl      show\n`)
       .replace("// show() prints", "        .balign 4\n        .global spoil\nspoil:\n        mov     x20, 8\n        ret\n\n// show() prints");
     const { frameNotes } = await runHeadless(machine, source, [], undefined, {}, true);
-    expect(frameNotes.filter((note) => !note.excuse)).toMatchObject([{ kind: "callee", fn: "spoil", register: 20 }]);
-    expect(frameNotes.filter((note) => note.excuse)).toHaveLength(1);
+    expect(frameNotes.filter((note) => !note.shared)).toMatchObject([{ kind: "callee", fn: "spoil", register: 20 }]);
+    expect(frameNotes.filter((note) => note.shared)).toHaveLength(1);
+  });
+
+  // x19 to x28 start at 0, where these two look as if they kept the rules.
+  it("note two registers put back in each other's place", async () => {
+    const { noted, plain } = await bothRuns(fixture("restored-swapped.s"));
+    expect(noted.frameNotes).toEqual([
+      { kind: "callee", fn: "squares", line: 50, register: 19 },
+      { kind: "callee", fn: "squares", line: 50, register: 20 },
+    ]);
+    expect(noted).toMatchObject({ error: null, finished: true, stdout: "1\n4\n9\n", exitCode: 0 });
+    expect({ ...noted, frameNotes: [] }).toEqual(plain);
+  });
+
+  it("note a register saved past the frame, on main's saved fp", async () => {
+    const { noted, plain } = await bothRuns(fixture("saved-past-frame.s"));
+    expect(noted.frameNotes).toEqual([{ kind: "fp", fn: "main", line: null, at: 24, by: "triple" }]);
+    expect(noted).toMatchObject({ error: null, finished: true, stdout: "21\n", exitCode: 0 });
+    expect({ ...noted, frameNotes: [] }).toEqual(plain);
+  });
+
+  it("make no note for registers saved and put back as w registers", async () => {
+    const source = fixture("restored-swapped.s")
+      .replace("stp     x19, x20, [fp, x19_s]", "stp     w19, w20, [fp, x19_s]")
+      .replace("ldp     x20, x19, [fp, x19_s]", "ldp     w19, w20, [fp, x19_s]");
+    const { noted } = await bothRuns(source);
+    expect(noted).toMatchObject({ stdout: "1\n4\n9\n", frameNotes: [] });
+  });
+
+  it("run a program that reads an x19 nothing set as the student saw it", async () => {
+    const source = [
+      "        .data", 'fmt:    .string "%ld\\n"', "        .text", "        .balign 4", "        .global main",
+      "main:   stp     x29, x30, [sp, -16]!", "        ldr     x0, =fmt", "        mov     x1, x19", "        bl      printf",
+      "        mov     w0, 0", "        ldp     x29, x30, [sp], 16", "        ret", "",
+    ].join("\n");
+    const { noted, plain } = await bothRuns(source);
+    expect(noted.stdout).toBe("0\n");
+    expect(noted).toEqual(plain);
   });
 
   // Each run takes the whole 5,000,000-step budget, about 2.5 s on this
