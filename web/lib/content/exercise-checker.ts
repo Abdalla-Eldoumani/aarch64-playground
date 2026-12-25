@@ -59,7 +59,7 @@ export interface CheckResult {
 const MAX_DISPLAY = 200;
 
 /** The exit code a run reports when it never got that far. */
-const NO_EXIT = "none (the program did not finish)";
+export const NO_EXIT = "none (the program did not finish)";
 
 /** A double-quoted string literal on one line, escapes included. */
 const STRING_LITERAL = /"(?:[^"\\\n]|\\.)*"/.source;
