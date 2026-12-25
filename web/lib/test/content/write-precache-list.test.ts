@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 // above web/ (vitest's cwd), so it is loaded by path and run against a small
 // build laid out on disk.
 const nodeRequire = createRequire(import.meta.url);
-const { collectPrecache, renderWorker, workerList, sameFiles } = nodeRequire(
+const { collectPrecache, renderWorker, workerList, sameFiles, differences } = nodeRequire(
   path.join(process.cwd(), "..", "scripts", "write-precache-list.js"),
 ) as {
   collectPrecache: (webDir: string) => Record<string, unknown> & {
@@ -23,6 +23,7 @@ const { collectPrecache, renderWorker, workerList, sameFiles } = nodeRequire(
   renderWorker: (list: object, source: string) => string;
   workerList: (text: string) => Record<string, unknown> | null;
   sameFiles: (list: object, written: Record<string, unknown> | null) => boolean;
+  differences: (list: object, written: Record<string, unknown> | null) => string[];
 };
 const WORKER_SOURCE = fs.readFileSync(path.join(process.cwd(), "lib", "playground", "sw.js"), "utf8");
 
@@ -167,5 +168,36 @@ describe("the deploy's second-build check", () => {
 
   it("refuses a worker with no list", () => {
     expect(sameFiles(collectPrecache(fakeBuild()), workerList(WORKER_SOURCE))).toBe(false);
+    expect(differences(collectPrecache(fakeBuild()), null)).toEqual(["it carries no list"]);
+  });
+
+  it("names the files only the worker lists and those only the build made", () => {
+    const first = fakeBuild();
+    write(first, ".next/static/chunks/475-old.js", "console.log(3)");
+    const second = fakeBuild();
+    for (let i = 10; i < 22; i += 1) write(second, `.next/static/chunks/${i}-new.js`, "console.log(4)");
+    const written = workerList(renderWorker(collectPrecache(first), WORKER_SOURCE));
+    const lines = differences(collectPrecache(second), written);
+    expect(lines.slice(0, 3)).toEqual([
+      "only in the worker's files:",
+      "  /_next/static/chunks/475-old.js",
+      "only in this build's files:",
+    ]);
+    expect(lines.slice(3, 5)).toEqual(["  /_next/static/chunks/10-new.js", "  /_next/static/chunks/11-new.js"]);
+    expect(lines.slice(13)).toEqual(["  and 2 more"]);
+    expect(differences(collectPrecache(first), written)).toEqual([]);
+  });
+
+  it("names a build id and a page that differ", () => {
+    const written = workerList(renderWorker(collectPrecache(fakeBuild(undefined, "def456")), WORKER_SOURCE));
+    const list = collectPrecache(fakeBuild(["/", "/playground", "/offline", "/manifest.webmanifest"]));
+    expect(differences(list, written)).toEqual([
+      "only in the worker's build:",
+      "  def456",
+      "only in this build's build:",
+      "  abc123",
+      "only in the worker's otherPages:",
+      "  /learn/loops",
+    ]);
   });
 });
