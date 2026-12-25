@@ -623,10 +623,22 @@ impl<'a> Reader<'a> {
         if span.0 != self.start && (1..).zip(self.source.lines()).any(|(n, text)| n != self.line && has_broken(text, old)) {
             return false;
         }
+        if assembler::is_register(old) && self.takes_it_under_another_name() {
+            return false;
+        }
         let table = std::mem::replace(&mut self.desk.lines, self.written.clone());
         let built = self.desk.build(Some((self.line, &line)));
         self.desk.lines = table;
         matches!(built, Some(Ok(())))
+    }
+
+    /// Whether an instruction one letter away takes the line as it is:
+    /// `ldrsb x9, [x0]` for `ldrb x9, [x0]`.
+    fn takes_it_under_another_name(&mut self) -> bool {
+        let name = parts(self.statement()).first().unwrap_or(&"").to_ascii_uppercase();
+        let span = (self.start, self.start + name.len());
+        let mut near = SUPPORTED_MNEMONICS.iter().filter(|near| **near != name && within(name.as_bytes(), near.as_bytes(), 1));
+        near.any(|near| self.builds(span, near) == Some(true))
     }
 
     /// The instruction or the directive in a word that has lost its blank:
@@ -1385,6 +1397,7 @@ mod tests {
             "ldrb    w0, [x1, w2]",
             "mov     x0, w1",
             "mov     x0, 'a",
+            "ldrb    x0, [x1]",
         ] {
             let mistake = record(&format!("frame = 32\n{HEAD}{line}\n        ret\n"));
             assert_eq!(mistake.fix, None, "{line}: {mistake:?}");
@@ -1423,7 +1436,6 @@ mod tests {
             assert_eq!(far.fix, None, "{}", far.what);
         }
         assert_eq!(fix("fcmpp   d0, d0"), None, "`fcmp` or `fcmpe`");
-        assert_eq!(fix("ldrb    x9, [x1]").as_deref(), Some("w9"));
         assert_eq!(fix("ldr     w9, [w1]").as_deref(), Some("x1"));
         assert_eq!(fix("mul     d0, d0, d1").as_deref(), Some("fmul"));
         assert_eq!(fix("mov     wO, 0").as_deref(), Some("w0"));
