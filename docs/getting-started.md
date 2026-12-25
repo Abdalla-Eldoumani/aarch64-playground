@@ -126,8 +126,9 @@ alone. Opening the link loads the program into the editor, with any checks in
 the **checks** tab, and nothing is sent to a server.
 
 When a program misbehaves and you want help, press **diagnostic bundle**. It
-shows a report of the program, its input and output, and the registers, stack,
-and memory, and copies it or a link that reopens the program.
+shows a report of the program, its input and output, the registers, stack, and
+memory, and the files you put there or this run wrote, and copies it or a link
+that reopens the program. A file an earlier run left there is not in it.
 
 ## Other tools in the playground
 
