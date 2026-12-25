@@ -256,6 +256,11 @@ describe("label element size", () => {
     expect(labelElementSize(source, "arr")).toEqual({ size: 2 });
   });
 
+  it("reads a label and its directive after a `;`", () => {
+    expect(labelElementSize("msg: .string \"hi\" ; arr: .hword 1, 2\n", "arr")).toEqual({ size: 2 });
+    expect(labelElementSize(".data ; arr: .byte 1, 2 ; the counts\n", "arr")).toEqual({ size: 1 });
+  });
+
   it("stops at the next label, so a neighbour's directive does not count", () => {
     const source = "arr: .word 1, 2\nmsg: .string \"hi\"\nbig: .dword 5\n";
     expect(labelElementSize(source, "arr")).toEqual({ size: 4 });
