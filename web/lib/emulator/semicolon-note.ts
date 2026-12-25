@@ -16,7 +16,8 @@ export function readSemicolons(flat: readonly number[]): Semicolon[] {
 }
 
 const RUNS = "the text after `;` runs as another statement, here and on the server. A comment starts with `//`.";
-const COMMENT = "the text after `;` is only a comment here, and the server refuses it. Write the comment with `//`.";
+// Not that the server refuses it: it has instructions and directives that the playground does not.
+const COMMENT = "the text after `;` is only a comment here, but code to the server. Write the comment with `//`.";
 
 /** What the editor says of one place. */
 export const semicolonText = ({ runs }: Pick<Semicolon, "runs">): string => {

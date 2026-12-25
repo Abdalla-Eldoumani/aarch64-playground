@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readSemicolons, semicolonNotes, semicolonText } from "@/lib/emulator/semicolon-note";
 
 const RUNS = "the text after ; runs as another statement, here and on the server. A comment starts with //.";
-const COMMENT = "the text after ; is only a comment here, and the server refuses it. Write the comment with //.";
+const COMMENT = "the text after ; is only a comment here, but code to the server. Write the comment with //.";
 const ONE_FILE = { main: "\n".repeat(20), extras: [] };
 /** The machine's rows for these lines, all of one kind. */
 const rows = (runs: 0 | 1, ...lines: number[]) => readSemicolons(lines.flatMap((line) => [line, 9, runs]));
@@ -28,5 +28,5 @@ describe("semicolonNotes", () => {
 
 it("words one place for the editor, with its marks", () => {
   expect(semicolonText({ runs: true })).toBe("The text after `;` runs as another statement, here and on the server. A comment starts with `//`.");
-  expect(semicolonText({ runs: false })).toMatch(/^The text after `;` is only a comment here, and the server refuses it\./);
+  expect(semicolonText({ runs: false })).toMatch(/^The text after `;` is only a comment here, but code to the server\. Write the comment with `\/\/`\.$/);
 });
