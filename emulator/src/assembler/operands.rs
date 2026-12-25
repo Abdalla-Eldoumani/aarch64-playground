@@ -123,16 +123,6 @@ pub(crate) fn is_register(word: &str) -> bool {
     parse_register(word, 0).is_ok() || super::fp::parse_fp_register(word, 0).is_ok()
 }
 
-/// A register for an advice to work in: one of those a function may change
-/// without saving it, that the line does not name in either width. x16 to
-/// x18 are left to the linker and the platform.
-pub(super) fn spare_register(ops: &[&str], x: bool) -> String {
-    let words = || ops.iter().flat_map(|op| op.split(|c: char| !c.is_ascii_alphanumeric()));
-    let named = |number: u8| words().any(|word| parse_register(word, 0).is_ok_and(|(n, _)| n == number));
-    let number = (9..16).find(|n| !named(*n)).unwrap_or(9);
-    format!("{}{number}", if x { 'x' } else { 'w' })
-}
-
 /// Whether a character is one of `set`. One type for every set: each type of
 /// pattern brings its own copy of every search it is used with.
 pub(crate) fn any_of(set: &'static str) -> impl Fn(char) -> bool + Copy {
@@ -578,7 +568,7 @@ fn parse_reg_offset(src: &str, parts: &[Seg], ln: usize) -> Result<AddressingMod
         if !rm_is_x {
             return asm_err(
                 ln,
-                "a W index register needs an extend keyword: write [Xn, Wm, uxtw] or [Xn, Wm, sxtw]",
+                "a w index is widened with sxtw, or with uxtw when it is never below 0, as in `[x1, w2, sxtw 2]`",
             );
         }
         return Ok(AddressingMode::RegOffset {
@@ -596,24 +586,24 @@ fn parse_reg_offset(src: &str, parts: &[Seg], ln: usize) -> Result<AddressingMod
         return asm_err(
             ln,
             &format!(
-                "shift operator expected at operand 2 -- {ECHO}\n`{modifier}` is too much for an address: it takes a \
-                 register and at most one index, as in `[x1, x2, lsl 3]`"
+                "`{modifier}` is too much for an address: it takes a register and at most one index, as in \
+                 `[x1, x2, lsl 3]`"
             ),
         );
     };
     // UXTX is the architecture's name for option 011, but GNU as takes
     // only the LSL spelling of it in an address.
     if keyword == "uxtx" {
-        return asm_err(ln, "an address takes no uxtx: write `lsl`, as in `[x0, x1, lsl 3]`");
+        return asm_err(ln, "an address takes no uxtx, but lsl, as in `[x0, x1, lsl 3]`");
     }
     // Require the extend keyword to match the Rm width ARM-spec rules:
     // UXTW/SXTW only make sense with Wm; LSL/SXTX with Xm. The table's
     // third column is that rule.
     if !needs_x && rm_is_x {
-        return asm_err(ln, "sxtw and uxtw widen a w register, and this index is an x one: write `lsl` before the number, or nothing");
+        return asm_err(ln, "sxtw and uxtw widen a w register, and this index is an x one, as in `[x1, x2, lsl 3]`");
     }
     if needs_x && !rm_is_x {
-        return asm_err(ln, "a w index has to be widened: write `sxtw` before the number");
+        return asm_err(ln, "a w index is widened with sxtw, or with uxtw when it is never below 0, as in `[x1, w2, sxtw 2]`");
     }
     let shift_amount = if shift_str.is_empty() {
         // An extend may leave its amount out; a shift may not.
@@ -655,7 +645,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     if toks.last().is_some_and(|t| t.kind == TokKind::Bang) {
         let n = toks.len();
         if n < 3 || toks[0].kind != TokKind::LBracket || toks[n - 2].kind != TokKind::RBracket {
-            return asm_err(ln, "a `!` goes right after an address, as in `[sp, -16]!`");
+            return asm_err(ln, "a `!` goes right after an address with its number inside: `[sp, -16]!` moves sp before the access, and `[sp], 16` after it");
         }
         let parts = comma_segments(&toks, toks[0].end, toks[n - 2].start, 2);
         let (rn, _) = parse_register(parts[0].text(s), ln)?;
@@ -672,13 +662,10 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     }
 
     if !toks.first().is_some_and(|t| t.kind == TokKind::LBracket) {
-        return asm_err(
-            ln,
-            &format!("invalid address at operand 2 -- {ECHO}\nthe address is missing: it goes in brackets, as in `[x1]`"),
-        );
+        return asm_err(ln, "the address is missing: it goes in square brackets, as in `[x1]`");
     }
     let Some(close) = toks.iter().position(|t| t.kind == TokKind::RBracket) else {
-        return asm_err(ln, "the address is not closed: put a `]` at its end");
+        return asm_err(ln, "the address is not closed: it goes as in `[sp, 16]`, `[sp, -16]!` or `[sp], 16`");
     };
     let (inner_lo, inner_hi) = (toks[0].end, toks[close].start);
 
@@ -714,10 +701,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
         // A plain splitn DROPS anything past the second comma, so
         // `[x0, #8, #9]` encodes as `[x0, #8]` with no message.
         if parts.len() > 2 {
-            return asm_err(
-                ln,
-                &format!("']' expected at operand 2 -- {ECHO}\nan address takes one number after its register, as in `[x1, 8]`"),
-            );
+            return asm_err(ln, "an address takes one number after its register, as in `[x1, 8]`");
         }
         let offset = parse_immediate(parts[1].text(s), ln)?;
         return Ok(AddressingMode::Immediate {
