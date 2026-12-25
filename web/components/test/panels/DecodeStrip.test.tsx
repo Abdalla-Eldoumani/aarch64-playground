@@ -38,6 +38,16 @@ describe("DecodeStrip", () => {
     expect(text.toLowerCase()).toContain("copy register");
   });
 
+  it("explains the statement that is next on a line that holds several", () => {
+    const source = "main:\n    mov x0, 1 ; cmp x0, 2 ; ret\n";
+    const said = () => screen.getByLabelText("next instruction").textContent ?? "";
+    const { rerender } = render(<DecodeStrip source={source} currentLine={2} currentSpan={[5, 14]} />);
+    expect(said()).toMatch(/copy register/i);
+    rerender(<DecodeStrip source={source} currentLine={2} currentSpan={[17, 26]} />);
+    expect(said()).toMatch(/compare/i);
+    expect(said()).not.toMatch(/copy register/i);
+  });
+
   it("shows the register each m4 name stands for inside the explanation", () => {
     const source = [
       "define(score1_r, w19)",
