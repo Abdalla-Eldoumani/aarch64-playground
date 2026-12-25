@@ -134,6 +134,32 @@ It fails on any advisory of moderate severity or higher; CI runs the same
 check on every pull request. Check the release before it goes live (below),
 then tag the merged commit `v<version>` and publish the GitHub release.
 
+### Read the programs on the course server
+
+CI fails a pull request into `main` when a program the site ships has not been
+read on the course server in its current text, or differs there in a way the
+README does not list. So once the release's programs are final, and again after
+any later change to a lesson, an exercise, an example, or the reference, build
+the emulator for Node from that tree and write the record:
+
+```bash
+wasm-pack build emulator --target nodejs --out-dir ../web/lib/wasm-node
+PARITY_HOST=<user@host> node scripts/parity-sweep.js --record
+```
+
+It needs `npm ci` in `web/` and a login on the course server that takes an ssh
+key without asking. It takes about six minutes. Commit
+`scripts/server-record.json` with the release. A program it reports as
+`differs` needs a fix, or an entry in the README's list and in the script's
+`LISTED`, and then the command again.
+
+When the server does not answer, the command says so and still writes the
+record: programs that have not changed keep their verdict, and the others are
+marked `not yet read`. CI accepts that only while the root `package.json` names
+a pre-release, such as `2.11.0-rc.1`, so the final version waits until the
+command has reached the server. [TESTING.md](TESTING.md#the-server-record) says
+what the record holds.
+
 ### Check a release before it goes live
 
 Vercel's steps below come from its docs on
