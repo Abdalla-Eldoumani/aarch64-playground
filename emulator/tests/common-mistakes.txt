@@ -11,7 +11,6 @@ server: undefined reference to `prinf'
 +         bl      Printf
 28:17 `Printf`
 There is no `Printf` in this program or in the C library. Did you mean `printf`? Capitals count.
-fix: `printf`
 server: undefined reference to `Printf'
 
 # an instruction misspelt
@@ -65,7 +64,7 @@ server: expected a register or register list at operand 1 -- `mov smu_r,0'
 -         mov     sum_r, 0
 +         mov     total_r, 0
 16:17 `total_r`
-There is no register called `total_r`. To give one that name, write a line such as `define(total_r, w22)` above.
+There is no register called `total_r`. A `define` above this line gives a register a name.
 server: expected a register or register list at operand 1 -- `mov total_r,0'
 
 # a register's name used above its define
@@ -76,7 +75,7 @@ server: expected a register or register list at operand 1 -- `mov total_r,0'
 +         ret
 + define(sum_r, w19)
 15:17 `sum_r`
-`sum_r` gets its meaning on line 31, below this line, and m4 reads from the top: move that `define` up, above this line.
+`sum_r` gets its meaning on line 31, below this line, and m4 reads from the top.
 server: expected a register or register list at operand 1 -- `mov sum_r,0'
 
 # a number's name misspelt
@@ -107,15 +106,13 @@ server: unknown pseudo-op: `.wrod'
 +         global main
 13:9 `global`
 There is no instruction called `global`. Did you mean `.global`?
-fix: `.global`
 server: unknown mnemonic `global' -- `global main'
 
 # a colon after .global's name
 -         .global main
 +         .global main:
-13:17 `main:`
-The colon goes where the label itself is: write `.global main`.
-fix: `main`
+13:21 `:`
+The colon goes where the label itself is, and not here.
 server: junk at end of line, first unrecognized character is `:'
 
 # .global misspells main
@@ -139,7 +136,7 @@ server: undefined reference to `main'
 - main:   stp     fp, lr, [sp, -32]!
 + main:   stp     fp, lr, [sp, -32]!
 13:1 `main`
-`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: write `.global main` on the line above `main:`.
+`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: `.global main` goes on the line above `main:`.
 server: undefined reference to `main'
 
 # no main at all
@@ -147,23 +144,21 @@ server: undefined reference to `main'
 - main:   stp     fp, lr, [sp, -32]!
 +         stp      fp, lr, [sp, -32]!
 0:0 ``
-Every program starts at `main`, and no line here is called that: write `.global main` and then `main:` above the first instruction.
+Every program starts at `main`, and no line here is called that: `.global main` and then `main:` go above the first instruction.
 server: undefined reference to `main'
 
 # a label without its colon
 - done:   str     sum_r, [fp, x_s]
 + done    str     sum_r, [fp, x_s]
 25:1 `done`
-There is no instruction called `done`. The name of a line ends with a colon: write `done:`.
-fix: `done:`
+There is no instruction called `done`. The name of a line ends with a colon, as in `loop:`, and a number gets one with an `=`, as in `SIZE = 8`.
 server: unknown mnemonic `done' -- `done str w19,[x29,x_s]'
 
 # a string's label without its colon
 - fmt:    .string "sum = %d\n"
 + fmt     .string "sum = %d\n"
 7:1 `fmt`
-There is no instruction called `fmt`. The name of a line ends with a colon: write `fmt:`.
-fix: `fmt:`
+There is no instruction called `fmt`. The name of a line ends with a colon, as in `loop:`, and a number gets one with an `=`, as in `SIZE = 8`.
 server: unknown mnemonic `fmt' -- `fmt .string "sum = %d\n"'
 
 # a label twice
@@ -177,7 +172,7 @@ server: symbol `loop' is already defined
 -         ldr     x0, =fmt
 +         mov     x31, 7
 26:17 `x31`
-There is no register called `x31`. Write xzr or wzr for the register that is always 0, and sp for the stack pointer.
+There is no register called `x31`. The one that is always 0 is xzr or wzr, and the stack pointer is sp.
 server: expected a register or register list at operand 1 -- `mov x31,7'
 
 # w32
@@ -206,28 +201,28 @@ server: expected a register or register list at operand 1 -- `mov wO,0'
 -         ldr     w1, [fp, x_s]
 +         mov     x1, sum_r
 27:17 `x1`
-`x1` is a 64-bit register and `sum_r` a 32-bit one, and mov takes two of one width: write `sxtw x1, sum_r` to widen a signed number, or `mov w1, sum_r`.
+`x1` is a 64-bit register and `sum_r` a 32-bit one: `mov` takes two of one width, and `sxtw` widens a signed number.
 server: operand mismatch -- `mov x1,w19'
 
 # a w index without sxtw
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [x21, w20, lsl 2]
-21:27 `w20`
-`w20` is 32 bits and an address is 64, so say how to widen it: `[x21, w20, sxtw 2]`, or uxtw in place of sxtw if it is never below 0.
-server: invalid use of 32-bit register offset at operand 2 -- `ldr w9,[x21,w20,lsl 2]'
+21:9 `ldr     w9, [x21, w20, lsl 2]`
+A w index is widened with sxtw, or with uxtw when it is never below 0, as in `[x1, w2, sxtw 2]`.
 
 # a w register as the address
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [w21]
-21:21 `[w21]`
-An address is 64 bits, so its base is an x register or sp: write `[x21]`, not `[w21]`.
+21:22 `w21`
+`w21` is 32 bits and an address is 64, so its base is an x register or sp: write `x21`.
+fix: `x21`
 server: expected a 64-bit base register at operand 2 -- `ldr w9,[w21]'
 
 # a byte loaded into an x register
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldrb    x9, [x21]
 21:17 `x9`
-`x9` is a 64-bit register, and `ldrb` takes a w one there: write `ldrb w9, [x21]`.
+`x9` is a 64-bit register, and `ldrb` takes a w one there: write `w9`.
 fix: `w9`
 server: operand mismatch -- `ldrb x9,[x21]'
 
@@ -235,96 +230,84 @@ server: operand mismatch -- `ldrb x9,[x21]'
 -         add     w20, w20, 1             // the next number
 +         add     w20 w20, 1             // the next number
 23:17 `w20`
-A comma is missing after `w20`: write `add w20, w20, 1`.
-fix: `w20,`
-server: comma expected between operands at operand 2 -- `add w20 w20,1'
+`w20` comes right after `w20`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # a missing comma before the 32 of an ldp
 -         ldp     fp, lr, [sp], 32
 +         ldp     fp, lr, [sp] 32
-30:25 `[sp]`
-A comma is missing after `[sp]`: write `ldp fp, lr, [sp], 32`.
-fix: `[sp],`
-server: unexpected characters following instruction at operand 3 -- `ldp x29,x30,[sp]32'
+30:28 `]`
+A comma goes after the `]`, as in `[sp], 16`.
 
 # a comma too many
 -         mov     w20, 0
 +         mov     w20, 0,
 17:9 `mov     w20, 0,`
-Nothing comes after the last comma: write `mov w20, 0`.
-fix: `mov w20, 0`
-server: unexpected characters following instruction at operand 2 -- `mov w20,0,'
+Nothing comes after the last comma.
 
 # two commas in a row
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20,, 1             // the next number
 23:9 `add     w20, w20,, 1`
-One comma goes between two operands: write `add w20, w20, 1`.
-fix: `add w20, w20, 1`
-server: bad expression at operand 3 -- `add w20,w20,,1'
+Nothing stands between two of the commas.
 
 # a line cut off after its comma
 - loop:   cmp     w20, SIZE
 + loop:   cmp     w20,
 19:9 `cmp     w20,`
-Something is missing after the last comma.
-server: bad expression at operand 2 -- `cmp w20,'
+Nothing comes after the last comma.
 
 # two operands where three go
 -         add     w20, w20, 1             // the next number
 +         add     w20, 1             // the next number
 23:22 `1`
-`add` takes the register for the result, and then two values: to change `w20` itself, write `add w20, w20, 1`.
+`add` takes 3 operands, as in `add w0, w1, w2` or `add w0, w1, 4`.
 server: expected a register at operand 2 -- `add w20,1'
 
 # mov with an =
 -         ldr     x0, =fmt
 +         mov     x0, =fmt
-26:21 `=fmt`
-`mov` copies a register or a number: write `ldr x0, =fmt`.
-server: bad expression at operand 2 -- `mov x0,=fmt'
+26:21 `=`
+Only `ldr` takes an `=`.
 
 # mov from memory
 -         ldr     w9, [x21, w20, sxtw 2]
 +         mov     w9, [x21]
-21:9 `mov`
-`mov` copies a register or a number: write `ldr w9, [x21]`.
-server: undefined symbol x21 used as an immediate value
+21:21 `[x21]`
+`[x21]` is an address, and only a load such as `ldr` reads memory.
 
 # a constant stored
 - done:   str     sum_r, [fp, x_s]
 + done:   str     5, [fp, x_s]
 25:17 `5`
-`str` takes a register there, not a number: write `mov w9, 5`, then `str w9, [fp, x_s]`.
+`5` is no register, and `str` takes one there, as in `str x0, [x1]` or `str x0, [x1, 8]`. A number or an address goes into a free register first.
 server: expected a register at operand 1 -- `str 5,[x29,x_s]'
 
 # a multiply by a number
 -         add     sum_r, sum_r, w9
 +         mul     sum_r, sum_r, 4
 22:31 `4`
-`mul` takes a register there, not a number: write `mov w9, 4`, then `mul sum_r, sum_r, w9`.
+`4` is no register, and `mul` takes one there, as in `mul x0, x1, x2`. A number or an address goes into a free register first.
 server: expected an integer or zero register at operand 3 -- `mul w19,w19,4'
 
 # a number too big for add
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20, 5000             // the next number
 23:27 `5000`
-`5000` is too big for `add`, which takes a number up to 4095: write `mov w9, 5000`, then `add w20, w20, w9`.
+`5000` is too big for `add`, which takes a number up to 4095: a bigger one goes into a free register first.
 server: immediate out of range
 
 # a number too big for mov
 -         mov     w20, 0
 +         mov     w20, 100000
 17:9 `mov`
-`mov` takes 16 bits of a number at a time, and `100000` needs more: write `ldr w20, =100000`.
+`mov` takes 16 bits of a number at a time, and `100000` needs more: `ldr` with an `=` before the number takes any.
 server: immediate cannot be moved by a single instruction
 
 # an address without its ]
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [x21, w20, sxtw 2
-21:21 `[x21, w20, sxtw 2`
-The address is not closed: write `ldr w9, [x21, w20, sxtw 2]`.
-server: ']' expected at operand 2 -- `ldr w9,[x21,w20,sxtw 2'
+21:21 `[`
+Unbalanced bracket in the address: count the `[` and `]` on this line. Pre-indexed forms end `]!`, and post-indexed forms close the `]` before the comma, as in `[x20], 8`.
 
 # a condition of another assembler
 -         b.ge    done
@@ -338,21 +321,21 @@ server: unknown mnemonic `b.gte' -- `b.gte done'
 -         add     sum_r, sum_r, w9
 +         mod     sum_r, sum_r, w9
 22:9 `mod`
-No instruction gives a remainder. Divide, then take the whole parts away: write `sdiv w22, sum_r, w9`, then `msub sum_r, w22, w9, sum_r`.
+There is no mod: `sdiv` divides, and `msub` then gives what is left over.
 server: unknown mnemonic `mod' -- `mod w19,w19,w9'
 
 # printf without bl
 -         bl      printf
 +         printf
 28:9 `printf`
-`printf` is a function, and `bl` is what calls one: write `bl printf`.
+`printf` is a function, and `bl` is what calls one. The name of a line ends with a colon.
 server: unknown mnemonic `printf' -- `printf'
 
 # a float and a double in one fadd
 -         add     sum_r, sum_r, w9
 +         fadd    d0, d0, s1
 22:25 `s1`
-`s1` holds a float and `d0` a double, and `fadd` works on one kind: `fcvt` turns one into the other, as in `fcvt d1, s1`.
+`s1` holds a float and `d0` a double, and `fadd` works on one kind: `fcvt` turns one into the other.
 server: operand mismatch -- `fadd d0,d0,s1'
 
 # a string without its closing quote
@@ -360,24 +343,19 @@ server: operand mismatch -- `fadd d0,d0,s1'
 + fmt:    .string "sum = %d\n
 7:17 `"sum = %d\n`
 This text has no closing quote: put a `"` at its end, on the same line (`\n` stands for a new line in it).
-fix: `"sum = %d\n"`
 server: Warning: unterminated string; newline inserted
 
 # a comment with one slash
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20, 1             / the next number
-23:41 `/`
-A comment starts with two slashes: write `// the next number`.
-fix: `//`
-server: unexpected characters following instruction at operand 3 -- `add w20,w20,1/the next number'
+23:43 `the next number`
+`the next number` comes right after `1`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # a # after an instruction
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20, 1             # the next number
-23:41 `#`
-A comment starts with two slashes: write `// the next number`.
-fix: `//`
-server: unexpected characters following instruction at operand 3 -- `add w20,w20,1#the next number'
+23:43 `the next number`
+`the next number` comes right after `1`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # a comment that never ends
 -         add     w20, w20, 1             // the next number
@@ -392,9 +370,8 @@ server: Warning: end of file in multiline comment
 + define(N, 3)
 - loop:   cmp     w20, SIZE
 + loop:   cmp     w20, #N
-20:22 `#N`
-After a `#`, m4 puts nothing in for a name: write `N` without the `#`.
-fix: `N`
+20:23 `N`
+After a `#`, m4 puts nothing in for a name, and `N` is one.
 server: undefined symbol N used as an immediate value
 
 # DEFINE in capitals
@@ -409,289 +386,253 @@ server: unknown mnemonic `define' -- `define(sum_r, w19)'
 - define(sum_r, w19)
 + define (sum_r, w19)
 3:1 `define (sum_r, w19)`
-A `define` has its `(` right after the word and a `)` at the end: write `define(sum_r, w19)`.
-fix: `define(sum_r, w19)`
+A `define` has its `(` right after the word and a `)` at the end, as in `define(sum_r, w19)`.
 server: unknown mnemonic `define' -- `define (sum_r,w19)'
 
 # define without its comma
 - define(sum_r, w19)
 + define(sum_r w19)
-3:1 `define(sum_r w19)`
-A comma goes between the name and what it stands for: write `define(sum_r, w19)`.
-fix: `define(sum_r, w19)`
+3:1 `define`
+A comma goes between the name of a `define` and what it stands for, as in `define(sum_r, w19)`.
 
 # define without its closing bracket
 - define(sum_r, w19)
 + define(sum_r, w19
-3:1 `define(sum_r, w19`
-The bracket of this `define` is not closed: write `define(sum_r, w19)`.
-fix: `define(sum_r, w19)`
+3:1 `define`
+The bracket of this `define` is not closed: it goes as in `define(sum_r, w19)`.
 server: ERROR: end of file in argument list
 
 # curly quotes from a web page
 - fmt:    .string "sum = %d\n"
 + fmt:    .string “sum = %d\n”
-7:17 `“sum = %d\n”`
+7:17 `“`
 This is a curly quote from a web page or a PDF, which the assembler does not read. Type a plain `"` there.
-fix: `"sum = %d\n"`
 
 # a space from a web page
 -         mov     w20, 0
 +         mov     w20, 0
 17:21 ` `
 This is a space of another kind from a web page or a PDF, which the assembler does not read. Type a space with the space bar there.
-fix: ` `
 
 # code under .data
 -         .text
 - SIZE = 3
 + SIZE = 3
 13:9 `stp     fp, lr, [sp, -32]!`
-This instruction is under `.data`, where the data goes: write `.text` on a line above the first instruction.
+This instruction is under `.data`, where the data goes: `.text` goes on a line above the first instruction.
 
 # ret with a value
 -         ret
 +         ret     w0
 31:17 `w0`
-`w0` does not go after `ret`: what is in w0 is what a function gives back.
+`w0` does not go after `ret`: what a function gives back is what is in w0 or x0.
 server: operand mismatch -- `ret w0'
 
 # ret with another value
 -         ret
 +         ret     sum_r
 31:17 `sum_r`
-`sum_r` does not go after `ret`: a function gives back what is in w0, so put it there first, with `mov w0, sum_r`.
+`sum_r` does not go after `ret`: what a function gives back is what is in w0 or x0.
 server: operand mismatch -- `ret w19'
 
 # an address without its brackets
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, fp, x_s
 27:21 `fp`
-An address goes in square brackets: `[fp, x_s]` adds the number for this access, and `[fp], x_s` also moves `fp` by it, after the access.
-server: unexpected characters following instruction at operand 2 -- `ldr w1,x29,x_s'
+`fp` without brackets is read as a label: to load from the address in a register, put brackets round it, as in `[x1]`.
 
 # an address without its [
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, fp, x_s]
 27:21 `fp`
-The address has no opening bracket: write `ldr w1, [fp, x_s]`.
-fix: `[fp`
-server: unexpected characters following instruction at operand 2 -- `ldr w1,x29,x_s]'
+`fp` without brackets is read as a label: to load from the address in a register, put brackets round it, as in `[x1]`.
 
 # an epilogue without its [
 -         ldp     fp, lr, [sp], 32
 +         ldp     fp, lr, sp], 32
-30:25 `sp`
-The address has no opening bracket: write `ldp fp, lr, [sp], 32`.
-fix: `[sp`
-server: invalid addressing mode at operand 3 -- `ldp x29,x30,sp],32'
+30:9 `ldp     fp, lr, sp], 32`
+An address goes in square brackets, as in `ldp x0, x1, [sp, 16]` or, to move sp after it, `ldp x0, x1, [sp], 16`.
 
 # an address in round brackets
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, (fp, x_s)
 27:9 `ldr     w1, (fp, x_s)`
-An address goes in square brackets: write `ldr w1, [fp, x_s]`.
-fix: `ldr w1, [fp, x_s]`
+An address goes in square brackets, as in `ldr x0, [x1]` or `ldr x0, [x1, 8]`.
 
 # an address closed with a brace
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, [fp, x_s}
-27:29 `}`
-An address goes in square brackets: write `ldr w1, [fp, x_s]`.
-fix: `]`
-server: ']' expected at operand 2 -- `ldr w1,[x29,x_s}'
+27:21 `[`
+Unbalanced bracket in the address: count the `[` and `]` on this line. Pre-indexed forms end `]!`, and post-indexed forms close the `]` before the comma, as in `[x20], 8`.
 
 # an epilogue without its ]
 -         ldp     fp, lr, [sp], 32
 +         ldp     fp, lr, [sp, 32
-30:26 `sp`
-The address is not closed: `[sp, 32]` adds the number for this access, and `[sp], 32` also moves `sp` by it, after the access.
-server: ']' expected at operand 3 -- `ldp x29,x30,[sp,32'
+30:25 `[`
+Unbalanced bracket in the address: count the `[` and `]` on this line. Pre-indexed forms end `]!`, and post-indexed forms close the `]` before the comma, as in `[x20], 8`.
 
 # an epilogue cut off after its comma
 -         ldp     fp, lr, [sp], 32
 +         ldp     fp, lr, [sp],
-30:26 `sp`
-After `[sp],` goes the number that moves `sp`, as in `[sp], 16`; without one the comma goes too.
-server: invalid expression in the address at operand 3 -- `ldp x29,x30,[sp],'
+30:9 `ldp     fp, lr, [sp],`
+Nothing comes after the last comma.
 
 # a prologue without its ]
 - main:   stp     fp, lr, [sp, -32]!
 + main:   stp     fp, lr, [sp, -32!
-14:31 `32`
-The `]` goes before the `!`: write `stp fp, lr, [sp, -32]!`.
-fix: `32]`
-server: ']' expected at operand 3 -- `stp x29,x30,[sp,-32!'
+14:25 `[`
+Unbalanced bracket in the address: count the `[` and `]` on this line. Pre-indexed forms end `]!`, and post-indexed forms close the `]` before the comma, as in `[x20], 8`.
 
 # the ! inside the bracket
 - main:   stp     fp, lr, [sp, -32]!
 + main:   stp     fp, lr, [sp, -32!]
-14:33 `!]`
-The `!` goes after the `]`: write `stp fp, lr, [sp, -32]!`.
-fix: `]!`
+14:33 `!`
+A `!` goes only after a `]`: `[sp, -16]!` moves sp before the access, and `[sp], 16` after it.
 
 # an address cut off after its comma
 - main:   stp     fp, lr, [sp, -32]!
 + main:   stp     fp, lr, [sp,
-14:25 `[sp,`
-The address is not closed: a number and a `]` go after its comma, as in `[sp, 16]`.
-server: invalid expression in the address at operand 3 -- `stp x29,x30,[sp,'
+14:25 `[`
+Unbalanced bracket in the address: count the `[` and `]` on this line. Pre-indexed forms end `]!`, and post-indexed forms close the `]` before the comma, as in `[x20], 8`.
 
 # no comma before sxtw
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [x21, w20 sxtw 2]
-21:27 `w20`
-A comma is missing after `w20`: write `ldr w9, [x21, w20, sxtw 2]`.
-fix: `w20,`
-server: invalid use of 32-bit register offset at operand 2 -- `ldr w9,[x21,w20 sxtw 2]'
+21:31 `sxtw 2`
+`sxtw 2` comes right after `w20`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # an x index with sxtw
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [x21, x20, sxtw 2]
-21:27 `x20`
-`x20` is 64 bits, as an address is, and is not widened: it goes as `[x21, x20, lsl 2]`, and its w register as `[x21, w20, sxtw 2]`.
-server: invalid use of 64-bit register offset at operand 2 -- `ldr w9,[x21,x20,sxtw 2]'
+21:32 `sxtw`
+`sxtw` and uxtw widen a w register, and this index is an x one, as in `[x1, x2, lsl 3]`.
 
 # the last operand forgotten
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20             // the next number
 23:22 `w20`
-`add` takes three operands, and the last one is missing: a register or a number.
+`add` takes 3 operands, as in `add w0, w1, w2` or `add w0, w1, 4`.
 server: comma expected between operands at operand 3 -- `add w20,w20'
 
 # one of three registers forgotten
 -         add     sum_r, sum_r, w9
 +         mul     sum_r, w9
 22:24 `w9`
-`mul` takes three operands: a register is missing at the end, or, to change `sum_r` itself, write `mul sum_r, sum_r, w9`.
+`mul` takes 3 operands, as in `mul x0, x1, x2`.
 server: comma expected between operands at operand 3 -- `mul w19,w9'
 
 # cbz with a 0
 -         b.ge    done
 +         cbz     w20, 0, done
 20:22 `0`
-`cbz` compares with 0 by itself: write `cbz w20, done`.
+`cbz` takes 2 operands, as in `cbz w0, label`.
 server: unexpected characters following instruction at operand 2 -- `cbz w20,0,done'
 
 # cbz with another number
 -         b.ge    done
 +         cbz     w20, SIZE, done
 20:22 `SIZE`
-`cbz` compares with 0 and nothing else: write `cmp w20, SIZE`, then `b.eq done`.
+`cbz` takes 2 operands, as in `cbz w0, label`.
 server: unexpected characters following instruction at operand 2 -- `cbz w20,SIZE,done'
 
 # a full stop for a comma
 -         mov     w20, 0
 +         mov     w20. 0
-17:17 `w20.`
-A comma goes after `w20`, and no other mark: write `mov w20, 0`.
-fix: `w20,`
-server: comma expected between operands at operand 2 -- `mov w20. 0'
+17:20 `.`
+The `.` after `w20` does not belong there.
 
 # a semicolon for a comma
 -         add     sum_r, sum_r, w9
 +         add     sum_r, sum_r; w9
 22:29 `;`
-A `;` opens a comment, so the line ends before it: a comma goes there.
+A `;` opens a comment, so the line ends before it.
 server: comma expected between operands at operand 3 -- `add w19,w19'
 
 # a blank in a register's name
 -         add     sum_r, sum_r, w9
 +         add     sum _r, sum_r, w9
-22:17 `sum _r`
-A blank has come into `sum_r`: write it as one word.
-fix: `sum_r`
-server: expected a register or register list at operand 1 -- `add sum _r,w19,w9'
+22:21 `_r`
+`_r` comes right after `sum`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # a % before a register
 -         mov     w20, 0
 +         mov     %w20, 0
 17:17 `%w20`
-Another assembler has the `%` there, and this one does not: write `w20`.
-fix: `w20`
+The `%` before `w20` does not belong there.
 server: expected a register or register list at operand 1 -- `mov %w20,0'
 
 # a comment with --
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20, 1             -- the next number
-23:41 `--`
-A comment starts with two slashes: write `// the next number`.
-fix: `//`
-server: unexpected characters following instruction at operand 3 -- `add w20,w20,1--the next number'
+23:48 `next number`
+`next number` comes right after `the`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # a comment with nothing before it
 -         add     w20, w20, 1             // the next number
 +         add     w20, w20, 1             the next number
 23:41 `the next number`
-A comment starts with two slashes: write `// the next number`.
-server: unexpected characters following instruction at operand 3 -- `add w20,w20,1 the next number'
+`the next number` comes right after `1`: a comma goes between two operands, no blank inside a name, and `//` before a note.
 
 # a comment after a string
 - fmt:    .string "sum = %d\n"
 + fmt:    .string "sum = %d\n" the text
-7:30 `the text`
-A comment starts with two slashes: write `// the text`.
+7:9 `.string "sum = %d\n" the text`
+Text goes in double quotes, as in `.string "hi"`, and `//` before a note.
 server: junk at end of line, first unrecognized character is `t'
 
 # lo12 without its first colon
 -         ldr     x0, =fmt
 +         adrp    x0, fmt
 +         add     x0, x0, lo12:fmt
-27:25 `lo12`
-`:lo12:` has a colon on both sides: write `add x0, x0, :lo12:fmt`.
-fix: `:lo12`
-server: unexpected characters following instruction at operand 3 -- `add x0,x0,lo12:fmt'
+27:9 `add     x0, x0, lo12:fmt`
+`:lo12:` has a colon on both sides, as in `:lo12:label`.
 
 # lo12 in the adrp
 -         ldr     x0, =fmt
 +         adrp    x0, :lo12:fmt
 +         add     x0, x0, :lo12:fmt
-26:21 `:lo12:`
-`adrp` takes the name alone, and the `add` after it the `:lo12:`: write `adrp x0, fmt`.
-server: this relocation modifier is not allowed on this instruction at operand 2 -- `adrp x0,:lo12:fmt'
+26:9 `adrp`
+`adrp` cannot take :lo12: here: `adrp` and then `add` with `:lo12:` put the whole address in a register, and `adrp` works with that.
 
 # a sum as in C
 -         add     sum_r, sum_r, w9
 +         sum_r = sum_r + w9
 22:9 `sum_r = sum_r + w9`
-`sum_r` is a register, and an instruction gives it its value: write `add sum_r, sum_r, w9`.
+`sum_r` is a register, and an instruction such as `mov` or `add` gives it its value.
 server: symbol definition loop encountered at `w19'
 
 # += as in C
 -         add     w20, w20, 1             // the next number
 +         w20 += 1             // the next number
 23:9 `w20 += 1`
-`w20` is a register, and an instruction gives it its value: write `add w20, w20, 1`.
+`w20` is a register, and an instruction such as `mov` or `add` gives it its value.
 server: unknown mnemonic `w20' -- `w20 +=1'
 
 # define with a colon
 - define(sum_r, w19)
 + define(sum_r: w19)
-3:1 `define(sum_r: w19)`
-A comma goes between the name and what it stands for: write `define(sum_r, w19)`.
-fix: `define(sum_r, w19)`
+3:1 `define`
+A comma goes between the name of a `define` and what it stands for, as in `define(sum_r, w19)`.
 
 # define without its first bracket
 - define(sum_r, w19)
 + definesum_r, w19)
 3:1 `definesum_r, w19)`
-A `define` has its `(` right after the word and a `)` at the end: write `define(sum_r, w19)`.
-fix: `define(sum_r, w19)`
+A `define` has its `(` right after the word and a `)` at the end, as in `define(sum_r, w19)`.
 server: unknown mnemonic `definesum_r' -- `definesum_r, w19)'
 
 # define without brackets
 - define(sum_r, w19)
 + define sum_r, w19
 3:1 `define sum_r, w19`
-A `define` has its `(` right after the word and a `)` at the end: write `define(sum_r, w19)`.
-fix: `define(sum_r, w19)`
+A `define` has its `(` right after the word and a `)` at the end, as in `define(sum_r, w19)`.
 server: unknown mnemonic `define' -- `define sum_r,w19'
 
 # define cut off after its comma
 - define(sum_r, w19)
 + define(sum_r,
 3:1 `define`
-The bracket of this `define` is not closed: it takes a name and what the name stands for, as in `define(sum_r, w19)`.
+The bracket of this `define` is not closed: it goes as in `define(sum_r, w19)`.
 server: ERROR: end of file in argument list
 
 # define with two commas
@@ -699,35 +640,32 @@ server: ERROR: end of file in argument list
 + define(sum_r,, w19)
 16:17 `sum_r`
 `sum_r` stands for nothing: look at its `define` on line 3, which goes as in `define(sum_r, w19)`.
-server: unexpected comma after the mnemonic name `mov' -- `mov ,0'
 
 # #define as in C
 - define(sum_r, w19)
 + #define sum_r w19
 16:17 `sum_r`
-`sum_r` gets its meaning from C's `#define` on line 3, which is a comment here: it goes as `define(sum_r, w19)`.
+`sum_r` gets its meaning from C's `#define` on line 3, which is a comment here: m4 has `define(sum_r, w19)`.
 server: expected a register or register list at operand 1 -- `mov sum_r,0'
 
 # define of a number for a register
 - define(sum_r, w19)
 + define(sum_r, 19)
 16:17 `sum_r`
-The first operand of `mov` is the register its result goes to, and `19` is not one. `sum_r` stands for `19`: see its `define` on line 3.
+`19` is no register, and `mov` takes one there, as in `mov w0, w1` or `mov w0, 4`. A number or an address goes into a free register first. `sum_r` stands for `19`: see its `define` on line 3.
 server: expected a register or register list at operand 1 -- `mov 19,0'
 
 # a string without its opening quote
 - fmt:    .string "sum = %d\n"
 + fmt:    .string sum = %d\n"
-7:17 `sum`
-This text has no opening quote: put a `"` before `sum`.
-fix: `"sum`
+7:17 `sum = %d\n"`
+This text has no opening quote.
 
 # a string closed with a single quote
 - fmt:    .string "sum = %d\n"
 + fmt:    .string "sum = %d\n'
-7:28 `'`
-This text opens with a `"` and ends with a `'`: put a `"` there.
-fix: `"`
+7:17 `"sum = %d\n'`
+This text has no closing quote: put a `"` at its end, on the same line (`\n` stands for a new line in it).
 server: Warning: unterminated string; newline inserted
 
 # a string cut off
@@ -741,15 +679,13 @@ server: Warning: unterminated string; newline inserted
 -         mov     w20, 0
 +         mov     w20, "A"
 17:22 `"A"`
-A character goes in single quotes: write `mov w20, 'A'`.
-fix: `'A'`
-server: undefined symbol A used as an immediate value
+`"A"` is a text: a character goes in single quotes, as in `'A'`, and a text under `.data`.
 
 # mul of floating-point registers
 -         add     sum_r, sum_r, w9
 +         mul     d0, d0, d1
 22:9 `mul`
-`mul` works on whole numbers, and `fmul` on floating-point ones: write `fmul d0, d0, d1`.
+`mul` works on whole numbers, and `fmul` on floating-point ones: write `fmul`.
 fix: `fmul`
 server: expected an integer or vector register at operand 1 -- `mul d0,d0,d1'
 
@@ -780,74 +716,67 @@ server: undefined reference to `sqrtt'
 -         add     w20, w20, 1             // the next number
 +         add     i_r, j_r, 1             // the next number
 24:22 `j_r`
-There is no register called `j_r`. Did you mean `i_r`, on line 4? If `j_r` is to be another register, write a line such as `define(j_r, w22)` above.
+There is no register called `j_r`. Did you mean `i_r`, on line 4?
 server: expected a register at operand 2 -- `add w20,j_r,1'
 
 # a register's name nothing defines, where a number may go
 -         mov     w0, 0
 +         mov     w0, total_r
 29:21 `total_r`
-There is no `total_r` in this program. To give a register that name, write a line such as `define(total_r, w22)` above.
+There is no `total_r` in this program. A `define` above this line gives a register a name.
 server: undefined symbol total_r used as an immediate value
 
 # a name for an address that nothing defines
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [total_r]
 21:22 `total_r`
-There is no register called `total_r`. To give one that name, write a line such as `define(total_r, x22)` above.
+There is no register called `total_r`. A `define` above this line gives a register a name.
 server: invalid base register at operand 2 -- `ldr w9,[total_r]'
 
 # a name before a shift that nothing defines
 -         ldr     w1, [fp, x_s]
 +         add     x1, x21, total_r, lsl 2
 27:26 `total_r`
-There is no register called `total_r`. To give one that name, write a line such as `define(total_r, x22)` above.
-server: shift amount must be 0 or 12 at operand 3 -- `add x1,x21,total_r,lsl 2'
+There is no `total_r` in this program. A `define` above this line gives a register a name.
 
 # sp with one operand
 -         mov     fp, sp
 +         sub     sp, 16
 15:21 `16`
-`sub` takes the register for the result, and then two values: to change `sp` itself, write `sub sp, sp, 16`.
+`sub` takes 3 operands, as in `sub w0, w1, w2` or `sub w0, w1, 4`.
 server: expected an integer or stack pointer register at operand 2 -- `sub sp,16'
 
 # an index cut off after its comma
 -         ldr     w9, [x21, w20, sxtw 2]
 +         ldr     w9, [x21, w20,
-21:21 `[x21, w20,`
-The address is not closed: `sxtw` and a `]` go after its last comma, as in `[x1, w2, sxtw 2]`.
-server: shift expression expected at operand 2 -- `ldr w9,[x21,w20,'
+21:21 `[`
+Unbalanced bracket in the address: count the `[` and `]` on this line. Pre-indexed forms end `]!`, and post-indexed forms close the `]` before the comma, as in `[x20], 8`.
 
 # a name split before its equals sign
 - SIZE = 3
 + SI ZE = 3
-10:1 `SI ZE`
-A blank has come into `SIZE`: write it as one word.
-fix: `SIZE`
+10:1 `SI`
+There is no instruction called `SI` here. Check the spelling, or look it up in the instruction reference.
 server: unknown mnemonic `si' -- `si ZE=3'
 
 # a comma after an instruction's name
 -         b       loop
 +         b,      loop
-24:9 `b,`
-No comma goes after the instruction's name: write `b loop`.
-fix: `b`
+24:9 `b`
+No comma goes after the instruction's name.
 server: unexpected comma after the mnemonic name `b' -- `b, loop'
 
 # ldr of a number without its =
 -         mov     w20, 0
 +         ldr     w20, 5
 17:22 `5`
-`5` is a number and no address: write `ldr w20, =5` to put it in the register.
-server: immediate value must be a multiple of 4 at operand 2 -- `ldr w20,5'
+`5` is a number and no address: `ldr` puts a number in a register with an `=` before it, as in `ldr x0, =5000`.
 
 # an address in braces
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, {fp, x_s}
 27:9 `ldr     w1, {fp, x_s}`
-An address goes in square brackets: write `ldr w1, [fp, x_s]`.
-fix: `ldr w1, [fp, x_s]`
-server: invalid address at operand 2 -- `ldr w1,{x29,x_s}'
+The address is missing: it goes in square brackets, as in `[x1]`.
 
 # a word of m4 the playground does not have
 -         mov     w20, 0
@@ -864,8 +793,8 @@ There is no directive called `.include` here, though the server's assembler has 
 # a value given with equ
 - SIZE = 3
 + SIZE equ 3
-10:1 `SIZE equ 3`
-A name gets its value with an `=`: write `SIZE = 3`.
+10:1 `SIZE`
+There is no instruction called `SIZE`. The name of a line ends with a colon, as in `loop:`, and a number gets one with an `=`, as in `SIZE = 8`.
 server: unknown mnemonic `size' -- `size equ 3'
 
 # a label misspelt where it stands
@@ -905,5 +834,4 @@ server: unknown mnemonic `if' -- `if w20,SIZE'
 +         b.ge    doen
 29:9 `mvo`
 There is no instruction called `mvo`. Did you mean `mov`?
-fix: `mov`
 server: unknown mnemonic `mvo' -- `mvo w0,0'
