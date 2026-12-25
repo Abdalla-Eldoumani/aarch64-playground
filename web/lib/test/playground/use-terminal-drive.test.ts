@@ -18,7 +18,8 @@ import {
 /** The hub as the drive sees it. A test says what happened to the program
  *  (`isRunning`, `blocked`, `isHalted`, `error`, `programLoaded`), and each of
  *  them moves the activity as the hub moves it, so no test can put it in a
- *  state the hub never shows. */
+ *  state the hub never shows. A program that wants the terminal is running,
+ *  unless the test says that it stands. */
 type TerminalDriveMachine = DriveMachine & {
   isRunning: boolean;
   blocked: boolean;
@@ -30,6 +31,7 @@ function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDri
   let isHalted = false;
   let isLoaded = true;
   let error: string | null = null;
+  let isRaw = false;
   const machine: TerminalDriveMachine = {
     stdout: "",
     get activity() {
@@ -62,7 +64,14 @@ function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDri
       isLoaded = on;
       if (!on) activity = moved(activity, "replace");
     },
-    wantsTerminal: false,
+    get wantsTerminal() {
+      return isRaw;
+    },
+    set wantsTerminal(on) {
+      isRaw = on;
+      if (on) activity = moved(activity, "run");
+    },
+    stepCount: 0,
     get error() {
       return error;
     },
@@ -114,7 +123,6 @@ function foregroundOf(io: IO) {
 type Props = {
   wantsTerminal: boolean;
   blocked: boolean;
-  restoring: boolean;
   stdout: string;
   terminalTabActive: boolean;
 };
@@ -134,7 +142,6 @@ function setup(
       initialProps: {
         wantsTerminal: false,
         blocked: false,
-        restoring: false,
         stdout: "",
         terminalTabActive: false,
         ...initial,
@@ -144,7 +151,6 @@ function setup(
   const props: Props = {
     wantsTerminal: false,
     blocked: false,
-    restoring: false,
     stdout: "",
     terminalTabActive: false,
     ...initial,
@@ -178,6 +184,7 @@ async function halt(machine: TerminalDriveMachine, session: Promise<number | nul
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe("the blocked -> console jump", () => {
@@ -344,17 +351,37 @@ describe("attaching a session", () => {
     });
   });
 
-  it("lets a bookmark's restore come to its step before it takes the program over", async () => {
+  it("holds on until the page has heard of its run", async () => {
+    vi.useFakeTimers();
+    const machine = makeMachine({ run: vi.fn() });
+    const h = setup({}, machine);
+    act(() => void h.drive().driveForeground(makeIO() as TerminalProgramIO));
+    await act(() => vi.advanceTimersByTimeAsync(320));
+    expect(machine.run).toHaveBeenCalledTimes(1);
+    expect(h.drive().foregroundLive).toBe(true);
+    // Heard of now, and paused later.
+    machine.isRunning = true;
+    await act(() => vi.advanceTimersByTimeAsync(32));
+    machine.isRunning = false;
+    await act(() => vi.advanceTimersByTimeAsync(32));
+    expect(h.drive().foregroundLive).toBe(false);
+  });
+
+  it("lets go at once of a run that was over before its first look", async () => {
+    vi.useFakeTimers();
     const machine = makeMachine({ wantsTerminal: true });
-    const h = setup({ wantsTerminal: true, restoring: true }, machine);
+    machine.isRunning = false;
+    const h = setup({ wantsTerminal: true }, machine);
     const io = makeIO();
     act(() => h.drive().registerTermIO(io as TerminalProgramIO));
-    expect(io.setForeground).not.toHaveBeenCalled();
-    await h.update({ restoring: false });
-    expect(io.setForeground).toHaveBeenCalledTimes(1);
+    act(() => h.drive().requestTerminalRun());
     expect(machine.run).toHaveBeenCalledTimes(1);
-    machine.isHalted = true;
-    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    // The next breakpoint is four instructions on.
+    machine.isRunning = false;
+    machine.stepCount = 4;
+    await act(() => vi.advanceTimersByTimeAsync(32));
+    expect(h.drive().foregroundLive).toBe(false);
+    expect(io.sessionEnded).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a second drive while one owns the pane, and honours a held request after", async () => {
