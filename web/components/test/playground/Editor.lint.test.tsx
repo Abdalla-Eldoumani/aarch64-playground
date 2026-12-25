@@ -41,7 +41,7 @@ const fake = vi.hoisted(() => {
     createContextKey: () => ({ set: vi.fn() }),
     onMouseDown: vi.fn(),
     onDidDispose: vi.fn(),
-    deltaDecorations: vi.fn((_old: string[], _next: { options: { className?: string } }[]) => [] as string[]),
+    deltaDecorations: vi.fn((_old: string[], next: { range: object; options: { className?: string; inlineClassName?: string } }[]) => next.map((_, i) => `d${i}`)),
     layout: vi.fn(),
     revealLine: vi.fn(),
     revealLineInCenter: vi.fn(),
@@ -64,10 +64,17 @@ const fake = vi.hoisted(() => {
       setModelMarkers: vi.fn(),
       MouseTargetType: { GUTTER_GLYPH_MARGIN: 2 },
     },
-    MarkerSeverity: { Warning: 4 },
+    MarkerSeverity: { Info: 2, Warning: 4 },
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
     KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    Range: class {},
+    Range: class {
+      constructor(
+        readonly startLineNumber: number,
+        readonly startColumn: number,
+        readonly endLineNumber: number,
+        readonly endColumn: number,
+      ) {}
+    },
   };
   return {
     state,
@@ -185,6 +192,40 @@ describe("Editor lint markers", () => {
         expect.objectContaining({ startLineNumber: 2, endColumn: 12, message: "x0 is never read" }),
       ]),
     );
+  });
+
+  it("marks the text after a `;`, and colours it as the assembler read it", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "main: nop ; ret\n  nop ; b done\n  ret";
+    const rows = [{ line: 1, column: 11, runs: true }, { line: 2, column: 7, runs: false }];
+    const { rerender } = render(<Editor {...base} value={value} lintWarnings={rows} />);
+    await waitFor(() =>
+      expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(fake.model, "lint", [
+        expect.objectContaining({ severity: 2, startLineNumber: 1, startColumn: 11, message: expect.stringMatching(/runs as another statement/) }),
+        expect.objectContaining({ severity: 4, startLineNumber: 2, startColumn: 7, message: expect.stringMatching(/only a comment here/) }),
+      ]),
+    );
+    const colours = () =>
+      fake.editor.deltaDecorations.mock.calls.at(-1)![1].filter(({ options }) => options.inlineClassName?.startsWith("read-as-"));
+    // Only the second line's shape says something else than the assembler.
+    expect(colours().map(({ options }) => options.inlineClassName)).toEqual(["read-as-text", "read-as-keyword", "read-as-text", "read-as-comment"]);
+    expect(colours().at(-1)!.range).toEqual({ startLineNumber: 2, startColumn: 7, endLineNumber: 2, endColumn: 15 });
+
+    rerender(<Editor {...base} value={value} lintWarnings={[rows[0]]} />);
+    expect(colours()).toEqual([]);
+  });
+
+  it("marks the statement that is next on a line that holds several", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const props = { ...base, value: "main: nop ; ret", currentLine: 1 };
+    const { rerender } = render(<Editor {...props} currentSpan={[7, 10]} />);
+    const next = () =>
+      fake.editor.deltaDecorations.mock.calls.at(-1)![1].find(({ options }) => options.inlineClassName === "current-statement")?.range;
+    await waitFor(() => expect(next()).toMatchObject({ startColumn: 7, endColumn: 10 }));
+    rerender(<Editor {...props} currentSpan={[13, 16]} />);
+    expect(next()).toMatchObject({ startColumn: 13, endColumn: 16 });
+    rerender(<Editor {...props} />);
+    expect(next()).toBeUndefined();
   });
 
   it("words a frame check finding into a warning on its line", async () => {
