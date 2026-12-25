@@ -19,7 +19,7 @@ repository root.
 | A lesson's practice links and its previous and next buttons | `web/components/learn/LessonNav.tsx` |
 | Exercises (`/practice`): coding exercises, theory sets and frame drawings, each under its own heading | `web/app/(site)/practice/`, `web/components/practice/ExerciseIndex.tsx`, `ExerciseView.tsx`, `web/lib/content/exercises.ts`, `exercise-schema.ts`, `practice-topics.ts` |
 | Quizzes, fill-in-the-blank sets, and prediction sets | `web/components/practice/InteractiveExerciseView.tsx`, `QuizBlock.tsx`, `BlanksBlock.tsx`, `PredictionBlock.tsx`, `FeedbackAlert.tsx`, `web/lib/content/theory-answers.ts` |
-| Exercise checker (runs the program on the visible and hidden cases; no stored answer) | `web/lib/content/exercise-checker.ts` |
+| Exercise checker (runs the program on the visible and hidden cases, and checks each call to the program's own functions for its frame and registers; no stored answer) | `web/lib/content/exercise-checker.ts`, `web/lib/emulator/headless-run.ts`, `shared-registers.ts` |
 | Draw the frame: a program paused in one function, its frame drawn as the stack tab draws it with a number field for the size, each named slot's offset from fp, and the saved fp and lr; Check runs the program to the pause and marks each field right or wrong, a wrong one with its hint | `web/components/practice/FrameExerciseView.tsx`, `web/lib/content/frame-checker.ts`, `runToPause` in `web/lib/emulator/headless-run.ts` |
 | Saved answers, solved marks, and the progress file | `web/lib/playground/exercise-answers.ts`, `solved-state.ts` |
 | Reference (`/reference`) | `web/app/(site)/reference/`, `web/components/reference/`, `web/lib/content/reference-data.ts`, `pitfall-data.ts`, `pitfalls/` (one file of pitfall cards per group) |
