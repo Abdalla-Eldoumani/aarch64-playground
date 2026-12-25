@@ -544,7 +544,7 @@ The `.` after `w20` does not belong there.
 -         add     sum_r, sum_r, w9
 +         add     sum_r, sum_r; w9
 22:29 `;`
-A `;` opens a comment, so the line ends before it.
+A `;` ends the statement: a comma goes there.
 server: comma expected between operands at operand 3 -- `add w19,w19'
 
 # a blank in a register's name
