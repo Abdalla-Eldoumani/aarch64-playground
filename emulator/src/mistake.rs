@@ -610,17 +610,17 @@ impl<'a> Reader<'a> {
         let one_letter = old.len() == new.len() && old.find('_') == Some(1) && from(old, 1) == from(new, 1);
         // Nor is the rest of `mov x2, O_WRON;Y` a comment.
         let cut_off = from(self.raw, self.code.len()).starts_with(';');
-        // The line that gives the name its meaning is a comment: `// num1 = 5`,
-        // or `;ist1:` for `list1:`.
-        let in_comment = |(n, text): (usize, &str)| {
-            let slip = text.trim_start().strip_prefix(';').is_some_and(|rest| rest.starts_with(from(old, 1)));
-            n != self.line && (slip || parts(text).contains(&old))
-        };
-        let lost = (1..).zip(self.source.lines()).any(in_comment);
         // `.skip ,AX` for `.skip MAX`: the comma is the letter.
         let gap = self.operands().iter().any(|(start, end)| start == end);
+        // A slip in another line may have given the name its second meaning.
+        let twice = self.names.iter().filter(|name| name.text == new).count() > 1;
         let line = self.with(span, new);
-        if gap || !one || !mends(old, new) || self.glued(old).is_some() || one_letter || cut_off || lost || !says_something(&line) {
+        if gap || twice || !one || !mends(old, new) || self.glued(old).is_some() || one_letter || cut_off || !says_something(&line) {
+            return false;
+        }
+        // The slip is where the name gets its meaning, and this line is right. An
+        // instruction gets its nowhere.
+        if span.0 != self.start && (1..).zip(self.source.lines()).any(|(n, text)| n != self.line && has_broken(text, old)) {
             return false;
         }
         let table = std::mem::replace(&mut self.desk.lines, self.written.clone());
@@ -967,14 +967,20 @@ impl<'a> Reader<'a> {
     fn offer(&mut self, word: &str, names: Vec<Offer>, opening: &str, plain: &str) -> String {
         self.mark = self.find(word);
         let Some(span) = self.mark else { return self.as_written(plain) };
-        let all = names.len() <= TRIED;
+        let mut alone = names.len() <= TRIED;
         let mut fit: Vec<Offer> = Vec::new();
         for (rank, name, line) in names.into_iter().take(TRIED) {
-            if says_something(&self.with(span, &name)) && self.builds(span, &name) != Some(false) {
+            if self.builds(span, &name) == Some(false) {
+                continue;
+            }
+            // `cmp w9, w9` is not worth a question, and may be meant all the same.
+            if says_something(&self.with(span, &name)) {
                 fit.push((rank, name, line));
+            } else {
+                alone = false;
             }
         }
-        let alone = all && fit.len() == 1;
+        alone &= fit.len() == 1;
         let nearest = fit.iter().map(|(rank, ..)| *rank).min();
         fit.retain(|(rank, ..)| Some(*rank) == nearest);
         if fit.is_empty() || fit.len() > OFFERED {
@@ -1167,9 +1173,26 @@ fn is_part(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$')
 }
 
-/// Whether `new` is `old` as it was meant: spelt right, by its name here, or
-/// the same register in the other width. A number has only itself, and the
-/// digits of a word stay in it.
+/// Whether a line has `word`, whole or with a mark in place of one of its
+/// letters or between two: `// num1 = 5`, `;ist1:`, `define(nu,1, 5)`.
+fn has_broken(text: &str, word: &str) -> bool {
+    let letter = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let found = |a: &str, b: &str| {
+        !b.is_empty()
+            && text.match_indices(b).any(|(at, _)| {
+                let mut before = cut(text, (0, at)).chars();
+                let mark = before.next_back();
+                let ends = from(text, at + b.len()).chars().next();
+                let starts = before.as_str().strip_suffix(a).filter(|rest| !(rest.ends_with(letter) && !a.is_empty()));
+                !ends.is_some_and(letter) && !mark.is_some_and(letter) && starts.is_some()
+            })
+    };
+    (0..word.len()).any(|i| found(cut(word, (0, i)), from(word, i)) || found(cut(word, (0, i)), from(word, i + 1)))
+}
+
+/// Whether `new` is `old` as it was meant: one slip away or in other capitals,
+/// by its name here, or the same register in the other width. A number has only
+/// itself, and the digits of a word stay in it.
 fn mends(old: &str, new: &str) -> bool {
     let is_wide = |word: &str| word.starts_with(any_of("xX"));
     let digits = |word: &str| word.chars().filter(char::is_ascii_digit).collect::<String>();
@@ -1177,14 +1200,15 @@ fn mends(old: &str, new: &str) -> bool {
         || match (assembler::is_register(old), assembler::is_register(new)) {
             (true, true) => from(old, 1) == from(new, 1) && is_wide(old) != is_wide(new),
             (true, false) => false,
-            _ => digits(new).starts_with(&digits(old)) && !old.starts_with(|c: char| c.is_ascii_digit()) && apart(old, new, 2).is_some(),
+            _ if old.starts_with(|c: char| c.is_ascii_digit()) || !digits(new).starts_with(&digits(old)) => false,
+            _ => old.eq_ignore_ascii_case(new) || within(old.as_bytes(), new.as_bytes(), 1),
         }
 }
 
 /// Whether a line does something: it copies nothing to itself, and compares
-/// nothing with itself.
+/// nothing with itself. `fcmp d0, d0` asks whether d0 is a number.
 fn says_something(line: &str) -> bool {
-    let same = |marks: &[&str]| matches!(marks, ["mov" | "cmp" | "fmov" | "fcmp", a, ",", b] if a == b);
+    let same = |marks: &[&str]| matches!(marks, ["mov" | "cmp" | "fmov", a, ",", b] if a == b);
     !same(&parts(m4::after_labels(m4::strip_comment(line))))
 }
 
@@ -1387,10 +1411,18 @@ mod tests {
         let gap = record(&format!("MAX = 8\n{HEAD}ret\n        .bss\nbuf:    .skip   ,AX\n"));
         assert_eq!(gap.fix, None, "{}", gap.what);
         assert_eq!(fix("bl      prinf").as_deref(), Some("printf"));
-        for lost in ["// num1 = 5", "/* num1 = 5 */", ";um1:"] {
+        // The slip is in the line that gives the name its meaning.
+        for lost in ["// num1 = 5", "/* num1 = 5 */", ";um1:", "define(nu,1, 5)", "define(n um1, 5)", "num2 = 5", "NUM_1 = 5"] {
             let two = record(&format!("num2 = 3\n{lost}\n{HEAD}mov     x0, num1\n        ret\n"));
             assert_eq!(two.fix, None, "{lost}: {}", two.what);
         }
+        let two = record(&format!("num2 = 3\n{HEAD}mov     x0, num\n        ret\n"));
+        assert_eq!(two.fix.as_deref(), Some("num2"));
+        for far in ["O_RDONLY", "o_wronly"] {
+            let far = record(&format!("{far} = 3\n{HEAD}mov     x0, O_WRONL\n        ret\n"));
+            assert_eq!(far.fix, None, "{}", far.what);
+        }
+        assert_eq!(fix("fcmpp   d0, d0"), None, "`fcmp` or `fcmpe`");
         assert_eq!(fix("ldrb    x9, [x1]").as_deref(), Some("w9"));
         assert_eq!(fix("ldr     w9, [w1]").as_deref(), Some("x1"));
         assert_eq!(fix("mul     d0, d0, d1").as_deref(), Some("fmul"));
