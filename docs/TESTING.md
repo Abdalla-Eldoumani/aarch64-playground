@@ -208,6 +208,10 @@ about 30 seconds, when the connection goes: on Ctrl+C, a closed terminal, or a
 lost network. The script then looks once whether the folder is gone, and
 when it cannot see that, its last line names the folder to remove. Only a
 runner that is killed outright or a server that restarts can leave it behind.
+`web/lib/test/content/parity-runner.test.ts` holds the runner to this with a
+stand-in for ssh. It gives each run a home with nothing to lose and shuts it off
+from the rest of the machine, which takes Linux and root, so CI runs it and a
+test run on your machine skips it.
 
 Two runs are the same when they print the same, end the same way, and write the
 same files. What a program writes to its error output is not compared.
@@ -219,8 +223,9 @@ same files. What a program writes to its error output is not compared.
 - **A program that never ends** cannot be compared to its end: the playground
   stops it at a number of steps, and the server's run at 10 seconds. That proves
   only that neither ended, so it counts as the same for one program alone,
-  whose endless loop is its lesson (`ENDLESS` in the script). For any other it
-  is a difference.
+  whose endless loop is its lesson. `ENDLESS` in the script names it by the hash
+  of its text, so a change to it needs its new hash there. For any other it is a
+  difference.
 
 An example that waits for a person gets a session that comes out the same every
 time (`SESSIONS` in the script). `calc` and `two-sum` run their console face,
@@ -240,7 +245,9 @@ the way the entry says, such as with `-lm`, and has to run the same after that.
 for each program with a hash of its files, arguments, and input, and the
 verdict, which is `same`, `differs`, or `not yet read`. A difference the README
 lists carries the title of its entry, and an example with a session says how it
-was run.
+was run. A reference program or a pitfall is named by its place in its list, so
+when one is added or taken out, the lines after it change their names and keep
+the rest.
 
 `node scripts/parity-sweep.js --check` holds that file to the tree, in about a
 second, with no server. CI runs it on every pull request into `main`. It fails
