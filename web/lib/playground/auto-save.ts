@@ -120,10 +120,13 @@ export function useAutoSave(
         // One replaced since is listed already, and an undo costs nothing. No kept program goes for an example.
         const mayGo = !isShown || open.typed === "undone" ? "nothing" : open.site ? "copies" : "any";
         const stored = storeWork(savedAs(open), { open, mayGo, ...withTheirs(open) });
-        if (!stored && open.typed && !toldRef.current) onUnsaved();
-        toldRef.current = !stored;
+        if (!stored && open.typed && !toldRef.current) {
+          toldRef.current = true;
+          onUnsaved();
+        }
         // With no room now, leaving tries again.
         if (!stored) return;
+        toldRef.current = false;
         savedRef.current = open;
       }
       // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
