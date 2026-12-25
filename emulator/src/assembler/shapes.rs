@@ -352,6 +352,7 @@ impl Line<'_> {
             };
             return self.refuse("", 0, advice, &[]);
         }
+        self.ops.iter().try_for_each(|op| self.dotted(op))?;
         self.low12()?;
         self.one_case()?;
         match self.name.as_str() {
@@ -445,7 +446,7 @@ impl Line<'_> {
         self.ops.iter().take(named).enumerate().all(|(i, op)| {
             let address = op.strip_prefix('[').and_then(|op| op.trim_end_matches('!').strip_suffix(']'));
             let inside = address.filter(|_| Some(i) == memory).unwrap_or("[");
-            let ends = *op == "." || !op.ends_with(any_of(".!")) && !op.contains("! ") && runs_on(op).is_none();
+            let ends = *op == "." || !op.ends_with(any_of(".!#")) && !op.contains("! ") && runs_on(op).is_none();
             let value = ends && !op.contains(any_of("[]{}\":,")) && (self.name == "ldr" || !op.starts_with('='));
             value && (i > 1 || !is_modifier(op, false)) || inside.chars().all(|c| is_word(c) || ", #+-*'".contains(c))
         })
@@ -516,6 +517,18 @@ impl Line<'_> {
              before a note";
         let last = kept.rsplit(' ').next().unwrap_or(kept);
         self.refuse("", 0, advice, &[rest.trim_start_matches(any_of("/# ")), last])
+    }
+
+    /// A full stop after a register, a shift or a character, whatever the
+    /// instruction: `ldr x0. =fmt`, `add v0.4s. v1.4s, v2.4s`.
+    fn dotted(&self, op: &str) -> Result<(), EmuError> {
+        let known = |kept: &str| {
+            let kind = self.kind(kept);
+            let register = kind == Kind::Fp || kind.is_x().is_some() || parse_vec_operand(kept).is_some();
+            register || is_modifier(kept, true) || kept.ends_with('\'')
+        };
+        let mut ends = [op, op.split(' ').next().unwrap_or(op)].into_iter().filter_map(|text| text.strip_suffix('.'));
+        ends.find(|kept| known(kept)).map_or(Ok(()), |kept| self.stray(kept, "."))
     }
 
     /// A mark at the start of `rest` that goes nowhere: `[sp]. 32`.
@@ -959,7 +972,10 @@ impl Line<'_> {
                 self.refuse("", 0, advice, &[])?;
             }
             let plain = |part: &&str| !part.contains(':') && !is_modifier(part, true);
-            inside.split(',').map(str::trim).filter(plain).try_for_each(|part| self.ends(part))?;
+            for part in inside.split(',').map(str::trim).filter(plain) {
+                self.dotted(part)?;
+                self.ends(part)?;
+            }
             if after == "!" && !inside.contains(',') {
                 let advice = "a `!` moves the register by the number before it, as in `[sp, -16]!`, and there is none here";
                 self.refuse("missing offset in the pre-indexed address", i + 1, advice, &[])?;
