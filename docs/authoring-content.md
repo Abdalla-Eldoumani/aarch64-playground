@@ -268,11 +268,12 @@ broken program the reader fixes) add:
   It fails too when a call to one of the program's own functions breaks a
   rule of the stack or the registers: `sp` off a multiple of 16 at the call,
   a write over a saved `fp` or `lr`, or `fp` or one of `x19` to `x28` not
-  put back. Two kinds of change to `x19` to `x28` are only told as a note:
-  one to a register the whole program uses as one shared variable (some
-  function reads the value it finds there before it sets one, and another
-  uses the register too), and one no waiting function can lose by, since
-  none of them uses any of `x19` to `x28`.
+  put back. A change to one of `x19` to `x28` is only told as a note when
+  the whole program uses that register as one shared variable: the function
+  reads the value another function left there, or the program reads the new
+  value after the call, before anything sets it. The output is compared
+  first, so a function that destroys a value its caller still needs fails
+  on what the program prints.
   A failing case shows the reader its input and their own output, never
   the expected text.
 
