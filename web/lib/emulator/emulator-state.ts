@@ -1,7 +1,9 @@
 import type { RefObject } from "react";
+import type { Semicolon } from "@/lib/asm/statements";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
+import type { StatementSpan } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import type { ReplayFrame } from "@/lib/emulator/replay";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
@@ -44,8 +46,9 @@ export interface FrameCheckRow {
   names: string[];
 }
 
-/** One advisory lint row: a worded warning, or a frame check finding. */
-export type LintWarning = AssemblyError | FrameCheckRow;
+/** One advisory lint row: a worded warning, a frame check finding, or what
+ *  came of the text after a `;`. */
+export type LintWarning = AssemblyError | FrameCheckRow | Semicolon;
 
 /** The direct verdict of one assemble attempt, returned to tool callers
  *  (the terminal's gcc) so they never read error state that has not
@@ -54,6 +57,8 @@ export interface AssembleOutcome {
   success: boolean;
   error: string | null;
   errorLine: number | null;
+  /** What became of the text after each `;`, in words. */
+  notes?: string[];
 }
 
 export interface EmulatorState {
@@ -96,6 +101,9 @@ export interface EmulatorState {
    *  can say why a dot vanished. */
   droppedBreakpoints: number[];
   currentLine: number | null;
+  /** Where the next instruction stands on `currentLine`, on a line that holds
+   *  several statements; null on any other. */
+  currentSpan: StatementSpan | null;
   /** The library call the paused pc is inside, else null. When set,
    *  `currentLine` is the calling line, since the call's own steps run no
    *  line the student wrote. Null mid-run, where calls pass too fast to
@@ -115,8 +123,7 @@ export interface EmulatorState {
   /** "line 16", or "ui.s line 269" in a helper file: the line holding the
    *  instruction at `addr` in the program last assembled, else null. */
   lineLabel: (addr: number) => string | null;
-  /** The same lines as places (file, line, text), and back from a line the
-   *  machine reported to its first instruction: the frames view's cards
+  /** The same lines as places (file, line, text): the frames view's cards
    *  quote the instruction and name its function. */
   programLines: ProgramLines;
   /** The clobber note rows the latest snapshot brought (`take_clobber_notes`
