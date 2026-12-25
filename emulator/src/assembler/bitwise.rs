@@ -203,15 +203,10 @@ fn encode_log_imm(ops: &[&str], opc: u32, ln: usize) -> Result<u32, EmuError> {
 /// The refusal of a number no logical instruction can hold, in GAS's words.
 fn not_a_pattern(name: &str, ops: &[&str], ln: usize) -> EmuError {
     let number = ops[ops.len() - 1].trim_start_matches('#');
-    let spare = spare_register(ops, parse_register(ops[0], ln).is_ok_and(|(_, x)| x));
-    let mut advice = format!(
-        "{name} takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and {number} is not one: put it \
-         in a register first, with `ldr {spare}, ={number}`, and use that"
+    let advice = format!(
+        "`{name}` takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and `{number}` is not one: it goes \
+         into a free register first, with `ldr` and an `=`"
     );
-    // With a register last, no logical instruction writes sp.
-    if is_sp_name(ops[0]) {
-        advice.push_str(&format!(", with the result in it too, then `mov {}, {spare}`", ops[0]));
-    }
     gas_refusal(ln, &format!("immediate out of range at operand {}", ops.len()), name, ops, &advice)
 }
 
@@ -407,7 +402,7 @@ mod tests {
     fn bic_takes_a_number_and_mvn_does_not() {
         assert_eq!(assemble("BIC X0, X1, #1").unwrap(), assemble("AND X0, X1, #-2").unwrap());
         rejects(assemble("BIC W0, W1, #5"), "immediate out of range at operand 3 -- `bic W0,W1,#5'");
-        rejects(assemble("MVN X0, #1"), "write `mov x9, 1`, then `mvn X0, x9`");
+        rejects(assemble("MVN X0, #1"), "`#1` is no register, and `mvn` takes one there");
         assert!(assemble("BIC X0, X1, X2, LSL #1").is_ok());
         assert!(assemble("MVN X0, X1, LSL #2").is_ok());
     }
@@ -573,7 +568,7 @@ mod tests {
         assert_eq!(x, 0x927F_F820);
         // A genuinely invalid pattern names the remedy.
         let err = assemble("AND W0, W1, #0x12345").unwrap_err();
-        assert!(err.to_string().contains("ldr w9, =0x12345"), "was: {err}");
+        assert!(err.to_string().contains("`0x12345` is not one"), "was: {err}");
     }
 
     // -- sign / zero extension --
@@ -621,7 +616,7 @@ mod tests {
             assert_eq!(encode_line(src, 0, &labels, 1).unwrap(), want, "{src}");
         }
         let err = encode_line("uxtw x0, x0", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("write `uxtw x0, w0`"), "{err}");
+        assert!(err.contains("write `w0`"), "{err}");
         let source = r#"
             MOV X1, #-1
             UXTW X2, W1
