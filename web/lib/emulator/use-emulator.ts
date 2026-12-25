@@ -5,13 +5,13 @@ import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
 import { at, clobberNoteTexts, place, wipedFault } from "@/lib/emulator/clobber-note";
 import { buildDisassembly, listingLength, type DecodedInstruction } from "@/lib/emulator/disassembly";
 import { detectHostedMode } from "@/lib/emulator/emulator";
-import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type {
   AssembleOutcome,
   AssemblyError,
   EmulatorState,
+  KeptFiles,
   StepTarget,
 } from "@/lib/emulator/emulator-state";
 import {
@@ -202,7 +202,7 @@ export function useEmulator(start = true): EmulatorState {
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [hostedMode, setHostedMode] = useState(false);
   const [vfsFiles, setVfsFiles] = useState<string[]>([]);
-  const filesTapRef = useRef<((files: WrittenFile[]) => void) | null>(null);
+  const keptFilesRef = useRef<KeptFiles | null>(null);
   const [savedStates, setSavedStates] = useState<string[]>([]);
   // Most-recent snapshot's `(addr, len)` writes. Drives memory-cell
   // diff highlighting in the replay scrubber and MemoryPanel. Cleared
@@ -310,7 +310,7 @@ export function useEmulator(start = true): EmulatorState {
     setExitCode(snap.exitCode);
     setCanStepBack(snap.canStepBack);
     setVfsFiles(snap.vfsFiles);
-    if (snap.writtenFiles) filesTapRef.current?.(snap.writtenFiles);
+    if (snap.writtenFiles) keptFilesRef.current?.wrote(snap.writtenFiles);
     setSavedStates(snap.savedStates);
     if (snap.stdoutDelta) appendStdout(snap.stdoutDelta);
     if (snap.stderrDelta) appendStderr(snap.stderrDelta);
@@ -510,8 +510,10 @@ export function useEmulator(start = true): EmulatorState {
       // Run) can await it. Only the editor's assemble marks that button busy;
       // a terminal build did not come from it.
       if (surfaceErrors) setIsAssembling(true);
-      return backend
-        .assemble(source, args)
+      const filesReady = keptFilesRef.current?.ready();
+      const assembled = backend.assemble(source, args);
+      const epoch = backend.epoch;
+      return assembled
         .then(async ({ result }): Promise<AssembleOutcome> => {
           if (!result.success) {
             // A non-positive line means "no line available" (a few linker
@@ -574,6 +576,9 @@ export function useEmulator(start = true): EmulatorState {
           );
           const layout = await backend.frameLayout().catch(() => null);
           setFrameLayout((frameLayoutRef.current = layout));
+          await filesReady;
+          // A reset, a load or another assemble has the machine by now.
+          if (backend.epoch !== epoch) return { success: false, error: null, errorLine: null };
           markProgramLoaded(true);
           return { success: true, error: null, errorLine: null };
         })
@@ -1030,7 +1035,7 @@ export function useEmulator(start = true): EmulatorState {
       exitCode,
       hostedMode,
       vfsFiles,
-      filesTapRef,
+      keptFilesRef,
       assemble,
       assembleForTool,
       step,

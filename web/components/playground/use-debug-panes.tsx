@@ -42,6 +42,7 @@ export function useDebugPanes({
   loadProgramWithConfirm,
   stageVfsFile,
   workingFiles,
+  notKept,
   delivery,
   fpValue,
   frameSlots,
@@ -67,6 +68,8 @@ export function useDebugPanes({
 > & {
   /** A program delivery that asks first when it would replace edits or checks. */
   loadProgramWithConfirm: (payload: HandoffPayload) => boolean;
+  /** The names of the files programs wrote that found no room. */
+  notKept: string;
   /** Bumped on every program delivery, so the checks panel starts fresh. */
   delivery: number;
   fpValue: number;
@@ -140,6 +143,17 @@ export function useDebugPanes({
         terminalOwnedFrom={terminalOwnedFrom}
         exitCode={emu.exitCode}
         vfsFiles={emu.vfsFiles}
+        filesNote={
+          <>
+            {notKept && (
+              <p>
+                Not kept for the next run: {notKept}. The playground keeps the 16 files that programs wrote last, 1
+                MiB together. A larger file stays as it was before this run.
+              </p>
+            )}
+            <p>Files stay for later runs. To remove one, type rm and its name in the terminal.</p>
+          </>
+        }
         pushStdin={emu.pushStdin}
         onInputSent={emu.resumeAfterInput}
         closeStdin={emu.closeStdin}

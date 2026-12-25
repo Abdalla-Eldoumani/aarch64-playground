@@ -293,6 +293,7 @@ export function EmbeddableCore({
     removeVfsFile,
     seedFromPayload,
     workingFiles,
+    readHome,
   } = useWorkingSet({
     isHome: chrome === "full",
     startStdin,
@@ -357,7 +358,7 @@ export function EmbeddableCore({
       main: source,
       extras: extraFiles,
     });
-    if (ok) await applySeeds();
+    if (ok) applySeeds();
     return ok;
   }, [
     source,
@@ -920,6 +921,7 @@ export function EmbeddableCore({
         stageVfsFile={stageVfsFile}
         removeVfsFile={removeVfsFile}
         workingFiles={workingFiles}
+        readHome={readHome}
         writtenRef={writtenRef}
         fromShare={fromShare}
         onOpenCommandPalette={onOpenCommandPalette}

@@ -129,6 +129,7 @@ export interface FullChromeSurfaceProps {
   stageVfsFile: WorkingSet["stageVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
   workingFiles: WorkingSet["workingFiles"];
+  readHome: WorkingSet["readHome"];
   writtenRef: WorkingSet["writtenRef"];
   /** A share-link boot: raises the banner over the header band. */
   fromShare?: boolean;
@@ -176,6 +177,7 @@ export function FullChromeSurface({
   stageVfsFile,
   removeVfsFile,
   workingFiles,
+  readHome,
   writtenRef,
   fromShare,
   onOpenCommandPalette,
@@ -282,20 +284,18 @@ export function FullChromeSurface({
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
   useEffect(followOtherTabs, []);
-  // What programs write is kept for the next run, and listed before the first.
-  const { filesTapRef, isLoaded } = emu;
+  // What programs write is kept for the next run.
+  const { keptFilesRef } = emu;
+  const [notKept, setNotKept] = useState("");
   useEffect(() => {
-    const files = keepWrittenFiles(emuRef, workingFiles);
+    const files = keepWrittenFiles(emuRef, workingFiles, readHome, setNotKept);
     writtenRef.current = files;
-    filesTapRef.current = files.wrote;
+    keptFilesRef.current = files;
     return () => {
       writtenRef.current = null;
-      filesTapRef.current = null;
+      keptFilesRef.current = null;
     };
-  }, [emuRef, workingFiles, writtenRef, filesTapRef]);
-  useEffect(() => {
-    if (isLoaded) void writtenRef.current?.putBack();
-  }, [isLoaded, writtenRef]);
+  }, [emuRef, workingFiles, readHome, writtenRef, keptFilesRef]);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.
@@ -641,6 +641,7 @@ export function FullChromeSurface({
     loadProgramWithConfirm,
     stageVfsFile,
     workingFiles,
+    notKept,
     delivery,
     fpValue,
     frameSlots,
@@ -693,10 +694,14 @@ export function FullChromeSurface({
   // The bug-report snapshot, gathered when its dialog opens rather than per
   // render: it reads memory and the virtual files out of the machine, which
   // the toolbar must not have to hold. Lines the machine reports count in the
-  // assembled layout; the program it carries is the one on screen.
+  // assembled layout; the program it carries is the one on screen. A student
+  // sends it to someone, so what earlier runs left in the folder stays out.
   const buildDiagnostic = () =>
     collectDiagnostic({
-      machine: emuRef.current,
+      machine: {
+        ...emuRef.current,
+        vfsFiles: emuRef.current.vfsFiles.filter((name) => !writtenRef.current?.isFromBefore(name)),
+      },
       workspace: { main: source, extras: extraFiles },
       assembled: assembledLayout,
       args: argsText,

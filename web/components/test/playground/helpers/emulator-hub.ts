@@ -52,7 +52,7 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     exitCode: null,
     hostedMode: false,
     vfsFiles: [],
-    filesTapRef: { current: null },
+    keptFilesRef: { current: null },
     assemble: vi.fn(async () => true),
     assembleForTool: vi.fn(async () => ({
       success: true,

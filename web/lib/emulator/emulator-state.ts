@@ -57,6 +57,15 @@ export interface AssembleOutcome {
   errorLine: number | null;
 }
 
+/** What the full playground does with the files programs write. */
+export interface KeptFiles {
+  /** Told each file the program writes, as it is once written. */
+  wrote: (files: WrittenFile[]) => void;
+  /** Resolves once the page holds the files the next run finds, or has
+   *  waited long enough for the browser's store. */
+  ready: () => Promise<void>;
+}
+
 export interface EmulatorState {
   isLoaded: boolean;
   loadError: string | null;
@@ -147,8 +156,9 @@ export interface EmulatorState {
   exitCode: number | null;
   hostedMode: boolean;
   vfsFiles: string[];
-  /** Told each file the program writes, as it is once written. */
-  filesTapRef: RefObject<((files: WrittenFile[]) => void) | null>;
+  /** Filled in by the full playground. A program counts as loaded only once
+   *  `ready` has resolved, so no run starts before its files can be there. */
+  keptFilesRef: RefObject<KeptFiles | null>;
   /** Resolves true on a successful assemble, false on any failure, so
    *  callers can chain work (input seeding, run) on a loaded program.
    *  `workspace` is the files `source` joins, when it joins more than one:
