@@ -246,6 +246,14 @@ it.each([0, 1])("keeps a list cleared that the other tab writes to in the same m
   expect([...marksIn(store.get(KEY.current)!)]).toEqual(["M4"]);
 });
 
+it("follows the others once, though the page asks for it each time the playground opens", async () => {
+  const tab = await openTab(0, program("M0"));
+  const followers = tab.listeners.length;
+  const { followOtherTabs } = await import("@/lib/playground/two-tabs");
+  inTab(tab, followOtherTabs);
+  expect(tab.listeners).toHaveLength(followers);
+});
+
 /** Whether the store has one program's main.asm beside another's file, as between the two halves of a write. */
 const isHalf = () => [...marksIn(store.get(KEY.current)!)].slice(-1)[0] !== [...marksIn(store.get(KEY.files)!)][0];
 
