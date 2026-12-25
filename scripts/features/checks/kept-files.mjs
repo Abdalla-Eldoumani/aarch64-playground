@@ -255,7 +255,7 @@ export default (check) => {
     await where.press(page, "run");
     await is(() => where.output(page), "made 17\n", "the run");
     await has(() => where.consoleText(page), "Not kept for the next run: a.", "the file written first");
-    await has(() => where.consoleText(page), "To remove one, type rm and its name in the terminal.", "how to remove one");
+    await has(() => where.consoleText(page), "(to remove one, type rm and its name in the terminal)", "how to remove one");
   });
 
   check("the report of a run holds no file that another program left there", { ...NEW, open: { source: tally("private.txt") } }, async ({ page, link, where }) => {
