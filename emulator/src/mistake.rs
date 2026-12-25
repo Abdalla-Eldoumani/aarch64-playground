@@ -945,7 +945,10 @@ impl<'a> Reader<'a> {
         let mut look = |rare: usize, name: &str, line| {
             let Some(apart) = apart(word, name, reach(word)) else { return };
             if name != word && near.iter().all(|(_, other, _)| other != name) {
-                near.push((2 * apart + rare, name.to_string(), line));
+                // Put in order here: a sort of its own is 4 kB of the wasm.
+                let rank = 2 * apart + rare;
+                let at = near.iter().take_while(|(before, ..)| *before <= rank).count();
+                near.insert(at, (rank, name.to_string(), line));
             }
         };
         for name in self.names.iter().filter(|name| kinds.contains(&name.kind) && name.line != self.line) {
@@ -958,7 +961,6 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        near.sort_by_key(|(rank, ..)| *rank);
         near
     }
 
