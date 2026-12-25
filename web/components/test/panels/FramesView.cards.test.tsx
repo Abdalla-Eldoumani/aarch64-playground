@@ -41,10 +41,6 @@ function machine(source: string) {
       const line = lineOf(addr);
       return line == null ? null : { file: null, line, text: text[line - 1] };
     },
-    lineAddr: (line) => {
-      for (let i = 0; i + 1 < map.length; i += 2) if (map[i + 1] === line) return map[i];
-      return null;
-    },
   };
   const frameLayout = { numbers: Array.from(emu.frame_layout()), names: emu.frame_names() };
   let notes: number[] = [];
