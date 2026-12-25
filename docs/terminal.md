@@ -85,7 +85,8 @@ VFS is your home directory: uploads, redirect outputs, and loaded example
 fixtures persist in your browser (IndexedDB) across reloads, route changes,
 and closed tabs, and they survive re-assembling. A file a program writes
 stays too, for the next run of any program and in every tab: the 16 written
-last, 1 MiB together. If a program writes over an upload, a redirect output or
+last, 1 MiB together. The console tab names each one that is not kept. If a
+program writes over an upload, a redirect output or
 a fixture, the next run gets the file back as you put it there. `rm` removes a
 file for good. Embedded lesson and exercise players stay session-only
 sandboxes.
