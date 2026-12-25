@@ -52,10 +52,10 @@ export default (check) => {
   check("an undo that brings a program back into a full store does not say that typing is not saved", { ...NEW, open: { source: ADD2 } }, async ({ page, where }) => {
     await where.caretOn(page, 1);
     // Longer than the example, so what the example leaves free is too little for it.
-    await where.insert(page, `// ${"typed ".repeat(4000)}\n`);
+    await where.insert(page, "// typed by me\n".repeat(300));
     await page.waitForTimeout(900);
     await where.loadExample(page, "find max");
-    await until(() => where.source(page), (text) => !text.includes("typed typed"), "the example", "open");
+    await until(() => where.source(page), (text) => !text.includes("typed by me"), "the example", "open");
     await page.waitForTimeout(900);
     await fill(page);
     await where.caretOn(page, 1);
@@ -63,7 +63,7 @@ export default (check) => {
     await until(async () => {
       await page.keyboard.press(undo);
       return where.source(page);
-    }, (text) => text.includes("typed typed"), "Ctrl+Z", "the program back");
+    }, (text) => text.includes("typed by me"), "Ctrl+Z", "the program back");
     await page.waitForTimeout(1500);
     await silent(page, "with nothing typed");
   });
