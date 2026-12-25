@@ -190,6 +190,8 @@ export interface EmulatorState {
   /** Why the last step over, step out or run to cursor stopped, until the
    *  machine moves again. */
   stopReason: string | null;
+  /** What the last assemble said in the console, for a screen reader. */
+  assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
   toggleBreakpoint: (line: number) => void;

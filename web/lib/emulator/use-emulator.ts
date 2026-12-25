@@ -182,6 +182,9 @@ export function useEmulator(start = true): EmulatorState {
   // the next stop can tell it repeats them.
   const [stop, setStop] = useState<string | null>(null);
   const [stopAt, setStopAt] = useState(-1);
+  // Until the next assemble, or a stop: the one place that says both would
+  // say these again after the stop's words go.
+  const [assembleSaid, setAssembleSaid] = useState<string | null>(null);
   const programLines = useMemo<ProgramLines>(
     () => ({ linePlace: (addr) => placeOf(lineMapRef.current, workspaceRef.current)(addr) }),
     [],
@@ -468,6 +471,7 @@ export function useEmulator(start = true): EmulatorState {
         // the terminal reports its own program's output as a delta instead.
         setStepCount(0);
         clearScrollback();
+        setAssembleSaid(null);
       } else {
         // The build still resets the machine's display counters to zero,
         // and a zeroed counter would unprint that reading. Reclassifying
@@ -515,7 +519,10 @@ export function useEmulator(start = true): EmulatorState {
         .then(async ({ result }): Promise<AssembleOutcome> => {
           // Few programs have text after a `;`, so the words load with the first.
           const notes = result.semicolons && (await semicolonWords(result.semicolons, workspace));
-          if (surfaceErrors && notes) appendNotes(notes);
+          if (surfaceErrors && notes) {
+            appendNotes(notes);
+            setAssembleSaid(notes.join(" "));
+          }
           if (!result.success) {
             // Line 0 means "no line available" (a few linker errors); Monaco
             // clamps a 0 range to line 1, which paints the error onto an
@@ -857,6 +864,7 @@ export function useEmulator(start = true): EmulatorState {
         else if (said) {
           setStop(saying(said.text));
           setStopAt(at);
+          setAssembleSaid(null);
         }
         return said?.text ?? null;
       }
@@ -889,6 +897,7 @@ export function useEmulator(start = true): EmulatorState {
           if (pc != null) return run({ until: { pc }, target });
           setStop(saying(`line ${target} has no instruction to stop at`));
           setStopAt(stepCountRef.current);
+          setAssembleSaid(null);
           return null;
         }
         if (!snap?.frames) return null;
@@ -932,6 +941,7 @@ export function useEmulator(start = true): EmulatorState {
     // until the next assemble re-derives both.
     setCurrentLine(null);
     clearScrollback();
+    setAssembleSaid(null);
     setStepCount(0);
     markProgramLoaded(false);
     resetReplayHistory();
@@ -1044,6 +1054,7 @@ export function useEmulator(start = true): EmulatorState {
       run,
       runUntil,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
+      assembleSaid,
       pause,
       reset,
       toggleBreakpoint,
