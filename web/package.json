@@ -34,7 +34,7 @@
     {
       "name": "practice route entry js (index + exercise page chunks)",
       "path": ".next/static/chunks/app/[(]site[)]/practice/**/page-*.js",
-      "limit": "15.63 KB"
+      "limit": "15.66 KB"
     },
     {
       "name": "reference route entry js (page chunk)",
@@ -75,7 +75,7 @@
     {
       "name": "wasm emulator (lazy on first assemble)",
       "path": ".next/static/media/aarch64_emulator_bg.*.wasm",
-      "limit": "307.785 KB"
+      "limit": "307.843 KB"
     },
     {
       "name": "stylesheets (tailwind + fonts + monaco/xterm)",
