@@ -206,34 +206,51 @@ function hiddenMiss(check: HiddenCaseCheck): string {
   }
 }
 
+/** The earlier hidden case that failed on the very same broken rule, or -1: its words are said once. */
+function sameRuleAs(checks: HiddenCaseCheck[], index: number): number {
+  const { miss, detail } = checks[index];
+  const first = checks.findIndex((check) => check.miss === miss && check.detail === detail);
+  return miss === "calls" && first < index ? first : -1;
+}
+
 /** Where the hidden cases stand for the current check. */
 type HiddenState =
   | { status: "idle" }
   | { status: "waiting" }
   | { status: "running" }
   | { status: "failed" }
-  | { status: "done"; checks: HiddenCaseCheck[]; notes: string[] };
+  | { status: "done"; checks: HiddenCaseCheck[]; shared: SharedRegister[] };
 
-/** Every hidden case graded, and what each register left changed with an excuse did, once. */
+/** A register the whole program uses as one variable, and the note that says so. */
+type SharedRegister = [register: number, note: string];
+
+/**
+ * Every hidden case graded, and the registers the program shares between its
+ * functions. Those are told only when every case passes: a function that
+ * destroys what its caller needs leaves a register that reads like a shared
+ * one, and only right results tell the two apart.
+ */
 async function runHiddenCases(
   source: string,
   cases: HiddenCase[],
-): Promise<{ checks: HiddenCaseCheck[]; notes: string[] }> {
+): Promise<{ checks: HiddenCaseCheck[]; shared: SharedRegister[] }> {
   const [{ runHeadless, withHeadlessMachine }, { checkHiddenCase, frameNoteText }] = await Promise.all([
     import("@/lib/emulator/headless-run"),
     import("@/lib/content/hidden-checker"),
   ]);
   return withHeadlessMachine(async (machine) => {
     const checks: HiddenCaseCheck[] = [];
-    const notes = new Map<number | undefined, string>();
+    const shared = new Map<number, string>();
     for (const testCase of cases) {
       const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin, {}, true);
       checks.push(checkHiddenCase(testCase, outcome));
       for (const note of outcome.frameNotes) {
-        if (note.excuse && !notes.has(note.register)) notes.set(note.register, frameNoteText(note));
+        const { register } = note;
+        if (register !== undefined && !shared.has(register)) shared.set(register, frameNoteText(note));
       }
     }
-    return { checks, notes: [...notes.values()] };
+    // Where every case passes, each note is of a shared register: any other fails its case.
+    return { checks, shared: checks.every((check) => check.pass) ? [...shared] : [] };
   });
 }
 
@@ -351,8 +368,8 @@ export function ExerciseView({
     hiddenBusyRef.current = true;
     setHidden({ status: "running" });
     runHiddenCases(source, hiddenCases)
-      .then(({ checks, notes }) => {
-        setHidden({ status: "done", checks, notes });
+      .then(({ checks, shared }) => {
+        setHidden({ status: "done", checks, shared });
         setCheckCount((n) => n + 1);
         if (checks.every((check) => check.pass)) markSolved(exercise.slug);
       })
@@ -371,6 +388,7 @@ export function ExerciseView({
   }, [checkCount]);
 
   const hiddenChecks = hidden.status === "done" ? hidden.checks : [];
+  const shared = hidden.status === "done" ? hidden.shared : [];
   const allChecks = result ? [...result.results, ...result.structural, ...hiddenChecks] : [];
   const passingCount = allChecks.filter((check) => check.pass).length;
   const allPass =
@@ -450,6 +468,7 @@ export function ExerciseView({
             readOnly={false}
             onSourceChange={handleSourceChange}
             onCheck={handleCheck}
+            sharedRegisters={shared.map(([register]) => register)}
           />
         </div>
 
@@ -534,18 +553,20 @@ export function ExerciseView({
                     {!check.pass && (
                       <span className="text-[var(--danger)]">
                         {" "}
-                        ({caseInput(hiddenCases[index])}): {hiddenMiss(check)}
+                        ({caseInput(hiddenCases[index])}):{" "}
+                        {sameRuleAs(hiddenChecks, index) < 0
+                          ? hiddenMiss(check)
+                          : `it breaks the same rule as hidden input ${sameRuleAs(hiddenChecks, index) + 1}`}
                       </span>
                     )}
                   </span>
                 </div>
               ))}
-              {hidden.status === "done" &&
-                hidden.notes.map((note) => (
-                  <p key={note} className={RESULT_NOTE_CLASS}>
-                    note: {note}
-                  </p>
-                ))}
+              {shared.map(([register, note]) => (
+                <p key={register} className={RESULT_NOTE_CLASS}>
+                  note: {note}
+                </p>
+              ))}
               {allPass && (
                 <div className="flex items-center gap-3 px-4 py-2.5">
                   <CheckSquare pass />

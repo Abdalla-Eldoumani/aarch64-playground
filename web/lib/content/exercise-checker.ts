@@ -283,8 +283,8 @@ function evaluateStructural(assertion: StructuralAssertion, strippedSource: stri
  * out with sp off a multiple of 16. `fp` and `lr`: the write on line `at`
  * changed the saved fp or lr in the call's frame. `fpChanged` and `callee`:
  * the call came back to its call site with sp where it began but fp, or
- * x`register` (19 to 28), not as the call found it. A note with an `excuse`
- * is only told to the student and fails nothing.
+ * x`register` (19 to 28), not as the call found it. A register that is
+ * `shared` is only told to the student and fails nothing.
  */
 export interface FrameNote {
   kind: "sp" | "fp" | "lr" | "fpChanged" | "callee";
@@ -296,8 +296,8 @@ export interface FrameNote {
   /** The function holding the line that broke an `sp`, `fp` or `lr` rule. */
   by?: string;
   register?: number;
-  /** Why a changed register does not count (lib/emulator/shared-registers). */
-  excuse?: string;
+  /** The whole program uses the register as one variable (lib/emulator/shared-registers). */
+  shared?: true;
 }
 
 /**
@@ -321,8 +321,7 @@ export interface HiddenRunOutcome {
   /** False when the program wrote above main's entry sp, into its caller's frame. */
   frameIntact: boolean;
   /** Each stack rule a checked call broke, once, up to eight a run, then each
-   *  register left changed with an excuse; empty when the run did not collect
-   *  them. */
+   *  register the program shares; empty when the run did not collect them. */
   frameNotes: FrameNote[];
 }
 

@@ -13,7 +13,7 @@ import type { FrameNote, HiddenRunOutcome } from "@/lib/content/exercise-checker
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { parseLineMap, pcToSourceLineFromMap } from "@/lib/emulator/line-map";
 import { serverLast } from "@/lib/emulator/mistake";
-import { registerExcuses } from "@/lib/emulator/shared-registers";
+import { sharedRegisters } from "@/lib/emulator/shared-registers";
 import { decodeFrameLayout, decodeFrames, hex, type FrameRow } from "@/lib/emulator/stack-frames";
 import type { Workspace } from "@/lib/playground/file-map";
 
@@ -107,8 +107,8 @@ const MAX_FRAME_STOPS = 2_000;
 /**
  * Broken rules one run keeps. Their key already makes a call broken inside a
  * loop one note, so this bounds the list for a program that breaks the rules
- * in many places. An excused change is kept beside them, once a register, so
- * that none of them ever takes a broken rule's place.
+ * in many places. A register the program shares is kept beside them, once,
+ * so that none ever takes a broken rule's place.
  */
 const MAX_FRAME_NOTES = 8;
 
@@ -127,7 +127,7 @@ const KEPT = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
  * the stack may be stale and nothing more is noted. A stop that enters a call
  * keeps x19 to x28 and fp; the stop where that call comes back to its call
  * site with sp where it began compares them. shared-registers.ts says which
- * changes are excused. Null on a wasm build without the frames exports.
+ * changes the program shares. Null on a wasm build without the frames exports.
  */
 function watchFrames(machine: HeadlessMachine) {
   const start = machine.frames();
@@ -152,10 +152,10 @@ function watchFrames(machine: HeadlessMachine) {
       if (((word & RET_MASK) >>> 0) === RET) machine.setBreakpoint(fn.entry + at);
     }
   }
-  const excuseFor = registerExcuses(layout.functions, (pc) => program.get(pc) ?? null);
+  const isShared = sharedRegisters(layout.functions, (pc) => program.get(pc) ?? null);
 
   const broken = new Map<string, FrameNote>();
-  const excused = new Map<number, FrameNote>();
+  const shared = new Map<number, FrameNote>();
   const add = (note: FrameNote) => {
     const key = `${note.kind} ${note.fn} ${note.line} ${note.at} ${note.register}`;
     if (broken.size < MAX_FRAME_NOTES && !broken.has(key)) broken.set(key, note);
@@ -191,13 +191,12 @@ function watchFrames(machine: HeadlessMachine) {
         const { row, kept } = ended;
         const fn = nameOf(row.entry);
         const line = lineOf(row.callPc);
-        const callers = snapshot.frames.map((caller) => caller.entry);
+        const returns = [pc, ...snapshot.frames.map((waiting) => waiting.retAddr).reverse()];
         KEPT.forEach((register, i) => {
           if (machine.getRegister(register) === kept[i]) return;
-          if (register === 29) return add({ kind: "fpChanged", fn, line });
-          const excuse = excuseFor(register, callers);
-          if (!excuse) add({ kind: "callee", fn, line, register });
-          else if (!excused.has(register)) excused.set(register, { kind: "callee", fn, line, register, excuse });
+          if (register === 29) add({ kind: "fpChanged", fn, line });
+          else if (!isShared(register, row.entry, returns)) add({ kind: "callee", fn, line, register });
+          else if (!shared.has(register)) shared.set(register, { kind: "callee", fn, line, register, shared: true });
         });
       }
 
@@ -214,7 +213,7 @@ function watchFrames(machine: HeadlessMachine) {
         calls.push({ depth, row: inner, kept: KEPT.map((register) => machine.getRegister(register)) });
       }
     },
-    notes: () => [...broken.values(), ...excused.values()],
+    notes: () => [...broken.values(), ...shared.values()],
   };
 }
 

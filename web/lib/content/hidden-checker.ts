@@ -30,8 +30,8 @@ export function frameNoteText(note: FrameNote): string {
     case "callee":
       return (
         `${call}, changed x${note.register} and did not put it back. ` +
-        (note.excuse
-          ? `That is not counted: ${note.excuse}.`
+        (note.shared
+          ? `That is not counted: the whole program uses x${note.register} as one shared variable.`
           : "x19 to x28 are callee-saved: a function that uses one must save it first and put it back before it returns.")
       );
     default: {
@@ -45,7 +45,10 @@ export function frameNoteText(note: FrameNote): string {
  * Grade one hidden case. Beyond output and exit status, it fails an unbalanced
  * stack or a write into the caller's frame: real hardware punishes both later
  * (a misaligned sp at the next call, the caller's saved registers overwritten).
- * So does a frame note without an excuse, for the same reason.
+ * So does a frame note, for the same reason, unless it is of a register the
+ * program shares. The output comes first: a function that destroyed a value
+ * its caller needed leaves a register read like a shared one, and a wrong
+ * result behind it.
  */
 export function checkHiddenCase(testCase: HiddenCase, outcome: HiddenRunOutcome): HiddenCaseCheck {
   const missed = (miss: HiddenMiss, detail = ""): HiddenCaseCheck => ({ pass: false, miss, detail });
@@ -58,7 +61,7 @@ export function checkHiddenCase(testCase: HiddenCase, outcome: HiddenRunOutcome)
   }
   if (outcome.stackBalanced === false) return missed("stack");
   if (!outcome.frameIntact) return missed("frame");
-  const broken = outcome.frameNotes.find((note) => !note.excuse);
+  const broken = outcome.frameNotes.find((note) => !note.shared);
   if (broken) return missed("calls", frameNoteText(broken));
   return { pass: true, miss: null, detail: "" };
 }
