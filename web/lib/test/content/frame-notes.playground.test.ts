@@ -75,26 +75,26 @@ describe("the frame notes on the shipped exercises", () => {
     expect(changed).toEqual([]);
   });
 
-  it("fail the forgetful helper fixed with x20 as scratch on 3 of its 4 hidden cases once switched on", async () => {
+  it("fail the forgetful helper fixed with x20 as scratch on every hidden case once switched on", async () => {
     const exercise = codingExercise("the-forgetful-helper");
     const source = forgetfulWithX20();
     const note = { kind: "callee", fn: "double_it", line: 42, register: 20 };
-    // Its own input is noted too: 4 of the 5 runs. "0 0" leaves x20 as it was.
+    // Its own input is noted too, and "0 0", which leaves the 0 a run starts x20 with.
     expect((await run(source, runsOf(exercise)[0], true)).frameNotes).toEqual([note]);
     const checks = [];
     for (const testCase of exercise.hiddenCases ?? []) {
       expect(checkHiddenCase(testCase, await run(source, testCase)).pass).toBe(true);
       checks.push(checkHiddenCase(testCase, await run(source, testCase, true)));
     }
-    expect(checks.map((check) => check.miss)).toEqual([null, "calls", "calls", "calls"]);
-    expect(checks[1].detail).toMatch(/^double_it, called on line 42, changed x20 and did not put it back\. /);
+    expect(checks.map((check) => check.miss)).toEqual(["calls", "calls", "calls", "calls"]);
+    expect(checks[0].detail).toMatch(/^double_it, called on line 42, changed x20 and did not put it back\. /);
   });
 
   // Each starter fails on an earlier cause, which the notes leave first, case
   // by case. The leaky frame's call with sp off is to scanf, a
   // library call, which stops the run with a bus error, so nothing is noted.
   it.each([
-    ["the-forgetful-helper", { kind: "callee", fn: "double_it", line: 42, register: 19 }, 4, [null, "stdout", "stdout", "stdout"]],
+    ["the-forgetful-helper", { kind: "callee", fn: "double_it", line: 42, register: 19, shared: true }, 4, [null, "stdout", "stdout", "stdout"]],
     ["the-leaky-frame", null, 0, ["fault", "fault", "fault", "fault"]],
   ] as const)("note %s's starter and grade it as today", async (slug, note, noted, misses) => {
     const exercise = codingExercise(slug);
