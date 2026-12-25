@@ -708,6 +708,7 @@ export function FullChromeSurface({
       canStepBack={emu.canStepBack}
       onRunUntil={onRunUntil}
       stopReason={emu.stopReason}
+      assembleSaid={emu.assembleSaid}
       onRun={handleRun}
       onPause={emu.pause}
       onReset={restartProgram}
