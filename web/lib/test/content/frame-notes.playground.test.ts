@@ -1,9 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { checkHiddenCase, type HiddenRunOutcome } from "@/lib/content/exercise-checker";
+import type { HiddenRunOutcome } from "@/lib/content/exercise-checker";
 import type { HiddenCase, WriteExercise } from "@/lib/content/exercise-schema";
 import { loadAllExercises } from "@/lib/content/exercises";
+import { checkHiddenCase } from "@/lib/content/hidden-checker";
 import { EmulatorInstance } from "@/lib/emulator/emulator";
 import { runHeadless } from "@/lib/emulator/headless-run";
 import { parseArgs } from "@/lib/playground/args";
