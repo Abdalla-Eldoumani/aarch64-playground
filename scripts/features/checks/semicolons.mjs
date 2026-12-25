@@ -96,6 +96,12 @@ export default (check) => {
     if (/x9/.test(words)) throw new Error(`x9 has nothing to do with it: ${words}`);
   });
 
+  check("a misspelt name beside another statement is the only word marked, with what was meant", { ...NEW, at: ["wide", "phone"], open: { source: program("mvo w1, 3 ; add w1, w1, 4") } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await has(() => where.problem(page), "There is no instruction called mvo. Did you mean mov?", "what was meant");
+    await is(() => where.wrongWord(page), "mvo", "the word under the wavy line");
+  });
+
   check("gcc in the terminal says what became of the text after a ;", { ...NEW, open: { source: SECOND } }, async ({ page, where }) => {
     await where.uploadFile(page, { name: "count.s", mimeType: "text/plain", buffer: Buffer.from(NOTE) });
     await where.shell(page, "gcc count.s -o count");
