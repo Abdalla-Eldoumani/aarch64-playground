@@ -1573,7 +1573,7 @@ mod tests {
         assert_eq!(server("", "bl      prinf ; a note"), None);
         assert!(server("", "mvo     x0, 5 ; a note").is_some());
         // Registers of as, a comma it words another way, and a function its library has.
-        for line in ["mov     z0, x1", "mov     p1, 1", "b,lt    main", "cbz     w9main", "bl      uname"] {
+        for line in ["mov     z0, x1", "mov     p1, 1", "b,lt    main", "cbz     w9main", "mov     w00", "bl      uname"] {
             assert_eq!(server("", line), None, "{line}");
         }
     }
