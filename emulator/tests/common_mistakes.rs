@@ -483,14 +483,15 @@ fn shipped() -> Vec<(String, String)> {
 }
 
 /// A program that is right, one slip, and the advice followed to the letter:
-/// what comes out runs like the program that was right.
+/// what comes out is the program that was right. One with other bytes that
+/// runs the same is right by chance.
 #[test]
 fn advice_followed_to_the_letter_gives_the_program_back() {
     let mut programs = shipped();
     programs.retain(|(_, text)| text.lines().count() <= 150);
     assert!(programs.len() > 80, "{} programs", programs.len());
     let tallies = tally(&programs, |at| at.is_multiple_of(PART));
-    let wrong: Vec<_> = tallies.values().flat_map(|one| &one.wrong).cloned().collect();
+    let wrong: Vec<_> = tallies.values().flat_map(|one| one.wrong.iter().chain(&one.alike)).cloned().collect();
     assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     let fixes: usize = tallies.values().map(|one| one.fixes).sum();
     assert!(fixes > 300, "only {fixes} fixes");
@@ -516,7 +517,7 @@ fn no_slip_on_any_line_gets_advice_that_leads_elsewhere() {
         for (what, lines) in [("wrong", &one.wrong), ("alike", &one.alike), ("astray", &one.astray)] {
             lines.iter().for_each(|line| println!("    {what} {line}"));
         }
-        wrong += one.wrong.len();
+        wrong += one.wrong.len() + one.alike.len();
     }
     assert_eq!(wrong, 0);
 }
