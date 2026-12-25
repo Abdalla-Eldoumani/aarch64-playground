@@ -168,13 +168,9 @@ describe.each(LOADS)("$name", ({ load }) => {
     });
   });
 
-  // On the bare-metal path only an assembler error carries a line: an m4
-  // error arrives as its whole text, with no line.
-  it("gives a bare-metal m4 error its whole text and no line", () => {
+  it("names the line of a bare-metal m4 error", () => {
     withEmulator((emu) => {
-      expect(load(emu, "mov x0, 5\nifdef(FOO, bar)\n")).toStrictEqual(
-        failed(`preprocess error at line 2: ${UNKNOWN_IFDEF}`),
-      );
+      expect(load(emu, "mov x0, 5\nifdef(FOO, bar)\n")).toStrictEqual(failed(UNKNOWN_IFDEF, 2));
     });
   });
 
