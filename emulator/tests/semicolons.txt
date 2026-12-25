@@ -734,3 +734,275 @@ m         mov w1, 3')
 
 | nop ; ret;
 > exit 1
+
+| nop ; b nowhere ; .data
+| nop ; mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; .data
+| add w0, w0, 1
+| nop ; add w0, w0, 5
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; .data
+| nop ; b neither ; .bss
+| nop ; mov w0, 7
+> exit 7, comment 10.1 11.1
+
+| nop ; b nowhere ; .data
+| nop ; mov w0, 7
+| .data ; .word 5
+| .text ; add w0, w0, 1
+> exit 8, comment 10.1
+
+| nop ; b nowhere ; here: nop
+| here: mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; here: nop
+| nop ; here: mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; here: mov w0, 7
+| nop ; b nowhere ; here: nop
+> exit 7, comment 11.1
+
+| nop ; b nowhere ; here: mov w0, 7
+| nop ; b here
+| mov w0, 3
+> exit 3, comment 10.1 11.1
+
+| nop ; b nowhere ; i == 3
+| nop ; i = 7
+| nop ; mov w0, i
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; i = 3
+| nop ; mov w0, i
+| mov w1, 2
+> exit 1, comment 10.1 11.1
+
+| nop ; b nowhere ; t_r .req w1
+| nop ; t_r .req w0
+| mov t_r, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; t_r .req w0
+| nop ; mov t_r, 7
+> exit 1, comment 10.1 11.1
+
+| nop ; b nowhere ; .end
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; .end
+| nop ; mov w0, 7
+| nop ; b neither
+> exit 7, comment 10.1 12.1
+
+| nop ; b nowhere ; .equ n, 3
+| nop ; mov w0, n
+> exit 1, comment 10.1 11.1
+
+| nop ; b two_l ; one_l: nop
+| nop ; b one_l ; two_l: nop
+> exit 1
+
+| nop ; b nowhere ; one_l: nop
+| nop ; b one_l ; two_l: nop
+| nop ; b two_l
+| mov w0, 2
+> exit 2, comment 10.1 11.1 12.1
+
+| nop ; b nowhere ; twice: nop
+| nop ; twice: add w0, w0, 1
+| nop ; twice: add w0, w0, 2
+> exit 2, comment 10.1 12.1
+
+| nop ; total = a * b
+| nop ; mean = total / 2
+| mov w0, 7
+> exit 7, comment 10.1 11.1
+
+| nop ; b nowhere ; n = 1
+| nop ; mov w0, 3 + n
+> exit 1, comment 10.1 11.1
+
+| nop ; b nowhere ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; mov w0, 4 ; b nowhere ; mov w0, 7 ; mov w0, 8
+> exit 4, comment 10.2
+
+| nop ; the count ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; helper: nop ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; t_r .req w0
+| mov t_r, 7
+> exit 7
+
+| nop ; t_r .REQ w0
+| mov t_r, 7
+> refused 11: expected a register or register list at operand 1 -- `mov t_r,7'
+
+| ldp x29, x30, [sp], 16 ; ret ; .end
+| this is no statement ; nor this
+> exit 1
+
+| nop ; here: mov w0, 3
+| here: mov w0, 7
+> exit 7, comment 10.1
+
+| here: mov w0, 7
+| nop ; here: mov w0, 3
+> exit 7, comment 11.1
+
+| nop ; count: mov w0, 3
+| count = 7
+| mov w0, count
+> exit 7, comment 10.1
+
+| here:
+| here: mov w0, 7
+> exit 7
+
+| nop ; here: ; here: mov w0, 7
+> exit 7
+
+| here: here: mov w0, 7
+> exit 7
+
+| here: nop
+| nop ; here: mov w0, 7
+> exit 1, comment 11.1
+
+| nop ; y = m * x + b
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; address = base + i * 4
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; total = a + b + c
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; y = m * x + b
+| mov w0, y
+| m = 2 ; x = 3 ; b = 1
+> exit 7
+
+| nop ; y = m * x + b
+| mov w0, 7
+| m = 2 ; x = 3
+> exit 7
+
+| nop ; y = b + 1
+| mov w0, 7
+> exit 7
+
+| nop ; y = a * b
+| nop ; z = y
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; y = -m + b
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; y = (m == x) + b
+| mov w0, 7
+> exit 7
+
+| nop ; x0 = x1
+| add x0, x0, 6
+> exit 7
+
+| nop ; i = j
+| nop ; mov w1, i
+| mov w0, 7
+> exit 7, comment 11.1
+
+| nop ; i = j
+| mov w1, i
+| mov w0, 7
+> refused 11: undefined symbol j used as an immediate value
+
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; mov w0, 7
+> exit 7, comment 10.1 11.1 12.1 13.1 14.1 15.1 16.1 17.1 18.1 19.1 20.1 21.1 22.1 23.1
+
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; mov w0, 7
+> exit 7, comment 10.1 11.1 12.1 13.1 14.1 15.1 16.1 17.1 18.1 19.1 20.1 21.1 22.1 23.1
+
+| mov w0, ';' ; add w0, w0, 1
+> exit 60
+
+| nop ; adr x2, there
+| nop ; and ; .data
+| there: nop
+| nop ; mov w0, 7
+> exit 7, comment 11.1
+
+| nop ; b there
+| mov w0, 2
+| nop ; b nowhere ; .data
+| nop ; there: add w0, w0, 6
+> exit 7, comment 12.1
+
+| nop ; b 1f
+| mov w0, 2
+| nop ; b nowhere ; .data
+| nop ; 1: add w0, w0, 6
+> exit 7, comment 12.1
+
+| nop ; b nowhere ; .data ; nop
+| nop ; mov w0, 7 ; b neither ; .bss
+| nop ; add w0, w0, 1
+> exit 8, comment 10.1 11.2
+
+| nop ; b nowhere ; i == 3
+| i = 7
+| mov w0, i
+> exit 7, comment 10.1
+
+| nop ; y = 5 == a + 8
+| mov w0, 7
+| add w0, w0, y
+> exit 7
+
+| nop ; y = !(a + 8)
+| mov w0, 7
+| add w0, w0, y
+> exit 7

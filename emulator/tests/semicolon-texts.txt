@@ -1,0 +1,3114 @@
++ total = !count
++ total = count
++ total = x1
++ total = size
++ size = N
++ total = 5
++ total = 8
++ size = 7
++ count = b
++ total = a
++ size = val
++ size = 3
++ total = sp
++ count = 4
++ y = 9
++ y = b
+- count = -b
++ total = b
++ count = 2
++ count = !val
++ total = w2
+- count = ~b
++ count = 6
++ total = 2
++ y = val
++ size = 4
++ x0 = b
++ count = last_m1
++ y = x1
++ size = 8
++ total = ~last_m1
++ size = size
++ count = N
++ total = last_m1
++ size = 6
++ count = size
++ size = last_m1
++ x0 = 1
++ total = !b
++ size = b
++ x0 = main
++ count = a
+- total = sp || size
++ size = b ^ N
++ count = N * count
+- total = 1 > val
++ x0 = -size + b
+- total = a && 7
+- total = last_m1 - val
+- total = last_m1 / -b
+- total = a ^ -N
++ y = size | ~N
+- total = a > 2
++ y = last_m1 - last_m1
++ count = !size >> N
++ size = a && -N
+- total = w2 * 6
+- total = a & -N
+- total = -a || count
++ count = w2 - -count
+- total = ~N > main
+- total = x1 << size
++ size = 7 + 7
++ total = -count || 4
+- x0 = a || count
++ count = a == last_m1
++ total = last_m1 << count
++ total = count * last_m1
++ total = b + size
++ size = size * main
+- total = val ^ b
+- count = 6 ^ ~a
++ count = 1 > last_m1
++ total = N << -count
+- count = count || b
+- total = size > a
+- total = 2 | val
+- total = last_m1 * a
+- total = 4 % a
++ total = 6 - 9
+- count = a >> last_m1
++ x0 = -size < 1
++ size = last_m1 * b
+- x0 = b > -b
++ total = last_m1 + 7
++ total = size && last_m1
+- total = b && a
++ total = ~count + 4
+- total = a > count
++ y = 9 + N
+- total = count + ~a
++ y = 9 + a
+- total = ~a / a
++ size = sp << a
++ total = w2 == b
++ size = N * a
+- y = -a && 7
++ x0 = size ^ last_m1
+- total = -b | b
+- total = x1 * !a
++ x0 = -count << last_m1
++ size = main + 1
+- total = 7 - b
+- count = b * 8
++ total = size % !a
++ size = ~last_m1 & main
+- total = a + w2
+- total = b > count
+- y = main || b
+- total = N ^ main
++ total = size << 5
+- count = val * 6
++ total = !size - !b
+- count = -b > 2
+- y = size * b
+- total = a > -b
++ size = 4 * N
++ total = 3 + a
+- total = a | size
+- total = ~a && x1
++ x0 = last_m1 - 7
+- total = -main - sp
+- total = 7 | a
++ count = b - 6
++ size = w2 > 5
++ y = size || 5
++ size = !N + size
+- total = a + a
++ total = ~count * 4
++ size = last_m1 / !size
++ y = 2 >> 4
+- total = b & 9
++ total = 1 / 3
+- total = a || b
++ size = -main | -last_m1
+- total = a / a
+- count = b << N
+- total = 9 >> x1
+- total = -a / 9
++ total = 3 & count
+- total = 9 * x1
+- x0 = a | 1
+- count = x1 ^ count
++ size = 1 << 5
+- y = val % 6
+- x0 = 3 ^ ~a
++ count = last_m1 + count
++ size = -size - count
++ count = N / count
+- total = N / b
++ y = 8 / 4
++ size = count - -a
++ size = b << main
+- total = w2 % 4
+- total = 3 | b
+- y = N - val
++ size = 8 - -count
+- total = -a < sp
++ x0 = 5 + sp
++ total = last_m1 + !b
++ x0 = last_m1 >> 1
+- total = a / sp
++ y = count + w2
++ total = size * ~count
++ size = 8 / last_m1
++ size = -size + a
+- y = N >> a
++ x0 = -count % 6
++ size = sp / w2
+- x0 = w2 << main
+- x0 = a ^ last_m1
+- total = sp & !b
+- count = b >> b
++ total = last_m1 - -size
++ total = count || -count
++ size = a * b
+- count = 7 - b
+- count = size > val
+- total = w2 - -a
++ count = 8 % N
++ size = 1 > N
++ y = last_m1 && 7
+- total = val && a
++ total = 8 | 2
++ size = !val + 9
+- total = count | a
++ size = -b == 2
+- y = x1 < N
+- total = a / 7
++ x0 = N && 5
++ total = count % count
++ x0 = ~count >> count
++ total = 9 == a
+- y = a + main
++ size = 5 - b
+- count = x1 || val
+- total = -N / a
++ x0 = 1 + b
++ total = 2 % 2
++ x0 = 5 << !a
+- count = a * -main
+- total = 5 - ~val
+- x0 = x1 ^ ~size
++ size = N * 1
++ y = last_m1 - N
++ total = b - !last_m1
++ total = 5 / count
+- count = count && x1
+- total = a | a
++ size = -b / -last_m1
++ total = 8 == 2
++ x0 = 4 && 6
++ size = ~size & -size
+- y = w2 < sp
++ count = 8 == b
+- count = a & N
++ size = 1 | a
+- total = b & ~b
++ y = -last_m1 + last_m1
++ total = x1 + !size
+- count = val + b
++ total = N + 3
+- total = a * b
++ total = N + w2
++ x0 = 3 / 3
+- total = !a < b
++ total = 8 / 2
+- x0 = a / last_m1
+- total = size & -a
++ total = last_m1 >> 7
+- x0 = last_m1 && a
++ x0 = last_m1 + last_m1
+- x0 = a >> 8
++ y = last_m1 + val
+- total = size << a
++ x0 = size / size
++ x0 = 2 * N
+- total = b & ~size
+- x0 = main || 1
++ total = val - 5
++ size = 4 ^ N
++ total = last_m1 < N
++ x0 = 4 * 1
++ count = 6 >> ~N
++ total = ~N && count
++ size = 6 | a
++ count = !main * 9
++ count = N + a
+- total = 7 / ~a
++ size = count ^ N
++ y = val + !a
+- count = 2 << b
+- total = a | N
++ x0 = 2 & 6
++ size = count - val
++ total = 5 + size
+- y = sp * b
+- x0 = ~a * -val
+- count = b + a
++ total = 8 - ~count
+- total = w2 || val
+- y = count * a
++ y = count ^ N
++ total = w2 + !b
++ size = N + 5
+- x0 = a ^ a
++ size = -b < a
++ count = b == x1
++ size = 9 * ~size
++ total = 6 * size
++ count = 6 | count
+- total = a & b
+- total = size / a
++ y = count * last_m1
++ size = main + size
++ x0 = !val >> 9
++ size = 5 < sp
++ total = -last_m1 - 7
++ size = ~count && a
++ size = N ^ 6
++ y = size << N
++ total = size + a
++ size = !a * val
++ total = -size << 8
+- total = count * b
+- total = last_m1 ^ val
+- total = last_m1 * b
++ size = a - N
++ total = -size < 5
+- count = last_m1 / !N
++ x0 = 4 | last_m1 % 8
++ size = a * 7 / 4
+- total = (-size + 4) - a
+- total = w2 && -a - -N
++ size = (5 % 6) || N
+- total = w2 + main < 3
+- x0 = (w2 >> b) ^ x1
+- total = -a * 8 & b
+- total = 1 * a == size
+- total = N + b << !count
+- total = a * last_m1 * x1
++ size = a << (~b == ~count)
++ total = -count / size + count
+- total = count >> (7 + w2)
+- y = (8 > count) >> -b
+- y = sp << size % w2
+- count = 4 / sp * last_m1
+- total = size + -main - a
+- total = -b / a / b
++ size = 6 >> x1 + b
+- y = count > !b & a
++ x0 = count + 4 + 3
+- y = a ^ main / last_m1
+- y = count < a + N
+- x0 = b + -a - -size
+- total = -last_m1 << 4 << a
+- x0 = -a ^ 1 < ~b
++ count = (2 + 1) + b
+- y = 9 >> 6 || -a
++ total = count - 6 * N
++ count = count - size - -count
++ x0 = 8 + 7 * size
++ count = count ^ 8 + a
++ size = a % b % count
+- y = sp >> last_m1 * !b
+- total = a < b + -val
+- y = N >> (N < b)
+- total = 9 && 1 + b
+- count = sp + a ^ main
+- total = (7 << -a) / !b
++ total = 3 << 6 / 9
+- x0 = last_m1 - last_m1 | ~val
+- x0 = w2 - a < N
++ size = 7 && (last_m1 << 3)
++ y = ~size * count * -last_m1
+- total = !main % size & a
++ count = 8 / 9 >> size
+- y = -count + (sp | a)
+- total = a == 5 / -main
+- total = 4 & sp << !last_m1
++ total = 5 + 4 * size
+- count = N % (~N || b)
+- count = b | (N * ~size)
+- x0 = (w2 / 6) % 8
+- x0 = (b | val) ^ 6
+- total = 2 & 9 >> b
+- x0 = N & x1 < count
++ total = !size * !count / count
+- total = N + 7 - x1
+- total = size + b + val
+- total = !a + b < 4
+- x0 = 8 && N >> val
+- count = N + x1 % 7
+- x0 = -count && (a ^ main)
++ size = 8 * 1 * b
+- x0 = 2 ^ val - last_m1
+- total = ~count < 3 * b
++ x0 = count % (9 * -size)
++ count = 6 || -last_m1 % 1
+- total = a * main ^ val
+- total = !last_m1 % 2 < b
+- x0 = 8 * main - size
+- total = b >> -b >> b
++ size = size > last_m1 + count
++ size = a && main + ~last_m1
+- total = size == 9 / b
+- total = ~a >> !N / last_m1
++ total = 9 >> last_m1 << last_m1
+- total = 2 * (val % a)
+- total = val & 7 == count
+- y = 6 % (sp && count)
++ total = (5 == 3) - count
+- total = b / 2 + 1
++ x0 = ~last_m1 < 7 + -count
++ size = (b * 7) - N
+- total = (N & sp) & 3
++ count = !size & N - 5
+- x0 = size % b * a
+- y = 5 / (a / ~a)
+- total = sp && 9 > b
++ y = count | size << count
++ count = 5 << last_m1 * 4
++ size = N / a + w2
++ count = 2 * 3 << 2
++ x0 = last_m1 | count << 9
+- count = 5 - (a + val)
+- x0 = ~last_m1 - size < -a
+- total = b << b + w2
++ total = (size == sp) / ~last_m1
+- total = (count == b) / b
+- y = (5 == N) % w2
+- y = 9 ^ last_m1 < val
++ size = a | b / N
+- count = a * b - size
+- total = 6 - size > main
+- x0 = 1 * w2 * !b
++ count = N / ~last_m1 + last_m1
++ total = N + (N * 8)
+- total = a / count & val
+- total = 6 > 9 / a
+- total = count * sp % 9
+- total = -b && size - last_m1
+- total = sp | (-size + 3)
+- count = N / a | -N
+- y = size + val * count
+- count = 1 > (x1 + 5)
+- x0 = a > size | b
+- total = 4 + (~a + size)
+- y = count / (b - 3)
+- total = count - a - a
++ y = sp + 2 >> 1
+- count = w2 << w2 % main
++ x0 = count < (size < 7)
++ y = !N * ~last_m1 << count
+- total = a * val + 1
++ total = 2 % count << 6
+- total = N + count * b
+- count = b >> count + -count
+- count = (6 > size) && w2
++ size = 7 << (!val == 3)
+- x0 = 8 * (a * -a)
++ count = a + (7 ^ 7)
++ x0 = size && 3 < last_m1
+- total = (-b > -size) * N
+- x0 = last_m1 - w2 >> -count
+- total = val + 8 + b
++ size = -main + -a * 8
+- total = size < (count < x1)
++ size = 7 & N * -a
+- total = 1 + val << val
++ size = size * N / ~N
++ y = 8 ^ -N * count
++ size = size >> a == last_m1
+- total = ~a + -N + !N
++ total = 4 % last_m1 + b
++ x0 = !size + ~N * N
++ x0 = last_m1 > (7 >> N)
+- y = (count / !last_m1) * -count
++ total = (1 * !main) + 4
+- total = (3 % w2) - b
+- total = last_m1 && a - 6
++ count = count > 5 > 3
+- x0 = (count < 5) - a
++ y = 6 * 8 && 3
++ size = 4 < -a << -b
+- total = ~b >> a >> 4
++ total = last_m1 + 5 + b
++ size = 5 < w2 > size
++ x0 = count + !main > last_m1
++ count = (size < 6) && count
+- x0 = w2 * (w2 % a)
+- y = -main / a - last_m1
+- total = (a * a) < -a
+- total = 4 | sp << a
+- y = main && ~a >> 3
++ size = a << a - count
++ size = main | sp % a
+- total = 5 == x1 << count
++ x0 = 7 == 8 | size
+- total = last_m1 > 1 | a
+- total = -a | w2 < ~b
++ size = ~last_m1 << 4 + last_m1
+- x0 = w2 * b >> 6
++ size = !last_m1 ^ -N % main
+- total = sp / x1 * ~main
+- count = 6 / N / b
+- total = (b * 7) > 5
+- count = ~b - count - b
+- x0 = 6 * N - -b
+- total = size == 9 << b
++ x0 = N == 4 * 6
++ total = (7 / count) / 9
++ size = b || (1 * w2)
+- x0 = size >> -a || b
+- total = 4 || size + ~a
+- total = main << 9 == -b
+- y = sp >> 1 && a
++ count = 9 == a || 8
+- x0 = val + (8 + a)
++ y = 1 && 3 == ~size
+- y = a / (5 % b)
++ size = (size + -size) > 5
++ x0 = size / N + count
+- count = (a + 1) && -val
+- x0 = main || a > 6
++ total = sp - -count / 9
+- total = -a % 2 * ~N
+- x0 = 5 * b + a
++ total = 6 > count == N
+- x0 = last_m1 & N % main
+- count = 1 / count ^ a
+- count = 7 / (size == N)
+- total = count + -N / b
+- count = a + a << 3
++ size = 2 < val || size
++ size = -N & x1 - N
+- total = b & 5 & -last_m1
+- y = ~size + 8 == -a
+- count = last_m1 || main && 2
++ size = b - 4 << b
++ total = last_m1 * count > -size
++ size = w2 + b - size
++ size = val - (sp < a)
+- total = 3 - b - count
++ total = (-last_m1 && 7) || 6
+- total = (4 > a) + main
+- x0 = b & sp == x1
+- total = b + w2 | b
+- total = count < val | a
++ y = count == b - size
+- total = b % last_m1 == b
+- y = N | sp ^ N
+- total = last_m1 > -last_m1 + b
++ y = size / (1 && 2)
++ count = 6 << 5 % count
+- y = b < size / w2
+- total = a & 2 / b
++ size = -count - ~last_m1 % count
+- total = b - (val && count)
++ size = 2 * 9 / b
+- total = sp + (w2 - !size)
+- total = (val - 5) / a
++ size = size ^ val % N
+- x0 = count >> main % size
++ total = val + (last_m1 && size)
++ count = count ^ last_m1 + x1
+- y = (val || b) || a
++ total = 9 == ~count ^ size
++ size = count & N + b
+- y = a >> size < b
++ size = ~size & (9 / a)
+- total = b && 9 - 4
+- count = main >> (b - 3)
++ total = 8 | 5 >> 3
++ y = (N + -last_m1) + !size
+- total = val > (x1 * -main)
+- total = -val * a | a
+- total = (a + 3) | count
++ total = (7 << 5) * 6
++ y = size % 6 + 5
+- x0 = b / val * 8
++ y = -N << 8 << 7
+- x0 = count && 7 + main
+- count = (-last_m1 / -val) > size
++ total = !a | !val + -last_m1
++ size = N * w2 > ~size
+- total = (-size + a) << ~size
++ y = N * 5 * N
++ count = 6 - 2 * size
++ total = N + ~N >> count
+- total = 1 && (a | main)
+- total = (!N / a) + count
+- count = count + -b == !a
+- total = 8 % (a << x1)
+- total = (b + 2) << 8
+- total = 4 - N - b
++ x0 = 5 ^ 4 / 4
++ total = 9 || (8 % !main)
+- y = 1 & -a || val
++ y = ~N || count / 4
+- y = 4 * a & 2
+- total = a % (a + N)
+- total = 5 - (b >> a)
+- y = (size * N) && -b
+- total = 4 == b / 1
+- y = ~a - ~last_m1 * size
+- total = count / -a * b
++ size = x1 * b & count
++ size = b - x1 & 2
+- x0 = -val & size + w2
++ total = (-last_m1 / 6) * ~count
+- total = (b || b) > 2
+- total = val ^ !a < x1
+- total = val || last_m1 * 1
+- x0 = a > (count + -b)
+- total = N > (~b * b)
++ x0 = N + (N == val)
++ y = 2 + sp - !N
+- total = 9 >> a && !size
+- count = size / N * b
+- total = 3 << -a ^ N
+- total = count && 6 - b
+- total = !count >> N * w2
+- x0 = N == w2 * b
+- y = last_m1 + -a * x1
++ size = 4 << last_m1 * a
++ y = count + (-count * last_m1)
++ size = !count > 9 || 5
+- count = 2 / b & 8
+- total = val < (9 ^ ~main)
++ x0 = size - count * N
+- total = (8 + size) << b
+- total = main / -count >> 4
+- total = N - (x1 + count)
+- total = 8 % a || b
+- total = (a > 8) & 5
+- total = 9 >> 8 + -a
+- total = x1 < 9 * a
++ count = (9 + count) / size
+- x0 = (9 * x1) < 7
+- count = ~size - -N > b
++ y = 6 & 8 % N
+- total = b >> (-a || -size)
+- total = -last_m1 > ~b + 2
+- total = (6 - x1) / 5
+- y = (sp | last_m1) - main
++ total = (last_m1 < size) == b
+- y = 9 << 4 >> -main
++ size = count * (size < count)
+- total = w2 / size - a
+- y = !val < count - x1
++ total = N - 3 >> !N
+- count = b + a < main
++ size = size - (1 * val)
+- total = 4 ^ x1 > -b
+- total = (!a * b) << size
+- x0 = w2 - !b * b
+- total = a % sp || N
++ y = a + 4 + 4
+- total = -main + count * main
+- total = (a + -count) < 2
+- total = sp || a * 4
+- total = size << (a + -last_m1)
+- x0 = !main > a % a
++ size = 1 + last_m1 || !size
++ size = ~size + (b << last_m1)
++ total = count * 7 < 9
+- y = N ^ last_m1 ^ val
+- total = b << 9 - 7
++ count = ~N >> !a + w2
++ y = 8 * size << 7
+- total = a - b * 9
++ size = !b || 4 % val
+- y = val >> a / count
++ size = 9 * 7 | !size
+- count = -count || (3 | b)
++ size = last_m1 | 5 * size
+- count = 1 ^ 4 / a
++ x0 = 6 || (last_m1 % -N)
+- count = a * 8 * 4
+- x0 = N + ~a + -count >> -a
+- total = (N & -b) + 4 - !b
+- total = val + w2 > 1 > !b
++ size = a < (-count || size) - count
+- x0 = 6 + a >> b * b
+- count = (4 - main) - (N - b)
+- x0 = (-a >> last_m1) - (w2 - b)
+- total = val || 2 - last_m1 == a
+- x0 = (-count ^ -a % 3) - last_m1
++ x0 = 6 / 1 % 7 & last_m1
++ size = (3 ^ val) + 8 ^ N
++ size = (last_m1 * (last_m1 && b)) % size
++ total = (1 + 2 & 7) + 5
+- x0 = (~N / count - x1) >> -a
+- total = a + 5 & (main << count)
+- total = 5 ^ 5 + count < -b
+- y = (val > last_m1) < (x1 ^ b)
++ size = x1 + ~N * val * 9
+- y = (b - size) + a ^ 9
+- y = b || N * count || val
++ total = 9 < (2 - count) >> last_m1
++ total = 4 + size == w2 > 7
++ size = last_m1 / (5 && (size < a))
++ size = ((!b | -size) * a) < 6
+- total = (a & 3) > ~N * 8
++ x0 = last_m1 - 5 == b + size
++ size = a ^ (a * b - last_m1)
++ size = (last_m1 + N) * 4 && N
+- total = N - 2 / (w2 ^ b)
+- total = -count >> (a + !count % 7)
++ size = 8 >> last_m1 >> w2 >> last_m1
+- count = size + val * 7 + sp
+- total = w2 - N - -N - x1
+- x0 = x1 > 8 == val && 6
+- total = N * size | ~main - 1
+- total = b > ~size * main ^ 5
+- count = a << x1 + (N + a)
+- y = main && (N > b % !last_m1)
+- x0 = count / -a && size * main
+- y = (N + ~a) & count || count
+- count = b << a < count + 2
++ size = (4 * a) << (N / size)
+- total = sp / (-b + count) & ~last_m1
++ size = main == ~a >> -N < !last_m1
+- count = (val + a) == (b ^ ~a)
++ size = -N + 5 + 7 * b
++ total = N ^ 5 >> !a / -count
+- y = ((8 / a) * b) == 5
+- total = (1 & b == count) | size
++ total = 2 + 6 || -size - last_m1
++ size = (-count - 3) && (last_m1 > last_m1)
++ count = 7 / 5 / !b / 5
+- x0 = b * main * a / ~count
+- total = 9 + (last_m1 - sp) - 3
+- count = a || (4 - -a) + last_m1
+- x0 = count - (2 > 5 * b)
++ total = N / (b - b) / N
+- total = last_m1 & size << (main ^ sp)
+- total = x1 * val || 4 + 5
++ count = !size > (N << N * 1)
++ size = (5 << (4 || -a)) * N
++ y = (count - 7) << 2 + 2
+- total = size / w2 & 4 == count
++ count = count + (N * (2 & 9))
+- count = last_m1 - ~main + N == count
+- x0 = (size > size) / (N * val)
+- total = 5 - 5 << (8 && a)
++ total = size * (count / N) << 2
+- x0 = (b * 5 == main) & count
++ total = size + last_m1 & count + size
+- total = a < b / a && ~count
+- total = 1 < sp >> b && 5
+- total = main >> count + !b > 7
+- total = b << 9 / a && count
+- y = val / 1 * 1 - 5
+- total = -N * (count < main - 5)
++ count = 1 | (9 >> N - N)
+- total = -a / b / 7 + 4
+- x0 = b >> 3 ^ 1 - a
++ size = -a + main > count + 5
+- x0 = 6 == 8 / a >> 2
+- total = (3 + (6 & b)) | a
+- total = (7 > x1 - b) - w2
+- total = (a >> x1) / x1 + b
+- x0 = b && N * N | val
++ size = (x1 + (b * b)) < count
+- x0 = -b * (2 << last_m1 == N)
+- total = (b / b) < a & N
+- total = 9 + (b & (size * 5))
+- x0 = a ^ -b == -a == ~N
+- total = 7 ^ 4 * size ^ a
+- y = count || ~size | x1 % b
+- x0 = -count < (size % (size * a))
+- x0 = main > a >> 4 & N
++ size = val || b * sp << N
+- x0 = ~b * a * 8 / 1
+- x0 = count == (w2 + ~a) + !last_m1
++ x0 = N && 6 + last_m1 | 9
++ size = x1 < 7 && last_m1 || 3
++ size = a > 3 || val * b
++ total = 1 ^ size - (size + 5)
++ total = (a == 9) | (val == count)
+- total = 4 || (N - -val) & x1
+- x0 = -last_m1 | b - a && a
+- total = 5 / main > sp || -b
+- total = b && 5 - a < 6
+- total = (b - 1 * count) & size
++ size = 4 * last_m1 | ~val * 2
+- total = ((6 / b) || !last_m1) * 6
+- total = -count > ~last_m1 << x1 / -b
+- y = 7 || (-b == !a == b)
+- total = main < a + 3 - count
+- x0 = b && 1 * b > count
+- total = (7 % 7) | 2 * a
++ size = last_m1 + (5 == 1 == val)
+- y = size ^ (count ^ sp) < count
+- count = b + !size == (N - ~a)
+- x0 = 7 * -size + (sp * 3)
+- total = -count + count << (b * -a)
++ total = last_m1 & N & (6 - last_m1)
++ total = 3 * last_m1 + 4 + size
+- x0 = 5 * (5 / w2 % b)
+- count = 9 * (-a & count) / N
++ size = (size && !N) + 9 & last_m1
++ size = val - b > count + 3
+- total = ~b * (val / ~a) || 7
+- total = (size + count) || 1 & a
++ size = ~N < !a && (1 || 4)
++ total = -last_m1 || (9 * N ^ 3)
++ size = 3 * 9 / N == N
+- total = (a * 8) & count % w2
+- y = -last_m1 + b / b + N
++ y = 4 + 6 % N / !count
++ x0 = 6 < size ^ last_m1 / ~size
++ size = sp * x1 >> last_m1 && -last_m1
+- count = b + -last_m1 - -b || !b
+- x0 = 2 == (w2 < ~a & w2)
+- total = (4 && last_m1) / (a > 2)
+- total = x1 & main * 4 >> val
++ size = (-main << 2) >> count >> main
+- count = (!val * x1 + -last_m1) == -size
++ size = main << 8 * size || b
++ size = -N & w2 - (count + 9)
+- count = last_m1 < a * N && a
+- x0 = b && (w2 > N % 2)
+- total = count - sp && count | last_m1
++ total = (7 + N) / !main / -count
+- total = ~b << 9 & N << w2
+- count = last_m1 & w2 > b || b
++ size = b / 5 >> -count / 7
+- total = (a | w2) >> 3 || main
+- total = (a | 4) ^ (1 == -a)
++ y = 6 + count << -size == N
+- y = ((b >> main) + !size) > sp
+- x0 = -last_m1 || 6 * (5 * a)
++ size = (!size * w2) + main * a
++ total = -last_m1 * 6 * !last_m1 && N
++ count = N ^ size || 8 == 7
++ size = -a || (b < !b) > -b
++ size = N * (~b >> b) * -N
+- total = last_m1 == size / (-main + 5)
+- total = 2 - 7 < (a << b)
+- total = (9 + 4 < b) * last_m1
+- count = b >> last_m1 == count + !last_m1
+- total = 5 * N * -main ^ 9
+- total = b & 9 * count / count
+- count = N + 5 << 4 - a
+- total = (count << sp) * last_m1 > -size
++ size = 6 % (size * (-N * val))
+- x0 = (a && ~a) - (main + -last_m1)
+- total = ((~count >> -b) & w2) * b
+- total = (a << val || ~last_m1) % 3
+- total = a << count == !size / 2
+- y = main - a ^ count % 2
++ size = w2 * val + (4 < x1)
++ total = count << 5 ^ size && -size
+- total = 1 || a + 6 / sp
++ total = last_m1 < 3 + ~count & -N
+- y = 8 < main * main - 7
+- count = a && b ^ (main >> -last_m1)
+- count = b + ((~last_m1 || main) - w2)
++ y = 7 ^ count % 3 % 2
+- total = -main < main || size / count
+- y = (x1 % (a >> a)) || last_m1
+- total = (a > last_m1) % !b - 8
+- total = (last_m1 & 4 * b) * size
+- total = b + val + count >> -size
++ size = -b || a * 4 - sp
+- total = count & b - b * 4
+- total = b == x1 == (x1 || count)
+- total = sp % -main / ~val / main
+- y = (N >> a) - b / a
++ size = val * (!a < last_m1) - 2
++ size = (last_m1 ^ 1) - count < !b
++ total = (size * -size) < 3 || 2
+- y = 3 + ((count % -a) / !a)
++ size = ((last_m1 * val) < ~b) && 7
+- count = main + (N << !a - b)
++ total = count % N * (count / size)
+- total = -b || !b & 4 < -N
+- total = x1 && !N * 5 * ~N
++ count = !size ^ count - (count - !N)
+- total = size & (a * (~b ^ 4))
+- count = a << size || (-N / N)
++ size = val >> b - w2 / 5
++ count = N - 4 - (last_m1 < last_m1)
+- x0 = 1 / sp || w2 < last_m1
+- x0 = 8 * x1 && -b | a
++ size = (8 | !count) * (count % last_m1)
+- total = a * (N | b - count)
+- total = last_m1 + (main * 3) - 8
+- total = 3 % (-b + !b) + 5
+- count = size | (sp + b > count)
+- count = (-a - 7) & count * 2
+- count = size - -b % (-last_m1 + ~a)
++ y = N - ((-N && size) / 2)
+- total = (b || 2 / 7) % N
+- total = (b % 7) == ~a + w2
+- x0 = b >> count ^ a + 7
+- total = 6 >> -last_m1 / (sp + 2)
++ size = ~count / 2 & a * a
+- count = ((-b + b) + w2) && -size
++ size = (val ^ 5) + a < 7
+- total = (val * N / 7) % 8
+- x0 = 2 % count - -N - x1
+- y = !N / size && (5 == -a)
+- total = N + 9 + a & ~count
+- total = 3 + a / -N + -b
+- y = 1 < (6 + val && count)
+- y = (-size * a) * !b && 4
++ y = 3 & (size ^ N + last_m1)
+- y = 7 << b + w2 % main
+- total = (size ^ val * -b) / N
+- total = -a >> 3 && (~last_m1 - 9)
++ y = 7 / ~N == b && size
++ total = -size / last_m1 == 2 + 2
+- total = b - 8 + last_m1 / a
+- x0 = count << 1 || -a ^ 9
++ total = (N && 1) / N - size
++ x0 = b + ((N == 1) * 5)
++ total = (last_m1 ^ N) + -size + b
++ total = b == 3 < -N & 2
+- count = b * N * 3 << a
+- total = a || a % b * b
+- y = (a / (count % a)) >> -b
+- total = -a & (N && 9 & a)
+- total = (2 == N + N) | w2
++ size = !b << ~size * b + size
+- total = (a - N / b) & b
+- x0 = (a & last_m1) + (count << size)
+- x0 = a > !b || (6 - -a)
++ count = 7 + (7 / 1 + size)
+- total = N || N && b & 2
+- total = (x1 + -a) == a * ~last_m1
++ size = 9 == (count + a + -b)
+- total = !size % -count / last_m1 ^ w2
+- x0 = 3 * (val % 6) / sp
++ x0 = N + a - N * 2
++ size = -N * (6 << 2) + 2
+- y = N * a ^ a && ~count
++ size = (b | ~count) & size ^ val
++ total = N ^ size % (5 - -last_m1)
++ size = (a & -N) / N * -last_m1
++ total = 5 << size + 2 + val
+- x0 = (b + (3 + b)) ^ N
+- count = -a / -N - b % N
+- total = main > 7 | 8 || x1
+- x0 = -b * last_m1 / a / N
++ size = 7 && (5 << (last_m1 / count))
+- count = !a * (4 | a) && ~size
+- total = w2 / -b - (5 * val)
++ total = 7 << -count ^ size / count
+- total = last_m1 > last_m1 * sp == a
+- x0 = count / b & 4 < w2
++ total = count + size / (4 + last_m1)
+- total = a >> (N + (!b % a))
+- count = (~a * b) * 1 + -last_m1
+- total = sp % ~main - 9 * last_m1
+- y = (count * 7) < (1 > b)
++ size = count >> !count || 1 * count
+- total = size && b >> 4 << b
+- total = w2 << -last_m1 % 5 || -last_m1
+- total = 3 * main + (b ^ 3)
+- total = a * ~main || main | main
+- total = x1 & val - val % b
++ size = b * !val / a * N
+- total = b * (b + 7) == b
++ size = w2 / 6 + 8 ^ b
+- total = (sp + (9 + N)) || -b
+- total = ((8 / 2) | 3) << b
+- total = (b < main && -last_m1) + x1
+- total = ((-a | 4) & count) == w2
+- count = (2 > b) >> main || a
+- count = a + (b / (1 % sp))
++ count = (6 >> 3) + !N * 8
++ y = (3 % 1 == ~count) / last_m1
++ size = (val == count >> size) % size
+- total = (2 + ~N / a) + !N
++ size = -b || ~a - w2 > sp
++ y = -count == 5 + (!a < 8)
+- count = count / count - x1 < 9
+- total = (a & !size) << 3 / 8
++ x0 = -size << (2 >> !N) + main
+- y = last_m1 % size + count / a
+- y = last_m1 * (size / a) + a
++ size = (a && b) * -size / N
+- count = sp && (main * a) * val
+- y = a / 4 >> (9 - 2)
+- total = last_m1 * 5 + a & b
+- y = (-b == last_m1) > count - b
++ x0 = last_m1 || (2 | 2) ^ count
+- total = size - sp - 3 / 6
+- total = (-count * 7) + N & main
+- total = (main ^ count) | -main < val
+- total = 5 || 7 % (7 & w2)
+- total = (3 + ~main) | a / b
+- x0 = 1 + b / 6 - b
+- y = a / ((6 + main) - w2)
+- count = (6 / sp << -last_m1) / a
++ total = 7 / size / -size * 8
+- total = (-a % b >> !size) + 3
+- total = 8 * ~a ^ size < -last_m1
++ size = (~last_m1 < ~a) - val - 9
+- total = ~val / last_m1 + 3 + 3
++ count = 7 + 1 && -last_m1 / 7
+- y = 3 >> w2 * 4 - a
+- x0 = (5 * last_m1 && -a) * ~val
+- y = (a * 3) && 2 * size
+- count = (7 / last_m1) - 9 * w2
+- x0 = N || (-count + (9 << sp))
+- total = 9 + count + (val % ~count)
++ size = -b % 8 * last_m1 + 5
++ size = 1 / -b - last_m1 * a
++ size = 1 * (a < b) > 7
+- total = main * 4 - 2 == -size
+- total = (count + size) + (val * -a)
+- count = (count - (count + 4)) >> ~a
+- count = 1 - 1 * -size ^ main
+- total = sp * 9 - x1 || val
+- total = !last_m1 >> a / N > count
+- x0 = (7 / sp ^ last_m1) && -N
++ total = a + (last_m1 | 5 / count)
+- count = !a & w2 % N + x1
+- total = last_m1 || 5 & x1 == -N
++ size = 9 + N / !size % val
++ count = (-last_m1 * N) < 6 + 3
+- total = ~N < (last_m1 + 6) - a
+- x0 = count * count + -b * count
++ size = 8 >> a - b == b
+- total = -size == 3 && main > -b
+- y = count - 8 ^ x1 ^ -a * main
+- total = 7 > (a | a) && 3 ^ 6
+- total = ~a * (b && count ^ 9 / 4)
+- x0 = -count * count % b << a - a
+- total = N >> ((a > 7) / 5) / -a
+- total = a * ~N >> (size ^ -size || last_m1)
+- total = ((b || 2) && -size >> 8) > -b
+- count = (!b + (b | 6)) ^ N * count
+- x0 = (!last_m1 / b) - last_m1 * (!size + N)
++ size = !a == !a % val / 6 * N
+- count = count || size >> ((a > last_m1) ^ 6)
+- x0 = (6 >> b) - 6 / -N >> sp
+- total = ((x1 ^ last_m1) == !size) * (-size + 2)
+- total = -b == last_m1 + (9 / N % a)
++ size = last_m1 < (count / ((N - main) - main))
++ size = 8 ^ sp % ((last_m1 * count) & 6)
++ count = count - (9 - last_m1 && count + N)
+- total = (size * ~size) << a < -a ^ b
+- size = (8 == ~a) + main * val >> sp
+- total = (main > 9 / b + count) % main
++ size = sp ^ size * size << count | 6
+- total = a * b * ((a + 7) > 9)
+- total = a >> ((-a >> b * b) * count)
+- total = -b + 7 - count % ~last_m1 && count
+- x0 = (-main * last_m1) % count / (4 && 8)
++ total = 1 * 3 / 9 == 2 || last_m1
++ size = ((2 || 3) || sp) | (sp + b)
+- x0 = (last_m1 * 8) || (b << x1 >> 5)
++ total = (count - last_m1) - -count ^ -size + sp
+- x0 = 4 > ((w2 - a / 6) | b)
+- y = (-a * 4) * (N ^ sp & 2)
+- x0 = (b * a) % (x1 + size - 3)
+- total = -N & -size + b > b - 8
+- total = 6 >> 2 - N == -a ^ b
+- total = (!b & x1) - (4 >> (a | 5))
+- total = count >> -b << size | 1 % N
++ total = 4 == last_m1 * 8 * count == !a
+- y = (1 >> main) || 8 & 8 > ~size
+- y = sp ^ ((main || 1) * size) * last_m1
+- total = sp - main + (a - main) ^ 2
++ size = a - x1 ^ (N / count) * count
++ size = N + (3 + count) < (4 << x1)
+- y = size >> (count && N | last_m1 ^ val)
+- x0 = !count > (count ^ val) & !count ^ size
++ count = (!count * 9 * 8 > size) > 3
+- count = ~main & (size % val) > last_m1 + -N
+- y = a + 9 & N % last_m1 * -a
++ size = size + ((2 | N) + sp) ^ 6
+- count = b - ((sp && 8) + x1 >> w2)
+- y = (a ^ 3 || !count) && size || last_m1
+- x0 = last_m1 > -N >> a || count - -b
+- count = (main + 3) * a + last_m1 * sp
+- x0 = (-b / 1 << !b * size) == 7
+- y = (val * a * last_m1) ^ b << val
+- y = b + count | a << N * 7
+- count = size || w2 / (8 % 3 | val)
++ total = size - 9 | (7 / ~count) == b
+- total = (w2 + N) & 3 - 3 * main
+- total = (sp * a) / count * 1 >> -b
+- count = ((last_m1 / val) / b == b) && 7
+- total = ~N ^ -a % a - main | ~val
++ total = 5 * count | last_m1 & (6 > 1)
++ count = 9 && (size + N * size) + 9
+- count = val | b % 2 | w2 * -count
+- x0 = 2 < 5 * (N & b + size)
+- total = size == sp << ~size % size > last_m1
+- total = (b & 5 + sp >> 4) << size
+- y = (a % 9 == -N) + b % sp
+- total = b * ~N + N * N * 2
+- total = 9 < count * (x1 > 1 - N)
+- x0 = (-size & b && 2) >> x1 >> !b
++ size = (N / count) && (x1 > a < last_m1)
+- count = (b * -a * last_m1) + size && a
+- total = a + (-size | last_m1) | (a || main)
+- x0 = last_m1 & 2 >> last_m1 / sp | sp
+- total = (-a ^ 4) * (!size && val) / ~N
+- total = N + (b / (2 + a < 2))
++ size = !N + 7 || ~a < 1 * 9
+- total = 6 + 3 | a < 3 ^ b
+- total = ((2 && w2) > !main) - x1 * count
++ size = 3 ^ 9 + -N == b % count
+- total = -a - -val > ~N - count - a
+- total = -a - 2 - a * a + N
+- y = sp * 1 && 2 * 6 * 3
+- y = (-b * 1 ^ 9 & b) > 4
+- total = a + last_m1 * 4 < (b + b)
++ size = w2 / 3 & count + last_m1 << -b
+- y = 7 / -size - size & (b / x1)
++ size = size / sp << b & w2 || N
+- y = (1 << size) < (a + ~a) | count
+- y = -b + count < -size + val == last_m1
++ size = 2 - 8 * -last_m1 ^ count == -N
++ count = -N < last_m1 && (N - size) && count
+- count = 9 < size * 1 + -a / last_m1
+- total = b && x1 > val + 8 == N
+- total = main < !b * b || last_m1 * a
+- x0 = a * ((~last_m1 & (a * 9)) || sp)
+- total = b ^ 7 * count - size / sp
+- total = 9 >> a || a < a + last_m1
+- count = x1 * (9 || (main % x1 * 6))
+- total = a >> (1 - last_m1 - 1 ^ x1)
+- y = (count - 4 + size) / (x1 == size)
++ size = 2 || ((8 == ~a) % b || 6)
++ size = (main * 3) + N ^ a / sp
+- total = a * (a > a % (main < last_m1))
++ total = ~count / (N + ~count & (a == size))
+- total = -last_m1 - ((sp + (5 * main)) * a)
++ total = 9 + last_m1 + main + 7 | 5
+- total = a * count - sp / main && count
+- total = (w2 ^ 8) * x1 - 7 == !a
+- total = 8 + a & x1 + 7 / 4
+- count = sp > ((count << 1) | N * w2)
+- count = 2 >> a / size - 5 + 5
+- x0 = (8 && b & w2 * !count) + main
+- x0 = size - ((N + b) * 2) == b
+- count = ((x1 & -main) || count) ^ main + main
++ total = (4 & count << last_m1) || ~N << 9
+- total = b * (w2 >> ~main) > size + 4
+- x0 = (last_m1 * (size && last_m1)) | w2 + a
++ size = size ^ ~N * 8 && last_m1 && N
+- total = val + (b / a * main | 7)
+- x0 = a % (count | -count < 8) + x1
++ size = size * (sp < size && !last_m1) % 3
+- y = val + -a + (last_m1 / count) + -size
+- count = b & count + 2 | w2 + size
+- total = size << (main == a) + a * size
+- x0 = a & size - a * last_m1 << val
+- total = 9 << (N + 4 * x1) << -b
+- x0 = 3 + (last_m1 && 2 / 7 + a)
+- count = b == (a / x1 + count || count)
+- total = (-size % (a >> -N)) - -main & 8
+- count = -N / main - main < 5 + ~main
+- y = val * count < b + !a && 1
+- total = main - -a || b + ~last_m1 && val
+- count = b && 1 / 6 * val + 2
+- x0 = a || 1 / last_m1 - last_m1 > val
+- total = -size - size + count && a && b
++ size = last_m1 == 8 - a == 2 | size
+- total = (4 ^ w2 * 4 && 7) < val
++ size = b & ~val && N - x1 > 6
+- count = size && (last_m1 * b == (2 * sp))
+- count = val && N + count + (4 * a)
+- total = -b == (9 % (4 ^ N) < last_m1)
+- y = a + -b * w2 < ~N + -count
++ size = (size - 5) >> N ^ -b && size
+- count = size - 8 - last_m1 - 9 + -a
+- y = b && 4 == (b > -size) + -size
+- count = a == b >> -last_m1 * 8 - a
+- y = (b * 3 > sp) && last_m1 % 2
+- total = count && N / 8 && (~a | !a)
+- total = (size > x1) / 8 == (a || !b)
+- count = last_m1 == x1 + w2 << a | N
++ size = (b == -a) - (-last_m1 * !count) >> 5
++ size = size || size / ((a - 4) + size)
+- total = last_m1 / (2 && 4 < 2 + 1)
+- total = sp < -N - -a * sp - 2
+- count = val > (8 * count - 6 >> 3)
+- x0 = sp + count + ((4 > a) + 2)
++ size = last_m1 + (-a && a) || a + 8
+- total = 8 ^ 9 - (size + x1 >> count)
+- x0 = (-count / 8 / (2 * b)) ^ ~b
+- total = (~b && -a) % 3 >> 6 < 5
+- total = 8 + size + (N > -N / w2)
+- x0 = a + !val / (a && count < !val)
++ size = N >> b - (N && (a / a))
+- total = a == (x1 * a) && (b && b)
+- count = (b * (N ^ -size) | -b) >> count
+- x0 = 9 == a / x1 - main | 8
+- total = 1 && 8 < 8 - x1 / N
+- total = -N + size / ((!a ^ 8) + a)
+- y = N / 6 ^ last_m1 | -N | ~b
+- total = 1 * N % b + 9 / N
+- y = 4 * sp >> ((count / a) | 5)
+- count = val > !b + ~last_m1 && a + main
+- x0 = b * last_m1 >> count + (1 * -main)
+- total = (size + 7) & (-b * ~last_m1) < -a
++ size = -a / a + (a | count) << main
+- x0 = 4 >> (7 >> size) / a / a
+- count = 6 + 9 > a || 3 >> last_m1
++ size = w2 - count - b < (7 - b)
++ size = N * -count * 2 | 5 + a
+- total = ((1 | last_m1) + a) ^ (main << 3)
+- y = last_m1 + size - b / a * val
+- total = (count + N) && a + a & 2
+- total = 8 * count * -main + (sp || a)
+- y = 6 >> N && count & main * 2
+- total = last_m1 % ~b >> last_m1 + 4 - a
+- total = size % w2 << b & b | b
+- total = -count / last_m1 > main / (-size % size)
+- x0 = ~main + (size - size * 9) && last_m1
++ total = (2 % 1 ^ !b) && (5 & size)
+- x0 = -a | N - (size > w2 / val)
++ size = x1 / (5 < b ^ a & 6)
+- total = (a * a) > 6 < -size ^ a
+- total = x1 << ((b - b) | sp && w2)
++ size = count - 7 | ((main + !count) ^ 8)
+- total = (main | 4 + count) && count * sp
+- count = (!main < size | a) * N - last_m1
+- total = count - w2 > 6 + 2 || N
+- y = 3 + b * N && (count / a)
+- count = sp * (7 && main) * 2 > val
++ size = count - -count * 6 + (last_m1 * a)
+- total = last_m1 | val > (6 & last_m1) << main
++ y = (1 << last_m1 - 6) & size - size
+- count = ((count > count) & b / !a) ^ 8
++ x0 = 3 ^ size * !a * last_m1 * -N
+- total = (N * ((b * w2) - last_m1)) + 8
+- count = ((4 < 2) < N / b) ^ a
+- count = ((3 && w2) >> 4 / w2) / 5
+- x0 = (a + x1) < !count && size < 8
+- x0 = (last_m1 || b) | (3 + main) + val
++ total = ((8 + 9) == 8 + a) ^ N
+- x0 = 5 / x1 * (val / 1 > w2)
+- x0 = -a * (-count || a - b + 3)
+- total = (val >> -last_m1) >> -last_m1 * ~a * N
++ size = N && b == (sp * 3 * 3)
+- x0 = last_m1 << (1 * count) + a << ~a
+- x0 = (b && last_m1) >> a + (count % 5)
+- y = -count | 4 - (last_m1 + ~b - 8)
++ size = (!last_m1 - !last_m1) * b - -a & size
+- total = 9 > (-a >> 4) < main ^ size
+- total = a || w2 + ~b >> -a + 4
++ size = sp < last_m1 - 5 / x1 & 3
+- total = (last_m1 % w2) * size << (-a | count)
+- total = (5 | a) * N - b + size
+- y = size % sp | a % size + a
++ count = b == 9 && (b == -size) * size
+- x0 = ~b && N / 2 & last_m1 >> 7
+- total = (val > -b && -N) + a * a
+- total = ~N || (last_m1 ^ ~a << a / -b)
++ size = -size % 5 + a | N % -N
++ size = !last_m1 - 9 ^ N | -N < last_m1
+- x0 = b + -last_m1 * ((1 % a) * 7)
++ size = count + 7 % (-a % -size ^ N)
+- y = sp < val * 6 << -main + -a
+- total = N > (size / val == N || x1)
+- y = 8 || 4 - size - main & count
+- count = (a & size) == (count - (-b > 9))
+- y = (!a - 7 ^ b) << 1 + -size
+- total = w2 == w2 || (-b % (count >> 5))
+- total = 8 ^ N < 3 / 4 / b
+- y = main * (6 ^ w2 * count) * size
+- total = 2 / -b >> 4 && -a ^ !val
++ size = a + count * sp * a || !val
+- y = a >> (a << a - (3 ^ a))
+- x0 = size >> -size - 7 ^ -main && w2
+- total = last_m1 * main / -b ^ count - !val
+- x0 = ((6 & w2) == N << b) * 4
+- y = w2 >> (sp < x1) || (val < 9)
+- total = a - (4 * a) < -size > 9
+- total = ~count | size / (a + -last_m1) * size
+- total = N == N * ~N - (x1 || N)
+- total = count / 5 || -a < b * -val
+- x0 = (a * a | N || a) * 1
+- total = val * size & main << 1 * size
++ size = (last_m1 / 3) > (3 + a || a)
++ total = (last_m1 + 2 & count) ^ count | last_m1
++ size = -count ^ a % 4 / 7 + a
+- total = (b >> ~count) * count | size | count
++ size = -last_m1 / last_m1 < w2 * a << b
+- x0 = 6 / last_m1 - a + 9 * 3
+- y = a > N + a && count % size
+- x0 = b & a << b - (b == w2)
++ count = size - -size >> 5 * (9 < count)
+- x0 = (main - -last_m1) % count | 5 << 9
++ size = count > a < x1 - a + a
++ size = N ^ a < count > last_m1 || last_m1
+- count = -last_m1 * x1 + 7 + 6 + a
++ size = (main && count) > 6 && (last_m1 / 2)
++ y = (size - 3) < 3 + (3 << 8)
+- x0 = a * !b ^ 1 < (size || 9)
+- y = 1 < (w2 << 5 / x1) % b
+- y = N >> 3 > -b * b > !size
++ size = 9 % 8 << (6 | x1 == a)
+- count = w2 >> ((!a / -a) | b) / -main
+- count = val * ((8 ^ 7 * a) ^ b)
+- x0 = main && (N * N ^ 8 - 8)
+- total = main ^ (size || (a && (a & val)))
+- x0 = count ^ (1 | a) - (5 + size)
+- total = (a + 6 == N - -b) ^ 1
+- total = b > 7 + a >> (b + N)
+- total = ~N + (7 % b % 7 / 1)
+- y = (size / 6) | size / -size | b
++ size = N ^ (a * last_m1 + size / -count)
+- total = 3 * N / x1 - w2 && size
++ size = (val > a) * 9 % (6 || -N)
+- total = -a & (val / -b) * -last_m1 * 5
+- total = 3 + sp / (N * -b) > a
+- y = (last_m1 / -b | w2) % sp + 8
+- total = a / count / size / count / -size
+- x0 = count + b - main * last_m1 + last_m1
+- count = ((main || w2 >> count) >> -main) * 3
+- total = -b && 8 * b * size - last_m1
+- y = -last_m1 * b * count << b - val
+- total = b + ((count >> a) / b || w2)
+- count = last_m1 + 4 * ~b | val * 8
+- count = count + w2 > (7 + last_m1 * -val)
+- total = (a % 8) % (~a + -main && -count)
++ size = (7 * count) - count * count / b
+- total = last_m1 & (last_m1 ^ sp) - x1 << -size
+- total = ((b + 6) - (-b % size)) * a
+- count = size << 5 && (x1 > count - 5)
++ total = size >> count + size / size < 5
++ x0 = (N / ~count && last_m1) << 1 > size
+- total = ~a == b / size < ~a + 7
+- total = a & ((size > a) << (!b << 4))
+- y = (b * b) + ((~last_m1 % w2) + 7)
++ size = (-b * main / (!size * N)) - 8
+- total = N == ((5 * a) << a) - a
+- total = 6 / N + !count >> 5 * main
+- count = last_m1 >> !b | b && count + 3
+- total = a - ((6 & last_m1) ^ x1 & w2)
+- x0 = val >> last_m1 && x1 || 2 & 3
++ y = -last_m1 - !a - (count || size * -size)
+- total = last_m1 - w2 < -N * count * N
++ size = (main & size + (size || size)) >> count
+- x0 = (1 / 3 / sp) + (N - 8)
+- total = count / (3 ^ (b < !a)) == 6
+- total = (last_m1 - (size + !a)) % (size == N)
+- total = b * 6 - 1 - 4 >> main
+- total = ~b == (-count << 2 / 7) - a
+- y = (1 << ~a * size * val) / a
+- count = b < (count || count) + 8 - size
++ size = N << 4 || -b - a || 1
++ size = (2 && count) > ~last_m1 / -size & N
+- x0 = 6 ^ main == (size / last_m1) & -last_m1
++ size = 1 > ~count % val * (size == sp)
+- count = (-count * 2 == b - b) < b
+- total = b == -N == 4 == (-a - a)
++ size = count + (3 - (~N / 4) * N)
+- y = (-last_m1 * 3 * N) && (b && count)
+- count = (a - 4 * 1 && -last_m1) & !size
++ size = (-size - (N > b)) + N % b
++ y = 3 > count + count - ~N / 3
+- total = (x1 * size) * 9 && b / last_m1
+- x0 = b + -a && 4 << size / val
++ y = (count < last_m1) ^ 5 && 3 / ~size
+- total = (sp * ((x1 - size) + a)) * -a
+- total = -last_m1 > (x1 << !b << main) | -size
+- total = count - main & 4 - size < -last_m1
+- total = count | b && a * (N | a)
+- x0 = -last_m1 + 4 + x1 << b == a
+- total = (size + last_m1) - (7 | 1) < b
+- total = last_m1 << size & sp == val >> 7
+- total = ~count % w2 * (~count * b) < 8
+- total = (count * a) * ~last_m1 * 4 + a
+- total = 2 + ~last_m1 || b / (N & size)
+- count = (count * -last_m1) - main & size * size
+- x0 = b / 4 + a && b + !val
+- total = 5 / 6 * b < (!N % last_m1)
+- area = width + height
++ area = width + 2
++ area = 2 + height
++ area = width + count
++ area = count + height
+- x9 = x1 + x2
++ w9 = w1 + 4
++ area = val + 2
+- area = val + width
++ area = main + 4
+- area = width - height
++ area = width - 2
+- area = 2 - height
++ area = width - count
+- area = count - height
+- x9 = x1 - x2
++ w9 = w1 - 4
++ area = val - 2
+- area = val - width
++ area = main - 4
+- area = width * height
+- area = width * 2
+- area = 2 * height
+- area = width * count
+- area = count * height
+- x9 = x1 * x2
+- w9 = w1 * 4
+- area = val * 2
+- area = val * width
+- area = main * 4
+- area = width / height
+- area = width / 2
+- area = 2 / height
+- area = width / count
+- area = count / height
+- x9 = x1 / x2
+- w9 = w1 / 4
+- area = val / 2
+- area = val / width
+- area = main / 4
+- area = width % height
+- area = width % 2
+- area = 2 % height
+- area = width % count
+- area = count % height
+- x9 = x1 % x2
+- w9 = w1 % 4
+- area = val % 2
+- area = val % width
+- area = main % 4
+- area = width << height
+- area = width << 2
+- area = 2 << height
+- area = width << count
+- area = count << height
+- x9 = x1 << x2
+- w9 = w1 << 4
+- area = val << 2
+- area = val << width
+- area = main << 4
+- area = width >> height
+- area = width >> 2
+- area = 2 >> height
+- area = width >> count
+- area = count >> height
+- x9 = x1 >> x2
+- w9 = w1 >> 4
+- area = val >> 2
+- area = val >> width
+- area = main >> 4
+- area = width & height
+- area = width & 2
+- area = 2 & height
+- area = width & count
+- area = count & height
+- x9 = x1 & x2
+- w9 = w1 & 4
+- area = val & 2
+- area = val & width
+- area = main & 4
+- area = width | height
+- area = width | 2
+- area = 2 | height
+- area = width | count
+- area = count | height
+- x9 = x1 | x2
+- w9 = w1 | 4
+- area = val | 2
+- area = val | width
+- area = main | 4
+- area = width ^ height
+- area = width ^ 2
+- area = 2 ^ height
+- area = width ^ count
+- area = count ^ height
+- x9 = x1 ^ x2
+- w9 = w1 ^ 4
+- area = val ^ 2
+- area = val ^ width
+- area = main ^ 4
+- area = width < height
+- area = width < 2
+- area = 2 < height
+- area = width < count
+- area = count < height
+- x9 = x1 < x2
+- w9 = w1 < 4
+- area = val < 2
+- area = val < width
+- area = main < 4
+- area = width > height
+- area = width > 2
+- area = 2 > height
+- area = width > count
+- area = count > height
+- x9 = x1 > x2
+- w9 = w1 > 4
+- area = val > 2
+- area = val > width
+- area = main > 4
++ area = width == height
++ area = width == 2
++ area = 2 == height
++ area = width == count
++ area = count == height
++ x9 = x1 == x2
++ w9 = w1 == 4
++ area = val == 2
++ area = val == width
++ area = main == 4
+- area = width && height
+- area = width && 2
+- area = 2 && height
+- area = width && count
+- area = count && height
+- x9 = x1 && x2
+- w9 = w1 && 4
+- area = val && 2
+- area = val && width
+- area = main && 4
+- total = a + b + c
+- total = a + (b + c)
+- total = (a + b) + 2
++ total = a + 2 + 3
++ total = 2 + 3 + c
++ total = count + 3 + c
+- total = a + b + count
+- total = a + b - c
+- total = a + (b - c)
+- total = (a + b) - 2
++ total = a + 2 - 3
+- total = 2 + 3 - c
+- total = count + 3 - c
+- total = a + b - count
+- total = a + b * c
+- total = a + (b * c)
+- total = (a + b) * 2
++ total = a + 2 * 3
+- total = 2 + 3 * c
+- total = count + 3 * c
+- total = a + b * count
+- total = a + b / c
+- total = a + (b / c)
+- total = (a + b) / 2
++ total = a + 2 / 3
+- total = 2 + 3 / c
+- total = count + 3 / c
+- total = a + b / count
+- total = a - b + c
+- total = a - (b + c)
+- total = (a - b) + 2
++ total = a - 2 + 3
++ total = 2 - 3 + c
++ total = count - 3 + c
+- total = a - b + count
+- total = a - b - c
+- total = a - (b - c)
+- total = (a - b) - 2
++ total = a - 2 - 3
+- total = 2 - 3 - c
+- total = count - 3 - c
+- total = a - b - count
+- total = a - b * c
+- total = a - (b * c)
+- total = (a - b) * 2
++ total = a - 2 * 3
+- total = 2 - 3 * c
+- total = count - 3 * c
+- total = a - b * count
+- total = a - b / c
+- total = a - (b / c)
+- total = (a - b) / 2
++ total = a - 2 / 3
+- total = 2 - 3 / c
+- total = count - 3 / c
+- total = a - b / count
+- total = a * b + c
+- total = a * (b + c)
+- total = (a * b) + 2
+- total = a * 2 + 3
++ total = 2 * 3 + c
++ total = count * 3 + c
+- total = a * b + count
+- total = a * b - c
+- total = a * (b - c)
+- total = (a * b) - 2
+- total = a * 2 - 3
+- total = 2 * 3 - c
+- total = count * 3 - c
+- total = a * b - count
+- total = a * b * c
+- total = a * (b * c)
+- total = (a * b) * 2
+- total = a * 2 * 3
+- total = 2 * 3 * c
+- total = count * 3 * c
+- total = a * b * count
+- total = a * b / c
+- total = a * (b / c)
+- total = (a * b) / 2
+- total = a * 2 / 3
+- total = 2 * 3 / c
+- total = count * 3 / c
+- total = a * b / count
+- total = a / b + c
+- total = a / (b + c)
+- total = (a / b) + 2
+- total = a / 2 + 3
++ total = 2 / 3 + c
++ total = count / 3 + c
+- total = a / b + count
+- total = a / b - c
+- total = a / (b - c)
+- total = (a / b) - 2
+- total = a / 2 - 3
+- total = 2 / 3 - c
+- total = count / 3 - c
+- total = a / b - count
+- total = a / b * c
+- total = a / (b * c)
+- total = (a / b) * 2
+- total = a / 2 * 3
+- total = 2 / 3 * c
+- total = count / 3 * c
+- total = a / b * count
+- total = a / b / c
+- total = a / (b / c)
+- total = (a / b) / 2
+- total = a / 2 / 3
+- total = 2 / 3 / c
+- total = count / 3 / c
+- total = a / b / count
+- area = -width
+- area = ~width
++ area = !width
++ area = (width)
++ area = width
++ area = width + 1 - width
++ area = width - width
+- area = width / width
+- area = width * 0
+- area = 0 * width
+- area = width * 1
+- i = i * 2
+- i = i + j
+- average = sum / n
+- f = 9 * c / 5 + 32
+- f = c * 9 / 5 + 32
+- y = m * x + b
+- x0 = x0 * 2
+- sp = sp + 16
+- offset = i * 4
+- address = base + i * 4
++ address = base + 4
++ size = 16 * n
+- n = n - 1
+- n = n * (n - 1)
+- result = x * y
+- pi = 3.14
+- area = pi * r * r
+- x == y * 2
+- sum == a + b
+- x = y = z * 2
+- mask = 1 << n
+- c = a % b
+- w0 = w0 / 2
+- x1 = address of score1 on stack
+- x1 = address of score2 on stack
+- x1 = address of score3 on stack
++ w19 = score1
++ w20 = score2
++ w21 = score3
+- sum = s1 + s2
+- sum += s3
+- integer divide drops the remainder: 257 / 3 = 85
+- Compile: m4 basics.s > basics.gen.s && gcc basics.gen.s -o basics && ./basics
+- result = 47 + 5 = 52
+- result = 47 - 5 = 42
+- result = 47 * 5 = 235
+- remainder = a - (a / b) * b
+- result = 47 / 5 = 9
+- temp = 9 * 5 = 45
+- result = 47 - 45 = 2
+- calc: a pocket scientific calculator, as a terminal device or as a
+- run: make, then ./calculator for the device or ./calculator console for
+- read_line: one line of cooked stdin into cmd_buf, one getchar at a
+- trim_line: hand back the line with the blanks either side of it gone,
+- console_eval: read the whole of the line at x0 as an expression and
+- console_write: x1 bytes at x0, straight to stdout.
+- str_equal: 1 when the null-terminated strings in x0 and x1 match.
+- VMIN = 1, VTIME = 0: a read returns as soon as one byte is
+- copy_bytes: x2 bytes from x0 to x1, leaving x1 past the last one.
+- emit_bytes: append x2 bytes from x1 to the output cursor in x0 and
+- emit_str: append the null-terminated string in x1 to the cursor in x0.
+- emit_spaces: append x1 blanks to the cursor in x0.
+- emit_num: append w1 as decimal digits, for the one and two digit
+- str_len: length of the null-terminated string in x0.
+- emit_goto: append the cursor address for row w1, column w2. Addressing
+- flush_frame: write everything the painters staged, in one syscall.
+- draw_static: the chassis, the display bezel and the empty key grid,
+- leave_screen: put the cursor back, park it under the device and leave
+- repaint: stage every part of the device whose state moved since the
+- paint_display: the three rows inside the bezel, namely the lamp strip,
+- paint_indicators: every lamp is always drawn. A lamp that is off goes
+- emit_lamp: the word in x1, lit amber when w2 is set and dim otherwise.
+- emit_err_lamp: the same lamp in red, because an error is the one
+- paint_entry_line: the working line. In immediate mode it grows into a
+- paint_result_line: the reading. An error takes this line over
+- emit_right: x2 bytes at x1, right-aligned in the display window. Text
+- paint_tape: the three history rows. The newest calculation sits
+- paint_dirty_keys: only the caps whose look changed. Moving the
+- paint_key: one cap, at key index w1. A cap has three looks, resting
+- key_colour: the resting colour for the action in w9. Colour carries
+- mark_key: queue one cap for repaint. A negative index means there is
+- poll_input: drain whatever stdin has and feed it to feed_byte one byte
+- move_selection: walk the highlight. It stops at the edges rather than
+- handle_char: one typed byte. Digits and operators go straight to the
+- press_action: light the key that carries this action, then run it.
+- flash_action: find the cap carrying action w0 and light it.
+- key_press: the one door every key goes through, however it was
+- clear_entry: C. It takes back what you are typing and nothing else: the
+- reset_all: the state the device wakes up in.
+- set_err: an error takes the reading over and stops the chain there.
+- memory_key: MC, MR, M+ and M-, identical in both entry modes except
+- line_prepare: a key that starts a new calculation wipes the finished
+- seg_replace: cut the working line back to the start of the current
+- seg_open: the operand about to be typed starts here.
+- extended: after sqrt(9) reads 3, typing 5 means five.
+- imm_sign: +/- flips the sign of whatever the display is showing.
+- commit_entry: move what is on the entry onto the working line, so the
+- imm_unary: a function key acts on the reading the moment it is
+- imm_percent: the convention a pocket calculator ships. After + or -,
+- own, which is what 200 * 10 % = 20 means on a real device.
+- expr_prepare: typing after an evaluated expression starts the next
+- expr_append: put the null-terminated text in x0 on the expression, as
+- expr_evaluate: parse the whole line, and only take the answer if the
+- The line already carries its own trailing "=", so a second
+- parse_expr: addition and subtraction, the loosest binding.
+- parse_term: multiplication and division, binding tighter than the
+- parse_unary: a leading minus binds looser than the power below it, so
+- parse_power: right-associative, so 2^3^2 is 2^9, and its exponent goes
+- parse_postfix: percent after a value divides it by a hundred and records
+- pct_scale: apply the note parse_postfix left. Preserves d1, which the
+- pct_clear: any further operation on the value means the term is no
+- parse_named: pi, or one of the function words followed by a
+- match_word: if the cursor sits on the word in x0, step past it.
+- scan_number: read one decimal literal at the cursor. The digits go
+- apply_binary: w0 names the operator, d0 and d1 hold the operands.
+- apply_unary: w0 names the function, d0 holds the operand. Returns the
+- to_radians: the trig keys read the DEG lamp, so 30 means thirty
+- check_result: the two ways a value stops being displayable. Either it is
+- current_value: what the display is showing right now, as a double: the
+- set_value: park d0 as the reading, render it once, and hand the
+- format_double: render d0 into the buffer at x0 and return its length
+- entry_push: one more character on the number being typed.
+- line_append: x1 bytes from x0 onto the working line.
+- line_append_op: the operator with a space either side, so the working
+- tape_from_line: log the working line and the answer it produced.
+- tape_from_segment: x1 bytes at x0, plus " = " and the reading.
+- push_tape: newest first. Three slots is what fits between the display and
+- the highlight starts on =
+- Read an integer radius, compute area = pi * r * r, print it.
+- w19 = radius (int)
+- d1 = (double)radius
++ d0 = pi
+- Compute area = pi * r * r
+- d2 = r * r
+- d0 = pi * r^2
+- Usage: hello world in the args box (argv[0] arrives as ./program)
+- Output: ./program
++ i = 0
+- Compile: m4 copy-file.s > copy-file.gen.s && gcc copy-file.gen.s -o copy-file
+- Setup:   echo "This is the source file." > source.txt
+- Output:  Copy complete.
+- Verify:  cat dest.txt
+- Current menu item (0=Start, 1=Scores, 2=Quit)
++ dx = 0
+- dy = -1 (up)
+- dy = 1 (down)
+- dx = -1 (left)
++ dy = 0
+- dx = 1 (right)
+- Survivable: 20 touches at full health
+- Score = kills * 10
++ Parameters: w0 = row
+- Parameters: x0 = name, w1 = value. Draws at the current position.
++ w21 = score
+- w19 = wave (temp)
+- w19 = kills (temp)
+- w19 = frame counter
+- chars_to_show = frame * 3
+- w19 = wave (temp save)
+- 0 = not initialized
+- Scratch: eight copies of a byte, reloaded as one doubleword
+- Returns: 0 on success, -1 on failure
+- Set VMIN = 0, VTIME = 0 for non-blocking reads: read()
++ VMIN = 0
++ VTIME = 0
+- Parameters: x0 = pointer, x1 = length
+- Parameters: x0 = pointer to string
+- Parameters: w0 = row, w1 = glyph, w2 = colour
+- Parameters: w0 = row, x1 = eight glyphs, byte 0 landing in column 0,
++ w2 = colour
+- and a textured row costs the same ten stores a flat fill does.
+- Parameters: w0 = x, w1 = y, w2 = width, w3 = height, w4 = frame colour
+- Parameters: w0 = x, w1 = y, w2 = segments, w3 = segments filled,
+- w4 = colour of the filled part
+- Parameters: w0 = x (column, 0-based), w1 = y (row, 0-based)
+- Parameters: w0 = color code (30-37 or 90-97)
+- Parameters: w0 = character to write
+- Cell index = row * 80 + col
+- Parameters: w0 = number to write
+- Parameters: w0 = value (0..999), x23 = write pointer
+- Returns: x23 advanced. Changes only w0, w1 and w2, so the flush
+- Parameters: x23 = write pointer, x24 = buffer base
+- Returns: x23 reset to x24
+- Parameters: x0 = source, x1 = dest, x2 = count
+- Returns: w0 = key code, or KEY_NONE (-1) if no key pressed
+- PLAYER_X: X position
+- PLAYER_XP: Experience points
+- X = width / 2
+- Y = height / 2
++ XP = 0
+- Returns: w0 = X position
+- Returns: w0 = Y position
++ Returns: w0 = health
+- Returns: w0 = max health. The health gauge needs both ends of the range,
+- and max HP climbs ten a level.
++ Returns: w0 = level
++ Returns: w0 = XP
++ Returns: w0 = kills
+- Parameters: w0 = dx (-1, 0, or 1), w1 = dy (-1, 0, or 1)
+- Returns: w0 = 1 if moved, 0 if blocked
+- New X = X + dx
+- New Y = Y + dy
+- Parameters: w0 = damage amount
+- Returns: w0 = 1 if dead, 0 if alive
+- health -= damage
+- Parameters: w0 = XP amount
+- Returns: w0 = 1 if leveled up, 0 otherwise
+- XP needed = (level+1) * 50
+- Returns: w0 = 1 if alive, 0 if dead
+- w0 = 1 if health > 0
+- Returns: w0 = 1 if level up pending, 0 otherwise
+- Enemies: zombies, runners and tanks kept in a fixed pool (an array of
+- generator, an LCG (linear congruential generator): next = a * current + c.
+- Returns: w0 = enemy count
+- Returns: w0 = wave number
+- Returns: w0 = random value
+- LCG: next = (a * current + c) mod m
+- Using a=1103515245, c=12345, m=2^31
+- Load a=1103515245 = 0x41C64E6D in two parts
+- Mod 2^31 = keep the low 31 bits (AArch64 has no BIC immediate)
+- Parameters: w0 = max (exclusive)
+- Returns: w0 = random value in range
+- Remainder = random mod max
+- Returns: x0 = pointer to slot, or 0 if full
+- Parameters: w0 = enemy type
+- Returns: w0 = 1 if spawned, 0 if pool full
+- Choose random edge (0=top, 1=bottom, 2=left, 3=right)
+- Random X, Y = PLAY_TOP
+- Random X, Y = PLAY_BOTTOM
+- X = PLAY_LEFT, random Y
+- X = PLAY_RIGHT, random Y
+- Parameters: w0 = x, w1 = y, w2 = enemy type
+- Frozen: nothing moves, but the wave keeps arriving
+- Parameters: w0 = x, w1 = y
+- Returns: w0 = slot index if hit, or -1 if no hit
+- Projectiles: the auto-fire that picks the nearest enemy, projectile
+- Parameters: w0 = target_x, w1 = target_y
+- Returns: w0 = 1 if fired, 0 if failed
+- dx = sign(target_x - player_x)
+- dy = sign(target_y - player_y)
++ dx = 1
++ dx = -1
++ dy = 1
++ dy = -1
+- Returns: w0 = enemy X, w1 = enemy Y, w2 = 1 if found, 0 if none
+- dx = ex - px
+- dy = ey - py
+- distance = |dx| + |dy|
+- w25 = XP value
+- Parameters: w0 = enemy slot index, w1 = damage amount
+- Returns: w0 = XP if enemy died, 0 if still alive
+- x19 = enemy pointer
+- Damage: base 1, +1 per level
+- Fallback: use any upgrade (even if duplicate)
+- Parameters: w0 = choice index (0, 1, or 2)
+- w19 = upgrade type
+- upgrades_get_fire_rate - Get current fire rate (lower = faster)
+- Returns: w0 = fire rate in frames
+- Returns: w0 = damage amount
+- upgrades_get_proj_speed - Get projectile speed (lower = faster)
+- Returns: w0 = speed in frames per move
+- Calculate: BASE - (level / 2)
+- Returns: w0 = extra projectile count
+- Parameters: w0 = upgrade type
+- Returns: x0 = string address
+- Returns: w0 = level (0-5)
+- Header: 8 bytes (a magic number that marks the file as a save, then the version)
+- High Scores: 5 * 16 = 80 bytes
+- Statistics: 32 bytes
+- Total: 120 bytes
+- High scores array (5 entries * 16 bytes = 80 bytes)
+- Returns: w0 = 1 if loaded successfully, 0 if failed/not found
+- Returns: w0 = 1 if saved successfully, 0 if failed
+- File permissions (0644 octal = 420 decimal)
++ current_score = 0
++ save_wave = 0
++ save_kills = 0
++ save_level = 0
+- Parameters: w0 = final score, w1 = wave, w2 = kills, w3 = level
+- Returns: w0 = high score rank (1-5) or 0 if not a high score
+- Parameters: w0 = score, w1 = wave, w2 = kills, w3 = level
+- Parameters: w0 = rank (0-4)
+- Returns: x0 = pointer to high score entry, or 0 if invalid
+- Parameters: w0 = achievement bit flag
+- Particle pool: a fixed array of reusable slots (128 * 8 = 1024 bytes)
+- Damage number pool (20 * 8 = 160 bytes)
++ shake_intensity = 0
++ shake_timer = 0
++ shake_offset_x = 0
++ shake_offset_y = 0
+- X += VX
+- Y += VY
+- Range = intensity * 2 + 2
+- Parameters: w0 = x, w1 = y, w2 = enemy_type (saved but not used)
+- Life = 0 means free
+- Parameters: w0 = x, w1 = y, w2 = damage value
+- Parameters: w0 = intensity in cells (2 on a touch, 15 on a bomb)
+- Parameters: w0 = current wave
+- Parameters: w0 = boss type
+- filled = (health * 20) / max_hp
+- w22 = filled bars
+- Returns: w0 = XP if killed, 0 otherwise
+- Returns: w0 = 1 if collision, 0 otherwise
+- Ability cooldowns (0 = ready)
+- Parameters: w0 = key pressed
+- Returns: w0 = 1 if frozen, 0 if not
+- w0 = segments, w1 = colour
+- Returns: w0 = segments filled, w1 = colour for them
+- Parameters: w0 = frames of cooldown left
+- abs_val(w0 = n) -> w0 = how far n is from zero
+- num_r = nums[i]
+- dsav: terminal data structures and algorithms visualizer
+- main() -> w0 = exit code
+- w0 = validated choice
+- unreachable: choice already validated
+- home_entry(w0 = row, x1 = number, x2 = name, x3 = blurb or 0)
+- Roles: plain text and borders first, then the states a running algorithm
+- and row 23 for the messages utils.s prints about bad input. Modules own
+- ui_at(w0 = row, w1 = col) - move the cursor there
+- ui_repeat(x0 = character, w1 = count) - print one character count times
+- ui_cols(x0 = string) -> w0 = how many columns the string takes on screen
+- ui_num(x0 = dest, w1 = value, w2 = minimum width) -> w0 = characters
+- ui_rule(w0 = row) - a full-width horizontal line joined into the frame
+- ui_screen(x0 = screen title) - clear, draw the frame, and set the
+- ui_footer(x0 = hint text) - the standing hint on row 22
+- ui_panel(w0 = row, w1 = col, w2 = width, w3 = height, x4 = title)
+- ui_badge(w0 = row, w1 = col, w2 = role, x3 = text)
+- ui_text(w0 = row, w1 = col, w2 = role, x3 = text)
+- ui_complexity(w0 = row, w1 = col, x2 = best, x3 = avg, x4 = worst,
+- x5 = space)
+- ui_prompt(w0 = row, w1 = col, x2 = label) - a label, then the typing
+- ansi_move_cursor(w0 = row, w1 = column), both 1-based
+- ansi_set_color_fg(w0 = color code, 30-37 normal or 90-97 bright)
+- ansi_set_color_bg(w0 = color code, 40-47 normal or 100-107 bright)
+- ansi_print_color(x0 = string, w1 = color code) - print in color, then reset
+- x19 = string pointer
+- w20 = color code
+- draw_box(w0 = row, w1 = col, w2 = width, w3 = height, w4 = style)
+- style: 0 = single line, 1 = double line
+- draw_horizontal_border_top(w0 = row, w1 = col, w2 = width, w3 = style)
+- draw_horizontal_border_bottom(w0 = row, w1 = col, w2 = width, w3 = style)
+- print_centered(x0 = string, w1 = field width)
+- padding = (width - length) / 2
+- print_title(x0 = title string, w1 = row)
+- delay_ms(w0 = milliseconds)
+- delay_us(w0 = microseconds)
+- read_int() -> w0 = value, w1 = 1 on success, 0 on end of input
+- read_int_range(w0 = min, w1 = max) -> w0 = value in range,
+- w1 = 1 typed, 0 at end of input
+- min = back / exit
+- print_string(x0 = string address)
+- print_int(w0 = value)
+- get_random(w0 = max) -> w0 = random value in [0, max)
+- array_menu_line(w0 = row, x1 = key text, x2 = option text)
+- array_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- x4 = worst, x5 = space)
+- array_blank(w0 = row, w1 = column, w2 = run length) - wipe a run of
+- array_pause(w0 = milliseconds)
+- array_say(x0 = format, w1 = first value, w2 = second)
+- array_note(x0 = format, w1 = first value, w2 = second)
+- array_col(w0 = cell) -> w0 = the column that cell starts at
+- array_role_of(w0 = cell) -> w0 = the colour role this cell wears now
+- array_draw_cell(w0 = cell) - the index above and the value below, or
+- array_render(w0 = cell A, w1 = role A, w2 = cell B, w3 = role B)
+- array_ask(x0 = prompt format, w1 = the number the prompt names,
+- w2 = low bound, w3 = high bound, x4 = what to say when the
+- -> w0 = value, w1 = 1 when the value is usable
+- slots used = top + 1
+- stack_menu_line(w0 = row, x1 = key text, x2 = option text)
+- stack_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- stack_blank(w0 = row, w1 = column, w2 = run length) - wipe a run of
+- stack_pause(w0 = milliseconds)
+- stack_say(x0 = format, w1 = first value, w2 = second, w3 = third)
+- stack_note(x0 = text) - a rejected entry is answered above the prompt
+- stack_role_of(w0 = slot) -> w0 = the colour role this slot wears now
+- stack_draw_slot(w0 = slot) - the slot number and the cell beside it,
+- or the marker that says this slot is above the top
+- stack_render(w0 = slot A, w1 = role A, w2 = slot B, w3 = role B)
+- stack_ask(x0 = prompt, w1 = low bound, w2 = high bound, x3 = what to
+- asks again in place, and input that has run out returns w1 = 0, so a
+- stack_push(w0 = value) -> w0 = 1 on success, 0 on overflow
+- stack_pop() -> w0 = the value that was on top, 0 if empty
+- stack_peek() -> w0 = the top value, 0 if empty, nothing moved
+- stack_is_empty() -> w0 = 1 if empty, 0 otherwise
+- stack_is_full() -> w0 = 1 if full, 0 otherwise
+- accessors: read the state without touching it
+- stack_get_data() -> x0 = address of the slots
+- stack_get_top() -> w0 = top slot, -1 if empty
+- stack_get_capacity() -> w0 = how many slots there are
+- queue_menu_line(w0 = row, x1 = key text, x2 = option text)
+- queue_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- queue_blank(w0 = row, w1 = column, w2 = run length) - wipe a run of
+- queue_pause(w0 = milliseconds)
+- queue_say(x0 = format, w1 = first value, w2 = second)
+- queue_note(x0 = text) - a rejected entry is answered above the prompt
+- queue_col(w0 = slot) -> w0 = the column that slot starts at
+- queue_in_use(w0 = slot) -> w0 = 1 when the slot holds a waiting value
+- queue_role_of(w0 = slot) -> w0 = the colour role this slot wears now
+- queue_draw_slot(w0 = slot) - the slot number and the cell under it, or
+- queue_render(w0 = slot A, w1 = role A, w2 = slot B, w3 = role B)
+- alone: queue_say owns it.
+- queue_ask(x0 = prompt, w1 = low bound, w2 = high bound, x3 = what to
+- queue_enqueue(w0 = value) -> w0 = 1 on success, 0 when the buffer is
+- rear = (rear + 1) mod size
+- queue_dequeue() -> w0 = the value that was at the front, 0 if empty
+- front = (front + 1) mod size
+- queue_peek() -> w0 = the front value, 0 if empty, nothing moved
+- queue_is_empty() -> w0 = 1 if empty, 0 otherwise
+- queue_is_full() -> w0 = 1 if full, 0 otherwise
+- queue_get_data() -> x0 = address of the buffer
+- queue_get_front() -> w0 = the slot the next dequeue reads
+- queue_get_rear() -> w0 = the slot the last enqueue wrote, -1 if none
+- queue_get_count() -> w0 = how many values are waiting
+- queue_get_capacity() -> w0 = how many slots there are
+- list_menu_line(w0 = row, x1 = key text, x2 = option text)
+- list_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- x4 = worst, x5 = space, w6 = 1 to carry the legend)
+- list_blank(w0 = row, w1 = column, w2 = run length) - wipe a run of
+- list_pause(w0 = milliseconds)
+- list_say(x0 = format, w1 = first value, w2 = second, w3 = third)
+- list_role_of(x0 = node) -> w0 = the colour role this node wears now
+- list_chip(w0 = row, w1 = col, w2 = role, w3 = value) - one filled cell
+- list_slot_at(w0 = index) -> w0 = row, w1 = column
+- list_render(x0 = node A, w1 = role A, x2 = node B, w3 = role B)
+- list_ask(x0 = prompt) -> w0 = value, w1 = 1 when the value is usable
+- list_create_node(w0 = value) -> x0 = new node, 0 when malloc refused
+- bst_create_node(w0 = value) -> x0 = new node, 0 when malloc refused
+- bst_insert(x0 = address of root, w1 = value) -> w0 = 1 when inserted,
+- bst_search(x0 = node, w1 = value) -> x0 = the node, 0 when absent
+- bst_find_min(x0 = subtree) -> x0 = its leftmost node
+- bst_delete(x0 = address of root, w1 = value)
+- bst_delete_node(x0 = node, w20 = value) -> x0 = the new subtree root
+- bst_free_all(x0 = address of root) - free every node and zero the count
+- bst_free_recursive(x0 = node) - children before parents, the one order
+- bst_height_of(x0 = node) -> w0 = levels below it, itself included
+- bst_depth_of(x0 = node, w1 = value) -> w0 = how far down the value
+- bst_clear_seen(x0 = node) - drop the paint a previous traversal left
+- bst_blank(w0 = row, w1 = column, w2 = run length)
+- bst_say(x0 = format, w1 = first value, w2 = second, w3 = third)
+- bst_role_of(x0 = node) -> w0 = the colour role this node wears now
+- bst_chip(w0 = row, w1 = left column, w2 = role, w3 = value)
+- bst_link(w0 = link row, w1 = parent centre, w2 = distance to a child,
+- w3 = 1 when a left child exists, w4 = 1 when a right one does)
+- bst_draw(x0 = node, w1 = row, w2 = left column, w3 = distance to a
+- child, w4 = level)
+- bst_render(x0 = node A, w1 = role A, x2 = node B, w3 = role B,
+- x4 = node C, w5 = role C)
+- bst_order_add(w0 = value) - append one value to the strip and redraw it
+- bst_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- bst_ask(x0 = prompt) -> w0 = value, w1 = 1 when the value is usable
+- bst_menu_line(w0 = row, x1 = key text, x2 = option text)
+- bst_visit(x0 = node, x1 = caption naming the value) - paint it, say it,
+- and add it to the order strip
+- bst_inorder_walk(x0 = node) - left, node, right
+- bst_preorder_walk(x0 = node) - node, left, right
+- bst_postorder_walk(x0 = node) - left, right, node
+- bst_traverse_frame(x0 = screen title) - the frame every traversal shares
+- it: a queue holds the nodes waiting to be visited, so the tree comes out
+- front: nodes come off here
+- back: children go on here
+- bst_sample_step(w0 = value) - one insert, drawn
+- rb_create_node(w0 = value) -> x0 = new red node with nil children
+- rb_set_color(x0 = node, w1 = color) - does nothing for nil or null
+- rb_rotate_left(x0 = pivot) - the right child takes over the pivot slot
+- rb_rotate_right(x0 = pivot) - the left child takes over the pivot slot
+- rb_insert_fixup(x0 = new node) - recolor and rotate until no red node has a red child
+- rb_insert(x0 = &root, w1 = value) -> x0 = root, w1 = 1 if inserted
+- rb_search(x0 = root, w1 = value) -> x0 = matching node or 0
+- rb_minimum(x0 = node) -> x0 = leftmost node of the subtree
+- rb_transplant(x0 = u, x1 = v) - splice subtree v into the slot u held
++ x19 = u
++ x20 = v
+- rb_delete_fixup(x0 = x) - rebalance after removing a black node
+- x19 = x (fixup node)
++ x21 = sibling
+- rb_delete(x0 = &root, w1 = value) -> w0 = 1 if deleted
+- x19 = &root
+- w20 = value to delete
+- x21 = z, the node to delete
+- x22 = y (node to splice out)
+- rb_free_all(x0 = &root) - free the whole tree and zero the count
+- rb_is_nil(x0 = pointer) -> w0 = 1 when it is the sentinel or nothing
+- rb_child(x0 = node, w1 = offset of the link) -> x0 = the real child, or
+- rb_height_of(x0 = node) -> w0 = levels below it, itself included
+- rb_size_of(x0 = node) -> w0 = how many real nodes hang off it
+- rb_black_height(x0 = node) -> w0 = blacks on any path down from it, or
+- rb_no_red_red(x0 = node) -> w0 = 1 when no red node has a red child
+- rb_depth_of(x0 = node, w1 = value) -> w0 = how far down the value sits
+- rb_clear_seen(x0 = node) - clear the visited flags a previous walk set
+- rb_blank(w0 = row, w1 = column, w2 = run length)
+- rb_say(x0 = format, w1 = first value, w2 = second, w3 = third)
+- rb_role_of(x0 = node) -> w0 = the colour role this node wears now
+- rb_chip(w0 = row, w1 = left column, w2 = role, w3 = value)
+- rb_link(w0 = link row, w1 = parent centre, w2 = distance to a child,
+- rb_draw(x0 = node, w1 = row, w2 = left column, w3 = distance to a
+- rb_render(x0 = node A, w1 = role A, x2 = node B, w3 = role B,
+- x4 = node C, w5 = role C, x6 = node D, w7 = role D)
+- once: the new one, its parent, its grandparent and its uncle.
+- rb_note_case(x0 = the sentence for this case)
+- rb_order_add(w0 = value) - append one value and redraw the strip
+- rb_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- rb_ask(x0 = prompt) -> w0 = value, w1 = 1 when the value is usable
+- rb_menu_line(w0 = row, x1 = key text, x2 = option text)
+- rb_visit(x0 = node) - paint it, name it, and add it to the strip
+- rb_inorder_walk(x0 = node) - left, node, right
+- rb_sample_step(w0 = value) - one insert, drawn
+- rb_rule_line(w0 = row, x1 = the rule, w2 = 1 when it holds)
+- heap_menu_line(w0 = row, x1 = key text, x2 = option text)
+- heap_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- heap_blank(w0 = row, w1 = column, w2 = run length) - wipe a run of
+- heap_pause(w0 = milliseconds)
+- heap_say(x0 = format, w1 = first value, w2 = second, w3 = third)
+- heap_role_of(w0 = slot) -> w0 = the colour role this slot wears now
+- heap_property_holds() -> w0 = 1 when no child is smaller than its
+- heap_draw_node(w0 = slot) - one filled cell in the tree view
+- heap_draw_link(w0 = parent slot) - the elbow joining a parent to the
+- heap_draw_slot(w0 = slot) - one cell of the array strip and the slot
+- heap_render(w0 = slot A, w1 = role A, w2 = slot B, w3 = role B,
+- w4 = slot C, w5 = role C)
+- parent = (i - 1) / 2
+- heap_sink_anim(w0 = starting slot, w1 = delay in milliseconds)
+- heap_sort_array(x0 = base of an int array, w1 = element count)
+- heap_sink_max(x0 = base, w1 = heap size, w2 = slot to sink)
+- hash_menu_line(w0 = row, x1 = key text, x2 = option text)
+- hash_frame(x0 = screen title, x1 = footer hint, x2 = best, x3 = avg,
+- hash_blank(w0 = row, w1 = column, w2 = run length)
+- hash_pause(w0 = milliseconds)
+- hash_say(x0 = format, w1 = first value, w2 = second, w3 = third)
+- hash_of(w0 = key) -> w0 = home bucket, k mod 13
+- hash_role_of(w0 = slot) -> w0 = the colour role this slot wears now
+- hash_state_of(w0 = slot) -> w0 = free, used or tombstoned
+- hash_find(w0 = key) -> w0 = slot holding it, or -1
+- hash_next(w0 = slot) -> w0 = the slot linear probing tries next
+- hash_draw_entry(w0 = slot) - one line of the bucket list: the slot
+- hash_draw_cell(w0 = slot) - one cell of the flat strip, where the
+- hash_render(w0 = slot A, w1 = role A, w2 = slot B, w3 = role B,
+- hash_ask(x0 = prompt) -> w0 = key, w1 = 1 when the key is usable
+- hash_probe_anim(w0 = key) -> w0 = the slot holding it, or -1
+- component id, 255 = unassigned
+- the vertex in hand, -1 = none
+- 0 = queue walk, 1 = stack walk
+- 1 = paint by component, 0 = paint by walk state
+- caption text, 0 = no caption
+- graph_edge(w0 = u, w1 = v) -> w0 = 1 when the pair is joined
+- graph_set_edge(w0 = u, w1 = v, w2 = 1 to join, 0 to cut) - both ways,
+- graph_seg(w0 = u, w1 = v) -> x0 = the segment row, 0 when this layout
+- graph_push(w0 = v) -> w0 = 1 when it fit
+- graph_in_frontier(w0 = v) -> w0 = 1 when v is waiting its turn
+- graph_note_n(x0 = caption, w1 = the one value it formats)
+- graph_note(x0 = caption, w1 = vertex) - for captions that carry a letter
+- graph_blank(w0 = row, w1 = col, w2 = cells) - wipe a run in place
+- graph_hold(w0 = how many halvings of the step delay) - flush, then wait
+- graph_edge_count() -> w0 = how many of the drawable pairs are joined
+- graph_order_push(w0 = v) - add a letter to the running visit order
+- graph_vertex_role(w0 = v) -> w0 = the role its chip is painted in
+- graph_edge_role(w0 = u, w1 = v) -> w0 = the role its line is drawn in
+- graph_legend(w0 = view) - what the colours mean, spelled out under the
+- graph_shell(w0 = 0 queue view, 1 stack view, 2 components view)
+- graph_prompt_vertex(x0 = question) -> w0 = vertex, or -1 when cancelled
+- graph_report(x0 = caption) - show the graph at rest with one line of
+- graph_traverse(w0 = 0 breadth first, 1 depth first)
+- sort_menu_line(w0 = row, x1 = key text, x2 = option text)
+- sort_chrome(x0 = screen title, x1 = footer hint) - everything on a
+- sort_begin(x0 = title, x1 = hint, x2 = best, x3 = avg, x4 = worst,
+- x5 = space) - draw the screen, ask for a speed, show the
+- sort_blank(w0 = row, w1 = column, w2 = run length) - wipe a run of
+- sort_say(x0 = format, w1, w2, w3, w4) - the one line that narrates the
+- sort_chip(w0 = column, w1 = role, x2 = label) -> w0 = the next column
+- sort_col_of(w0 = slot) -> w0 = the column that cell starts at. The
+- sort_role_of(w0 = slot) -> w0 = the colour role that cell wears now.
+- sort_cell(w0 = slot) -> w0 = 1 when the cell holds a value, w1 = value
+- sort_band(w0 = low, w1 = high) - the range in play this moment
+- sort_lock(w0 = slot) - that cell holds its final value
+- sort_lock_range(w0 = low, w1 = high)
+- sort_src_set(w0 = slot, w1 = where that cell takes its value from)
+- sort_pause(w0 = milliseconds)
+- sort_ready() -> w0 = 1 when there is an array to sort
+- sort_merge_view(w0 = low, w1 = high, w2 = left front, w3 = left end,
+- w4 = right front, w5 = write slot)
+- and nothing at all for the slots whose value has already been consumed.
+- sort_merge_two(w0 = low, w1 = mid, w2 = high) - merge two sorted runs
+- sort_quick_part_sort(w0 = low, w1 = high) - partition, then sort both
+- sort_quick_partition(w0 = low, w1 = high) -> w0 = where the pivot lives
+- sort_heap_sink(w0 = slot, w1 = how much of the array is still a heap)
+- search_cell_col(w0 = index) -> w0 = the column that cell starts in
+- search_isqrt(w0 = n) -> w0 = floor(sqrt(n)), never below 1
+- search_set_state(w0 = index, w1 = state)
+- search_set_mark(w0 = index, w1 = marker id)
+- search_state_range(w0 = from, w1 = to, w2 = state) - inclusive
+- search_say(x0 = sentence, w1, w2, w3 = its numbers)
+- search_form(x0 = the rule in symbols, or 0 for none)
+- search_calc(x0 = the arithmetic, w1..w5 = its numbers)
+- search_result(x0 = verdict, w1, w2 = its numbers, w3 = role)
+- search_blank(w0 = row, w1 = col, w2 = cells) - wipe a run in place
+- search_hold(w0 = halvings of the step delay) - flush, then wait. A
+- search_style(w0 = cell state) - the colours a cell in that state wears
+- greyed: read and discarded
+- search_swatch(w0 = row, w1 = col, w2 = state, x3 = label) - one entry
+- search_chrome(x0 = title, x1 = the lesson line) - everything that does
+- search_notice(x0 = message, w1 = role) - a complaint on its own screen,
+- search_check_if_sorted() -> w0 = 1 when the values ascend
+- search_ask(x0 = question, x1 = hint, w2 = min, w3 = max)
+- -> w0 = value clamped to the range, w1 = 1 when a value was read
+- search_open(x0 = title, x1 = lesson, x2 = best, x3 = average,
+- x4 = worst, x5 = space, w6 = 1 when the values must ascend)
+- -> w0 = target, w1 = 1 to run, 0 to go back
+- search_finish_hit(w0 = index, w1 = target) - the last frame of a run
+- search_finish_miss(w0 = target) - the last frame of a run that did not
+- peg[p*8 + level], 0 = empty
+- 1 = one move per enter
+- disc in flight, 0 = none
+- rec_min_moves(w0 = discs) -> w0 = 2^n - 1
+- rec_note(x0 = caption, w1 = first value, w2 = second) - what the caption
+- rec_frame_push(w0 = n, w1 = src, w2 = dst, w3 = aux) - mirror the call
+- rec_blank(w0 = row, w1 = col, w2 = cells) - wipe a run in place
+- rec_hold(w0 = how many halvings of the step delay) - flush, then wait
+- rec_draw_disc(w0 = row, w1 = centre col, w2 = size, w3 = role)
+- rec_move(w0 = src peg, w1 = dst peg) - lift, slide, drop, and count
+- rec_hanoi(w0 = n, w1 = src, w2 = dst, w3 = aux)
+- rec_prompt(x0 = question, x1 = hint, w2 = min, w3 = max) -> w0 = value
+- Compile: m4 echo.s > echo.gen.s && gcc echo.gen.s -o echo
++ Example:
+- fd = 1 (stdout)
+- fd = 0 (stdin)
+- Example: find_max Function
+- find_max(x0 = arr base, w1 = n) -> w0 = max value
+- x12 = array base
++ w13 = n
+- Initialize max = arr[0]
+- w10 = max = arr[0]
++ i = 1
+- w11 = arr[i]
+- x19 = array base
+- Fill array: a[i] = (i+1) * 7 (so values are 7, 14, 21, ..., 70)
+- value = (i+1) * 7
+- and q, esc or ctrl-c quits.  --autopilot in the args box lets it play
+- the encoder checks for room only between rows, so the slack holds the longest row: at s = 1
+- main_: arguments, start-up order, the paced loop, shutdown and the headless modes.
+- main_streq(x0 = a, x1 = b) -> w0 = 1 when the two strings match
+- main_strlen(x0 = string) -> x0 = length
+- main_num(x0 = string) -> x0 = value, x1 = first byte after the digits, w2 = 1 if any digit
+- main_cpy(x0 = dest, x1 = string) -> x0 = dest end, the NUL not copied
+- main_fmt_dec(x0 = signed value, x1 = dest) -> x0 = end of the digits
+- main_fmt_hex(x0 = value, x1 = dest) -> x0 = end of 16 lowercase hex digits
+- main_write(w0 = fd, x1 = start, x2 = end): writes [start, end)
+- main_clock() -> x0 = CLOCK_MONOTONIC in nanoseconds
+- main_badarg(x0 = argument): reports it on stderr and exits with status 2
+- main_press(x0 = tick) -> w0 = 1 when the autopilot or the flap list presses on this tick
+- main_status(x0 = tick): one headless line, "t score y vy state hash"
+- main_dump(x0 = tick): writes the composed frame as dir/tick.ppm when the list asks for it
+- main_draw(x0 = tick): compose, present, dump if asked, then swap the display buffers
+- main_flags() -> w0 = 1 while paused, + 2 while the debug overlay is on
+- main_tally(x0 = value, x1 = tally): folds one sample into its minimum, maximum, sum, count
+- main_put3(x0 = dest, x1 = tally) -> x0 = dest end: "min A avg B max C"
+- main_putavg(x0 = dest, x1 = label, x2 = total) -> x0 = dest end: the label, total / frames
+- main(w0 = argc, x1 = argv) -> w0 = exit status
+- tty_: raw mode, terminal size, non-blocking input, key decoding, write_all and sleeping.
+- or-ing this bit turns an ASCII capital into its lower case
+- tty_open() -> w0 = 0 in raw mode, -1 when stdin is not a terminal
+- tty_set(x0 = event word): marks quit, pause or debug
+- tty_feed(w0 = byte, x1 = tick): one byte through the key decoder
+- tty_sleep(x0 = nanoseconds): nanosleep, split into seconds when needed
+- tty_write_all(w0 = fd, x1 = buf, x2 = len) -> w0 = 0 written, 1 cut short, 2 terminal gone
+- sim_: game states, physics, pipes, collision, score, rng and the autopilot.
+- collision masks: three wing frames x twelve rows, bit k = column SIM_BIRD_X + k
+- sim_rand() -> x0 = next xorshift64* output
+- sim_pick(x0 = n) -> x0 = uniform value in [0, n)
+- sim_init(x0 = seed): title state with every field reset
+- sim_inc(x0 = field offset): adds one to a field
+- sim_hash() -> x0 = FNV-1a 64 over every state field in order
+- art_: palettes, the priority table for scaling down, and every sprite as text.
+- legends: character code, slot, ..., 0
+- art_decode(x0 = text, x1 = legend, x2 = pixels, x3 = dest): text to slots, 255 transparent
+- art_build(x0 = theme, x1 = bird colour, x2 = medal 1 to 4 or 0) -> w0 = 1 when art_pal changed
+- art_glyph(w0 = character) -> x0 = its glyph in either font, or -1 for a gap
+- gfx_: the compositor. A scale change bakes the background, ground, pipes, bird and digits
+- and cell rows of two pixels each
+- s = 1 has a panel of its own, laid out in logical rows: label, number, label, number
+- s = 2 to 4 share one panel in display rows, in the small font: label, number, label, number,
+- gfx_copy(x0 = dst, x1 = src, x2 = bytes, a multiple of 64)
+- gfx_span(x0 = dst, x1 = src, x2 = bytes): an opaque row copy, 16 bytes at a time
+- gfx_mask(x0 = dst, x1 = src, x2 = bytes): copies only the src bytes that are not transparent
+- gfx_d(x0 = logical coordinate) -> x0 = display coordinate, floor(v / s) from the table
+- gfx_up(x0 = logical size) -> x0 = display size, rounded up
+- gfx_breath(x0 = instructions just run): a 1 ms sleep every 200,000, as the playground needs
+- gfx_fill(w0 = slot, x1 = first row, x2 = end row): fills whole rows of the logical scratch
+- gfx_tile(x0 = sprite, x1 = w, x2 = h, x3 = logical row, x4 = width): repeats it across the scratch
+- gfx_shrink(x0 = src, x1 = w, x2 = h, x3 = src stride, x4 = dst, x5 = dst stride)
+- gfx_on(x0 = bits, x1 = w, x2 = h, x3 = x, x4 = y) -> x0 = 1 when that pixel is on
+- gfx_outline(x0 = bits, x1 = w, x2 = h, x3 = dest, w4 = fill, w5 = edge): a sprite of
+- gfx_rotate(x0 = frame, x1 = w, x2 = h, x3 = dest box, x4 = box, x5 = sin, x6 = cos, Q14)
+- and 3 x 5 fonts, because shrinking the big ones leaves unreadable smudges
+- gfx_setup(w0 = scale): bakes everything a frame needs at this scale
+- gfx_clip(x0 = x, x1 = w) -> x0 = first column kept, x1 = columns kept, x2 = columns skipped
+- gfx_blit(x0 = back, x1 = sprite, x2 = w, x3 = h, x4 = x, x5 = y): transparent pixels show through
+- gfx_pipe_rows(x0 = back, x1 = src row, x2 = src stride, x3 = x, x4 = w, x5 = first row, x6 = end)
+- gfx_pipe(x0 = back, x1 = pipe x, x2 = gap top): body, cap, gap, cap, body down to the ground
+- gfx_score(x0 = back, x1 = value): outlined digits centred near the top
+- gfx_frame(x0 = back, w1 = flags, 1 paused and 2 debug): composes the game state into back
+- gfx_word(x0 = text, x1 = font 5 or 3, x2 = size k, x3 = dest, w4 = fill, w5 = edge,
+- or the word does not fit its bitmap or its destination
+- gfx_rect(x0 = back, x1 = x0, x2 = y0, x3 = x1, x4 = y1, w5 = slot): fills display [x0,x1) x [y0,y1)
+- gfx_ui_w(x0 = element) -> x0 = its width at this scale, 0 when it is not drawn here
+- gfx_ui_put(x0 = back, x1 = element, x2 = x, x3 = y) -> x0 = width, x1 = height, 0 when absent
+- gfx_ui_mid(x0 = back, x1 = element, x2 = logical y) -> x0 = width, x1 = height, x2 = display y
+- gfx_num(x0 = back, x1 = value, x2 = left x, x3 = y): the value in small digits
+- gfx_medal_of(x0 = score) -> x0 = 0 for none, else 1 bronze to 4 platinum
+- gfx_title(x0 = back): the wordmark, the prompt, the best score, and at s > 1 the zoom hint
+- gfx_ready(x0 = back): GET READY, and an arrow under the bird with the key to press
+- gfx_over(x0 = back): GAME OVER drops in, the panel slides up, the score counts, then the
+- gfx_overlay(x0 = text): the debug lines as one sprite, drawn in the corner while debug is on
+- term_: the terminal presenter. Two display pixels per cell with half blocks, 24-bit colour,
+- and only the cells that changed since the last frame are written. The lite profile draws in
+- term_put(x0 = src, x1 = len): appends bytes to the output buffer
+- term_putc(w0 = byte)
+- term_putdec(x0 = 0..999): decimal digits from the table, never a divide
+- term_putrec(x0 = record): a colour string record is a length byte then its text
+- term_bench_count() -> x0 = bytes in the buffer, sorted into term_bsplit, counted and dropped
+- term_bench_take() -> x0 = bytes the bench frame produced, counted and dropped
+- term_palette(x0 = palette): one OSC 4 for the slots whose colour is not the one last sent,
+- present_open(x0 = logical w, x1 = logical h) -> w0 = scale 1..4, or 0 when the terminal is too small
+- shortcut: an unknown size is taken as 80 x 24 until a pane can report its size
+- lite starts at s = 3: in the playground s = 2 and s = 1 need more steps a second than its
+- term_line(x0 = row, x1 = length) -> w0 = 1 with the cursor where a centred line of that
+- term_sizeline(x0 = row, x1 = words, x2 = their length with their space, x3 = columns,
+- x4 = rows) -> x0 = rows it takes: a centred line of the words then the size, or the words and
+- and a second ?1049l puts the cursor back on the spot the first one did
+- save_: the best score file and the binary PPM frame dump, through openat, read and write.
+- save_ppm(x0 = path, x1 = buf, x2 = stride, x3 = palette) -> w0 = 0 written, -1 failed
+- save_best_check(x0 = score): a new best is kept, flagged in save_new and written out
++ x = 5
++ y = 3
++ product = 15
+- Compile: m4 hello.s > hello.gen.s && gcc hello.gen.s -o hello
+- Output:  Hello from a system call!
+- Handle n == 2
+- b.eq fires when bit 0 is clear, so n is even
++ w9 = n
++ w10 = divisor
+- Check if n % divisor == 0
+- remainder = n - (n / d) * d
+- while divisor^2 <= n
+- w0 = 1 if n_r is prime
+- Compile: m4 read-file.s > read-file.gen.s && gcc read-file.gen.s -o read-file
+- Setup:   echo "Hello from a file!" > input.txt
+- Output:  Hello from a file!
+- AT_FDCWD: look in the current directory
+- x19 = snake head X position
+- x23 = current position in row
+- x24 = remaining length
+- x25 = current column (character index)
+- x26 = glow start
+- Glow end = glow start + 8
+- VMIN=1, VTIME=0: a read returns as soon as one key arrives
++ x = w21
++ y = w22
+- w4 = MAX_SCORE - current_score
+- If points_to_add <= remaining, safe to add
+- If w1 == 0 (20% chance), make it golden food
+- Only spawn if w1 == 0 (10% chance)
++ x = w19
++ y = w20
+- Compare current cell position (w20=x, w19=y) with head position
+- w0 = timer / 5
+- x2 = length from int_to_string
+- x0 = number, x1 = buffer, returns length in x0
+- In: w0 = base points. Out: w0 = points times the streak multiplier.
+- Speed level = min(10, 1 + (length-3)/3)
+- Format: "LEVEL1:123\nLEVEL2:456\nLEVEL3:789\n"
+- w21 = Level 1 score
+- w22 = Level 2 score
+- w23 = Level 3 score
+- w24 = Level 4 score
+- w0 = current Level 1 score
+- w25 = backup Level 1 score
+- w0 = max(current, backup)
+- w0 = current Level 2 score
+- w25 = backup Level 2 score
+- w0 = current Level 3 score
+- w25 = backup Level 3 score
+- w0 = current Level 4 score
+- w25 = backup Level 4 score
+- x19 = buffer, x1 = string to find, w2 = string length
+- Returns x0 = pointer to found string or 0 if not found
+- w19 = current score
+- w21 = current high score for this level
+- w0 = backup value from file
+- length: max(50ms, 250ms - food*10ms). By the twentieth bite it
+- Input: x0 = buffer address
+- Output: stores the parsed score in high_score_level1
+- w6 = MAX_SCORE / 10 (max safe value before multiply)
+- w6 = MAX_SCORE - (current * 10)
+- If digit <= remaining, safe to add
+- w2 = min(w2, MAX_SCORE)
+- x19 = current position in buffer
+- or hide the cursor
+- Color codes: \x1b[92m=bright green, \x1b[93m=bright yellow, \x1b[96m=bright cyan
+- \x1b[91m=bright red, \x1b[95m=bright magenta, \x1b[1m=bold, \x1b[0m=reset
+- main: calls increment 3 times, prints each result
++ w10 = count
+- w0 = new count
+- int id, 4 bytes (16 + 20 = 36)
+- char grade, 1 byte (16 + 24 = 40)
+- name: pass address (char array)
+- id: pass value (int)
+- grade: pass value (char)
+- build_bar: the bar buffer
+- build_bar: which tick is being placed
+- draw_face: where the reading landed
+- draw_face: that spot as a bar column
+- draw_face: the colour that band fills in
+- and a unit is exactly one letter
+- set_palette(w0 = 1 for a face with no escapes in it) : point the five
+- say(w0 = palette slot, x1 = text) : one line in one colour, which is
+- scan_number(x0 = string) -> w0 = index just past the number,
+- w1 = how many digits were in it
+- fold_unit(w0 = byte) -> w0 = 0 celsius, 1 fahrenheit, 2 kelvin,
+- parse_reading(x0 = token) -> w0 = 1 accepted, 0 rejected
+- same_word(x0 = token, x1 = word) -> w0 = 1 when they are the same word,
+- is_quit(x0 = token) -> w0 = 1 when the token is q or quit, either case
+- check_floor() -> w0 = 1 when value_m is at or above absolute zero.
+- band_of() -> w0 = which band cel_m landed in, coldest first
+- bar_column(d0 = celsius) -> w0 = column 0 .. BAR_LAST
+- build_fill(w0 = column) : the bulb and the mercury behind it, up to
+- build_pad(w0 = column) : the run of blanks that puts the pointer under
+- say_note(w0 = band) : one line naming the band the reading landed in.
+- Read base and height as ints, compute area = 0.5 * b * h in floats.
+- Compile: m4 triangle-area.s > triangle-area.gen.s && gcc triangle-area.gen.s -o triangle-area
+- area = 0.5 * base * height, computed in single precision
+- or "./two-sum console" for the plain text path.
+- Menu: enter clears the splash, then 1 preset, 2 array, 3 target,
+- Input:  w0 = argc, x1 = argv
+- Input:  x0 = candidate string
+- Output: w0 = 1 on a match, 0 otherwise
+- Output: w0 = exit code
+- add up to one total. ARRAY_MAX is below HASH_SIZE, so an empty slot always
++ Input:  w0 = val
+- w1 = probes so far
+- Output: w0 = slot index
+- w1 = 1 if val sits at that slot, 0 if the slot is empty
+- w2 = probes, counting every slot this walk looked at
+- w23  val = arr[i]
+- w24  complement = target - val
+- arr[earlier] = complement
+- arr[i] = val
+- Input:  w0 = row, x1 = number, x2 = name, x3 = blurb
+- Input:  x0 = screen name
++ Input:  w0 = row
+- Input:  x0 = hint text
+- Input:  x0 = data pointer (length * 4 bytes)
+- x1 = &length
+- x2 = &target
+- algorithm. It returns w0 = 1 if the user has set both an array
+- and a target, and w0 = 0 otherwise (after showing an error screen
+- and waiting for enter).
++ Modes:
++ Params:
+- w0 = highlight_i (-1 for none)
+- w1 = highlight_j (-1 for none)
++ w2 = mode
+- w0 = highlight_slot (-1 for none)
++ w1 = highlight_mode
+- Column: 6 + (slot mod 8) * 6.
+- w0 = mode    (0 = brute force, 1 = hash set)
+- w1 = stat_a  (comparisons for BF, probes for HS)
+- w2 = stat_b  (worst case for BF, inserts for HS)
+- w28  max pairs = n*(n-1)/2, printed next to the live counter
+- max = n*(n-1)/2 for the counter line.  Computed once and
+- and either reports a match or inserts (val, i) so later indices
+- w25  val = arr[i]
+- w26  complement = target - val
+- Input:  w0 = row, w1 = col
++ Input:  w0 = role
+- Input:  w0 = row, w1 = col, w2 = role, x3 = text
++ Input:  w0 = milliseconds
+- Input:  w0 = row, w1 = col, x2 = prompt string, w3 = printf argument
+- Input:  x0 = format, w1 / w2 / w3 = its arguments
+- Output: w0 = 1 when a token arrived, 0 at end of input
+- and the digit count is capped so the value stays well inside the
++ Output: w0 = value
+- w1 = 1 when the token was a whole number, 0 otherwise
+- Input:  w0 = min, w1 = max
+- Output: w0 = validated integer
+- w1 = 1 when the value is good, 0 when stdin ran out
+- b[i] .. b[i+3]
+- total[k] += a[i+k] * b[i+k]
+- add the four totals into one
+- sum[k] += values[i+k]
+- and those two together: s0 = total
+- s1 = 8.0
+- s0 = total / 8
+- lane = all ones where the byte is 0
+- b2 = 255 if any lane matched, else 0
+- lane by lane: total[k] += nums[i+k]
+- s0 = total[0] + total[1] + total[2] + total[3]
+- Compile: m4 write-file.s > write-file.gen.s && gcc write-file.gen.s -o write-file
+- AT_FDCWD: the current directory
++ total_r = 40
++ total_r = 42
+- Works out y = 3x^2 - 5x + 7 for one value of x and prints it.
+- mul, madd and msub take no immediates,
+- sq = x * x
+- y = 3 * sq + 7
+- y = y - 5 * x
+- and msub gives the cookies left over.
+- each = cookies / friends
+- left = cookies - each * friends
+- signed: -8 / 2 = -4
+- unsigned: the same bits mean 4294967288
+- sq_r = address of sq[0]
+- w9 = i * i
+- w2 = sq[i]
+- w10 = row * COLS + col, the element number
+- w12 = row * 10 + col, the value to store
+- byte offset = element number * 4
+- w10 = k % COLS
+- true: jump to the if part
+- grams: change it and run again
+- if (weight <= 100)
+- else if (weight <= 500)
+- else if (weight <= 2000)
+- else: every test failed
+- ldr and cset leave the flags alone
+- N: 1 when the top bit is 1
+- Z: 1 when the result is 0
+- C: 1 when a carry left bit 31
+- V: 1 when the signed answer did not fit
+- average3(w0 = a, w1 = b, w2 = c) -> w0 = (a + b + c) / 3
+- w9 = a + b
+- w9 = a + b + c
+- minmax(x0 = base, w1 = n, x2 = &lo, x3 = &hi): writes the smallest and
+- *lo = lowest
+- *hi = highest
+- main: two int locals, lo and hi, that minmax fills in
+- x2 = the address of lo, not its value
+- x3 = the address of hi
+- det3: nine arguments, one more than the registers x0 to x7 can carry
+- det3(w0 to w7 = a to h, first stack slot = i) -> w0 = the determinant of
+- w10 = ei - fh
+- w11 = di - fg
+- w12 = dh - eg
+- split_time: a 24-byte struct comes back through the address in x8
+- split_time(x0 = seconds, x8 = address of an hms) fills in all three fields.
+- w9 = n % 3
+- w10 = n % 5
+- add to 0 only when both are 0
+- sub leaves the flags alone
+- and how many there are
+- base_r = address of the first score
+- w9 = scores[i]
+- average = sum / count
+- next_ticket() -> w0 = the next ticket number, counted in served_m
+- count = 0, redone on every call
+- add one to whichever counter slot_r names
+- balance = 1000.00
+- rate = 0.045
+- and fcmp to pick the warmer of two sensor readings
+- lerp(d0 = a, d1 = b, d2 = t) -> d0 = a + (b - a) * t
+- d1 = b - a
+- d0 = (b - a) * t + a, in one step
+- t = 0.0 (a double of all zero bits)
+- b
+- show_float(s0 = value): print the value, its 32 bits, and its three fields
+- s: bit 31
+- e: bits 30 to 23
+- f: bits 22 to 0
+- show_double(d0 = value): print the value, its 64 bits, and its three fields
+- s: bit 63
+- e: bits 62 to 52
+- f: bits 51 to 0
+- addr_r = the address of first
+- load: a copy goes from memory into a register
+- store: the register value goes back to memory
+- and pull out its register-format fields with ubfx
+- address = x9 + x10 * 4
+- address = x9 + w10 * 4
++ w10 = 0x11223344
+- The body prints i first, then the test i <= 5 decides whether to go again
+- i = 6: the test is false from the start
+- i = i + 1
+- go again while i <= 5
+- Print i from 1 to 5, testing i <= 5 before every pass
+- i = 6: already past the limit
+- 6 <= 5 is false, so this never jumps
+- x9 = the address of the counter
+- w10 = 41, a copy of the counter
+- w11 = 42, but memory still holds 41
+- prologue: save fp and lr
+- x0 = address of the string
+- epilogue: restore fp and lr
+- and the second one here
+- a = the first number
+- b = the second number
+- octal: the leading zero is the prefix
+- bits 16 to 31 = 0x0001, all else zero
+- bits 0 to 15 = 0x2710, the rest kept
+- 0x12710 + 0x20 = 0x12730
+- and once in hex
+- clamp(w0 = v, w1 = lo, w2 = hi) -> w0 = v held inside lo..hi
+- layout: red in bits 11 to 15, green in bits 5 to 10, blue in bits 0 to 4
+- local a = 6
+- local b = 7
+- b is the larger
+- x2 = phrases[pick]: an address, so scale by 8
+- main(w0 = argc, x1 = argv) keeps four values across calls in x19 to x22,
+- x0 = its length in bytes
+- book_r = address of the record
+- loan_r = address of the loan
+- due = out + 3 months, carrying into the next year past December
+- A leaf subroutine tri(n) = n(n + 1) / 2, called from main for k = 1 to 6
+- tri(w0 = n) -> w0 = n(n + 1) / 2
+- Leaf: it calls nothing, so lr still holds the way back and no frame is needed
++ w9 = n + 1
+- w9 = n(n + 1)
+- lr = address of the next line
+- Leaf: no frame
+- show(x0 = how, w1 = n, w2 = value) prints one line
+- closed: the one shared copy of tri, reached with bl and left with ret
+- where: file descriptor 1
+- what: the first byte
+- read(fd, buffer, CHUNK): x0 = bytes that arrived, 0 at the end
+- 0: the input has ended
+- v0 = 10, 20, 30, 40, one int per lane
+- v1 = 1, 2, 3, 4
+- s5 = the four lanes of v2 added together
+- print_row(x0 = name, x1 = address of 8 bytes) prints the name and the bytes
+- w1 = row[idx]
+- TODO: a roll from 1 to FACES adds 1 to its count in tally
+- TODO: print fmt_bar count_r times.
+- add up every number handed to the program on its command line
+- TODO: loop from 1 to argc - 1. Each argv entry is a POINTER
+- ldr x0, [argv_r, i_r, lsl 3], turn it into a number with
+- bl atoi, add the result into the total, and print the
+- TODO: encode(x0 = Rd, x1 = Rn, x2 = imm12) -> w0 = the add (immediate)
+- print_reg(x0 = register number): 31 is sp in this format
++ TODO:
+- - encode Rd = 1, Rn = 2, imm12 = 42 and compare the word with
+- and the count with fmt_above
+- TODO: find the largest power of 8 that fits in n_r, then
+- TODO: for each bit position from 7 down to 0, shift value_r
+- TODO: while value_r is not zero, mask off its lowest bit
+- TODO: walk the string byte by byte. Shift every lowercase
+- fact(x0 = n) -> x0 = n!
+- TODO: the base case returns 1 when n is 1 or less.
+- TODO: the change is BILL minus the price. Count the quarters
+- TODO: if n_r is below 1, print msg_bad and return 1.
+- TODO: loop while i_r is at most limit_r, printing i_r
+- TODO: repeat until read answers 0 (end of input) or less:
+- TODO: load one byte at a time with ldrb, stopping at the
+- TODO: put 8 * (a_r + b_r) into total_r without a multiply
+- TODO: add up the decimal digits of x0 and return the sum in x0.
+- tally(x0 = values, w1 = n): prints how many are odd, their sum and the last one
++ count = 0
++ sum = 0
++ last = 0
+- w12 = values[index]
+- even: skip it
++ count = count + 1
+- sum = sum + value
++ last = value
+- sum_to(w0 = n) -> x0 = 1 + 2 + ... + n
+- x0 = sum_to(n - 1)
+- x0 = sum_to(4)
+- scaled_rect(w0 = width, w1 = height, w2 = scale): prints the rectangle scaled up
+- x9 = &rect
+- rect.width = width * scale
+- rect.height = height * scale
+- rect.area = rect.width * rect.height
+- TODO: call scanf with fmt_in and the ADDRESSES of the two
+- TODO: n times over, advance the pair: the new value is
+- TODO: start a at fib(0) and b at fib(1), then n times over
+- fizzbuzz: multiples of 3 say fizz, of 5 say buzz, of both say fizzbuzz
+- TODO: for each i from 1 to limit, print fizzbuzz when i is
+- TODO: copy the 32 bits of s0 into bits_r, split them into the
+- add one bonus to four scores with a single vector add, then total them
+- TODO: load the four scores into the lanes of one v register,
+- TODO: while b_r is not zero, compute a_r mod b_r (divide,
+- TODO: read a guess into guess_m and count it. Print
+- TODO: build the code in code_r, one halfword per instruction:
+- TODO: write two subroutines that talk to the file through svc 0.
+- x0 = 0 when the file cannot be opened (a negative result from openat)
+- save_best(x0 = score): store the score in saved, open the file for
+- TODO: n times, read a score into score_in with fmt_score, then
+- TODO: read the age into years_in with scanf and load it into
+- and the minutes with fmt_out.
+- TODO: print_reg(x0 = text before it, w1 = sf, w2 = register number)
+- TODO: walk the remaining elements once. Compare each against
+- TODO: reverse list[0] to list[n - 1] in place. Keep one
+- elem = roster + i * monster_size
+- TODO: when n is 0, print msg_empty. Otherwise find the monster
+- and print its name, hit points and attitude with fmt_out.
+- TODO: with no words on the command line, print fmt_none and
+- return 1. Otherwise, for each argv[i] from i = 1 up to argc - 1:
+- and one here
+- and the age here
+- TODO: add a format string to .data, then print the whole tag
++ d1 = n
+- and repeat  next = (guess + n / guess) / 2  until next is no
+- TODO: put the low byte of value_r in byte_r, then build swap_r
+- add two 32-bit integers and report signed overflow and unsigned carry
+- TODO: add left_r and right_r into sum_r with an instruction
+- add carried out of bit 31.
+- TODO: point left_r at the first letter and right_r at the last
+- TODO: compare a_r and b_r and leave the larger value
+- placeholder: always says no
+- TODO: point x0 at fmt_yes instead when n is a power of two.
+- TODO: make room for the struct too
+- describe(x0 = n) -> struct profile, written to the address the caller passes
+- TODO: fill in all four fields of the struct for n.
+- TODO: call describe for the number in the n_s slot, with a
+- TODO: peel the last digit off n_r each time around (n mod
+- rev = rev * 10 + digit, and shrink n_r by a factor of ten.
+- moves: 0 = rock, 1 = paper, 2 = scissors
+- TODO: if either move is outside 0 to 2, print msg_bad and
+- TODO: if k is negative, print msg_bad and return 1 from main.
+- TODO: for each argv[i] from i = 1 up to argc - 1, change every
+- TODO: add a border string to .data, then print three lines:
+- and the border again
+- TODO: for each of bits 0 to 3 that is set in code_r, print its
+- TODO: store plate_r in its slot, [fp, p1_s]
+- TODO: store plate_r in [fp, p2_s]
+- TODO: store plate_r in [fp, p3_s]
+- TODO: store plate_r in [fp, p4_s]
+- TODO: load the plates back top-first, from [fp, p4_s] down to
+- TODO: loop i_r from 0 to n_r - 1, loading each word with the
+- add up 1 through n
+- TODO: loop from i = 1 to n, adding each i into sum_r
+- TODO: if value_r is negative, flip its sign so the
+- add a doubled bonus to the running total
+- double_it(x0 = n) -> x0 = 2 * n
+- x0 = the doubled bonus
+- TODO: two nested loops, rows and columns each running 1 to
+- TODO: load price and quantity from memory, multiply them,
+- and store the product in total
+- TODO: read the three numbers with scanf, each into its own
+- swap until a_r <= b_r <= c_r.
+- TODO: the cell in row r, column c is the byte at
+- and the two diagonals. If a line holds three X or three O,
+- hanoi(w0 = n, w1 = from peg, w2 = to peg, w3 = spare peg) -> w0 = moves made
+- TODO: a tower of 0 discs needs no moves. Otherwise move n - 1
+- divmod(x0 = a, x1 = b, x2 = &quotient, x3 = &remainder) -> w0 = 0, or -1 when b is 0
+- TODO: when b is 0, return -1 and write nothing. Otherwise
+- TODO: call divmod with a, b, and the addresses of the two
+- TODO: the colour is laid out 0xAARRGGBB. Pull each channel out
+- coin(w0 = coin value in cents, or 0 for the return lever)
+- TODO: load the credit from .bss, decide what this input does,
+- TODO: compute (a + b) - c into result_r
+- TODO: fetch the byte at fp + word_s and the three bytes after
+- TODO: subtract b from a, leaving the result in a
++ x9 = 42
+- copy: x10 = 42 too
++ x9 = 0x1234
+- keep the rest: x9 = 0xbeef1234
+- x9 = ~0 = -1, all ones
++ x11 = 13
+- immediate form: x12 = 113
+- w10 = 12, and nzcv describes the sum
++ x10 = 42
+- w10 = -2 and n is set: b.lt reads that flag
+- high sum = 1 + 2 + carry = 4
+- w11 = 0 and c is set
+- w12 = 0 + 0 + 1 = 1, and nzcv updated
+- high half = 1 - 0 - 1 = 0
+- 5 >= 3, so c is set: no borrow
+- x11 = 5 - 3 - 0 = 2, and nzcv updated
+- and its high half
+- low half = -5, and it borrows: c clears
+- high half = 0 - 0 - 1 = -1
+- low half = -5, and c clears
+- high half = -1, and n is set: the whole number is negative
++ x11 = 42
+- x12 = 100 + 6 * 7 = 142
+- x12 = 100 - 6 * 7 = 58
++ x3 = -42
+- x10 = -1 and n is set: subs from zero
+- x11 = -15, exact in 64 bits
+- x11 = 0x1fffffffe: no 32-bit wrap
+- x11 = 1: the carry out of bit 63
+- x4 = 85: 100 + (-15)
+- x5 = 115: 100 - (-15)
+- x6 = 0x500000055: w1 read as 0xfffffffd
++ x7 = 0xfffffffb00000073
++ x8 = 15
++ x9 = 0xfffffffb0000000f
+- x11 = 8: the remainder is discarded
++ x9 = -42
+- x11 = -8: truncation goes toward zero
++ x10 = -7
+- keep the low nibble: w10 = 0xc
+- w10 = 0 and z is set: 6 is even
++ w11 = 0xff
+- shared bits cancel: w11 = 0xf0
+- every bit flipped: w10 = 0xfffffff0
+- clear bit 0: w12 = 0xfe
+- every set bit cleared: w11 = 0 and z is set
++ w12 = 1
++ x0 = 0xffffffffffffff00
+- x0 = -1: equal inputs make xnor all-ones
++ w1 = 0x01234567
++ w0 = 7
+- x3 = 64: zero answers the full width
+- x0 = 63: 64 sign bits, minus the top one
+- x3 = 63 as well
++ w0 = 0xe6a2c480
++ w0 = 0x67452301
++ w0 = 0x23016745
++ x0 = 0xff000000
+- x2 = 0xff00000000000000: the same opcode, the other width
+- w10 = 48: left shift multiplies by 16
+- w10 = 3: unsigned divide by 16
++ w9 = -32
+- w10 = -8: asr copies the sign bit down
+- w11 = 48: the amount comes from w10
+- w11 = 3: the same as lsr w11, w9, w10
+- w11 = -8: the same as asr w11, w9, w10
+- w11 = 0xf0000000: the same as ror w11, w9, w10
+- w10 = -128, the sign carried up
++ w10 = -32768
+- w11 = -1 as an int
+- x12 = -1 across all 64 bits
+- 321: more than one byte
+- only the byte survives: w10 = 0x41
++ w9 = 0x123400
+- low halfword only: w10 = 0x3400
++ x2 = 0xffffffff
+- x3 = -1: sxtw carries the sign, uxtw does not
+- pull bits 8-11 down to 0: w10 = 0xb
+- merge at bit 4: w9 = 0xffc0
+- clear 8 bits from bit 4: w9 = 0xf00f
+- x0 = 0xffffffffffffffab: only the low byte changed
+- x2 = 0xab: the same field, everything else zeroed
+- x2 = 0x20: two bits, placed at bit 4, zeros above
+- x2 = 0xffffffffffffffe0: the sign fills upward
+- w10 = 1: cset writes 1 when lt holds
+- w9 = -1, the not-found sentinel
+- w10 = 1: w9 was -1
+- w10 = 1: 6 is even
+- w2 = 1: a == 1 && b == 2, no branch taken
+- -3 + 3 = 0, so z is set
++ w2 = 1
+- the smaller, no branch: w11 = 3
+- ne is false: the else arm, w10 = w9 + 1 = 4
+- ne is false: the else arm, w10 = ~3
+- pl is false: w10 = -w9 = 8. abs(), no branch
+- w10 = 1: 5 is positive
+- condition true:  w4 = 0xffffffff
+- condition false: w5 = 0
+- condition true:  w2 = 6
+- condition false: w3 = 5, not 6
+- condition true:  w4 = 0xfffffffa
+- condition false: w5 = 5
+- condition true:  x7 = -7
+- condition false: x8 = 7
+- read back: w10 = 7
+- w10 = 0x41 = 65
++ w10 = 65
+- w10 = 0xbeef, zero-extended
++ w10 = 0x1234
+- pop it back: x11 = 1, x12 = 2
+- w10 = -128: the sign came back
+- x10 = -1 across all 64 bits
+- x11 = -5 across all 64 bits, x12 = 7
+- d3 = 2.0
+- w10 = 0xff, zero-extended
++ w10 = 0xff
+- w10 = 0xfffe, zero-extended
++ w10 = 0xfffe
+- w10 = -5: the sign came back
+- w10 = -300, sign-extended
+- x10 = -5 across all 64 bits
+- d3 = 2.0, d4 = 3.0
+- x1 = address of the label below
+- add the low 12 bits to reach it
+- lr = the next line, where printf returns
+- x9 = the address of the label below
+- w10 = w0 * 2
+- taken because w0 == 0
+- w0 == 0, so branch to done
+- x9 = 5: the double, made visible
+- d18 = 4.0
++ x9 = 4
+- d18 = 3.5
+- x9 = 3: conversion truncates
+- d18 = 10.0
++ x9 = 10
+- d18 = 4.5
+- x9 = 4: the fraction is cut, not rounded
+- d16 = -2.0: only the sign bit changes
++ x9 = -2
+- d16 = -3.0
+- d17 = 3.0: distance from zero
++ x9 = 3
+- d17 = 3.0
+- w9 = 1: d16 is below d17
++ w9 = 1
+- w9 = 1: a < b && b > a, no branch taken
+- widen: d1 = 2.5 exactly
++ x9 = 2
+- d16 = 7.0
+- x10 = 7: round-tripped
+- d17 = 1.5: the fixed-point form divides by 4
+- w9 = 1: toward zero, never rounding
+- w10 = 6: the fixed-point form scales by 4 first
+- w1 = 2: the tie goes to the even neighbor
+- w2 = 2 as well, but by truncation
+- w4 = 4: ties to even lands upward here
++ w1 = 2
+- w3 = 0: negatives saturate
+- w1 = 2: the fraction is cut, not rounded
+- w1 = 3: the tie goes away from zero
+- w2 = 2: the tie goes to the even neighbour
+- w4 = -3: away from zero in both directions
++ w1 = 3
+- w1 = -1: floor, so it walks away from zero
+- w2 = 0: truncation walks toward it
+- w1 = 0: ceiling
++ w3 = 3
+- d0 = -1.0
+- d1 = 1.8446744073709552e19: the same bits, read unsigned
+- d3 = 1.5: the condition held
+- d4 = 2.5: it did not
++ x9 = 1
+- d3 = 5.0
++ x9 = 5
+- d4 = 3.0
++ d1 = nan
+- d3 = 5.0: the nan is ignored
++ d4 = nan
+- d3 = 3.0
+- d3 = -6.0
+- d4 = 22.0: d3 + d1*d2, not d1 + d2*d3
+- d5 = -2.0: d3 - d1*d2, not d1*d2 - d3
+- d6 = -22.0
+- d7 = 2.0
+- every lane = 0x55
+- every lane = 0xffaa
+- every lane = 12
+- v3.b[15] = 0x22
+- w3 = 12: the byte zero-extended into the whole register
+- w3 = -12: the byte sign-extended into the whole register
+- every lane = 0x16
+- every lane = 2
+- every lane = 0x3c
+- every lane = 0x12: the destination chose bit by bit between v7 and v21
+- every lane = 0xf3
+- every lane = all ones: a lane that holds equals a lane that holds
+- every lane = all ones
+- every lane = all ones: -12 is at or below zero
+- every lane = all ones: -12 is below zero
+- every lane = 0x7f: 0x70 + 0x70 clamps at the signed byte top
+- every lane = all ones: 0xf0 + 0x30 clamps at 0xff
+- every lane = 0x80: 0x90 - 0x70 clamps at the signed byte floor
+- every lane = 0: an unsigned result below zero clamps there
+- every lane = 0x7f: the unsigned source saturates into the signed destination
+- every lane = 0: the negative source clamps the unsigned destination at zero
+- every lane = 0x7f: -128 has no positive twin, so it clamps at 127
+- every lane = 0x7f: the same edge, negated
+- every lane = 8: (12 + 5) >> 1, computed in nine bits
+- every lane = 8
+- every lane = 9: 1 added before the shift rounds 8.5 up
+- every lane = 9
+- every lane = 3
+- every lane = 0x0078
+- every lane = 0x0079
+- every lane = 5
+- v3 = 12 in the lower half, 5 in the upper
+- v3 = 0x18 in the lower half, 10 in the upper
++ b3 = 0x60
++ h3 = 0x0060
++ b3 = 12
++ b3 = 5
+- every lane = 0x0018
+- every lane = 0x0c16
+- every lane = 7
+- every lane = 15
+- v3 = 0 0 0 12 0 0 0 12
+- every lane = 0xff800000: the estimate for 0.5 read from the table
+- every lane = 0xb4800000: the reciprocal-square-root estimate for 0.5
+- every lane = 0x0011
+- every lane = 0x0c11
+- every lane = 0x0c07
+- every lane = 0x003c
+- every lane = 0x0c02
+- every lane = 0x0c0f
+- every lane = 0x11
+- v3 = 12 in the lower half, 7 in the upper
+- v3 = 12 in the lower half, 3 in the upper
+- every lane = 0x0078f078
+- every lane = 0x0c203420
+- every lane = 0x0bf7e3f8
+- every lane = 0x7f
+- v3 = 12 in the lower half, 0x7f in the upper
+- v3 = 12 in the lower half, all ones in the upper
+- every lane = 0x0c00
+- every lane = 0x80
+- every lane = all ones: the sign fills in from the left
+- every lane = 7: zeros fill in instead
+- every lane = 0
+- every lane = 1
+- every lane = 0x0060
+- every lane = 0x81
+- v3 = 12 in the lower half, 0xa0 in the upper
+- every lane = 0x82
+- v3 = 12 in the lower half, 0xa1 in the upper
+- v3 = 0x11 (5 lanes) then 0x22 (11 lanes)
+- every lane = 0x22: index 20 is lane 4 of the second table register
+- every lane = 0x99: index 40 is past the table, so the byte survives
+- v3 = 0 0x22 0x11 0x22 repeating
+- v3 = 0 0x22 0x33 0x22 repeating
+- v3 = 0 in the lower half, 0x22 in the upper
+- v3 = 0x11 (4 lanes) then 0x33 (4 lanes) then 0x22 (8 lanes)
+- v3 = 0 0x22 repeating
+- v3 = 0x11 0x22 repeating in the lower half, 0x33 0x22 repeating in the upper
+- every lane = 14.0: 4.0 + 2.0 * 3.0, with one rounding
+- every lane = 8.0: 20.0 - 2.0 * 3.0
+- every lane = 6.0
+- every lane = 3.0
+- every lane = 1.0: 2.0 - 2.0 * 0.5, the Newton-Raphson step
+- every lane = 1.0: (3.0 - 2.0 * 0.5) / 2
+- v3 = 4.0 (1 lane) then 6.0 (1 lane)
+- v3 = 2.0 (1 lane) then 3.0 (1 lane)
+- s3 = 5.0
+- s3 = 0.5
+- every lane = 0.249512: an eight-bit estimate of 1/4, not 0.25 exactly
+- every lane = 0.499023: an eight-bit estimate of 1/sqrt(4)
+- s3 = 0.5: the exponent complemented, the mantissa cleared
+- every lane = 2.0: ties go to the even neighbour
+- every lane = 3.0: ties go away from zero
+- every lane = 2.0
+- every lane = all ones: the signs are dropped, so -3.0 beats 2.0
+- every lane = all ones: the same, strictly
+- every lane = 0x4000: 2.0 as an IEEE binary16
+- v3 = 0 in the lower half, 0x4000 in the upper: the narrowed lanes land above the low half
+- v3 = 0.0 in the lower half, 2.0 in the upper
+- v3 = 9 (1 lane) then 0 (7 lanes)
+- every lane = 7 (v4 = 9): the interleaved pairs come apart
+- v0 = 7 9 repeating: the two registers interleaved in memory
+- every lane = 7 (v4 = 9, v5 = 11): the triples come apart
+- v0 = 7 9 11 7 9 11 7 9 11 7 9 11 7 9 11 7: the three registers interleaved in memory
+- every lane = 7 (v5 = 9, v6 = 11, v7 = 13): the quads come apart
+- v0 = 7 9 11 13 repeating: the four registers interleaved in memory
+- every lane = 9: one byte read, sixteen written
+- every lane = 7 (v4 = 9): one element broadcast into each register
+- every lane = 7 (v4 = 9, v5 = 11): one element per register
+- every lane = 7 (v5 = 9, v6 = 11, v7 = 13): one element per register
+- mov can place one 16-bit chunk, and 100000 needs two.
+- add has 12 bits for its immediate, and 5000 does not fit.
+- mov takes any 16-bit value
+- the mistake: no =, so x0 holds text
+- Reads the neighbor before the middle of an array: index 1 - 2 = -1.
+- index = -1, an int in w11
++ index = -1
+- guard: at most five terms
+- cmp a, b sets the flags from a - b, so b.gt means a > b.
+- b.ls compares as unsigned, where -1 is the largest value there is.
+- b.le compares as signed, so -1 is below 1.
+- zero: no flags change here
+- b.gt lets index 5 through, one past the end.
+- the mistake: i = 5 still runs
+- b.ge stops the loop after the last valid index.
+- read, then ptr = ptr + 8
+- add_tax(x0 = price) -> x0 = price rounded up, plus 10
+- round_up(x0 = n) -> x0 = n rounded up to a multiple of 10
+- bl below will overwrite lr
+- average(x0 = a, x1 = b) -> x0 = (a + b) / 2
+- sum = 42, parked in a scratch register
+- cube(x0 = n) -> x0 = n * n * n, with x9 as its scratch register
+- sum = 42, safe across any call
+- half(d0 = x) -> d0 = x / 2, with d8 as a saved working register
+- limit(x0 = n) -> x0 = n, but no more than 10
+- unsigned: lines 1 to 3
+- .align 8 pads to 2^8 = 256 bytes, so the total is not at offset 8.
+- quotient: 9
+- 47 - 9 * 5 = 2
+- Builds a mask of the low n bits as (1 << n) - 1, for n = 64.
+- the mistake: 64 mod 64 = 0, so x9 stays 1
+- safe: n is below 64 here
+- mul has no immediate form.
+- nearest: 2.99 -> 3
+- encode(x0 = Rd, x1 = Rn, x2 = imm12) -> w0 = the add (immediate) word
+- Leaf: sf = 1, op = 0, S = 0, 100010, sh = 0, imm12, Rn, Rd
+- ldr leaves the flags alone
++ d0 = average
+- logical: zeros come in at the top
+- unsigned: anything but 0 or 1 is out
+- w9 = 0x7fffff, the largest fraction
+- add the bias
+- x0 = (n - 1)!
+- w11 = cents still owed
+- test first: n = 1 takes no steps
+- rem = n - (n / 2) * 2
+- even: n = n / 2
+- odd: n = 3n + 1
+- a = fib(0)
+- b = fib(1)
+- test first, for n = 0
+- s3 = the four new scores added up
+- load_best() -> x0 = 1 with the score in saved, or 0 when there is no file
+- print_reg(x0 = text before it, w1 = sf, w2 = register number)
+- sf = 1 means 64-bit registers
+- next = (guess + n / guess) / 2
+- lower(w0 = ch) -> w0 = ch with a capital folded to lower case
+- Leaf: no frame, touches only w0
+- b is bigger after all
+- describe(x0 = n) -> struct profile, written to the address in x8
+- k = k % n: n turns bring every element home
+- and the first one re-enters at the end
+- join_digits(x0-x7 = digits 1 to 8, [fp, 16] = digit 9, [fp, 24] = digit 10)
+- -> x0 = the ten digits read as one decimal number
+- number = number * 10 + next digit
+- pair_sum(x0 = p.a, x1 = p.b) -> x0 = p.a + p.b
+- triple_sum(x0 = address of a copy of t) -> x0 = t.a + t.b + t.c
+- length2(d0 = v.x, d1 = v.y, d2 = v.z) -> d0 = x * x + y * y + z * z
+- add y * y
+- add z * z
+- powers(x0 = n, x8 = address for the result) -> [x8] = { n, n * n, n * n * n }
+- print_multiples(x0 = count, d0 = step) -> nothing
+- and its d8
+- d1 = (double) i
+- and inner walks the chain of saved fp values to print all three names.
+- 1! = 1 ends the recursion

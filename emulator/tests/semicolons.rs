@@ -3,8 +3,9 @@
 //! what those make of it: `exit 7, comment 10.1` says that the text after the
 //! first `;` of line 10 is refused there, and that the program exits with 7
 //! once that text is a comment. The lines `m`, `d` and `|` stand in `FRAME`
-//! above everything, under `.data` and in `main`. The tests below the table
-//! are for what it cannot hold.
+//! above everything, under `.data` and in `main`. semicolon-texts.txt holds
+//! single texts: formulas, and what the site's comments say. The tests below
+//! the two are for what they cannot hold.
 
 use aarch64_emulator::assembler::build_bare;
 use aarch64_emulator::cpu::Cpu;
@@ -92,6 +93,29 @@ fn every_program_of_the_table_does_what_the_course_tools_make_of_it() {
     assert!(read > 200, "{read} programs read");
 }
 
+/// A `+` before a text that GNU as and ld take after a `;`, and a `-` before
+/// one that they refuse. In a formula that turns on every name in it.
+#[test]
+fn a_text_runs_only_when_the_course_tools_take_it() {
+    let mut wrong = Vec::new();
+    let mut read = 0;
+    for row in include_str!("semicolon-texts.txt").lines() {
+        let (taken, text) = row.split_at(2);
+        let source = format!(
+            "count = 3\nN = 4\n        .data\nval:    .word 5\n        .text\n        .balign 4\n        .global main\n\
+             main:   mov w0, 1\nloop:   nop\n        nop ; {text}\n        nop\ndone:   ret\nsize = 8\nlast_m1 = size - 1\n"
+        );
+        let built = build(&source);
+        let runs = built.semicolons.iter().all(|one| one.runs);
+        read += 1;
+        if built.image.is_err() || runs != (taken == "+ ") {
+            wrong.push(row);
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {read} texts:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(read > 3_000, "{read} texts read");
+}
+
 /// The rows for the page of a program's text after each `;`: line, column, runs.
 fn rows(semicolons: &[Semicolon]) -> Vec<(usize, usize, bool)> {
     semicolons.iter().map(|one| (one.line, one.column, one.runs)).collect()
@@ -128,6 +152,9 @@ fn a_semicolon_that_a_macro_wrote_is_told_without_a_column() {
     assert_eq!(exit_of(&built), Some(9));
     let image = built.image.unwrap();
     assert!(image.on_the_line.is_empty(), "no text of the editor's is any of these statements alone");
+    // The macro writes a line and the start of the next one, which has as many `;` as the student's line.
+    let built = build(&in_main("define(`pair', `nop ; nop\n')\n        pair ; nop ; mov w0, 7\n"));
+    assert!(built.image.unwrap().on_the_line.is_empty());
 }
 
 #[test]
@@ -137,6 +164,10 @@ fn a_program_without_directives_reads_its_lines_the_same_way() {
     assert_eq!(rows(&built.semicolons), [(1, 19, true), (1, 32, false), (2, 15, false)]);
     assert_eq!(built.line_map.iter().map(|(_, line)| *line).collect::<Vec<_>>(), [1, 1, 2]);
     assert_eq!(built.on_the_line.len(), 3);
+    // A name twice at one place is one label, and twice at two is refused.
+    let twice = |between: &str| build_bare(&format!("_start: {between}\n_start: svc 0\n"), false).unwrap().code;
+    assert_eq!(twice("").unwrap().len(), 1);
+    assert_eq!(twice("nop").unwrap_err().line(), Some(2));
     // As before for a program with none: the page counts its lines itself.
     let built = build_bare("_start: mov x0, 7 ; // seven\n        svc 0\n", false).unwrap();
     assert!(built.semicolons.is_empty() && built.line_map.is_empty());
@@ -156,10 +187,61 @@ fn a_function_may_start_and_end_on_a_shared_line() {
 
 #[test]
 fn a_program_refused_for_another_line_still_tells_its_notes_as_it_is_typed() {
-    let source = in_main("        nop ; one\n        ad x0, x0, 1\n        nop ; mov w0, 7\n        nop ; two\n");
+    // A branch is looked at only when every line reads, and it goes to the refused line's label.
+    let source = in_main("        nop ; one\nhere:   mov w1, 'a\n        nop ; mov w0, 7\n        nop ; b nowhere\n        nop ; b here\n");
     let typed = build_hosted(&source, &Cpu::new().host, true).unwrap();
     assert_eq!(typed.image.as_ref().err().and_then(|e| e.line()), Some(11));
-    assert_eq!(rows(&typed.semicolons), [(10, 13, false), (12, 13, true), (13, 13, false)]);
+    assert_eq!(rows(&typed.semicolons), [(10, 13, false), (12, 13, true), (13, 13, false), (14, 13, true)]);
+    // To GAS a character needs no closing quote, so this `;` is none.
+    let typed = build(&in_main("        mov w1, 'a; the first letter\n"));
+    assert_eq!((typed.image.is_err(), rows(&typed.semicolons)), (true, vec![(10, 19, false)]));
+}
+
+#[test]
+fn nothing_is_told_below_an_end_up_to_the_next_file() {
+    let main = in_main("        nop ; mov w0, 7\n").replace("        ret\nhelper:", "        ret ; .end\n        these are ; my notes\n");
+    let source = format!("{main}# 1 \"helper.s\"\n        .global helper\nhelper: nop ; the helper\n        ret\n");
+    let lines: Vec<usize> = build(&source).semicolons.iter().map(|one| one.line).collect();
+    let at = |text: &str| source.lines().position(|line| line.contains(text)).unwrap() + 1;
+    assert_eq!(lines, [at("mov w0, 7"), at("; .end"), at("the helper")]);
+}
+
+#[test]
+fn a_file_of_a_program_reads_its_own_names_after_a_semicolon() {
+    let main = in_main("        nop ; size = 3 ; nop\n        bl other\n");
+    let source = format!("{main}# 1 \"other.s\"\n        .global other\nother:  mov w0, size\n        ret\nsize = 7\n");
+    assert_eq!(exit_of(&build(&source)), Some(7), "the 7 its own file gives, and not the 3 above");
+}
+
+/// The linker tells all the lines it refuses, so a program of many notes does
+/// not run out of rounds.
+#[test]
+fn many_notes_that_read_as_statements_cost_no_other_line_its_statement() {
+    let built = build(&in_main(&("        nop ; b nowhere\n".repeat(80) + "        nop ; mov w0, 7\n")));
+    assert_eq!((built.semicolons.iter().filter(|one| !one.runs).count(), exit_of(&built)), (80, Some(7)));
+}
+
+#[test]
+fn a_line_is_refused_for_no_text_that_is_a_comment() {
+    // The `main` that is left starts the program.
+    let source = "        .text\n        .balign 4\n        .global main\nfirst:  nop ; b nowhere ; main: nop\n        nop ; main: mov w0, 7 ; ret\n";
+    assert_eq!(answer(source), "exit 7, comment 4.1");
+    // as refuses a 5 under .bss, and never comes to ld, which refuses the branch.
+    let source = in_main("        nop ; b nowhere ; .bss\n        b 1f\n        .word 5\n1:      mov w0, 7\n");
+    assert_eq!(answer(&source), "exit 7, comment 10.1");
+}
+
+/// A refused text may say what the lines below it are, until it is out.
+#[test]
+fn a_refused_line_is_the_one_told_whatever_stood_above_it() {
+    let source = in_main("        nop ; b nowhere ; .data\n        add w0, w0, 1\n        ad w0, w0, 1\n        nop ; mov w0, 7\n");
+    for to_the_end in [false, true] {
+        let built = build_hosted(&source, &Cpu::new().host, to_the_end).unwrap();
+        assert_eq!(built.image.err().and_then(|e| e.line()), Some(12), "{to_the_end}");
+        if to_the_end {
+            assert_eq!(rows(&built.semicolons), [(10, 13, false), (13, 13, true)]);
+        }
+    }
 }
 
 #[test]
@@ -184,8 +266,8 @@ fn a_source_of_many_semicolons_is_told_in_the_time_of_a_few_builds() {
         ("a chain of labels", chain),
         ("a chain of names", names),
         ("one label again and again", "nop ; twice: nop\n".repeat(many)),
-        ("one line", "nop ; ".repeat(4 * many)),
-        ("one line of notes", "nop ; b nowhere ".repeat(many)),
+        ("one line", "nop ; ".repeat(10 * many)),
+        ("one line of notes", "nop ; b nowhere ".repeat(2 * many)),
         ("bare semicolons", ";".repeat(8 * many)),
         ("English", "nop ; the count goes up by one here\n".repeat(many)),
         ("a refused line under each", "nop ; b nowhere\nad x0, x0, 1\n".repeat(many)),
@@ -195,6 +277,9 @@ fn a_source_of_many_semicolons_is_told_in_the_time_of_a_few_builds() {
         for to_the_end in [false, true] {
             let start = Instant::now();
             let built = build_hosted(&source, &Cpu::new().host, to_the_end).unwrap();
+            if let Ok(image) = &built.image {
+                statement_columns(&source, &image.line_map, &image.on_the_line);
+            }
             let took = start.elapsed();
             assert!(took < Duration::from_secs(20), "{what}: {took:?} for {} rows", built.semicolons.len());
         }
