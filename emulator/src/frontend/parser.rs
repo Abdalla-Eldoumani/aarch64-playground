@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::directives::{parse_directive, whole};
+use super::directives::{parse_directive, whole, ONE_NUMBER};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4::expand;
 use super::sections::{Item, Program, SectionKind, SymbolValue};
@@ -370,7 +370,7 @@ fn parse_line(
             // lex+evaluate it, so `.` and label references pick up the
             // right meaning.
             let body_tokens = &line_tokens[2..];
-            whole(&[body_tokens])?;
+            whole(&[body_tokens], ONE_NUMBER)?;
             let body = stringify_tokens_space(body_tokens);
             prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
             Ok(())
