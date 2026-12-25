@@ -514,7 +514,7 @@ fn advice_followed_to_the_letter_gives_the_program_back() {
 /// programs, since the site's lessons keep theirs inside JSON. PART=10 takes
 /// every tenth slip, from the first or from the one FROM names.
 #[test]
-#[ignore = "takes hours in a release build: run it after a change to what a fix is"]
+#[ignore = "takes half an hour in a release build: run it after a change to what a fix is"]
 fn no_slip_on_any_line_gets_advice_that_leads_elsewhere() {
     let mut programs_of = shipped();
     if let Some(folder) = std::env::var_os("SLIPS") {
