@@ -2751,3 +2751,55 @@ fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
     assert_eq!(out, "0\none,\n");
     assert_eq!(cpu.vfs["log.txt"], b"one,two,over,.");
 }
+
+#[test]
+fn a_descriptor_open_only_for_writing_cannot_be_read_and_no_bytes_move_nothing() {
+    let open = |flags| call_and_print(56, ["-100", "=path", flags, "0644"]);
+    let write_none = call_and_print(64, ["3", "=text", "0", "0"]);
+    let read = |count| call_and_print(63, ["3", "=arr", count, "0"]);
+    let seek = |to, whence| call_and_print(62, ["3", to, whence, "0"]);
+    let close = call_and_print(57, ["3", "0", "0", "0"]);
+    let body = [
+        open("01101"), // O_WRONLY|O_CREAT|O_TRUNC
+        call_and_print(64, ["3", "=text", "4", "0"]),
+        seek("0", "0"),
+        read("4"),
+        read("0"),
+        close.clone(),
+        open("02102"), // O_RDWR|O_CREAT|O_APPEND
+        seek("1", "0"),
+        write_none.clone(),
+        seek("0", "1"),
+        read("4"),
+        close.clone(),
+        open("02"), // O_RDWR
+        seek("9", "0"),
+        write_none.clone(),
+        seek("0", "1"),
+        seek("0", "2"),
+        close.clone(),
+        open("0"),
+        write_none,
+        close,
+    ];
+    let (_, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
+    assert_eq!(out, "3\n4\n0\n-9\n-9\n0\n3\n1\n0\n1\n3\n0\n3\n9\n0\n9\n4\n0\n3\n-9\n0\n");
+}
+
+#[test]
+fn a_stream_open_only_for_writing_reads_as_its_end() {
+    let modes = format!("{LOG}\nadd:            .string \"a\"\nmake:           .string \"w\"");
+    let print = "        sxtw    x0, w0\n";
+    let body = ["make", "add"].map(|mode| {
+        format!(
+            "        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n        str     x0, [sp, 16]\n\
+             \x20       mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 20\n        bl      fgets\n{PRINT_X0}\
+             \x20       ldr     x0, [sp, 16]\n        bl      getc\n{print}{PRINT_X0}\
+             \x20       ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n\
+             \x20       ldr     x0, [sp, 16]\n        bl      fclose\n"
+        )
+    });
+    let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
+    assert_eq!(out, "0\n-1\n0\n-1\n");
+    assert_eq!(cpu.vfs["log.txt"], b"..");
+}
