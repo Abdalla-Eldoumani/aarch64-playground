@@ -502,7 +502,9 @@ impl Line<'_> {
     }
 
     fn ends(&self, op: &str) -> Result<(), EmuError> {
-        let at = runs_on(op).unwrap_or(op.len());
+        // `fcmp d0 < d1`. For any other instruction d0 can be a name.
+        let first = op.find(' ').filter(|at| self.name.starts_with('f') && self.kind(&op[..*at]) == Kind::Fp);
+        let at = first.or(runs_on(op)).unwrap_or(op.len());
         let (kept, rest) = (op[..at].trim_end(), op[at..].trim());
         let dotted = kept.strip_suffix('.').filter(|kept| kept.ends_with(is_word) && !self.name.starts_with('f'));
         // `loop.` can be the name of a line too.
@@ -522,11 +524,14 @@ impl Line<'_> {
     /// A full stop after a register, a shift or a character, whatever the
     /// instruction: `ldr x0. =fmt`, `add v0.4s. v1.4s, v2.4s`.
     fn dotted(&self, op: &str) -> Result<(), EmuError> {
-        let known = |kept: &str| {
+        // `ldr x0, [x1.8]`, unless a line has such a name.
+        if let Some((kept, _)) = op.split_once('.').filter(|_| !matches!((self.named)(op), Some(Named::Address(Some(_))))) {
             let kind = self.kind(kept);
-            let register = kind == Kind::Fp || kind.is_x().is_some() || parse_vec_operand(kept).is_some();
-            register || is_modifier(kept, true) || kept.ends_with('\'')
-        };
+            if kind == Kind::Fp || kind.is_x().is_some() {
+                return self.stray(kept, ".");
+            }
+        }
+        let known = |kept: &str| parse_vec_operand(kept).is_some() || is_modifier(kept, true) || kept.ends_with('\'');
         let mut ends = [op, op.split(' ').next().unwrap_or(op)].into_iter().filter_map(|text| text.strip_suffix('.'));
         ends.find(|kept| known(kept)).map_or(Ok(()), |kept| self.stray(kept, "."))
     }
