@@ -31,10 +31,10 @@ export default (check) => {
   });
 
   const missing = ADD2.replace("mov     w0, 5", "mov     w0 5");
-  check("a missing comma is marked where it goes, with the line as it should be", { ...NEW, open: { source: missing } }, async ({ page, where }) => {
+  check("a missing comma is told at the operand that comes after it", { ...NEW, open: { source: missing } }, async ({ page, where }) => {
     await where.press(page, "assemble");
-    await has(() => where.problem(page), "A comma is missing after w0: write mov w0, 5.", "what to write");
-    await is(() => where.wrongWord(page), "w0", "the word");
+    await has(() => where.problem(page), "5 comes right after w0: a comma goes between two operands", "what is wrong");
+    await is(() => where.wrongWord(page), "5", "the word");
   });
 
   const slip = LOOP.replace(/\bcmp\b/, "cpm");
