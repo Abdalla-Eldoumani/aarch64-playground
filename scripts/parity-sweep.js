@@ -1064,13 +1064,18 @@ const textHash = (p) =>
     .digest("hex")
     .slice(0, 16);
 
-// `rows` is null when the server gave no answer: a program whose text is still
-// the recorded one keeps its verdict, and any other is not yet read.
+// `rows` is null when the server gave no answer: a program whose text is in the
+// record keeps its line, and any other is not yet read. Its own line comes
+// first, but some ids are a place in a list, so when a program is added or
+// taken out, those after it have theirs under another id.
 function nextRecord(previous, programs, rows, machine) {
+  const lines = Object.values(previous.programs);
   const entries = programs.map((p) => {
     const text = textHash(p);
-    const old = previous.programs[p.id];
-    if (!rows) return [p.id, old?.text === text ? old : { text, verdict: NOT_READ }];
+    if (!rows) {
+      const old = [previous.programs[p.id], ...lines].find((line) => line?.text === text);
+      return [p.id, old ?? { text, verdict: NOT_READ }];
+    }
     const { verdict, entry } = rows.find((row) => row.p.id === p.id);
     return [p.id, { text, verdict, entry, how: p.how }];
   });
@@ -1078,6 +1083,16 @@ function nextRecord(previous, programs, rows, machine) {
     ? Object.fromEntries(machine.trim().split(/\r?\n/).map((line) => line.split(/: (.*)/)))
     : { date: previous.date ?? null, ...previous.tools };
   return { date, tools, programs: Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1))) };
+}
+
+/** The old ids whose program left the site. One that moved, or whose text changed, did not. */
+function droppedPrograms(previous, next) {
+  const texts = (record) => new Set(Object.values(record.programs).map((line) => line.text));
+  const [before, now] = [texts(previous), texts(next)];
+  return Object.keys(previous.programs).filter((id) => {
+    const here = next.programs[id];
+    return !now.has(previous.programs[id].text) && (!here || before.has(here.text));
+  });
 }
 
 const readTree = (file) => fs.readFileSync(path.join(repoRoot, file), "utf8");
@@ -1101,7 +1116,7 @@ function writeRecord(programs, rows, machine) {
     `{\n  "date": ${JSON.stringify(record.date)},\n  "tools": ${JSON.stringify(record.tools)},\n` +
       `  "programs": {\n${lines.join(",\n")}\n  }\n}\n`,
   );
-  const dropped = Object.keys(previous.programs).filter((id) => !record.programs[id]);
+  const dropped = droppedPrograms(previous, record);
   const unread = Object.keys(record.programs).filter((id) => record.programs[id].verdict === NOT_READ);
   console.log(`\nwrote ${RECORD_FILE}: ${programs.length} programs`);
   if (dropped.length > 0) console.log(`  no longer on the site, so dropped: ${dropped.join(", ")}`);
@@ -1200,4 +1215,7 @@ async function main() {
 // A test loads the report helpers without starting a sweep.
 if (require.main === module) main();
 
-module.exports = { check, compare, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readmeEntries, recordProblems };
+module.exports = {
+  check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readmeEntries,
+  recordProblems,
+};
