@@ -364,6 +364,15 @@ fn a_local_reached_only_through_add_is_named_by_the_name_its_offset_is_written_a
     }
 }
 
+#[test]
+fn two_stores_on_one_line_name_a_local_each() {
+    let p = load(
+        "a_s = 16\nb_s = 20\n        .text\n        .global main\nmain:   stp     x29, x30, [sp, -32]!\n        mov     x29, sp\n        \
+         str     w0, [x29, a_s] ; str w1, [x29, b_s]\n        ldp     x29, x30, [sp], 32\n        ret\n",
+    );
+    assert_eq!(slots_of(&p, p.image.symbols["main"]), [(16, 4, "a_s"), (20, 4, "b_s")]);
+}
+
 /// main and addup each keep a long at fp + 16 under a name of their own,
 /// both reached only through `add`. decoy_s comes first with the same value,
 /// so a name looked up by value would not be either of theirs.
