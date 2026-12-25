@@ -62,7 +62,7 @@ struct Stretch {
 }
 
 /// A place in a section: the section's address, how far in, and the stretch.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Place {
     pub section: i64,
     pub offset: i64,
@@ -222,7 +222,12 @@ impl Names {
 
     /// Whether a `=` that has been read sets the name.
     pub fn sets(&self, name: &str) -> bool {
-        self.by_name.get(name).is_some_and(|slots| slots.iter().any(|&slot| !self.slots[slot].set_at.is_empty()))
+        self.last_set(name).is_some()
+    }
+
+    /// The last line read that sets the name.
+    pub fn last_set(&self, name: &str) -> Option<usize> {
+        self.by_name.get(name)?.iter().filter_map(|&slot| self.slots[slot].set_at.last()).map(|(line, _)| *line).max()
     }
 
     // -- the bytes --
@@ -764,12 +769,17 @@ impl Names {
         }
     }
 
-    /// The first line that sets a name to something with no value, of the
-    /// names as they stand in the end. An older one counts where it is read.
-    pub fn first_fault(&self) -> Option<&(usize, Fault)> {
-        let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty());
-        let faults = set.filter_map(|slot| self.objects[slot.current].fault).chain(self.refused);
-        faults.map(|fault| &self.faults[fault]).min_by_key(|(line, _)| *line)
+    /// The lines that set a name to something with no value, of the names as
+    /// they stand in the end. An older one counts where it is read. `silent`
+    /// says for which lines a second name for an undefined one is left out:
+    /// GAS says nothing of it while no line reads it.
+    pub fn faults(&self, silent: impl Fn(usize) -> bool) -> impl Iterator<Item = &(usize, Fault)> {
+        let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty()).map(|slot| &self.objects[slot.current]);
+        let told = set.filter(move |object| {
+            let undefined = object.fault.is_some_and(|fault| matches!(self.faults[fault].1, Fault::Undefined(_)));
+            !(undefined && object.section == NOTHING && silent(object.line))
+        });
+        told.filter_map(|object| object.fault).chain(self.refused).map(|fault| &self.faults[fault])
     }
 
     /// What a value that `read` gave for `line` comes to in the end.

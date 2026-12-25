@@ -19,7 +19,9 @@ use crate::decoder::{
     FP_BINARY_OPS, FP_FROM_INT_OPS, FP_MUL_ADD_OPS,
     FP_TO_INT_OPS, FP_UNARY_OPS, LDST_EXTENDS, SIMD_STRUCT_MULTIPLE,
 };
-use crate::errors::EmuError;
+use crate::errors::{editor_line, EmuError};
+use crate::frontend::m4::{expand, Expanded};
+use crate::frontend::statements::{settle, Refusals, Semicolon, Settled};
 use crate::registers::{reg_alias, Condition, CONDITIONS};
 
 mod operands;
@@ -55,15 +57,20 @@ use branch::*;
 /// pipeline's job; `frontend::pipeline::lower_operands` folds them before
 /// this encoder sees the line.
 pub fn assemble(source: &str) -> Result<Vec<u32>, EmuError> {
-    let expanded = crate::frontend::m4::expand(source)?;
-    crate::frontend::parser::name_local_labels(&expanded.text)
-        .and_then(|text| assemble_expanded(&text))
-        .map_err(|mut e| {
-            if let EmuError::AssemblyError { line, .. } | EmuError::ParseError { line, .. } = &mut e {
-                *line = expanded.line_map.get(line.wrapping_sub(1)).copied().unwrap_or(*line);
-            }
-            e
-        })
+    build(source, false, false)?.code
+}
+
+/// A bare-metal program read and built.
+pub struct Bare {
+    pub code: Result<Vec<u32>, EmuError>,
+    /// `(pc, editor line)` for every instruction, and where each stands on its
+    /// line (`LinkedImage`). Only for a program with something after a `;`:
+    /// in any other a line holds one instruction, and the page counts lines.
+    pub line_map: Vec<(u64, u32)>,
+    pub on_the_line: Vec<(u64, std::ops::Range<usize>)>,
+    pub semicolons: Vec<Semicolon>,
+    /// What m4 wrote, a line for each statement and without the comments.
+    pub program: Expanded,
 }
 
 /// The bare-metal load's build: `assemble`, then the link gcc makes. With no
@@ -72,47 +79,73 @@ pub fn assemble(source: &str) -> Result<Vec<u32>, EmuError> {
 /// program with no global `main`. ld tells names apart by case, so labels
 /// are read as m4 writes them, not lowercased as the encoder keys them.
 pub fn assemble_bare(source: &str) -> Result<Vec<u32>, EmuError> {
-    let code = assemble(source)?;
-    let lines = preprocess(&crate::frontend::m4::expand(source)?.text);
-    let defines = |name: &str| lines.iter().any(|(_, line)| split_label(line).0 == Some(name));
-    if defines("_start") {
-        return Ok(code);
+    build_bare(source, false)?.code
+}
+
+/// `assemble_bare`, and what became of the text after each `;`.
+pub fn build_bare(source: &str, to_the_end: bool) -> Result<Bare, EmuError> {
+    build(source, true, to_the_end)
+}
+
+fn build(source: &str, link: bool, to_the_end: bool) -> Result<Bare, EmuError> {
+    let mut words = Vec::new();
+    let Settled { program, places, semicolons, refusal } = settle(expand(source)?, source, to_the_end, &mut |program| {
+        let text = crate::frontend::parser::name_local_labels(&program.text)?;
+        words = encode_lines(&text, !program.tails.is_empty())?;
+        let defines = |name: &str| program.text.lines().any(|line| split_label(line.trim()).0 == Some(name));
+        if !link || defines("_start") {
+            return Ok(());
+        }
+        let message = crate::frontend::pipeline::undefined_main(defines("main"), false);
+        Err(EmuError::LinkError { line: 0, message }.into())
+    });
+    let (mut line_map, mut on_the_line) = (Vec::new(), Vec::new());
+    if refusal.is_none() && !semicolons.is_empty() {
+        for (at, &(line, _)) in words.iter().enumerate() {
+            let pc = crate::layout::CODE_BASE + at as u64 * 4;
+            line_map.push((pc, editor_line(&program.line_map, line) as u32));
+            on_the_line.extend(places[line - 1].clone().map(|place| (pc, place)));
+        }
     }
-    Err(EmuError::LinkError {
-        line: 0,
-        message: crate::frontend::pipeline::undefined_main(defines("main"), false),
-    })
+    let code = refusal.map_or(Ok(words.into_iter().map(|(_, word)| word).collect()), Err);
+    Ok(Bare { code, line_map, on_the_line, semicolons, program })
 }
 
 /// Pre-m4 entry point used by tests that want to exercise the raw encoder
 /// without feeding the source through expansion.
 pub fn assemble_expanded(source: &str) -> Result<Vec<u32>, EmuError> {
-    let lines = preprocess(source);
+    match encode_lines(source, false) {
+        Ok(words) => Ok(words.into_iter().map(|(_, word)| word).collect()),
+        Err(Refusals(refusals)) => Err(refusals.into_iter().next().expect("a refusal is of a line")),
+    }
+}
+
+/// The word of each instruction, with its line. `all` tells every line that
+/// is refused, and not only the first.
+fn encode_lines(source: &str, all: bool) -> Result<Vec<(usize, u32)>, Refusals> {
+    let lines: Vec<&str> = source.lines().map(str::trim).collect();
 
     // pass 1: collect labels
     let mut labels: HashMap<String, u64> = HashMap::new();
     let mut instr_count: u64 = 0;
-    for (line_num, line) in &lines {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let (label, rest) = split_label(trimmed);
+    for (index, line) in lines.iter().enumerate() {
+        let (label, rest) = split_label(line);
         if let Some(label) = label {
             let name = label.to_lowercase();
             if name.is_empty() {
-                return asm_err(*line_num, "empty label");
+                return Err(asm_error(index + 1, "empty label").into());
             }
             // GAS rejects a redefined label; a last-wins insert sends
             // branches to whichever copy comes later.
             if labels.contains_key(&name) {
-                return asm_err(
-                    *line_num,
+                return Err(asm_error(
+                    index + 1,
                     &format!(
                         "label `{name}` is already defined. Give each label a \
                          unique name (labels are file-wide, not per-function)"
                     ),
-                );
+                )
+                .into());
             }
             labels.insert(name, instr_count * 4);
         }
@@ -123,23 +156,22 @@ pub fn assemble_expanded(source: &str) -> Result<Vec<u32>, EmuError> {
     }
 
     // pass 2: encode instructions
-    let mut code: Vec<u32> = Vec::new();
+    let mut words: Vec<(usize, u32)> = Vec::new();
+    let mut refusals = Vec::new();
     let mut pc: u64 = 0;
-    for (line_num, line) in &lines {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let (_label, rest) = split_label(trimmed);
+    for (index, line) in lines.iter().enumerate() {
+        let (_label, rest) = split_label(line);
         if rest.is_empty() {
             continue;
         }
-        let word = encode_line(rest, pc, &labels, *line_num)?;
-        code.push(word);
+        match encode_line(rest, pc, &labels, index + 1) {
+            Err(refusal) if all => refusals.push(refusal),
+            encoded => words.push((index + 1, encoded?)),
+        }
         pc += 4;
     }
 
-    Ok(code)
+    if refusals.is_empty() { Ok(words) } else { Err(Refusals(refusals)) }
 }
 
 /// Split a leading `name:` label off a line. GAS lets a label and an
@@ -163,24 +195,13 @@ fn split_label(trimmed: &str) -> (Option<&str>, &str) {
 }
 
 // ---------------------------------------------------------------------------
-// preprocessing
-// ---------------------------------------------------------------------------
-
-fn preprocess(source: &str) -> Vec<(usize, String)> {
-    source
-        .lines()
-        .enumerate()
-        .map(|(i, line)| {
-            // strip comments; literal-aware, so `mov w1, ';'` survives
-            let without_comment = crate::frontend::m4::strip_comment(line);
-            (i + 1, without_comment.trim().to_string())
-        })
-        .collect()
-}
-
-// ---------------------------------------------------------------------------
 // line encoding
 // ---------------------------------------------------------------------------
+
+/// Whether an instruction has this name here.
+pub(crate) fn is_mnemonic(word: &str) -> bool {
+    !word.is_empty() && SUPPORTED_MNEMONICS.iter().any(|name| name.eq_ignore_ascii_case(word))
+}
 
 /// Public entry point for encoding a single assembly line against an
 /// absolute-address symbol table. Used by the hosted pipeline (see
@@ -816,7 +837,7 @@ mod tests {
             ("", no_main),
             ("mov x0, 1\n", no_main),
             ("// _start:\nmov x0, 1\n", no_main),
-            ("mov x0, 1 ; _start:\n", no_main),
+            ("mov x0, 1 ; the _start: is here\n", no_main),
             ("/* _start: */\nmov x0, 1\n", no_main),
             ("main: mov x0, 1\n", "`main:` is here but not global"),
         ] {

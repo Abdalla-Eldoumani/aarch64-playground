@@ -87,6 +87,18 @@ const BUILTINS: &[(&str, bool)] = &[
     ("undivert", false),
 ];
 
+/// Whether GNU m4 would do more with a text than put the names in it that a
+/// program defines: a quote in it, or a builtin where m4 calls one.
+pub(super) fn does_more_than_names(text: &str) -> bool {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    text.contains('`')
+        || text.split_inclusive(|c| !word(c)).any(|piece| {
+            let name = piece.trim_end_matches(|c| !word(c));
+            let called = piece.ends_with('(');
+            BUILTINS.iter().any(|&(builtin, needs_paren)| builtin == name && (called || !needs_paren))
+        })
+}
+
 /// What GNU m4 wrote for a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scan {

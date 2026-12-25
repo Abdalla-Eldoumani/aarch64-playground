@@ -8,30 +8,43 @@ use std::collections::HashMap;
 
 use super::directives::{parse_directive, whole};
 use super::lexer::{lex, Token, TokenKind};
-use super::m4::expand;
+use super::m4::{expand, Expanded};
 use super::sections::{Item, Program, SectionKind, SymbolValue};
+use super::statements::{self, Refusals};
 use crate::errors::EmuError;
 
 /// Parse a cpsc 355 source string end to end: m4 expansion, the `.req`
 /// register-alias pass, lexing, then statement-per-line dispatch into
 /// `Program`.
 pub fn parse(source: &str) -> Result<Program, EmuError> {
-    let expanded = expand(source)?;
-    // Everything below counts lines of m4's output, items too: what one macro
-    // call writes is one line in the editor, and the linker has to know which
-    // statement of it comes first.
-    let mut prog = parse_expanded(&expanded.text, expanded.defines, &expanded.file_starts).map_err(|mut e| {
-        if let EmuError::ParseError { line, message } = &mut e {
-            if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
-                *message = "junk at end of line, first unrecognized character is `#'\n\
-                            write the note with `//`: a `#` opens one only at the start of a line"
-                    .to_string();
+    let mut prog = Program::new();
+    let settled = statements::settle(expand(source)?, source, false, &mut |program| {
+        prog = parse_program(program)?;
+        Ok(())
+    });
+    settled.refusal.map_or(Ok(prog), Err)
+}
+
+/// Parse what m4 wrote. Everything from here on counts its lines, items too:
+/// what one macro call writes is one line in the editor, and the linker has to
+/// know which statement of it comes first.
+pub(super) fn parse_program(program: &Expanded) -> Result<Program, Refusals> {
+    let mut prog = parse_expanded(&program.text, program.defines.clone(), &program.file_starts, &program.tails)
+        .map_err(|Refusals(mut refusals)| {
+            let lines: Vec<&str> = program.text.lines().collect();
+            for refusal in &mut refusals {
+                if let EmuError::ParseError { line, message } = refusal {
+                    if ends_in_a_note(lines.get(line.wrapping_sub(1)).unwrap_or(&"")) {
+                        *message = "junk at end of line, first unrecognized character is `#'\n\
+                                    write the note with `//`: a `#` opens one only at the start of a line"
+                            .to_string();
+                    }
+                }
             }
-        }
-        e.in_the_editor(&expanded.line_map)
-    })?;
-    prog.written_source = expanded.text;
-    prog.editor_lines = expanded.line_map;
+            Refusals(refusals)
+        })?;
+    prog.written_source.clone_from(&program.text);
+    prog.editor_lines.clone_from(&program.line_map);
     Ok(prog)
 }
 
@@ -40,14 +53,24 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
 /// line has room for one.
 fn ends_in_a_note(line: &str) -> bool {
     let code = super::m4::up_to_hash(line);
-    let reads = |text: &str| parse_expanded(text, HashMap::new(), &[]).is_ok();
     let Some(note) = line[code.len()..].strip_prefix('#') else { return false };
     !code.trim().is_empty() && reads(code) && (note.starts_with([' ', '\t']) || !reads(&format!("{code} 1")))
 }
 
+/// Whether a statement parses on its own, the names in it aside.
+pub(super) fn reads(text: &str) -> bool {
+    parse_expanded(text, HashMap::new(), &[], &[]).is_ok()
+}
+
 /// `file_starts`: the lines of `text` where a program's second file and the
-/// ones after it start. GAS reads each one from `.text`.
-fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[usize]) -> Result<Program, EmuError> {
+/// ones after it start. GAS reads each one from `.text`. With `tails` every
+/// line that is refused is told, and the first one ends it without.
+fn parse_expanded(
+    text: &str,
+    defines: HashMap<String, String>,
+    file_starts: &[usize],
+    tails: &[bool],
+) -> Result<Program, Refusals> {
     let (text, req_aliases) = apply_req_aliases(text)?;
     let text = name_local_labels(&text)?;
     let mut prog = Program::new();
@@ -55,6 +78,8 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[u
     prog.aliases.extend(req_aliases);
     prog.expanded_source = text.clone();
     prog.file_starts = file_starts.to_vec();
+    prog.tails = tails.to_vec();
+    let mut refusals = Vec::new();
     let tokens = lex(&text, 1)?;
     // Always initialize .text even if nothing goes into it; existing callers
     // expect a section to be present.
@@ -84,13 +109,17 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[u
                         line_tokens[0].line,
                         "this line follows `.section .note.GNU-stack`, which the linker throws \
                          away: put `.text` (or `.data`, `.bss`, `.section .rodata`) above it",
-                    ))
+                    )
+                    .into())
                 }
             }
         }
-        parse_line(line_tokens, &mut prog, &mut current)?;
+        match parse_line(line_tokens, &mut prog, &mut current) {
+            Err(refusal) if !tails.is_empty() => refusals.push(refusal),
+            parsed => parsed?,
+        }
     }
-    Ok(prog)
+    if refusals.is_empty() { Ok(prog) } else { Err(Refusals(refusals)) }
 }
 
 /// `.section .note.GNU-stack`, alone or with the `,"",@progbits` gcc adds.
@@ -359,20 +388,18 @@ fn parse_line(
         TokenKind::Ident(name) | TokenKind::DirectiveIdent(name)
             if line_tokens
                 .get(1)
-                .is_some_and(|t| matches!(t.kind, TokenKind::Equals))
-                && !line_tokens
-                    .get(2)
-                    .is_some_and(|t| matches!(t.kind, TokenKind::Equals)) =>
+                .is_some_and(|t| matches!(t.kind, TokenKind::Equals)) =>
         {
             // Record as a symbol-assignment item so Pass 1a can evaluate the
             // body at this exact section offset. We keep the body as raw
             // text (via the tokens' textual form) and let the linker
             // lex+evaluate it, so `.` and label references pick up the
             // right meaning.
-            let body_tokens = &line_tokens[2..];
+            let for_good = line_tokens.get(2).is_some_and(|t| matches!(t.kind, TokenKind::Equals));
+            let body_tokens = &line_tokens[2 + usize::from(for_good)..];
             whole(&[body_tokens])?;
             let body = stringify_tokens_space(body_tokens);
-            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
+            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, for_good, original_line: first.line });
             Ok(())
         }
         TokenKind::DirectiveIdent(name) => {
