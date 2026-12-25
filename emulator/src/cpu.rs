@@ -246,7 +246,10 @@ pub struct StepResult {
 pub struct OpenFile {
     pub path: String,
     pub offset: u64,
+    pub readable: bool,
     pub writable: bool,
+    /// O_APPEND: every write goes to the end.
+    pub append: bool,
 }
 
 /// One push worth of queued stdin, in arrival order. `Cpu::stdin` holds
@@ -402,8 +405,6 @@ pub struct Cpu {
     /// Open file descriptors keyed by fd number. fds 0/1/2 stay reserved
     /// for stdin/stdout/stderr; user opens begin at 3.
     pub open_files: HashMap<u32, OpenFile>,
-    /// Next fd number to hand out from `openat`.
-    pub next_fd: u32,
     /// State for the rand/srand host stubs. Starts at 1 (C's unseeded
     /// default) and rides in every snapshot so step-back replays draws.
     pub rand_state: crate::hosted::libc::RandState,
@@ -543,7 +544,6 @@ impl Cpu {
             exit_code: None,
             vfs: HashMap::new(),
             open_files: HashMap::new(),
-            next_fd: 3,
             rand_state: crate::hosted::libc::RandState::default(),
             term: TermState::default(),
             heap: crate::hosted::heap::HeapState::default(),
@@ -642,7 +642,6 @@ impl Cpu {
                 stdin_closed,
                 vfs,
                 open_files,
-                next_fd,
                 rand_state,
                 term,
                 heap,
@@ -674,7 +673,6 @@ impl Cpu {
             if !(open_files.is_empty() && self.open_files.is_empty()) {
                 *open_files = self.open_files.clone();
             }
-            *next_fd = self.next_fd;
             *rand_state = self.rand_state;
             *term = self.term;
             *strtok_save = self.strtok_save;
@@ -970,15 +968,15 @@ impl Cpu {
             ));
         }
 
-        // Not the trampoline past the text that a library call goes through.
-        if self.in_program(pc) {
-            self.last_program_pc = pc;
-        }
         // The servers run code from .text and .rodata, which they map together, and nowhere else.
         let word = match self.mem.read_u32(pc) {
             Ok(w) if pc.is_multiple_of(4) && (CODE_BASE..DATA_BASE).contains(&pc) => w,
             _ => return Ok(self.halt(EmuError::JumpFault { address: pc }.to_string())),
         };
+        // Not the trampoline past the text that a library call goes through.
+        if self.in_program(pc) {
+            self.last_program_pc = pc;
+        }
         let instr = match decoder::decode(word) {
             Ok(i) => i,
             Err(e) => return Ok(self.halt(e.to_string())),

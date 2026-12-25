@@ -126,8 +126,7 @@ m4 on each.
   The server's assembler reads `;` as the end of one statement and the start
   of another, so `mov w19, 7 ; load the counter` does not build there, and
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
-  here. The playground gives no warning, and some of its error messages still
-  suggest `;` for comments. Write comments with `//`.
+  here. The playground gives no warning. Write comments with `//`.
 - **A `:lo12:` load or store at an address that is not a multiple of its
   size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
   boundary. The server's linker refuses it with `relocation truncated to fit`.
@@ -404,11 +403,16 @@ m4 on each.
   can write to (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder
   under `/home`, even one the server does not have, count as there; the
   server's other folders do not. Opening a folder itself, such as `.`, returns
-  -2 here and a file descriptor on the server. With `O_EXCL`, a file that
-  exists opens here, where the server returns -17, and a name over 255 letters
-  opens here, where the server returns -36. `/dev/null` and the server's other
+  -2 here and a file descriptor on the server. A name over 255 letters opens
+  here, where the server returns -36. `/dev/null` and the server's other
   devices are plain files here: one keeps what a program writes to it, and
-  opening it without `O_CREAT` returns -2 before that. A program that asks
+  opening it without `O_CREAT` returns -2 before that. When you `rm` or `mv` a
+  file that a program has open, its next write makes the old name again here,
+  without what was in the file; on the server the name stays gone.
+  `close` of 0, 1 or 2 returns -9 here and works on the server. In the flags
+  of `openat`, access mode 3 opens for writing here, where the server's writes
+  return -9; `O_PATH`, `O_DIRECTORY` and `O_TMPFILE` do nothing; and
+  `O_CREAT|O_EXCL` on `./` returns -21, not -17. A program that asks
   whether its output is a terminal is told yes here, even under `> file` in the
   terminal pane. A file the program writes itself lasts here only until the
   next build or run (Run, `gcc`, `as`, or `./program`), which starts the

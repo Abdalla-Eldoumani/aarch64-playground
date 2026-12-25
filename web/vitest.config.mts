@@ -14,6 +14,7 @@ const DOM_LIB_TESTS = [
   "lib/test/content/tutorials.test.ts",
   "lib/test/emulator/backend.test.ts",
   "lib/test/emulator/use-console-output.test.ts",
+  "lib/test/emulator/common-faults.playground.test.ts",
   "lib/test/emulator/use-emulator.test.ts",
   "lib/test/emulator/use-emulator.activity.test.ts",
   "lib/test/emulator/use-emulator.lifecycle.test.ts",
