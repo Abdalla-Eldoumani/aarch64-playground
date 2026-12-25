@@ -1,6 +1,6 @@
 // A browser whose storage for the site is full does not take what is typed, and the page says so.
 import { ADD2 } from "../programs.mjs";
-import { is, until } from "../say.mjs";
+import { until } from "../say.mjs";
 
 const NEW = { since: "2.11.0" };
 const NOT_SAVED = "so what you type is not saved. Export the program to keep it.";
@@ -17,6 +17,11 @@ const fill = (page) =>
     }
   });
 
+/** Looks once: a notice goes by itself after some seconds, so waiting until none is there always ends well. */
+const silent = async (page, when) => {
+  if (await page.getByText(NOT_SAVED).count()) throw new Error(`the notice came ${when}`);
+};
+
 export default (check) => {
   check("a full store that does not take what is typed says so once", { ...NEW, open: { source: ADD2 } }, async ({ page, where }) => {
     await page.waitForTimeout(800);
@@ -28,7 +33,7 @@ export default (check) => {
     await page.waitForTimeout(6000);
     await where.insert(page, "// more\n");
     await page.waitForTimeout(1500);
-    await is(() => said.count(), 0, "the notice, after more typing");
+    await silent(page, "again after more typing");
   });
 
   check("a program opened into a full store says so once it is typed in, and not before", { ...NEW, open: { source: ADD2 } }, async ({ page, open, where }) => {
@@ -38,7 +43,7 @@ export default (check) => {
     await open({ source: `${ADD2}// ${"opened ".repeat(60)}\n` });
     const said = page.getByText(NOT_SAVED);
     await page.waitForTimeout(1500);
-    await is(() => said.count(), 0, "the notice, before any typing");
+    await silent(page, "before any typing");
     await where.caretOn(page, 1);
     await where.insert(page, `// ${"typed ".repeat(20)}\n`);
     await until(() => said.count(), (n) => n === 1, "the notice", "one");
@@ -46,7 +51,8 @@ export default (check) => {
 
   check("an undo that brings a program back into a full store does not say that typing is not saved", { ...NEW, open: { source: ADD2 } }, async ({ page, where }) => {
     await where.caretOn(page, 1);
-    await where.insert(page, `// ${"typed ".repeat(400)}\n`);
+    // Longer than the example, so what the example leaves free is too little for it.
+    await where.insert(page, `// ${"typed ".repeat(4000)}\n`);
     await page.waitForTimeout(900);
     await where.loadExample(page, "find max");
     await until(() => where.source(page), (text) => !text.includes("typed typed"), "the example", "open");
@@ -59,6 +65,6 @@ export default (check) => {
       return where.source(page);
     }, (text) => text.includes("typed typed"), "Ctrl+Z", "the program back");
     await page.waitForTimeout(1500);
-    await is(() => page.getByText(NOT_SAVED).count(), 0, "the notice, with nothing typed");
+    await silent(page, "with nothing typed");
   });
 };
