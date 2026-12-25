@@ -250,7 +250,7 @@ fn main_not_global_marks_the_main_label() {
     let (line, message) = assemble_error(assemble_hosted(&source, &Cpu::new().host).unwrap_err());
     let main_line = source.lines().position(|l| l.starts_with("main:")).unwrap() + 1;
     assert_eq!(line, main_line, "{message}");
-    assert!(message.contains("write `.global main` on the line above `main:`"), "{message}");
+    assert!(message.contains("`.global main` goes on the line above `main:`"), "{message}");
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn main_not_global_in_a_source_with_no_directive() {
     // `.global` is a directive, so a `main:` here is always a local label.
     let source = "main:   mov     x0, 5\n        add     x0, x0, 1\n        ret\n";
     let message = run_bare_case("main-not-global", source);
-    assert!(message.contains("write `.global main` on the line above `main:`"), "{message}");
+    assert!(message.contains("`.global main` goes on the line above `main:`"), "{message}");
 }
 
 #[test]
