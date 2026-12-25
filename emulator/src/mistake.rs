@@ -1481,10 +1481,10 @@ mod tests {
         assert_eq!(fix("mul     d0, d0, d1").as_deref(), Some("fmul"));
         // Two slips in one line, a word of another assembler, a comma in the word.
         assert!(asked("b1      main").ends_with("Did you mean `b` or `bl`?"), "{}", asked("b1      main"));
-        for line in ["dr      x0", "mov     lx, 5", "dlr     x9", "sto     x29, [sp, -16]!", "lde     x1, x1, [x9]", "mov     w2O, 0", "movl    x0, 5", "nop\n        text", "b,lt    main"] {
+        for line in ["dr      x0", "eq      main", "dlr     x9", "sto     x29, [sp, -16]!", "lde     x1, x1, [x9]", "mov     w2O, 0", "imul    x0, x0, x1", "nop\n        text", "b,lt    main"] {
             assert_eq!(fix(line), None, "{line}: {}", asked(line));
         }
-        assert!(!mends("loop1", "loop2") && !mends("x1", "x1a"), "the digits stay, and a register is a word of its own");
+        assert!(!mends("loop1", "loop2") && !mends("x10", "x10a"), "the digits stay, and a register is a word of its own");
     }
 
     #[test]
@@ -1505,7 +1505,7 @@ mod tests {
             ("add     x0, x0 :lo12:main", "`add` takes 3 operands, as in `add w0, w1, w2` or `add w0, w1, 4`."),
             ("tbz     w0, main", "`tbz` takes 3 operands, as in `tbz w0, 3, label`."),
             (
-                "st p    x29, x30, [sp, -16]!",
+                "st p    fp, lr, [sp, -16]!",
                 "There is no instruction called `st` here. Check the spelling, or look it up in the instruction reference.",
             ),
         ] {
