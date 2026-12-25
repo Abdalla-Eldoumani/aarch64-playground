@@ -30,9 +30,7 @@ pub enum ExecResult {
     Advance,
     /// PC was explicitly set to a new value (branch).
     Branched,
-    /// Execution should halt (bare-metal SVC with imm16 != 0).
-    Halted,
-    /// Linux supervisor call: `svc #0` with the syscall number in `x8`.
+    /// Linux supervisor call: `svc` with the syscall number in `x8`.
     /// Caller dispatches to `hosted::syscalls` and advances PC by 4 on
     /// return, since the "return from svc" semantics don't touch LR.
     Syscall,
@@ -491,15 +489,8 @@ pub fn execute(
             Ok(ExecResult::Advance)
         }
         Instruction::Nop => Ok(ExecResult::Advance),
-        Instruction::Svc { imm16 } => {
-            // svc #0 is a Linux supervisor call; imm16 != 0 keeps the
-            // bare-metal halt semantics the original examples depend on.
-            if *imm16 == 0 {
-                Ok(ExecResult::Syscall)
-            } else {
-                Ok(ExecResult::Halted)
-            }
-        }
+        // Linux takes the call from x8 and never looks at the number here.
+        Instruction::Svc { .. } => Ok(ExecResult::Syscall),
         // The first line is what the servers' shell prints for SIGTRAP.
         Instruction::Brk { imm16 } => Err(EmuError::RuntimeError {
             message: format!(

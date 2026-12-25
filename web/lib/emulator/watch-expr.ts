@@ -17,6 +17,7 @@
  *
  * Unsupported syntax returns an error rather than throwing.
  */
+import { withoutComment } from "@/lib/asm/without-comment";
 
 /** A memory read is three-valued: bytes, a definite fault, or a verdict
  *  still in flight (the panel reads a sync view over an async cache). */
@@ -193,7 +194,7 @@ export function labelElementSize(source: string, name: string): ElementSize {
   const statements = source
     .replace(/\/\*[\s\S]*?\*\//g, " ")
     .split("\n")
-    .flatMap((line) => line.replace(/\/\/.*$/, "").split(";"));
+    .map(withoutComment);
   let state: "before" | "in" | "after" = "before";
   let defined = 0;
   let unsized = false;
@@ -212,12 +213,14 @@ export function labelElementSize(source: string, name: string): ElementSize {
     if (state !== "in") continue;
     const directive = rest.trim().split(/\s/)[0].toLowerCase();
     if (directive === "") continue;
-    const size = DATA_SIZES.get(directive);
-    if (size !== undefined) sizes.add(size);
+    // `.fill count, size, value` says the size itself.
+    const size = DATA_SIZES.get(directive) ?? Number(/^\s*\.fill[^,]*,\s*([1248])\s*(,|$)/i.exec(rest)?.[1]);
+    if (size) sizes.add(size);
     else if (UNSIZED_DATA.has(directive)) unsized = true;
     else state = "after";
   }
-  if (defined === 0) return { error: "its label is not in the source" };
+  // A `.comm` name has a place and no label line either.
+  if (defined === 0) return { error: `no ${name}: line in the source` };
   if (sizes.size === 0) return { error: "no .byte, .hword, .word or .dword after its label" };
   if (sizes.size > 1 || unsized) return { error: "its label mixes data sizes" };
   return { size: [...sizes][0] };

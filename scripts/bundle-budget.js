@@ -72,9 +72,11 @@ const ROUTES = [
     // for asking again, as above: 228,695 B locally with it. Raised 533 B
     // (2026-12-23) and 1,728 B (2026-12-24) for the same recent programs as
     // above: 230,902 B locally with all of it. Raised 160 B (2026-12-24) for
-    // the same seams as above: 231,065 B locally. Raised 207 B (2026-12-24)
-    // for the same files and notice as above: 231,272 B locally.
-    limit: 231_413,
+    // the same seams as above: 231,065 B locally. Raised 80 B (2026-12-24) for
+    // the one place that ends a line at its comment and a watch's size after
+    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 207 B (2026-12-24) for the
+    // same files and notice as above: 231,065 -> 231,272 B locally.
+    limit: 231_493,
   },
 ];
 

@@ -139,9 +139,9 @@ that counts them. None of the three caps stops the program.
 Three more caps keep the tab answering, and none of them stops the program
 either:
 
-- The check that runs when a program loads keeps at most 1,000 macro warnings
-  and 256 KiB of their text (`frontend::lint::MAX_HYGIENE_WARNINGS` and
-  `MAX_HYGIENE_BYTES`), and one closing line counts the rest.
+- The check that runs when a program loads keeps at most 1,000 warnings and
+  256 KiB of their text (`frontend::lint::MAX_WARNINGS` and
+  `MAX_WARNING_BYTES`), and one closing line counts the rest.
 - A run hands control back to the page once its library calls have done
   16 MiB of work, the bytes they walk, read or format and the free-list
   entries they scan (`cpu::MAX_HOST_WORK_PER_RUN`), so Pause and Reset land

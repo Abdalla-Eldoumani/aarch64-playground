@@ -1,5 +1,7 @@
 	.arch armv8-a
 	.text
+	.local	vzero
+	.comm	vzero,4,4
 	.align	2
 sparse32:
 	sub	sp, sp, #16
@@ -1414,8 +1416,3 @@ s64.0:
 	.xword	-2147483648
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 4
-vzero:
-	.skip 4

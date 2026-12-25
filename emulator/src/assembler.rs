@@ -314,7 +314,7 @@ pub const SUPPORTED_MNEMONICS: &[&str] = &[
     "B.LT", "BLT",
     "B.GT", "BGT",
     "B.LE", "BLE",
-    "B.AL", "BAL",
+    "B.AL",
     "B.NV",
     // compare/test and branch
     "CBZ", "CBNZ", "TBZ", "TBNZ",
@@ -1028,7 +1028,8 @@ svc 0").unwrap();
         );
 
         // Conditional branches never reach the match: they are peeled off
-        // ahead of it, both spellings of every primary and alias.
+        // ahead of it, both spellings of every primary and alias but AL's,
+        // which needs its dot.
         for (primary, aliases, _) in CONDITIONS {
             for cc in std::iter::once(primary).chain(aliases.iter()) {
                 arms.insert(format!("B.{cc}"));
@@ -1036,6 +1037,7 @@ svc 0").unwrap();
             }
         }
         arms.insert("B.NV".to_string());
+        arms.remove("BAL");
 
         let listed: std::collections::BTreeSet<String> =
             SUPPORTED_MNEMONICS.iter().map(|m| (*m).to_string()).collect();
@@ -1072,6 +1074,7 @@ svc 0").unwrap();
             }
         }
         expected.insert("B.NV".to_string());
+        expected.remove("BAL");
         let listed: std::collections::BTreeSet<String> = SUPPORTED_MNEMONICS
             .iter()
             .filter(|m| bcond_condition(m).is_some())

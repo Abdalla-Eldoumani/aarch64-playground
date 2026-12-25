@@ -65,8 +65,8 @@ export function nameForRecents(source: string): string {
   for (const line of source.split("\n")) {
     const text = line.trim();
     inBlock ||= text.startsWith("/*");
-    if (inBlock || /^(?:\/\/|;)/.test(text)) {
-      const words = text.split("*/")[0].replace(/^(?:\/\/|;|[/*]+)\s*/, "").trim();
+    if (inBlock || /^(?:\/\/|[;#])/.test(text)) {
+      const words = text.split("*/")[0].replace(/^(?:\/\/|[;#]|[/*]+)\s*/, "").trim();
       if (/[\p{L}\p{N}]/u.test(words)) return words.slice(0, MAX_NAME_CHARS);
     }
     if (text.includes("*/")) inBlock = false;

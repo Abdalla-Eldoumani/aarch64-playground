@@ -174,10 +174,18 @@ pub fn fputs(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 /// as an unsigned char, or EOF when the write is refused. glibc's putchar
 /// is `putc(c, stdout)`, which is the call optimized code makes.
 pub fn putc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    put_byte(ctx, "putc")
+}
+
+pub fn fputc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    put_byte(ctx, "fputc")
+}
+
+fn put_byte(ctx: &mut HostContext<'_>, call: &str) -> Result<HostOutcome, EmuError> {
     let byte = ctx.regs.read_gpr(0, true) as u8;
     let handle = ctx.regs.read_gpr(1, true);
     let Some(fd) = fd_of(ctx, handle) else {
-        return Err(not_a_stream("putc", handle));
+        return Err(not_a_stream(call, handle));
     };
     let written = write_to_fd(ctx, fd as u64, &[byte]) == 1;
     ctx.regs.write_gpr(0, true, if written { u64::from(byte) } else { EOF });
@@ -187,9 +195,17 @@ pub fn putc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 /// getc(stream): the next byte as an unsigned char, or EOF. On stdin it is
 /// getchar, stall contract included; glibc's getchar is `getc(stdin)`.
 pub fn getc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    get_byte(ctx, "getc")
+}
+
+pub fn fgetc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    get_byte(ctx, "fgetc")
+}
+
+fn get_byte(ctx: &mut HostContext<'_>, call: &str) -> Result<HostOutcome, EmuError> {
     let handle = ctx.regs.read_gpr(0, true);
     let Some(fd) = fd_of(ctx, handle) else {
-        return Err(not_a_stream("getc", handle));
+        return Err(not_a_stream(call, handle));
     };
     if fd == 0 {
         return crate::hosted::libc::getchar(ctx);

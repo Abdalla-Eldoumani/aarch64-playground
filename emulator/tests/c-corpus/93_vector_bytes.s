@@ -1,5 +1,19 @@
 	.arch armv8-a
 	.text
+	.local	src
+	.comm	src,512,8
+	.local	src2
+	.comm	src2,512,8
+	.local	dst
+	.comm	dst,512,8
+	.local	pair
+	.comm	pair,1024,8
+	.local	sgn
+	.comm	sgn,512,8
+	.local	w16
+	.comm	w16,1024,8
+	.local	w32
+	.comm	w32,512,8
 	.data
 	.align	2
 seed:
@@ -1024,26 +1038,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-src:
-	.skip 512
-	.balign 8
-src2:
-	.skip 512
-	.balign 8
-dst:
-	.skip 512
-	.balign 8
-pair:
-	.skip 1024
-	.balign 8
-sgn:
-	.skip 512
-	.balign 8
-w16:
-	.skip 1024
-	.balign 8
-w32:
-	.skip 512

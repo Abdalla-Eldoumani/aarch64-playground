@@ -36,10 +36,10 @@ const DIRECTIVES: Suggestion[] = [
   ".text", ".data", ".section .rodata", ".bss",
   ".section", ".global", ".globl",
   ".string", ".asciz", ".ascii",
-  ".byte", ".hword", ".short", ".word", ".quad",
+  ".byte", ".hword", ".short", ".word", ".int", ".long", ".quad",
   ".double", ".float",
-  ".skip", ".zero", ".space", ".balign", ".align",
-  ".type", ".size",
+  ".skip", ".zero", ".space", ".fill", ".comm", ".lcomm", ".balign", ".align",
+  ".extern", ".type", ".size", ".end",
 ].map((name) => ({ label: name, kind: "directive", detail: "directive" }));
 
 // The SIMD&FP file is one set of 32 entries seen at six widths, so every view
@@ -56,7 +56,7 @@ const REGISTERS: Suggestion[] = [
 
 const LIBC: Suggestion[] = [
   "printf", "sprintf", "snprintf", "scanf", "puts", "putchar", "getchar",
-  "putc", "fputc", "getc", "fwrite",
+  "putc", "fputc", "getc", "fgetc", "fwrite",
   "strlen", "strcmp", "strncmp", "strcpy", "strncpy", "strcat",
   "strchr", "strstr", "strtok",
   "memset", "memcpy", "memcmp", "memmove",
@@ -118,7 +118,7 @@ function isInOperandContext(line: string): boolean {
 function isBranchContext(line: string): boolean {
   // Lines that start with bl / b / b.cond / the dotless bcond spellings
   // (bne, beq, ...) / br / blr / cbz / etc.
-  return /^\s*(bl|blr|br|b|b\.[a-z]+|b(?:eq|ne|hs|cs|lo|cc|mi|pl|vs|vc|hi|ls|ge|lt|gt|le|al)|cbz|cbnz|tbz|tbnz)\s+/i.test(
+  return /^\s*(bl|blr|br|b|b\.[a-z]+|b(?:eq|ne|hs|cs|lo|cc|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)|cbz|cbnz|tbz|tbnz)\s+/i.test(
     line,
   );
 }

@@ -281,6 +281,15 @@ describe("checkExercise comment stripping and token edges", () => {
     expect(checkExercise(noExample, snap(), commentOnly).structural[0].pass).toBe(true);
   });
 
+  it("reads a # line as a comment, and a # after a mnemonic as a number", () => {
+    const no7: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "forbids-literal", value: 7 }],
+    };
+    expect(checkExercise(no7, snap(), "# 7 rows\nmain: # 7 more\n    ret\n").structural[0].pass).toBe(true);
+    expect(checkExercise(no7, snap(), "main: mov x0, #7\n").structural[0].pass).toBe(false);
+  });
+
   it("catches a forbidden number written in hex", () => {
     const acc: Acceptance = {
       results: [{ kind: "exit", equals: 0 }],

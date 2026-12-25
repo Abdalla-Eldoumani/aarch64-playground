@@ -109,7 +109,7 @@ import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
 const FILES_KEY = "aarch64-playground:multi-files";
 
 // main.asm is exactly ten lines and util.s exactly ten, so combined line 14
-// is util.s line 3: 10 for main, one for the `// ---- util.s ----` boundary,
+// is util.s line 3: 10 for main, one for the `# 1 "util.s"` boundary,
 // then three into the helper.
 const MAIN = Array.from({ length: 10 }, (_, i) => `        mov x0, ${i}`).join("\n");
 const UTIL = Array.from({ length: 10 }, (_, i) => `        add x1, x1, ${i}`).join("\n");

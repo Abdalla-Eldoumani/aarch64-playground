@@ -40,6 +40,7 @@ describe("nameForRecents", () => {
   it.each([
     ["// my lab 4\nmain: ret", "my lab 4"],
     ["\n  ; semicolons too\nmain: ret", "semicolons too"],
+    ["# and a hash\nmain: ret", "and a hash"],
     ["//\n// --------\n// under a rule\n", "under a rule"],
     ["/*\n * CPSC 355, assignment 2\n */\nmain: ret", "CPSC 355, assignment 2"],
     ["/*\n   no star\n*/", "no star"],

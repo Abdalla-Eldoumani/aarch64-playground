@@ -1078,7 +1078,7 @@ pub enum Instruction {
     },
     /// NOP.
     Nop,
-    /// SVC supervisor call: `svc #0` enters the syscall dispatcher; any other immediate halts.
+    /// SVC supervisor call: enters the syscall dispatcher, which ignores the immediate.
     Svc {
         imm16: u16,
     },

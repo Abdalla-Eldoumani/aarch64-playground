@@ -142,7 +142,7 @@ export function readShareHash(hash: string): ShareReadResult {
           body: f.body,
         }));
         // A bad name refuses the whole link: a newline in one would write its
-        // own lines into combineSources' `// ---- name ----` marker, read as
+        // own lines into combineSources' `# 1 "name"` marker, read as
         // program text. A wrong-shaped files array is only an old link, so
         // the check above just drops it.
         if (files.some((f, i) => validateFileName(f.name, files, i) !== null)) {

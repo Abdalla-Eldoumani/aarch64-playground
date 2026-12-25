@@ -21,6 +21,8 @@ use serde::Serialize;
 
 #[allow(unused_imports)]
 use cpu::{Cpu, StepOutcome};
+use frontend::directives::{DIRECTIVES, DIRECTIVES_DETECTED_ANYWHERE};
+use frontend::m4::opens_with;
 
 /// Decide whether the source uses the hosted cpsc 355 feature set
 /// (sections, `.global main`, libc BLs, m4 defines). The bare-metal
@@ -28,7 +30,7 @@ use cpu::{Cpu, StepOutcome};
 /// path. Single source of truth: TypeScript callers go through the
 /// wasm-bindgen wrapper rather than maintaining their own list.
 pub fn detect_hosted_mode(source: &str) -> bool {
-    // Strip // and ; comments so fragments inside them don't trigger.
+    // Strip //, ; and # comments so fragments inside them don't trigger.
     let clean: String = source
         .lines()
         .map(|l| {
@@ -38,6 +40,7 @@ pub fn detect_hosted_mode(source: &str) -> bool {
             };
             match without_line_comment.find(';') {
                 Some(p) => &without_line_comment[..p],
+                None if l.trim_start().starts_with('#') => "",
                 None => without_line_comment,
             }
         })
@@ -49,11 +52,12 @@ pub fn detect_hosted_mode(source: &str) -> bool {
     // `.dword`, `.type` and `.size` are directives the parser understands,
     // and a file whose only directive is one of them would take the legacy
     // path. `define(` stays an extra term because m4 runs before the
-    // directives are parsed.
-    if crate::frontend::parser::DIRECTIVES
-        .iter()
-        .any(|directive| lower.contains(directive))
+    // directives are parsed. A row added since counts only as a statement:
+    // a bare program may have a label like `.end_loop`.
+    let (anywhere, as_statement) = DIRECTIVES.split_at(DIRECTIVES_DETECTED_ANYWHERE);
+    if anywhere.iter().any(|directive| lower.contains(directive))
         || lower.contains("define(")
+        || lower.lines().any(|line| as_statement.iter().any(|directive| opens_with(line, directive)))
     {
         return true;
     }
@@ -1317,11 +1321,26 @@ mod hosted_mode_tests {
         assert!(detect_hosted_mode(".size main, 4\n"));
         // And the whole table, so a directive added later cannot be
         // recognized by the parser and missed by detection.
-        for directive in crate::frontend::parser::DIRECTIVES {
+        for directive in crate::DIRECTIVES {
             assert!(
                 detect_hosted_mode(&format!("{directive} 1\n")),
                 "`{directive}` must detect as hosted"
             );
+        }
+    }
+
+    #[test]
+    fn a_label_that_only_starts_like_a_new_directive_keeps_a_bare_program_bare() {
+        for bare in [
+            "_start: mov x0, 1\nb .end_loop\n.end_loop: svc 0\n",
+            "_start: mov x0, 1\n.end: svc 0\n",
+            "_start: b .interval\n.interval: svc 0\n",
+            "# .data and .global main\n_start: svc 0\n",
+        ] {
+            assert!(!detect_hosted_mode(bare), "{bare}");
+        }
+        for hosted in ["_start: svc 0\n.end\n", "_start: .long 0xd4000001\n", "\t.extern printf\n_start: svc 0\n"] {
+            assert!(detect_hosted_mode(hosted), "{hosted}");
         }
     }
 

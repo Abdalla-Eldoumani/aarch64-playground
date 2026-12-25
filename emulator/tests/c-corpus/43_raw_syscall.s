@@ -12,9 +12,11 @@ sys3:
 	ldr	x0, [sp, 16]
 	ldr	x1, [sp, 8]
 	ldr	x2, [sp]
+#APP
 // 1 "programs/43_raw_syscall.c" 1
 	svc 0
 // 0 "" 2
+#NO_APP
 	add	sp, sp, 32
 	ret
 	.align	2
