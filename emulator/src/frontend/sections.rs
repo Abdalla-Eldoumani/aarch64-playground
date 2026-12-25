@@ -173,6 +173,9 @@ pub struct Program {
     /// Where each section's parts of the files after the first start:
     /// `start_file`'s items in it.
     pub parts: [Vec<usize>; 4],
+    /// The `.skip` items whose fill is a number past a byte. GAS writes each
+    /// byte of them as a `.byte` would.
+    pub by_byte: HashSet<(SectionKind, usize)>,
     pub symbols: HashMap<String, SymbolValue>,
     pub aliases: HashMap<String, String>,
     pub globals: HashSet<String>,
@@ -195,6 +198,7 @@ impl Program {
             file_starts: Vec::new(),
             commons: Vec::new(),
             parts: Default::default(),
+            by_byte: HashSet::new(),
             symbols: HashMap::new(),
             aliases: HashMap::new(),
             globals: HashSet::new(),

@@ -144,13 +144,23 @@ m4 on each.
   further down too. Load each address, and do the arithmetic in registers; set
   a number above the lines that use it.
 - **A distance with `.balign` in it as a shift amount**, such as
-  `lsl x0, x1, end-start` with a `.balign` between the two labels. The
-  server's assembler does not know that distance yet when it reads the line
-  (`constant expression required`). Write the number.
+  `lsl x0, x1, end-start` with a `.balign` between the two labels, or with
+  data and then code between them. The server's assembler does not know that
+  distance yet when it reads the line (`constant expression required`). Write
+  the number.
+- **A number of more than 32 bits for a `w` register, set below its `ldr`**,
+  such as `ldr w0, =big` above `big = 0x1ffffffff`. Here `w0` gets its low 32
+  bits. Load it into an `x` register.
+- **A load from a label off a multiple of 4, when a line above loads its
+  address**, such as `ldr x19, n` below `ldr x9, =n` with `n` 5 bytes into
+  `.data`. The server's linker refuses it (`relocation truncated to fit`), and
+  so does the playground without the line above. Put `.balign 8` above `n`.
 - **A mistake in a `.type` or `.size` line, and a `.comm` for a name the same
   file already marks `.global` and defines.** The playground does not read the
   first two and lets the third share the name. The server's assembler refuses
-  all three. Leave `.type` and `.size` out, and define each name once.
+  all three, and a `.lcomm` whose size is a name for a number below 0, which
+  the playground leaves out. Leave `.type` and `.size` out, and define each
+  name once.
 - **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `log`, and the rest link
   here with no flag. On the server gcc needs `-lm` at the end of the line
   (`gcc calc.s -o calc -lm`), or the link fails with
@@ -219,6 +229,17 @@ m4 on each.
   no closing quote, as in `.byte 'a` (write `'a'`), a name with a `$` in it or
   in quotes, a subsection number, as in `.text 1`, and a `.comm` or `.lcomm`
   for a name that is already a number.
+- **A label with the name of a number set above it**, such as `total:` below
+  `total = 4`. On the server the lines below read the label. Give the two
+  different names.
+- **An equate over a name nothing defines, when no line reads it**, such as a
+  `SIZE = CUONT` that is never used. The server's assembler says nothing. Here
+  it is refused, because it is most often a typo. Correct the name.
+- **A name taken from itself in an instruction**, such as `lsl x0, x1, end-end`
+  above `end:`, which the server takes. After `mov x0, gap-gap`, with `gap` a
+  distance to a label further down, a copy of `gap` can have another value
+  there. The server also takes `A == A` in a `.balign`, with `A` an expression,
+  and the same label twice at one place. Take them out.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
@@ -290,6 +311,11 @@ m4 on each.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
+- **A size or a number that hangs on itself**, such as a `.skip` by a distance
+  that the `.skip` is part of, a name that is made of itself until a later line
+  sets it again, or a size below 0 worked out from labels further down. Both
+  places try values until one holds, and they can stop at different ones, or
+  only one of them stops. Write the number.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.

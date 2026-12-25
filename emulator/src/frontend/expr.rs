@@ -317,7 +317,7 @@ impl<'a> Parser<'a> {
 
 /// An operator over numbers and addresses. One with a single side has it on
 /// the right.
-pub fn apply(op: &str, left: Option<Placed>, (b, by): Placed, line: usize) -> Result<Placed, EmuError> {
+fn apply(op: &str, left: Option<Placed>, (b, by): Placed, line: usize) -> Result<Placed, EmuError> {
     let Some((a, from)) = left else {
         return match op {
             // GAS asks it of an address too, by its distance from its section's start.

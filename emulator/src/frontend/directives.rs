@@ -135,7 +135,7 @@ impl Sizing {
         let unit = match self {
             Sizing::Space if bss => vec![0],
             // GAS writes a fill past a byte one `.byte` at a time.
-            Sizing::Space if value(0) < 0 && !(-0x80..0x100).contains(&value(1)) => {
+            Sizing::Space if value(0) < 0 && !is_fill(value(1)) => {
                 return Err(err(line, &format!(
                     "size value for space directive too large: {:016x}\n\
                      the count is below 0: write how many bytes to leave",
@@ -185,6 +185,12 @@ pub(super) fn integer_width(name: &str) -> Option<usize> {
         Directive::Integers(width) => Some(*width),
         _ => None,
     })
+}
+
+/// Whether `.skip` fills with a number at once. GAS writes any other as
+/// `.byte` would, one byte at a time.
+pub(super) fn is_fill(value: i64) -> bool {
+    (-0x80..0x100).contains(&value)
 }
 
 /// Whether a number loses bits in `width` bytes. GAS keeps the low ones with
@@ -263,6 +269,10 @@ pub(super) fn parse_directive(
                     false => evaluate(tokens, &|_| None, 0, line).map(Some),
                 };
                 let values = operands.iter().map(number).collect::<Result<Vec<_>, _>>()?;
+                if sizing == Sizing::Space && matches!(values[..], [_, Some(fill)] if !is_fill(fill)) {
+                    let index = prog.section(*current).map_or(0, |section| section.items.len());
+                    prog.by_byte.insert((*current, index));
+                }
                 sizing.item(*current, &values, line)?
             };
             prog.push(*current, line, item);

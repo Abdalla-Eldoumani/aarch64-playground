@@ -151,6 +151,11 @@ function hasRoom(more: number): boolean {
   return fits;
 }
 
+/** What a write changed: each key's text before it, and after. */
+export type Written = { key: string; was: string | null; value: string }[];
+/** Told of every write, for two-tabs, which only the full playground loads. */
+export const writes = { onStored: null as ((written: Written) => void) | null };
+
 /** Writes all of `values` or none. What shrinks goes first, to make the room the rest needs. */
 export function storeAll(values: Record<string, string>): boolean {
   const changed = Object.entries(values)
@@ -163,6 +168,7 @@ export function storeAll(values: Record<string, string>): boolean {
     if (was === null) safeRemoveItem(key);
     else safeSetItem(key, was);
   }
+  if (failed < 0) writes.onStored?.(changed);
   return failed < 0;
 }
 
