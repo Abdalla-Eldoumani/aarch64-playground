@@ -821,15 +821,22 @@ async function runServerSide(programs) {
   return true;
 }
 
-function readServerResults(programs) {
+function readServerResults(programs, root = serverResultsRoot) {
   const out = {};
   for (const p of programs) {
-    const dir = path.join(serverResultsRoot, p.id);
-    if (!fs.existsSync(path.join(dir, "m4.exit"))) { out[p.id] = null; continue; }
+    const dir = path.join(root, p.id);
     const read = (name) => {
       const f = path.join(dir, name);
       return fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null;
     };
+    // null for a step that was not reached, NaN for a file with no number in
+    // it: a full disk leaves it empty, and that is no exit 0.
+    const [m4Exit, compileExit, exit] = ["m4.exit", "compile.exit", "exit"].map((name) => {
+      const text = read(name);
+      return text === null ? null : /^\d+\s*$/.test(text) ? Number(text) : NaN;
+    });
+    const cut = m4Exit === null || (m4Exit === 0 && compileExit === null);
+    if (cut || [m4Exit, compileExit, exit].some(Number.isNaN)) { out[p.id] = null; continue; }
     const files = {};
     const filesDir = path.join(dir, "files");
     if (fs.existsSync(filesDir)) {
@@ -837,8 +844,6 @@ function readServerResults(programs) {
         files[f] = fs.readFileSync(path.join(filesDir, f), "latin1");
       }
     }
-    const compileExit = Number((read("compile.exit") || "1").trim());
-    const m4Exit = Number(read("m4.exit").trim());
     // timeout(1) reports 124; the runner stops before gcc when m4 fails, so
     // the m4 verdict has to carry its own wording.
     const m4Note = m4Exit === 124
@@ -850,7 +855,7 @@ function readServerResults(programs) {
       m4err: m4Exit === 0 ? "" : m4Note,
       stdout: read("stdout"),
       stderr: read("stderr"),
-      exit: read("exit") === null ? null : Number(read("exit").trim()),
+      exit,
       files,
     };
   }
@@ -1237,6 +1242,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readmeEntries,
-  recordBefore, recordProblems,
+  check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readServerResults,
+  readmeEntries, recordBefore, recordProblems,
 };
