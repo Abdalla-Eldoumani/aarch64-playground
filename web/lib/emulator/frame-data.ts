@@ -18,7 +18,7 @@ export interface FrameLayoutPayload {
 /** The frames exports as a wasm build has them: absent on one that
  *  predates the stack frames view, which hides the view. */
 export interface FrameExports {
-  /** `rows` leaves the chain mark and the call tree empty. */
+  /** `rows` asks for the few rows a checked run needs, with no chain mark and no call tree. */
   frames?(rows?: boolean): Float64Array;
   frame_layout?(): Float64Array;
   frame_names?(): string[];
