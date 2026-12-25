@@ -4,7 +4,7 @@
 //! and the column of the word at fault, the word, what is wrong, the fix when
 //! it is certain, and the first line the server prints for it (GNU m4 1.4.19,
 //! as and ld 2.42). The last tests make slips nobody wrote down, in every
-//! program the site ships, and do to the letter what the record says.
+//! program the site ships, and put in the word the record names.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -362,30 +362,18 @@ fn around(text: &str, line: usize, with_uses: bool) -> (String, usize) {
     (kept, at)
 }
 
-/// How a record puts what to do.
+/// How a record names the word that was meant.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Way {
     Fix,
-    /// "write `...`", a line or several
-    Told,
     /// "Did you mean `...`?" with one name and no fix
     Asked,
 }
 
-/// What the advice of a record makes of its line, done to the letter.
+/// The line with the one word a record names put in.
 fn followed(source: &str, mistake: &Mistake) -> Option<(Way, String)> {
     if let Some(line) = mended(source, mistake) {
         return Some((Way::Fix, line));
-    }
-    if let Some((_, written)) = mistake.what.split_once("write `") {
-        let mut written = written.split('`');
-        let mut lines = vec![written.next()?];
-        while written.next() == Some(", then ") {
-            lines.extend(written.next());
-        }
-        let line = source.lines().nth(mistake.line.wrapping_sub(1)).unwrap_or("");
-        let label = line.split_once(':').filter(|(label, _)| !label.contains([' ', '"'])).map_or("", |(label, _)| &line[..=label.len()]);
-        return Some((Way::Told, format!("{label} {}", lines.join("\n"))));
     }
     let (name, after) = mistake.what.split_once("Did you mean `")?.1.split_once('`')?;
     let one = after.starts_with('?') || after.starts_with(", on line ");
@@ -395,7 +383,7 @@ fn followed(source: &str, mistake: &Mistake) -> Option<(Way, String)> {
 
 /// The record of a program with line `n` as `typed`, followed: how it puts it,
 /// what comes of it, and both in words. The first None is for a program that
-/// builds, the second for a record that says nothing to do.
+/// builds, the second for a record that names no one word.
 fn judge(text: &str, n: usize, typed: &str) -> Option<Option<(Way, Same, String)>> {
     let source = with_line(text, n, typed);
     let mistake = mistake::read(&source, &HostTable::new(), build(&source).err()?);
@@ -413,9 +401,8 @@ struct Tally {
     slips: usize,
     refused: usize,
     fixes: usize,
-    told: usize,
     asked: usize,
-    /// Fixes and advice that make another program.
+    /// Fixes that make another program.
     wrong: Vec<String>,
     /// Those that make one with other bytes that runs the same.
     alike: Vec<String>,
@@ -454,7 +441,6 @@ fn tally(programs: &[(String, String)], takes: impl Fn(usize) -> bool + Sync) ->
                 let words = format!("{name}:{n}: {words}");
                 match way {
                     Way::Fix => one.fixes += 1,
-                    Way::Told => one.told += 1,
                     Way::Asked => one.asked += 1,
                 }
                 match (way, same) {
@@ -476,7 +462,6 @@ fn tally(programs: &[(String, String)], takes: impl Fn(usize) -> bool + Sync) ->
             sum.slips += one.slips;
             sum.refused += one.refused;
             sum.fixes += one.fixes;
-            sum.told += one.told;
             sum.asked += one.asked;
             sum.wrong.extend(one.wrong);
             sum.alike.extend(one.alike);
@@ -495,11 +480,11 @@ fn shipped() -> Vec<(String, String)> {
     folders.iter().flat_map(|folder| programs(&web.join(folder))).collect()
 }
 
-/// A program that is right, one slip, and the advice followed to the letter:
-/// what comes out is the program that was right. One with other bytes that
-/// runs the same is right by chance.
+/// A program that is right, one slip, and the fix put in: what comes out is the
+/// program that was right. One with other bytes that runs the same is right by
+/// chance.
 #[test]
-fn advice_followed_to_the_letter_gives_the_program_back() {
+fn a_fix_gives_the_program_back() {
     let mut programs = shipped();
     programs.retain(|(_, text)| text.lines().count() <= 150);
     assert!(programs.len() > 80, "{} programs", programs.len());
@@ -515,7 +500,7 @@ fn advice_followed_to_the_letter_gives_the_program_back() {
 /// every tenth slip, from the first or from the one FROM names.
 #[test]
 #[ignore = "takes three minutes, and half an hour with SLIPS: run it after a change to what a fix is"]
-fn no_slip_on_any_line_gets_advice_that_leads_elsewhere() {
+fn no_slip_on_any_line_gets_a_fix_that_leads_elsewhere() {
     let mut programs_of = shipped();
     if let Some(folder) = std::env::var_os("SLIPS") {
         programs_of.extend(programs(Path::new(&folder)));
@@ -524,8 +509,8 @@ fn no_slip_on_any_line_gets_advice_that_leads_elsewhere() {
     let (part, from) = (number("PART", 1), number("FROM", 0));
     let mut wrong = 0;
     for (kind, one) in tally(&programs_of, |at| at % part == from) {
-        let Tally { slips, refused, fixes, told, asked, .. } = one;
-        println!("{kind}: {slips} slips, {refused} refused, {fixes} fixes, {told} told what to write, {} wrong", one.wrong.len());
+        let Tally { slips, refused, fixes, asked, .. } = one;
+        println!("{kind}: {slips} slips, {refused} refused, {fixes} fixes, {} wrong", one.wrong.len());
         println!("{kind}: {asked} asked, {} astray", one.astray.len());
         for (what, lines) in [("wrong", &one.wrong), ("alike", &one.alike), ("astray", &one.astray)] {
             lines.iter().for_each(|line| println!("    {what} {line}"));
