@@ -132,9 +132,6 @@
     "vitest": "5.1.2"
   },
   "overrides": {
-    "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.21"
-    },
     "dompurify": "3.5.2",
     "postcss": "8.5.33"
   }
