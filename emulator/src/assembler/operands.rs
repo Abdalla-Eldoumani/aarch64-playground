@@ -662,7 +662,8 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     }
 
     if !toks.first().is_some_and(|t| t.kind == TokKind::LBracket) {
-        return asm_err(ln, "the address is missing: it goes in square brackets, as in `[x1]`");
+        let goes_on = s.split(',').next().is_some_and(|first| first.trim().contains(char::is_whitespace));
+        return asm_err(ln, if goes_on { "unexpected tokens after expression" } else { "expected [ for addressing mode" });
     }
     let Some(close) = toks.iter().position(|t| t.kind == TokKind::RBracket) else {
         return asm_err(ln, "the address is not closed: it goes as in `[sp, 16]`, `[sp, -16]!` or `[sp], 16`");
