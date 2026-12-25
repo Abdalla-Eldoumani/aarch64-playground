@@ -15,6 +15,8 @@ const wasm = vi.hoisted(() => {
     stepThrows: null as unknown,
     /** The files the program changed since the worker last asked. */
     written: [] as string[],
+    /** The files put on the machine, and by which export. */
+    put: [] as string[],
   };
   class FakeEmulator {
     constructor() {
@@ -50,6 +52,12 @@ const wasm = vi.hoisted(() => {
     }
     read_vfs_file(name: string) {
       return new TextEncoder().encode(`what ${name} holds`);
+    }
+    upload_vfs_file(name: string) {
+      state.put.push(`upload ${name}`);
+    }
+    put_back_vfs_file(name: string) {
+      state.put.push(`put back ${name}`);
     }
     load_state() {
       return true;
@@ -117,7 +125,7 @@ async function send(request: Request): Promise<Reply> {
 }
 
 beforeEach(async () => {
-  Object.assign(wasm.state, { initCalls: 0, initFailures: 0, built: 0, stepThrows: null, written: [] });
+  Object.assign(wasm.state, { initCalls: 0, initFailures: 0, built: 0, stepThrows: null, written: [], put: [] });
   posted = [];
   onMessage = null;
   vi.stubGlobal("self", {
@@ -152,6 +160,13 @@ describe("the emulator worker", () => {
     wasm.state.written = ["best.sav"];
     expect(files(await send({ id: 5, kind: "reset" }))).toHaveLength(1);
     expect(files(await send({ id: 6, kind: "step" }))).toBeUndefined();
+  });
+
+  it("leaves it to the machine whether a copy the page held may still go on it", async () => {
+    const data = new Uint8Array([1]);
+    await send({ id: 1, kind: "uploadVfsFile", path: "copy.txt", data, isCopy: true });
+    await send({ id: 2, kind: "uploadVfsFile", path: "mine.txt", data });
+    expect(wasm.state.put).toEqual(["put back copy.txt", "upload mine.txt"]);
   });
 
   it("answers init without downloading the wasm", async () => {
