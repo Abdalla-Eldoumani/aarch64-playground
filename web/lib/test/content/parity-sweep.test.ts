@@ -241,8 +241,7 @@ describe("the check's exit code", () => {
     // No program in the tree either: two empty lists agree, and still fail.
     const { code, said } = run(text, []);
     expect(code).toBe(1);
-    expect(said).toMatch(/scripts\/server-record\.json is missing, broken or empty/);
-    expect(said).toMatch(/--record/);
+    expect(said).toMatch(/^scripts\/server-record\.json is missing, broken or empty: .*--record$/);
   });
 });
 
