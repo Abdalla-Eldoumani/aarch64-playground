@@ -24,6 +24,11 @@ describe("describeLine", () => {
     expect(describeLine("# just a comment")).toBeNull();
   });
 
+  it("describes the first statement of a line that holds several", () => {
+    expect(describeLine("    mov x0, 1 ; cmp x0, 2")).toBe(describeLine("    mov x0, 1"));
+    expect(describeLine("; a note")).toBeNull();
+  });
+
   it("prints code in a summary as plain text, without Markdown backticks", () => {
     // The cmp summary names the instruction it stands for in code quotes,
     // which only the Markdown hover card can render.
