@@ -155,24 +155,26 @@ describe("useEmulator main-thread lifecycle", () => {
     // page a turn after every chunk, on a fast computer and a slow one.
     let clock = 0;
     const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 20));
+    // The student leaves in the turn after the third of its hundred chunks.
     const machine = machines[0];
-    const run = vi.spyOn(machine, "run_to");
+    const run = machine.run_to;
+    let chunks = 0;
+    machine.run_to = (...goal) => {
+      if (++chunks === 3) queueMicrotask(view.unmount);
+      return run.apply(machine, goal);
+    };
     const step = vi.spyOn(machine, "step");
     const settled = vi.fn();
     try {
       act(() => {
         void view.result.current.restoreBookmark({ source: COUNTING, stepCount: 1_000_000 }).then(settled);
       });
-      while (run.mock.calls.length < 3) await act(() => yieldToEventLoop());
-      const before = run.mock.calls.length;
-      // On the way: the whole of it is a hundred chunks.
-      expect(before).toBeLessThan(50);
-      view.unmount();
-      for (let turn = 0; turn < 50; turn++) await yieldToEventLoop();
-      expect(run.mock.calls.length).toBe(before);
+      while (chunks < 3) await yieldToEventLoop();
+      for (let turn = 0; turn < 200; turn++) await yieldToEventLoop();
     } finally {
       now.mockRestore();
     }
+    expect(chunks).toBe(3);
     expect(step).not.toHaveBeenCalled();
     expect(settled).not.toHaveBeenCalled();
   });
