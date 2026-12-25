@@ -56,8 +56,9 @@ const ROUTES = [
     // together and tell when an example is all gone: 216,893 B locally.
     // Raised 870 B (2026-12-25) for the table of what the machine is doing,
     // input that comes while a program runs and a bookmark restored in one run:
-    // 216,982 -> 217,852 B locally.
-    limit: 217_961,
+    // 216,982 -> 217,852 B locally. Raised 50 B more for the same (2026-12-25):
+    // CI's build grew by more, 217.05 -> 217.97 kB.
+    limit: 218_011,
   },
   {
     name: "playground document js (every chunk /playground loads)",
