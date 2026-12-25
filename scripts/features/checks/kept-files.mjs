@@ -254,7 +254,7 @@ export default (check) => {
     await where.press(page, "assemble");
     await where.press(page, "run");
     await is(() => where.output(page), "made 17\n", "the run");
-    await has(() => where.consoleText(page), "Not kept for the next run: a.", "the file written first");
+    await has(() => where.consoleText(page), "not kept for the next run: a.", "the file written first");
     await has(() => where.consoleText(page), "(to remove one, type rm and its name in the terminal)", "how to remove one");
   });
 
