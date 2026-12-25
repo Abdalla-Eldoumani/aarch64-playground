@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
@@ -54,6 +55,15 @@ export interface AssembleOutcome {
   success: boolean;
   error: string | null;
   errorLine: number | null;
+}
+
+/** What the full playground does with the files programs write. */
+export interface KeptFiles {
+  /** Told each file the program writes, as it is once written. */
+  wrote: (files: WrittenFile[]) => void;
+  /** Resolves once the page holds the files the next run finds, or has
+   *  waited long enough for the browser's store. */
+  ready: () => Promise<void>;
 }
 
 export interface EmulatorState {
@@ -146,6 +156,9 @@ export interface EmulatorState {
   exitCode: number | null;
   hostedMode: boolean;
   vfsFiles: string[];
+  /** Filled in by the full playground. A program counts as loaded only once
+   *  `ready` has resolved, so no run starts before its files can be there. */
+  keptFilesRef: RefObject<KeptFiles | null>;
   /** Resolves true on a successful assemble, false on any failure, so
    *  callers can chain work (input seeding, run) on a loaded program.
    *  `workspace` is the files `source` joins, when it joins more than one:
@@ -222,7 +235,10 @@ export interface EmulatorState {
   setWindowSize: (cols: number, rows: number) => void;
   /** Signal end-of-input (ctrl-d): getchar sees EOF, scanf finishes. */
   closeStdin: () => void;
-  uploadVfsFile: (path: string, data: Uint8Array) => void;
+  /** With `isCopy` the bytes are a copy the page held, and a machine whose
+   *  program has taken a step refuses them: the program may have written to
+   *  the file since. */
+  uploadVfsFile: (path: string, data: Uint8Array, isCopy?: boolean) => void;
   readVfsFile: (path: string) => Promise<Uint8Array>;
   deleteVfsFile: (path: string) => Promise<boolean>;
   resolveLabel: (name: string) => Promise<number | null>;

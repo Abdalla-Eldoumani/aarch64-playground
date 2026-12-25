@@ -222,8 +222,8 @@ export class WorkerClient implements EmulatorBackend {
     return this.send<string[]>({ id: 0, kind: "listStates" });
   }
 
-  uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot> {
-    return this.send<StateSnapshot>({ id: 0, kind: "uploadVfsFile", path, data });
+  uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot> {
+    return this.send<StateSnapshot>({ id: 0, kind: "uploadVfsFile", path, data, isCopy });
   }
 
   listVfsFiles(): Promise<string[]> {

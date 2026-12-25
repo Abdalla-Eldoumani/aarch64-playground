@@ -8,6 +8,7 @@
 import init, { Emulator, memoryMap } from "@/lib/wasm/aarch64_emulator";
 import { readFrameLayout, readFrames, type FrameExports } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
+import { takeWrittenFiles, uploadFile } from "@/lib/emulator/file-data";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
 import { untilItComes } from "@/lib/until-it-comes";
@@ -82,6 +83,8 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         runEpoch++;
         await ensureWasm();
         const emu = require_emulator();
+        // Taken now: the assemble clears the files a stopped run just wrote.
+        const written = takeWrittenFiles(emu);
         const result =
           msg.args.length > 0
             ? (emu.assemble_and_load_with_args(msg.source, msg.args) as AssembleResultPayload)
@@ -90,7 +93,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         post({
           id: msg.id,
           kind: "ok",
-          value: { result, snapshot: snapshot() },
+          value: { result, snapshot: snapshot(written) },
         });
         return;
       }
@@ -186,9 +189,10 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         runEpoch++;
         await ensureWasm();
         const emu = require_emulator();
+        const written = takeWrittenFiles(emu);
         emu.reset();
         bumpFrame();
-        post({ id: msg.id, kind: "ok", value: snapshot() });
+        post({ id: msg.id, kind: "ok", value: snapshot(written) });
         return;
       }
       case "pushStdin": {
@@ -351,7 +355,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
       case "uploadVfsFile": {
         await ensureWasm();
         const emu = require_emulator();
-        emu.upload_vfs_file(msg.path, msg.data);
+        uploadFile(emu, msg.path, msg.data, msg.isCopy);
         post({ id: msg.id, kind: "ok", value: snapshot() });
         return;
       }
@@ -476,7 +480,7 @@ function readMemoryMap(): MemoryRegion[] {
   return regions;
 }
 
-function snapshot(): StateSnapshot {
+function snapshot(written = emulator ? takeWrittenFiles(emulator) : []): StateSnapshot {
   if (!emulator) {
     // WASM is instantiated lazily on the first mutating message, so `init`
     // and any pre-assemble snapshot run with no emulator.
@@ -551,6 +555,7 @@ function snapshot(): StateSnapshot {
     ...(frames ? { frames } : {}),
     ...(callCard ? { callCard } : {}),
     vfsFiles: emulator.list_vfs_files(),
+    ...(written.length ? { writtenFiles: written } : {}),
     savedStates: emulator.list_states(),
     wantsTerminal,
     externalCall,

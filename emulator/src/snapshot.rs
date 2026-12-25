@@ -9,32 +9,33 @@
 //!
 //! The ring keeps at most `capacity` frames and drops the oldest past that.
 //!
-//! A frame is taken on every step, so it holds the four large parts,
-//! registers, memory, the heap and the call stack, only as undo logs of
-//! what its step changed in them. A named save, which has to outlive any number of
+//! A frame is taken on every step, so it holds the five large parts,
+//! registers, memory, the heap, the call stack and the virtual files, only
+//! as undo logs of what its step changed in them. A named save, which has to outlive any number of
 //! later steps, holds them whole.
 
 use std::collections::{HashMap, VecDeque};
 
 use crate::cpu::{OpenFile, StdinSegment};
 use crate::frames::{CallStack, FrameUndo};
+use crate::hosted::files::{FileUndo, Files};
 use crate::hosted::CallRecord;
 use crate::hosted::heap::{HeapState, HeapUndo};
 use crate::memory::{MemUndo, Memory};
 use crate::registers::{RegUndo, RegisterFile};
 
-/// One step-back frame: the state before a step, with registers, memory
-/// and the heap as logs of what the step changed.
-pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo>;
+/// One step-back frame: the state before a step, with the large parts as
+/// logs of what the step changed.
+pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo, FileUndo>;
 
 /// One named save: the whole state.
-pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack>;
+pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack, Files>;
 
 /// Everything `Cpu::step_back` or a named save needs to restore, with
-/// registers, memory, the heap and the call stack in the forms `R`, `M`,
-/// `H` and `F` (see the module note).
+/// registers, memory, the heap, the call stack and the virtual files in the
+/// forms `R`, `M`, `H`, `F` and `V` (see the module note).
 #[derive(Clone, Default)]
-pub struct Snapshot<R, M, H, F> {
+pub struct Snapshot<R, M, H, F, V> {
     pub regs: R,
     pub mem: M,
     pub halted: bool,
@@ -46,9 +47,8 @@ pub struct Snapshot<R, M, H, F> {
     /// echoes it exactly once again.
     pub stdin_segments: VecDeque<StdinSegment>,
     pub stdin_closed: bool,
-    pub vfs: HashMap<String, Vec<u8>>,
+    pub vfs: V,
     pub open_files: HashMap<u32, OpenFile>,
-    pub next_fd: u32,
     /// PRNG state behind the rand/srand stubs. Restored with the rest of
     /// the machine so step-back and replay reproduce the same draws.
     pub rand_state: crate::hosted::libc::RandState,
@@ -222,7 +222,7 @@ mod tests {
 
     /// A blank snapshot of either form: a step-back frame where the ring
     /// takes it, a named save where `save_named` does.
-    fn empty_snap<R: Default, M: Default, H: Default, F: Default>() -> Snapshot<R, M, H, F> {
+    fn empty_snap<R: Default, M: Default, H: Default, F: Default, V: Default>() -> Snapshot<R, M, H, F, V> {
         Snapshot {
             regs: R::default(),
             mem: M::default(),
@@ -232,9 +232,8 @@ mod tests {
             stdin: Vec::new(),
             stdin_segments: VecDeque::new(),
             stdin_closed: false,
-            vfs: HashMap::new(),
+            vfs: V::default(),
             open_files: HashMap::new(),
-            next_fd: 3,
             rand_state: crate::hosted::libc::RandState::default(),
             term: crate::cpu::TermState::default(),
             heap: H::default(),
@@ -252,33 +251,33 @@ mod tests {
 
     #[test]
     fn push_and_pop_lifo() {
-        // A frame's registers are a log, so `next_fd` tells frames apart.
+        // A frame's registers are a log, so `steps_taken` tells frames apart.
         let mut ring = SnapshotRing::new(4, usize::MAX);
         let mut a = empty_snap();
-        a.next_fd = 1;
+        a.steps_taken = 1;
         let mut b = empty_snap();
-        b.next_fd = 2;
+        b.steps_taken = 2;
         ring.push(a);
         ring.push(b);
         assert_eq!(ring.len(), 2);
         let top = ring.pop().unwrap();
-        assert_eq!(top.next_fd, 2);
+        assert_eq!(top.steps_taken, 2);
         let next = ring.pop().unwrap();
-        assert_eq!(next.next_fd, 1);
+        assert_eq!(next.steps_taken, 1);
         assert!(ring.is_empty());
     }
 
     #[test]
     fn push_past_capacity_drops_oldest() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        for i in 0..5u32 {
+        for i in 0..5u64 {
             let mut s = empty_snap();
-            s.next_fd = i;
+            s.steps_taken = i;
             ring.push(s);
         }
         assert_eq!(ring.len(), 2);
-        assert_eq!(ring.pop().unwrap().next_fd, 4);
-        assert_eq!(ring.pop().unwrap().next_fd, 3);
+        assert_eq!(ring.pop().unwrap().steps_taken, 4);
+        assert_eq!(ring.pop().unwrap().steps_taken, 3);
     }
 
     #[test]
@@ -317,12 +316,12 @@ mod tests {
         assert_eq!(mem.read_u32(0x1000).unwrap(), 0xDEAD_BEEF);
     }
 
-    /// A frame whose step wrote `bytes` bytes, told apart by `next_fd`.
-    fn wrote(mem: &mut Memory, bytes: usize, fd: u32) -> StepFrame {
+    /// A frame whose step wrote `bytes` bytes, told apart by `steps_taken`.
+    fn wrote(mem: &mut Memory, bytes: usize, step: u64) -> StepFrame {
         let mut s: StepFrame = empty_snap();
-        s.next_fd = fd;
+        s.steps_taken = step;
         mem.record_undo(&mut s.mem);
-        mem.write_bytes(0x1000, &vec![fd as u8; bytes]).unwrap();
+        mem.write_bytes(0x1000, &vec![step as u8; bytes]).unwrap();
         mem.finish_undo(&mut s.mem);
         s
     }
@@ -334,13 +333,13 @@ mod tests {
         let mut mem = Memory::new();
         let one = wrote(&mut mem, BULK, 0).mem.held;
         let mut ring = SnapshotRing::new(8, 3 * one);
-        for fd in 1..=5 {
-            ring.push(wrote(&mut mem, BULK, fd));
+        for step in 1..=5 {
+            ring.push(wrote(&mut mem, BULK, step));
         }
         assert_eq!(ring.len(), 3, "three bulk frames fit the budget");
         assert_eq!(ring.held, 3 * one);
         // The newest frames stay, so stepping back goes through them in order.
-        assert_eq!(ring.pop().unwrap().next_fd, 5);
+        assert_eq!(ring.pop().unwrap().steps_taken, 5);
         assert_eq!(ring.held, 2 * one);
         ring.push(wrote(&mut mem, 16, 6));
         assert_eq!((ring.len(), ring.held), (3, 2 * one), "a small frame is not counted");
@@ -349,7 +348,7 @@ mod tests {
         assert!(ring.is_empty());
         assert_eq!(ring.held, 0);
         ring.push(wrote(&mut mem, 16, 8));
-        assert_eq!(ring.pop().unwrap().next_fd, 8, "the history starts again");
+        assert_eq!(ring.pop().unwrap().steps_taken, 8, "the history starts again");
     }
 
     #[test]

@@ -68,7 +68,7 @@ export interface EmulatorBackend {
   saveState(name: string): Promise<StateSnapshot>;
   loadState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
   deleteState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
-  uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot>;
+  uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot>;
   readVfsFile(path: string): Promise<Uint8Array>;
   deleteVfsFile(path: string): Promise<{ removed: boolean; snapshot: StateSnapshot }>;
   resolveLabel(name: string): Promise<number | null>;
@@ -126,6 +126,8 @@ class MainThreadBackend implements EmulatorBackend {
   ): Promise<{ result: AssembleResultPayload; snapshot: StateSnapshot }> {
     this.runEpoch++;
     const emu = this.requireEmu();
+    // Taken now: the assemble clears the files a stopped run just wrote.
+    const written = emu.takeWrittenFiles();
     const raw = args.length > 0
       ? emu.assembleAndLoadWithArgs(source, args)
       : emu.assembleAndLoad(source);
@@ -136,7 +138,7 @@ class MainThreadBackend implements EmulatorBackend {
       instruction_count: raw.instruction_count,
     };
     this.frame++;
-    return this.notifyAndReturn({ result, snapshot: this.snapshot() });
+    return this.notifyAndReturn({ result, snapshot: this.snapshot(written) });
   }
 
   async step(): Promise<{ stepResult: StepResultPayload; snapshot: StateSnapshot }> {
@@ -206,9 +208,11 @@ class MainThreadBackend implements EmulatorBackend {
 
   async reset(): Promise<StateSnapshot> {
     this.runEpoch++;
-    this.requireEmu().reset();
+    const emu = this.requireEmu();
+    const written = emu.takeWrittenFiles();
+    emu.reset();
     this.frame++;
-    return this.notifyAndReturn(this.snapshot());
+    return this.notifyAndReturn(this.snapshot(written));
   }
 
   async pushStdin(text: string, interactive = false): Promise<StateSnapshot> {
@@ -276,8 +280,8 @@ class MainThreadBackend implements EmulatorBackend {
     return this.notifyAndReturn({ ok, snapshot: this.snapshot() });
   }
 
-  async uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot> {
-    this.requireEmu().uploadVfsFile(path, data);
+  async uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot> {
+    this.requireEmu().uploadVfsFile(path, data, isCopy);
     return this.notifyAndReturn(this.snapshot());
   }
 
@@ -342,7 +346,7 @@ class MainThreadBackend implements EmulatorBackend {
     return this.emu;
   }
 
-  private snapshot(): StateSnapshot {
+  private snapshot(written = this.emu?.takeWrittenFiles() ?? []): StateSnapshot {
     if (!this.emu) {
       return emptyStateSnapshot(this.frame);
     }
@@ -376,6 +380,7 @@ class MainThreadBackend implements EmulatorBackend {
       ...(frames ? { frames } : {}),
       ...(callCard ? { callCard } : {}),
       vfsFiles: this.emu.listVfsFiles(),
+      ...(written.length ? { writtenFiles: written } : {}),
       savedStates: this.emu.listStates(),
       wantsTerminal: this.emu.wantsTerminal(),
       externalCall: this.emu.hostCallContext(),

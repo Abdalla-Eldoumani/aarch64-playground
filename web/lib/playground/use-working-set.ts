@@ -1,13 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
+import type { EmulatorState } from "@/lib/emulator/emulator-state";
 import { loadPersistedVfs, savePersistedVfs } from "@/lib/playground/vfs-persist";
 
 /** The slice of the emulator hub the working set drives. */
 export type WorkingSetMachine = {
   pushStdin: (text: string) => void;
-  uploadVfsFile: (path: string, data: Uint8Array) => void;
+  uploadVfsFile: EmulatorState["uploadVfsFile"];
   deleteVfsFile: (path: string) => Promise<boolean>;
+};
+
+/** The files programs wrote themselves, which only the full surface keeps
+ *  (written-files). */
+export type WrittenFiles = {
+  putBack: () => void;
+  remove: (name: string) => void;
+  /** Whether the program wrote the file since the last assemble or load. */
+  isThisRuns: (name: string) => boolean;
 };
 
 /** A program's input seeds: what assemble's machine reset has to put back. */
@@ -19,6 +29,8 @@ export type InputSeeds = {
 export type WorkingSet = {
   /** Re-apply the seeds after an assemble (which resets the whole machine). */
   applySeeds: () => void;
+  /** Filled in by the full surface. */
+  writtenRef: RefObject<WrittenFiles | null>;
   /** Mirror the working file set into the store, if this surface has one,
    *  once the stored files have been read back. */
   persistWorkingSet: () => void;
@@ -30,6 +42,8 @@ export type WorkingSet = {
   seedFromPayload: (payload: InputSeeds) => void;
   /** The staged files as assemble puts them back, never what a run wrote. */
   workingFiles: () => Record<string, string>;
+  /** Resolves once the student's stored files are among them. */
+  readHome: () => Promise<void>;
 };
 
 /**
@@ -60,16 +74,18 @@ export function useWorkingSet(opts: {
     (files: Record<string, string>) => {
       const enc = new TextEncoder();
       for (const [name, body] of Object.entries(files)) {
-        machine.current.uploadVfsFile(name, enc.encode(body));
+        machine.current.uploadVfsFile(name, enc.encode(body), true);
       }
     },
     [machine],
   );
 
+  const writtenRef = useRef<WrittenFiles | null>(null);
   const applySeeds = useCallback(() => {
     const seeds = seedsRef.current;
     if (seeds.stdin) machine.current.pushStdin(seeds.stdin);
     if (seeds.vfs) uploadAll(seeds.vfs);
+    writtenRef.current?.putBack();
   }, [machine, uploadAll]);
 
   // The store keeps one whole set, so a write before the stored files are
@@ -103,6 +119,7 @@ export function useWorkingSet(opts: {
         delete next[path];
         seedsRef.current.vfs = next;
       }
+      writtenRef.current?.remove(path);
       const removed = await machine.current.deleteVfsFile(path);
       persistWorkingSet();
       return removed;
@@ -122,6 +139,7 @@ export function useWorkingSet(opts: {
       // Seed the VFS now so the console's file list shows the program's
       // fixtures immediately; assemble re-seeds after its machine reset.
       if (workingVfs) uploadAll(workingVfs);
+      writtenRef.current?.putBack();
       persistWorkingSet();
     },
     [isHome, persistWorkingSet, uploadAll],
@@ -132,30 +150,35 @@ export function useWorkingSet(opts: {
   // already staged, so a link's fixtures win their name collisions, and a
   // write held for the read is made with the merged set. Runs once per
   // mount; embed and checker chromes never touch the store.
-  const hydratedRef = useRef(false);
+  const homeReadRef = useRef<Promise<void>>(undefined);
+  const readHome = useCallback(
+    () =>
+      (homeReadRef.current ??= loadPersistedVfs()
+        .then((files) => {
+          if (!files || Object.keys(files).length === 0) return;
+          seedsRef.current.vfs = { ...files, ...(seedsRef.current.vfs ?? {}) };
+          uploadAll(seedsRef.current.vfs);
+        })
+        .finally(() => {
+          storeReadRef.current = true;
+          if (writeHeldRef.current) persistWorkingSet();
+        })),
+    [uploadAll, persistWorkingSet],
+  );
   useEffect(() => {
-    if (!isHome || hydratedRef.current || !machineLoaded) return;
-    hydratedRef.current = true;
-    void loadPersistedVfs()
-      .then((files) => {
-        if (!files || Object.keys(files).length === 0) return;
-        seedsRef.current.vfs = { ...files, ...(seedsRef.current.vfs ?? {}) };
-        uploadAll(seedsRef.current.vfs);
-      })
-      .finally(() => {
-        storeReadRef.current = true;
-        if (writeHeldRef.current) persistWorkingSet();
-      });
-  }, [isHome, machineLoaded, uploadAll, persistWorkingSet]);
+    if (isHome && machineLoaded) void readHome();
+  }, [isHome, machineLoaded, readHome]);
 
   const workingFiles = useCallback(() => seedsRef.current.vfs ?? {}, []);
 
   return {
     applySeeds,
+    writtenRef,
     persistWorkingSet,
     stageVfsFile,
     removeVfsFile,
     seedFromPayload,
     workingFiles,
+    readHome,
   };
 }

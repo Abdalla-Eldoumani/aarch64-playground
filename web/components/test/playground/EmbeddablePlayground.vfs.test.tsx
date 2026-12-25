@@ -19,7 +19,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/panels/ConsolePanel", () => ({
-  ConsolePanel: () => <div data-testid="console" />,
+  ConsolePanel: (props: { filesNote?: string; notes?: string[] }) => (
+    <div data-testid="console">
+      {props.notes}
+      {props.filesNote}
+    </div>
+  ),
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
   ResizableLayout: () => <div data-testid="layout" />,
@@ -215,6 +220,77 @@ describe("the student's saved files (full chrome)", () => {
         "numbers.txt": "1 2 3\n",
       }),
     );
+  });
+});
+
+describe("a file the program wrote", () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+
+  it("is there for the next run, for the next program and until rm, while an upload comes back as it was", async () => {
+    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "input.txt": "1 2 3\n" }));
+    const hub: Hub = makeHub();
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
+    const terminal = await openTerminal();
+    await waitFor(() => expect(uploads(hub)).toContainEqual(["input.txt", "1 2 3\n"]));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")], ["input.txt", bytes("gone")]]));
+
+    const nextRun = async () => {
+      vi.mocked(hub.uploadVfsFile).mockClear();
+      await act(async () => ref.current!.assemble());
+      await waitFor(() => expect(uploads(hub)).not.toEqual([]));
+      return Object.fromEntries(uploads(hub));
+    };
+    expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n", "best.sav": "7" });
+    act(() => ref.current!.loadProgram({ source: "mov x0, 2" }));
+    expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n", "best.sav": "7" });
+    await act(async () => void (await terminal.buildContext().deleteVfs("best.sav")));
+    expect(hub.deleteVfsFile).toHaveBeenCalledWith("best.sav");
+    expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n" });
+  });
+
+  it("is named in the console when it is not kept, and the list says how to remove one", async () => {
+    const hub: Hub = makeHub();
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    render(<EmbeddablePlayground chrome="full" startSource="mov x0, 1" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "console" }));
+    const said = () => screen.getByTestId("console").textContent;
+    await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
+    expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
+    act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]]));
+    expect(said()).toMatch(/^not kept for the next run: big\.bin\. /);
+  });
+
+  it("goes into the report of the run that wrote it, and not into a later one's", async () => {
+    const hub: Hub = makeHub({
+      programLoaded: true,
+      vfsFiles: ["best.sav", "input.txt", "log.txt"],
+      readVfsFile: vi.fn(async (name: string) => bytes(`what ${name} holds`)),
+    });
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
+    const terminal = await openTerminal();
+    act(() => terminal.buildContext().writeVfs("input.txt", "1 2 3\n"));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]]));
+    await act(async () => ref.current!.assemble());
+    act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]]));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
+    const report = () => screen.getAllByRole<HTMLTextAreaElement>("textbox").map((box) => box.value).join("\n");
+    open();
+    await waitFor(() => expect(report()).toContain("what log.txt holds"));
+    expect(report()).toContain("what input.txt holds");
+    expect(report()).not.toContain("best.sav");
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    // Loaded over while it still wrote, and the next program not assembled yet.
+    hub.programLoaded = false;
+    open();
+    await waitFor(() => expect(report()).toContain("what input.txt holds"));
+    expect(report()).not.toContain("log.txt");
   });
 });
 

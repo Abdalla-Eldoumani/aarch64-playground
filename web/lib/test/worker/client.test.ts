@@ -455,6 +455,7 @@ describe("WorkerClient protocol round-trips", () => {
     { name: "deleteState", invoke: (c) => c.deleteState("chk1"), wire: { kind: "deleteState", name: "chk1" } },
     { name: "listStates", invoke: (c) => c.listStates(), wire: { kind: "listStates" } },
     { name: "uploadVfsFile", invoke: (c) => c.uploadVfsFile("notes.bin", data), wire: { kind: "uploadVfsFile", path: "notes.bin", data } },
+    { name: "uploadVfsFile of a copy", invoke: (c) => c.uploadVfsFile("a", data, true), wire: { kind: "uploadVfsFile", path: "a", data, isCopy: true } },
     { name: "listVfsFiles", invoke: (c) => c.listVfsFiles(), wire: { kind: "listVfsFiles" } },
     { name: "readVfsFile", invoke: (c) => c.readVfsFile("notes.bin"), wire: { kind: "readVfsFile", path: "notes.bin" } },
     { name: "deleteVfsFile", invoke: (c) => c.deleteVfsFile("notes.bin"), wire: { kind: "deleteVfsFile", path: "notes.bin" } },

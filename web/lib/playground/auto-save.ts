@@ -81,6 +81,8 @@ const nothing = () => ({});
  * it would have replaced. Embedded copies (the hero, lessons, exercises) pass
  * `false` for `enabled` so their program never overwrites the playground's
  * saved work. `about` gives what else is known of the open program.
+ * `onUnsaved` hears once that what is typed finds no room, and again only
+ * after a save has landed in between.
  */
 export function useAutoSave(
   body: string,
@@ -88,12 +90,14 @@ export function useAutoSave(
   typed: Typed = false,
   files?: SourceFile[],
   about: () => Partial<OpenProgram> = nothing,
+  onUnsaved: () => void = nothing,
 ): WithTheirs {
   // The saved program as this page last read or wrote it.
   const savedRef = useRef<OpenProgram | null>(null);
   const typedRef = useRef<Open | null>(null);
   const shownRef = useRef<Open>({ body, files });
   const waitingRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const toldRef = useRef(false);
   const withTheirs = useCallback<WithTheirs>((open, read = readRecents, replaces = false) => {
     if (replaces) clearTimeout(waitingRef.current);
     const [mine, theirs] = [savedRef.current, loadSavedProgram()];
@@ -115,14 +119,20 @@ export function useAutoSave(
       if (!isDone && !isEmbedAddress()) {
         // One replaced since is listed already, and an undo costs nothing. No kept program goes for an example.
         const mayGo = !isShown || open.typed === "undone" ? "nothing" : open.site ? "copies" : "any";
+        const stored = storeWork(savedAs(open), { open, mayGo, ...withTheirs(open) });
+        if (!stored && open.typed && !toldRef.current) {
+          toldRef.current = true;
+          onUnsaved();
+        }
         // With no room now, leaving tries again.
-        if (!storeWork(savedAs(open), { open, mayGo, ...withTheirs(open) })) return;
+        if (!stored) return;
+        toldRef.current = false;
         savedRef.current = open;
       }
       // Forgotten last: Firefox can cut a closing tab off at the write, and the next leave event must still find it.
       typedRef.current = null;
     },
-    [withTheirs],
+    [withTheirs, onUnsaved],
   );
   useEffect(() => {
     if (!enabled) return;

@@ -170,8 +170,8 @@ impl Cpu {
         self.blocked = false;
         self.exit_code = None;
         self.vfs.clear();
+        self.file_log = Default::default();
         self.open_files.clear();
-        self.next_fd = 3;
         self.rand_state = crate::hosted::libc::RandState::default();
         self.term = TermState::default();
         self.heap = crate::hosted::heap::HeapState::default();
@@ -250,7 +250,6 @@ impl Cpu {
             stdin_closed: self.stdin_closed,
             vfs: self.vfs.clone(),
             open_files: self.open_files.clone(),
-            next_fd: self.next_fd,
             rand_state: self.rand_state,
             term: self.term,
             heap: self.heap.clone(),
@@ -267,19 +266,17 @@ impl Cpu {
         self.snapshots.save_named(name, snap);
     }
 
-    /// Restore everything `snap` holds except registers, memory, the heap
-    /// and the call stack, which go back to the caller to apply the way
-    /// their form needs.
-    fn restore_from<R, M, H, F>(&mut self, snap: Snapshot<R, M, H, F>) -> (R, M, H, F) {
+    /// Restore everything `snap` holds except registers, memory, the heap,
+    /// the call stack and the virtual files, which go back to the caller to
+    /// apply the way their form needs.
+    fn restore_from<R, M, H, F, V>(&mut self, snap: Snapshot<R, M, H, F, V>) -> (R, M, H, F, V) {
         self.halted = snap.halted;
         self.blocked = snap.blocked;
         self.exit_code = snap.exit_code;
         self.stdin = snap.stdin;
         self.stdin_segments = snap.stdin_segments;
         self.stdin_closed = snap.stdin_closed;
-        self.vfs = snap.vfs;
         self.open_files = snap.open_files;
-        self.next_fd = snap.next_fd;
         self.rand_state = snap.rand_state;
         self.term = snap.term;
         self.strtok_save = snap.strtok_save;
@@ -298,7 +295,7 @@ impl Cpu {
         self.pending_sleep_ns = None;
         self.changed_regs.clear();
         self.changed_fprs.clear();
-        (snap.regs, snap.mem, snap.heap, snap.frames)
+        (snap.regs, snap.mem, snap.heap, snap.frames, snap.vfs)
     }
 
     /// Restore a previously saved state by name. Returns `true` when a
@@ -307,7 +304,7 @@ impl Cpu {
         let Some(snap) = self.snapshots.load_named(name) else {
             return false;
         };
-        (self.regs, self.mem, self.heap, self.frames) = self.restore_from(snap);
+        (self.regs, self.mem, self.heap, self.frames, self.vfs) = self.restore_from(snap);
         // The ring still holds frames recorded AFTER this save was taken,
         // so every one of them lies in the restored machine's future:
         // stepping back into one would move the program FORWARD past the
@@ -356,11 +353,12 @@ impl Cpu {
         // Bounded: each backward step refunds what its forward step charged,
         // and the ring holds at most its capacity.
         self.steps_total = snap.steps_total;
-        let (regs, mem, heap, frames) = self.restore_from(*snap);
+        let (regs, mem, heap, frames, files) = self.restore_from(*snap);
         self.regs.undo(regs);
         self.mem.undo(mem);
         self.heap.undo(heap);
         self.frames.undo(frames);
+        files.undo(&mut self.vfs);
         self.abort_message = None;
         if self.halted {
             match self.exit_code {

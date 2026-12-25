@@ -259,7 +259,8 @@ export function EmbeddableCore({
   // Only the full playground persists to the shared auto-save buffer; embed
   // and checker surfaces carry host-supplied programs that must not overwrite
   // the user's saved playground work.
-  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram);
+  const onUnsaved = useCallback(() => fullRef.current?.onUnsaved(), []);
+  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram, onUnsaved);
   const recent = useRecentPrograms(chrome === "full", withTheirs);
   const { push } = recent;
   // `next` is what takes its place; an assemble and an undo have none. All but
@@ -285,7 +286,15 @@ export function EmbeddableCore({
 
   // Input seeds and the working file set: what the machine needs on it that
   // is not the program text, and the record assemble's reset restores from.
-  const { applySeeds, stageVfsFile, removeVfsFile, seedFromPayload, workingFiles } = useWorkingSet({
+  const {
+    applySeeds,
+    writtenRef,
+    stageVfsFile,
+    removeVfsFile,
+    seedFromPayload,
+    workingFiles,
+    readHome,
+  } = useWorkingSet({
     isHome: chrome === "full",
     startStdin,
     machine: emuRef,
@@ -912,6 +921,8 @@ export function EmbeddableCore({
         stageVfsFile={stageVfsFile}
         removeVfsFile={removeVfsFile}
         workingFiles={workingFiles}
+        readHome={readHome}
+        writtenRef={writtenRef}
         fromShare={fromShare}
         onOpenCommandPalette={onOpenCommandPalette}
         onOpenShortcutsHelp={onOpenShortcutsHelp}

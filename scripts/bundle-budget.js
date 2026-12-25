@@ -54,7 +54,9 @@ const ROUTES = [
     // tab's program: 216,730 B locally with all of it. Raised 150 B
     // (2026-12-24) for the seams that let the playground put two tabs' writes
     // together and tell when an example is all gone: 216,893 B locally.
-    limit: 217_091,
+    // Raised 185 B (2026-12-24) for the files a snapshot carries, putting them
+    // back after an assemble, and the notice for a full store: 217,078 B locally.
+    limit: 217_276,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -72,8 +74,9 @@ const ROUTES = [
     // above: 230,902 B locally with all of it. Raised 160 B (2026-12-24) for
     // the same seams as above: 231,065 B locally. Raised 80 B (2026-12-24) for
     // the one place that ends a line at its comment and a watch's size after
-    // `.fill`: 228.73 -> 228.81 kB in CI.
-    limit: 231_286,
+    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 207 B (2026-12-24) for the
+    // same files and notice as above: 231,065 -> 231,272 B locally.
+    limit: 231_493,
   },
 ];
 

@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   // The last call's card numbers; null when the step ran no printf or
   // scanf, and from an older wasm build.
   callCard: null as number[] | null,
+  // The files the fake program wrote since the wrapper was last asked.
+  written: [] as [string, Uint8Array][],
 }));
 
 vi.mock("@/lib/worker/client", () => ({
@@ -51,6 +53,14 @@ function fakeEmu() {
     frames: () => h.frames,
     callCard: () => h.callCard,
     listVfsFiles: () => [],
+    takeWrittenFiles: () => h.written.splice(0),
+    assembleAndLoad: () => {
+      h.written = [];
+      return { success: true, instruction_count: 1 };
+    },
+    reset: () => {
+      h.written = [];
+    },
     listStates: () => [],
     takeDirtyAddrs: () => [],
     wantsTerminal: () => false,
@@ -110,6 +120,18 @@ describe("pickBackend", () => {
     const snap = await pickBackend().init();
     expect(snap.stdoutSeen).toBe(12);
     expect(snap.stderrSeen).toBe(3);
+  });
+
+  test("the main-thread backend sends what a program wrote with the assemble or reset that ends its run", async () => {
+    setPref(null);
+    const backend = pickBackend();
+    const file: [string, Uint8Array] = ["best.sav", new Uint8Array([7])];
+    expect(await backend.init()).not.toHaveProperty("writtenFiles");
+    h.written = [file];
+    expect((await backend.assemble("ret", [])).snapshot.writtenFiles).toEqual([file]);
+    h.written = [file];
+    expect((await backend.reset()).writtenFiles).toEqual([file]);
+    expect(await backend.reset()).not.toHaveProperty("writtenFiles");
   });
 
   test("force 'worker' uses the worker when one is available", () => {

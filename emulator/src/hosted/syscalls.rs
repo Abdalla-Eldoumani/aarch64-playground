@@ -6,10 +6,9 @@
 //! VFS-backed file calls (openat, close, lseek), and the terminal set
 //! (ioctl, fcntl, nanosleep, clock_gettime, getrandom).
 
-use std::collections::HashMap;
-
 use crate::cpu::OpenFile;
 use crate::errors::EmuError;
+use crate::hosted::files::Files;
 use crate::hosted::printf::read_c_string;
 use crate::hosted::{HostContext, HostOutcome};
 
@@ -39,6 +38,7 @@ const EBADF: i64 = -9;
 const EAGAIN: i64 = -11;
 const EACCES: i64 = -13;
 const EFAULT: i64 = -14;
+const EEXIST: i64 = -17;
 const ENOTDIR: i64 = -20;
 const EISDIR: i64 = -21;
 const EINVAL: i64 = -22;
@@ -82,19 +82,16 @@ const MAX_GETRANDOM_BYTES: u64 = 1024;
 
 /// Largest size a virtual file may reach. Without it, an `lseek` to a huge
 /// offset followed by a one-byte `write` would resize the file to gigabytes
-/// and abort the allocator. The step-back ring clones the whole VFS every
-/// step (about 129x), so 4 MiB keeps its worst case near half a GiB while
-/// staying far above what course programs write.
+/// and abort the allocator. 4 MiB is far above what course programs write.
 pub const MAX_VFS_FILE_BYTES: usize = 4 * 1024 * 1024;
 
-/// Upper bound on the VFS as a whole. The per-file cap alone would let N
-/// files multiply the ring amplification N times over; the total holds the
-/// worst case to one cap's worth regardless of file count.
+/// Upper bound on the VFS as a whole, which each named save copies.
 pub const MAX_VFS_TOTAL_BYTES: usize = 4 * 1024 * 1024;
 
-/// Upper bound on how many files `openat` may create. Course programs
-/// create one or two.
-pub const MAX_VFS_FILES: usize = 16;
+/// Upper bound on how many files there may be. Course programs create one or
+/// two. Half of them can be there already: the playground puts back the
+/// files that earlier runs wrote, 16 at most.
+pub const MAX_VFS_FILES: usize = 32;
 
 /// Most descriptors open at once. The file-count cap does not cover this:
 /// reopening one file in a loop grows `open_files`, and each entry copies
@@ -106,10 +103,13 @@ pub const MAX_OPEN_FILES: usize = 16;
 const PATH_MAX: usize = 4096;
 
 /// Linux `O_*` flag bits we care about. Matches the AArch64 Linux ABI.
-const O_WRONLY: u32 = 0o1;
-const O_RDWR: u32 = 0o2;
-const O_CREAT: u32 = 0o100;
-const O_TRUNC: u32 = 0o1000;
+pub(crate) const O_RDONLY: u32 = 0;
+pub(crate) const O_WRONLY: u32 = 0o1;
+pub(crate) const O_RDWR: u32 = 0o2;
+pub(crate) const O_CREAT: u32 = 0o100;
+pub(crate) const O_EXCL: u32 = 0o200;
+pub(crate) const O_TRUNC: u32 = 0o1000;
+pub(crate) const O_APPEND: u32 = 0o2000;
 
 /// Dispatch a syscall. `number` is the value of `x8`. A call told to store
 /// where the program has no memory fails, and the program runs on.
@@ -322,8 +322,15 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
             if !file.writable {
                 return EBADF;
             }
+            // No bytes move nothing: not the offset, not the file's end.
+            if bytes.is_empty() {
+                return 0;
+            }
             let path = file.path.clone();
-            let offset = file.offset as usize;
+            let current_len = ctx.vfs.get(&path).map_or(0, Vec::len);
+            // With O_APPEND every write goes to the end, wherever a read or
+            // an lseek left the offset and whatever another descriptor wrote.
+            let offset = if file.append { current_len } else { file.offset as usize };
             // Reject a write that would grow the file past the cap rather than
             // resizing the backing Vec to a guest-chosen (possibly huge) size.
             if offset.saturating_add(bytes.len()) > MAX_VFS_FILE_BYTES {
@@ -331,12 +338,12 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
             }
             // The whole-VFS bound: growth in this file counts against the
             // total, so several files cannot multiply the per-file cap.
-            let current_len = ctx.vfs.get(&path).map_or(0, Vec::len);
             let growth = offset.saturating_add(bytes.len()).saturating_sub(current_len);
             let total: usize = ctx.vfs.values().map(Vec::len).sum();
             if total.saturating_add(growth) > MAX_VFS_TOTAL_BYTES {
                 return ENOSPC;
             }
+            ctx.file_log.note(ctx.vfs, &path, offset, bytes.len());
             let data = ctx
                 .vfs
                 .entry(path)
@@ -349,7 +356,7 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
                 .open_files
                 .get_mut(&(fd as u32))
                 .expect("fd existed moments ago");
-            file.offset += bytes.len() as u64;
+            file.offset = (offset + bytes.len()) as u64;
         }
     }
     bytes.len() as i64
@@ -385,9 +392,11 @@ pub fn sys_read(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
         ctx.regs.write_gpr(0, true, n as u64);
         return Ok(HostOutcome::Continue);
     }
-    // VFS-backed fd. Unknown means EBADF, same as write: the program
-    // keeps running and the student's own error check can fire.
-    let Some(file) = ctx.open_files.get_mut(&(fd as u32)) else {
+    // VFS-backed fd. Unknown, or open only for writing, means EBADF, same as
+    // write: the program keeps running and the student's own error check can
+    // fire.
+    let file = ctx.open_files.get_mut(&(fd as u32)).filter(|file| file.readable);
+    let Some(file) = file else {
         ctx.regs.write_gpr(0, true, EBADF as u64);
         return Ok(HostOutcome::Continue);
     };
@@ -413,9 +422,8 @@ pub fn sys_exit(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 
 /// openat(dirfd, pathname, flags, mode) -> fd or a negated errno.
 /// `dirfd` is ignored: every path that is not absolute starts from the
-/// program's folder. `flags` picks writable vs read-only and whether to create or
-/// truncate the file in the VFS. `mode` is ignored because the VFS
-/// doesn't model permissions.
+/// program's folder. `mode` is ignored because the VFS doesn't model
+/// permissions.
 pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     // x0 = dirfd (ignored), x1 = pathname, x2 = flags, x3 = mode.
     let path_ptr = ctx.regs.read_gpr(1, true);
@@ -423,11 +431,7 @@ pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let bytes = read_c_string(ctx.mem, path_ptr, "the openat path")?;
     let path = String::from_utf8_lossy(&bytes).into_owned();
 
-    let writable = (flags & O_WRONLY) != 0 || (flags & O_RDWR) != 0;
-    let create = (flags & O_CREAT) != 0;
-    let truncate = (flags & O_TRUNC) != 0;
-
-    let answer = match open_vfs(ctx, &path, writable, create, truncate, false) {
+    let answer = match open_vfs(ctx, &path, flags) {
         Ok(fd) => i64::from(fd),
         Err(errno) => errno,
     };
@@ -453,7 +457,7 @@ const DEVICES: [&str; 9] =
 /// program's, `/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock` (`/var/lock` is
 /// the same one there) and any home folder under `/home`.
 fn locate(
-    vfs: &HashMap<String, Vec<u8>>,
+    vfs: &Files,
     path: &str,
     writable: bool,
     create: bool,
@@ -512,16 +516,12 @@ fn locate(
 /// The wall-checked open half of openat, shared with fopen: every cap
 /// (open descriptors, VFS file count, missing-without-create) refuses
 /// with the negated errno before anything is created, so an open loop
-/// cannot grow the fd table or the VFS. `append` starts the offset at
-/// the current end of file instead of 0.
-pub(crate) fn open_vfs(
-    ctx: &mut HostContext<'_>,
-    path: &str,
-    writable: bool,
-    create: bool,
-    truncate: bool,
-    append: bool,
-) -> Result<u32, i64> {
+/// cannot grow the fd table or the VFS.
+pub(crate) fn open_vfs(ctx: &mut HostContext<'_>, path: &str, flags: u32) -> Result<u32, i64> {
+    let writable = flags & (O_WRONLY | O_RDWR) != 0;
+    let create = flags & O_CREAT != 0;
+    // On its own O_EXCL means nothing.
+    let only_new = create && flags & O_EXCL != 0;
     if path.is_empty() {
         // Linux answers ENOENT for an empty path. The usual cause here
         // is a filename buffer that was reserved (.skip) but never filled.
@@ -540,35 +540,31 @@ pub(crate) fn open_vfs(
     // `locate` compares each part of the path with every name, however long.
     let names: u64 = ctx.vfs.keys().map(|name| name.len() as u64).sum();
     ctx.mem.note_host_work(path.split('/').count() as u64 * names);
-    let path = locate(ctx.vfs, path, writable, create)?;
+    let path = match locate(ctx.vfs, path, writable, create) {
+        // A folder is there too.
+        Err(EISDIR) if only_new && !path.ends_with('/') => return Err(EEXIST),
+        found => found?,
+    };
     if !ctx.vfs.contains_key(&path) {
         // File-count wall: a create loop could otherwise insert entries
         // without bound, each eligible for its own per-file growth.
         if ctx.vfs.len() >= MAX_VFS_FILES {
             return Err(ENOSPC);
         }
+        ctx.file_log.note(ctx.vfs, &path, 0, 0);
         ctx.vfs.insert(path.clone(), Vec::new());
-    } else if truncate {
-        if let Some(data) = ctx.vfs.get_mut(&path) {
-            data.clear();
-        }
+    } else if only_new {
+        return Err(EEXIST);
+    } else if flags & O_TRUNC != 0 {
+        ctx.file_log.note(ctx.vfs, &path, 0, usize::MAX);
+        ctx.vfs.insert(path.clone(), Vec::new());
     }
 
-    let offset = if append {
-        ctx.vfs.get(&path).map_or(0, |d| d.len() as u64)
-    } else {
-        0
-    };
-    let fd = *ctx.next_fd;
-    *ctx.next_fd += 1;
-    ctx.open_files.insert(
-        fd,
-        OpenFile {
-            path,
-            offset,
-            writable,
-        },
-    );
+    // The lowest number nothing has open, so a closed one is given out again.
+    let fd = (3..).find(|fd| !ctx.open_files.contains_key(fd)).unwrap_or(3);
+    let readable = flags & O_WRONLY == 0;
+    let append = flags & O_APPEND != 0;
+    ctx.open_files.insert(fd, OpenFile { path, offset: 0, readable, writable, append });
     Ok(fd)
 }
 
@@ -898,7 +894,7 @@ mod tests {
         let mut h = Host::new();
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "x".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "x".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         dispatch(SYS_CLOSE, &mut h.ctx()).unwrap();
@@ -920,7 +916,7 @@ mod tests {
         h.vfs.insert("file".into(), b"abcdefgh".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 4);
@@ -936,7 +932,7 @@ mod tests {
         h.vfs.insert("file".into(), b"abcdefgh".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 0);
@@ -951,7 +947,7 @@ mod tests {
         h.vfs.insert("file".into(), b"ABCDE".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 0x0060_0000);
@@ -970,7 +966,7 @@ mod tests {
         h.vfs.insert("out.txt".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "out.txt".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "out.txt".into(), offset: 0, readable: true, writable: true, append: false },
         );
         for (i, b) in b"Hi!".iter().enumerate() {
             h.mem.write_u8(0x0060_0000 + i as u64, *b).unwrap();
@@ -1000,7 +996,7 @@ mod tests {
         h.vfs.insert("f".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "f".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "f".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, MAX_VFS_FILE_BYTES as u64 + 1);
@@ -1018,7 +1014,9 @@ mod tests {
             crate::cpu::OpenFile {
                 path: "f".into(),
                 offset: MAX_VFS_FILE_BYTES as u64,
+                readable: true,
                 writable: true,
+                append: false,
             },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
@@ -1058,7 +1056,7 @@ mod tests {
         h.vfs.insert("b".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "b".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "b".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
         h.mem.write_u8(0x0060_0001, b'y').unwrap();
@@ -1077,7 +1075,7 @@ mod tests {
         h.vfs.insert("a".into(), vec![0u8; MAX_VFS_TOTAL_BYTES]);
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "a".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "a".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
         h.regs.write_gpr(0, true, 3);

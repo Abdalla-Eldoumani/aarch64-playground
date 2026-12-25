@@ -4,6 +4,8 @@
  * (id -1) carry a fresh snapshot so panels update during a run.
  */
 
+import type { WrittenFile } from "@/lib/emulator/file-data";
+
 export type RequestKind =
   | "init"
   | "assemble"
@@ -72,7 +74,7 @@ export type Request =
   | (BaseRequest<"loadState"> & { name: string })
   | (BaseRequest<"deleteState"> & { name: string })
   | BaseRequest<"listStates">
-  | (BaseRequest<"uploadVfsFile"> & { path: string; data: Uint8Array })
+  | (BaseRequest<"uploadVfsFile"> & { path: string; data: Uint8Array; isCopy?: boolean })
   | BaseRequest<"listVfsFiles">
   | (BaseRequest<"readVfsFile"> & { path: string })
   | (BaseRequest<"deleteVfsFile"> & { path: string })
@@ -233,6 +235,11 @@ export interface StateSnapshot {
   /** The same counter for stderr (see `stdoutSeen`). */
   stderrSeen?: number;
   vfsFiles: string[];
+  /**
+   * The files the program wrote since the previous snapshot, as they are now.
+   * Absent when it wrote none, and on wasm builds that predate the export.
+   */
+  writtenFiles?: WrittenFile[];
   savedStates: string[];
   /**
    * True once the running program has switched the terminal to raw

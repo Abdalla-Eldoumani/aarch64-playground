@@ -102,9 +102,12 @@ the call, with a plain message instead of a crash:
   session's work, not its length: a game using most of each second's refill
   runs about five to eight hours, and a program that does little each second
   can run for weeks. A program that never sleeps meets the limits above.
-- In the virtual filesystem: 4 MiB per file, 4 MiB in total, and 16 files. A
+- In the virtual filesystem: 4 MiB per file, 4 MiB in total, and 32 files. A
   call past a limit fails as on a full Linux disk: a system call returns a
-  negative error number, a library call -1 or NULL.
+  negative error number, a library call -1 or NULL. Of the files programs
+  write, the playground keeps the 16 written last for later runs, 1 MiB
+  together (`web/lib/playground/written-files.ts`), so no program can fill the
+  browser's storage through them.
 - A load or store in the first page, a store into `.text`, `.rodata` or well
   outside its memory (`layout::writable`), a jump to where no code is, or
   a memory access through `sp` or a library call while `sp` is not a multiple

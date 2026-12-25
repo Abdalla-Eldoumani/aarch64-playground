@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import { uploadFile } from "@/lib/emulator/file-data";
 import { wordLint } from "@/lib/emulator/frame-check";
 import { FRAME_ROW, FRAMES_HEADER, readFrameLayout, readFrames } from "@/lib/emulator/frame-data";
 import { decodeFrameLayout, decodeFrames, FRAME_STATE } from "@/lib/emulator/stack-frames";
@@ -589,6 +590,30 @@ out:
         ret
 `;
 
+// openat(AT_FDCWD, "log.txt", O_WRONLY|O_CREAT|O_APPEND, 0644), then one write.
+const WRITE_LOG = `
+        .text
+path:   .string "log.txt"
+text:   .string "one,"
+        .balign 4
+        .global main
+main:
+        stp     x29, x30, [sp, -16]!
+        mov     w0, -100
+        ldr     x1, =path
+        mov     w2, 02101
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =text
+        mov     x2, 4
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+
 describe("VFS roundtrip through the machine", () => {
   it("upload, list, read, and delete round-trip a file", () => {
     withEmulator((emu) => {
@@ -625,6 +650,45 @@ describe("VFS roundtrip through the machine", () => {
       expect(emu.is_halted()).toBe(true);
       expect(emu.get_exit_code()).toBe(0n);
       expect(emu.take_stdout()).toBe("from the vfs\n");
+    });
+  });
+
+  it("names each file the program changes once, and none it only reads, uploads or steps back over", () => {
+    withEmulator((emu) => {
+      assemble(emu, WRITE_LOG);
+      emu.upload_vfs_file("notes.txt", new TextEncoder().encode("from the vfs\n"));
+      expect(emu.take_changed_files()).toEqual([]);
+      while (!emu.is_halted()) emu.step();
+      expect(emu.take_changed_files()).toEqual(["log.txt"]);
+      expect(emu.take_changed_files()).toEqual([]);
+      expect(new TextDecoder().decode(emu.read_vfs_file("log.txt"))).toBe("one,");
+      while (emu.can_step_back()) emu.step_back();
+      expect(emu.list_vfs_files()).toEqual(["notes.txt"]);
+      expect(emu.take_changed_files()).toEqual([]);
+
+      emu.run_until_break(100_000);
+      emu.reset();
+      emu.upload_vfs_file("log.txt", new Uint8Array());
+      expect(emu.take_changed_files()).toEqual([]);
+    });
+  });
+
+  it("takes a copy the page held until the program's first step, and the student's upload at any time", () => {
+    withEmulator((emu) => {
+      const copy = new TextEncoder().encode("a copy");
+      const held = () => new TextDecoder().decode(emu.read_vfs_file("log.txt"));
+      assemble(emu, WRITE_LOG);
+      uploadFile(emu, "log.txt", copy, true);
+      expect(held()).toBe("a copy");
+      emu.step();
+      uploadFile(emu, "log.txt", new Uint8Array(), true);
+      uploadFile(emu, "other.txt", copy, true);
+      expect([held(), emu.list_vfs_files()]).toEqual(["a copy", ["log.txt"]]);
+      uploadFile(emu, "log.txt", new TextEncoder().encode("theirs"));
+      expect(held()).toBe("theirs");
+      emu.reset();
+      uploadFile(emu, "log.txt", copy, true);
+      expect(held()).toBe("a copy");
     });
   });
 

@@ -83,8 +83,13 @@ program run with `./name` can read them.
 Files live in a small virtual filesystem (VFS). In the full playground the
 VFS is your home directory: uploads, redirect outputs, and loaded example
 fixtures persist in your browser (IndexedDB) across reloads, route changes,
-and closed tabs, and they survive re-assembling. `rm` removes a file for
-good. Embedded lesson and exercise players stay session-only sandboxes.
+and closed tabs, and they survive re-assembling. A file a program writes
+stays too, for the next run of any program and in every tab: the 16 written
+last, 1 MiB together. The console tab names each one that is not kept. If a
+program writes over an upload, a redirect output or
+a fixture, the next run gets the file back as you put it there. `rm` removes a
+file for good. Embedded lesson and exercise players stay session-only
+sandboxes.
 
 | Command | Effect |
 | --- | --- |
@@ -96,7 +101,7 @@ good. Embedded lesson and exercise players stay session-only sandboxes.
 | `mv <old> <new>` | Rename a VFS file. `mv f f` refuses, like the real tool. |
 | `upload` | Open the host file picker to add a file to the VFS. |
 | `clear` | Clear the terminal scrollback. |
-| `reset` | Reset the emulator (memory, registers); the VFS is preserved. |
+| `reset` | Reset the emulator (memory, registers). Your files are back at the next build or run. |
 | `help` | Show the command list. |
 
 ### gdb-lite

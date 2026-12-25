@@ -126,8 +126,9 @@ alone. Opening the link loads the program into the editor, with any checks in
 the **checks** tab, and nothing is sent to a server.
 
 When a program misbehaves and you want help, press **diagnostic bundle**. It
-shows a report of the program, its input and output, and the registers, stack,
-and memory, and copies it or a link that reopens the program.
+shows a report of the program, its input and output, the registers, stack, and
+memory, and the files you put there or this run wrote, and copies it or a link
+that reopens the program. A file an earlier run left there is not in it.
 
 ## Other tools in the playground
 
@@ -156,7 +157,8 @@ and memory, and copies it or a link that reopens the program.
   file, so a read past its end sees end of input instead of waiting, as
   `./program < file` would. **run checks** runs every check on a separate
   machine, so the program you are debugging stays where it was. Each check's
-  run can open the files in the playground's virtual filesystem, and it stops
+  run can open the files you uploaded or made in the terminal and an
+  example's own files, not the ones a program wrote, and it stops
   as unfinished after 5,000,000 steps. A check with the wrong output shows
   the first line where it differs. Spaces or tabs at the end of a line and
   newlines at the end of the output do not fail a check, but the result says

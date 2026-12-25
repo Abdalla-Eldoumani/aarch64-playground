@@ -97,6 +97,22 @@ describe("the stdin seed", () => {
   });
 });
 
+describe("the files programs wrote", () => {
+  it("go back beside the student's at every assemble and load, and with a removal", async () => {
+    const { set } = setup({ isHome: true });
+    const written = { putBack: vi.fn(), remove: vi.fn(), isThisRuns: () => false };
+    set().writtenRef.current = written;
+    set().applySeeds();
+    expect(written.putBack).toHaveBeenCalledTimes(1);
+    act(() => set().seedFromPayload({}));
+    expect(written.putBack).toHaveBeenCalledTimes(2);
+    await act(async () => void (await set().removeVfsFile("best.sav")));
+    expect(written.remove).toHaveBeenCalledWith("best.sav");
+    // The checks run on what the student put there.
+    expect(set().workingFiles()).toEqual({});
+  });
+});
+
 describe("a program handoff's files", () => {
   it("lands beside the home directory, with the program winning a name collision", () => {
     const { machine, set } = setup({ isHome: true });
@@ -144,6 +160,22 @@ describe("a program handoff's files", () => {
     const { machine, set } = setup({ isHome: true });
     act(() => set().seedFromPayload({ vfs: { "input.txt": "data\n" } }));
     expect(uploads(machine)).toEqual([["input.txt", "data\n"]]);
+  });
+});
+
+describe("a running program's files", () => {
+  it("are the machine's to refuse for every copy the page held, and the student's to replace", async () => {
+    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "stored.txt": "1" }));
+    const { machine, set } = setup({ isHome: true });
+    const isCopy = () => vi.mocked(machine.uploadVfsFile).mock.calls.map((call) => call[2] === true);
+    // Read back late, at a load, and after an assemble.
+    await set().readHome();
+    act(() => set().seedFromPayload({ vfs: { "input.txt": "2" } }));
+    act(() => set().applySeeds());
+    expect(isCopy()).toEqual([true, true, true, true, true]);
+    vi.mocked(machine.uploadVfsFile).mockClear();
+    act(() => set().stageVfsFile("input.txt", "3"));
+    expect(isCopy()).toEqual([false]);
   });
 });
 

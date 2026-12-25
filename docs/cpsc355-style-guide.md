@@ -266,7 +266,8 @@ the program with `w0` as the exit code.
 Programs read and write files in a small virtual filesystem (VFS) kept in
 the browser. A file you upload in the console or with the terminal's `upload`
 is copied into it before the program runs, so `openat` finds it by name.
-`write` on an open file grows it, and `read` moves its offset forward.
+`write` on an open file grows it, and `read` moves its offset forward. A file
+the program makes stays for its next run.
 `Emulator::upload_vfs_file` in `emulator/src/lib.rs` is the entry point.
 
 ## naming conventions

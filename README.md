@@ -67,7 +67,7 @@ steps in [Run it locally](#run-it-locally).
   input always gives the same run.
 - Only some system calls exist (`read`, `write`, `openat`, `close`, `lseek`,
   `exit`, and a few that terminal programs use). Files live in a small virtual
-  filesystem in the browser: at most 16 files and 4 MiB.
+  filesystem in the browser: at most 32 files and 4 MiB.
 - The m4 pass handles `define`, macros with arguments, and `undefine`, line
   by line, and refuses `ifdef`, `ifelse`, and `forloop`. A program that uses
   `dnl`, `divert`, `undivert`, `divnum`, `changecom`, or m4 quotes, and that
@@ -404,17 +404,23 @@ m4 on each.
   can write to (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder
   under `/home`, even one the server does not have, count as there; the
   server's other folders do not. Opening a folder itself, such as `.`, returns
-  -2 here and a file descriptor on the server. With `O_EXCL`, a file that
-  exists opens here, where the server returns -17, and a name over 255 letters
-  opens here, where the server returns -36. `/dev/null` and the server's other
+  -2 here and a file descriptor on the server. A name over 255 letters opens
+  here, where the server returns -36. `/dev/null` and the server's other
   devices are plain files here: one keeps what a program writes to it, and
   opening it without `O_CREAT` returns -2 before that. A program that asks
   whether its output is a terminal is told yes here, even under `> file` in the
-  terminal pane. A file the program writes itself lasts here only until the
-  next build or run (Run, `gcc`, `as`, or `./program`), which starts the
-  machine again with only your uploaded files, an example's own files, and the
-  files you made in the terminal pane with `>`, `cp` or `mv`; on the server it
-  stays.
+  terminal pane. A file a program writes stays for every later run in the
+  playground, as in your folder on the server, until `rm` removes it in the
+  terminal pane, but only the 16 written last stay, 1 MiB together. A file over
+  1 MiB stays as it was before the run that made it so large. The console names
+  each file that is not kept. A lesson, an exercise and **run checks** start
+  without the files programs wrote. Two programs that run at the same time in
+  two tabs each write to a copy of their own, and the copy written last stays;
+  on the server both write to one file, and with `O_APPEND` it holds what each
+  of them added. A file you uploaded, an example's own file, or one you made in
+  the terminal pane with `>`, `cp` or `mv` comes back for each run as you put
+  it there, whatever a program wrote over it; on the server that stays written
+  over.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), each section holds at
   most 1 MiB, and `time` returns a fixed value, so a program that seeds `rand`
