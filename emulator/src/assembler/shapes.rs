@@ -447,10 +447,11 @@ impl Line<'_> {
             let address = op.strip_prefix('[').and_then(|op| op.trim_end_matches('!').strip_suffix(']'));
             let inside = address.filter(|_| Some(i) == memory).unwrap_or("[");
             let ends = *op == "." || !op.ends_with(any_of(".!#")) && !op.contains("! ") && runs_on(op).is_none();
-            // z0 and p1 are registers to GNU as, which has more to say of them.
-            let number = op.strip_prefix(any_of("zZpP")).and_then(|rest| rest.split('.').next()).unwrap_or("");
-            let scalable = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
-            let value = ends && !scalable && !op.contains(any_of("[]{}\":,")) && (self.name == "ldr" || !op.starts_with('='));
+            // To GNU as z0 and p1 are registers, and w00 is none.
+            let number = |letters| op.strip_prefix(any_of(letters)).and_then(|rest| rest.split('.').next()).unwrap_or("p");
+            let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+            let other = is_number(number("zZpP")) || number("xXwW").strip_prefix('0').is_some_and(is_number);
+            let value = ends && !other && !op.contains(any_of("[]{}\":,")) && (self.name == "ldr" || !op.starts_with('='));
             value && (i > 1 || !is_modifier(op, false)) || inside.chars().all(|c| is_word(c) || ", #+-*'".contains(c))
         })
     }
