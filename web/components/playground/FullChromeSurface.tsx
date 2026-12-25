@@ -8,6 +8,7 @@ import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-b
 import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
+import { followOtherTabs } from "@/lib/playground/two-tabs";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
@@ -274,6 +275,7 @@ export function FullChromeSurface({
     const program = programFromBackup();
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
+  useEffect(followOtherTabs, []);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.

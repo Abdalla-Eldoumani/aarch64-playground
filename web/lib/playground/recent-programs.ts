@@ -39,6 +39,8 @@ export interface RecentEntry {
 /** A program as it is open, main.asm first. `kept` is false for a version of it, assembled. */
 export type OpenProgram = Pick<RecentEntry, "body" | "files" | "args" | "launch" | "stem" | "kept" | "site">;
 
+type Workspace = Pick<OpenProgram, "body" | "files">;
+
 /** The program that takes its place, as a load hands it over. `kept` when it is the student's, back from the list. */
 export type NextProgram = Pick<RecentEntry, "files" | "args" | "stem" | "kept" | "site"> & { source: string };
 
@@ -92,7 +94,7 @@ export function toEntry(name: string, { body, files, args, launch, stem, kept, s
 }
 
 /** The example the saved program came from, and its id while nobody has changed it. */
-const KEY_EXAMPLE = "aarch64-playground:auto-save:example";
+export const KEY_EXAMPLE = "aarch64-playground:auto-save:example";
 
 /** The open program as storage holds it, for the next visit. */
 export function savedAs({ body, files, stem = "", site }: OpenProgram): Record<string, string> {
@@ -105,10 +107,28 @@ export function savedAs({ body, files, stem = "", site }: OpenProgram): Record<s
 }
 
 /** What savedAs said of the saved program, which may have changed since: it is the site's only to the letter. */
-export function savedFrom(body: string, files: SourceFile[]): Pick<OpenProgram, "stem" | "site"> {
-  const [stem, id] = (safeGetItem(KEY_EXAMPLE) ?? "").split(" ");
+export function savedFrom(
+  body: string,
+  files: SourceFile[],
+  said = safeGetItem(KEY_EXAMPLE),
+): Pick<OpenProgram, "stem" | "site"> {
+  const [stem, id] = (said ?? "").split(" ");
   return { stem: stem || undefined, site: !!id && id === idOf(body, files) };
 }
+
+const linesOf = ({ body, files = [] }: Workspace): string[] =>
+  [body, ...files.map((f) => f.body)].join("\n").split("\n").map((line) => line.trim());
+
+/**
+ * What tells that a program came from `example`: its lines with a comment.
+ * Hardly any two programs share one of those, and most share `main:`, `ret`
+ * and the like.
+ */
+export const marksOf = (example: Workspace): Set<string> =>
+  new Set(linesOf(example).filter((line) => /\/[/*]/.test(line) && /\p{L}/u.test(line.slice(line.search(/\/[/*]/)))));
+
+/** Whether any of those lines is still in `open`. With none it is the student's own, wherever it was typed. */
+export const hasMark = (marks: Set<string>, open: Workspace): boolean => linesOf(open).some((line) => marks.has(line));
 
 /** Whether opening `next` leaves anything of `open` behind, so that it needs a copy. */
 export const leavesBehind = (open: OpenProgram, next: NextProgram): boolean =>
@@ -159,7 +179,6 @@ export function readRecents(text?: string): RecentEntry[] {
   return known.entries;
 }
 
-type Workspace = Pick<OpenProgram, "body" | "files">;
 export const sameProgram = (a: Workspace, b: Workspace): boolean =>
   sameWorkspace({ main: a.body, extras: a.files ?? [] }, { main: b.body, extras: b.files ?? [] });
 
@@ -171,6 +190,18 @@ export function withEntry(entry: RecentEntry, others: RecentEntry[]): RecentEntr
     kept ? { ...entry, kept } : entry,
     ...others.filter((e) => !sameProgram(e, entry) && !isOlder(e)),
   ]);
+}
+
+/** The list once `program` is in it, which another tab saved over, and the entry that has it. */
+export function withSavedOver(program: OpenProgram, list: RecentEntry[]): { list: RecentEntry[]; holder: RecentEntry } {
+  const holders = list.filter((e) => e.kept && isWithin(program, e));
+  // The largest: a smaller one may go as a copy of it.
+  const holder = holders.find((e) => holders.every((other) => isWithin(other, e))) ?? holders[0];
+  if (holder) return { list, holder };
+  const turn = list.some((e) => sameProgram(e, program)) ? "version" : "new";
+  const entry = { ...toEntry(nameForRecents(program.body), { ...program, kept: true }), turn } as const;
+  const listed = withEntry(entry, list);
+  return { list: listed, holder: listed[0] };
 }
 
 /** Stores the list as it is. False when it does not fit, and then the stored one is untouched. */

@@ -6,7 +6,7 @@ import { subscribeStored } from "@/lib/hooks/use-stored-setting";
 import { isSourceFiles, type SourceFile } from "@/lib/playground/file-map";
 import {
   fileBefore,
-  nameForRecents,
+  KEY_EXAMPLE,
   readRecents,
   recentsUnder,
   sameProgram,
@@ -15,12 +15,13 @@ import {
   storeRecents,
   toEntry,
   withEntry,
+  withSavedOver,
   type NextProgram,
   type OpenProgram,
   type RecentEntry,
   type WithTheirs,
 } from "@/lib/playground/recent-programs";
-import { loadAutoSavedBuffer, safeGetItem } from "@/lib/playground/safe-storage";
+import { KEY_CURRENT, loadAutoSavedBuffer, safeGetItem } from "@/lib/playground/safe-storage";
 import { isWithin, KEY_FILES, KEY_RECENT, storeWork } from "@/lib/playground/saved-work";
 
 export { loadAutoSavedBuffer };
@@ -30,9 +31,9 @@ const KEY_LAUNCH = "aarch64-playground:terminal-program";
 const DEBOUNCE_MS = 500;
 
 /** The helper files saved beside main.asm. */
-export function loadSavedFiles(): SourceFile[] {
+export function loadSavedFiles(text = safeGetItem(KEY_FILES)): SourceFile[] {
   try {
-    const parsed = JSON.parse(safeGetItem(KEY_FILES) ?? "[]") as unknown;
+    const parsed = JSON.parse(text ?? "[]") as unknown;
     if (isSourceFiles(parsed)) return parsed;
   } catch {
     // malformed localStorage payload; fall through to the empty list.
@@ -40,10 +41,13 @@ export function loadSavedFiles(): SourceFile[] {
   return [];
 }
 
-/** The program the last visit left open, which may be the student's own. Its args are with the args box. */
-export function loadSavedProgram(): OpenProgram & { files: SourceFile[] } {
-  const [body, files] = [loadAutoSavedBuffer() ?? "", loadSavedFiles()];
-  return { body, files, launch: safeGetItem(KEY_LAUNCH) ?? undefined, ...savedFrom(body, files) };
+/**
+ * The program the last visit left open, which may be the student's own, or
+ * the one in what `read` gives. Its args are with the args box.
+ */
+export function loadSavedProgram(read = safeGetItem): OpenProgram & { files: SourceFile[] } {
+  const [body, files] = [read(KEY_CURRENT) ?? "", loadSavedFiles(read(KEY_FILES))];
+  return { body, files, launch: safeGetItem(KEY_LAUNCH) ?? undefined, ...savedFrom(body, files, read(KEY_EXAMPLE)) };
 }
 
 /**
@@ -99,14 +103,8 @@ export function useAutoSave(
     const version = older?.turn === "version" ? [{ ...older, kept: undefined, turn: undefined }] : [];
     const list = read().flatMap((e) => (e === older ? version : [e]));
     if (theirs.site || isWithin(theirs, open)) return older ? { list, holding: [] } : null;
-    const holders = list.filter((e) => e.kept && isWithin(theirs, e));
-    // The largest: a smaller one may go as a copy of it.
-    const holder = holders.find((e) => holders.every((other) => isWithin(other, e))) ?? holders[0];
-    if (holder) return { list, holding: [holder] };
-    const turn = list.some((e) => sameProgram(e, theirs)) ? "version" : "new";
-    const entry = { ...toEntry(nameForRecents(theirs.body), { ...theirs, kept: true }), turn } as const;
-    const listed = withEntry(entry, list);
-    return { list: listed, holding: [listed[0]] };
+    const listed = withSavedOver(theirs, list);
+    return { list: listed.list, holding: [listed.holder] };
   }, []);
   const save = useCallback(
     (open: Open, isShown = true) => {
