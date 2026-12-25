@@ -814,9 +814,9 @@ mod tests {
 
     #[test]
     fn an_address_refuses_uxtx_and_a_bare_lsl_like_gnu_as() {
-        rejects(assemble("ldr w1, [x0, x2, uxtx]"), "write `lsl`");
-        rejects(assemble("ldr x1, [x0, x2, uxtx #3]"), "write `lsl`");
-        rejects(assemble("ldr q1, [x0, x2, uxtx #4]"), "write `lsl`");
+        rejects(assemble("ldr w1, [x0, x2, uxtx]"), "takes no uxtx, but lsl");
+        rejects(assemble("ldr x1, [x0, x2, uxtx #3]"), "takes no uxtx, but lsl");
+        rejects(assemble("ldr q1, [x0, x2, uxtx #4]"), "takes no uxtx, but lsl");
         rejects(assemble("ldrb w1, [x0, x2, lsl]"), "after `lsl` goes how far to shift");
         rejects(assemble("str x1, [x0, x2, LSL]"), "after `lsl` goes how far to shift");
         // An extend may still leave its amount out.
@@ -932,7 +932,7 @@ mod tests {
 
     #[test]
     fn assemble_ldrsw_requires_x_target() {
-        rejects(assemble("LDRSW W0, [X1, #0]"), "write `ldrsw x0, [X1, #0]`");
+        rejects(assemble("LDRSW W0, [X1, #0]"), "takes an x one there: write `x0`");
         assert!(assemble("LDRSW X0, [X1, #0]").is_ok());
     }
 
@@ -947,7 +947,7 @@ mod tests {
             // Option 0b011 has two names, and GNU as takes only `lsl` in
             // an address.
             if *keyword == "uxtx" {
-                rejects(assemble(&src), "write `lsl`");
+                rejects(assemble(&src), "takes no uxtx, but lsl");
                 continue;
             }
             let word = assemble(&src).unwrap()[0];
@@ -975,7 +975,7 @@ mod tests {
             // The width rule is the table's third column, and the refusal
             // names the register that broke it.
             let bad = format!("ldr x0, [x1, {wrong}, {keyword}]");
-            rejects(assemble(&bad), &format!("`{wrong}` is {} bits", if *needs_x { 32 } else { 64 }));
+            rejects(assemble(&bad), if *needs_x { "a w index is widened with sxtw" } else { "this index is an x one" });
         }
     }
 }
