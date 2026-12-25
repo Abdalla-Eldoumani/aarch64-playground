@@ -902,21 +902,16 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                 Item::AlignToBytes { bytes, max_skip, fill } => {
                     let pad = align_padding(offset, *bytes, *max_skip);
                     // GAS fills a .text alignment gap with NOPs so a
-                    // fall-through executes cleanly; data sections stay
-                    // zero-filled by the fresh pages. Pad words are not
-                    // student instructions, so they get no line-map entry
-                    // and no instruction_count bump.
+                    // fall-through executes cleanly, after zeros up to the
+                    // first whole word; data sections stay zero-filled by
+                    // the fresh pages. Pad words are not student
+                    // instructions, so they get no line-map entry and no
+                    // instruction_count bump.
                     if let Some(fill) = fill {
                         writes.push((base + offset, vec![*fill; pad as usize]));
-                    } else if section.kind == SectionKind::Text && offset.is_multiple_of(4) {
-                        let words = (pad / 4) as usize;
-                        if words > 0 {
-                            let mut nops = Vec::with_capacity(words * 4);
-                            for _ in 0..words {
-                                nops.extend_from_slice(&crate::decoder::NOP_WORD.to_le_bytes());
-                            }
-                            writes.push((base + offset, nops));
-                        }
+                    } else if section.kind == SectionKind::Text && pad >= 4 {
+                        let nops = crate::decoder::NOP_WORD.to_le_bytes().repeat((pad / 4) as usize);
+                        writes.push((base + offset + pad - nops.len() as u64, nops));
                     }
                     offset += pad;
                 }
