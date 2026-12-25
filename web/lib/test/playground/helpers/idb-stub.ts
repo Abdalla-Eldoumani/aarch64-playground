@@ -2,10 +2,13 @@
 // touch (open, one store, get and put in a transaction), over a plain Map that
 // stands for the browser's disk: every tab of a test opens the same one. A
 // transaction runs alone and completes once its last request is answered.
+// `late` holds each open back; the answer counts the connections made, and the
+// ones still open.
 
 type Handler = (() => void) | null;
 
-export function installIdbStub(disk: Map<string, unknown>): void {
+export function installIdbStub(disk: Map<string, unknown>, late = () => Promise.resolve()) {
+  const connections = { made: 0, open: 0 };
   let queue: Array<() => Promise<void>> = [];
   let running = false;
   const pump = async () => {
@@ -54,17 +57,22 @@ export function installIdbStub(disk: Map<string, unknown>): void {
 
   const open = () => {
     const request = {
-      result: { objectStoreNames: { contains: () => true }, transaction, close: () => {} },
+      result: { objectStoreNames: { contains: () => true }, transaction, close: () => void connections.open-- },
       onupgradeneeded: null as Handler,
       onsuccess: null as Handler,
       onerror: null as Handler,
       onblocked: null as Handler,
     };
-    queueMicrotask(() => request.onsuccess?.());
+    connections.made++;
+    void late().then(() => {
+      connections.open++;
+      request.onsuccess?.();
+    });
     return request;
   };
   queue = [];
   (globalThis as Record<string, unknown>).indexedDB = { open };
+  return connections;
 }
 
 export function removeIdbStub(): void {
