@@ -1,11 +1,11 @@
 // total saves main's x19 in its frame and never puts it back. The store is a
-// save, no use of the value in x19, so x19 is no shared variable: main's own
-// 10 is lost. 6 prints where 16 should.
+// save, no use of the value in x19, and main is done with its own, so x19 is
+// no shared variable. 6 prints, as it should.
 
 define(fp, x29)
 define(lr, x30)
 
-define(base_r, x19)
+define(n_r, x19)
 
 alloc = -(16 + 8) & -16
 dealloc = -alloc
@@ -45,14 +45,11 @@ main:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
 
-        mov     base_r, 10
-        mov     x0, 3
+        mov     n_r, 3
+        mov     x0, n_r
         bl      total
+
         mov     x1, x0
-        cmp     base_r, 10
-        b.ne    print
-        add     x1, x1, base_r
-print:
         ldr     x0, =fmt_out
         bl      printf
 
