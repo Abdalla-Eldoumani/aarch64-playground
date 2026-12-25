@@ -241,7 +241,7 @@ pub(super) fn parse_directive(
                 let (symbol, after) = symbol_name(symbol, missing, line)?;
                 if let Some(next) = after.first() {
                     let advice = if matches!(next.kind, TokenKind::Colon) {
-                        format!("the colon goes where the label itself is: write `{name} {symbol}`")
+                        "the colon goes where the label itself is, and not here".to_string()
                     } else {
                         "names have a comma between them, as in `.global main, helper`".to_string()
                     };
@@ -299,7 +299,7 @@ pub(super) fn parse_directive(
             for group in rest.split(is_comma).filter(|group| !group.is_empty()) {
                 for token in group {
                     let TokenKind::StringLit(text) = &token.kind else {
-                        return Err(junk(token, &format!("expected text in double quotes, as in `{name} \"hi\"`")));
+                        return Err(junk(token, &format!("text goes in double quotes, as in `{name} \"hi\"`, and `//` before a note")));
                     };
                     bytes.extend_from_slice(text);
                 }
@@ -318,21 +318,10 @@ pub(super) fn parse_directive(
                 let body = stringify_tokens_space(body);
                 prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, original_line: line });
             }
-            [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, body @ ..] => {
-                // `.equ SIZE = 5`, and `.equ SIZE,` with nothing after its comma.
-                let value = match body {
-                    [Token { kind: TokenKind::Equals | TokenKind::Comma, .. }, value @ ..] => value,
-                    _ => body,
-                };
-                let advice = if value.is_empty() {
-                    format!("as in `{name} {symbol}, 8`")
-                } else {
-                    format!("write `{name} {symbol}, {}`", stringify_tokens_space(value))
-                };
-                return Err(err(
-                    line,
-                    &format!("expected comma after \"{symbol}\"\na comma goes between the name and its value: {advice}"),
-                ));
+            // `.equ SIZE = 5`
+            [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, ..] => {
+                let advice = format!("a comma and a value go after the name, as in `{name} {symbol}, 8`");
+                return Err(err(line, &format!("expected comma after \"{symbol}\"\n{advice}")));
             }
             _ => return Err(err(line, &format!("expected symbol name\nwrite a name and its value, as in `{name} SIZE, 8`"))),
         },
@@ -344,7 +333,7 @@ pub(super) fn parse_directive(
             _ => {
                 return Err(err(
                     line,
-                    "the playground runs the base instruction set only: write `.arch armv8-a`",
+                    "the playground runs the base instruction set only, which is `.arch armv8-a`",
                 ))
             }
         },
