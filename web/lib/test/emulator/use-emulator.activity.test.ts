@@ -34,6 +34,7 @@ class SlowMachine {
   /** It has put the terminal in raw mode, as a game does. */
   isRaw = false;
   private lines: string[] = [];
+  private closed = false;
   private blocked = false;
   private halted = false;
   /** How each step taken back had left it, for the steps made again. */
@@ -96,8 +97,9 @@ class SlowMachine {
     if (["assemble", "reset", "loadState", "stepBack"].includes(kind)) {
       this.stop({ cancelled: true });
       if (kind === "stepBack") this.undone.push({ blocked: this.blocked, halted: this.halted });
-      else this.lines = this.undone = [];
+      else [this.lines, this.undone] = [[], []];
       this.blocked = this.halted = false;
+      if (kind !== "stepBack") this.closed = false;
     }
     if (kind === "assemble") show({ result: { success: arg !== BROKEN, error: "no such instruction", instruction_count: 2 } });
     else if (kind === "loadState") show({ ok: true });
@@ -117,6 +119,10 @@ class SlowMachine {
       this.lines.push(arg as string);
       this.blocked = false;
       show();
+    } else if (kind === "closeStdin") {
+      this.closed = true;
+      this.blocked = false;
+      show();
     } else if (["init", "reset", "uploadVfsFile"].includes(kind)) show();
     else say(kind === "codeBase" ? BASE : kind === "getMemory" ? new Uint8Array(8) : kind === "frameLayout" ? null : []);
   }
@@ -125,12 +131,12 @@ class SlowMachine {
     this.back = null;
     back?.(result);
   }
-  /** Reads a line where the program stands at a read, and waits when there is none. */
+  /** Reads a line where the program stands at a read, and waits when there is none to come. */
   private readLine(): void {
     if (!this.blocked && this.doing !== "reads") return;
     const line = this.lines.shift();
     if (line !== undefined) this.read.push(line);
-    this.blocked = line === undefined;
+    this.blocked = line === undefined && !this.closed;
   }
   private go(): void {
     if (!this.back) return;
@@ -162,7 +168,6 @@ async function assembled() {
       machine: hubRef,
       wantsTerminal: hub.wantsTerminal,
       blocked: hub.blocked,
-      restoring: hub.activity === "restoring",
       stdout: hub.stdout,
       launchModeRef,
       terminalTabActive: true,
@@ -195,6 +200,10 @@ const answer = (hub: EmulatorState) => {
 const ACTS: Record<string, (hub: EmulatorState) => unknown> = {
   run: (hub) => hub.run(),
   input: answer,
+  end: (hub) => {
+    hub.closeStdin();
+    hub.resumeAfterInput();
+  },
   pause: (hub) => hub.pause(),
   step: (hub) => hub.step(),
   back: (hub) => hub.stepBack(),
@@ -264,9 +273,10 @@ const WALK: Record<string, Record<keyof typeof ACTS, string>> = {
   stopped: { run: "running running +", input: ". .", pause: ". .", step: "idle idle", back: "idle idle" },
   ended: { run: ". .", input: ". .", pause: ". .", step: ". .", back: "idle idle" },
 };
-// Whatever was on its way, another machine is another machine.
+// The end of the input answers a read as a line does. And whatever was on its
+// way, another machine is another machine.
 for (const row of Object.values(WALK)) {
-  Object.assign(row, { reset: "idle idle", assemble: "idle idle", load: "idle idle", bookmark: "idle restoring +" });
+  Object.assign(row, { end: row.input, reset: "idle idle", assemble: "idle idle", load: "idle idle", bookmark: "idle restoring +" });
 }
 
 afterEach(() => {
@@ -382,6 +392,18 @@ describe("an answer to something the student has moved on from", () => {
         unmount();
       }
     }
+  });
+
+  it.each(["reset", "assemble", "load"])("a step over runs nothing on the machine a %s put in place behind it", async (name) => {
+    const { machine, hub, passAll } = await assembled();
+    act(() => {
+      hub().step();
+      void hub().runUntil(1);
+      void ACTS[name](hub());
+    });
+    await passAll();
+    expect(machine.sent.filter(isRun)).toEqual([]);
+    expect(hub().activity).toBe("idle");
   });
 
   it("a loaded save brings no program back to a machine that was reset", async () => {
@@ -605,31 +627,69 @@ describe.each([
   });
 });
 
-describe("the terminal and a bookmark", () => {
-  it.each([
-    ["takes a game over once its bookmark is restored", false],
-    ["leaves a game that was paused on the way to its bookmark", true],
-  ])("%s", async (_name, isPaused) => {
+// A game puts the terminal in raw mode, which is how the terminal hears of it.
+describe("the terminal and a game that stands", () => {
+  const SHOWS = (hub: EmulatorState) => hub.uploadVfsFile("a", new Uint8Array());
+  it.each<[string, Activity, (setup: Setup) => void]>([
+    ["at the step after raw mode", "idle", ({ hub }) => hub().step()],
+    ["where a loaded save left it", "idle", ({ hub }) => hub().loadState("a")],
+    ["at a breakpoint", "stopped", ({ machine, hub }) => {
+      machine.doing = "breaks";
+      void hub().run();
+    }],
+    ["at its bookmark", "idle", ({ hub }) => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
+    ["where it was paused on the way to its bookmark", "paused", ({ hub }) => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
+  ])("leaves it %s, and drives it once the student runs it", async (_, stands, bring) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const { machine, hub, drive, passAll } = await assembled();
+    const setup = await assembled();
+    const { machine, hub, drive, passAll } = setup;
     const setForeground = vi.fn();
     act(() => drive().registerTermIO({ write: () => {}, clear: () => {}, setForeground } as unknown as TerminalProgramIO));
-    act(() => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 }));
-    await passAll();
     machine.isRaw = true;
-    act(() => hub().uploadVfsFile("a", new Uint8Array()));
+    act(() => bring(setup));
     await passAll();
-    expect([hub().activity, hub().wantsTerminal]).toEqual(["restoring", true]);
-    expect(setForeground).not.toHaveBeenCalled();
-    if (isPaused) act(() => hub().pause());
-    else machine.runTo("breaks");
+    if (hub().activity === "restoring") {
+      act(() => void SHOWS(hub()));
+      await passAll();
+      expect(hub().wantsTerminal).toBe(true);
+      if (stands === "paused") act(() => hub().pause());
+      else machine.runTo("breaks");
+    }
     machine.doing = "counts";
-    for (let i = 0; i < 10; i++) {
+    const time = async () => {
+      for (let i = 0; i < 10; i++) {
+        await passAll();
+        await act(() => vi.advanceTimersByTimeAsync(32));
+      }
+    };
+    await time();
+    const runs = machine.sent.filter(isRun).length;
+    expect([hub().activity, setForeground.mock.calls.length]).toEqual([stands, 0]);
+
+    act(() => drive().requestTerminalRun());
+    await time();
+    expect([hub().activity, setForeground.mock.calls.length]).toEqual(["running", 1]);
+    expect(machine.sent.filter(isRun)).toHaveLength(runs + 1);
+  });
+
+  it.each<[string, (hub: EmulatorState) => unknown]>([
+    ["a step", (hub) => hub.step()],
+    ["its bookmark", (hub) => hub.restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
+  ])("gives it its key at a read that %s came to, and not before", async (_, bring) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { machine, hub, drive, passAll } = await assembled();
+    const setForeground = vi.fn<TerminalProgramIO["setForeground"]>();
+    act(() => drive().registerTermIO({ write: () => {}, clear: () => {}, setForeground } as unknown as TerminalProgramIO));
+    machine.isRaw = true;
+    machine.doing = "reads";
+    act(() => void bring(hub()));
+    await passAll();
+    expect([hub().activity, ...machine.read]).toEqual(["waiting"]);
+    act(() => setForeground.mock.calls[0][0]!.pushInput("k"));
+    for (let i = 0; i < 4; i++) {
       await passAll();
       await act(() => vi.advanceTimersByTimeAsync(32));
     }
-    expect(setForeground).toHaveBeenCalledTimes(isPaused ? 0 : 1);
-    expect(machine.sent.filter(isRun)).toHaveLength(isPaused ? 1 : 2);
-    expect(hub().activity).toBe(isPaused ? "paused" : "running");
+    expect(machine.read).toEqual(["k"]);
   });
 });
