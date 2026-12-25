@@ -1,6 +1,6 @@
-// squares keeps its limit and its counter in x19 and x20 and saves neither,
-// as a first function often does. main keeps nothing in x19 to x28, so it
-// loses nothing. 1, 4 and 9 print.
+// squares keeps its limit and its counter in x19 and x20 and saves neither.
+// main keeps nothing in x19 to x28, so 1, 4 and 9 print and the program is
+// right, but squares broke the rule for a caller that does (bug: both).
 
 define(fp, x29)
 define(lr, x30)
