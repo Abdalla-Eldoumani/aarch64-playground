@@ -242,6 +242,14 @@ m4 on each.
   there. The server also takes `A == A` in a `.balign` when a line such as
   `C = A` stands above the one that gives `A` its value, and the same label
   twice at one place. Take them out.
+- **An alignment or a size made from a name that is set further down**, in
+  `.balign`, `.p2align`, `.comm`, `.lcomm` or the size of a `.fill`. With
+  `A = s+N` above `N = 4`, `A-s` is refused here after a copy such as `C = A`,
+  and builds on the server. With `a = u`, `e = a-u+8` and `u = 4` last, the
+  second of `.balign e`, `c = e`, `.balign e` builds here, and the server
+  refuses it. From `d1 = s+n-s` above `n = 8` the server takes how far `s` is
+  from the last `.balign` or `.skip`, so it refuses `.balign d1` with `s` one
+  byte into `.data`. Set `N`, `u` and `n` first.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
