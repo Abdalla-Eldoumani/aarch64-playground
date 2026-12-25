@@ -10,6 +10,10 @@ export interface AssembleResult {
   error: string | null;
   error_line: number | null;
   instruction_count: number;
+  /** What came of the text after each `;` (semicolon-note.ts reads it). */
+  semicolons?: number[];
+  /** Where each instruction of a line with a `;` stands (line-map.ts reads it). */
+  statements?: number[];
 }
 
 export type StepOutcome =
