@@ -139,94 +139,104 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
   const jump = (word: number, pc: number, hi: number, lo: number) =>
     pc + ((word << (31 - hi)) >> (31 - hi + lo)) * 4;
 
-  /**
-   * Follow every path from `start` until the register is set. A function that
-   * was `called` saves a register by storing it on the stack before it sets
-   * it, and puts it back, so there the value comes through.
-   */
-  const follow = (start: number, register: number, called: boolean, fates: ReadonlyMap<number, Fate>): Fate => {
-    const READ = { read: true, passed: true };
-    const seen = new Set<number>();
-    const open = [start];
-    let passed = false;
-    for (let pc = open.pop(); pc !== undefined; pc = open.pop()) {
-      const word = seen.has(pc) ? null : wordAt(pc);
-      seen.add(pc);
-      if (word === null) continue;
-      const { reads, sets, stacked } = registerUse(word);
-      if (called && stacked.includes(register)) passed = true;
-      else if (reads.includes(register)) return READ;
-      if (sets.includes(register)) continue;
-
-      const top = word >>> 24;
-      let goesOn = true;
-      // The program's functions a bl or blr here can enter; none for a library's.
-      let entered: Fate[] = [];
-      if ((word & BY_REGISTER_MASK) >>> 0 === BY_REGISTER) {
-        const kind = (word >>> 21) & 3;
-        goesOn = kind === 1;
-        if (kind === 1) entered = [...fates.values()]; // blr
-        else if (kind === 2) passed = true; // ret
-        else {
-          // A br picks its place while the program runs, as a switch does: anywhere in its own function.
-          const here = pc;
-          const fn = functions.find(({ entry, end }) => entry <= here && here < end);
-          if (fn) for (let to = fn.entry; to < fn.end; to += 4) open.push(to);
-        }
-      } else if ((top & 0xfc) === 0x94) {
-        const fate = fates.get(jump(word, pc, 25, 0)); // bl
-        if (fate) entered = [fate];
-      } else if ((top & 0xfc) === 0x14) {
-        goesOn = false;
-        open.push(jump(word, pc, 25, 0)); // b
-      } else if (top === 0x54 || (top & 0x7e) === 0x34) {
-        open.push(jump(word, pc, 23, 5)); // b.cond, cbz, cbnz
-      } else if ((top & 0x7e) === 0x36) {
-        open.push(jump(word, pc, 18, 5)); // tbz, tbnz
-      }
-
-      if (entered.some((fate) => fate.read)) return READ;
-      if (goesOn && (entered.length === 0 || entered.some((fate) => fate.passed))) open.push(pc + 4);
-    }
-    return { read: false, passed };
-  };
-
-  // Every function a call can enter: the layout's, and any other place a bl goes to.
-  const entries = new Set(functions.map((fn) => fn.entry));
+  // Every function a call can enter, with the places other functions' bl's
+  // to it come back to: the layout's functions, and any other place in the
+  // program a bl goes to.
+  const sites = new Map<number, number[]>(functions.map((fn) => [fn.entry, []]));
   for (const fn of functions) {
     for (let pc = fn.entry; pc < fn.end; pc += 4) {
       const word = wordAt(pc) ?? 0;
       const target = jump(word, pc, 25, 0);
-      if (word >>> 26 === 0b100101 && wordAt(target) !== null) entries.add(target);
+      if (word >>> 26 !== 0b100101 || target === fn.entry || wordAt(target) === null) continue;
+      sites.set(target, [...(sites.get(target) ?? []), pc + 4]);
     }
   }
+  // What no other function's bl goes to is reached through a pointer, as qsort's compare function is.
+  const callbacks = [...sites].filter(([, from]) => from.length === 0).map(([entry]) => entry);
 
-  const setsIt = (fn: FunctionLayout, register: number) => {
-    for (let pc = fn.entry; pc < fn.end; pc += 4) if (registerUse(wordAt(pc) ?? 0).sets.includes(register)) return true;
-    return false;
-  };
   const uses = memo((register) => {
+    const setters = functions.filter((fn) => {
+      for (let pc = fn.entry; pc < fn.end; pc += 4) if (registerUse(wordAt(pc) ?? 0).sets.includes(register)) return true;
+      return false;
+    });
+    const fates = new Map<number, Fate>([...sites.keys()].map((entry) => [entry, { read: false, passed: false }]));
+
+    /**
+     * Follow every path from `start` until the register is set. A function
+     * that was `called` and stores the register on the stack saves it there
+     * if it sets one, and puts it back: there the value comes through.
+     */
+    const follow = (start: number, called: boolean): Fate => {
+      const READ = { read: true, passed: true };
+      const seen = new Set<number>();
+      const open = [start];
+      let passed = false;
+      for (let pc = open.pop(); pc !== undefined; pc = open.pop()) {
+        if (seen.has(pc)) continue;
+        seen.add(pc);
+        const within = pc;
+        const isIn = (fn: FunctionLayout) => fn.entry <= within && within < fn.end;
+        const word = wordAt(pc);
+        if (word === null) {
+          passed = true; // a b into a library function, which returns to this one's caller
+          continue;
+        }
+        const { reads, sets, stacked } = registerUse(word);
+        if (called && stacked.includes(register) && setters.some(isIn)) passed = true;
+        else if (reads.includes(register)) return READ;
+        if (sets.includes(register)) continue;
+
+        const top = word >>> 24;
+        let goesOn = true;
+        // The program's functions a bl or blr here can enter; none for a library's.
+        let entered: Fate[] = [];
+        if ((word & BY_REGISTER_MASK) >>> 0 === BY_REGISTER) {
+          const kind = (word >>> 21) & 3;
+          goesOn = kind === 1;
+          if (kind === 1) entered = [...fates.values()]; // blr
+          else passed = true; // ret, or a br to where one goes
+          // A br also picks its place while the program runs, as a switch does: anywhere in its own function.
+          const fn = kind === 0 && functions.find(isIn);
+          if (fn) for (let to = fn.entry; to < fn.end; to += 4) open.push(to);
+        } else if ((top & 0xfc) === 0x94) {
+          const fate = fates.get(jump(word, pc, 25, 0)); // bl
+          if (fate) entered = [fate];
+          else if (callbacks.some((entry) => fates.get(entry)?.read)) return READ;
+        } else if ((top & 0xfc) === 0x14) {
+          goesOn = false;
+          open.push(jump(word, pc, 25, 0)); // b
+        } else if (top === 0x54 || (top & 0x7e) === 0x34) {
+          open.push(jump(word, pc, 23, 5)); // b.cond, cbz, cbnz
+        } else if ((top & 0x7e) === 0x36) {
+          open.push(jump(word, pc, 18, 5)); // tbz, tbnz
+        }
+
+        if (entered.some((fate) => fate.read)) return READ;
+        if (goesOn && (entered.length === 0 || entered.some((fate) => fate.passed))) open.push(pc + 4);
+      }
+      return { read: false, passed };
+    };
+
     // Each function in terms of the ones it calls, again until nothing new comes out.
-    const fates = new Map<number, Fate>();
-    for (const entry of entries) fates.set(entry, { read: false, passed: false });
     for (let settled = false; !settled; ) {
       settled = true;
       for (const [entry, before] of fates) {
-        const now = follow(entry, register, true, fates);
+        const now = follow(entry, true);
         if (now.read === before.read && now.passed === before.passed) continue;
         settled = false;
         fates.set(entry, now);
       }
     }
     return {
-      readsWhatItFinds: memo((entry) => fates.get(entry)?.read === true && functions.some((fn) => fn.entry !== entry && setsIt(fn, register))),
-      after: memo((at) => follow(at, register, false, fates)),
+      readsWhatItFinds: (entry: number) => fates.get(entry)?.read === true && setters.some((fn) => fn.entry !== entry),
+      after: memo((at) => follow(at, false)),
     };
   });
 
   return (register: number, entry: number, returns: readonly number[]): boolean => {
     const { readsWhatItFinds, after } = uses(register);
-    if (readsWhatItFinds(entry)) return true;
+    // A function that leaves a result there for one of its callers leaves it at each call, though none uses this one.
+    if (readsWhatItFinds(entry) || sites.get(entry)?.some((at) => after(at).read)) return true;
     for (const at of returns) {
       const { read, passed } = after(at);
       if (read || !passed) return read;
