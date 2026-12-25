@@ -349,6 +349,65 @@ describe("lines sent to a program that reads", () => {
     }
   }, 30_000);
 
+  it("are read when one comes in the same task as the run's answer, any number of turns behind it", async () => {
+    for (let turns = 0; turns < 24; turns++) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      act(() => void hub().run());
+      await passAll();
+      const send = (line: string) => {
+        hub().pushStdin(line);
+        hub().resumeAfterInput();
+      };
+      // The run reads this one on its way, and comes back at the next read.
+      act(() => send("1"));
+      await passAll();
+      machine.runTo("reads");
+      machine.takeAll();
+      await act(async () => {
+        machine.passOn();
+        for (let i = 0; i < turns; i++) await Promise.resolve();
+        send("2");
+      });
+      await passAll();
+      expect({ turns, read: machine.read, activity: hub().activity }).toEqual({ turns, read: ["1", "2"], activity: "waiting" });
+      unmount();
+    }
+  });
+
+  it("start no run of their own when the run that is on reads them", async () => {
+    const { machine, hub, passAll } = await assembled();
+    act(() => void hub().run());
+    await passAll();
+    act(() => answer(hub()));
+    await passAll();
+    machine.runTo("reads");
+    await passAll();
+    expect([machine.read.length, hub().activity]).toEqual([1, "waiting"]);
+    expect(machine.sent.filter(isRun)).toHaveLength(1);
+  });
+
+  it("start nothing more once the student pressed pause, at any moment", async () => {
+    for (const [first, second, pause] of moments(3, 9)) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      machine.doing = "reads";
+      act(() => void hub().run());
+      let sent = 0;
+      for (let now = 0; now < 9; now++) {
+        for (const at of [first, second]) if (at === now) act(() => answer(hub()));
+        if (now === pause) {
+          act(() => hub().pause());
+          sent = machine.sent.length;
+        }
+        await act(async () => void machine.passOn());
+      }
+      await passAll();
+      const where = { first, second, pause };
+      expect({ ...where, runs: machine.sent.slice(sent).filter(isRun) }).toEqual({ ...where, runs: [] });
+      expect(["paused", "asking"]).toContain(hub().activity);
+      unmount();
+    }
+  }, 30_000);
+
   it("a run that comes back after a newer one started does not end it", async () => {
     const { machine, hub, passAll } = await assembled();
     act(() => void hub().run());
