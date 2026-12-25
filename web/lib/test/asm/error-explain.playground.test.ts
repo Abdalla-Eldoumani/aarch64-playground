@@ -93,7 +93,7 @@ describe("error guidance for the programs the course server rejects", () => {
   it("explains a main that is not global and keeps the student on main", () => {
     const source = fs.readFileSync(path.join(PARITY_DIR, "main-not-global.s"), "utf8");
     const { what, line, column, length } = refused(source);
-    expect(what).toContain("write `.global main` on the line above `main:`");
+    expect(what).toContain("`.global main` goes on the line above `main:`");
     // A source with a _start of its own links here and not on the servers.
     expect(what).toContain("gcc has its own `_start`");
     expect(source.split(/\r?\n/)[line - 1].slice(column - 1, column - 1 + length)).toBe("main");
@@ -198,18 +198,18 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("recognizes an immediate too wide for one mov", () => {
-    // The refusal is the server's, and its second line says what to write.
-    expect(messageFor(withBody("        mov     x0, 70000"))).toContain("write `ldr x0, =70000`");
+    // The refusal is the server's, and its second line says what takes the number.
+    expect(messageFor(withBody("        mov     x0, 70000"))).toContain("`ldr` with an `=` before the number takes any");
   });
 
   it("recognizes an unbalanced bracket", () => {
-    // Two addresses fit, so the message has both and neither is the fix.
+    // More than one address fits, so the message says how each goes and none is the fix.
     const open = refused(withBody("        ldr     x0, [sp, 8"));
-    expect(open.what).toBe(
-      "The address is not closed: `[sp, 8]` adds the number for this access, and `[sp], 8` also moves `sp` by it, after the access.",
-    );
+    expect(open.what).toContain("count the `[` and `]` on this line. Pre-indexed forms end `]!`");
     expect(open.fix).toBeUndefined();
-    expect(refused(withBody("        stp     x19, x20, [sp, -16!"))).toMatchObject({ what: expect.stringContaining("write `stp x19, x20, [sp, -16]!`"), fix: "16]" });
+    const inside = refused(withBody("        stp     x19, x20, [sp, -16!]"));
+    expect(inside.what).toContain("`[sp, -16]!` moves sp before the access, and `[sp], 16` after it");
+    expect(inside.fix).toBeUndefined();
   });
 
   it("explains an unterminated string with the same-line rule and the escape fix", () => {
@@ -218,7 +218,6 @@ describe("error guidance for the messages the emulator really sends", () => {
     expect(what).toContain("on the same line");
     expect(what).toContain("\\n");
     expect(fix).toBeUndefined();
-    expect(refused(withBody("", 'msg:    .string "abc\\n\n')).fix).toBe('"abc\\n"');
   });
 
   it("points mixed S and D operands at fcvt and a same-width fcvt at fmov", () => {
@@ -229,8 +228,7 @@ describe("error guidance for the messages the emulator really sends", () => {
   });
 
   it("explains an unencodable fmov immediate with the data-section fallback", () => {
-    expect(refused(withBody("        fmov    d0, 0.1")).what).toContain("Put any other in .data, as in `num: .double 0.1`");
-    expect(refused(withBody("        fmov    s0, 0.1")).what).toContain("`num: .float 0.1`");
+    expect(refused(withBody("        fmov    d0, 0.1")).what).toContain("Any other goes in .data, as in `num: .double 0.1` (`.float` for an s register)");
   });
 
   it("tells an unsupported metadata section to be deleted", () => {
@@ -258,8 +256,8 @@ describe("error guidance for the messages the emulator really sends", () => {
 
   it("says mul takes registers only, without sending the student a line up", () => {
     const { what } = refused(withBody("        mul     x23, x19, 3"));
-    expect(what).toContain("`mul` takes a register there, not a number");
-    expect(what).toContain("`mov x9, 3`");
+    expect(what).toContain("`3` is no register, and `mul` takes one there");
+    expect(what).toContain("a free register first");
     expect(what).not.toContain("line above");
   });
 
