@@ -589,7 +589,9 @@ impl Line<'_> {
     /// `mul d0, d0, d1`: an instruction for whole numbers with registers that
     /// hold the other kind.
     fn float_twin(&self) -> Result<(), EmuError> {
-        let floats = self.kind(self.ops[0]) == Kind::Fp && self.ops.iter().all(|op| self.width(op).is_none());
+        // `mov d1, v2.d[1]` is right as it stands.
+        let other = |op: &&str| self.width(op).is_some() || parse_vec_operand(op).is_some();
+        let floats = self.kind(self.ops[0]) == Kind::Fp && !self.ops.iter().any(other);
         let Some(twin) = row(FLOAT_TWINS, &self.name).filter(|_| floats) else { return Ok(()) };
         let words = match self.name.as_str() {
             "mov" => "",
