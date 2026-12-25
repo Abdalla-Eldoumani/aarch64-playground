@@ -194,7 +194,7 @@ pub fn getc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     if fd == 0 {
         return crate::hosted::libc::getchar(ctx);
     }
-    // An output stream has no open-file entry, so it reads as end of file.
+    // An output stream reads as end of file.
     // The answer is an int in w0, so EOF leaves x0's upper half clear, as in glibc.
     let byte = take_line_from_file(ctx, fd, 1);
     ctx.regs.write_gpr(0, false, byte.first().map_or(EOF, |b| u64::from(*b)));
@@ -293,7 +293,7 @@ fn take_line_from_stdin(ctx: &mut HostContext<'_>, limit: usize) -> Option<Vec<u
 
 /// The same read against an open virtual file, advancing its cursor.
 fn take_line_from_file(ctx: &mut HostContext<'_>, fd: u32, limit: usize) -> Vec<u8> {
-    let Some(file) = ctx.open_files.get(&fd) else {
+    let Some(file) = ctx.open_files.get(&fd).filter(|file| file.readable) else {
         return Vec::new();
     };
     let offset = file.offset as usize;
@@ -384,7 +384,7 @@ mod tests {
             self.vfs.insert(path.to_string(), contents.to_vec());
             self.open_files.insert(
                 fd,
-                OpenFile { path: path.to_string(), offset: 0, writable: true, append: false },
+                OpenFile { path: path.to_string(), offset: 0, readable: true, writable: true, append: false },
             );
             handle_of(fd)
         }

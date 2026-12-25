@@ -322,6 +322,10 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
             if !file.writable {
                 return EBADF;
             }
+            // No bytes move nothing: not the offset, not the file's end.
+            if bytes.is_empty() {
+                return 0;
+            }
             let path = file.path.clone();
             let current_len = ctx.vfs.get(&path).map_or(0, Vec::len);
             // With O_APPEND every write goes to the end, wherever a read or
@@ -388,9 +392,11 @@ pub fn sys_read(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
         ctx.regs.write_gpr(0, true, n as u64);
         return Ok(HostOutcome::Continue);
     }
-    // VFS-backed fd. Unknown means EBADF, same as write: the program
-    // keeps running and the student's own error check can fire.
-    let Some(file) = ctx.open_files.get_mut(&(fd as u32)) else {
+    // VFS-backed fd. Unknown, or open only for writing, means EBADF, same as
+    // write: the program keeps running and the student's own error check can
+    // fire.
+    let file = ctx.open_files.get_mut(&(fd as u32)).filter(|file| file.readable);
+    let Some(file) = file else {
         ctx.regs.write_gpr(0, true, EBADF as u64);
         return Ok(HostOutcome::Continue);
     };
@@ -556,8 +562,9 @@ pub(crate) fn open_vfs(ctx: &mut HostContext<'_>, path: &str, flags: u32) -> Res
 
     // The lowest number nothing has open, so a closed one is given out again.
     let fd = (3..).find(|fd| !ctx.open_files.contains_key(fd)).unwrap_or(3);
+    let readable = flags & O_WRONLY == 0;
     let append = flags & O_APPEND != 0;
-    ctx.open_files.insert(fd, OpenFile { path, offset: 0, writable, append });
+    ctx.open_files.insert(fd, OpenFile { path, offset: 0, readable, writable, append });
     Ok(fd)
 }
 
@@ -887,7 +894,7 @@ mod tests {
         let mut h = Host::new();
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "x".into(), offset: 0, writable: false, append: false },
+            crate::cpu::OpenFile { path: "x".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         dispatch(SYS_CLOSE, &mut h.ctx()).unwrap();
@@ -909,7 +916,7 @@ mod tests {
         h.vfs.insert("file".into(), b"abcdefgh".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false, append: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 4);
@@ -925,7 +932,7 @@ mod tests {
         h.vfs.insert("file".into(), b"abcdefgh".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false, append: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 0);
@@ -940,7 +947,7 @@ mod tests {
         h.vfs.insert("file".into(), b"ABCDE".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false, append: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 0x0060_0000);
@@ -959,7 +966,7 @@ mod tests {
         h.vfs.insert("out.txt".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "out.txt".into(), offset: 0, writable: true, append: false },
+            crate::cpu::OpenFile { path: "out.txt".into(), offset: 0, readable: true, writable: true, append: false },
         );
         for (i, b) in b"Hi!".iter().enumerate() {
             h.mem.write_u8(0x0060_0000 + i as u64, *b).unwrap();
@@ -989,7 +996,7 @@ mod tests {
         h.vfs.insert("f".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "f".into(), offset: 0, writable: true, append: false },
+            crate::cpu::OpenFile { path: "f".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, MAX_VFS_FILE_BYTES as u64 + 1);
@@ -1007,6 +1014,7 @@ mod tests {
             crate::cpu::OpenFile {
                 path: "f".into(),
                 offset: MAX_VFS_FILE_BYTES as u64,
+                readable: true,
                 writable: true,
                 append: false,
             },
@@ -1048,7 +1056,7 @@ mod tests {
         h.vfs.insert("b".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "b".into(), offset: 0, writable: true, append: false },
+            crate::cpu::OpenFile { path: "b".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
         h.mem.write_u8(0x0060_0001, b'y').unwrap();
@@ -1067,7 +1075,7 @@ mod tests {
         h.vfs.insert("a".into(), vec![0u8; MAX_VFS_TOTAL_BYTES]);
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "a".into(), offset: 0, writable: true, append: false },
+            crate::cpu::OpenFile { path: "a".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
         h.regs.write_gpr(0, true, 3);
