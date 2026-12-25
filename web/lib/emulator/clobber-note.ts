@@ -1,11 +1,12 @@
 /**
  * The console note for a register a program read after a library call had
  * overwritten it. The machine reports plain numbers, four per note
- * (`[register, readBy, callLine, readLine]`, from the wasm
+ * (`[register, readBy, callPc, readPc]`, from the wasm
  * `take_clobber_notes`), and the words live here, beside the source they
  * take function names from.
  */
 import type { ReturnCard } from "@/lib/emulator/frame-cards";
+import { pcToSourceLineFromMap, textOf, type LineMap } from "@/lib/emulator/line-map";
 import { MAIN_FILE, resolveLine, type Workspace } from "@/lib/playground/file-map";
 
 /** What a library call leaves in each 64 bits of a caller-saved register. */
@@ -39,8 +40,20 @@ export interface Place {
   /** The helper file's name, or null for the main buffer. */
   file: string | null;
   line: number;
+  /** The line, or for an instruction that shares it (`mov x0, 1 ; ret`) its own statement. */
   text: string;
 }
+
+/** Where the instruction at an address is written, null outside the program. */
+export type PlaceOf = (addr: number) => Place | null;
+
+/** `PlaceOf` for the program of an assemble. */
+export const placeOf = (map: LineMap, ws: Workspace): PlaceOf => (addr) => {
+  const line = pcToSourceLineFromMap(addr, map);
+  if (line == null) return null;
+  const p = place(line, ws);
+  return { ...p, text: textOf(p.text, map.spans.get(addr)) };
+};
 
 /** The machine numbers lines in the one string the files were joined into;
  *  a student reads them per file. */
@@ -61,11 +74,10 @@ function startAt(p: Place): string {
   return p.file ? at(p) : `Line ${p.line}`;
 }
 
-/** "the printf call on line 16", naming the function from the `bl` the
- *  line holds; a line the machine could not map is just "a library call". */
-function callOnLine(ws: Workspace, line: number): string {
-  if (line <= 0) return "a library call";
-  const p = place(line, ws);
+/** "the printf call on line 16", naming the function from the `bl` that made
+ *  it; one the machine could not map is just "a library call". */
+function callAt(p: Place | null): string {
+  if (!p) return "a library call";
   const callee = /\bbl\s+([A-Za-z_.$][\w.$]*)/i.exec(p.text)?.[1];
   return `the ${callee ?? "library"} call on ${at(p)}`;
 }
@@ -75,15 +87,14 @@ function mnemonic(text: string): string | undefined {
   return /^\s*(?:[A-Za-z_.$][\w.$]*:\s*)*([A-Za-z][\w.]*)/.exec(text)?.[1];
 }
 
-/** Word the rows against the workspace the machine assembled, whose joined
- *  lines they number. */
-export function clobberNoteTexts(rows: readonly number[], ws: Workspace): string[] {
+/** Word the rows against the program the machine assembled. */
+export function clobberNoteTexts(rows: readonly number[], placeOf: PlaceOf): string[] {
   const notes: string[] = [];
   for (let i = 0; i + 3 < rows.length; i += 4) {
-    const [code, readBy, callLine, readLine] = rows.slice(i, i + 4);
+    const [code, readBy, callPc, readPc] = rows.slice(i, i + 4);
     if (isCalleeSaved(code)) continue;
-    const call = callOnLine(ws, callLine);
-    const read = readLine > 0 ? place(readLine, ws) : null;
+    const call = callAt(placeOf(callPc));
+    const read = placeOf(readPc);
     if (code === FLAGS) {
       const op = read && mnemonic(read.text);
       const reader = read ? (op ? `${op} on ${at(read)}` : startAt(read)) : "The program";
@@ -102,7 +113,7 @@ export function clobberNoteTexts(rows: readonly number[], ws: Workspace): string
       );
       continue;
     }
-    const readingCall = callOnLine(ws, readLine);
+    const readingCall = callAt(read);
     const reader =
       readBy === READ_BY_CALL
         ? `${readingCall[0].toUpperCase()}${readingCall.slice(1)} reads ${reg} as an argument`
@@ -132,28 +143,30 @@ const LOAD = /^ld(u?r|p)(s?[bhw])?$/i;
  * A fault at an address made from what a library call left in a register,
  * reworded: the register was loaded right and lost in the call, so its note
  * stands in for the crate's guess about a missing `=`. Only a note of the
- * faulting line itself is proof: an address made from the leftovers stops the
- * program at its first use, so that note is this fault's own and names the
- * last call to wipe the register. A note of another line can be about another
- * register, or older than a later call, since each register is noted once.
- * `rows` are the notes of the run that met the fault. Null for any other
- * fault, and for a store's, whose message guesses at no `=`.
+ * faulting instruction itself is proof: an address made from the leftovers
+ * stops the program at its first use, so that note is this fault's own and
+ * names the last call to wipe the register. A note of another one, on the same
+ * line too, can be about another register, or older than a later call, since
+ * each register is noted once. `rows` are the notes of the run that met the
+ * fault, and `pc` where it stopped. Null for any other fault, and for a
+ * store's, whose message guesses at no `=`.
  */
 export function wipedFault(
   message: string,
-  line: number | null | undefined,
+  pc: number,
   rows: readonly number[],
-  ws: Workspace,
+  placeOf: PlaceOf,
 ): { error: string; card: ReturnCard } | null {
-  if (!line || !message.includes("which no section covers")) return null;
-  if (!mnemonic(place(line, ws).text)?.match(LOAD)) return null;
+  const at = placeOf(pc);
+  if (!at || !message.includes("which no section covers")) return null;
+  if (!mnemonic(at.text)?.match(LOAD)) return null;
   for (let i = 0; i + 3 < rows.length; i += 4) {
     // x0 to x18: the flags and the d registers make no address, and x19 on is the frames view's.
-    if (rows[i + 3] !== line || rows[i] > 18) continue;
-    const [text] = clobberNoteTexts(rows.slice(i, i + 4), ws);
+    if (rows[i + 3] !== pc || rows[i] > 18) continue;
+    const [text] = clobberNoteTexts(rows.slice(i, i + 4), placeOf);
     return {
       error: `${message.slice(0, message.indexOf(". ") + 1)} ${text}`,
-      card: { event: `register ${rows[i]} read on line ${line}`, text, cause: "wiped" },
+      card: { event: `register ${rows[i]} read at ${pc}`, text, cause: "wiped" },
     };
   }
   return null;

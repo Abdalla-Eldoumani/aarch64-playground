@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
-import { at, clobberNoteTexts, place, wipedFault } from "@/lib/emulator/clobber-note";
+import { at, clobberNoteTexts, placeOf, wipedFault } from "@/lib/emulator/clobber-note";
 import { buildDisassembly, listingLength, type DecodedInstruction } from "@/lib/emulator/disassembly";
 import { detectHostedMode } from "@/lib/emulator/emulator";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
@@ -18,8 +18,8 @@ import {
   isEmptyLineMap,
   parseLineMap,
   lineRange,
-  lineToAddrFromMap,
   pcToSourceLineFromMap,
+  sharedSpan,
   type LineMap,
 } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
@@ -57,6 +57,12 @@ const loadFrameCards = () =>
   import(/* webpackChunkName: "frame-cards" */ "@/lib/emulator/frame-cards").then(
     (m) => (frameCards = m),
     () => null,
+  );
+
+const semicolonWords = (rows: readonly number[], workspace: Workspace) =>
+  import("@/lib/emulator/semicolon-note").then(
+    (m) => m.semicolonNotes(m.readSemicolons(rows), workspace),
+    () => undefined,
   );
 
 // One frozen empty list, so an assemble that dropped nothing hands the shell
@@ -176,16 +182,15 @@ export function useEmulator(start = true): EmulatorState {
   // the next stop can tell it repeats them.
   const [stop, setStop] = useState<string | null>(null);
   const [stopAt, setStopAt] = useState(-1);
+  // Until the next assemble, or a stop: the one place that says both would
+  // say these again after the stop's words go.
+  const [assembleSaid, setAssembleSaid] = useState<string | null>(null);
   const programLines = useMemo<ProgramLines>(
-    () => ({
-      linePlace: (addr) => {
-        const line = pcToSourceLineFromMap(addr, lineMapRef.current);
-        return line == null ? null : place(line, workspaceRef.current);
-      },
-      lineAddr: (line) => lineToAddrFromMap(line, lineMapRef.current),
-    }),
+    () => ({ linePlace: (addr) => placeOf(lineMapRef.current, workspaceRef.current)(addr) }),
     [],
   );
+  // The ref's map once more, for what a render draws from it.
+  const [lineMap, setLineMap] = useState<LineMap>(emptyLineMap);
   const lineLabel = useCallback((addr: number) => {
     const p = programLines.linePlace(addr);
     return p && at(p);
@@ -325,7 +330,7 @@ export function useEmulator(start = true): EmulatorState {
     const rows = snap.clobberNotes?.length ? snap.clobberNotes : NO_LINES;
     setNoteRows(rows);
     if (rows.length) {
-      appendNotes(clobberNoteTexts(rows, workspaceRef.current));
+      appendNotes(clobberNoteTexts(rows, programLines.linePlace));
       // Rows for x19 to x28 are a caller reading what a call left changed,
       // worded in a chunk of their own.
       void loadFrameCards().then((m) => {
@@ -466,6 +471,7 @@ export function useEmulator(start = true): EmulatorState {
         // the terminal reports its own program's output as a delta instead.
         setStepCount(0);
         clearScrollback();
+        setAssembleSaid(null);
       } else {
         // The build still resets the machine's display counters to zero,
         // and a zeroed counter would unprint that reading. Reclassifying
@@ -511,6 +517,12 @@ export function useEmulator(start = true): EmulatorState {
       return backend
         .assemble(source, args)
         .then(async ({ result }): Promise<AssembleOutcome> => {
+          // Few programs have text after a `;`, so the words load with the first.
+          const notes = result.semicolons && (await semicolonWords(result.semicolons, workspace));
+          if (surfaceErrors && notes) {
+            appendNotes(notes);
+            setAssembleSaid(notes.join(" "));
+          }
           if (!result.success) {
             // Line 0 means "no line available" (a few linker errors); Monaco
             // clamps a 0 range to line 1, which paints the error onto an
@@ -524,13 +536,14 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine });
+            return fail({ success: false, error, errorLine, notes });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
           const flatMap = await backend.lineMap();
-          const map = parseLineMap(flatMap);
+          const map = parseLineMap(flatMap, result.statements);
           lineMapRef.current = map;
+          setLineMap(map);
           const mapped = !isEmptyLineMap(map);
           // The gutter dots are re-keyed through the FRESH map; lines that
           // no longer resolve lose their dot, and the editor says which.
@@ -568,7 +581,7 @@ export function useEmulator(start = true): EmulatorState {
           const layout = await backend.frameLayout().catch(() => null);
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
-          return { success: true, error: null, errorLine: null };
+          return { success: true, error: null, errorLine: null, notes };
         })
         .catch((e: unknown): Promise<AssembleOutcome> => {
           const message = e instanceof Error ? e.message : String(e);
@@ -580,6 +593,7 @@ export function useEmulator(start = true): EmulatorState {
         });
     },
     [
+      appendNotes,
       clearScrollback,
       preserveScrollback,
       latestSnapRef,
@@ -624,7 +638,7 @@ export function useEmulator(start = true): EmulatorState {
     const ctx = snap && cards?.cardContext(snap.frames ?? null, frameLayoutRef.current, programLines);
     const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
     // Only the notes that came with the fault: none is kept for a later one.
-    const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
+    const said = strayed || (snap && wipedFault(message, Number(snap.pc), snap.clobberNotes ?? NO_LINES, programLines.linePlace));
     const text = serverLast(said ? said.error : message);
     const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
     setError(shown);
@@ -850,6 +864,7 @@ export function useEmulator(start = true): EmulatorState {
         else if (said) {
           setStop(saying(said.text));
           setStopAt(at);
+          setAssembleSaid(null);
         }
         return said?.text ?? null;
       }
@@ -882,6 +897,7 @@ export function useEmulator(start = true): EmulatorState {
           if (pc != null) return run({ until: { pc }, target });
           setStop(saying(`line ${target} has no instruction to stop at`));
           setStopAt(stepCountRef.current);
+          setAssembleSaid(null);
           return null;
         }
         if (!snap?.frames) return null;
@@ -925,6 +941,7 @@ export function useEmulator(start = true): EmulatorState {
     // until the next assemble re-derives both.
     setCurrentLine(null);
     clearScrollback();
+    setAssembleSaid(null);
     setStepCount(0);
     markProgramLoaded(false);
     resetReplayHistory();
@@ -1004,6 +1021,7 @@ export function useEmulator(start = true): EmulatorState {
       breakpoints,
       droppedBreakpoints,
       currentLine,
+      currentSpan: currentLine == null ? null : sharedSpan(externalCall?.callSitePc ?? pc, lineMap),
       externalCall,
       frames,
       frameLayout,
@@ -1036,6 +1054,7 @@ export function useEmulator(start = true): EmulatorState {
       run,
       runUntil,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
+      assembleSaid,
       pause,
       reset,
       toggleBreakpoint,
@@ -1070,12 +1089,12 @@ export function useEmulator(start = true): EmulatorState {
       isLoaded, loadError, registers, fpRegisters, changedFpRegs, vectorRegisters, sp, pc, nzcv, changedRegs,
       isRunning, isAssembling, isHalted, programLoaded, error, pauseText, errorCard, assemblyErrors, breakpoints,
       droppedBreakpoints, resumeAfterInput,
-      currentLine, externalCall, frames, frameLayout, callCard, lineLabel, programLines, noteRows, instructions, codeBase, memoryRegions,
+      currentLine, lineMap, externalCall, frames, frameLayout, callCard, lineLabel, programLines, noteRows, instructions, codeBase, memoryRegions,
       stdout, stderr, notes, blocked,
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
-      deleteState, run, runUntil, stop, stopAt, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      deleteState, run, runUntil, stop, stopAt, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,

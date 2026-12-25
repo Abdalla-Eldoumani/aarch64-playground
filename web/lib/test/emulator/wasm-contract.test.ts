@@ -910,12 +910,47 @@ describe("m4 expansion", () => {
   });
 });
 
+describe("the text after a `;`", () => {
+  const SOURCE = [".text", ".global main", "main: mov w0, 3 ; ret ; the end", "nop ; b nowhere"].join("\n");
+  // [line, column, runs] of each: the first statement and the comment of
+  // line 3, and line 4's, whose label nothing defines.
+  const TOLD = [[3, 17, true], [3, 23, false], [4, 5, false]];
+
+  it("comes with an assemble, as does the place of each statement on a line that holds several", () => {
+    withEmulator((emu) => {
+      const result = assemble(emu, SOURCE) as unknown as { semicolons: number[]; statements: number[] };
+      expect(result.semicolons).toEqual(TOLD.flat().map(Number));
+      const rows = Array.from({ length: result.statements.length / 3 }, (_, i) => result.statements.slice(3 * i, 3 * i + 3));
+      const texts = rows.map(([pc, start, end], i) => {
+        expect(pc).toBe(rows[0][0] + 4 * i);
+        return SOURCE.split("\n")[i < 2 ? 2 : 3].slice(start - 1, end - 1);
+      });
+      expect(texts).toEqual(["main: mov w0, 3", "ret", "nop"]);
+    });
+  });
+
+  it("comes with the lint, and from a program that is refused for another line", () => {
+    withEmulator((emu) => {
+      const rows = emu.lint_source(`${SOURCE}\nad x0, x0, 1`) as object[];
+      expect(rows).toEqual(TOLD.map(([line, column, runs]) => ({ line, column, runs })));
+    });
+  });
+
+  it("is nothing for a program with none, or with nothing after them", () => {
+    withEmulator((emu) => {
+      const result = assemble(emu, "main: mov w0, 3 ; // three\n.global main\nret ;");
+      expect(result).not.toHaveProperty("semicolons");
+      expect(emu.lint_source("main: mov w0, 3 ; // three\n.global main\nret ;")).toEqual([]);
+    });
+  });
+});
+
 describe("clobber notes", () => {
   // The printf on line 10 overwrites x9 and line 12 reads it: one row of
-  // [register 9, read by an instruction (0), call line 10, read line 12],
+  // [register 9, read by an instruction (0), the call's pc, the read's pc],
   // drained by the first take. The second printf prints what the call
   // left, 0xdeadbeefdeadbeef, as a signed long.
-  it("drains one row naming the register, the reader, and both lines", () => {
+  it("drains one row naming the register, the reader, and both places", () => {
     withEmulator((emu) => {
       assemble(
         emu,
@@ -941,7 +976,10 @@ describe("clobber notes", () => {
       emu.run_until_break(10_000);
       expect(emu.is_halted()).toBe(true);
       expect(emu.take_stdout()).toBe("42\n-2401053088876216593\n");
-      expect(Array.from(emu.take_clobber_notes())).toEqual([9, 0, 10, 12]);
+      const map = Array.from(emu.get_line_map());
+      const [register, readBy, call, read] = Array.from(emu.take_clobber_notes());
+      expect([register, readBy]).toEqual([9, 0]);
+      expect([call, read].map((pc) => map[map.indexOf(pc) + 1])).toEqual([10, 12]);
       expect(Array.from(emu.take_clobber_notes())).toEqual([]);
     });
   });

@@ -31,8 +31,11 @@ use super::directives::{integer_width, is_cut, wider};
 use super::expr::{evaluate, right_operand};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4;
-use super::pipeline::is_branch_mnemonic;
+use super::pipeline::{build_hosted, is_branch_mnemonic};
+use super::statements::Semicolon;
+use crate::assembler::build_bare;
 use crate::errors::editor_line;
+use crate::hosted::HostTable;
 
 /// One pre-assembly warning: advisory, line-anchored, with the remedy in
 /// the message. Never blocks assembling.
@@ -45,21 +48,28 @@ pub struct LintWarning {
 /// Lint a source file. Returns an empty list when the m4 pass fails:
 /// the assemble that follows will surface that error properly.
 pub fn lint(source: &str) -> Vec<LintWarning> {
-    let Ok(expanded) = m4::expand(source) else {
-        return Vec::new();
+    let read = if crate::detect_hosted_mode(source) {
+        build_hosted(source, &HostTable::new(), true).map(|built| (built.program, built.semicolons))
+    } else {
+        build_bare(source, true).map(|built| (built.program, built.semicolons))
     };
+    read.map_or(Vec::new(), |(program, semicolons)| lint_program(source, &program, &semicolons))
+}
+
+/// The same for a program that is built already.
+pub fn lint_program(source: &str, program: &m4::Expanded, semicolons: &[Semicolon]) -> Vec<LintWarning> {
     let mut warnings = Warnings::default();
-    let symbols = fold_assignments(&expanded);
-    frame_balance(&expanded, &symbols, &mut warnings);
-    made_up_numbers(&expanded, &symbols, &mut warnings);
-    macro_hygiene(source, &expanded, &mut warnings);
+    let symbols = fold_assignments(program);
+    frame_balance(program, &symbols, &mut warnings);
+    made_up_numbers(program, &symbols, &mut warnings);
+    macro_hygiene(source, program, semicolons, &mut warnings);
     warnings.close()
 }
 
 /// Caps on the warnings one lint keeps: real programs stay far below them,
 /// but a short program's macros can ask for a million, one for each division
 /// or each use of a name, and the page draws every one.
-const MAX_WARNINGS: usize = 1000;
+pub const MAX_WARNINGS: usize = 1000;
 const MAX_WARNING_BYTES: usize = 256 * 1024;
 
 /// The warnings kept under the caps, and how many were left out.
@@ -153,7 +163,7 @@ fn is_reserved_name(name: &str) -> bool {
     )
 }
 
-fn macro_hygiene(source: &str, expanded: &m4::Expanded, hygiene: &mut Warnings) {
+fn macro_hygiene(source: &str, expanded: &m4::Expanded, semicolons: &[Semicolon], hygiene: &mut Warnings) {
     if expanded.defines.is_empty() {
         return;
     }
@@ -181,9 +191,14 @@ fn macro_hygiene(source: &str, expanded: &m4::Expanded, hygiene: &mut Warnings) 
     }
     // Walk the ORIGINAL source so the string/char literals are the ones
     // the student wrote (expansion leaves them alone by design).
+    let mut comments = semicolons.iter().filter(|one| !one.runs).peekable();
     for (idx, raw) in source.lines().enumerate() {
         let line = idx + 1;
-        scan_line_for_hygiene(raw, line, expanded, hygiene);
+        let mut code = m4::strip_comment(raw);
+        while let Some(comment) = comments.next_if(|one| one.line <= line) {
+            code = comment.before(code);
+        }
+        scan_line_for_hygiene(code, line, expanded, hygiene);
     }
 }
 
@@ -788,6 +803,14 @@ mod tests {
                    ldp x29, x30, [sp], dealloc\n\
                    ret\n";
         assert_eq!(lint(src), Vec::new());
+    }
+
+    #[test]
+    fn a_frame_size_set_after_a_semicolon_counts() {
+        let src = ".text ; alloc = -32 ; dealloc = 16\nmain:\nstp x29, x30, [sp, alloc]!\nldp x29, x30, [sp], dealloc\nret\n";
+        let w = lint_lines(src);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].0 == 5 && w[0].1.contains("16 bytes"), "{w:?}");
     }
 
     #[test]

@@ -116,6 +116,13 @@ A few suites are worth knowing by name:
   programs of two to six names, in one file or two, some with their lines in
   m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
   refusal. A script wrote both, and the file is never edited by hand.
+- `semicolons`: whether the text after a `;` is a statement or a comment.
+  `emulator/tests/semicolons.txt` has 284 short programs with what GNU m4,
+  `as`, `ld` and qemu make of each: how it ends, and which texts the server
+  refuses. `semicolon-texts.txt` has 3,114 single texts, formulas of one to
+  five terms and what the site's comments say, with whether `as` and `ld` take
+  each. Both are written from the tools' output, never by hand. The suite also
+  bounds the time a source with tens of thousands of `;` takes.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the

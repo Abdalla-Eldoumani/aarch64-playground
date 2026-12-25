@@ -158,7 +158,7 @@ fn token_bytes(rng: &mut Rng, len: usize) -> Vec<u8> {
         } else {
             out.extend_from_slice(line(rng).as_bytes());
         }
-        out.push(b'\n');
+        out.extend_from_slice(rng.pick(&["\n", "\n", "\n", " ; "]).as_bytes());
     }
     if rng.below(4) == 0 {
         for _ in 0..1 + rng.below(8) {

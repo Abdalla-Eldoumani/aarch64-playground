@@ -57,7 +57,7 @@ comments come out of what it writes. In that order:
   `//` the comment start instead.
 - A quoted string (`` `text' ``) is written without its quotes and never
   expanded, and may run over several lines, as may a macro's arguments.
-- m4 expands names inside `//`, `;`, and `/* */` comments, and a backtick
+- m4 expands names inside `//` and `/* */` comments, and a backtick
   there opens a quote, so keep backticks out of comments.
 - The other GNU m4 builtins, such as `undivert`, `include`, `changequote`,
   and `eval`, are rejected by name. `forloop` is a macro course files define for

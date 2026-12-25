@@ -8,30 +8,40 @@ use std::collections::HashMap;
 
 use super::directives::{parse_directive, whole, ONE_NUMBER};
 use super::lexer::{lex, Token, TokenKind};
-use super::m4::expand;
+use super::m4::{expand, Expanded};
 use super::sections::{Item, Program, SectionKind, SymbolValue};
+use super::statements;
 use crate::errors::EmuError;
 
 /// Parse a cpsc 355 source string end to end: m4 expansion, the `.req`
 /// register-alias pass, lexing, then statement-per-line dispatch into
 /// `Program`.
 pub fn parse(source: &str) -> Result<Program, EmuError> {
-    let expanded = expand(source)?;
-    // Everything below counts lines of m4's output, items too: what one macro
-    // call writes is one line in the editor, and the linker has to know which
-    // statement of it comes first.
-    let mut prog = parse_expanded(&expanded.text, expanded.defines, &expanded.file_starts).map_err(|mut e| {
+    let mut prog = Program::new();
+    let settled = statements::settle(expand(source)?, source, false, &mut |program| {
+        prog = parse_program(program)?;
+        Ok(())
+    });
+    settled.refusal.map_or(Ok(prog), Err)
+}
+
+/// Parse what m4 wrote. Everything from here on counts its lines, items too:
+/// what one macro call writes is one line in the editor, and the linker has to
+/// know which statement of it comes first.
+pub(super) fn parse_program(program: &Expanded) -> Result<Program, EmuError> {
+    let mut prog = parse_expanded(&program.text, program.defines.clone(), &program.file_starts).map_err(|mut e| {
         if let EmuError::ParseError { line, message } = &mut e {
-            if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
+            if ends_in_a_note(program.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
                 *message = "junk at end of line, first unrecognized character is `#'\n\
                             a `#` opens a note only at the start of a line: write the note with `//`"
                     .to_string();
             }
         }
-        e.in_the_editor(&expanded.line_map)
+        e
     })?;
-    prog.written_source = expanded.text;
-    prog.editor_lines = expanded.line_map;
+    prog.written_source.clone_from(&program.text);
+    prog.editor_lines.clone_from(&program.line_map);
+    prog.tails.clone_from(&program.tails);
     Ok(prog)
 }
 
@@ -40,9 +50,13 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
 /// line has room for one.
 fn ends_in_a_note(line: &str) -> bool {
     let code = super::m4::up_to_hash(line);
-    let reads = |text: &str| parse_expanded(text, HashMap::new(), &[]).is_ok();
     let Some(note) = line[code.len()..].strip_prefix('#') else { return false };
     !code.trim().is_empty() && reads(code) && (note.starts_with([' ', '\t']) || !reads(&format!("{code} 1")))
+}
+
+/// Whether a statement parses on its own, the names in it aside.
+pub(super) fn reads(text: &str) -> bool {
+    parse_expanded(text, HashMap::new(), &[]).is_ok()
 }
 
 /// `file_starts`: the lines of `text` where a program's second file and the
@@ -359,20 +373,18 @@ fn parse_line(
         TokenKind::Ident(name) | TokenKind::DirectiveIdent(name)
             if line_tokens
                 .get(1)
-                .is_some_and(|t| matches!(t.kind, TokenKind::Equals))
-                && !line_tokens
-                    .get(2)
-                    .is_some_and(|t| matches!(t.kind, TokenKind::Equals)) =>
+                .is_some_and(|t| matches!(t.kind, TokenKind::Equals)) =>
         {
             // Record as a symbol-assignment item so Pass 1a can evaluate the
             // body at this exact section offset. We keep the body as raw
             // text (via the tokens' textual form) and let the linker
             // lex+evaluate it, so `.` and label references pick up the
             // right meaning.
-            let body_tokens = &line_tokens[2..];
+            let for_good = line_tokens.get(2).is_some_and(|t| matches!(t.kind, TokenKind::Equals));
+            let body_tokens = &line_tokens[2 + usize::from(for_good)..];
             whole(&[body_tokens], ONE_NUMBER)?;
             let body = stringify_tokens_space(body_tokens);
-            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
+            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, for_good, original_line: first.line });
             Ok(())
         }
         TokenKind::DirectiveIdent(name) => {

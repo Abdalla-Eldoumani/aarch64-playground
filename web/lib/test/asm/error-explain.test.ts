@@ -44,7 +44,7 @@ describe("explainError", () => {
   });
 
   it("tells a wiped register from a missing `=`", () => {
-    const card = { event: "register 9 read on line 6", text: "Line 6 reads x9, but the printf call on line 5 overwrote it.", cause: "wiped" as const };
+    const card = { event: "register 9 read at 4194304", text: "Line 6 reads x9, but the printf call on line 5 overwrote it.", cause: "wiped" as const };
     const e = explainError(`memory fault: the program tried to read 0xdeadbeefdeadbeef, which no section covers. ${card.text}`, card);
     expect(e!.why).toBe(card.text);
     expect(e!.fix).toContain("x19 to x28");

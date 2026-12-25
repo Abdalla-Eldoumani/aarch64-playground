@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 const editorProps = vi.hoisted(() => ({
   current: null as null | {
     followCurrentLine?: boolean;
+    currentSpan?: readonly [number, number] | null;
     onRunShortcut?: () => void;
     onChange?: (value: string, typed?: boolean) => void;
     onFormat?: () => void;
@@ -258,6 +259,22 @@ describe("reset", () => {
     });
     expect(hub.reset).toHaveBeenCalledTimes(1);
     expect(hub.assemble).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a line that holds several statements", () => {
+  it("has the next one marked, in the playground and in a frame", async () => {
+    const hub = makeHub({ programLoaded: true, currentLine: 1, currentSpan: [7, 10] });
+    await mountFull(hub);
+    expect(editorProps.current!.currentSpan).toEqual([7, 10]);
+    cleanup();
+
+    editorProps.current = null;
+    const { container } = render(<EmbeddablePlayground chrome="embed" startSource={SOURCE} />);
+    act(() => {
+      fireEvent.mouseDown(container.firstChild as Element);
+    });
+    expect(editorProps.current!.currentSpan).toEqual([7, 10]);
   });
 });
 

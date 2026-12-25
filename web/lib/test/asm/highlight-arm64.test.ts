@@ -3,7 +3,7 @@
 // Monaco runs (components/test/playground/monaco-setup.colours.test.tsx).
 
 import { describe, expect, it } from "vitest";
-import { KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
+import { KIND_CLASS, recoloured, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
 import { REFERENCE_INSTRUCTIONS } from "@/lib/content/reference-data";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
 
@@ -168,8 +168,37 @@ describe("what the assembler reads", () => {
     ["        bal     done", []],
     ["        b.foo   done", []],
     ['        .string "open ; mov', [[".string", "keyword"], ['"open ; mov', "string"]]],
+    ["        nop ; mov w0, 7", [["nop", "keyword"], ["mov", "keyword"], ["w0", "register"]]],
+    ["        nop ; add the two", [["nop", "keyword"], ["; add the two", "comment"]]],
+    ["        nop ; mov w0, 7 ; the count ; ret", [["nop", "keyword"], ["mov", "keyword"], ["w0", "register"], ["; the count ; ret", "comment"]]],
+    ["        nop ; done: # the end", [["nop", "keyword"], ["done:", "label"], ["# the end", "comment"]]],
+    ["        nop ; // the end", [["nop", "keyword"], ["// the end", "comment"]]],
+    ["        nop ;", [["nop", "keyword"]]],
   ])("is what is coloured: %s", (line, expected) => {
     expect(coloured(line)).toEqual(expected);
+  });
+});
+
+describe("what the assembler answered for a line", () => {
+  const LINE = "nop ; b done ; mov w0, 7";
+  const comment = (start?: number) => tokenizeLine(LINE, undefined, start).tokens.filter((t) => t.kind === "comment").map((t) => t.text);
+
+  it("goes before the shape of the text after its `;`", () => {
+    expect(comment()).toEqual([]);
+    expect(comment(5)).toEqual(["; b done ; mov w0, 7"]);
+    expect(comment(14)).toEqual(["; mov w0, 7"]);
+    expect(tokenizeLine("nop ; seven", undefined, Infinity).tokens.map((t) => t.kind)).not.toContain("comment");
+  });
+
+  it("changes the colours of the lines where the two differ, and of no other", () => {
+    const lines = ["nop ; the count", LINE, "nop ; ret", "two */ nop ; b done"];
+    const starts = new Map([[1, 5], [2, 5], [3, Infinity], [4, 12]]);
+    expect(recoloured(lines, starts).map(([line, tokens]) => [line, tokens.at(-1)])).toEqual([
+      [2, { text: "; b done ; mov w0, 7", kind: "comment" }],
+      [4, { text: "; b done", kind: "comment" }],
+    ]);
+    expect(recoloured(["/* one", ...lines.slice(3)], new Map([[2, 12]]))[0][1][0]).toEqual({ text: "two */", kind: "comment" });
+    expect(recoloured(lines, new Map())).toEqual([]);
   });
 });
 
@@ -208,7 +237,7 @@ describe("a block comment", () => {
   });
 
   it("does not open inside a string or a line comment", () => {
-    for (const line of ['.string "/*"', "// /*", "; /*", "'/' * 2"]) {
+    for (const line of ['.string "/*"', "// /*", "'/' * 2"]) {
       expect(tokenizeLine(line).commentIn, line).toBeUndefined();
     }
   });

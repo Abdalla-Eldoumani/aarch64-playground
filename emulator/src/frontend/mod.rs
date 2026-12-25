@@ -1,6 +1,6 @@
 //! Section-aware assembler front end. The pipeline runs in this order:
 //!
-//!   m4 expansion -> lexer -> parser -> encoder -> linker.
+//!   m4 expansion -> statements -> lexer -> parser -> encoder -> linker.
 //!
 //! This front end handles hosted CPSC 355 source (sections, libc, syscalls).
 //! The legacy single-pass `crate::assembler` still handles bare-metal source;
@@ -18,3 +18,4 @@ pub mod names;
 pub mod parser;
 pub mod pipeline;
 pub mod sections;
+pub mod statements;

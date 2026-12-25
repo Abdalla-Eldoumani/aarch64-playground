@@ -60,4 +60,11 @@ describe("buildDisassembly", () => {
     expect(rows[9].text).toBe("mov     count_r, 5");
     expect(rows[12]).toMatchObject({ address: BASE + 0x30, text: "ret" });
   });
+
+  it("shows each instruction of a line that holds several as its own statement", () => {
+    const source = "main:   mov x0, 1 ; add x0, x0, 2 ; ret // three";
+    const map = parseLineMap([BASE, 1, BASE + 4, 1, BASE + 8, 1], [BASE, 9, 18, BASE + 4, 21, 34, BASE + 8, 37, 40]);
+    const texts = buildDisassembly({ base: BASE, count: 3, codeBytes: new Uint8Array(12), source, map }).map((row) => row.text);
+    expect(texts).toEqual(["mov x0, 1", "add x0, x0, 2", "ret"]);
+  });
 });

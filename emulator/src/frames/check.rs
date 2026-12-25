@@ -6,7 +6,7 @@
 //! names, worded by the web.
 
 use super::layout::{frame_layout, line_at, FrameLayout, NamedSlot};
-use crate::frontend::pipeline::assemble_hosted;
+use crate::frontend::pipeline::{assemble_hosted, LinkedImage};
 use crate::hosted::HostTable;
 use crate::memory::Memory;
 
@@ -101,15 +101,18 @@ pub fn check(layout: &FrameLayout, lines: &[(u64, u32)]) -> FrameCheck {
 /// assemble first, with the layout's name table. Empty when the program
 /// does not assemble or is bare metal, which has no layout.
 pub fn check_source(source: &str, host: &HostTable) -> (FrameCheck, Vec<String>) {
-    let Some(image) = crate::detect_hosted_mode(source).then(|| assemble_hosted(source, host).ok()).flatten() else {
-        return Default::default();
-    };
+    let image = crate::detect_hosted_mode(source).then(|| assemble_hosted(source, host).ok()).flatten();
+    image.map_or_else(Default::default, |image| check_image(source, &image))
+}
+
+/// The same for a program that is built already.
+pub fn check_image(source: &str, image: &LinkedImage) -> (FrameCheck, Vec<String>) {
     let mut mem = Memory::new();
     for (at, bytes) in &image.writes {
         if mem.write_bytes(*at, bytes).is_err() {
             return Default::default();
         }
     }
-    let layout = frame_layout(source, &image, &mem);
+    let layout = frame_layout(source, image, &mem);
     (check(&layout, &image.line_map), layout.names)
 }

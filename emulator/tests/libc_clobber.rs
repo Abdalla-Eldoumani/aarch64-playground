@@ -4,7 +4,7 @@
 //! across a call is lost. Using such a value earns one note; saving or
 //! copying it is not a use, so the note waits for the read that is.
 
-use aarch64_emulator::{clobber_note_lines, host_call_context};
+use aarch64_emulator::host_call_context;
 use aarch64_emulator::cpu::{Cpu, READ_BY_CALL, READ_BY_INSTRUCTION, READ_BY_MAIN_RETURN};
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
 use aarch64_emulator::registers::{CLOBBER_NZCV, CLOBBER_PATTERN, FLAGS_CODE};
@@ -21,13 +21,13 @@ fn run(src: &str) -> (Cpu, Vec<u32>) {
     (cpu, map)
 }
 
-/// The notes as the web receives them: one `[register, read_by,
-/// call_line, read_line]` row each, `xN` as N, the flags as 31, and `dN`
-/// as 32 + N.
+/// The notes with their two pcs as editor lines, 0 for none: one
+/// `[register, read_by, call_line, read_line]` row each, `xN` as N, the flags
+/// as 31, and `dN` as 32 + N.
 fn notes(cpu: &mut Cpu, map: &[u32]) -> Vec<[u32; 4]> {
-    let mut rows = cpu.take_clobber_notes();
-    clobber_note_lines(&mut rows, map);
-    rows.as_chunks::<4>().0.to_vec()
+    let line = |pc| map.as_chunks::<2>().0.iter().find(|pair| pair[0] == pc).map_or(0, |pair| pair[1]);
+    let rows = cpu.take_clobber_notes();
+    rows.as_chunks::<4>().0.iter().map(|&[reg, by, call, read]| [reg, by, line(call), line(read)]).collect()
 }
 
 /// x9 holds 42 across a printf and is printed on both sides of it. The

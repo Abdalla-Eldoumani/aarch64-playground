@@ -1,0 +1,1014 @@
+| nop ; b skip
+| mov w0, 2
+| skip:
+> exit 1
+
+| nop ; b done
+> exit 1, comment 10.1
+
+| nop ; bl nowhere
+> exit 1, comment 10.1
+
+| nop ; bl helper
+> exit 7
+
+| nop ; mov w0, N
+| N = 7
+> exit 7
+
+| nop ; mov w0, N
+> exit 1, comment 10.1
+
+| nop ; b there
+| nop ; there: mov w0, 7
+> exit 7
+
+| nop ; b there
+| nop ; there: the end
+> exit 1, comment 10.1 11.1
+
+| nop ; ad x0, x0, 1
+> exit 1, comment 10.1
+
+| nop ; add x0, x0, one
+> exit 1, comment 10.1
+
+| nop ; add x32, x0, 1
+> exit 1, comment 10.1
+
+| nop ; mvo w0, 7
+> exit 1, comment 10.1
+
+| nop ; add x0 x0 1
+> exit 1, comment 10.1
+
+| nop ; add x0, x0, 1.
+> exit 1, comment 10.1
+
+| nop ; ret.
+> exit 1, comment 10.1
+
+| nop ; done:
+> exit 1
+
+| nop ; note: this is it
+> exit 1, comment 10.1
+
+| b 1f ; mov w0, 2 ; 1: nop
+> exit 1
+
+| nop ; a1: b1: mov w0, 7
+> exit 7
+
+| nop ; main:
+> exit 1, comment 10.1
+
+| nop ; .word 0xd503201f
+> exit 1
+
+| nop ; .data ; .byte 1 ; .text
+> exit 1
+
+| nop ; ...
+> exit 1, comment 10.1
+
+| nop ; .balign 4
+> exit 1
+
+| nop ; .global helper
+> exit 1
+
+| nop ; cnt .req w0
+| mov cnt, 7
+> exit 7
+
+| nop ; cnt .req w0 ; mov cnt, 7
+> exit 7
+
+m define(seven, `mov w0, 7')
+| nop ; seven
+> exit 7
+
+m define(seti, `mov w0, $1')
+| nop ; seti(7)
+> exit 7
+
+m define(i_r, w0)
+| nop ; mov i_r, 7
+> exit 7
+
+m define(two, `mov w0, 2 ; add w0, w0, 5')
+| two
+> exit 7
+
+m define(two, `mov w0, 2 ; add w0, w0, 5')
+| two ; mov w0, 9
+> exit 9
+
+m define(two, `mov w0, 2 ; the count')
+| two
+> exit 2, comment 11.1
+
+m define(f, `$1, $2')
+| f(mov w0, 1 ; mov w0, 7)
+> exit 1, comment 11.1
+
+m define(two, mov w0 ; nop)
+| two
+> refused 11: comma expected between operands at operand 2 -- `mov w0'
+
+m define(i_r, w0 ; the counter)
+| mov i_r, 7
+> refused 11: comma expected between operands at operand 2 -- `mov w0'
+
+m define(i_r, w0) ; the counter
+| mov i_r, 7
+> exit 7, comment 1.1
+
+m define(i_r, w0) ; K = 5
+| nop
+> exit 1
+
+| nop ; define(k_r, w0)
+| mov k_r, 7
+> exit 7
+
+| nop ; define the loop
+> exit 1, comment 10.1
+
+| nop ; dnl a note
+| mov w0, 7
+> exit 7
+
+| nop ; mov w0, 7 dnl a note
+| nop
+> exit 1, comment 10.1
+
+| nop dnl a note ; mov w0, 7
+> refused 10: unexpected characters following instruction -- `nop ldp x29,x30,[sp],16'
+
+m define(`later', `dnl')
+| nop ; later
+| mov w0, 7
+> exit 7
+
+| nop ; `mov w0, 7'
+> exit 7
+
+| nop ; the `loop' part
+> exit 1, comment 10.1
+
+m define(i_r, w0)
+| nop ; # mov i_r, 7
+> exit 1
+
+| nop ; # mov w0, 7
+> exit 1
+
+| nop ; #mov w0, 7
+> exit 1
+
+| # note ; mov w0, 7
+> exit 1
+
+| l1: # note ; mov w0, 7
+> exit 1
+
+| nop ; mov w0, #7
+> exit 7
+
+| nop ; mov w0, 7 # seven
+> exit 1, comment 10.1
+
+| nop ; .data ; .string "a;b" ; .text ; mov w0, 7
+> exit 7
+
+| nop ; .data ; .string "a//b" ; .text ; mov w0, 7
+> exit 7
+
+| nop ; .data ; .string "a/*b" ; .text ; mov w0, 7
+> exit 7
+
+| mov w1, ';' ; mov w0, 7
+> exit 7
+
+| nop ; don't do it ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; "mov w0, 7"
+> exit 1, comment 10.1
+
+| nop ; /* a note */ mov w0, 7
+> exit 7
+
+| nop ; /* a note
+|  more */ mov w0, 7
+> exit 7
+
+| nop /* a ; mov w0, 7 */
+> exit 1
+
+| nop /* a
+|  ; */ ; mov w0, 7
+> exit 7
+
+| nop ; mov/**/w0, 7
+> exit 7
+
+| nop // a ; mov w0, 7
+> exit 1
+
+| nop ; mov w0, 7 // seven ; mov w0, 8
+> exit 7
+
+| nop ; ; mov w0, 7
+> exit 7
+
+| nop ;; mov w0, 7
+> exit 7
+
+| ;;; words
+> exit 1, comment 10.3
+
+| ; mov w0, 7
+> exit 7
+
+| ; set up the frame
+> exit 1, comment 10.1
+
+| ;
+> exit 1
+
+| ; ------------------
+> exit 1, comment 10.1
+
+| ; ==================
+> exit 1, comment 10.1
+
+| ; *****
+> exit 1, comment 10.1
+
+| mov w0, 3 ; add w0, w0, 4 ; seven now
+> exit 7, comment 10.2
+
+| nop ; seven now ; mov w0, 7
+> exit 1, comment 10.1
+
+| mov w0, 3 ; add w0, w0, 2 ; add w0, w0, 2
+> exit 7
+
+| l1: ; mov w0, 7
+> exit 7
+
+| nop ; b skip
+| skip:
+> exit 1
+
+| nop ; ret
+> exit 1
+
+| nop ; ret to caller
+> exit 1, comment 10.1
+
+| nop ; add x0, x0, 1 to the count
+> exit 1, comment 10.1
+
+| nop ; add one to the count
+> exit 1, comment 10.1
+
+| nop ; return
+> exit 1, comment 10.1
+
+| nop ; return 0
+> exit 1, comment 10.1
+
+| nop ; nop
+> exit 1
+
+| nop ; nop here
+> exit 1, comment 10.1
+
+| nop ; br
+> exit 1, comment 10.1
+
+| nop ; cmp a, b
+> exit 1, comment 10.1
+
+| nop ; b
+> exit 1, comment 10.1
+
+| nop ; b b
+> exit 1, comment 10.1
+
+| nop ; b loop again
+> exit 1, comment 10.1
+
+| nop ; mov x1 to x0
+> exit 1, comment 10.1
+
+| nop ; sub
+> exit 1, comment 10.1
+
+| mov x8, 93 ; svc 0
+> exit 1
+
+| nop ; beq else
+> exit 1, comment 10.1
+
+| nop ; ldr w0, val
+> exit 9
+
+| nop ; x0 = 5
+> exit 1
+
+| nop ; x0 = x1 + x2
+> exit 1, comment 10.1
+
+| nop ; x0 = x1 + 1
+> exit 1
+
+| nop ; w0 = w0 + 1
+> exit 1, comment 10.1
+
+| nop ; i = 0
+> exit 1
+
+| nop ; i = i + 1
+> exit 1, comment 10.1
+
+| nop ; i = i + 1
+| nop ; i = i + 1
+> exit 1, comment 10.1 11.1
+
+| nop ; i = 0
+| mov w0, i ; i = i + 1
+| mov w0, i
+> exit 1
+
+| nop ; sum = a + b
+> exit 1, comment 10.1
+
+| nop ; sum = a * b
+> exit 1, comment 10.1
+
+| nop ; sum = a
+> exit 1
+
+| nop ; i++
+> exit 1, comment 10.1
+
+| nop ; i += 1
+> exit 1, comment 10.1
+
+| nop ; a[i] = 5
+> exit 1, comment 10.1
+
+| nop ; *p = 5
+> exit 1, comment 10.1
+
+| nop ; x = y == z
+> exit 1
+
+| nop ; i == 0
+> exit 1
+
+| nop ; i = 0;
+> exit 1
+
+| nop ; if (x > 0) {
+> exit 1, comment 10.1
+
+| nop ; {
+> exit 1, comment 10.1
+
+| nop ; for (i = 0; i < 10; i++)
+> exit 1, comment 10.1
+
+| nop ; while (i < 10)
+> exit 1, comment 10.1
+
+| nop ; printf("%d", x)
+> exit 1, comment 10.1
+
+| nop ; x -> y
+> exit 1, comment 10.1
+
+| nop ; 42
+> exit 1, comment 10.1
+
+| nop ; 1. first
+> exit 1, comment 10.1
+
+| nop ; 1) first
+> exit 1, comment 10.1
+
+| nop ; (a)
+> exit 1, comment 10.1
+
+| nop ; - done
+> exit 1, comment 10.1
+
+| nop ; !
+> exit 1, comment 10.1
+
+| nop ; @ x
+> exit 1, comment 10.1
+
+| nop ; $5
+> exit 1, comment 10.1
+
+| nop ; = 5
+> exit 1, comment 10.1
+
+| nop ; : x
+> exit 1, comment 10.1
+
+d one:    .word 1 ; the first
+| nop
+> exit 1, comment 3.1
+
+d one:    .word 1 ; .word 7
+| ldr x9, =one ; ldr w0, [x9, 4]
+> exit 7
+
+d one:    .word 1 ; two: .word 7
+| nop
+> exit 1
+
+| nop ; N = 9
+| N = 7
+| mov w0, N
+> exit 7
+
+| N = 7
+| nop ; N = 9
+| mov w0, N
+> exit 9
+
+| nop ;   
+> exit 1
+
+| nop ;
+> exit 1
+
+| nop ; i == 7
+| mov w0, i
+> exit 7
+
+| nop ; i == 0
+| nop ; i == 0
+> exit 1, comment 11.1
+
+| nop ; i == 0
+| nop ; i = 1
+> exit 1, comment 11.1
+
+| nop ; i = 0
+| nop ; i == 1
+> exit 1, comment 11.1
+
+| nop ; x0 == 0
+> exit 1
+
+| nop ; x0 == 0
+| nop ; x0 == 0
+> exit 1, comment 11.1
+
+| nop ; x0 == x1
+> exit 1
+
+| nop ; x0 == x1
+| nop ; x0 == x1
+> exit 1, comment 11.1
+
+| nop ; i == n - 1
+> exit 1
+
+| nop ; i === 0
+> exit 1, comment 10.1
+
+| nop ; i = = 0
+> exit 1
+
+| nop ; i =
+> exit 1, comment 10.1
+
+| nop ; i ==
+> exit 1, comment 10.1
+
+| nop ; i = the count
+> exit 1, comment 10.1
+
+| nop ; i = 5 the count
+> exit 1, comment 10.1
+
+| nop ; x0 = 5
+| mov x0, 3
+| mov x1, x0
+| mov x0, x1
+> exit 3
+
+| nop ; x0 = x1
+> exit 1
+
+| nop ; x0 = x1
+| nop ; x0 = x1
+> exit 1
+
+| nop ; x0 = x1
+| nop ; x1 = x0
+> exit 1, comment 11.1
+
+| nop ; x0 = x1 - 1
+| nop ; x0 = x1 - 1
+| nop ; x0 = x1 - 1
+> exit 1
+
+| nop ; x0 = val
+> exit 1
+
+| nop ; val = 5
+> exit 1, comment 10.1
+
+| nop ; val = val + 1
+> exit 1, comment 10.1
+
+| nop ; fp = sp
+> exit 1
+
+| nop ; main = 5
+> exit 1, comment 10.1
+
+| nop ; x = 'a'
+> exit 1
+
+| nop ; x = 0x10 | 1
+> exit 1
+
+| nop ; x = a[i]
+> exit 1, comment 10.1
+
+| nop ; x = f(1)
+> exit 1, comment 10.1
+
+| nop ; x = 1.5
+> exit 1, comment 10.1
+
+| nop ; x = -1
+> exit 1
+
+| nop ; x = y; y = x
+> exit 1, comment 10.2
+
+| nop ; tmp = a; a = b; b = tmp
+> exit 1, comment 10.3
+
+| nop ; x := 5
+> exit 1, comment 10.1
+
+| nop ; x <- 5
+> exit 1, comment 10.1
+
+| nop ; x: 5
+> exit 1, comment 10.1
+
+| nop ; x : nop
+> exit 1
+
+| nop ; note : text
+> exit 1, comment 10.1
+
+| nop ; TODO: fix
+> exit 1, comment 10.1
+
+| nop ; TODO:
+> exit 1
+
+| nop ; step 1:
+> exit 1, comment 10.1
+
+| nop ; 1:
+> exit 1
+
+| nop ; 1: load
+> exit 1, comment 10.1
+
+| nop ; sp + 16
+> exit 1, comment 10.1
+
+| nop ; fp
+> exit 1, comment 10.1
+
+| nop ; a.out
+> exit 1, comment 10.1
+
+| nop ; .rodata
+> exit 1, comment 10.1
+
+| nop ; .section .rodata ; .string "a;b" ; .text ; mov w0, 7
+> exit 7
+
+| nop
+> exit 1
+
+| mov w0, 0 ; movk w0, 7
+> exit 7
+
+| nop ; and x0, x0, 0xf
+> exit 1
+
+| nop ; and x0, x1
+> exit 1, comment 10.1
+
+| nop ; tst w0, 1
+> exit 1
+
+| cmp w0, 1 ; cset w0, eq ; add w0, w0, 6
+> exit 7
+
+| mov w0, 7 ; bl exit
+> exit 7
+
+| nop ; add x0, x0, 99999999
+> exit 1, comment 10.1
+
+| nop ; add x0, x0, N
+| N = 99999999
+> exit 1, comment 10.1
+
+| nop ; tbz x0, 64, helper
+> exit 1, comment 10.1
+
+| nop ; add sp, sp, x1, lsl 2, 3
+> exit 1, comment 10.1
+
+| frob x1 ; mov w0, 7
+> refused 10: unknown mnemonic `frob' -- `frob x1'
+
+| frob x1 ; the note
+> refused 10: unknown mnemonic `frob' -- `frob x1'
+
+| 	nop	;	mov	w0,	7
+> exit 7
+
+| nop;mov w0,7;// x
+> exit 7
+
+| ldr w0, [x9 ; ]
+> refused 10: ']' expected at operand 2 -- `ldr w0,[x9'
+
+| ldr w0, =7 ; nop
+> exit 7
+
+| ldr x9, =val ; ldr w0, [x9]
+> exit 9
+
+| ldr w0, =70000 ; ldr w1, =70000 ; sub w0, w0, w1
+> exit 0
+
+| cnt .req w0 ; mov cnt, 7
+> exit 7
+
+| nop ; mov cnt, 7 ; cnt .req w0
+> exit 1, comment 10.1
+
+| mov w1, 3 ; 1: add w0, w0, 2 ; subs w1, w1, 1 ; b.ne 1b
+> exit 7
+
+| 1: nop ; 1: nop ; b 1f ; 1: mov w0, 7
+> exit 7
+
+| nop ; first // second
+> exit 1, comment 10.1
+
+| nop ; first /* second
+|  third */ mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; l9: # mov w0, 7
+> exit 1
+
+| nop ; #7
+> exit 1
+
+m define(one, `x0, x0, 1')
+| nop ; add one
+> exit 2
+
+m define(count, w19)
+| nop ; the count
+> exit 1, comment 11.1
+
+m define(two, `mov w0, 2 // a ; b')
+| two
+> exit 2
+
+m define(two, `mov w0, 2
+m         mov w1, 3')
+| two ; mov w0, 9
+> exit 9
+
+| nop ; shift the loop
+> exit 1, comment 10.1
+
+| nop ; len of x
+> exit 1, comment 10.1
+
+| nop ; index i
+> exit 1, comment 10.1
+
+| nop ; format %d
+> exit 1, comment 10.1
+
+| nop ; include the header
+> exit 1, comment 10.1
+
+| nop ; incr i
+> exit 1, comment 10.1
+
+| nop ; fmov d0, 1.0
+> exit 1
+
+| nop ; ret x30
+> exit 1
+
+| nop ; ret;
+> exit 1
+
+| nop ; b nowhere ; .data
+| nop ; mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; .data
+| add w0, w0, 1
+| nop ; add w0, w0, 5
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; .data
+| nop ; b neither ; .bss
+| nop ; mov w0, 7
+> exit 7, comment 10.1 11.1
+
+| nop ; b nowhere ; .data
+| nop ; mov w0, 7
+| .data ; .word 5
+| .text ; add w0, w0, 1
+> exit 8, comment 10.1
+
+| nop ; b nowhere ; here: nop
+| here: mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; here: nop
+| nop ; here: mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; here: mov w0, 7
+| nop ; b nowhere ; here: nop
+> exit 7, comment 11.1
+
+| nop ; b nowhere ; here: mov w0, 7
+| nop ; b here
+| mov w0, 3
+> exit 3, comment 10.1 11.1
+
+| nop ; b nowhere ; i == 3
+| nop ; i = 7
+| nop ; mov w0, i
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; i = 3
+| nop ; mov w0, i
+| mov w1, 2
+> exit 1, comment 10.1 11.1
+
+| nop ; b nowhere ; t_r .req w1
+| nop ; t_r .req w0
+| mov t_r, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; t_r .req w0
+| nop ; mov t_r, 7
+> exit 1, comment 10.1 11.1
+
+| nop ; b nowhere ; .end
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; b nowhere ; .end
+| nop ; mov w0, 7
+| nop ; b neither
+> exit 7, comment 10.1 12.1
+
+| nop ; b nowhere ; .equ n, 3
+| nop ; mov w0, n
+> exit 1, comment 10.1 11.1
+
+| nop ; b two_l ; one_l: nop
+| nop ; b one_l ; two_l: nop
+> exit 1
+
+| nop ; b nowhere ; one_l: nop
+| nop ; b one_l ; two_l: nop
+| nop ; b two_l
+| mov w0, 2
+> exit 2, comment 10.1 11.1 12.1
+
+| nop ; b nowhere ; twice: nop
+| nop ; twice: add w0, w0, 1
+| nop ; twice: add w0, w0, 2
+> exit 2, comment 10.1 12.1
+
+| nop ; total = a * b
+| nop ; mean = total / 2
+| mov w0, 7
+> exit 7, comment 10.1 11.1
+
+| nop ; b nowhere ; n = 1
+| nop ; mov w0, 3 + n
+> exit 1, comment 10.1 11.1
+
+| nop ; b nowhere ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; mov w0, 4 ; b nowhere ; mov w0, 7 ; mov w0, 8
+> exit 4, comment 10.2
+
+| nop ; the count ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; helper: nop ; mov w0, 7
+> exit 1, comment 10.1
+
+| nop ; t_r .req w0
+| mov t_r, 7
+> exit 7
+
+| nop ; t_r .REQ w0
+| mov t_r, 7
+> refused 11: expected a register or register list at operand 1 -- `mov t_r,7'
+
+| ldp x29, x30, [sp], 16 ; ret ; .end
+| this is no statement ; nor this
+> exit 1
+
+| nop ; here: mov w0, 3
+| here: mov w0, 7
+> exit 7, comment 10.1
+
+| here: mov w0, 7
+| nop ; here: mov w0, 3
+> exit 7, comment 11.1
+
+| nop ; count: mov w0, 3
+| count = 7
+| mov w0, count
+> exit 7, comment 10.1
+
+| here:
+| here: mov w0, 7
+> exit 7
+
+| nop ; here: ; here: mov w0, 7
+> exit 7
+
+| here: here: mov w0, 7
+> exit 7
+
+| here: nop
+| nop ; here: mov w0, 7
+> exit 1, comment 11.1
+
+| nop ; y = m * x + b
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; address = base + i * 4
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; total = a + b + c
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; y = m * x + b
+| mov w0, y
+| m = 2 ; x = 3 ; b = 1
+> exit 7
+
+| nop ; y = m * x + b
+| mov w0, 7
+| m = 2 ; x = 3
+> exit 7
+
+| nop ; y = b + 1
+| mov w0, 7
+> exit 7
+
+| nop ; y = a * b
+| nop ; z = y
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; y = -m + b
+| mov w0, 7
+> exit 7, comment 10.1
+
+| nop ; y = (m == x) + b
+| mov w0, 7
+> exit 7
+
+| nop ; x0 = x1
+| add x0, x0, 6
+> exit 7
+
+| nop ; i = j
+| nop ; mov w1, i
+| mov w0, 7
+> exit 7, comment 11.1
+
+| nop ; i = j
+| mov w1, i
+| mov w0, 7
+> refused 11: undefined symbol j used as an immediate value
+
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; b nowhere
+| nop ; mov w0, 7
+> exit 7, comment 10.1 11.1 12.1 13.1 14.1 15.1 16.1 17.1 18.1 19.1 20.1 21.1 22.1 23.1
+
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; b 1b
+| nop ; mov w0, 7
+> exit 7, comment 10.1 11.1 12.1 13.1 14.1 15.1 16.1 17.1 18.1 19.1 20.1 21.1 22.1 23.1
+
+| mov w0, ';' ; add w0, w0, 1
+> exit 60
+
+| nop ; adr x2, there
+| nop ; and ; .data
+| there: nop
+| nop ; mov w0, 7
+> exit 7, comment 11.1
+
+| nop ; b there
+| mov w0, 2
+| nop ; b nowhere ; .data
+| nop ; there: add w0, w0, 6
+> exit 7, comment 12.1
+
+| nop ; b 1f
+| mov w0, 2
+| nop ; b nowhere ; .data
+| nop ; 1: add w0, w0, 6
+> exit 7, comment 12.1
+
+| nop ; b nowhere ; .data ; nop
+| nop ; mov w0, 7 ; b neither ; .bss
+| nop ; add w0, w0, 1
+> exit 8, comment 10.1 11.2
+
+| nop ; b nowhere ; i == 3
+| i = 7
+| mov w0, i
+> exit 7, comment 10.1
+
+| nop ; y = 5 == a + 8
+| mov w0, 7
+| add w0, w0, y
+> exit 7
+
+| nop ; y = !(a + 8)
+| mov w0, 7
+| add w0, w0, y
+> exit 7
+
+| nop ; adr x2, there ; .balign 4
+| nop ; and ; .data
+| there: nop
+| nop ; mov w0, 7
+> exit 7, comment 11.1

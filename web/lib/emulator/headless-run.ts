@@ -7,7 +7,7 @@
  * `runToPause` stops a frame exercise's program where its frame is to be drawn.
  */
 
-import { wipedFault } from "@/lib/emulator/clobber-note";
+import { placeOf, wipedFault } from "@/lib/emulator/clobber-note";
 import type { EmulatorInstance } from "@/lib/emulator/emulator";
 import type { FrameNote, HiddenRunOutcome } from "@/lib/content/exercise-checker";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
@@ -324,7 +324,16 @@ async function runOnce(
   const returnedFromMain = finished && BigInt(machine.getPc()) === returnAddress;
   return {
     assembleError: null,
-    error: error && serverLast(wipedFault(error, errorLine, machine.takeClobberNotes(), ws)?.error ?? error),
+    error:
+      error &&
+      serverLast(
+        wipedFault(
+          error,
+          machine.getPc(),
+          machine.takeClobberNotes(),
+          placeOf(parseLineMap(machine.getLineMap(), loaded.statements), ws),
+        )?.error ?? error,
+      ),
     errorLine,
     finished,
     stdout: machine.takeStdout(),

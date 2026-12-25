@@ -23,7 +23,8 @@ use serde::Serialize;
 #[allow(unused_imports)]
 use cpu::{Cpu, StepOutcome};
 use frontend::directives::{DIRECTIVES, DIRECTIVES_DETECTED_ANYWHERE};
-use frontend::m4::opens_with;
+use frontend::m4::{self, opens_with};
+use frontend::statements::Semicolon;
 
 /// Decide whether the source uses the hosted cpsc 355 feature set
 /// (sections, `.global main`, libc BLs, m4 defines). The bare-metal
@@ -31,7 +32,9 @@ use frontend::m4::opens_with;
 /// path. Single source of truth: TypeScript callers go through the
 /// wasm-bindgen wrapper rather than maintaining their own list.
 pub fn detect_hosted_mode(source: &str) -> bool {
-    // Strip //, ; and # comments so fragments inside them don't trigger.
+    // Strip // and # comments, and what follows a `;`, so fragments inside
+    // them don't trigger. That text counts only where it is a statement of
+    // the hosted set, below.
     let clean: String = source
         .lines()
         .map(|l| {
@@ -59,6 +62,7 @@ pub fn detect_hosted_mode(source: &str) -> bool {
     if anywhere.iter().any(|directive| lower.contains(directive))
         || lower.contains("define(")
         || lower.lines().any(|line| as_statement.iter().any(|directive| opens_with(line, directive)))
+        || source.contains(';') && source.lines().any(|line| m4::statements_on(line).skip(1).any(is_hosted_statement))
     {
         return true;
     }
@@ -74,6 +78,16 @@ pub fn detect_hosted_mode(source: &str) -> bool {
         }
     }
     false
+}
+
+/// Whether a text after a `;` is a directive, a define or a call to a stub
+/// that detection reads, and no note with a word of theirs in it.
+fn is_hosted_statement(text: &str) -> bool {
+    let calls = |stub: &hosted::Stub| stub.callable && text.split_whitespace().eq(["bl", stub.name]);
+    let directive = DIRECTIVES.iter().any(|directive| opens_with(text, directive));
+    directive && frontend::statements::may_start(text)
+        || text.trim_start().starts_with("define(")
+        || hosted::STUBS[..hosted::ROWS_DETECTED_ANYWHERE].iter().any(calls)
 }
 
 /// Wasm-bindgen wrapper. The TS frontend imports this through the WASM
@@ -179,15 +193,6 @@ fn line_at(line_map: &[u32], pc: u64) -> Option<u32> {
         .iter()
         .find(|pair| pair[0] == target)
         .map(|pair| pair[1])
-}
-
-/// Turn the two pcs of each `Cpu::take_clobber_notes` row into the editor
-/// lines the web words the note from, 0 where the map has none.
-pub fn clobber_note_lines(rows: &mut [u32], line_map: &[u32]) {
-    for row in rows.as_chunks_mut::<4>().0 {
-        row[2] = line_at(line_map, u64::from(row[2])).unwrap_or(0);
-        row[3] = line_at(line_map, u64::from(row[3])).unwrap_or(0);
-    }
 }
 
 /// `call_card`'s header length, and its numbers per conversion: the
@@ -389,6 +394,7 @@ struct FrameCheckJs<'a> {
 enum LintJs<'a> {
     Lint(LintWarningJs),
     Frame(FrameCheckJs<'a>),
+    Semicolon { line: usize, column: usize, runs: bool },
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -422,7 +428,7 @@ struct HostCallJs {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct AssembleResultJs {
     success: bool,
     /// The refusal as a terminal prints it, and its line: what `mistake` has
@@ -431,24 +437,43 @@ struct AssembleResultJs {
     error_line: Option<usize>,
     instruction_count: usize,
     mistake: Option<mistake::Mistake>,
+    /// `[line, column, runs]` for the text after each `;` (`Semicolon`), left
+    /// out with the next for a program with none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    semicolons: Vec<u32>,
+    /// `[pc, start, end]` for each instruction of a line with a `;`: the
+    /// columns its text is on, from 1 in UTF-16 units, the end left out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    statements: Vec<u32>,
 }
 
-#[cfg(target_arch = "wasm32")]
-fn assembled(instruction_count: usize) -> JsValue {
-    let result = AssembleResultJs { success: true, error: None, error_line: None, instruction_count, mistake: None };
-    serde_wasm_bindgen::to_value(&result).unwrap()
+/// `Semicolon`s as the flat numbers the web reads.
+pub fn semicolon_numbers(semicolons: &[Semicolon]) -> Vec<u32> {
+    semicolons.iter().flat_map(|one| [one.line as u32, one.column as u32, u32::from(one.runs)]).collect()
 }
 
-#[cfg(target_arch = "wasm32")]
-fn refused(mistake: mistake::Mistake) -> JsValue {
-    let result = AssembleResultJs {
-        success: false,
-        error: Some(mistake.printed()),
-        error_line: Some(mistake.line),
-        instruction_count: 0,
-        mistake: Some(mistake),
-    };
-    serde_wasm_bindgen::to_value(&result).unwrap()
+/// `LinkedImage::on_the_line` in columns of the source, blanks left out.
+pub fn statement_columns(source: &str, line_map: &[(u64, u32)], on_the_line: &[(u64, std::ops::Range<usize>)]) -> Vec<u32> {
+    if on_the_line.is_empty() {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = source.lines().collect();
+    let units = |text: &str| text.encode_utf16().count() as u32;
+    let mut out = Vec::with_capacity(on_the_line.len() * 3);
+    // The line, and how much of it is counted: a line can hold them all.
+    let mut counted = (0, 0, 0);
+    for (pc, place) in on_the_line {
+        let at = frames::layout::line_at(line_map, *pc) as usize;
+        let Some(line) = at.checked_sub(1).and_then(|at| lines.get(at)) else { continue };
+        if counted.0 != at || counted.1 > place.start {
+            counted = (at, 0, 0);
+        }
+        counted = (at, place.start, counted.2 + units(&line[counted.1..place.start]));
+        let text = &line[place.clone()];
+        let start = counted.2 + units(text) - units(text.trim_start()) + 1;
+        out.extend([*pc as u32, start, start + units(text.trim())]);
+    }
+    out
 }
 
 /// The D view of the register file, as `get_fp_registers` hands it to
@@ -507,40 +532,50 @@ impl Emulator {
         // web layer falls back to the legacy line-count heuristic.
         self.line_map.clear();
         self.frame_layout = Default::default();
-        if detect_hosted_mode(source) {
+        let mut result = AssembleResultJs::default();
+        let built = if detect_hosted_mode(source) {
             self.cpu.reset();
-            match frontend::pipeline::assemble_hosted(source, &self.cpu.host) {
-                Ok(image) => {
-                    let count = image.instruction_count;
-                    self.line_map = flatten_line_map(&image.line_map);
-                    match self.cpu.load_linked_image_with_args(&image, args) {
-                        Ok(()) => {
-                            self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
-                            assembled(count)
-                        }
-                        Err(e) => serde_wasm_bindgen::to_value(&AssembleResultJs {
-                            success: false,
-                            error: Some(e.to_string()),
-                            error_line: None,
-                            instruction_count: 0,
-                            mistake: None,
-                        })
-                        .unwrap(),
-                    }
-                }
-                Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
-            }
+            self.load_hosted(source, args, &mut result)
         } else {
-            match assembler::assemble_bare(source) {
-                Ok(code) => {
-                    let count = code.len();
-                    self.cpu.reset();
-                    self.cpu.load_program(&code);
-                    assembled(count)
-                }
-                Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
-            }
+            self.load_bare(source, &mut result)
+        };
+        if let Err(e) = built {
+            let mistake = mistake::read(source, &self.cpu.host, e);
+            (result.error, result.error_line) = (Some(mistake.printed()), Some(mistake.line));
+            result.mistake = Some(mistake);
         }
+        serde_wasm_bindgen::to_value(&result).unwrap()
+    }
+
+    /// Build and load a hosted program. What the build refuses is for
+    /// `mistake` to word.
+    fn load_hosted(&mut self, source: &str, args: &[&str], result: &mut AssembleResultJs) -> Result<(), errors::EmuError> {
+        let built = frontend::pipeline::build_hosted(source, &self.cpu.host, false)?;
+        result.semicolons = semicolon_numbers(&built.semicolons);
+        let image = built.image?;
+        self.line_map = flatten_line_map(&image.line_map);
+        result.statements = statement_columns(source, &image.line_map, &image.on_the_line);
+        match self.cpu.load_linked_image_with_args(&image, args) {
+            Ok(()) => {
+                self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
+                (result.success, result.instruction_count) = (true, image.instruction_count);
+            }
+            Err(e) => result.error = Some(e.to_string()),
+        }
+        Ok(())
+    }
+
+    /// The same for a bare-metal program.
+    fn load_bare(&mut self, source: &str, result: &mut AssembleResultJs) -> Result<(), errors::EmuError> {
+        let built = assembler::build_bare(source, false)?;
+        result.semicolons = semicolon_numbers(&built.semicolons);
+        let code = built.code?;
+        self.line_map = flatten_line_map(&built.line_map);
+        result.statements = statement_columns(source, &built.line_map, &built.on_the_line);
+        self.cpu.reset();
+        self.cpu.load_program(&code);
+        (result.success, result.instruction_count) = (true, code.len());
+        Ok(())
     }
 
     /// Resolve the editor line for a runtime stop. The calm-halt boundary
@@ -827,15 +862,27 @@ impl Emulator {
     /// Pre-assembly structural lint: advisory warnings, each with a line
     /// and a one-line remedy, as `{ line, message }`, then the playground's
     /// own frame check (`frames::check`, on a copy assembled aside) as
-    /// `FrameCheckJs` rows for the web to word. Never blocks assembling and
-    /// touches no machine state.
+    /// `FrameCheckJs` rows for the web to word, and what became of the text
+    /// after each `;` as `{ line, column, runs }`, as many as there may be
+    /// warnings. Never blocks assembling and touches no machine state.
     pub fn lint_source(&self, source: &str) -> JsValue {
-        let (check, names) = frames::check::check_source(source, &self.cpu.host);
+        let read = if detect_hosted_mode(source) {
+            frontend::pipeline::build_hosted(source, &self.cpu.host, true)
+                .map(|built| (built.program, built.semicolons, built.image.ok()))
+        } else {
+            assembler::build_bare(source, true).map(|built| (built.program, built.semicolons, None))
+        };
+        // The assemble that follows reports what m4 refuses.
+        let Ok((program, semicolons, image)) = read else {
+            return serde_wasm_bindgen::to_value(&[(); 0]).unwrap();
+        };
+        let (check, names) = image.map_or_else(Default::default, |image| frames::check::check_image(source, &image));
         let name = |i: Option<u32>| i.and_then(|i| names.get(i as usize)).map_or("", String::as_str);
         let slot = |s: Option<frames::layout::NamedSlot>| s.map_or([0.0; 2], |s| [s.offset as f64, f64::from(s.width)]);
-        let rows: Vec<LintJs> = frontend::lint::lint(source)
+        let rows: Vec<LintJs> = frontend::lint::lint_program(source, &program, &semicolons)
             .into_iter()
             .map(|w| LintJs::Lint(LintWarningJs { line: w.line, message: w.message }))
+            .chain(semicolons.iter().take(frontend::lint::MAX_WARNINGS).map(|&Semicolon { line, column, runs }| LintJs::Semicolon { line, column, runs }))
             .chain(check.findings.into_iter().map(|f| {
                 let ([a, b], [c, d]) = (slot(f.first), slot(f.second));
                 LintJs::Frame(FrameCheckJs {
@@ -922,12 +969,11 @@ impl Emulator {
     }
 
     /// The caller-saved registers the program read after a library call
-    /// overwrote them, as `[register, read_by, call_line, read_line]` rows
-    /// (see `Cpu::take_clobber_notes`), drained: each arrives once.
+    /// overwrote them, as `[register, read_by, call_pc, read_pc]` rows (see
+    /// `Cpu::take_clobber_notes`), drained: each arrives once. A line can
+    /// hold several instructions, so the rows name addresses.
     pub fn take_clobber_notes(&mut self) -> Vec<u32> {
-        let mut rows = self.cpu.take_clobber_notes();
-        clobber_note_lines(&mut rows, &self.line_map);
-        rows
+        self.cpu.take_clobber_notes()
     }
 
     /// The printf or scanf call the last step ran, as the numbers
@@ -1269,6 +1315,16 @@ mod hosted_mode_tests {
         assert!(!detect_hosted_mode(src));
         let semi = "mov x0, 1 ; .global main is unrelated here\nsvc 0\n";
         assert!(!detect_hosted_mode(semi));
+    }
+
+    #[test]
+    fn a_statement_after_a_semicolon_counts_and_a_note_does_not() {
+        for hosted in ["; .data", "; .global main", "; define(i_r, w19)", ";bl printf", "; nop ; .balign 4"] {
+            assert!(detect_hosted_mode(&format!("_start: mov x0, 1 {hosted}\n")), "{hosted}");
+        }
+        for bare in ["; the .data section", "; bl atol", "; bl printf prints it", "; mov x1, 2", "// ; .data", "; # .data"] {
+            assert!(!detect_hosted_mode(&format!("_start: mov x0, 1 {bare}\n")), "{bare}");
+        }
     }
 
     #[test]

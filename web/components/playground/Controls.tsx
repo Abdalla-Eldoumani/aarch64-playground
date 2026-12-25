@@ -33,6 +33,8 @@ interface ControlsProps {
   onRunUntil?: (goal: StepGoal) => void;
   /** Why the last of those stopped, until the machine moves again. */
   stopReason?: string | null;
+  /** What the console says of an assemble, said here for a screen reader. */
+  assembleSaid?: string | null;
   onRun: () => void;
   onPause: () => void;
   onReset: () => void;
@@ -76,6 +78,7 @@ export function Controls({
   canStepBack,
   onRunUntil,
   stopReason,
+  assembleSaid,
   onRun,
   onPause,
   onReset,
@@ -275,7 +278,7 @@ export function Controls({
       {/* There before its words arrive: a status that mounts with them in it
           often goes unsaid. */}
       <p role="status" className={stop ? "min-w-0 break-words font-sans text-[12px] text-[var(--text-secondary)]" : "sr-only"}>
-        {stop}
+        {stop ?? assembleSaid}
       </p>
 
       {shown && (

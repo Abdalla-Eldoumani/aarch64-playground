@@ -146,6 +146,24 @@ export async function breakpoints(page) {
 export async function underlined(page) {
   return page.evaluate(() => ({ errors: document.querySelectorAll(".monaco-editor .squiggly-error").length, warnings: document.querySelectorAll(".monaco-editor .squiggly-warning").length }));
 }
+/** How many stretches of the open file are marked for the student to know, with nothing wrong. */
+export const noted = (page) => page.locator(".monaco-editor .squiggly-info").count();
+/** The text drawn in the colour of a comment, a line each. */
+export async function commentsDrawn(page) {
+  return page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement("i"));
+    probe.style.color = "var(--syntax-comment)";
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return [...document.querySelectorAll(".monaco-editor .view-line, pre[aria-hidden] > div")]
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map((line) => [...line.querySelectorAll("span")].filter((s) => !s.children.length && getComputedStyle(s).color === colour).map((s) => s.textContent).join("").replace(/\u00a0/g, " ").trim())
+      .filter(Boolean).join("\n");
+  });
+}
+/** The statement marked as next on a line that holds several, or nothing. */
+export const nextStatement = (page) => page.evaluate(() =>
+  [...document.querySelectorAll(".monaco-editor .current-statement, pre[aria-hidden] span[class*='--amber']")].map((s) => s.textContent).join("").replace(/\u00a0/g, " "));
 /** The web addresses in the open file that are shown as links. */
 export const links = (page) => page.locator(".monaco-editor .detected-link").allInnerTexts();
 /** The lines marked as not building. */

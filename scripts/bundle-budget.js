@@ -53,8 +53,10 @@ const ROUTES = [
     // long files stored once, room worked out before the write, and the other
     // tab's program: 216,730 B locally with all of it. Raised 150 B
     // (2026-12-24) for the seams that let the playground put two tabs' writes
-    // together and tell when an example is all gone: 216,893 B locally.
-    limit: 217_091,
+    // together and tell when an example is all gone: 216,893 B locally. Raised
+    // 1,249 B (2026-12-25) for telling the statements of a line with a `;` in
+    // it apart, in its colours, its step and its crash note: 218,140 B locally.
+    limit: 218_340,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -75,8 +77,9 @@ const ROUTES = [
     // `.fill`: 228.73 -> 228.81 kB in CI. Raised 1,424 B (2026-12-24) for the
     // code that puts two tabs' writes together, which now comes with the page
     // and not after it (1,204 B less then), to name its first write too:
-    // 231,075 -> 232,499 B locally, and 232,527 B with both.
-    limit: 232_710,
+    // 231,075 -> 232,499 B locally, and 232,527 B with both. Raised 1,250 B
+    // (2026-12-25) for the same statements as above: 233,750 B locally.
+    limit: 233_960,
   },
 ];
 

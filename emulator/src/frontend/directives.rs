@@ -326,7 +326,7 @@ pub(super) fn parse_directive(
             {
                 whole(&[body], ONE_NUMBER)?;
                 let body = stringify_tokens_space(body);
-                prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, original_line: line });
+                prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, for_good: false, original_line: line });
             }
             // `.equ SIZE = 5`
             [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, ..] => {

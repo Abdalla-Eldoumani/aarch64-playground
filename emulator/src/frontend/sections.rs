@@ -96,6 +96,8 @@ pub enum Item {
     SymbolAssignment {
         name: String,
         body: String,
+        /// Written with `==`, which GAS lets no other line change.
+        for_good: bool,
         original_line: usize,
     },
     /// Raw token slice for an instruction line, encoded later by the linker.
@@ -169,6 +171,9 @@ pub struct Program {
     pub order: Vec<(SectionKind, usize)>,
     /// The lines of m4's output where the files after the first start.
     pub file_starts: Vec<usize>,
+    /// Whether each of them came after a `;`, when the program has any: one
+    /// that is refused is a comment (`statements`).
+    pub tails: Vec<bool>,
     pub commons: Vec<Common>,
     /// Where each section's parts of the files after the first start:
     /// `start_file`'s items in it.
@@ -196,6 +201,7 @@ impl Program {
             sections: Vec::new(),
             order: Vec::new(),
             file_starts: Vec::new(),
+            tails: Vec::new(),
             commons: Vec::new(),
             parts: Default::default(),
             by_byte: HashSet::new(),

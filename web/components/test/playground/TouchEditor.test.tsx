@@ -3,9 +3,10 @@
 // and a text that no longer reaches those rows has to be taken as well.
 import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { TouchEditor } from "@/components/playground/TouchEditor";
+import { cloneElement } from "react";
+import { TouchEditor, type TouchEditorProps } from "@/components/playground/TouchEditor";
 import { KIND_CLASS } from "@/lib/asm/highlight-arm64";
-import type { AssemblyError } from "@/lib/emulator/use-emulator";
+import type { AssemblyError, LintWarning } from "@/lib/emulator/emulator-state";
 
 afterEach(cleanup);
 
@@ -21,8 +22,8 @@ const editorOf = (lines: string[], currentLine: number | null = null, errors: As
   />
 );
 
-function drawnAt(lines: string[], line: number): { text: string; classes: string[] } {
-  const { container } = render(editorOf(lines));
+function drawnAt(lines: string[], line: number, lintWarnings: LintWarning[] = []): { text: string; classes: string[] } {
+  const { container } = render(cloneElement(editorOf(lines), { lintWarnings }));
   const box = screen.getByLabelText("assembly source");
   box.scrollTop = line * 24;
   fireEvent.scroll(box);
@@ -67,6 +68,42 @@ it("keeps the code under the text when the machine steps to a line the text no l
   Object.defineProperty(screen.getByLabelText("assembly source"), "scrollTop", { get: () => 0, set: () => {} });
   rerender(editorOf(["ret"], 601));
   expect(container.querySelector("pre")?.style.transform).toBe("translate(0px, 12px)");
+});
+
+it("colours the text after a `;` as the assembler read it, and marks the statement that is next", () => {
+  const lines = ["main:   b done ; mov w0, 1", "        nop ; b done"];
+  const editor = (props: Partial<TouchEditorProps>) => (
+    <TouchEditor
+      value={lines.join("\n")}
+      onChange={() => {}}
+      currentLine={null}
+      breakpoints={new Set()}
+      onToggleBreakpoint={() => {}}
+      assemblyErrors={[]}
+      onDrop={() => {}}
+      {...props}
+    />
+  );
+  const { container, rerender } = render(editor({}));
+  const spans = (row: number) => [...container.querySelectorAll("pre > div")[row].querySelectorAll("span")];
+  const comment = (row: number) => spans(row).filter((span) => span.className === KIND_CLASS.comment).map((span) => span.textContent);
+  expect(comment(1)).toEqual([]);
+
+  rerender(editor({ lintWarnings: [{ line: 1, column: 16, runs: true }, { line: 2, column: 13, runs: false }] }));
+  expect(comment(0)).toEqual([]);
+  expect(comment(1)).toEqual(["; b done"]);
+
+  rerender(editor({ currentLine: 1, currentSpan: [18, 27] }));
+  const next = spans(0).filter((span) => span.className.includes("--amber"));
+  expect(next.map((span) => span.textContent).join("")).toBe("mov w0, 1");
+  expect(container.querySelectorAll("pre > div")[0].textContent).toBe(lines[0]);
+});
+
+it("colours that text far down a program too", () => {
+  const lines = FILE.with(499, "        nop ; b done");
+  const { text, classes } = drawnAt(lines, 500, [{ line: 500, column: 13, runs: false }]);
+  expect(text).toBe(lines[499]);
+  expect(classes.at(-1)).toBe(KIND_CLASS.comment);
 });
 
 it("draws a wavy line under the word at fault, over the same text, and leaves the rows as they are", () => {
