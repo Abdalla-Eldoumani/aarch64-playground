@@ -42,8 +42,8 @@ use simd::*;
 use simd_integer::*;
 use simd_float::*;
 use load_store::*;
-pub(crate) use shapes::{check_line, is_modifier, Named};
-use shapes::{COMMENT, NO_NAME};
+pub(crate) use shapes::{check_line, is_branch, is_modifier, Named};
+use shapes::NO_NAME;
 use branch::*;
 
 /// Assemble ARM64 source text into a vector of 32-bit instruction words.
@@ -660,14 +660,11 @@ fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     let advice = if mark == "," && is_mnemonic(&name) {
         words = format!("unexpected comma after the mnemonic name `{name}' -- `{echo}'\n");
         "no comma goes after the instruction's name".to_string()
-    } else if let Some(value) = operands.strip_prefix("==") {
+    } else if operands.starts_with("==") {
         words.clear(); // `COUNT == 8`, which GAS takes
-        format!("a name gets its value with one `=`: write `{mnemonic} = {}`", value.trim())
-    } else if mark == "," && !operands.is_empty() && !operands.contains(any_of(", )[")) {
-        // `COUNT, 8`: one value after the comma, and no instruction has that.
-        format!("a name gets its value with an `=`: write `{mnemonic} = {operands}`")
+        "a name gets its value with one `=`".to_string()
     } else if name == "define" && operands.starts_with('(') {
-        format!("a `define` needs its bracket right after it, with no blank between: write `define{operands}`")
+        "a `define` needs its bracket right after it, with no blank between".to_string()
     } else {
         if listed(KNOWN_TO_GAS, &name) {
             words.clear(); // GAS has other words for one of these
@@ -791,15 +788,6 @@ fn gas_refusal(ln: usize, words: &str, mnemonic: &str, ops: &[&str], advice: &st
     asm_error(ln, &format!("{words} -- `{}'\n{advice}", gas_echo(mnemonic, &ops.join(","))))
 }
 
-/// `{x}` in a refusal made by a part of the crate that does not see the
-/// line's registers, as one the line does not name.
-pub(crate) fn name_spare(mut error: EmuError, line: &str) -> EmuError {
-    if let EmuError::ParseError { message, .. } = &mut error {
-        *message = message.replace("{x}", &spare_register(&split_operands(line), true));
-    }
-    error
-}
-
 /// The refusal of an `ldr d0, =value` whose value GAS cannot put in the
 /// literal pool.
 pub(crate) fn no_constant(line: &str, ln: usize) -> EmuError {
@@ -809,16 +797,13 @@ pub(crate) fn no_constant(line: &str, ln: usize) -> EmuError {
         let number = value.trim_start_matches(['=', ' ']);
         if number.parse::<f64>().is_ok_and(|n| n.fract() != 0.0) {
             let size = if to.starts_with(['s', 'S']) { ".float" } else { ".double" };
-            let x = spare_register(&ops, true);
-            let advice = format!(
-                "`=` takes no number with a point: put it in .data, as in `num: {size} {number}`, and load it from there \
-                 with `ldr {x}, =num`, then `ldr {to}, [{x}]`"
-            );
+            let advice =
+                format!("`=` takes no number with a point: it goes in .data, as in `num: {size} {number}`, and `ldr` loads it from there");
             return gas_refusal(ln, "unexpected characters following instruction at operand 2", mnemonic, &ops, &advice);
         }
     }
     let advice = "after the `=` goes a number the assembler knows on this line, or a label with a number added at \
-         most: load each address into an x register, as in `ldr x9, =label`, and do the arithmetic there";
+         most: each address goes into a free x register, and the arithmetic is done there";
     gas_refusal(ln, "constant expression expected at operand 2", mnemonic, &ops, advice)
 }
 
@@ -829,7 +814,7 @@ pub(crate) fn no_constant(line: &str, ln: usize) -> EmuError {
 pub(crate) fn undefined_label(ln: usize, target: &str) -> EmuError {
     // An address or a shift where the label goes is no name to look for.
     if target.contains([' ', '[']) {
-        return asm_error(ln, &format!("`{target}` is not a label: write the name of the line to use, such as `loop`"));
+        return asm_error(ln, &format!("`{target}` is not a label, which is the name of a line, such as `loop`"));
     }
     asm_error(
         ln,
@@ -855,11 +840,11 @@ pub(crate) fn defined_twice(ln: usize, name: &str, first: usize) -> EmuError {
 /// A name nothing defines in the number an instruction takes, or after a lone
 /// `/`, which GAS takes for a division.
 pub(crate) fn undefined_symbol(ln: usize, name: &str, number: &str) -> EmuError {
-    if let Some(at) = number.find(name).filter(|at| number[..*at].trim_end().ends_with('/')) {
-        let comment = COMMENT.replace("{a}", &number[at..]);
-        return asm_error(ln, &format!("invalid operands (*ABS* and *UND* sections) for `/'\n{comment}"));
-    }
-    asm_error(ln, &format!("undefined symbol {name} used as an immediate value\n{}", NO_NAME.replace("{a}", name)))
+    let words = match number.find(name) {
+        Some(at) if number[..at].trim_end().ends_with('/') => "invalid operands (*ABS* and *UND* sections) for `/'".to_string(),
+        _ => format!("undefined symbol {name} used as an immediate value"),
+    };
+    asm_error(ln, &format!("{words}\n{}", NO_NAME.replace("{a}", name)))
 }
 
 /// A selector the dispatch cannot produce reached an encoder. No source
