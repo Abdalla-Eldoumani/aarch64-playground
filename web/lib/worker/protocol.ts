@@ -74,7 +74,7 @@ export type Request =
   | (BaseRequest<"loadState"> & { name: string })
   | (BaseRequest<"deleteState"> & { name: string })
   | BaseRequest<"listStates">
-  | (BaseRequest<"uploadVfsFile"> & { path: string; data: Uint8Array })
+  | (BaseRequest<"uploadVfsFile"> & { path: string; data: Uint8Array; isCopy?: boolean })
   | BaseRequest<"listVfsFiles">
   | (BaseRequest<"readVfsFile"> & { path: string })
   | (BaseRequest<"deleteVfsFile"> & { path: string })
