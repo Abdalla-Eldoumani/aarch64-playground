@@ -127,8 +127,9 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions. A text after a `;` that is
   no statement, as in `mov w19, 7 ; load the counter`, does not build on the
   server. The playground reads it as a comment and puts a warning on the line.
-  Write comments with `//`. An instruction or a directive that only the server
-  has, such as `dmb ish`, is a comment here after a `;` too, and runs there.
+  Write comments with `//`. What the server takes and the playground does not
+  is a comment here after a `;`, and code there: an instruction such as
+  `dmb ish`, a directive such as `.octa 1`, or a branch to a label in `.data`.
 - **A `:lo12:` load or store at an address that is not a multiple of its
   size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
   boundary. The server's linker refuses it with `relocation truncated to fit`.
