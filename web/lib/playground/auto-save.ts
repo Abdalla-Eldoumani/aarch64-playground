@@ -41,11 +41,13 @@ export function loadSavedFiles(text = safeGetItem(KEY_FILES)): SourceFile[] {
   return [];
 }
 
+export type SavedProgram = OpenProgram & { files: SourceFile[] };
+
 /**
  * The program the last visit left open, which may be the student's own, or
  * the one in what `read` gives. Its args are with the args box.
  */
-export function loadSavedProgram(read = safeGetItem): OpenProgram & { files: SourceFile[] } {
+export function loadSavedProgram(read = safeGetItem): SavedProgram {
   const [body, files] = [read(KEY_CURRENT) ?? "", loadSavedFiles(read(KEY_FILES))];
   return { body, files, launch: safeGetItem(KEY_LAUNCH) ?? undefined, ...savedFrom(body, files, read(KEY_EXAMPLE)) };
 }
@@ -80,7 +82,8 @@ const nothing = () => ({});
  * student `typed`: a program that came in any other way keeps the saved work
  * it would have replaced. Embedded copies (the hero, lessons, exercises) pass
  * `false` for `enabled` so their program never overwrites the playground's
- * saved work. `about` gives what else is known of the open program.
+ * saved work. `about` gives what else is known of the open program, and
+ * `atStart` the saved one that this page opened with or over.
  */
 export function useAutoSave(
   body: string,
@@ -88,16 +91,19 @@ export function useAutoSave(
   typed: Typed = false,
   files?: SourceFile[],
   about: () => Partial<OpenProgram> = nothing,
+  atStart?: OpenProgram,
 ): WithTheirs {
-  // The saved program as this page last read or wrote it.
-  const savedRef = useRef<OpenProgram | null>(null);
+  // The saved program as this page last read or wrote it, at first as the first render had it. By the first effect
+  // another tab can have saved, and its program would pass for one that is open here.
+  const [first] = useState(() => atStart ?? loadSavedProgram());
+  const savedRef = useRef(first);
   const typedRef = useRef<Open | null>(null);
   const shownRef = useRef<Open>({ body, files });
   const waitingRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const withTheirs = useCallback<WithTheirs>((open, read = readRecents, replaces = false) => {
     if (replaces) clearTimeout(waitingRef.current);
     const [mine, theirs] = [savedRef.current, loadSavedProgram()];
-    if (!mine || isSaved(mine, theirs)) return null;
+    if (isSaved(mine, theirs)) return null;
     // What the other tab listed when it last did this is an older version of what this page has now.
     const older = read().find((e) => e.turn && sameProgram(e, mine));
     const version = older?.turn === "version" ? [{ ...older, kept: undefined, turn: undefined }] : [];
@@ -109,7 +115,7 @@ export function useAutoSave(
   const save = useCallback(
     (open: Open, isShown = true) => {
       const saved = savedRef.current;
-      if (!saved || open.typed === "held") return;
+      if (open.typed === "held") return;
       // What was typed and taken back is saved again too, once another tab has saved over it.
       const isDone = isSaved(open, saved) && (!open.typed || isSaved(open, loadSavedProgram()));
       if (!isDone && !isEmbedAddress()) {
@@ -126,7 +132,6 @@ export function useAutoSave(
   );
   useEffect(() => {
     if (!enabled) return;
-    savedRef.current ??= loadSavedProgram();
     const open: Open = { ...about(), body, files, typed };
     // With no room for both programs, a load has saved this one already, or none.
     const stored = loadSavedProgram();

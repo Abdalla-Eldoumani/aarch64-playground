@@ -175,8 +175,12 @@ function hearTheirs([id, knew, program]: string[], written: Written): void {
   putTogether(was, last.after, theirs, last.id > id);
 }
 
-/** Names this tab's writes and listens for the others'. Returns the end of it. */
-export function followOtherTabs(): () => void {
+/**
+ * Names this tab's writes and listens for the others', until the tab closes:
+ * a page the student leaves for another of the site's saves as it goes.
+ */
+export function followOtherTabs(): void {
+  if (writes.onStored) return;
   let written: Written = [];
   const follow = ({ key, oldValue, newValue }: StorageEvent) => {
     if (key === KEY_WRITE && newValue) {
@@ -191,8 +195,4 @@ export function followOtherTabs(): () => void {
   };
   writes.onStored = noteOwn;
   window.addEventListener("storage", follow);
-  return () => {
-    writes.onStored = null;
-    window.removeEventListener("storage", follow);
-  };
 }

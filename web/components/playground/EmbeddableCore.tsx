@@ -77,6 +77,7 @@ export function EmbeddableCore({
   chrome,
   startSource,
   startFiles,
+  startSaved,
   startArgs,
   startStdin,
   startCursor,
@@ -133,7 +134,7 @@ export function EmbeddableCore({
   });
   const sourceRef = useRef(source);
   // What the last visit left open, and whether that is what opens now.
-  const [saved] = useState(loadSavedProgram);
+  const [saved] = useState(() => startSaved ?? loadSavedProgram());
   const isSaved = !fromShare && saved.body === startSource;
   // The example the open program came from, its main.asm as it came in, and what tells that some of it is left.
   const [came] = useState(() => cameFrom(source, isSaved ? saved : {}));
@@ -259,7 +260,7 @@ export function EmbeddableCore({
   // Only the full playground persists to the shared auto-save buffer; embed
   // and checker surfaces carry host-supplied programs that must not overwrite
   // the user's saved playground work.
-  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram);
+  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram, saved);
   const recent = useRecentPrograms(chrome === "full", withTheirs);
   const { push } = recent;
   // `next` is what takes its place; an assemble and an undo have none. All but
@@ -274,8 +275,11 @@ export function EmbeddableCore({
   // opened in a fresh tab) displaced the autosave before the first
   // debounced write could run; keep that prior work reachable through
   // recents instead of silently overwriting it. On a normal boot the
-  // autosave IS the start buffer, so nothing is pushed.
-  useEffect(() => {
+  // autosave IS the start buffer, so nothing is pushed. In a layout effect,
+  // so that it comes before useAutoSave's first effect, as in every other
+  // load: filing calls off the save that is waiting, and that is the start
+  // buffer's own from then on.
+  useLayoutEffect(() => {
     if (chrome !== "full") return;
     const start = { source: startSource ?? "", files: startFiles ?? saved.files };
     if (leavesBehind(saved, start)) fileProgram(saved, start);

@@ -72,8 +72,11 @@ const ROUTES = [
     // above: 230,902 B locally with all of it. Raised 160 B (2026-12-24) for
     // the same seams as above: 231,065 B locally. Raised 80 B (2026-12-24) for
     // the one place that ends a line at its comment and a watch's size after
-    // `.fill`: 228.73 -> 228.81 kB in CI.
-    limit: 231_286,
+    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 1,424 B (2026-12-24) for the
+    // code that puts two tabs' writes together, which now comes with the page
+    // and not after it (1,204 B less then), to name its first write too:
+    // 231,075 -> 232,499 B locally, and 232,527 B with both.
+    limit: 232_710,
   },
 ];
 
