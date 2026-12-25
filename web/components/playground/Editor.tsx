@@ -291,6 +291,14 @@ export function Editor({
           hoverMessage: { value: errorHoverMarkdown(err.message, err.card), isTrusted: false },
         },
       });
+      // The word at fault, underlined as Monaco draws an error.
+      if (err.mistake?.length) {
+        const { column, length } = err.mistake;
+        decorations.push({
+          range: new monaco.Range(err.line, column, err.line, column + length),
+          options: { className: "squiggly-error" },
+        });
+      }
     }
 
     decorationsRef.current = editor.deltaDecorations(

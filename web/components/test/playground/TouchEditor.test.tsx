@@ -5,17 +5,18 @@ import { afterEach, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TouchEditor, type TouchEditorProps } from "@/components/playground/TouchEditor";
 import { KIND_CLASS } from "@/lib/asm/highlight-arm64";
+import type { AssemblyError } from "@/lib/emulator/use-emulator";
 
 afterEach(cleanup);
 
-const editorOf = (lines: string[], currentLine: number | null = null) => (
+const editorOf = (lines: string[], currentLine: number | null = null, errors: AssemblyError[] = []) => (
   <TouchEditor
     value={lines.join("\n")}
     onChange={() => {}}
     currentLine={currentLine}
     breakpoints={new Set()}
     onToggleBreakpoint={() => {}}
-    assemblyErrors={[]}
+    assemblyErrors={errors}
     onDrop={() => {}}
   />
 );
@@ -95,4 +96,19 @@ it("colours the text after a `;` as the assembler read it, and marks the stateme
   const next = spans(0).filter((span) => span.className.includes("--amber"));
   expect(next.map((span) => span.textContent).join("")).toBe("mov w0, 1");
   expect(container.querySelectorAll("pre > div")[0].textContent).toBe(lines[0]);
+});
+
+it("draws a wavy line under the word at fault, over the same text, and leaves the rows as they are", () => {
+  const lines = ["main:", "\tmvo\tw0, 0"];
+  const mistake = { line: 2, column: 2, length: 3, what: "There is no instruction called `mvo`." };
+  const { container, rerender } = render(editorOf(lines, null, [{ line: 2, message: mistake.what, mistake }]));
+  const word = container.querySelector("pre .squiggly-error")!;
+  expect(word.textContent).toBe("mvo");
+  expect(word.parentElement).toHaveProperty("textContent", "\tmvo");
+  expect(word.parentElement).toHaveProperty("style.top", "24px");
+  expect([...container.querySelectorAll("pre > div")].map((row) => row.textContent)).toEqual(lines);
+
+  // A fault has a line and no word.
+  rerender(editorOf(lines, null, [{ line: 2, message: "memory fault" }]));
+  expect(container.querySelector(".squiggly-error")).toBeNull();
 });

@@ -10,6 +10,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use aarch64_emulator::assembler::{self, SUPPORTED_MNEMONICS};
+use aarch64_emulator::mistake::{self, Mistake};
 use aarch64_emulator::cpu::Cpu;
 use aarch64_emulator::frames::check::check_source;
 use aarch64_emulator::frames::layout::frame_layout;
@@ -197,16 +198,29 @@ fn source(case: u64) -> (String, bool) {
     (text, from_tokens)
 }
 
+/// The marked word lies on its line, and a fix is there only for a word.
+fn check_mistake(text: &str, mistake: &Mistake) {
+    let line = mistake.line.checked_sub(1).and_then(|i| text.lines().nth(i)).unwrap_or("");
+    let end = mistake.column.saturating_sub(1) + mistake.length;
+    assert!(end <= line.encode_utf16().count(), "{mistake:?} is past the end of its line");
+    assert!(mistake.fix.is_none() || mistake.length > 0, "{mistake:?} has a fix and no word");
+    assert!(!mistake.what.trim().is_empty(), "{mistake:?} says nothing");
+}
+
 /// Lint and assemble as the playground does, through both assemblers
 /// rather than only the one it would pick.
 fn one_source(text: &str) {
     let mut cpu = Cpu::new();
     lint(text);
     check_source(text, &cpu.host);
-    if let Ok(image) = assemble_hosted(text, &cpu.host) {
-        if cpu.load_linked_image(&image).is_ok() {
-            frame_layout(text, &image, &cpu.mem);
+    match assemble_hosted(text, &cpu.host) {
+        Ok(image) => {
+            if cpu.load_linked_image(&image).is_ok() {
+                frame_layout(text, &image, &cpu.mem);
+            }
         }
+        // What the student reads of it, which builds the source again.
+        Err(error) => check_mistake(text, &mistake::read(text, &cpu.host, error)),
     }
     if let Ok(code) = assembler::assemble(text) {
         cpu.load_program(&code);
@@ -226,5 +240,34 @@ fn any_source_lints_and_assembles_without_a_panic() {
                 text.len()
             );
         }
+    }
+}
+
+/// A half-typed line, `cbz x0,` or `mov x0,, 5`, stops at its first gap, so
+/// random programs seldom reach one: here every instruction meets every kind of
+/// operand and an empty one in each place.
+#[test]
+fn any_operands_and_any_gap_assemble_without_a_panic() {
+    const OPERANDS: &[&str] = &["", "x0", "w1", "d2", "v0.4s", "[x1]", "=here", "here", "3", "lsl 2"];
+    let whole = |line: &str| {
+        let text = format!("        .global main\nmain:   {line}\nhere:   ret\n");
+        assert!(catch_unwind(|| one_source(&text)).is_ok(), "`{line}` panicked");
+    };
+    let mut lines: Vec<String> = Vec::new();
+    for name in assembler::SUPPORTED_MNEMONICS {
+        for a in OPERANDS {
+            whole(&format!("{name} {a}"));
+            whole(&format!("{name} ,{a}"));
+            whole(&format!("{name} {a},"));
+            for b in OPERANDS {
+                lines.extend(OPERANDS.iter().map(|c| format!("{name} {a},{b},{c}")));
+                lines.push(format!("{name} {a},{b}"));
+            }
+        }
+    }
+    for line in lines {
+        let refused = catch_unwind(|| assembler::assemble(&format!("here: {line}")).is_err());
+        let gap = line.contains(",,") || line.contains(" ,") || line.ends_with(',');
+        assert!(refused.is_ok_and(|refused| refused || !gap), "`{line}` panicked, or was taken with nothing in a gap");
     }
 }

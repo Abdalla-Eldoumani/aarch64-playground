@@ -249,7 +249,7 @@ impl<'a> Parser<'a> {
         let tok = self
             .toks
             .get(self.pos)
-            .ok_or_else(|| err(self.line, "expected an expression, found end of input"))?;
+            .ok_or_else(|| err(self.line, "something is missing at the end: a number goes there"))?;
         let line = tok.line;
         match &tok.kind {
             TokenKind::IntLit(v) => {
@@ -262,7 +262,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::FloatLit(_) => Err(err(
                 line,
-                "float literal in integer expression (use it inside .double)",
+                "a number with a point goes under `.double` or `.float`, and this place takes a whole one",
             )),
             TokenKind::Dot => {
                 self.advance();
@@ -276,10 +276,8 @@ impl<'a> Parser<'a> {
                     err(
                         line,
                         &format!(
-                            "`{name}` is not defined anywhere in this program: check \
-                             the spelling against the label or the `name = value` \
-                             line that defines it. m4 substitution is whole-token \
-                             and case-sensitive"
+                            "There is no `{name}` in this program. Check the spelling \
+                             against the label or the `name = value` line that gives it"
                         ),
                     )
                 })?;
@@ -296,19 +294,19 @@ impl<'a> Parser<'a> {
                         self.advance();
                         Ok(inner)
                     }
-                    _ => Err(err(line, "expected closing paren")),
+                    _ => Err(err(line, "a `)` is missing: each `(` needs one")),
                 }
             }
             other => Err(err(
                 line,
                 &format!(
-                    "unexpected {} in this expression{}",
+                    "{} stands where a number goes{}",
                     crate::frontend::lexer::describe(other),
                     match other {
                         TokenKind::Hash =>
-                            ". Values in data directives are written without the #",
+                            ": numbers in the data are written without the `#`",
                         TokenKind::StringLit(_) =>
-                            ". Text belongs in .string or .asciz, not a numeric directive",
+                            ": text goes under `.string`",
                         _ => "",
                     }
                 ),
@@ -386,7 +384,7 @@ pub fn no_arithmetic(op: &str, from: Option<i64>, by: i64, line: usize) -> EmuEr
         return err(
             line,
             "only the distance between two labels of one section is a number here: load both addresses \
-             into registers, as in `ldr {x}, =label`, and do the arithmetic there",
+             into free registers with `ldr` and an `=`, and do the arithmetic there",
         );
     }
     let section = |base: i64| {
@@ -401,7 +399,7 @@ pub fn no_arithmetic(op: &str, from: Option<i64>, by: i64, line: usize) -> EmuEr
         line,
         &format!(
             "invalid {sides} for `{op}'\nonly a number can be added to an address or taken from it here: \
-             load the address into a register, as in `ldr {{x}}, =label`, and do the arithmetic there"
+             load the address into a free register with `ldr` and an `=`, and do the arithmetic there"
         ),
     )
 }
@@ -576,7 +574,7 @@ mod tests {
             assert_eq!(run(source).unwrap(), value, "{source}");
         }
         rejects(run("5 = 5"), "unexpected tokens");
-        rejects(run("5 >< 6"), "unexpected `<`");
+        rejects(run("5 >< 6"), "`<` stands where a number goes");
     }
 
     /// `text` and `more` are 4 and 12 bytes into the code, `data` 16 into the
@@ -680,13 +678,13 @@ mod tests {
 
     #[test]
     fn float_in_integer_expression_errors() {
-        rejects(run("0r1.5 + 1"), "use it inside .double");
+        rejects(run("0r1.5 + 1"), "goes under `.double` or `.float`");
     }
 
     #[test]
     fn empty_expression_errors() {
         let v: Vec<Token> = Vec::new();
-        rejects(evaluate(&v, &nothing, 0, 1), "expected an expression");
+        rejects(evaluate(&v, &nothing, 0, 1), "something is missing at the end");
     }
 
     #[test]
@@ -696,7 +694,7 @@ mod tests {
 
     #[test]
     fn unclosed_paren_errors() {
-        rejects(run("(1 + 2"), "expected closing paren");
+        rejects(run("(1 + 2"), "a `)` is missing: each `(` needs one");
     }
 
     #[test]

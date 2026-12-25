@@ -76,6 +76,21 @@ function cutAt(tokens: Token[], [start, end]: StatementSpan): (Token & { next: b
   });
 }
 
+/** The wavy line under the word an error is about. The same text, unseen,
+ *  holds its place, so tabs and wide characters move it as they move the code. */
+function WrongWord({ text, error }: { text: string; error: AssemblyError }) {
+  if (!error.mistake?.length) return null;
+  const { column, length } = error.mistake;
+  return (
+    <span className="absolute left-2 text-transparent" style={{ top: `${(error.line - 1) * LINE_H}px` }}>
+      {text.slice(0, column - 1)}
+      <span className="squiggly-error underline decoration-wavy decoration-1 underline-offset-2 [text-decoration-color:var(--danger)]">
+        {text.slice(column - 1, column - 1 + length)}
+      </span>
+    </span>
+  );
+}
+
 /**
  * The editor for touch screens and very narrow windows: a real `<textarea>`,
  * so the phone's own keyboard, selection handles, and dictation all work,
@@ -316,6 +331,11 @@ export function TouchEditor({
               ))}
             </div>
           ))}
+          {assemblyErrors
+            .filter((e) => e.line > first && e.line <= first + rows)
+            .map((e) => (
+              <WrongWord key={e.line} text={lines[e.line - 1]} error={e} />
+            ))}
         </pre>
         <textarea
           ref={taRef}

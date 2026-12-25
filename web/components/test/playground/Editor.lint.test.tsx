@@ -68,12 +68,10 @@ const fake = vi.hoisted(() => {
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
     KeyMod: { CtrlCmd: 2048, Shift: 1024 },
     Range: class {
-      constructor(
-        readonly startLineNumber: number,
-        readonly startColumn: number,
-        readonly endLineNumber: number,
-        readonly endColumn: number,
-      ) {}
+      args: number[];
+      constructor(...args: number[]) {
+        this.args = args;
+      }
     },
   };
   return {
@@ -209,7 +207,7 @@ describe("Editor lint markers", () => {
       fake.editor.deltaDecorations.mock.calls.at(-1)![1].filter(({ options }) => options.inlineClassName?.startsWith("read-as-"));
     // Only the second line's shape says something else than the assembler.
     expect(colours().map(({ options }) => options.inlineClassName)).toEqual(["read-as-text", "read-as-keyword", "read-as-text", "read-as-comment"]);
-    expect(colours().at(-1)!.range).toEqual({ startLineNumber: 2, startColumn: 7, endLineNumber: 2, endColumn: 15 });
+    expect(colours().at(-1)!.range).toMatchObject({ args: [2, 7, 2, 15] });
 
     rerender(<Editor {...base} value={value} lintWarnings={[rows[0]]} />);
     expect(colours()).toEqual([]);
@@ -221,9 +219,9 @@ describe("Editor lint markers", () => {
     const { rerender } = render(<Editor {...props} currentSpan={[7, 10]} />);
     const next = () =>
       fake.editor.deltaDecorations.mock.calls.at(-1)![1].find(({ options }) => options.inlineClassName === "current-statement")?.range;
-    await waitFor(() => expect(next()).toMatchObject({ startColumn: 7, endColumn: 10 }));
+    await waitFor(() => expect(next()).toMatchObject({ args: [1, 7, 1, 10] }));
     rerender(<Editor {...props} currentSpan={[13, 16]} />);
-    expect(next()).toMatchObject({ startColumn: 13, endColumn: 16 });
+    expect(next()).toMatchObject({ args: [1, 13, 1, 16] });
     rerender(<Editor {...props} />);
     expect(next()).toBeUndefined();
   });
@@ -376,6 +374,20 @@ describe("Editor before Monaco has loaded", () => {
     expect(fake.editor.focus).toHaveBeenCalledTimes(1);
     const painted = fake.editor.deltaDecorations.mock.calls.at(-1)![1];
     expect(painted.filter((d) => d.options.className === "error-line-highlight")).toHaveLength(1);
+  });
+
+  it("underlines the word at fault, and only the line when there is no word", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const mistake = { line: 2, column: 9, length: 3, what: "There is no instruction called `mvo`." };
+    const errors = [{ line: 2, message: mistake.what, mistake }];
+    const { rerender } = render(<Editor {...base} assemblyErrors={errors} />);
+    const marks = () => fake.editor.deltaDecorations.mock.calls.at(-1)![1].map((d) => d.options.className);
+    await waitFor(() => expect(marks()).toEqual(["error-line-highlight", "squiggly-error"]));
+    const word = fake.editor.deltaDecorations.mock.calls.at(-1)![1][1] as unknown as { range: object };
+    expect(word.range).toMatchObject({ args: [2, 9, 2, 12] });
+
+    rerender(<Editor {...base} assemblyErrors={[{ line: 2, message: "memory fault" }]} />);
+    expect(marks()).toEqual(["error-line-highlight"]);
   });
 
   // The touch editor's rule: a remount never steals the focus.

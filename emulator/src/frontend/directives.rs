@@ -246,7 +246,12 @@ pub(super) fn parse_directive(
                 let missing = if global { "expected symbol name" } else { "Missing symbol name in directive" };
                 let (symbol, after) = symbol_name(symbol, missing, line)?;
                 if let Some(next) = after.first() {
-                    return Err(junk(next, "names have a comma between them, as in `.global main, helper`"));
+                    let advice = if matches!(next.kind, TokenKind::Colon) {
+                        "the colon goes where the label itself is, and not here".to_string()
+                    } else {
+                        "names have a comma between them, as in `.global main, helper`".to_string()
+                    };
+                    return Err(junk(next, &advice));
                 }
                 if global {
                     prog.globals.insert(symbol);
@@ -304,7 +309,7 @@ pub(super) fn parse_directive(
             for group in rest.split(is_comma).filter(|group| !group.is_empty()) {
                 for token in group {
                     let TokenKind::StringLit(text) = &token.kind else {
-                        return Err(junk(token, &format!("expected text in double quotes, as in `{name} \"hi\"`")));
+                        return Err(junk(token, &format!("text goes in double quotes, as in `{name} \"hi\"`, and `//` before a note")));
                     };
                     bytes.extend_from_slice(text);
                 }
@@ -323,7 +328,12 @@ pub(super) fn parse_directive(
                 let body = stringify_tokens_space(body);
                 prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, for_good: false, original_line: line });
             }
-            _ => return Err(err(line, &format!("expected `{name} NAME, expression`"))),
+            // `.equ SIZE = 5`
+            [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, ..] => {
+                let advice = format!("a comma and a value go after the name, as in `{name} {symbol}, 8`");
+                return Err(err(line, &format!("expected comma after \"{symbol}\"\n{advice}")));
+            }
+            _ => return Err(err(line, &format!("expected symbol name\nwrite a name and its value, as in `{name} SIZE, 8`"))),
         },
         // gcc opens every file with `.arch armv8-a`. The playground runs that
         // base set and no extension, so another name is refused.
@@ -333,8 +343,7 @@ pub(super) fn parse_directive(
             _ => {
                 return Err(err(
                     line,
-                    "only `.arch armv8-a` is supported: the playground runs the base \
-                     ARMv8-A instruction set",
+                    "the playground runs the base instruction set only, which is `.arch armv8-a`",
                 ))
             }
         },
@@ -342,17 +351,21 @@ pub(super) fn parse_directive(
         None if name == ".rodata" => {
             return Err(err(
                 line,
-                "unknown pseudo-op: `.rodata'\nonly .text, .data and .bss stand alone: write \
+                "unknown pseudo-op: `.rodata'\nonly `.text`, `.data` and `.bss` stand alone: write \
                  `.section .rodata`",
+            ))
+        }
+        None if is_of_gas(name) => {
+            return Err(err(
+                line,
+                &format!("There is no directive called `{name}` here, though the server's assembler has one: {IN_USE}"),
             ))
         }
         None => {
             return Err(err(
                 line,
                 &format!(
-                    "unknown pseudo-op: `{name}'\nunknown directive `{name}`: the directives the playground \
-                     recognizes are {}",
-                    directive_list()
+                    "unknown pseudo-op: `{name}'\nThere is no directive called `{name}` here. Check the spelling: {IN_USE}"
                 ),
             ))
         }
@@ -360,13 +373,21 @@ pub(super) fn parse_directive(
     Ok(())
 }
 
-/// The directive spellings, read off `DIRECTIVES` rather than written out,
-/// so a directive added to the table cannot leave the message behind.
-fn directive_list() -> String {
-    match DIRECTIVES.split_last() {
-        Some((last, rest)) => format!("{}, and {last}", rest.join(", ")),
-        None => String::new(),
-    }
+const IN_USE: &str = "the course programs use .text, .data, .bss, .global, .balign, .string, .word and .skip";
+
+/// Whether GAS 2.42 knows a directive that the playground does not have, so
+/// that "unknown pseudo-op" is not what it says of it.
+fn is_of_gas(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let families = [".cfi_", ".if", ".dc", ".ds", ".stab", ".tlsdesc", ".vtable_", ".balign", ".p2align", ".string"];
+    let others = ".abort .altmacro .arch_extension .bfloat16 .common .cpu .debug .eject .else .elsec .elseif .endc .endfunc \
+         .endif .endm .endr .equiv .eqv .err .error .even .exitm .fail .file .float16 .format .func .gnu_attribute .hidden \
+         .ident .incbin .include .inst .internal .irep .irepc .irp .irpc .lflags .linefile .linkonce .list .llen .loc \
+         .loc_mark_labels .lsym .macro .mexit .mri .name .noaltmacro .noformat .nolist .nop .nops .octa .offset .org .page \
+         .plen .pool .popsection .previous .print .protected .psize .purgem .pushsection .reloc .rep .rept .req .rva .sbttl \
+         .sect .sect.s .sleb128 .spc .struct .subsection .symver .title .ttl .uleb128 .unreq .variant_pcs .version .warning \
+         .weak .weakref .xcom .xdef .xref .xstabs";
+    families.iter().any(|family| name.starts_with(family)) || others.split(' ').any(|other| other == name)
 }
 
 fn is_comma(token: &Token) -> bool {
@@ -540,7 +561,7 @@ fn values(rest: &[Token], line: usize) -> Result<Vec<&[Token]>, EmuError> {
     }
     let values: Vec<_> = rest.split(is_comma).collect();
     if values.iter().any(|value| value.is_empty()) {
-        return Err(err(line, "empty value in this list: remove the extra comma"));
+        return Err(err(line, "there is nothing between two of the commas here: take one out"));
     }
     Ok(values)
 }
@@ -580,7 +601,7 @@ fn single_float(tokens: &[Token], width: usize, line: usize) -> Result<u64, EmuE
         Some(TokenKind::Ident(name)) if name.eq_ignore_ascii_case("nan") => (1 << (8 * width - 1)) - 1,
         _ => return Err(err(
             line,
-            "expected a number for .double/.float, like 3.14, -2.5, 0r1.5e10, or an integer",
+            "`.double` and `.float` take numbers, such as 3.14 or -2.5, with a comma between two",
         )),
     };
     if bits == infinity {

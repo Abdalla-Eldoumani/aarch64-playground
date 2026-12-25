@@ -5,6 +5,7 @@ import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { StatementSpan } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
+import type { Mistake } from "@/lib/emulator/mistake";
 import type { ReplayFrame } from "@/lib/emulator/replay";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import type { Workspace } from "@/lib/playground/file-map";
@@ -32,6 +33,8 @@ export type RegView = "x" | "d" | "v";
 export interface AssemblyError {
   line: number;
   message: string;
+  /** The refusal `message` words: the word to mark on the line, and the fix. */
+  mistake?: Mistake;
   /** The frames' card a runtime error carries, for the editor's hover. */
   card?: ReturnCard;
 }
@@ -55,6 +58,7 @@ export type LintWarning = AssemblyError | FrameCheckRow | Semicolon;
  *  flushed through React yet. */
 export interface AssembleOutcome {
   success: boolean;
+  /** The refusal as a terminal prints it, the server's words first. */
   error: string | null;
   errorLine: number | null;
   /** What became of the text after each `;`, in words. */

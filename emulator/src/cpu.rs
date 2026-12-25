@@ -970,15 +970,15 @@ impl Cpu {
             ));
         }
 
-        // Not the trampoline past the text that a library call goes through.
-        if self.in_program(pc) {
-            self.last_program_pc = pc;
-        }
         // The servers run code from .text and .rodata, which they map together, and nowhere else.
         let word = match self.mem.read_u32(pc) {
             Ok(w) if pc.is_multiple_of(4) && (CODE_BASE..DATA_BASE).contains(&pc) => w,
             _ => return Ok(self.halt(EmuError::JumpFault { address: pc }.to_string())),
         };
+        // Not the trampoline past the text that a library call goes through.
+        if self.in_program(pc) {
+            self.last_program_pc = pc;
+        }
         let instr = match decoder::decode(word) {
             Ok(i) => i,
             Err(e) => return Ok(self.halt(e.to_string())),

@@ -3,18 +3,7 @@ import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
-import type { ExternalCall, RunGoal } from "@/lib/worker/protocol";
-
-export interface AssembleResult {
-  success: boolean;
-  error: string | null;
-  error_line: number | null;
-  instruction_count: number;
-  /** What came of the text after each `;` (semicolon-note.ts reads it). */
-  semicolons?: number[];
-  /** Where each instruction of a line with a `;` stands (line-map.ts reads it). */
-  statements?: number[];
-}
+import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
 
 export type StepOutcome =
   | "advance"
@@ -72,12 +61,12 @@ export class EmulatorInstance {
     this.inner = inner;
   }
 
-  assembleAndLoad(source: string): AssembleResult {
-    return this.inner.assemble_and_load(source) as AssembleResult;
+  assembleAndLoad(source: string): AssembleResultPayload {
+    return this.inner.assemble_and_load(source) as AssembleResultPayload;
   }
 
-  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResult {
-    return this.inner.assemble_and_load_with_args(source, args) as AssembleResult;
+  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResultPayload {
+    return this.inner.assemble_and_load_with_args(source, args) as AssembleResultPayload;
   }
 
   step(): StepResult {

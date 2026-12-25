@@ -10,6 +10,7 @@ pub mod frontend;
 pub mod hosted;
 pub mod layout;
 pub mod memory;
+pub mod mistake;
 pub mod registers;
 pub mod snapshot;
 #[cfg(test)]
@@ -430,9 +431,12 @@ struct HostCallJs {
 #[derive(Default, Serialize)]
 struct AssembleResultJs {
     success: bool,
+    /// The refusal as a terminal prints it, and its line: what `mistake` has
+    /// in parts.
     error: Option<String>,
     error_line: Option<usize>,
     instruction_count: usize,
+    mistake: Option<mistake::Mistake>,
     /// `[line, column, runs]` for the text after each `;` (`Semicolon`), left
     /// out with the next for a program with none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -529,30 +533,34 @@ impl Emulator {
         } else {
             self.load_bare(source, &mut result)
         };
-        match built {
-            Ok(count) => (result.success, result.instruction_count) = (true, count),
-            Err(e) => {
-                let (line, message) = e.into_line_and_message();
-                (result.error, result.error_line) = (Some(message), line);
-            }
+        if let Err(e) = built {
+            let mistake = mistake::read(source, &self.cpu.host, e);
+            (result.error, result.error_line) = (Some(mistake.printed()), Some(mistake.line));
+            result.mistake = Some(mistake);
         }
         serde_wasm_bindgen::to_value(&result).unwrap()
     }
 
-    /// Build and load a hosted program, and count its instructions.
-    fn load_hosted(&mut self, source: &str, args: &[&str], result: &mut AssembleResultJs) -> Result<usize, errors::EmuError> {
+    /// Build and load a hosted program. What the build refuses is for
+    /// `mistake` to word.
+    fn load_hosted(&mut self, source: &str, args: &[&str], result: &mut AssembleResultJs) -> Result<(), errors::EmuError> {
         let built = frontend::pipeline::build_hosted(source, &self.cpu.host, false)?;
         result.semicolons = semicolon_numbers(&built.semicolons);
         let image = built.image?;
         self.line_map = flatten_line_map(&image.line_map);
         result.statements = statement_columns(source, &image.line_map, &image.on_the_line);
-        self.cpu.load_linked_image_with_args(&image, args)?;
-        self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
-        Ok(image.instruction_count)
+        match self.cpu.load_linked_image_with_args(&image, args) {
+            Ok(()) => {
+                self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
+                (result.success, result.instruction_count) = (true, image.instruction_count);
+            }
+            Err(e) => result.error = Some(e.to_string()),
+        }
+        Ok(())
     }
 
     /// The same for a bare-metal program.
-    fn load_bare(&mut self, source: &str, result: &mut AssembleResultJs) -> Result<usize, errors::EmuError> {
+    fn load_bare(&mut self, source: &str, result: &mut AssembleResultJs) -> Result<(), errors::EmuError> {
         let built = assembler::build_bare(source, false)?;
         result.semicolons = semicolon_numbers(&built.semicolons);
         let code = built.code?;
@@ -560,7 +568,8 @@ impl Emulator {
         result.statements = statement_columns(source, &built.line_map, &built.on_the_line);
         self.cpu.reset();
         self.cpu.load_program(&code);
-        Ok(code.len())
+        (result.success, result.instruction_count) = (true, code.len());
+        Ok(())
     }
 
     /// Resolve the editor line for a runtime stop. The calm-halt boundary
@@ -576,10 +585,9 @@ impl Emulator {
             return self.line_map.chunks_exact(2).last().map(|pair| pair[1]);
         }
         let target = self.cpu.host.call_site(pc, self.cpu.regs.read_gpr(30, true)) as u32;
-        self.line_map
-            .chunks_exact(2)
-            .find(|pair| pair[0] == target)
-            .map(|pair| pair[1])
+        let line = |pc: u32| self.line_map.chunks_exact(2).find(|pair| pair[0] == pc).map(|pair| pair[1]);
+        // A jump out of the program is the work of the `ret` or `br` it ran last.
+        line(target).or_else(|| line(self.cpu.last_program_pc() as u32))
     }
 
     /// Execute one instruction.

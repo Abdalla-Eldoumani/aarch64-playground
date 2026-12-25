@@ -342,6 +342,6 @@ describe("a crash that may come from a register a library call wiped", () => {
   it("stops at the first store through one, so no later address on a line can be its doing", async () => {
     const { error, errorLine } = await crash([...PRINT, "        str     x20, [x10]", "again:  ldr     x1, [x9]", "        ldr     x9, nums", "        b       again"]);
     expect(errorLine).toBe(12);
-    expect(error).toMatch(/^Segmentation fault\nthis store tried to write to 0xdeadbeefdeadbeef, /);
+    expect(error).toMatch(/^this store tried to write to 0xdeadbeefdeadbeef, .*\nSegmentation fault$/);
   });
 });
