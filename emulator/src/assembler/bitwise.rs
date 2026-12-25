@@ -203,9 +203,10 @@ fn encode_log_imm(ops: &[&str], opc: u32, ln: usize) -> Result<u32, EmuError> {
 /// The refusal of a number no logical instruction can hold, in GAS's words.
 fn not_a_pattern(name: &str, ops: &[&str], ln: usize) -> EmuError {
     let number = ops[ops.len() - 1].trim_start_matches('#');
+    let width = if ops[0].starts_with(['x', 'X']) { 'x' } else { 'w' };
     let advice = format!(
         "`{name}` takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and `{number}` is not one: it goes \
-         into a free register first, with `ldr` and an `=`"
+         into a free {width} register first, with `ldr` and an `=`"
     );
     gas_refusal(ln, &format!("immediate out of range at operand {}", ops.len()), name, ops, &advice)
 }
