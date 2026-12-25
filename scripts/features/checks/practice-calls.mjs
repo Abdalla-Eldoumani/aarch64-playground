@@ -84,7 +84,7 @@ export default (check) => {
     await page.goto(`${site}/practice/sum-to-n`);
     await press(page, where);
     await has(() => where.verdict(page), BROKEN, "what is wrong with a full store");
-    await has(async () => where.frameSource(await where.frame(page)), "mov     x22, i_r", "the old answer");
+    await has(async () => where.frameSource(await where.frame(page)), "bl      add_next", "the old answer");
     await kept(page, "with a full store");
   });
 };
