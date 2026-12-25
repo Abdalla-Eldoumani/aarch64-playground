@@ -117,7 +117,7 @@ A few suites are worth knowing by name:
   m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
   refusal. A script wrote both, and the file is never edited by hand.
 - `semicolons`: whether the text after a `;` is a statement or a comment.
-  `emulator/tests/semicolons.txt` has 283 short programs with what GNU m4,
+  `emulator/tests/semicolons.txt` has 284 short programs with what GNU m4,
   `as`, `ld` and qemu make of each: how it ends, and which texts the server
   refuses. `semicolon-texts.txt` has 3,114 single texts, formulas of one to
   five terms and what the site's comments say, with whether `as` and `ld` take
