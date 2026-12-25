@@ -409,7 +409,7 @@ m4 on each.
   devices are plain files here: one keeps what a program writes to it, and
   opening it without `O_CREAT` returns -2 before that. When you `rm` or `mv` a
   file that a program has open, its next write makes the old name again here,
-  with zero bytes for what came before; on the server the name stays gone.
+  without what was in the file; on the server the name stays gone.
   `close` of 0, 1 or 2 returns -9 here and works on the server. In the flags
   of `openat`, access mode 3 opens for writing here, where the server's writes
   return -9; `O_PATH`, `O_DIRECTORY` and `O_TMPFILE` do nothing; and
