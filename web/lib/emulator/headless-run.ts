@@ -2,16 +2,17 @@
  * Run one program to its end the way the server runs `./program args < input`:
  * the input is queued and then closed, so a read past it sees end of input
  * instead of waiting for a key. The practice checker grades hidden cases on
- * this and the playground runs its checks on it. While FRAME_NOTES_COUNT is
- * on, a run also notes where the calls it checks broke a stack rule.
+ * this, with a note of each stack rule a call broke, and the playground runs
+ * its checks on it without them.
  * `runToPause` stops a frame exercise's program where its frame is to be drawn.
  */
 
 import { wipedFault } from "@/lib/emulator/clobber-note";
 import type { EmulatorInstance } from "@/lib/emulator/emulator";
-import { FRAME_NOTES_COUNT, type FrameNote, type HiddenRunOutcome } from "@/lib/content/exercise-checker";
+import type { FrameNote, HiddenRunOutcome } from "@/lib/content/exercise-checker";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { parseLineMap, pcToSourceLineFromMap } from "@/lib/emulator/line-map";
+import { registerExcuses } from "@/lib/emulator/shared-registers";
 import { decodeFrameLayout, decodeFrames, hex, type FrameRow } from "@/lib/emulator/stack-frames";
 import type { Workspace } from "@/lib/playground/file-map";
 
@@ -103,9 +104,10 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 const MAX_FRAME_STOPS = 2_000;
 
 /**
- * Notes one run keeps. Their key already makes a call broken inside a loop
- * one note, so this bounds the list for a program that breaks the rules in
- * many places.
+ * Broken rules one run keeps. Their key already makes a call broken inside a
+ * loop one note, so this bounds the list for a program that breaks the rules
+ * in many places. An excused change is kept beside them, once a register, so
+ * that none of them ever takes a broken rule's place.
  */
 const MAX_FRAME_NOTES = 8;
 
@@ -123,8 +125,8 @@ const KEPT = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
  * stops run out or a return goes to no caller or past its own, after which
  * the stack may be stale and nothing more is noted. A stop that enters a call
  * keeps x19 to x28 and fp; the stop where that call comes back to its call
- * site with sp where it began compares them. Null on a wasm build without the
- * frames exports.
+ * site with sp where it began compares them. shared-registers.ts says which
+ * changes are excused. Null on a wasm build without the frames exports.
  */
 function watchFrames(machine: HeadlessMachine) {
   const start = machine.frames();
@@ -135,20 +137,27 @@ function watchFrames(machine: HeadlessMachine) {
   const lineOf = (pc: number) => pcToSourceLineFromMap(pc, lines);
   // By exact entry, as the frames view names a call.
   const nameOf = (entry: number) => layout.functions.find((fn) => fn.entry === entry)?.name ?? hex(entry);
+  // By the code it is in, as the frames view's cards name a line.
+  const functionAt = (pc: number) => layout.functions.find((fn) => fn.entry <= pc && pc < fn.end)?.name ?? hex(pc);
+  const program = new Map<number, number>();
   for (const fn of layout.functions) {
     machine.setBreakpoint(fn.entry);
     // A ret stop also reads a call into code no function starts at, which gets no entry stop.
     const code = machine.getMemoryRange(fn.entry, fn.end - fn.entry);
     const words = new DataView(code.buffer, code.byteOffset, code.byteLength);
     for (let at = 0; at + 4 <= code.byteLength; at += 4) {
-      if (((words.getUint32(at, true) & RET_MASK) >>> 0) === RET) machine.setBreakpoint(fn.entry + at);
+      const word = words.getUint32(at, true);
+      program.set(fn.entry + at, word);
+      if (((word & RET_MASK) >>> 0) === RET) machine.setBreakpoint(fn.entry + at);
     }
   }
+  const excuseFor = registerExcuses(layout.functions, (pc) => program.get(pc) ?? null);
 
-  const notes = new Map<string, FrameNote>();
+  const broken = new Map<string, FrameNote>();
+  const excused = new Map<number, FrameNote>();
   const add = (note: FrameNote) => {
     const key = `${note.kind} ${note.fn} ${note.line} ${note.at} ${note.register}`;
-    if (notes.size < MAX_FRAME_NOTES && !notes.has(key)) notes.set(key, note);
+    if (broken.size < MAX_FRAME_NOTES && !broken.has(key)) broken.set(key, note);
   };
   // Calls a stop saw entered, innermost last.
   const calls: { depth: number; row: FrameRow; kept: string[] }[] = [];
@@ -181,32 +190,36 @@ function watchFrames(machine: HeadlessMachine) {
         const { row, kept } = ended;
         const fn = nameOf(row.entry);
         const line = lineOf(row.callPc);
+        const callers = snapshot.frames.map((caller) => caller.entry);
         KEPT.forEach((register, i) => {
           if (machine.getRegister(register) === kept[i]) return;
-          add(register === 29 ? { kind: "fpChanged", fn, line } : { kind: "callee", fn, line, register });
+          if (register === 29) return add({ kind: "fpChanged", fn, line });
+          const excuse = excuseFor(register, callers);
+          if (!excuse) add({ kind: "callee", fn, line, register });
+          else if (!excused.has(register)) excused.set(register, { kind: "callee", fn, line, register, excuse });
         });
       }
 
       for (const row of snapshot.frames) {
         const fn = nameOf(row.entry);
         const line = row.index > 0 ? lineOf(row.callPc) : null;
-        if (row.spEntry % 16 !== 0) add({ kind: "sp", fn, line });
+        if (row.spEntry % 16 !== 0) add({ kind: "sp", fn, line, by: functionAt(row.callPc) });
         // The machine records only a write that left the saved word changed.
-        if (row.fpHit) add({ kind: "fp", fn, line, at: lineOf(row.fpHit.pc) });
-        if (row.lrHit) add({ kind: "lr", fn, line, at: lineOf(row.lrHit.pc) });
+        if (row.fpHit) add({ kind: "fp", fn, line, at: lineOf(row.fpHit.pc), by: functionAt(row.fpHit.pc) });
+        if (row.lrHit) add({ kind: "lr", fn, line, at: lineOf(row.lrHit.pc), by: functionAt(row.lrHit.pc) });
       }
 
       if (inner && inner.index > 0 && pc === inner.entry && sp === inner.spEntry && (calls.at(-1)?.depth ?? 0) < depth) {
         calls.push({ depth, row: inner, kept: KEPT.map((register) => machine.getRegister(register)) });
       }
     },
-    notes: () => [...notes.values()],
+    notes: () => [...broken.values(), ...excused.values()],
   };
 }
 
 /**
  * `files` (name to text) go into the file system after the load, as a normal
- * run's seed files do. `notes` collects frame notes (a test can turn it on).
+ * run's seed files do. `notes` collects the frame notes.
  * `ws` holds the files `source` was joined from, for a fault that names a line.
  */
 export async function runHeadless(
@@ -215,7 +228,7 @@ export async function runHeadless(
   args: string[],
   stdin: string | undefined,
   files: Record<string, string> = {},
-  notes: boolean = FRAME_NOTES_COUNT,
+  notes = false,
   ws: Workspace = { main: source, extras: [] },
 ): Promise<HiddenRunOutcome> {
   const loaded = machine.assembleAndLoadWithArgs(source, args);
