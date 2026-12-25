@@ -5,7 +5,7 @@ import { has, holds, is } from "../say.mjs";
 const NEW = { since: "2.11.0" };
 const EVERY = ["wide", "tablet", "phone", "sideways"];
 const RUNS = /the text after ; runs as another statement, here and on the server\. A comment starts with \/\//i;
-const COMMENT = /the text after ; is only a comment here, and the server refuses it\. Write the comment with \/\//i;
+const COMMENT = /the text after ; is only a comment here, but code to the server\. Write the comment with \/\//i;
 const program = (...lines) => `fmt:    .string "%d\\n"
         .balign 4
         .global main
@@ -29,20 +29,23 @@ export default (check) => {
     await has(() => where.output(page), "7", "the output");
     await has(() => where.consoleText(page), RUNS, "the console's note");
     await has(() => where.consoleText(page), "Line 6", "the line it names");
+    await has(() => where.said(page), RUNS, "the same words for a screen reader");
     await is(() => where.commentsDrawn(page), "", "nothing drawn as a comment");
   });
 
-  check("a note after a ; is drawn as a comment, with a warning that the server refuses it", { ...NEW, at: EVERY, open: { source: NOTE } }, async ({ page, where }) => {
+  check("a note after a ; is drawn as a comment, with a warning that it is code to the server", { ...NEW, at: EVERY, open: { source: NOTE } }, async ({ page, where }) => {
     await is(() => where.commentsDrawn(page), "; the count", "what is drawn as a comment");
     await where.press(page, "run");
     await has(() => where.output(page), "3", "the output");
     await has(() => where.consoleText(page), COMMENT, "the console's warning");
   });
 
-  check("the editor marks the text after a ; and says on hover what it is", { ...NEW, open: { source: program("mov w1, 3 ; nop", "nop ; the count") } }, async ({ page, where }) => {
+  check("the editor marks the text after a ; and says on hover what it is", { ...NEW, open: { source: program("mov w1, 3 ; nop", "nop ; the count", "nop ; nop ; the end") } }, async ({ page, where }) => {
     await holds(async () => (await where.noted(page)) > 0 && (await where.underlined(page)).warnings > 0, "one mark of each kind");
     await has(() => where.hoverText(page, 6, "nop"), /runs as another statement/, "the words over the statement");
-    await has(() => where.hoverText(page, 7, "count"), /only a comment here, and the server refuses it/, "the words over the note");
+    await has(() => where.hoverText(page, 7, "count"), /only a comment here, but code to the server/, "the words over the note");
+    const both = await has(() => where.hoverText(page, 8, "end"), /only a comment here/, "the words over a note behind a statement");
+    if (/runs as another statement/.test(both)) throw new Error(`the statement's words are over the note too: ${both}`);
   });
 
   check("a program with nothing after its ; is told nothing", { ...NEW, at: ["wide", "phone"], open: { source: program("mov w1, 3 ;", "nop ; // the count") } }, async ({ page, where }) => {
