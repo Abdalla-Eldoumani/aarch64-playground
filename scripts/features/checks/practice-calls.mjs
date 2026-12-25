@@ -53,25 +53,27 @@ export default (check) => {
   });
 
   check("an exercise solved before stays solved though its old answer fails a check today", { ...NEW, at: ["wide", "phone"], stored: stored(SPOILS, ["fizzbuzz-by-hand", "sum-to-n"]) }, async ({ page, context, site, where }) => {
-    const other = await context.newPage();
-    other.setDefaultTimeout(4000);
     const kept = async (at, when) => {
       await at.goto(`${site}/practice`);
       await holds(() => where.solved(at, "sum-to-n"), `the solved mark ${when}`);
       await is(() => at.evaluate((key) => JSON.parse(localStorage.getItem(key)), SOLVED), ["fizzbuzz-by-hand", "sum-to-n"], `the solved list ${when}`);
     };
-    await kept(page, "before");
-    await kept(other, "in a second window");
-    for (const [at, when] of [[page, "after a check"], [other, "after a check in the second window"]]) {
-      await at.bringToFront();
+    const checkAgain = async (at, when) => {
       await at.goto(`${site}/practice/sum-to-n`);
       await press(at, where);
-      await has(() => where.verdict(at), BROKEN, "what is wrong");
-      await kept(page, when);
-      await kept(other, when);
-    }
+      await has(() => where.verdict(at), BROKEN, `what is wrong ${when}`);
+    };
+    await kept(page, "on opening the list");
+    await checkAgain(page, "with the old answer");
+    // Before the second window, whose first page puts the stored values in again.
+    await kept(page, "after a check");
+    const other = await context.newPage();
+    other.setDefaultTimeout(4000);
+    await kept(other, "in a second window");
+    await checkAgain(other, "in the second window");
+    await other.close();
+    await kept(page, "after a check in the second window");
     // A store with no room left for one more character.
-    await page.bringToFront();
     await page.evaluate(() => {
       for (let size = 1 << 21; size > 0; ) {
         try {
@@ -81,9 +83,7 @@ export default (check) => {
         }
       }
     });
-    await page.goto(`${site}/practice/sum-to-n`);
-    await press(page, where);
-    await has(() => where.verdict(page), BROKEN, "what is wrong with a full store");
+    await checkAgain(page, "with a full store");
     await has(async () => where.frameSource(await where.frame(page)), "bl      add_next", "the old answer");
     await kept(page, "with a full store");
   });
