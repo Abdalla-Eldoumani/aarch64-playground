@@ -8,38 +8,87 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
+import { moved, reads, runs, type Activity } from "@/lib/emulator/activity";
 import { appendBounded } from "@/lib/emulator/use-emulator";
 import {
   useTerminalDrive,
-  type TerminalDriveMachine,
+  type TerminalDriveMachine as DriveMachine,
 } from "@/lib/playground/use-terminal-drive";
 
+/** The hub as the drive sees it. A test says what happened to the program
+ *  (`isRunning`, `blocked`, `isHalted`, `error`, `programLoaded`), and each of
+ *  them moves the activity as the hub moves it, so no test can put it in a
+ *  state the hub never shows. */
+type TerminalDriveMachine = DriveMachine & {
+  isRunning: boolean;
+  blocked: boolean;
+  programLoaded: boolean;
+};
+
 function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDriveMachine {
+  let activity: Activity = "idle";
+  let isHalted = false;
+  let isLoaded = true;
+  let error: string | null = null;
   const machine: TerminalDriveMachine = {
     stdout: "",
-    isRunning: false,
-    isHalted: false,
-    blocked: false,
-    programLoaded: true,
+    get activity() {
+      return activity;
+    },
+    get isRunning() {
+      return runs(activity);
+    },
+    set isRunning(on) {
+      if (on) activity = moved(activity, "run");
+      else if (runs(activity)) activity = moved(activity, "pause");
+    },
+    get isHalted() {
+      return isHalted;
+    },
+    set isHalted(on) {
+      isHalted = on;
+      if (on) activity = "ended";
+    },
+    get blocked() {
+      return reads(activity);
+    },
+    set blocked(on) {
+      activity = on ? "waiting" : moved(activity, "input");
+    },
+    get programLoaded() {
+      return isLoaded;
+    },
+    set programLoaded(on) {
+      isLoaded = on;
+      if (!on) activity = moved(activity, "replace");
+    },
     wantsTerminal: false,
-    error: null,
+    get error() {
+      return error;
+    },
+    set error(text) {
+      error = text;
+      if (text) activity = "stopped";
+    },
     exitCode: null,
     run: vi.fn(() => {
       machine.isRunning = true;
     }),
     pause: vi.fn(() => {
-      machine.isRunning = false;
+      activity = moved(activity, "pause");
     }),
     reset: vi.fn(),
     clearConsole: vi.fn(),
     pushStdin: vi.fn(),
+    resumeAfterInput: vi.fn(() => {
+      if (activity === "answered") machine.run();
+    }),
     setOutputTap: vi.fn(),
     setSnapshotsPaused: vi.fn(),
     setRealTime: vi.fn(),
     setWindowSize: vi.fn(),
-    ...overrides,
   };
-  return machine;
+  return Object.assign(machine, overrides);
 }
 
 function makeIO() {
@@ -65,6 +114,7 @@ function foregroundOf(io: IO) {
 type Props = {
   wantsTerminal: boolean;
   blocked: boolean;
+  restoring: boolean;
   stdout: string;
   terminalTabActive: boolean;
 };
@@ -84,6 +134,7 @@ function setup(
       initialProps: {
         wantsTerminal: false,
         blocked: false,
+        restoring: false,
         stdout: "",
         terminalTabActive: false,
         ...initial,
@@ -93,6 +144,7 @@ function setup(
   const props: Props = {
     wantsTerminal: false,
     blocked: false,
+    restoring: false,
     stdout: "",
     terminalTabActive: false,
     ...initial,
