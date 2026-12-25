@@ -97,6 +97,54 @@ fn each_load_of_a_name_has_the_value_of_its_own_line() {
     assert_eq!([0, 1, 2, 3].map(|n| cpu.regs.read_gpr(n, true)), [1, 0x12345, 0x12346, 1]);
 }
 
+/// GAS starts to count again where code follows data in .text, so a distance
+/// over that place is no number on its line. A copy of it takes what GAS has
+/// by then, and the lines below, instructions too, read the same number. The
+/// values are GNU as 2.42's.
+#[test]
+fn code_after_data_starts_a_stretch_of_its_own() {
+    let words = |lines: &str| {
+        let (image, cpu) = build(&format!("        .text\n        .global main\nmain:\n{lines}")).unwrap();
+        let bytes = cpu.mem.read_bytes(image.symbols["here"], 8).unwrap();
+        [0, 4].map(|at| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()))
+    };
+    let mov = |value: u32| 0xd280_0000 | value << 5;
+    let nop = 0xd503_201f;
+    let after = "msg: .string \"hello, \"\n.balign 8\ntable: .word 3, 5\nf: nop\n";
+    assert_eq!(words(&format!("{after}len = f\nnop\nlen = (fend - f)/4\nfend:\nhere: mov x0, len\nnop\n")), [mov(2), nop]);
+    assert_eq!(words("table: .word 3, 5\nf: nop\nfend:\nsize = fend - f\nn = size\nhere: mov x0, size + 8\nmov x0, n + 8\n"), [mov(4), mov(4)]);
+    // Code alone, and code after an alignment, are a known way apart.
+    for data in ["", ".word 1\n.balign 4\n", ".balign 8\n"] {
+        let lines = format!("{data}f: nop\nfend:\nsize = fend - f\nn = size\nhere: mov x0, size\nmov x0, n\n");
+        assert_eq!(words(&lines), [mov(4), mov(4)], "{data}");
+    }
+    let shift = build("        .text\n        .global main\nmain: nop\ns: .word 5\nnop\ne:\nsize = e - s\nlsl x0, x1, size\n").err().unwrap_or_default();
+    assert!(shift.contains("constant expression required at operand 3"), "{shift}");
+}
+
+/// A fill past a byte places its bytes one by one, so the lines below are a
+/// known way from the ones above. One that is a byte starts a stretch.
+#[test]
+fn a_fill_past_a_byte_starts_no_stretch() {
+    for (fill, total) in [("0x1ff", 16), ("-200", 16), ("0xff", 0), ("5", 0)] {
+        let lines = format!("buf: .space 16, {fill}\nlen = end - buf\nend:\ntotal = len\n.quad total, len\n");
+        assert_eq!(numbers(&lines).unwrap()[2..], [total, total], "{fill}");
+    }
+}
+
+/// `==` can tell a name with no value yet from everything but itself, and a
+/// size that goes round is worked out all the same.
+#[test]
+fn a_size_can_ask_about_a_name_from_further_down() {
+    assert_eq!(data(&format!("{HEAD}.fill 2, 1, A!=4\nA = 4\n")), Ok(vec![255, 255]));
+    assert_eq!(data(&format!("{HEAD}.fill 1, (A==A)&1, 7\nA = 4\n")), Ok(vec![7]));
+    assert_eq!(data(&format!("{HEAD}.skip (C!=A)&1\n.byte 7\nA = A\nA = 4\nC = 5\n")), Ok(vec![0, 7]));
+    // What went round was a number by the line that reads it, and a later line sets the name again.
+    assert_eq!(numbers("C = C==A\nn = C\n.text\nmov x0, C\n.data\nC = 2\nA = 1\n.quad n, C\n"), Ok(vec![0, 2]));
+    let refused = data(&format!("{HEAD}.fill 2, 1, A<4\nA = 4\n")).unwrap_err();
+    assert!(refused.contains("bad or irreducible absolute expression"), "{refused}");
+}
+
 /// GAS writes a fill it has no byte for yet as `.byte` would, so it is
 /// refused where a `.byte` is, and it needs the count on the line.
 #[test]
