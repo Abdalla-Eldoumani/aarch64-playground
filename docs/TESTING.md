@@ -90,9 +90,9 @@ A few suites are worth knowing by name:
   8,103 lines in `emulator/tests/operand-shapes.txt` are grouped under the
   answer GNU `as` 2.42 gives each one. A line it builds must build here, and a
   line it refuses must be refused here, in the same words or with the advice
-  alone, never in other words. The advice names no register to work in and
-  gives no line to write; a word it gives in place of another must build. The
-  file is written from the assembler's output, never by hand.
+  alone, never in other words. The advice gives no line to write; a word it
+  gives in place of another must build. The file is written from the
+  assembler's output, never by hand.
 - `gnu_spellings`: the less common ways to write an instruction, such as
   `bics`, `mov x0, x1, lsl 2`, `fmov d0, .5` or a shift amount that is a
   sum, and where a branch or `adr` goes when its target is a sum with a label
