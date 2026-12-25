@@ -781,6 +781,7 @@ export function EmbeddableCore({
         onStepBack={handleStepBack}
         onRunUntil={pressWhenReady}
         stopReason={emu.stopReason}
+        assembleSaid={emu.assembleSaid}
         onCheck={() => pressWhenReady("check")}
         runStatus={{
           programLoaded: emu.programLoaded,
