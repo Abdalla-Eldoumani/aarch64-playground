@@ -23,7 +23,6 @@ import {
   type LineMap,
 } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
-import { readSemicolons, semicolonNotes } from "@/lib/emulator/semicolon-note";
 import { hasAssemblableContent, pcToSourceLine } from "@/lib/emulator/source-lines";
 import { useBackendPassthroughs } from "@/lib/emulator/use-backend-passthroughs";
 import { useBreakpoints } from "@/lib/emulator/use-breakpoints";
@@ -57,6 +56,12 @@ const loadFrameCards = () =>
   import(/* webpackChunkName: "frame-cards" */ "@/lib/emulator/frame-cards").then(
     (m) => (frameCards = m),
     () => null,
+  );
+
+const semicolonWords = (rows: readonly number[], workspace: Workspace) =>
+  import("@/lib/emulator/semicolon-note").then(
+    (m) => m.semicolonNotes(m.readSemicolons(rows), workspace),
+    () => undefined,
   );
 
 // One frozen empty list, so an assemble that dropped nothing hands the shell
@@ -507,8 +512,8 @@ export function useEmulator(start = true): EmulatorState {
       return backend
         .assemble(source, args)
         .then(async ({ result }): Promise<AssembleOutcome> => {
-          const told = semicolonNotes(readSemicolons(result.semicolons), workspace);
-          const notes = told.length > 0 ? told : undefined;
+          // Few programs have text after a `;`, so the words load with the first.
+          const notes = result.semicolons && (await semicolonWords(result.semicolons, workspace));
           if (surfaceErrors && notes) appendNotes(notes);
           if (!result.success) {
             // A non-positive line means "no line available" (a few linker
