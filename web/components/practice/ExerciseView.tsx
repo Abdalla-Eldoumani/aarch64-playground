@@ -224,6 +224,8 @@ type HiddenState =
 /** A register the whole program uses as one variable, and the note that says so. */
 type SharedRegister = [register: number, note: string];
 
+const NOTHING_SHARED: readonly number[] = [];
+
 /**
  * Every hidden case graded, and the registers the program shares between its
  * functions. Those are told only when every case passes: a function that
@@ -293,6 +295,8 @@ export function ExerciseView({
   // What the student typed and no save has taken yet.
   const typedRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The registers the last check found this source sharing: another source may lose the same ones.
+  const [sharedNow, setSharedNow] = useState(NOTHING_SHARED);
 
   const persist = useCallback(
     (next: string) => {
@@ -311,6 +315,7 @@ export function ExerciseView({
   // this view would re-render the prompt and the whole specification table.
   const handleSourceChange = useCallback(
     (next: string, typed: boolean) => {
+      setSharedNow(NOTHING_SHARED);
       if (typed) typedRef.current = next;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
@@ -370,6 +375,7 @@ export function ExerciseView({
     runHiddenCases(source, hiddenCases)
       .then(({ checks, shared }) => {
         setHidden({ status: "done", checks, shared });
+        if (embedRef.current?.getSource() === source) setSharedNow(shared.map(([register]) => register));
         setCheckCount((n) => n + 1);
         if (checks.every((check) => check.pass)) markSolved(exercise.slug);
       })
@@ -468,7 +474,7 @@ export function ExerciseView({
             readOnly={false}
             onSourceChange={handleSourceChange}
             onCheck={handleCheck}
-            sharedRegisters={shared.map(([register]) => register)}
+            sharedRegisters={sharedNow}
           />
         </div>
 
