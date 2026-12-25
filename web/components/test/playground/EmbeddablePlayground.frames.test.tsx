@@ -140,6 +140,29 @@ describe("a register the host found the program sharing", () => {
     rerender(view([19]));
     expect(screen.queryByRole("list", { name: "what went wrong" })).toBeNull();
   });
+
+  it("leaves the card of a register that is not shared as it was", async () => {
+    // tick leaves main's x20 changed too, and main reads both.
+    const source = COUNTER.replace("add     count_r, count_r, x0", "add     count_r, count_r, x0\n        mov     x20, x0")
+      .replace("        bl      show\n\n", "        add     x1, x20, count_r\n        bl      show\n\n");
+    const view = (sharedRegisters?: number[]) => (
+      <EmbeddablePlayground chrome="embed" startSource={source} sharedRegisters={sharedRegisters} />
+    );
+    const { rerender } = render(view());
+    fireEvent.click(within(screen.getByRole("group", { name: "registers or stack" })).getByRole("button", { name: "stack" }));
+    fireEvent.mouseDown(screen.getByRole("button", { name: "run" }));
+    fireEvent.click(screen.getByRole("button", { name: "run" }));
+    const cards = async () => {
+      const list = await screen.findByRole("list", { name: "what went wrong" }, { timeout: 5000 });
+      return within(list).getAllByRole("listitem").map((item) => item.textContent);
+    };
+    const [first, x20] = [(await cards())[0], (await cards()).find((card) => card?.includes("reads x20, but tick changed it"))];
+    expect(first).toContain("reads x19, but tick changed it");
+    expect(x20).toBeDefined();
+
+    rerender(view([19]));
+    expect(await cards()).toEqual([x20]);
+  });
 });
 
 // lr-not-saved.s never ends, so every Run stops at its million steps. Each
