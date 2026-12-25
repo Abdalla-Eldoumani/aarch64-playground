@@ -107,7 +107,7 @@ fn the_advice_says_what_is_wrong_and_what_goes_there() {
     for (line, advice) in [
         ("cmp x3, w21", "`sxtw`"),
         ("ldr w19, [w19]", "its base is an x register or sp: write `x19`"),
-        ("ldrb x1, [x0]", "takes a w one there: write `w1`"),
+        ("ldrb x1, [x0]", "`x1` is a 64-bit register, and `ldrb` takes a w one there"),
         ("ldrb d1, [x1]", "`ldrb` takes a w register there"),
         ("str x1, [xzr]", "as in `ldr x0, =label`"),
         ("br w2", "write `x2`"),
