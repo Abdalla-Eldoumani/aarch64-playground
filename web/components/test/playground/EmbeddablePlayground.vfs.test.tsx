@@ -261,6 +261,7 @@ describe("a file the program wrote", () => {
 
   it("goes into the report of the run that wrote it, and not into a later one's", async () => {
     const hub: Hub = makeHub({
+      programLoaded: true,
       vfsFiles: ["best.sav", "input.txt", "log.txt"],
       readVfsFile: vi.fn(async (name: string) => bytes(`what ${name} holds`)),
     });
@@ -273,11 +274,18 @@ describe("a file the program wrote", () => {
     act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]]));
     await act(async () => ref.current!.assemble());
     act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]]));
-    fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
     const report = () => screen.getAllByRole<HTMLTextAreaElement>("textbox").map((box) => box.value).join("\n");
+    open();
     await waitFor(() => expect(report()).toContain("what log.txt holds"));
     expect(report()).toContain("what input.txt holds");
     expect(report()).not.toContain("best.sav");
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    // Loaded over while it still wrote, and the next program not assembled yet.
+    hub.programLoaded = false;
+    open();
+    await waitFor(() => expect(report()).toContain("what input.txt holds"));
+    expect(report()).not.toContain("log.txt");
   });
 });
 
