@@ -86,7 +86,6 @@ enum State {
 }
 
 /// A statement of the program.
-#[derive(Clone)]
 struct Row {
     /// The line of m4's output it is on, from 0, and its place there.
     line: usize,
@@ -143,10 +142,9 @@ pub fn settle(
     program.file_starts = starts;
     program.line_map = rows.iter().map(|row| editor_line(&program.line_map, row.line + 1)).collect();
     program.tails = rows.iter().map(|row| row.nth > 0).collect();
-    // The refusals of lines that are no comment, and all that is known of the
-    // program as it stood when nothing after a `;` was refused.
-    let mut hard: Vec<(Option<usize>, EmuError)> = Vec::new();
-    let mut settled = None;
+    // What the lines that are out of the program and no comment are refused for.
+    let mut hard: Vec<(usize, EmuError)> = Vec::new();
+    let mut refusal = None;
     let mut left = BUDGET;
     for round in 0.. {
         program.text = text_of(&rows, &lines);
@@ -155,48 +153,43 @@ pub fn settle(
         left = left.saturating_sub(program.text.len());
         let last = round + 1 >= ROUNDS || left == 0;
         rows.iter_mut().filter(|row| row.state == State::In).for_each(|row| row.built |= 1 << round.min(ROUNDS));
-        let at = |error: &EmuError| error.line().and_then(|line| line.checked_sub(1)).filter(|at| *at < rows.len());
-        let found: Vec<Option<usize>> = refusals.iter().map(at).collect();
+        // Not every refusal is of a line.
+        let found: Vec<usize> = refusals.iter().map(|error| error.line().unwrap_or(0).wrapping_sub(1)).collect();
         let mut told = false;
-        for at in found.iter().copied().flatten().filter(|at| program.tails[*at]) {
+        for &at in &found {
             // One that stands behind another refused one went with it.
-            if rows[at].state == State::In {
+            if rows.get(at).is_some_and(|row| row.nth > 0 && row.state == State::In) {
                 to_comment(&mut rows, at, round);
                 told = true;
             }
         }
         if told {
             if last {
-                match settled.take() {
-                    Some(known) => (rows, hard) = known,
-                    // The server refuses the program, so nothing here is owed to it.
-                    None => rows.iter_mut().filter(|row| row.nth > 0).for_each(|row| row.state = State::Refused),
-                }
+                // The server refuses the program, so nothing here is owed to it.
+                rows.iter_mut().filter(|row| row.nth > 0).for_each(|row| row.state = State::Refused);
             }
             continue;
         }
-        let clean = refusals.is_empty();
-        hard.extend(found.iter().copied().zip(refusals));
         // A text that is not refused yet may be what the line is refused for.
-        let open = rows.iter().zip(&program.tails).any(|(row, tail)| *tail && row.state == State::In && (to_the_end || !gives(row.text(&lines)).is_empty()));
-        if !last && !clean && open && found.iter().all(Option::is_some) {
-            for at in found.into_iter().flatten() {
+        let open = |row: &Row| row.nth > 0 && row.state == State::In && (to_the_end || !gives(row.text(&lines)).is_empty());
+        if !last && !found.is_empty() && found.iter().all(|at| *at < rows.len()) && rows.iter().any(open) {
+            for (at, error) in found.into_iter().zip(refusals) {
                 let row = &mut rows[at];
                 (row.state, row.refused) = (if row.state == State::In { State::LabelsOnly } else { State::Out }, round);
+                hard.push((at, error));
             }
             continue;
         }
-        if last {
-            break;
+        if !last && put_back(&mut rows, &lines, round + 1) {
+            continue;
         }
-        let known = (rows.clone(), hard.clone());
-        if !put_back(&mut rows, &lines, round + 1) {
-            break;
-        }
-        settled = Some(known);
-        hard.retain(|(at, _)| at.is_some_and(|at| rows[at].state != State::In));
+        refusal = refusals.into_iter().next();
+        break;
     }
-    let refusal = hard.into_iter().next().map(|(_, error)| error);
+    // The first of the lines still out, for what it was refused last.
+    if let Some(first) = hard.iter().map(|(at, _)| *at).find(|at| rows[*at].state != State::In) {
+        refusal = hard.into_iter().rev().find(|(at, _)| *at == first).map(|(_, error)| error);
+    }
     if refusal.is_some() {
         // The lint reads the refused lines too.
         rows.iter_mut().filter(|row| !row.is_note()).for_each(|row| row.state = State::In);
@@ -312,43 +305,51 @@ fn gives(text: &str) -> Vec<&str> {
 /// then, and say whether there was any. One that others are read by goes
 /// alone, so that no two of them are out and in by turns.
 fn put_back(rows: &mut [Row], lines: &[&str], rounds: u32) -> bool {
-    let every = (1 << rounds) - 1;
-    // The rounds in which a row stood another way than now.
-    let changed = |row: &Row| row.built ^ if row.state == State::In { every } else { 0 };
-    let in_rounds = |set: u64| (0..rounds).filter(move |round| set >> round & 1 == 1);
-    // By round, how many such rows give a name.
-    let mut given: HashMap<(&str, u32), usize> = HashMap::new();
-    for row in rows.iter().filter(|row| changed(row) != 0) {
-        let names = gives(row.text(lines));
-        for round in in_rounds(changed(row)) {
-            names.iter().for_each(|name| *given.entry((*name, round)).or_default() += 1);
+    // By round, the names of rows that stood another way in it than they do
+    // now, each with the row's line, or `MANY` for more than one.
+    const MANY: usize = usize::MAX;
+    let mut given: Vec<HashMap<&str, usize>> = (0..rounds).map(|_| HashMap::new()).collect();
+    for row in rows.iter() {
+        let changed = row.built ^ if row.state == State::In { (1 << rounds) - 1 } else { 0 };
+        if changed == 0 {
+            continue;
+        }
+        for name in gives(row.text(lines)) {
+            for (_, given) in given.iter_mut().enumerate().filter(|(round, _)| changed >> round & 1 == 1) {
+                let line = given.entry(name).or_insert(row.line);
+                if *line != row.line {
+                    *line = MANY;
+                }
+            }
         }
     }
-    let is_first = |at: usize| at == 0 || rows[at - 1].line != rows[at].line || rows[at - 1].state != State::Refused;
-    let refused = |at: usize| match rows[at].state {
-        State::Refused => is_first(at),
-        State::LabelsOnly | State::Out => true,
-        _ => false,
-    };
-    let stood_otherwise = |at: usize| {
-        let round = rows[at].refused;
-        // What stands behind it on its line goes out and comes back with it.
-        let own = |name: &str| {
-            let behind = rows[at..].iter().take_while(|row| row.line == rows[at].line);
-            behind.filter(|row| changed(row) >> round & 1 == 1).flat_map(|row| gives(row.text(lines))).filter(|own| *own == name).count()
+    let mut again: Vec<usize> = Vec::new();
+    let mut alone = None;
+    let mut line = MANY;
+    for (at, row) in rows.iter().enumerate() {
+        // What stands behind a refused text on its line is out with it.
+        let refused = match row.state {
+            State::Refused => row.line != line,
+            State::LabelsOnly | State::Out => true,
+            _ => false,
         };
-        let read = words(rows[at].text(lines)).map(|word| near_label(word).unwrap_or(word));
-        read.chain(["."]).any(|name| given.get(&(name, round)).is_some_and(|count| *count > own(name)))
-    };
-    let mut again: Vec<usize> = (0..rows.len()).filter(|at| refused(*at) && stood_otherwise(*at)).collect();
-    let bears_on_none = |at: &usize| {
-        let line = rows[*at].line;
-        rows[*at..].iter().take_while(|row| row.line == line).all(|row| gives(row.text(lines)).is_empty())
-    };
-    if again.iter().any(bears_on_none) {
-        again.retain(bears_on_none);
-    } else {
-        again.truncate(1);
+        if !refused {
+            continue;
+        }
+        line = row.line;
+        let given = &given[row.refused as usize];
+        let read = words(row.text(lines)).map(|word| near_label(word).unwrap_or(word));
+        if read.chain(["."]).any(|name| given.get(name).is_some_and(|line| *line != row.line)) {
+            let behind = rows[at..].iter().take_while(|other| other.line == row.line);
+            if behind.flat_map(|row| gives(row.text(lines))).next().is_none() {
+                again.push(at);
+            } else {
+                alone = alone.or(Some(at));
+            }
+        }
+    }
+    if again.is_empty() {
+        again.extend(alone);
     }
     for at in &again {
         on_from(rows, *at).iter_mut().for_each(|row| row.state = State::In);
