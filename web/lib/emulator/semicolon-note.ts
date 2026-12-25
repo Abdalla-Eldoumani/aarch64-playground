@@ -9,7 +9,7 @@ import { at, place } from "@/lib/emulator/clobber-note";
 import type { Workspace } from "@/lib/playground/file-map";
 
 /** The rows as the machine hands them over, three numbers for each: the line, the column, and 1 for statements. */
-export function readSemicolons(flat: readonly number[] = []): Semicolon[] {
+export function readSemicolons(flat: readonly number[]): Semicolon[] {
   const rows: Semicolon[] = [];
   for (let i = 0; i + 2 < flat.length; i += 3) rows.push({ line: flat[i], column: flat[i + 1], runs: flat[i + 2] === 1 });
   return rows;
