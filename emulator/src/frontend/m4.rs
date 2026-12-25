@@ -704,13 +704,13 @@ fn closing_paren(s: &str) -> Option<usize> {
 
 /// A call's arguments: split at the commas outside nested parentheses,
 /// each without its leading whitespace. `f()` has one, empty, argument.
-fn split_args(inside: &str) -> Vec<&str> {
+pub(crate) fn split_args(inside: &str) -> Vec<&str> {
     let mut args = Vec::new();
     let (mut depth, mut start) = (0usize, 0);
     for (i, c) in inside.bytes().enumerate() {
         match c {
             b'(' => depth += 1,
-            b')' => depth -= 1,
+            b')' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
                 args.push(inside[start..i].trim_start());
                 start = i + 1;
