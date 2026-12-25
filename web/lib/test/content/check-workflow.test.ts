@@ -110,6 +110,13 @@ describe("check.yml", () => {
     });
   });
 
+  it("holds the server record to the tree, and lets no job or step fail unseen", () => {
+    const run = steps(job("server-record")).at(-1) ?? [];
+    expect(key(run, "run", 8)).toBe("node scripts/parity-sweep.js --check");
+    expect(key(run, "if", 8), "a condition on the check").toBeUndefined();
+    expect(WORKFLOW.filter((line) => line.includes("continue-on-error"))).toEqual([]);
+  });
+
   it("runs web-build's browser smoke on every run but the warm-up push", () => {
     // web-build runs on the warm-up push to refill its cache; the steps after
     // size-limit test, so each skips that push, as the jobs that only test do.
