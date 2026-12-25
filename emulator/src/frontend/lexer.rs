@@ -406,7 +406,7 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
             line,
             &format!(
                 "unexpected character `{}` here: a line starts with a label, a \
-                 directive, or a mnemonic, and comments start with // or ;",
+                 directive, or a mnemonic, and a comment starts with //",
                 b as char
             ),
         ));
