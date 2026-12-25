@@ -463,7 +463,7 @@ describe("useEmulator load + snapshot application", () => {
     const { result } = await mountLoaded(fake);
     const regs = Array.from({ length: 31 }, (_, i) => toHex(i));
     const told: unknown[] = [];
-    result.current.filesTapRef.current = (files) => told.push(files);
+    result.current.keptFilesRef.current = { wrote: (files) => told.push(files), ready: async () => {} };
 
     act(() => {
       fake.fire({
@@ -650,6 +650,50 @@ describe("useEmulator assemble", () => {
     expect(result.current.instructions[0].address).toBe(CODE_BASE);
     expect(result.current.instructions[0].hex).toBe("0x00000000");
     expect(result.current.instructions[0].text).toContain("stp");
+  });
+
+  it("counts a program as loaded only once the files of the full playground are ready", async () => {
+    const fake = makeBackend();
+    const { result } = await mountLoaded(fake);
+    for (const assemble of ["assemble", "assembleForTool"] as const) {
+      let isReady = () => {};
+      const ready = vi.fn(() => new Promise<void>((resolve) => (isReady = resolve)));
+      result.current.keptFilesRef.current = { wrote: () => {}, ready };
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current[assemble](HOSTED_SOURCE);
+        // Asked at the press, so the store and the assembler work side by side.
+        expect(ready).toHaveBeenCalledTimes(1);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current.instructions).toHaveLength(5);
+      expect(result.current.programLoaded).toBe(false);
+      act(() => {
+        expect(result.current.run()).toBeNull();
+        result.current.step();
+      });
+      expect([fake.calls.run, fake.calls.step]).toEqual([[], 0]);
+      await act(async () => {
+        isReady();
+        await done;
+      });
+      expect(result.current.programLoaded).toBe(true);
+    }
+  });
+
+  it("leaves a machine that was reset meanwhile without a program", async () => {
+    const { result } = await mountLoaded(makeBackend());
+    let isReady = () => {};
+    const ready = () => new Promise<void>((resolve) => (isReady = resolve));
+    result.current.keptFilesRef.current = { wrote: () => {}, ready };
+    await act(async () => {
+      const done = result.current.assemble(HOSTED_SOURCE);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      result.current.reset();
+      isReady();
+      expect(await done).toBe(false);
+    });
+    expect(result.current.programLoaded).toBe(false);
   });
 
   it("reads the listing on to the last instruction when .text holds data", async () => {
