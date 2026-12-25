@@ -1486,6 +1486,8 @@ mod tests {
             ("five:   mvo     x0, 5 ; nop ; ret", 17),
             // The branch needs the label beside the word at fault.
             ("b there\nmvo     x0, 5 ; there: nop", 1),
+            // `five` is there once the word is looked past, as it is for as.
+            ("mov x0, five\nmvo     x0, 5 ; five = 5", 1),
         ] {
             let (fix, at, length, what) = marked(lines);
             assert_eq!((fix, at, length), mov(column), "{lines}: {what}");
@@ -1496,6 +1498,9 @@ mod tests {
         // A note gives no name, and none is offered from one.
         let (.., what) = marked("nop ; count: five of them\n        b       coutn");
         assert!(!what.contains("`count`"), "{what}");
+        // Nor does it hide what as says first, of the line above.
+        let (.., what) = marked("add     x0, x0, five\n        mov     x0, 'a\n        nop ; five: the number");
+        assert!(what.contains("`five`"), "{what}");
     }
 
     #[test]
