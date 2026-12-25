@@ -8,6 +8,16 @@ import { wordLint } from "@/lib/emulator/frame-check";
 const TAIL = " (The playground checks this; gcc on the server does not.)";
 
 describe("wordLint", () => {
+  it("marks the text after a `;` from there on, as told when it runs and as a warning when it is a comment", () => {
+    const rows = [{ line: 4, column: 13, runs: true }, { line: 6, column: 9, runs: false }, { line: 7, column: 0, runs: false }];
+    expect(wordLint(rows)).toMatchObject([
+      { line: 4, column: 13, info: true, message: expect.stringContaining("runs as another statement") },
+      { line: 6, column: 9, info: false, message: expect.stringContaining("is only a comment here") },
+      // A macro wrote this one, so the whole line is marked.
+      { line: 7, column: 1, info: false },
+    ]);
+  });
+
   it("names both slots and their bytes when two overlap", () => {
     const rows = [{ line: 18, check: [0, 32, 16, 4, 18, 8], names: ["main", "a_s", "b_s"] }];
     expect(wordLint(rows)).toEqual([
