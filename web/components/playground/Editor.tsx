@@ -8,7 +8,7 @@ import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint, type LintMark } from "@/lib/emulator/frame-check";
 import type { StatementSpan } from "@/lib/emulator/line-map";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
-import { recoloured } from "@/lib/asm/highlight-arm64";
+import { recoloured, tokenizeLine } from "@/lib/asm/highlight-arm64";
 import { commentStarts } from "@/lib/asm/statements";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
@@ -89,6 +89,16 @@ function wantsTouchEditor(): boolean {
   return isCoarsePointer() || window.innerWidth < 480;
 }
 
+/** The column after the last statement on a line, from 1. */
+function codeEnd(line: string, commentStart?: number): number {
+  let [column, end] = [1, 1];
+  for (const { text, kind } of tokenizeLine(line, undefined, commentStart).tokens) {
+    column += text.length;
+    if (kind !== "comment" && text.trim() !== "") end = column;
+  }
+  return end;
+}
+
 export function Editor({
   value,
   path,
@@ -132,6 +142,8 @@ export function Editor({
     const monaco = monacoRef.current;
     const model = editor?.getModel();
     if (!editor || !monaco || !model) return;
+    const lines = valueRef.current.split(/\r?\n/);
+    const starts = commentStarts(lintRowsRef.current, lines);
     monaco.editor.setModelMarkers(
       model,
       "lint",
@@ -141,13 +153,15 @@ export function Editor({
         startLineNumber: w.line,
         startColumn: w.column ?? 1,
         endLineNumber: w.line,
-        endColumn: model.getLineMaxColumn(Math.min(w.line, model.getLineCount())),
+        // The mark of what runs stops where a comment starts, which has another.
+        endColumn: w.info
+          ? codeEnd(lines[w.line - 1] ?? "", starts.get(w.line))
+          : model.getLineMaxColumn(Math.min(w.line, model.getLineCount())),
       })),
     );
     // The highlighter colours a line as it is typed, by the shape of the text
     // after a `;`. Where the assembler read it another way, its answer shows.
-    const lines = valueRef.current.split(/\r?\n/);
-    const colours = recoloured(lines, commentStarts(lintRowsRef.current, lines)).flatMap(([line, tokens]) => {
+    const colours = recoloured(lines, starts).flatMap(([line, tokens]) => {
       let column = 1;
       return tokens.map(({ text, kind }) => ({
         range: new monaco.Range(line, column, line, (column += text.length)),
