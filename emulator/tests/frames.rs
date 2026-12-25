@@ -33,8 +33,8 @@ use aarch64_emulator::cpu::{Cpu, MAX_SNAPSHOT_SIDE_BYTES, STACK_BASE};
 use aarch64_emulator::frames::check::{check_source, ODD_FRAME, ON_RECORD, OUTSIDE, OVERLAP, UNALIGNED};
 use aarch64_emulator::frames::layout::{frame_layout, FrameLayout};
 use aarch64_emulator::frames::{
-    frame_view, view_numbers, Activation, BadReturn, FrameView, Hit, COMPLETE, ENTERED, LEAF, LR_STORED, LR_UNSAVED,
-    MAX_ACTIVATIONS, MAX_DRAWN, RESERVED, RUNTIME_CALL,
+    frame_rows, frame_view, view_numbers, Activation, BadReturn, FrameView, Hit, COMPLETE, ENTERED, LEAF, LR_STORED,
+    LR_UNSAVED, MAX_ACTIVATIONS, MAX_DRAWN, RESERVED, RUNTIME_CALL,
 };
 use aarch64_emulator::frontend::pipeline::{assemble_hosted, LinkedImage};
 use example_files::example_files;
@@ -1437,6 +1437,24 @@ fn a_ret_ends_a_call_up_to_sixty_four_deep_and_none_past_that() {
     p.step(1);
     let bad = p.cpu.call_stack().bad_return();
     assert_eq!((bad.pc, bad.target, bad.index), (p.pc_of(20), p.image.symbols["deep_back"], 65));
+}
+
+/// At every step down a recursion deeper than the view draws, and through the
+/// ret that goes past every caller, the numbers are the view's but for the
+/// chain mark, the hidden calls' function and the call tree after the rows.
+#[test]
+fn the_frame_rows_are_the_views_without_the_chain_and_the_tree() {
+    let mut p = load(&ret_past_every_caller(70));
+    while !p.cpu.halted {
+        let mut whole = view_numbers(&p.view());
+        let rows = view_numbers(&frame_rows(&p.cpu, &p.layout));
+        let tree = 17 + whole[8] as usize * 18 + whole[9] as usize * 2;
+        (whole[3], whole[4]) = (0.0, 0.0);
+        assert_eq!(rows[..tree], whole[..tree]);
+        assert_eq!(rows[tree..tree + 5], [0.0; 5], "an empty tree");
+        assert_eq!(rows.len(), tree + 6);
+        p.step(1);
+    }
 }
 
 /// main reserves 16 more bytes after it points fp at its frame record, so
