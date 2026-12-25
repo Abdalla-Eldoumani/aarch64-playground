@@ -1206,7 +1206,8 @@ fn respelt(word: &str) -> Vec<Offer> {
     };
     let number: String = from(word, 1).chars().map(digit).collect();
     let mut names = Vec::new();
-    for kind in kinds {
+    // `Fp` is no `sp`.
+    for kind in kinds.iter().filter(|_| number.bytes().all(|b| b.is_ascii_digit())) {
         let name = format!("{kind}{number}");
         if assembler::is_register(&name) && !name.eq_ignore_ascii_case(word) {
             names.push((0, name, None));
@@ -1378,6 +1379,9 @@ mod tests {
         assert_eq!(fix("bb      main"), None, "`b` or `bl`");
         let asked = |line: &str| record(&format!("{HEAD}{line}\n        ret\n")).what;
         assert!(asked("nop\n        .fword 1").ends_with("Did you mean `.hword`, `.word` or `.dword`?"), "{}", asked("nop\n        .fword 1"));
+        let capital = record(&format!("define(fp, x29)\n{HEAD}str     x0, [Fp, 16]\n        ret\n"));
+        assert!(capital.what.contains("Did you mean `fp`, on line 1?"), "{}", capital.what);
+        assert_eq!(capital.fix, None, "sp builds too");
         assert!(asked("fmov    f1, 1.0").ends_with("Did you mean `d1` or `s1`?"), "{}", asked("fmov    f1, 1.0"));
         assert!(asked("nop\n        b       mai;n").ends_with("A `;` opens a comment, so the line ends before it."), "{}", asked("nop\n        b       mai;n"));
         let gap = record(&format!("MAX = 8\n{HEAD}ret\n        .bss\nbuf:    .skip   ,AX\n"));
