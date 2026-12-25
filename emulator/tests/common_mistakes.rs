@@ -312,7 +312,9 @@ fn around(text: &str, line: usize, with_uses: bool) -> (String, usize) {
     let like = |a: &str, b: &str| {
         let mut rest = b.to_lowercase().into_bytes();
         let mut has = |c: u8| rest.iter().position(|r| *r == c).map(|at| rest.swap_remove(at)).is_some();
-        a.len().abs_diff(b.len()) <= 3 && a.to_lowercase().bytes().filter(|c| !has(*c)).count() <= 3
+        // One more than a record looks for: a short name is one letter away at most.
+        let far = if a.len() <= 4 { 2 } else { 3 };
+        a.len().abs_diff(b.len()) <= far && a.to_lowercase().bytes().filter(|c| !has(*c)).count() <= far
     };
     let codes: Vec<&str> = lines.iter().map(|line| code(line).trim()).collect();
     let own: Vec<&str> = words(codes[line - 1]).collect();
@@ -385,8 +387,10 @@ fn judge(text: &str, n: usize, typed: &str) -> Option<Option<(Way, Same, String)
     let source = with_line(text, n, typed);
     let mistake = mistake::read(&source, &HostTable::new(), build(&source).err()?);
     Some(followed(&source, &mistake).map(|(way, now)| {
-        let same = compare(text, &with_line(&source, mistake.line, &now));
-        (way, same, format!("`{}` -> `{}`: {}", typed.trim(), now.trim(), mistake.what))
+        let after = with_line(&source, mistake.line, &now);
+        let same = compare(text, &after);
+        let ends = if same == Same::No && build(&after).is_ok() { "another program" } else { "" };
+        (way, same, format!("`{}` -> `{}` {ends}: {}", typed.trim(), now.trim(), mistake.what))
     }))
 }
 
@@ -496,7 +500,7 @@ fn advice_followed_to_the_letter_gives_the_program_back() {
 /// programs, since the site's lessons keep theirs inside JSON. PART=10 takes
 /// every tenth slip, from the first or from the one FROM names.
 #[test]
-#[ignore = "takes an hour in a release build: run it after a change to what a fix is"]
+#[ignore = "takes hours in a release build: run it after a change to what a fix is"]
 fn no_slip_on_any_line_gets_advice_that_leads_elsewhere() {
     let mut programs_of = shipped();
     if let Some(folder) = std::env::var_os("SLIPS") {
