@@ -198,10 +198,29 @@ node scripts/parity-sweep.js --playground-only
 It writes the programs and each side's results under
 `aarch64-playground-parity` in the OS temp folder, or under `PARITY_SCRATCH`
 if you set it, never in the repository. A run with both halves also writes a
-`report.md` there with one row per program. On the server it works in one new
-folder, which it takes away at the end, runs one program at a time with a limit
-on its time and on the size of what it writes, and pauses after each. The 714
-programs take about six minutes.
+`report.md` there with one row per program. On the server it runs one program
+at a time, with a limit on its time and on the size of what it writes, and
+pauses after each. The 714 programs take about six minutes.
+
+The run on the server is one connection and one new folder in your home there,
+and the runner takes that folder away itself when it ends. It also ends, within
+about 30 seconds, when the connection goes: on Ctrl+C, a closed terminal, or a
+lost network. The script then looks once whether the folder is gone, and
+when it cannot see that, its last line names the folder to remove. Only a
+runner that is killed outright or a server that restarts can leave it behind.
+
+Two runs are the same when they print the same, end the same way, and write the
+same files. What a program writes to its error output is not compared.
+
+- **A crash** is the same only when it is the same fault: the playground's
+  message has to stand for the signal that ended the program on the server.
+- **A program the assembler refuses** is the same only when the server refuses
+  it in the words the playground's message starts with.
+- **A program that never ends** cannot be compared to its end: the playground
+  stops it at a number of steps, and the server's run at 10 seconds. That proves
+  only that neither ended, so it counts as the same for one program alone,
+  whose endless loop is its lesson (`ENDLESS` in the script). For any other it
+  is a difference.
 
 An example that waits for a person gets a session that comes out the same every
 time (`SESSIONS` in the script). `calc` and `two-sum` run their console face,
@@ -225,11 +244,14 @@ was run.
 
 `node scripts/parity-sweep.js --check` holds that file to the tree, in about a
 second, with no server. CI runs it on every pull request into `main`. It fails
-for a program with no line, for one whose files, arguments, or input changed
-since, and for one that differs without an entry in the README's list. A
-program not yet read passes only while the version in the root `package.json`
-is a pre-release, such as `2.11.0-rc.1`. [Releasing](DEPLOY.md#releasing) says
-when to write the record again.
+for a program with no line, for a line whose program is gone, for a program
+whose files, arguments, or input changed since, and for one that differs without
+an entry in the README's list. A record that is missing, broken, or empty
+fails, and so does a kind of program the script finds none of. The hash is of
+the programs and not of the emulator, so a change to the emulator alone does
+not ask for a new reading. A program not yet read passes only while the version
+in the root `package.json` is a pre-release, such as `2.11.0-rc.1`.
+[Releasing](DEPLOY.md#releasing) says when to write the record again.
 
 ### What the comparisons found
 
