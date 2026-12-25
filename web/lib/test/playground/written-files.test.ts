@@ -188,11 +188,11 @@ describe("the files programs write", () => {
   it("are told from the ones an earlier run left there", async () => {
     const tab = openTab({ staged: { "input.txt": "as uploaded" } });
     tab.write("best.sav", "7");
-    tab.write("log.txt", "7");
-    expect(tab.isFromBefore("best.sav")).toBe(false);
+    expect(tab.isThisRuns("best.sav")).toBe(true);
     await tab.nextRun();
     tab.write("log.txt", "8");
-    expect(["best.sav", "log.txt", "input.txt"].map(tab.isFromBefore)).toEqual([true, false, false]);
+    tab.write("input.txt", "written over");
+    expect(["best.sav", "log.txt", "input.txt"].map(tab.isThisRuns)).toEqual([false, true, true]);
   });
 
   it("stay for as long as the page is open in a browser with no store", async () => {
