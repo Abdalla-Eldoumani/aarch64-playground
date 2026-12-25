@@ -460,11 +460,17 @@ pub fn statement_columns(source: &str, line_map: &[(u64, u32)], on_the_line: &[(
     let lines: Vec<&str> = source.lines().collect();
     let units = |text: &str| text.encode_utf16().count() as u32;
     let mut out = Vec::with_capacity(on_the_line.len() * 3);
+    // The line, and how much of it is counted: a line can hold them all.
+    let mut counted = (0, 0, 0);
     for (pc, place) in on_the_line {
-        let line = frames::layout::line_at(line_map, *pc) as usize;
-        let Some(line) = line.checked_sub(1).and_then(|line| lines.get(line)) else { continue };
+        let at = frames::layout::line_at(line_map, *pc) as usize;
+        let Some(line) = at.checked_sub(1).and_then(|at| lines.get(at)) else { continue };
+        if counted.0 != at || counted.1 > place.start {
+            counted = (at, 0, 0);
+        }
+        counted = (at, place.start, counted.2 + units(&line[counted.1..place.start]));
         let text = &line[place.clone()];
-        let start = units(&line[..place.start]) + units(text) - units(text.trim_start()) + 1;
+        let start = counted.2 + units(text) - units(text.trim_start()) + 1;
         out.extend([*pc as u32, start, start + units(text.trim())]);
     }
     out
