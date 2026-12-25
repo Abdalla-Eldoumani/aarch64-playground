@@ -260,8 +260,7 @@ export function EmbeddableCore({
   // Only the full playground persists to the shared auto-save buffer; embed
   // and checker surfaces carry host-supplied programs that must not overwrite
   // the user's saved playground work.
-  const onUnsaved = useCallback(() => fullRef.current?.onUnsaved(), []);
-  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram, saved, onUnsaved);
+  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram, saved);
   const recent = useRecentPrograms(chrome === "full", withTheirs);
   const { push } = recent;
   // `next` is what takes its place; an assemble and an undo have none. All but
