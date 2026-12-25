@@ -379,7 +379,7 @@ fn a_name_in_mixed_case_is_not_the_register_or_the_shift() {
     for line in ["mov x0, Sp", "add Sp, Sp, 16", "mul x0, x1, Xzr", "ldr x0, [Fp, 8]"] {
         build(&program(line)).err().unwrap_or_else(|| panic!("`{line}` must be refused"));
     }
-    for line in ["mov x0, SP", "ADD X0, X1, W2, UXTB", "csel x0, x1, x2, EQ", "Mov x0, x1", "B.Eq lab"] {
+    for line in ["mov x0, SP", "ADD X0, X1, W2, UXTB", "csel x0, x1, x2, EQ", "Mov x0, x1", "B.Eq lab", "mov d1, v2.d[1]"] {
         build(&program(line)).unwrap_or_else(|e| panic!("`{line}`: {e}"));
     }
 }
