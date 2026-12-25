@@ -1101,14 +1101,27 @@ const readTree = (file) => fs.readFileSync(path.join(repoRoot, file), "utf8");
 function readRecord(read) {
   try {
     const record = JSON.parse(read(RECORD_FILE));
-    return Object.keys(record.programs).length > 0 ? record : null;
+    const lines = Object.values(record.programs);
+    return lines.length > 0 && lines.every((line) => typeof line?.text === "string") ? record : null;
   } catch {
     return null;
   }
 }
 
-function writeRecord(programs, rows, machine) {
-  const previous = readRecord(readTree) ?? { programs: {} };
+/** The record --record starts from, or null when there is none yet. A broken one is refused: its readings can still be brought back. */
+function recordBefore(read) {
+  const record = readRecord(read);
+  if (record) return record;
+  try {
+    read(RECORD_FILE);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  throw new Error(`${RECORD_FILE} is broken or empty, and --record does not write over it: restore the last good one from git first`);
+}
+
+function writeRecord(previous, programs, rows, machine) {
   const record = nextRecord(previous, programs, rows, machine);
   const lines = Object.entries(record.programs).map(([id, read]) => `    ${JSON.stringify(id)}: ${JSON.stringify(read)}`);
   fs.writeFileSync(
@@ -1158,7 +1171,7 @@ function recordProblems(programs, record, entries, version) {
 function check(programs, read = readTree) {
   const record = readRecord(read);
   if (!record) {
-    console.error(`${RECORD_FILE} is missing, broken or empty: write it with ${COMMAND}`);
+    console.error(`${RECORD_FILE} is missing, broken or empty: restore the last good one from git, then run ${COMMAND}`);
     process.exitCode = 1;
     return;
   }
@@ -1180,6 +1193,7 @@ async function main() {
     check(programs);
     return;
   }
+  const previous = RECORD ? recordBefore(readTree) : null;
   fs.mkdirSync(scratchRoot, { recursive: true });
   materialize(programs);
   const pgAll = runPlaygroundSide(programs);
@@ -1194,9 +1208,9 @@ async function main() {
     try {
       if (!(await runServerSide(programs))) return;
     } catch (error) {
-      if (!RECORD) throw error;
+      if (!previous) throw error; // no --record, or no line to keep
       console.error(`  no reading: ${error.message}`);
-      writeRecord(programs, null);
+      writeRecord(previous, programs, null);
       return;
     }
   }
@@ -1207,15 +1221,20 @@ async function main() {
   const machine = fs.readFileSync(machinePath, "utf8");
   const rows = report(programs, pgAll, readServerResults(programs), machine);
   if (RECORD) {
-    writeRecord(programs, rows, machine);
+    writeRecord(previous ?? { programs: {} }, programs, rows, machine);
     check(programs);
   }
 }
 
 // A test loads the report helpers without starting a sweep.
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
 
 module.exports = {
   check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readmeEntries,
-  recordProblems,
+  recordBefore, recordProblems,
 };
