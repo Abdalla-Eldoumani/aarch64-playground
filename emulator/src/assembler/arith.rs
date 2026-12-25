@@ -32,12 +32,7 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             if let Some(word) = encode_log_imm_fields(31, rd, imm as u64, sf, 0b01) {
                 return Ok(word);
             }
-            // mov takes 16 bits, and `=` any number.
-            let (load, sign) = if imm.unsigned_abs() < 0x1_0000 { ("mov", "") } else { ("ldr", "=") };
-            let (sp, spare) = (ops[0], spare_register(ops, sf));
-            format!(
-                "{sp} takes a number through another register: write `{load} {spare}, {sign}{imm}`, then `mov {sp}, {spare}`"
-            )
+            "sp takes a number through a free register: the number goes there first, and `mov` copies it".to_string()
         } else if let Some(bits) = bits {
             // One 16-bit field anywhere in the register: MOVZ when it holds
             // the number, MOVN when it holds the inverse.
@@ -54,9 +49,9 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
                 return Ok(word);
             }
             let number = op2.trim_start_matches('#');
-            format!("`mov` takes 16 bits of a number at a time, and `{number}` needs more: write `ldr {}, ={number}`", ops[0])
+            format!("`mov` takes 16 bits of a number at a time, and `{number}` needs more: `ldr` with an `=` before the number takes any")
         } else {
-            format!("{imm} does not fit in the 32 bits of `{}`: write an x register", ops[0])
+            format!("{imm} does not fit in the 32 bits of `{}`: an x register holds it", ops[0])
         };
         return asm_err(ln, &format!("immediate cannot be moved by a single instruction\n{advice}"));
     }
@@ -70,16 +65,8 @@ pub(super) fn encode_mov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     let (rm, rm_sf) = parse_register(op2, ln)?;
     if rm_sf != sf {
         let (x, w) = if sf { (ops[0].trim(), op2) } else { (op2, ops[0].trim()) };
-        let mut advice = format!("`{x}` is a 64-bit register and `{w}` a 32-bit one, and mov takes two of one width");
-        advice.push_str(&if beside_sp || rd == 31 {
-            String::new()
-        } else if rm == 31 {
-            format!(": write `mov {}, {}zr`", ops[0].trim(), if sf { 'x' } else { 'w' })
-        } else if sf {
-            format!(": write `sxtw {x}, {w}` to widen a signed number, or `mov w{rd}, {w}`")
-        } else {
-            format!(": write `mov {w}, w{rm}` to copy the low 32 bits")
-        });
+        let widen = if sf && !beside_sp && rd != 31 && rm != 31 { ", and `sxtw` widens a signed number" } else { "" };
+        let advice = format!("`{x}` is a 64-bit register and `{w}` a 32-bit one: `mov` takes two of one width{widen}");
         return Err(gas_refusal(ln, "operand mismatch", "mov", ops, &advice));
     }
     if beside_sp {
@@ -1120,10 +1107,9 @@ mod tests {
         ] {
             let err = encode_line(src, 0, &labels, 1).unwrap_err().to_string();
             assert!(
-                err.contains(&format!("`{}` takes a register there, not a number", name.to_lowercase())),
+                err.contains(&format!("is no register, and `{}` takes one there", name.to_lowercase())),
                 "{src}: {err}",
             );
-            assert!(err.contains("write `mov "), "{src}: {err}");
         }
     }
 
@@ -1216,7 +1202,7 @@ mod tests {
         // Out-of-width amounts and junk modifiers get named.
         rejects(assemble("ADD W0, W1, W2, LSL #32"), "`32` is too far: the bits of a w register go from 0 to 31");
         let err = assemble("ADD X0, X1, X2, FOO #3").unwrap_err();
-        assert!(err.to_string().contains("only a shift can follow"), "was: {err}");
+        assert!(err.to_string().contains("a shift modifier like `lsl #3`"), "was: {err}");
     }
 
     #[test]
@@ -1240,7 +1226,7 @@ mod tests {
         // reach the MOVZ-shifted path first, so it is not a MOVN case.)
         assert_eq!(assemble("mov w0, #0xfffffffe").unwrap()[0], 0x1280_0020);
         // a value that fits neither MOVZ nor MOVN still needs movz+movk.
-        rejects(assemble("mov w0, #0x12345678"), "write `ldr w0, =0x12345678`");
+        rejects(assemble("mov w0, #0x12345678"), "`ldr` with an `=` before the number takes any");
     }
 
     #[test]
