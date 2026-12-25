@@ -806,6 +806,14 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_size_set_after_a_semicolon_counts() {
+        let src = ".text ; alloc = -32 ; dealloc = 16\nmain:\nstp x29, x30, [sp, alloc]!\nldp x29, x30, [sp], dealloc\nret\n";
+        let w = lint_lines(src);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(w[0].0 == 5 && w[0].1.contains("16 bytes"), "{w:?}");
+    }
+
+    #[test]
     fn leaf_functions_are_exempt() {
         let src = ".text\n.global main\nmain:\nbl helper\nret\nhelper:\nmov x0, 1\nret\n";
         // main has no frame at all (a slip, but not THIS lint's slip) and
