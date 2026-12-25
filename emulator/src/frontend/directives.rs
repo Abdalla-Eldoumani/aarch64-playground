@@ -135,7 +135,7 @@ impl Sizing {
         let unit = match self {
             Sizing::Space if bss => vec![0],
             // GAS writes a fill past a byte one `.byte` at a time.
-            Sizing::Space if value(0) < 0 && !(-0x80..0x100).contains(&value(1)) => {
+            Sizing::Space if value(0) < 0 && !is_fill(value(1)) => {
                 return Err(err(line, &format!(
                     "size value for space directive too large: {:016x}\n\
                      the count is below 0: write how many bytes to leave",
@@ -185,6 +185,12 @@ pub(super) fn integer_width(name: &str) -> Option<usize> {
         Directive::Integers(width) => Some(*width),
         _ => None,
     })
+}
+
+/// Whether `.skip` fills with a number at once. GAS writes any other as
+/// `.byte` would, one byte at a time.
+pub(super) fn is_fill(value: i64) -> bool {
+    (-0x80..0x100).contains(&value)
 }
 
 /// Whether a number loses bits in `width` bytes. GAS keeps the low ones with
@@ -250,15 +256,20 @@ pub(super) fn parse_directive(
         Some(Directive::Sized(sizing)) => {
             let most = if sizing == Sizing::Space { 2 } else { 3 };
             let operands = operands(name, rest, line, most)?;
+            let walked = || Item::Sized { sizing, operands: operands.iter().map(|tokens| tokens.to_vec()).collect() };
             let item = if rest.iter().any(names_something) {
-                Item::Sized { sizing, operands: operands.into_iter().map(<[Token]>::to_vec).collect() }
+                walked()
             } else {
                 let number = |tokens: &&[Token]| match tokens.is_empty() {
                     true => Ok(None),
                     false => evaluate(tokens, &|_| None, 0, line).map(Some),
                 };
                 let values = operands.iter().map(number).collect::<Result<Vec<_>, _>>()?;
-                sizing.item(*current, &values, line)?
+                // The walk has to know of a fill that GAS writes byte by byte.
+                match values[..] {
+                    [_, Some(fill)] if sizing == Sizing::Space && !is_fill(fill) => walked(),
+                    _ => sizing.item(*current, &values, line)?,
+                }
             };
             prog.push(*current, line, item);
         }
