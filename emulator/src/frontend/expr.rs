@@ -384,7 +384,7 @@ pub fn no_arithmetic(op: &str, from: Option<i64>, by: i64, line: usize) -> EmuEr
         return err(
             line,
             "only the distance between two labels of one section is a number here: load both addresses \
-             into registers, as in `ldr {x}, =label`, and do the arithmetic there",
+             into free registers with `ldr` and an `=`, and do the arithmetic there",
         );
     }
     let section = |base: i64| {
@@ -399,7 +399,7 @@ pub fn no_arithmetic(op: &str, from: Option<i64>, by: i64, line: usize) -> EmuEr
         line,
         &format!(
             "invalid {sides} for `{op}'\nonly a number can be added to an address or taken from it here: \
-             load the address into a register, as in `ldr {{x}}, =label`, and do the arithmetic there"
+             load the address into a free register with `ldr` and an `=`, and do the arithmetic there"
         ),
     )
 }
