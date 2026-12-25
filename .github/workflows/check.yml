@@ -107,7 +107,7 @@ jobs:
       # newer GitHub runners).
       - name: install wasm-pack
         if: steps.bundles.outputs.hit == 'false'
-        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2.90.4
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
 
