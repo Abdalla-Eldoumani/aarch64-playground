@@ -448,7 +448,7 @@ fn no_value((line, fault): (usize, Fault)) -> EmuError {
             let token = Token { kind: TokenKind::Ident(name), line, col: 0 };
             return evaluate(&[token], &|_| None, 0, line).unwrap_err();
         }
-        Fault::Operands(op, left, right) => return assembler::name_spare(no_arithmetic(op, left, right, line), ""),
+        Fault::Operands(op, left, right) => return no_arithmetic(op, left, right, line),
         Fault::Zero(name) => format!(
             "division by zero\n`{name}` has its value from a line further down, which makes this a division \
              by 0: divide by another number"
@@ -744,8 +744,7 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                         return Err(assembler::undefined_label(*original_line, &name));
                     }
                     // For its refusals: no linker can double an address.
-                    let placed = try_evaluate_operand(&text, pc, layout, *original_line)
-                        .map_err(|e| assembler::name_spare(e, &stringify_tokens(tokens)))?;
+                    let placed = try_evaluate_operand(&text, pc, layout, *original_line)?;
                     let value = evaluate_linked(&tokens[3..], layout, pc, *original_line)? as u64;
                     let (slot, first) = slot_of(text, value);
                     // shortcut: a load whose label an `ldr xN, =label` above names is not looked at, and ld
@@ -936,8 +935,8 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                         return Err(EmuError::AssemblyError {
                             line: *original_line,
                             message: format!(
-                                "this instruction is under `{}`, where the data goes: write `.text` on a line above \
-                                 the first instruction",
+                                "this instruction is under `{}`, where the data goes: `.text` goes on a line above the \
+                                 first instruction",
                                 section.kind.name()
                             ),
                         });
@@ -1043,9 +1042,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                             // GAS looks the instruction up before it reads
                             // what follows.
                             lower_operands(&stripped, pc, layout, *original_line).map_err(|e| {
-                                assembler::check_mnemonic(&stripped, *original_line)
-                                    .err()
-                                    .unwrap_or_else(|| assembler::name_spare(e, &stripped))
+                                assembler::check_mnemonic(&stripped, *original_line).err().unwrap_or(e)
                             })?
                         };
                         encode(&line_text)
@@ -1149,12 +1146,12 @@ pub(crate) fn undefined_main(main_is_label: bool, main_is_global: bool) -> Strin
         // A local label is invisible to the startup code in another
         // object file, so ld reports main as undefined even though the
         // label is right there.
-        "`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: write \
-         `.global main` on the line above `main:`"
+        "`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: \
+         `.global main` goes on the line above `main:`"
     } else if main_is_global {
-        "`.global main` is here, but no line is called `main`: write `main:` above main's first instruction"
+        "`.global main` is here, but no line is called `main`: `main:` goes above main's first instruction"
     } else {
-        "every program starts at `main`, and no line here is called that: write `.global main` and then `main:` \
+        "every program starts at `main`, and no line here is called that: `.global main` and then `main:` go \
          above the first instruction"
     };
     format!("{UNDEFINED_MAIN}\n{guidance}")
