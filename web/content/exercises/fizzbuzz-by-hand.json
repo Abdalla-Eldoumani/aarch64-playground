@@ -28,7 +28,7 @@
       },
       {
         "kind": "uses-instruction",
-        "mnemonic": "udiv"
+        "mnemonic": "udiv or sdiv"
       }
     ]
   },
