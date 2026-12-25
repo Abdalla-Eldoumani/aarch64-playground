@@ -99,6 +99,9 @@ struct Object {
     copies: bool,
     now: i64,
     fault: Option<usize>,
+    /// Whether that is only a copy of a name nothing defines, which GAS says
+    /// nothing of. In `y = m * x + b` it has refused the product.
+    silent: bool,
     /// Whether it is not even a size: an operator between two sides that no
     /// number comes of. GAS has one for `==` and for `-x` all the same.
     no_size: bool,
@@ -205,6 +208,7 @@ impl Names {
             copies: false,
             now: 0,
             fault: None,
+            silent: true,
             no_size: false,
             exact: None,
             stamps: [0; 2],
@@ -611,13 +615,20 @@ impl Names {
             self.objects[id].fault = Some(self.faults.len());
             self.faults.push(fault);
         }
+        self.objects[id].silent = false;
     }
 
     /// Work one object out from its parts, which have been.
     fn work_out(&mut self, id: Id) {
         let Object { section: was, what, add, stretch, replaced, .. } = self.objects[id];
         for part in parts(what).into_iter().flatten() {
-            self.objects[id].fault = self.objects[id].fault.or(self.objects[part].fault);
+            let Object { fault, silent, .. } = self.objects[part];
+            // These two take anything, a name that nothing defines too.
+            let takes_all = matches!(what, What::One("!", _) | What::Two("==" | "<>", ..));
+            if fault.is_some() && !(takes_all && silent) {
+                self.objects[id].fault = self.objects[id].fault.or(fault);
+                self.objects[id].silent &= silent;
+            }
             self.objects[id].no_size |= !matches!(what, What::One(..) | What::Two("==" | "<>", ..)) && self.objects[part].no_size;
         }
         let [(left, from), (right, by)] = match parts(what) {
@@ -641,8 +652,9 @@ impl Names {
                 if copies {
                     start = 0;
                 }
-                if of == NOTHING {
+                if of == NOTHING && self.objects[id].fault.is_none() {
                     self.fail(id, |names| Fault::Undefined(names.name(other)));
+                    self.objects[id].silent = true;
                 }
                 if self.done {
                     self.objects[id].copies = copies;
@@ -777,7 +789,7 @@ impl Names {
         let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty()).map(|slot| &self.objects[slot.current]);
         let told = set.filter(move |object| {
             let undefined = object.fault.is_some_and(|fault| matches!(self.faults[fault].1, Fault::Undefined(_)));
-            !(undefined && object.section == NOTHING && silent(object.line))
+            !(undefined && object.silent && silent(object.line))
         });
         told.filter_map(|object| object.fault).chain(self.refused).map(|fault| &self.faults[fault])
     }
