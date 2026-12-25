@@ -2,17 +2,24 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
-import { KIND_CLASS, tokenizeLine, tokenizeLines } from "@/lib/asm/highlight-arm64";
+import type { LintWarning } from "@/lib/emulator/emulator-state";
+import type { StatementSpan } from "@/lib/emulator/line-map";
+import { KIND_CLASS, tokenizeLine, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
 import { toggleLineComment } from "@/lib/asm/line-comment";
+import { commentStarts } from "@/lib/asm/statements";
 
 export interface TouchEditorProps {
   value: string;
   onChange: (value: string) => void;
   currentLine: number | null;
+  /** As Editor's prop of the same name. */
+  currentSpan?: StatementSpan | null;
   currentLineInCall?: boolean;
   breakpoints: Set<number>;
   onToggleBreakpoint: (line: number) => void;
   assemblyErrors: AssemblyError[];
+  /** Read for what the assembler made of the text after each `;`. */
+  lintWarnings?: LintWarning[];
   onDrop: (e: React.DragEvent) => void;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   readOnly?: boolean;
@@ -52,6 +59,23 @@ function commentAfter(lines: readonly string[]): string | undefined {
   return commentIn;
 }
 
+/** As `.current-statement` in Editor. */
+const NEXT_STATEMENT =
+  " bg-[color-mix(in_srgb,var(--amber)_22%,transparent)] [box-shadow:inset_0_-2px_0_0_var(--amber)]";
+
+/** A row's tokens, cut where the statement that is next starts and ends. */
+function cutAt(tokens: Token[], [start, end]: StatementSpan): (Token & { next: boolean })[] {
+  let column = 1;
+  return tokens.flatMap(({ text, kind }) => {
+    const from = column;
+    column += text.length;
+    const cuts = [0, start - from, end - from, text.length].map((at) => Math.min(Math.max(at, 0), text.length));
+    return [0, 1, 2].flatMap((i) =>
+      cuts[i] < cuts[i + 1] ? [{ text: text.slice(cuts[i], cuts[i + 1]), kind, next: i === 1 }] : [],
+    );
+  });
+}
+
 /**
  * The editor for touch screens and very narrow windows: a real `<textarea>`,
  * so the phone's own keyboard, selection handles, and dictation all work,
@@ -61,10 +85,12 @@ export function TouchEditor({
   value,
   onChange,
   currentLine,
+  currentSpan = null,
   currentLineInCall = false,
   breakpoints,
   onToggleBreakpoint,
   assemblyErrors,
+  lintWarnings = [],
   onDrop,
   onCursorChange,
   readOnly = false,
@@ -276,10 +302,15 @@ export function TouchEditor({
             paddingTop: `${first * LINE_H}px`,
           }}
         >
-          {tokenizeLines(lines.slice(first, first + rows), commentAfter(lines.slice(0, first))).map((tokens, row) => (
+          {tokenizeLines(
+            lines.slice(first, first + rows),
+            commentAfter(lines.slice(0, first)),
+            commentStarts(lintWarnings, lines),
+            first + 1,
+          ).map((tokens, row) => (
             <div key={first + row} className="h-6">
-              {tokens.map((token, i) => (
-                <span key={i} className={KIND_CLASS[token.kind]}>
+              {cutAt(tokens, (first + row + 1 === currentLine && currentSpan) || [0, 0]).map((token, i) => (
+                <span key={i} className={`${KIND_CLASS[token.kind]}${token.next ? NEXT_STATEMENT : ""}`}>
                   {token.text}
                 </span>
               ))}
