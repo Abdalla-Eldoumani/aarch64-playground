@@ -952,43 +952,27 @@ fn diagnose_define(trimmed: &str, raw: &str) -> String {
             );
         }
         // `define(i_r; w19)`: here the `;` opens a comment, and m4 reads on.
-        if let Some((inside, _)) = raw.strip_prefix("define(").and_then(split_outer_parens) {
-            return no_comma(inside);
+        if raw.strip_prefix("define(").and_then(split_outer_parens).is_some() {
+            return NO_COMMA.to_string();
         }
-        return match inside_plus.split_once(',') {
-            Some((_, body)) if !body.trim().is_empty() => no_closing_bracket(&format!("write `{trimmed})`")),
-            _ => {
-                let name = inside_plus.trim_end_matches(any_of(", \t"));
-                no_closing_bracket(&format!("it takes a name and what the name stands for, as in `define({name}, w19)`"))
-            }
-        };
+        return NOT_CLOSED.to_string();
     };
     if after.trim_matches(any_of(") \t")).is_empty() && !after.trim().is_empty() {
-        let whole = &trimmed[..trimmed.len() - after.len()];
-        return format!("one `)` closes the `define`: write `{whole}`");
+        return "one `)` closes the `define`, and there are more".to_string();
     }
     if !after.trim().is_empty() {
         return format!("the `define` is over at its `)`, and `{}` comes after it: a comment starts with `//`", after.trim());
     }
     let Some((name, _body)) = split_top_level_comma(inside) else {
-        return no_comma(inside);
+        return NO_COMMA.to_string();
     };
     not_a_name(name.trim())
 }
 
-/// GNU m4 reads on to the end of the file for the bracket.
-fn no_closing_bracket(advice: &str) -> String {
-    format!("ERROR: end of file in argument list\nthe bracket of this `define` is not closed: {advice}")
-}
-
-fn no_comma(inside: &str) -> String {
-    let advice = "a comma goes between the name and what it stands for: write";
-    let words = inside.split(any_of(" \t:;=")).filter(|word| !word.is_empty());
-    match words.collect::<Vec<_>>().as_slice() {
-        [name, body] => format!("{advice} `define({}, {body})`", name.trim_end_matches('.')),
-        _ => format!("{advice} it as in `define(sum_r, w19)`"),
-    }
-}
+// GNU m4 reads on to the end of the file for the bracket.
+const NOT_CLOSED: &str = "ERROR: end of file in argument list\nthe bracket of this `define` is not closed: it goes as in \
+     `define(sum_r, w19)`";
+const NO_COMMA: &str = "a comma goes between the name of a `define` and what it stands for, as in `define(sum_r, w19)`";
 
 fn not_a_name(name: &str) -> String {
     if name.is_empty() {
@@ -1075,7 +1059,7 @@ fn parse_quoted_define(lines: &[&str], line_num: usize) -> Result<(String, Strin
                         return Err(bad("the `define` is over at its `)`: a comment after it starts with `//`".to_string()));
                     }
                     let [name, body, ..] = args.as_slice() else {
-                        return Err(bad(no_comma("")));
+                        return Err(bad(NO_COMMA.to_string()));
                     };
                     if !is_valid_ident(name.trim_end()) {
                         return Err(bad(not_a_name(name.trim_end())));
@@ -1106,7 +1090,7 @@ fn parse_quoted_define(lines: &[&str], line_num: usize) -> Result<(String, Strin
             }
         }
     }
-    Err(bad(no_closing_bracket("put a `)` at its end")))
+    Err(bad(NOT_CLOSED.to_string()))
 }
 
 /// `undefine(`name')` (the GNU-required quoted form) or `undefine(name)`,
