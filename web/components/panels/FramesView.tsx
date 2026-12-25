@@ -39,7 +39,7 @@ type FramesViewProps = Pick<
   };
 
 // The cards' inputs before a program has run: an embed's idle stack side.
-const NO_LINES: EmulatorState["programLines"] = { linePlace: () => null, lineAddr: () => null };
+const NO_LINES: EmulatorState["programLines"] = { linePlace: () => null };
 const NO_ROWS: number[] = [];
 
 // The card events said, per program load, outside any one view, so a view
