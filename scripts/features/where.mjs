@@ -41,11 +41,11 @@ export async function steps(page) {
 /** The words beside the run controls: an error, a stop's reason, or nothing. */
 export async function said(page) {
   const parts = await page.locator('[role="alert"], [role="status"]').allInnerTexts();
-  return parts.join("\n").replace(/ /g, " ").trim();
+  return parts.join("\n").trim();
 }
 /** Only what the page calls out as a problem. */
 export async function problem(page) {
-  return (await page.locator('[role="alert"]').allInnerTexts()).join("\n").replace(/ /g, " ").trim();
+  return (await page.locator('[role="alert"]').allInnerTexts()).join("\n").trim();
 }
 /** The line of the open file marked as the next to run, or null. */
 export async function markedLine(page) {

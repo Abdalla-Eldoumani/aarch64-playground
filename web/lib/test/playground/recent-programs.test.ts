@@ -267,14 +267,14 @@ describe("a file that several programs have", () => {
     expect((JSON.parse(raw()) as RecentEntry[]).map((e) => [e.id, e.name, e.body, e.savedAt])).toEqual(
       list.map((e) => [e.id, e.name, e.body, e.savedAt]),
     );
-    window.localStorage.setItem(KEY_RECENT, raw().replace("[", "[ "));
+    window.localStorage.setItem(KEY_RECENT, ` ${raw()}`);
     expect(readRecents()).toEqual(list);
   });
 
   it("goes to the next program that has it when the first one goes", () => {
     storeRecents([edit(1), edit(2), edit(3)]);
     storeRecents(readRecents().slice(1));
-    window.localStorage.setItem(KEY_RECENT, raw().replace("[", "[ "));
+    window.localStorage.setItem(KEY_RECENT, ` ${raw()}`);
     expect(readRecents()).toEqual([edit(2), edit(3)]);
   });
 
