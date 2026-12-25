@@ -189,6 +189,11 @@ export function useTerminalDrive(opts: {
   // drops as much off its head as a chunk adds, so its length stops moving.
   const notRawStdoutRef = useRef("");
   const replayAfterRef = useRef<string | null>(null);
+  const takeReplay = useCallback(() => {
+    const replayAfter = replayAfterRef.current ?? undefined;
+    replayAfterRef.current = null;
+    return replayAfter;
+  }, []);
 
   // A program that switches the terminal to raw mode is a terminal
   // program: hand it the terminal pane on the false->true edge, the same
@@ -377,13 +382,13 @@ export function useTerminalDrive(opts: {
     if (foregroundActiveRef.current) return;
     setTermRunRequest(null);
     const io = termIO;
-    void driveForeground(io, { clearAtStart: true }).then((exitCode) => {
+    void driveForeground(io, { clearAtStart: true, replayAfter: takeReplay() }).then((exitCode) => {
       io.sessionEnded?.(exitCode);
     });
     // foregroundLive is a dependency so that a request held back above
     // gets another chance the moment the running session stands down.
     // Without it the request was preserved and then never honoured.
-  }, [termRunRequest, termIO, driveForeground, foregroundLive]);
+  }, [termRunRequest, termIO, driveForeground, foregroundLive, takeReplay]);
 
   // Self-attach: a raw-mode program started from the run button (not `./name`)
   // still needs live terminal I/O. When the flag rises and no session owns the
@@ -397,12 +402,10 @@ export function useTerminalDrive(opts: {
     if (activity === "paused" || activity === "stopped") return;
     const io = termIO;
     // The first attach takes the replay; a remount later in the run finds none.
-    const replayAfter = replayAfterRef.current ?? undefined;
-    replayAfterRef.current = null;
-    void driveForeground(io, { replayAfter }).then((exitCode) => {
+    void driveForeground(io, { replayAfter: takeReplay() }).then((exitCode) => {
       io.sessionEnded?.(exitCode);
     });
-  }, [wantsTerminal, restoring, termIO, driveForeground, machine]);
+  }, [wantsTerminal, restoring, termIO, driveForeground, takeReplay, machine]);
 
   return {
     terminalOwnedFrom,
