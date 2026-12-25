@@ -32,6 +32,7 @@ export type HeadlessMachine = Pick<
   | "getSp"
   | "getPc"
   | "getRegister"
+  | "setRegister"
   | "getMemoryRange"
   | "frames"
   | "frameLayout"
@@ -218,9 +219,22 @@ function watchFrames(machine: HeadlessMachine) {
 }
 
 /**
+ * What x19 to x28 hold when a run looks for frame notes a second time. Each
+ * is its own value, so a register put back from another's slot shows, and
+ * each fits a w register, so one saved as a w register still comes back.
+ */
+const TELLTALES = KEPT.filter((register) => register < 29).map((register) => [register, 0x5a5a0000n + BigInt(register)] as const);
+
+/**
  * `files` (name to text) go into the file system after the load, as a normal
  * run's seed files do. `notes` collects the frame notes.
  * `ws` holds the files `source` was joined from, for a fault that names a line.
+ *
+ * The loader leaves x19 to x28 at 0, where one that a function loses or puts
+ * back from the wrong place looks kept. So a run that kept every rule is made
+ * again with a value in each of them, and its notes are the ones that count.
+ * A program that reads one it never set goes another way on that second run:
+ * then the first run's notes stand, and it is graded as the student saw it.
  */
 export async function runHeadless(
   machine: HeadlessMachine,
@@ -231,6 +245,23 @@ export async function runHeadless(
   notes = false,
   ws: Workspace = { main: source, extras: [] },
 ): Promise<HiddenRunOutcome> {
+  const { steps, ...outcome } = await runOnce(machine, source, args, stdin, files, notes, ws);
+  if (!notes || !outcome.finished || outcome.error !== null || outcome.frameNotes.some((note) => !note.shared)) return outcome;
+  const { steps: again, ...second } = await runOnce(machine, source, args, stdin, files, notes, ws, { registers: TELLTALES, steps });
+  const sameWay = again === steps && JSON.stringify({ ...second, frameNotes: [] }) === JSON.stringify({ ...outcome, frameNotes: [] });
+  return sameWay ? { ...outcome, frameNotes: second.frameNotes } : outcome;
+}
+
+async function runOnce(
+  machine: HeadlessMachine,
+  source: string,
+  args: string[],
+  stdin: string | undefined,
+  files: Record<string, string>,
+  notes: boolean,
+  ws: Workspace,
+  start: { registers: readonly (readonly [number, bigint])[]; steps: number } = { registers: [], steps: HEADLESS_STEP_BUDGET },
+): Promise<HiddenRunOutcome & { steps: number }> {
   const loaded = machine.assembleAndLoadWithArgs(source, args);
   if (!loaded.success) {
     return {
@@ -243,8 +274,10 @@ export async function runHeadless(
       stackBalanced: null,
       frameIntact: true,
       frameNotes: [],
+      steps: 0,
     };
   }
+  for (const [register, value] of start.registers) machine.setRegister(register, value);
   // The load emptied the file system.
   const encoder = new TextEncoder();
   for (const [name, body] of Object.entries(files)) machine.uploadVfsFile(name, encoder.encode(body));
@@ -264,8 +297,8 @@ export async function runHeadless(
   let sinceYield = 0;
   const watch = notes ? watchFrames(machine) : null;
   try {
-    while (!machine.isHalted() && error === null && steps < HEADLESS_STEP_BUDGET) {
-      const slice = machine.runUntilBreak(Math.min(SLICE_STEPS, HEADLESS_STEP_BUDGET - steps), watch?.goal());
+    while (!machine.isHalted() && error === null && steps < start.steps) {
+      const slice = machine.runUntilBreak(Math.min(SLICE_STEPS, start.steps - steps), watch?.goal());
       error = slice.error;
       errorLine = slice.error_line;
       watch?.read();
@@ -299,6 +332,7 @@ export async function runHeadless(
     stackBalanced: returnedFromMain ? BigInt(machine.getSp()) === entrySp : null,
     frameIntact: sameBytes(guardBefore, machine.getMemoryRange(guardAddress, FRAME_GUARD_BYTES)),
     frameNotes: watch?.notes() ?? [],
+    steps,
   };
 }
 
