@@ -865,6 +865,7 @@ describe("loadProgram", () => {
     expect(hub.uploadVfsFile).toHaveBeenCalledWith(
       "input.txt",
       new TextEncoder().encode("data\n"),
+      true,
     );
     expect(ref.current!.getSource()).toBe("new prog");
     expect(ref.current!.getArgs()).toBe("./prog a b");
@@ -895,6 +896,7 @@ describe("loadProgram", () => {
     expect(hub.uploadVfsFile).toHaveBeenCalledWith(
       "f.txt",
       new TextEncoder().encode("x"),
+      true,
     );
     // They arrive after the assemble finishes, on the freshly reset machine.
     expect(
