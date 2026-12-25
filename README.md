@@ -404,9 +404,8 @@ m4 on each.
   can write to (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder
   under `/home`, even one the server does not have, count as there; the
   server's other folders do not. Opening a folder itself, such as `.`, returns
-  -2 here and a file descriptor on the server. With `O_EXCL`, a file that
-  exists opens here, where the server returns -17, and a name over 255 letters
-  opens here, where the server returns -36. `/dev/null` and the server's other
+  -2 here and a file descriptor on the server. A name over 255 letters opens
+  here, where the server returns -36. `/dev/null` and the server's other
   devices are plain files here: one keeps what a program writes to it, and
   opening it without `O_CREAT` returns -2 before that. A program that asks
   whether its output is a terminal is told yes here, even under `> file` in the
