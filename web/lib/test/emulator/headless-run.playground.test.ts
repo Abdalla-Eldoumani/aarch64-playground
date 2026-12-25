@@ -1,10 +1,16 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { EmulatorInstance } from "@/lib/emulator/emulator";
 import { runHeadless, type HeadlessMachine } from "@/lib/emulator/headless-run";
+import { yieldToEventLoop } from "@/lib/emulator/run-loop";
 import { codingExercise, solutionFor } from "@/lib/test/content/helpers/grade-exercise";
+
+vi.mock("@/lib/emulator/run-loop", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/run-loop")>();
+  return { ...real, yieldToEventLoop: vi.fn(real.yieldToEventLoop) };
+});
 
 // The per-call frame notes on real programs, on the node build, collected as
 // the practice checker collects them. Each fixture is written to break one
@@ -252,6 +258,78 @@ describe("the per-call frame notes", () => {
     expect(noted).toEqual(plain);
   });
 
+  // lose leaves x21 at 0, as it found it: only a second run, which starts x21
+  // with another value, can show it. Nothing sets x25, so a program that reads
+  // it goes another way there, and is graded on the first run alone.
+  const callsLose = (between: string, setup = "nop", lose = "mov x21, 0", after = "nop") =>
+    [
+      "        .data", 'fmt:    .string "%ld\\n"', "        .text", "        .balign 4", "        .global lose",
+      `lose:   ${lose}`, "        ret", "        .balign 4", "        .global main",
+      "main:   stp     x29, x30, [sp, -16]!", `        ${setup}`, "        mov     x19, 3",
+      "again:  bl      lose", ...between.split("; ").map((line) => (/^\w+:/.test(line) ? line : `        ${line}`)),
+      "        subs    x19, x19, 1", "        b.ne    again", `        ${after}`,
+      "        mov     w0, 0", "        ldp     x29, x30, [sp], 16", "        ret", "",
+    ].join("\n");
+  it.each([
+    ["is counted when it goes as the first did", "nop", [{ kind: "callee", fn: "lose", line: 13, register: 21 }]],
+    ["is not when it prints something else", "ldr x0, =fmt; mov x1, x25; bl printf", []],
+    ["is not when it is somewhere else after as many steps", "nop; stay: cbnz x25, stay", []],
+    ["is not when it faults on the way, where the first run made its last call", "ldrb w0, [x9, x25]", []],
+  ])("a second run %s", async (_, between, frameNotes) => {
+    const { noted, plain } = await bothRuns(callsLose(between, "ldr x9, =fmt"));
+    expect(plain).toMatchObject({ error: null, finished: true, exitCode: 0 });
+    expect(noted).toEqual({ ...plain, frameNotes });
+  });
+
+  it("make a second run only for a call that may have lost the loader's 0, and only as far as the last one", async () => {
+    const stepsOfRuns = async (source: string) => {
+      const steps: number[] = [];
+      const counted: HeadlessMachine = Object.create(machine, {
+        assembleAndLoadWithArgs: {
+          value: (...args: Parameters<HeadlessMachine["assembleAndLoadWithArgs"]>) => {
+            steps.push(0);
+            return machine.assembleAndLoadWithArgs(...args);
+          },
+        },
+        runUntilBreak: {
+          value: (...args: Parameters<HeadlessMachine["runUntilBreak"]>) => {
+            const result = machine.runUntilBreak(...args);
+            steps[steps.length - 1] += result.steps_executed;
+            return result;
+          },
+        },
+      });
+      await runHeadless(counted, source, [], undefined, {}, true);
+      return steps;
+    };
+    // main takes 3 steps to its loop of 6, the third of them lose's ret, and 5 from there to the halt.
+    expect(await stepsOfRuns(callsLose("nop"))).toEqual([26, 18]);
+    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x9, 0"))).toEqual([26]);
+    expect(await stepsOfRuns(callsLose("nop", "mov x21, 0"))).toEqual([26]);
+    // A rule that shows as broken settles the run, though x22 may be lost too.
+    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x21, 5\n        mov x22, 0"))).toEqual([29]);
+  });
+
+  it("note a register lost in a call that a function qsort runs makes", async () => {
+    const source = callsLose("nop", "nop", "mov x21, 0", "ldr x0, =nums; mov x1, 2; mov x2, 8; ldr x3, =by_size; bl qsort".replaceAll("; ", "\n        "))
+      .replace("        .text", "        .balign 8\nnums:   .dword 2, 1\n        .text")
+      .replace("again:  bl      lose", "again:  nop")
+      .replace("        .balign 4\n        .global main", "        .balign 4\n        .global by_size\nby_size: stp    x29, x30, [sp, -16]!\n        bl      lose\n        ldp     x29, x30, [sp], 16\n        ret\n        .balign 4\n        .global main");
+    const { noted } = await bothRuns(source);
+    expect(noted).toMatchObject({ error: null, finished: true, frameNotes: [{ kind: "callee", fn: "lose", line: 13, register: 21 }] });
+  });
+
+  it("find what a call broke first in a register that a later call shares", async () => {
+    // lose's first call leaves x21 at 0; main reads what mark leaves in it later.
+    const source = callsLose("nop", "nop", "mov x21, 0", "bl mark; mov x0, x21".replace("; ", "\n        "))
+      .replace("        .balign 4\n        .global main", "        .balign 4\n        .global mark\nmark:   mov     x21, 7\n        ret\n        .balign 4\n        .global main");
+    const { frameNotes } = await runHeadless(machine, source, [], undefined, {}, true);
+    expect(frameNotes).toEqual([
+      { kind: "callee", fn: "lose", line: 17, register: 21 },
+      { kind: "callee", fn: "mark", line: 21, register: 21, shared: true },
+    ]);
+  });
+
   // Each run takes the whole 5,000,000-step budget, about 2.5 s on this
   // machine with or without the notes, so the three need more than 5 s.
   it("still end a ret that loops back into its own function at the step budget", { timeout: 30_000 }, async () => {
@@ -336,6 +414,23 @@ describe("how many calls a run checks", () => {
     expect(checked).toMatchObject({ finished: true, exitCode: 0 });
     expect(checked.frameNotes).toHaveLength(1);
     expect((await runHeadless(machine, manyCalls(661, 1_584_000), [], undefined, {}, true)).frameNotes).toEqual([]);
+  });
+});
+
+describe("the page's turn", () => {
+  const turnsDuring = async (work: () => Promise<unknown>) => {
+    vi.mocked(yieldToEventLoop).mockClear();
+    await work();
+    return vi.mocked(yieldToEventLoop).mock.calls.length;
+  };
+
+  it("comes many times in one long run, and between short ones", { timeout: 30_000 }, async () => {
+    // About 4,750,000 steps, which take seconds.
+    expect(await turnsDuring(() => runHeadless(machine, manyCalls(1, 1_584_000), [], undefined))).toBeGreaterThan(25);
+    const short = async () => {
+      for (let i = 0; i < 100; i++) await runHeadless(machine, manyCalls(1).replaceAll("1000", "3"), [], undefined, {}, true);
+    };
+    expect(await turnsDuring(short)).toBeGreaterThan(0);
   });
 });
 
