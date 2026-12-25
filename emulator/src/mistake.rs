@@ -627,8 +627,8 @@ impl<'a> Reader<'a> {
     /// The rule for a fix: one word of the line is another word, in the same
     /// place, and nothing else of the line changes.
     /// - The new word is one slip away, or the same register in the other width.
-    ///   It has every digit of the old one: `.skip16` is no `.skip`. A slip leaves
-    ///   too little of a word of two letters.
+    ///   It has the same digits: `x1l` is `x1` or `x11`. A slip leaves too little of
+    ///   a word of two letters.
     /// - Nothing says that the slip is somewhere else.
     /// - The whole program builds with it.
     fn certain(&mut self, span: Span, new: &str) -> bool {
@@ -1015,11 +1015,11 @@ impl<'a> Reader<'a> {
         let Some(span) = self.mark else { return self.as_written(plain) };
         let mut alone = names.len() <= TRIED;
         let mut fit: Vec<Offer> = Vec::new();
-        // `dlr x9` may be an `ldr` that has lost an operand too.
+        // `dlr x9` may be an `ldr` with an operand too few, `lde x0, x0, [x9]` one with an operand too many.
         let mut short = usize::MAX;
         for (rank, name, line) in names.into_iter().take(TRIED) {
             if let Some(Some(refusal)) = self.refusal(span, &name) {
-                if refusal.contains(" operands") {
+                if refusal.contains(" operands") || refusal.contains("square brackets") {
                     short = short.min(rank);
                 }
                 continue;
@@ -1254,7 +1254,7 @@ fn mends(old: &str, new: &str) -> bool {
     match (assembler::is_register(old), assembler::is_register(new)) {
         (true, true) => from(old, 1) == from(new, 1) && is_wide(old) != is_wide(new),
         (true, false) => false,
-        _ if old.starts_with(|c: char| c.is_ascii_digit()) || !digits(new).starts_with(&digits(old)) => false,
+        _ if old.starts_with(|c: char| c.is_ascii_digit()) || digits(new) != digits(old) => false,
         _ => old.eq_ignore_ascii_case(new) || old.len() > 2 && within(old.as_bytes(), new.as_bytes(), 1),
     }
 }
@@ -1479,10 +1479,9 @@ mod tests {
         assert_eq!(fix("fcmpp   d0, d0"), None, "`fcmp` or `fcmpe`");
         assert_eq!(fix("ldr     w9, [w1]").as_deref(), Some("x1"));
         assert_eq!(fix("mul     d0, d0, d1").as_deref(), Some("fmul"));
-        assert_eq!(fix("mov     w2O, 0").as_deref(), Some("w20"));
         // Two slips in one line, a word of another assembler, a comma in the word.
         assert!(asked("b1      main").ends_with("Did you mean `b` or `bl`?"), "{}", asked("b1      main"));
-        for line in ["dr      x0", "mov     lx, 5", "dlr     x9", "sto     x29, [sp, -16]!", "jal     main", "nop\n        text", "b,lt    main"] {
+        for line in ["dr      x0", "mov     lx, 5", "dlr     x9", "sto     x29, [sp, -16]!", "lde     x1, x1, [x9]", "mov     w2O, 0", "movl    x0, 5", "nop\n        text", "b,lt    main"] {
             assert_eq!(fix(line), None, "{line}: {}", asked(line));
         }
         assert!(!mends("loop1", "loop2") && !mends("x1", "x1a"), "the digits stay, and a register is a word of its own");
