@@ -82,18 +82,19 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
     },
     ref: Ref<{ getSource: () => string; loadSource: (source: string) => void }>,
   ) {
+    // The real embed echoes its buffer once on mount, before any edit, and each text loaded into it.
+    const echo = props.onSourceChange;
     useImperativeHandle(
       ref,
       () => ({
         getSource: () => ANSWER.source,
         loadSource: (source: string) => {
           LOADED.push(source);
+          echo?.(source, false);
         },
       }),
-      [],
+      [echo],
     );
-    // The real embed echoes its buffer once on mount, before any edit.
-    const echo = props.onSourceChange;
     const start = props.startSource ?? "";
     useEffect(() => {
       echo?.(start, false);
@@ -593,6 +594,34 @@ describe("ExerciseView hidden inputs", () => {
     expect(status).toContain("That is not counted: the whole program uses x19 as one shared variable.");
     // The console, which knows no more than that x19 changed, keeps quiet on it.
     expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("19");
+  });
+
+  it.each([["type"], ["drop"], ["restore starter"]])(
+    "lets the console speak of a shared register again once the source changes: %s",
+    async (change) => {
+      answerWith(PASSING);
+      notesOnCalls([SHARED]);
+      render(<ExerciseView exercise={hiddenExercise} />);
+      fireEvent.click(screen.getByRole("button", { name: /check/i }));
+      await screen.findByText("all checks passed");
+      expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("19");
+
+      fireEvent.click(screen.getByRole("button", { name: change }));
+      expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("");
+      // The results still say what the last check found.
+      expect(screen.getByRole("status").textContent).toContain("note: tick, called on line 49");
+    },
+  );
+
+  it("shares nothing for a source that changed while the hidden inputs ran", async () => {
+    answerWith(PASSING);
+    notesOnCalls([SHARED]);
+    render(<ExerciseView exercise={hiddenExercise} />);
+    fireEvent.click(screen.getByRole("button", { name: /check/i }));
+    answerWith({ ...PASSING, source: "// another program" });
+
+    await screen.findByText("all checks passed");
+    expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("");
   });
 
   it("keeps an exercise solved when its old answer fails a check today", async () => {
