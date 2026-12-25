@@ -945,10 +945,11 @@ export function useEmulator(start = true): EmulatorState {
   // Step over and step out aim at a call depth, run to cursor at the
   // instruction the line stands for, and gdb's n and s off the line.
   const runUntil = useCallback(
-    (target: StepTarget, lines = 1): Promise<string | null> =>
-      movingRef.current.then(() => {
+    (target: StepTarget, lines = 1): Promise<string | null> => {
+      const isReplaced = watchMachine();
+      return movingRef.current.then(() => {
         // With nothing loaded every line reads as having no instruction.
-        if (!programLoadedRef.current) return null;
+        if (isReplaced() || !programLoadedRef.current) return null;
         const paused = goalRef.current;
         if (paused?.target === target && pausedAtRef.current === stepCountRef.current) return run(paused);
         const snap = snapRef.current;
@@ -966,8 +967,9 @@ export function useEmulator(start = true): EmulatorState {
         const depth = callDepth(snap.frames);
         // Inside a library call, both finish the call.
         return run({ until: { depth: target === "out" && !snap.externalCall ? depth - 1 : depth }, target });
-      }),
-    [run, resolveBreakpointAddr],
+      });
+    },
+    [run, resolveBreakpointAddr, watchMachine],
   );
 
   const resumeAfterInput = useCallback(() => {
