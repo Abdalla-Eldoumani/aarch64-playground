@@ -5,8 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
-import { wordLint } from "@/lib/emulator/frame-check";
+import { wordLint, type LintMark } from "@/lib/emulator/frame-check";
+import type { StatementSpan } from "@/lib/emulator/line-map";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
+import { recoloured } from "@/lib/asm/highlight-arm64";
+import { commentStarts } from "@/lib/asm/statements";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
 import { MAX_SOURCE_BYTES, checkUploadSize, validateSource } from "@/lib/playground/upload-guard";
@@ -22,6 +25,9 @@ interface EditorProps {
    *  `undone` says it was an undo, which can reach back past a load. */
   onChange: (value: string, typed?: boolean, undone?: boolean) => void;
   currentLine: number | null;
+  /** Where the next instruction stands on that line, when the line holds
+   *  several: it gets a mark of its own. */
+  currentSpan?: StatementSpan | null;
   /** The pc is inside a libc call and `currentLine` is the call site, so the
    *  marker goes quieter: three steps inside printf should not read as three
    *  steps on the `bl`. */
@@ -89,6 +95,7 @@ export function Editor({
   onChange,
   onDropFile,
   currentLine,
+  currentSpan = null,
   currentLineInCall = false,
   breakpoints,
   onToggleBreakpoint,
@@ -108,12 +115,18 @@ export function Editor({
   // outlives the page, and must not meet the next visit's file of that name.
   const [mount] = useState(() => `editor-${Date.now()}`);
   const decorationsRef = useRef<string[]>([]);
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
   // Lint markers live in Monaco's marker system (owner "lint"), separate
   // from the decoration pipeline: markers give the yellow squiggle, the
   // hover message, and the problems affordance for free. The first lint of a
   // page load often lands while Monaco is still loading, so the mount applies
   // the latest warnings too, not only a change to them.
-  const lintRef = useRef<AssemblyError[]>([]);
+  const lintRef = useRef<LintMark[]>([]);
+  const lintRowsRef = useRef<LintWarning[]>(lintWarnings);
+  const coloursRef = useRef<string[]>([]);
   const applyLint = useCallback(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
@@ -123,17 +136,31 @@ export function Editor({
       model,
       "lint",
       lintRef.current.map((w) => ({
-        severity: monaco.MarkerSeverity.Warning,
+        severity: w.info ? monaco.MarkerSeverity.Info : monaco.MarkerSeverity.Warning,
         message: w.message,
         startLineNumber: w.line,
-        startColumn: 1,
+        startColumn: w.column ?? 1,
         endLineNumber: w.line,
         endColumn: model.getLineMaxColumn(Math.min(w.line, model.getLineCount())),
       })),
     );
+    // The highlighter colours a line as it is typed, by the shape of the text
+    // after a `;`. Where the assembler read it another way, its answer shows.
+    const lines = valueRef.current.split(/\r?\n/);
+    const colours = recoloured(lines, commentStarts(lintRowsRef.current, lines)).flatMap(([line, tokens]) => {
+      let column = 1;
+      return tokens.map(({ text, kind }) => ({
+        range: new monaco.Range(line, column, line, (column += text.length)),
+        options: { inlineClassName: `read-as-${kind}` },
+      }));
+    });
+    if (coloursRef.current.length + colours.length > 0) {
+      coloursRef.current = editor.deltaDecorations(coloursRef.current, colours);
+    }
   }, []);
   useEffect(() => {
     lintRef.current = wordLint(lintWarnings);
+    lintRowsRef.current = lintWarnings;
     applyLint();
   }, [lintWarnings, applyLint, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
@@ -237,6 +264,13 @@ export function Editor({
       });
     }
 
+    if (currentLine != null && currentSpan) {
+      decorations.push({
+        range: new monaco.Range(currentLine, currentSpan[0], currentLine, currentSpan[1]),
+        options: { inlineClassName: "current-statement" },
+      });
+    }
+
     for (const line of breakpoints) {
       decorations.push({
         range: new monaco.Range(line, 1, line, 1),
@@ -263,7 +297,7 @@ export function Editor({
       decorationsRef.current,
       decorations
     );
-  }, [currentLine, currentLineInCall, breakpoints, assemblyErrors]);
+  }, [currentLine, currentSpan, currentLineInCall, breakpoints, assemblyErrors]);
   const updateDecorationsRef = useRef(updateDecorations);
   useEffect(() => {
     updateDecorationsRef.current = updateDecorations;
@@ -272,10 +306,6 @@ export function Editor({
   // A file that was changed while another one was open: the wrapper hands its
   // text over only when `value` changes, which two files with the same text
   // never do, and then the old text would stay on screen.
-  const valueRef = useRef(value);
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
   useEffect(() => {
     const model = editorRef.current?.getModel();
     if (!model) return;
@@ -460,10 +490,12 @@ export function Editor({
         value={value}
         onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
+        currentSpan={currentSpan}
         currentLineInCall={currentLineInCall}
         breakpoints={breakpoints}
         onToggleBreakpoint={onToggleBreakpoint}
         assemblyErrors={assemblyErrors}
+        lintWarnings={lintWarnings}
         onDrop={onDrop}
         onCursorChange={onCursorChange}
         readOnly={readOnly}
@@ -490,6 +522,15 @@ export function Editor({
         .current-line-in-call { background: repeating-linear-gradient(to bottom, var(--amber) 0 4px, transparent 4px 8px) left / 2px 100% no-repeat, color-mix(in srgb, var(--amber) 6%, transparent) !important; }
         .current-line-glyph { background: var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         .current-line-glyph-in-call { border: 1px solid var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
+        /* The statement that is next, on a line that holds several. */
+        .current-statement { background: color-mix(in srgb, var(--amber) 22%, transparent); box-shadow: inset 0 -2px 0 0 var(--amber); }
+        .monaco-editor .read-as-keyword { color: var(--syntax-keyword); font-weight: bold; font-style: normal; }
+        .monaco-editor .read-as-register { color: var(--syntax-register); font-style: normal; }
+        .monaco-editor .read-as-number { color: var(--syntax-number); font-style: normal; }
+        .monaco-editor .read-as-string { color: var(--syntax-string); font-style: normal; }
+        .monaco-editor .read-as-label { color: var(--syntax-label); font-style: normal; }
+        .monaco-editor .read-as-text { color: var(--text-primary); font-style: normal; }
+        .monaco-editor .read-as-comment { color: var(--syntax-comment); font-weight: normal; font-style: italic; }
         .breakpoint-glyph { background: var(--danger); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         .error-line-highlight { background: color-mix(in srgb, var(--danger) 15%, transparent) !important; }
         .error-glyph { background: var(--danger); border-radius: 2px; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
