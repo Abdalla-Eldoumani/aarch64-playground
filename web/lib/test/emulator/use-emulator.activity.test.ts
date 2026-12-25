@@ -1,0 +1,635 @@
+// What the hub says the machine is doing, walked through: every act of the
+// student in every state, with messages from before the act still on their way.
+// The machine here takes its requests and gives its answers in order, one at a
+// time and only when the test says so, as a worker on a slow computer does. No
+// clock decides anything.
+import { useLayoutEffect, useRef } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import type { Activity } from "@/lib/emulator/activity";
+import type { EmulatorBackend } from "@/lib/emulator/backend";
+import type { EmulatorState } from "@/lib/emulator/emulator-state";
+import { useEmulator } from "@/lib/emulator/use-emulator";
+import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
+import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
+import { emptyStateSnapshot, type RunResultPayload, type StateSnapshot } from "@/lib/worker/protocol";
+
+const h = vi.hoisted(() => ({ backend: undefined as unknown }));
+vi.mock("@/lib/emulator/backend", () => ({ pickBackend: () => h.backend }));
+vi.mock("@/lib/emulator/emulator", () => ({ detectHostedMode: () => Promise.resolve(true) }));
+
+const SOURCE = "mov x0, 1\nret";
+const BROKEN = "mvo x0, 1";
+const BASE = 0x400000;
+
+/** What the program does next: counts for ever, reads lines for ever, or stops. */
+type Doing = "counts" | "reads" | "breaks" | "ends";
+
+class SlowMachine {
+  doing: Doing = "counts";
+  /** The kinds of the requests, as they were sent. */
+  sent: string[] = [];
+  /** The lines the program has read. */
+  read: string[] = [];
+  /** It has put the terminal in raw mode, as a game does. */
+  isRaw = false;
+  private lines: string[] = [];
+  private blocked = false;
+  private halted = false;
+  /** How each step taken back had left it, for the steps made again. */
+  private undone: Array<{ blocked: boolean; halted: boolean }> = [];
+  private frame = 0;
+  private epoch = 0;
+  private requests: Array<() => void> = [];
+  private answers: Array<() => void> = [];
+  private hear: (snapshot: StateSnapshot) => void = () => {};
+  /** The run that is on; called with how it came back. */
+  private back: ((result: Partial<RunResultPayload>) => void) | null = null;
+
+  readonly backend = new Proxy({} as EmulatorBackend, {
+    get: (_, kind: string) => {
+      if (kind === "epoch") return this.epoch;
+      if (kind === "onSnapshot") return (hear: typeof this.hear) => ((this.hear = hear), () => {});
+      if (kind === "dispose") return () => void (this.epoch++, (this.requests = []), (this.answers = []));
+      return (...args: unknown[]) => {
+        if (["assemble", "stepBack", "reset", "loadState"].includes(kind)) this.epoch++;
+        this.sent.push(kind);
+        return new Promise((resolve) => {
+          this.requests.push(() => this.take(kind, args[0], resolve));
+        });
+      };
+    },
+  });
+
+  /** One message comes to where it goes: an answer to the page, else a request to the machine. */
+  passOn(): boolean {
+    const message = this.answers.shift() ?? this.requests.shift();
+    message?.();
+    return message !== undefined;
+  }
+  /** The machine takes all it was sent, and its answers stay on their way. */
+  takeAll(): void {
+    while (this.requests.length > 0) this.requests.shift()!();
+  }
+  /** The run that is on comes to what the program does now. */
+  runTo(doing: Doing): void {
+    this.doing = doing;
+    this.go();
+  }
+
+  private take(kind: string, arg: unknown, resolve: (value: unknown) => void): void {
+    const say = (value: unknown) => this.answers.push(() => resolve(value));
+    const show = (value?: object) => {
+      const snapshot = {
+        ...emptyStateSnapshot(++this.frame),
+        blocked: this.blocked,
+        halted: this.halted,
+        wantsTerminal: this.isRaw,
+        canStepBack: true,
+      };
+      this.answers.push(() => {
+        this.hear(snapshot);
+        resolve(value ? { ...value, snapshot } : snapshot);
+      });
+    };
+    const stepResult = { pc: BASE, halted: false, error: null, exitCode: null };
+    if (["assemble", "reset", "loadState", "stepBack"].includes(kind)) {
+      this.stop({ cancelled: true });
+      if (kind === "stepBack") this.undone.push({ blocked: this.blocked, halted: this.halted });
+      else this.lines = this.undone = [];
+      this.blocked = this.halted = false;
+    }
+    if (kind === "assemble") show({ result: { success: arg !== BROKEN, error: "no such instruction", instruction_count: 2 } });
+    else if (kind === "loadState") show({ ok: true });
+    else if (kind === "stepBack") show({ stepResult: { ...stepResult, outcome: "advance" } });
+    else if (kind === "step") {
+      Object.assign(this, this.undone.pop());
+      this.readLine();
+      show({ stepResult: { ...stepResult, outcome: this.blocked ? "waiting" : "advance" } });
+    } else if (kind === "runUntilBreak") {
+      this.back = (result) =>
+        show({ runResult: { pc: BASE, halted: this.halted, steps_executed: 5, hit_breakpoint: false, error: null, ...result } });
+      this.go();
+    } else if (kind === "pause") {
+      say(null);
+      this.stop({});
+    } else if (kind === "pushStdin") {
+      this.lines.push(arg as string);
+      this.blocked = false;
+      show();
+    } else if (["init", "reset", "uploadVfsFile"].includes(kind)) show();
+    else say(kind === "codeBase" ? BASE : kind === "getMemory" ? new Uint8Array(8) : kind === "frameLayout" ? null : []);
+  }
+  private stop(result: Partial<RunResultPayload>): void {
+    const back = this.back;
+    this.back = null;
+    back?.(result);
+  }
+  /** Reads a line where the program stands at a read, and waits when there is none. */
+  private readLine(): void {
+    if (!this.blocked && this.doing !== "reads") return;
+    const line = this.lines.shift();
+    if (line !== undefined) this.read.push(line);
+    this.blocked = line === undefined;
+  }
+  private go(): void {
+    if (!this.back) return;
+    this.readLine();
+    if (this.blocked) this.stop({});
+    // What it does with a line takes a while, and other requests come between.
+    else if (this.doing === "reads") this.requests.push(() => this.go());
+    else if (this.doing === "breaks") this.stop({ hit_breakpoint: true });
+    else if (this.doing === "ends") {
+      this.halted = true;
+      this.stop({});
+    }
+  }
+}
+
+/** The hub on such a machine, with a program in it, and the terminal's drive beside it. */
+async function assembled() {
+  const machine = new SlowMachine();
+  h.backend = machine.backend;
+  const launchModeRef = { current: "console" as const };
+  const requestPane = () => {};
+  const view = renderHook(() => {
+    const hub = useEmulator();
+    const hubRef = useRef(hub);
+    useLayoutEffect(() => {
+      hubRef.current = hub;
+    });
+    const drive = useTerminalDrive({
+      machine: hubRef,
+      wantsTerminal: hub.wantsTerminal,
+      blocked: hub.blocked,
+      restoring: hub.activity === "restoring",
+      stdout: hub.stdout,
+      launchModeRef,
+      terminalTabActive: true,
+      requestPane,
+    });
+    return { hub, drive };
+  });
+  const hub = () => view.result.current.hub;
+  /** What the hub said after each message, until none is on its way. */
+  const passAll = async () => {
+    const said: Activity[] = [];
+    for (let isLeft = true; isLeft; ) {
+      await act(async () => void (isLeft = machine.passOn()));
+      said.push(hub().activity);
+    }
+    return said;
+  };
+  await passAll();
+  act(() => void hub().assemble(SOURCE));
+  await passAll();
+  expect(hub().programLoaded).toBe(true);
+  return { machine, hub, passAll, drive: () => view.result.current.drive, unmount: view.unmount };
+}
+type Setup = Awaited<ReturnType<typeof assembled>>;
+
+const answer = (hub: EmulatorState) => {
+  hub.pushStdin("5\n", true);
+  hub.resumeAfterInput();
+};
+const ACTS: Record<string, (hub: EmulatorState) => unknown> = {
+  run: (hub) => hub.run(),
+  input: answer,
+  pause: (hub) => hub.pause(),
+  step: (hub) => hub.step(),
+  back: (hub) => hub.stepBack(),
+  reset: (hub) => hub.reset(),
+  assemble: (hub) => hub.assemble(SOURCE),
+  load: (hub) => hub.loadState("a"),
+  bookmark: (hub) => hub.restoreBookmark({ source: SOURCE, stepCount: 1_000 }),
+};
+
+/** Brings the hub to a state, by what a student does. */
+const REACH: Record<Activity, (setup: Setup) => Promise<unknown>> = {
+  idle: async () => {},
+  running: async ({ hub, passAll }) => {
+    act(() => void hub().run());
+    await passAll();
+  },
+  restoring: async ({ hub, passAll }) => {
+    act(() => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 }));
+    await passAll();
+  },
+  waiting: async (setup) => {
+    setup.machine.doing = "reads";
+    await REACH.running(setup);
+  },
+  answered: async (setup) => {
+    await REACH.waiting(setup);
+    act(() => setup.hub().pushStdin("4\n"));
+    await setup.passAll();
+  },
+  asking: async ({ machine, hub, passAll }) => {
+    machine.doing = "reads";
+    act(() => hub().step());
+    await passAll();
+  },
+  paused: async (setup) => {
+    await REACH.running(setup);
+    act(() => setup.hub().pause());
+    await setup.passAll();
+  },
+  stopped: async (setup) => {
+    setup.machine.doing = "breaks";
+    await REACH.running(setup);
+  },
+  ended: async (setup) => {
+    setup.machine.doing = "ends";
+    await REACH.running(setup);
+  },
+};
+
+// Where the hub stands as each act is made, and once every message has come;
+// a dot stands for the state it was in. A plus is one more run sent. "reads",
+// "breaks" and "ends" are a run that has come to that when the act is made, and
+// the page has not heard of it yet.
+const WALK: Record<string, Record<keyof typeof ACTS, string>> = {
+  idle: { run: "running running +", input: ". .", pause: ". .", step: ". .", back: ". ." },
+  running: { run: ". .", input: ". .", pause: "paused paused", step: ". .", back: ". ." },
+  "running, reads": { run: ". waiting", input: ". running +", pause: "paused asking", step: ". waiting", back: ". waiting" },
+  "running, breaks": { run: ". stopped", input: ". stopped", pause: "paused paused", step: ". stopped", back: ". stopped" },
+  "running, ends": { run: ". ended", input: ". ended", pause: "paused ended", step: ". ended", back: ". ended" },
+  restoring: { run: ". .", input: ". .", pause: "paused paused", step: ". .", back: ". ." },
+  "restoring, reads": { run: ". asking", input: ". idle", pause: "paused asking", step: ". asking", back: ". asking" },
+  "restoring, ends": { run: ". ended", input: ". ended", pause: "paused ended", step: ". ended", back: ". ended" },
+  waiting: { run: "running waiting +", input: "running running +", pause: "asking asking", step: "asking asking", back: "asking paused" },
+  answered: { run: "running running +", input: "running running +", pause: "paused paused", step: ". .", back: ". ." },
+  asking: { run: "running waiting +", input: ". paused", pause: ". .", step: ". .", back: ". paused" },
+  paused: { run: "running running +", input: ". .", pause: ". .", step: "idle idle", back: "idle idle" },
+  stopped: { run: "running running +", input: ". .", pause: ". .", step: "idle idle", back: "idle idle" },
+  ended: { run: ". .", input: ". .", pause: ". .", step: ". .", back: "idle idle" },
+};
+// Whatever was on its way, another machine is another machine.
+for (const row of Object.values(WALK)) {
+  Object.assign(row, { reset: "idle idle", assemble: "idle idle", load: "idle idle", bookmark: "idle restoring +" });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+const isRun = (kind: string) => kind === "runUntilBreak";
+
+describe.each(Object.keys(WALK))("the hub, %s", (where) => {
+  const [state, on] = where.split(", ") as [Activity, Doing | undefined];
+
+  /** In that state, with a look at the machine from before the act on its way. */
+  async function reached() {
+    const setup = await assembled();
+    const { machine, hub } = setup;
+    await REACH[state](setup);
+    expect(hub().activity).toBe(state);
+    act(() => hub().uploadVfsFile("a", new Uint8Array()));
+    machine.takeAll();
+    if (on) machine.runTo(on);
+    // After the read, the breakpoint or the end it stands at, it counts for ever.
+    machine.doing = "counts";
+    const sent = machine.sent.length;
+    return { ...setup, runs: () => machine.sent.slice(sent).filter(isRun).length };
+  }
+
+  it.each(Object.keys(ACTS))("%s", async (name) => {
+    const { hub, passAll, runs } = await reached();
+    const [now, then, more = ""] = WALK[where][name].split(" ").map((to) => (to === "." ? state : to));
+
+    act(() => void ACTS[name](hub()));
+    expect(hub().activity).toBe(now);
+    const said = await passAll();
+    expect(said.at(-1)).toBe(then);
+    // It says nothing else on the way either.
+    expect(said.filter((one) => one !== now && one !== then)).toEqual([]);
+    expect(runs()).toBe(more.length);
+    expect(hub()).toMatchObject({
+      isRunning: ["running", "restoring", "answered"].includes(then),
+      blocked: ["waiting", "asking"].includes(then),
+    });
+    if (["reset", "assemble"].includes(name)) {
+      expect(hub()).toMatchObject({ stepCount: 0, programLoaded: name === "assemble", replayFrames: [] });
+    }
+  });
+
+  it("nothing more once the student left the page", async () => {
+    const { machine, hub, passAll, unmount } = await reached();
+    const sent = machine.sent.length;
+    unmount();
+    act(() => hub().resumeAfterInput());
+    await passAll();
+    expect(machine.sent.slice(sent)).toEqual([]);
+  });
+});
+
+/** Every way to choose `count` moments out of the first `of`, in order, one more than once too. */
+const moments = (count: number, of: number, from = 0): number[][] =>
+  count === 0 ? [[]] : Array.from({ length: of - from }, (_, i) => from + i).flatMap((at) => moments(count - 1, of, at).map((rest) => [at, ...rest]));
+
+describe("an answer to something the student has moved on from", () => {
+  const isStep = (kind: string) => kind === "step" || kind === "stepBack";
+
+  it.each(["running", "restoring", "answered"] as const)("no step reaches a machine that is %s", async (state) => {
+    const setup = await assembled();
+    await REACH[state](setup);
+    const sent = setup.machine.sent.length;
+    act(() => {
+      setup.hub().step();
+      setup.hub().stepBack();
+    });
+    expect(setup.machine.sent.slice(sent).filter(isStep)).toEqual([]);
+  });
+
+  it.each(["step", "back"])("a %s counts on no machine that came after it", async (name) => {
+    for (const next of ["reset", "assemble", "load"]) {
+      const { hub, passAll, unmount } = await assembled();
+      act(() => hub().step());
+      await passAll();
+      expect(hub().stepCount).toBe(1);
+      act(() => {
+        ACTS[name](hub());
+        void ACTS[next](hub());
+      });
+      await passAll();
+      // A loaded save that was never made here keeps the count there was.
+      expect(hub(), next).toMatchObject({ stepCount: next === "load" ? 1 : 0, activity: "idle" });
+      if (next !== "load") expect(hub().replayFrames).toEqual([]);
+      unmount();
+    }
+  });
+
+  it.each([
+    ["a reset", (hub: EmulatorState) => hub.reset(), false],
+    ["another assemble", (hub: EmulatorState) => hub.assemble(SOURCE), true],
+  ] as const)("an assemble leaves the machine to %s, at any moment", async (_, next, isLoaded) => {
+    for (const source of [SOURCE, BROKEN]) {
+      for (let at = 0; at < 12; at++) {
+        const { machine, hub, passAll, unmount } = await assembled();
+        let didWork: boolean | undefined;
+        act(() => void hub().assemble(source).then((worked) => (didWork = worked)));
+        for (let i = 0; i < at; i++) await act(async () => void machine.passOn());
+        const isUnderWay = didWork === undefined;
+        const sent = machine.sent.length;
+        act(() => void next(hub()));
+        await passAll();
+        if (isUnderWay) expect(didWork, `${source}, ${at}`).toBe(false);
+        expect(hub(), `${source}, ${at}`).toMatchObject({ programLoaded: isLoaded, activity: "idle", error: null });
+        expect(hub().instructions.length > 0).toBe(isLoaded);
+        // The first one puts nothing in the place of the second's machine.
+        expect(machine.sent.slice(sent).filter((kind) => kind === "reset" || kind === "assemble")).toHaveLength(1);
+        unmount();
+      }
+    }
+  });
+
+  it("a loaded save brings no program back to a machine that was reset", async () => {
+    const { hub, passAll } = await assembled();
+    act(() => {
+      hub().loadState("a");
+      hub().reset();
+    });
+    await passAll();
+    expect(hub()).toMatchObject({ programLoaded: false, activity: "idle" });
+  });
+
+  it("a bookmark says nothing more once a reset took its place, at any moment", async () => {
+    for (let at = 0; at < 24; at++) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      const said = vi.fn();
+      act(() => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 }).then(said));
+      for (let i = 0; i < at; i++) await act(async () => void machine.passOn());
+      act(() => hub().reset());
+      await passAll();
+      expect(said, `${at}`).not.toHaveBeenCalled();
+      expect(hub()).toMatchObject({ programLoaded: false, activity: "idle", stepCount: 0 });
+      unmount();
+    }
+  });
+});
+
+describe("lines sent to a program that reads", () => {
+  it("are read once each and in order, whatever messages are on their way", async () => {
+    for (const at of moments(3, 8)) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      machine.doing = "reads";
+      act(() => void hub().run());
+      for (let now = 0; now < 8; now++) {
+        for (const line of at.keys()) {
+          if (at[line] !== now) continue;
+          act(() => {
+            hub().pushStdin(`${line}`);
+            hub().resumeAfterInput();
+          });
+        }
+        await act(async () => void machine.passOn());
+      }
+      await passAll();
+      expect({ at, read: machine.read, activity: hub().activity }).toEqual({ at, read: ["0", "1", "2"], activity: "waiting" });
+      unmount();
+    }
+  }, 30_000);
+
+  it("are read when one comes in the same task as the run's answer, any number of turns behind it", async () => {
+    for (let turns = 0; turns < 24; turns++) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      act(() => void hub().run());
+      await passAll();
+      const send = (line: string) => {
+        hub().pushStdin(line);
+        hub().resumeAfterInput();
+      };
+      // The run reads this one on its way, and comes back at the next read.
+      act(() => send("1"));
+      await passAll();
+      machine.runTo("reads");
+      machine.takeAll();
+      await act(async () => {
+        machine.passOn();
+        for (let i = 0; i < turns; i++) await Promise.resolve();
+        send("2");
+      });
+      await passAll();
+      expect({ turns, read: machine.read, activity: hub().activity }).toEqual({ turns, read: ["1", "2"], activity: "waiting" });
+      unmount();
+    }
+  });
+
+  it("start no run of their own when the run that is on reads them", async () => {
+    const { machine, hub, passAll } = await assembled();
+    act(() => void hub().run());
+    await passAll();
+    act(() => answer(hub()));
+    await passAll();
+    machine.runTo("reads");
+    await passAll();
+    expect([machine.read.length, hub().activity]).toEqual([1, "waiting"]);
+    expect(machine.sent.filter(isRun)).toHaveLength(1);
+  });
+
+  it("start nothing more once the student pressed pause, at any moment", async () => {
+    for (const [first, second, pause] of moments(3, 9)) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      machine.doing = "reads";
+      act(() => void hub().run());
+      let sent = 0;
+      for (let now = 0; now < 9; now++) {
+        for (const at of [first, second]) if (at === now) act(() => answer(hub()));
+        if (now === pause) {
+          act(() => hub().pause());
+          sent = machine.sent.length;
+        }
+        await act(async () => void machine.passOn());
+      }
+      await passAll();
+      const where = { first, second, pause };
+      expect({ ...where, runs: machine.sent.slice(sent).filter(isRun) }).toEqual({ ...where, runs: [] });
+      expect(["paused", "asking"]).toContain(hub().activity);
+      unmount();
+    }
+  }, 30_000);
+
+  it("a run that comes back after a newer one started does not end it", async () => {
+    const { machine, hub, passAll } = await assembled();
+    act(() => void hub().run());
+    await passAll();
+    act(() => hub().pause());
+    machine.takeAll();
+    act(() => void hub().run());
+    const said = await passAll();
+    expect(new Set(said)).toEqual(new Set(["running"]));
+    // The paused run's steps are on the counter all the same.
+    expect(hub().stepCount).toBe(5);
+  });
+});
+
+// The drive looks at the hub every 32 ms. How many messages come between two
+// looks is the computer's speed: from three looks a message to three messages
+// a look.
+describe.each([
+  ["three looks for each message", ["look", "look", "look", "message"]],
+  ["a look for each message", ["look", "message"]],
+  ["three messages for each look", ["message", "message", "message", "look"]],
+])("a program in the terminal, %s", (_, pace) => {
+  /** A session whose program waits for a line, and the moments that follow, one at a time. */
+  async function waiting() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const setup = await assembled();
+    const { machine, hub, drive } = setup;
+    let now = 0;
+    const next = () =>
+      act(async () => {
+        if (pace[now++ % pace.length] === "message") machine.passOn();
+        else await vi.advanceTimersByTimeAsync(32);
+      });
+    const pass = async (count: number) => {
+      for (let i = 0; i < count; i++) await next();
+    };
+    const setForeground = vi.fn<TerminalProgramIO["setForeground"]>();
+    const io = { write: () => {}, setForeground } as unknown as TerminalProgramIO;
+    machine.doing = "reads";
+    act(() => {
+      drive().registerTermIO(io);
+      void drive().driveForeground(io);
+    });
+    await pass(60);
+    expect(hub().activity).toBe("waiting");
+    const type = (text: string) => setForeground.mock.calls[0][0]!.pushInput(text);
+    return { ...setup, pass, type };
+  }
+
+  it("reads three lines, each typed after the last answer, and keeps the terminal", async () => {
+    const { machine, hub, drive, pass, type } = await waiting();
+    for (const line of ["1", "2", "3"]) {
+      act(() => type(`${line}\n`));
+      await pass(60);
+      expect(machine.read.at(-1)).toBe(`${line}\n`);
+      expect(hub().activity).toBe("waiting");
+    }
+    expect(machine.read).toHaveLength(3);
+    expect(drive().foregroundLive).toBe(true);
+  });
+
+  it("reads two lines typed at any two moments, and keeps the terminal", async () => {
+    for (const [first, second] of moments(2, 9)) {
+      const { machine, hub, drive, pass, type, unmount } = await waiting();
+      await pass(first);
+      act(() => type("1\n"));
+      await pass(second - first);
+      act(() => type("2\n"));
+      await pass(100);
+      expect(machine.read, `at ${first} and ${second}`).toEqual(["1\n", "2\n"]);
+      expect(hub().activity).toBe("waiting");
+      expect(drive().foregroundLive).toBe(true);
+      unmount();
+    }
+  }, 30_000);
+
+  it.each(["pause", "reset", "assemble", "load"])("runs nothing after a line and then %s, at any moment", async (name) => {
+    for (let at = 0; at < 24; at++) {
+      const { machine, hub, drive, pass, type, unmount } = await waiting();
+      machine.doing = "counts";
+      act(() => type("1\n"));
+      await pass(at);
+      act(() => void ACTS[name](hub()));
+      const sent = machine.sent.length;
+      await pass(60);
+      expect(machine.sent.slice(sent).filter(isRun), `${at} moments after the line`).toEqual([]);
+      expect(hub().activity).toBe(name === "pause" ? "paused" : "idle");
+      expect(drive().foregroundLive).toBe(false);
+      unmount();
+    }
+  }, 30_000);
+
+  it("leaves a breakpoint right after an answer a stop", async () => {
+    const { machine, hub, drive, pass, type } = await waiting();
+    machine.doing = "breaks";
+    act(() => type("1\n"));
+    await pass(100);
+    expect(hub().activity).toBe("stopped");
+    expect(machine.sent.filter(isRun)).toHaveLength(2);
+    expect(drive().foregroundLive).toBe(false);
+  });
+
+  it("goes on with a line though its pane went away right after", async () => {
+    const { machine, hub, drive, pass, type } = await waiting();
+    act(() => {
+      type("1\n");
+      drive().registerTermIO(null);
+    });
+    await pass(60);
+    expect(machine.read).toEqual(["1\n"]);
+    expect(hub().activity).toBe("waiting");
+    expect(drive().foregroundLive).toBe(false);
+  });
+});
+
+describe("the terminal and a bookmark", () => {
+  it.each([
+    ["takes a game over once its bookmark is restored", false],
+    ["leaves a game that was paused on the way to its bookmark", true],
+  ])("%s", async (_name, isPaused) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { machine, hub, drive, passAll } = await assembled();
+    const setForeground = vi.fn();
+    act(() => drive().registerTermIO({ write: () => {}, clear: () => {}, setForeground } as unknown as TerminalProgramIO));
+    act(() => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 }));
+    await passAll();
+    machine.isRaw = true;
+    act(() => hub().uploadVfsFile("a", new Uint8Array()));
+    await passAll();
+    expect([hub().activity, hub().wantsTerminal]).toEqual(["restoring", true]);
+    expect(setForeground).not.toHaveBeenCalled();
+    if (isPaused) act(() => hub().pause());
+    else machine.runTo("breaks");
+    machine.doing = "counts";
+    for (let i = 0; i < 10; i++) {
+      await passAll();
+      await act(() => vi.advanceTimersByTimeAsync(32));
+    }
+    expect(setForeground).toHaveBeenCalledTimes(isPaused ? 0 : 1);
+    expect(machine.sent.filter(isRun)).toHaveLength(isPaused ? 1 : 2);
+    expect(hub().activity).toBe(isPaused ? "paused" : "running");
+  });
+});

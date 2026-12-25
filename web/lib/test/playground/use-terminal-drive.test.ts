@@ -8,38 +8,87 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
+import { moved, reads, runs, type Activity } from "@/lib/emulator/activity";
 import { appendBounded } from "@/lib/emulator/use-emulator";
 import {
   useTerminalDrive,
-  type TerminalDriveMachine,
+  type TerminalDriveMachine as DriveMachine,
 } from "@/lib/playground/use-terminal-drive";
 
+/** The hub as the drive sees it. A test says what happened to the program
+ *  (`isRunning`, `blocked`, `isHalted`, `error`, `programLoaded`), and each of
+ *  them moves the activity as the hub moves it, so no test can put it in a
+ *  state the hub never shows. */
+type TerminalDriveMachine = DriveMachine & {
+  isRunning: boolean;
+  blocked: boolean;
+  programLoaded: boolean;
+};
+
 function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDriveMachine {
+  let activity: Activity = "idle";
+  let isHalted = false;
+  let isLoaded = true;
+  let error: string | null = null;
   const machine: TerminalDriveMachine = {
     stdout: "",
-    isRunning: false,
-    isHalted: false,
-    blocked: false,
-    programLoaded: true,
+    get activity() {
+      return activity;
+    },
+    get isRunning() {
+      return runs(activity);
+    },
+    set isRunning(on) {
+      if (on) activity = moved(activity, "run");
+      else if (runs(activity)) activity = moved(activity, "pause");
+    },
+    get isHalted() {
+      return isHalted;
+    },
+    set isHalted(on) {
+      isHalted = on;
+      if (on) activity = "ended";
+    },
+    get blocked() {
+      return reads(activity);
+    },
+    set blocked(on) {
+      activity = on ? "waiting" : moved(activity, "input");
+    },
+    get programLoaded() {
+      return isLoaded;
+    },
+    set programLoaded(on) {
+      isLoaded = on;
+      if (!on) activity = moved(activity, "replace");
+    },
     wantsTerminal: false,
-    error: null,
+    get error() {
+      return error;
+    },
+    set error(text) {
+      error = text;
+      if (text) activity = "stopped";
+    },
     exitCode: null,
     run: vi.fn(() => {
       machine.isRunning = true;
     }),
     pause: vi.fn(() => {
-      machine.isRunning = false;
+      activity = moved(activity, "pause");
     }),
     reset: vi.fn(),
     clearConsole: vi.fn(),
     pushStdin: vi.fn(),
+    resumeAfterInput: vi.fn(() => {
+      if (activity === "answered") machine.run();
+    }),
     setOutputTap: vi.fn(),
     setSnapshotsPaused: vi.fn(),
     setRealTime: vi.fn(),
     setWindowSize: vi.fn(),
-    ...overrides,
   };
-  return machine;
+  return Object.assign(machine, overrides);
 }
 
 function makeIO() {
@@ -65,6 +114,7 @@ function foregroundOf(io: IO) {
 type Props = {
   wantsTerminal: boolean;
   blocked: boolean;
+  restoring: boolean;
   stdout: string;
   terminalTabActive: boolean;
 };
@@ -84,6 +134,7 @@ function setup(
       initialProps: {
         wantsTerminal: false,
         blocked: false,
+        restoring: false,
         stdout: "",
         terminalTabActive: false,
         ...initial,
@@ -93,6 +144,7 @@ function setup(
   const props: Props = {
     wantsTerminal: false,
     blocked: false,
+    restoring: false,
     stdout: "",
     terminalTabActive: false,
     ...initial,
@@ -290,6 +342,19 @@ describe("attaching a session", () => {
       machine.isHalted = true;
       await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledWith(0));
     });
+  });
+
+  it("lets a bookmark's restore come to its step before it takes the program over", async () => {
+    const machine = makeMachine({ wantsTerminal: true });
+    const h = setup({ wantsTerminal: true, restoring: true }, machine);
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io as TerminalProgramIO));
+    expect(io.setForeground).not.toHaveBeenCalled();
+    await h.update({ restoring: false });
+    expect(io.setForeground).toHaveBeenCalledTimes(1);
+    expect(machine.run).toHaveBeenCalledTimes(1);
+    machine.isHalted = true;
+    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
   });
 
   it("refuses a second drive while one owns the pane, and honours a held request after", async () => {
@@ -818,6 +883,31 @@ describe("what a raw-mode program wrote before the pane took it", () => {
     });
     expect(io2.write).not.toHaveBeenCalledWith(stdout);
     await halt(named, session);
+  });
+
+  it.each(["paused", "stopped"] as const)("leaves a program that is %s alone, and gives it its setup when it is run again", async (held) => {
+    const stdout = "\x1b[?1000hterminal is 80x24";
+    const machine = makeMachine({ wantsTerminal: true, stdout });
+    machine.run();
+    if (held === "paused") machine.isRunning = false;
+    else machine.error = "paused after 1,000,000 steps";
+    const h = setup({ wantsTerminal: true, stdout }, machine);
+    const io = makeIO();
+    await act(async () => {
+      h.drive().registerTermIO(io as TerminalProgramIO);
+    });
+    expect(io.setForeground).not.toHaveBeenCalled();
+    expect(machine.run).toHaveBeenCalledTimes(1);
+
+    machine.error = null;
+    await act(async () => {
+      h.drive().requestTerminalRun();
+    });
+    expect(machine.run).toHaveBeenCalledTimes(2);
+    expect(io.write.mock.calls[0]).toEqual([stdout]);
+    machine.isRunning = false;
+    machine.isHalted = true;
+    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
   });
 
   it("replays nothing into a pane that remounts during a session it already took over", async () => {
