@@ -290,7 +290,11 @@ broken program the reader fixes) add:
 useful for requiring an approach or ruling out a shortcut:
 
 - `{ "kind": "uses-instruction", "mnemonic": "sub" }`: the source must use an
-  instruction. The mnemonic may carry its operand, as in `"bl fact"`.
+  instruction. The mnemonic may carry its operand, as in `"bl fact"`, and
+  name others that do the same work, as in `"sub or subs"`. Do that unless
+  the prompt asks for the one instruction: a right answer must pass. In
+  `"str or stp"` a `stp` to `sp` or `fp` does not count, since every frame
+  has one.
 - `{ "kind": "forbids-instruction", "mnemonics": ["mul", "madd"] }`: none of
   these may appear. Each entry is matched as a whole word, so it can also
   name a register such as `x19`.
