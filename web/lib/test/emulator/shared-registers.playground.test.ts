@@ -24,15 +24,18 @@ interface Program {
   after?: string;
   /** How main ends, the next function right behind it. */
   leave?: string;
+  /** A function that called main, from there to its end. */
+  outer?: string;
   /** Other functions, by name, laid out after main. */
   others?: Record<string, string>;
 }
 
-function shares({ helper, before = "mov x19, 5", after = "nop", leave = "ret", others = {} }: Program): boolean {
+function shares({ helper, before = "mov x19, 5", after = "nop", leave = "ret", outer, others = {} }: Program): boolean {
   const source = [
     "        .text",
     ...fn("helper", `${helper}; ret`),
     ...fn("main", `stp x29, x30, [sp, -32]!; mov x29, sp; ${before}; bl helper; back: nop; ${after}; ldp x29, x30, [sp], 32; ${leave}`),
+    ...(outer ? fn("outer", `stp x29, x30, [sp, -16]!; bl main; outer_back: nop; ${outer}; ldp x29, x30, [sp], 16; ret`) : []),
     ...Object.entries(others).flatMap(([name, code]) => fn(name, / br? \w+$/.test(code) ? code : `${code}; ret`)),
     "",
   ].join("\n");
@@ -43,8 +46,8 @@ function shares({ helper, before = "mov x19, 5", after = "nop", leave = "ret", o
   const [start, end] = [functions[0].entry, functions[functions.length - 1].end];
   const wordAt = (pc: number) => (pc < start || pc >= end ? null : Buffer.from(emu.get_memory_range(pc, 4)).readInt32LE());
   const at = (label: string) => Number(emu.resolve_label(label));
-  // main's own return goes to the C runtime, outside the program.
-  return sharedRegisters(functions, wordAt)(19, at("helper"), [at("back"), 0]);
+  // The last return goes to the C runtime, outside the program.
+  return sharedRegisters(functions, wordAt)(19, at("helper"), [at("back"), ...(outer ? [at("outer_back")] : []), 0]);
 }
 
 const SETS = "mov x19, x0; add x19, x19, 1";
@@ -87,6 +90,16 @@ describe("a register a helper leaves for the rest of the program", () => {
     ["another function only saves it", { own: "str x19, [sp, -16]!; mov x19, 1; ldr x19, [sp], 16" }, "bl own", false],
   ])("follows the calls main makes: %s", (_, others, after, expected) => {
     expect(shares({ helper: SETS, after, others })).toBe(expected);
+  });
+});
+
+describe("a register a helper leaves for a function further out", () => {
+  it.each([
+    ["is shared when that function reads it", "nop", "mov x0, x19", true],
+    ["is not when main sets it on the way", "mov x19, 0", "mov x0, x19", false],
+    ["is not when that function sets it first", "nop", "mov x19, 0; mov x0, x19", false],
+  ])("%s", (_, after, outer, expected) => {
+    expect(shares({ helper: SETS, after, outer })).toBe(expected);
   });
 });
 
