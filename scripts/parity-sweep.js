@@ -883,8 +883,10 @@ const SIGNALS = [
 ];
 // Programs that never end, by design. The step limit here and the time limit
 // there prove no more than that neither run ended, so no other program may
-// rest on it.
-const ENDLESS = new Set(["pitfall-20-broken"]);
+// rest on it. Each is named by the hash of its text, the one in the record.
+const ENDLESS = new Set([
+  "2bf54d9f2f691a6f", // the pitfall whose function returns to itself, since it never saved lr
+]);
 
 // How a run ended: with an exit code, by a signal, or not at all.
 function endHere(pg) {
@@ -907,7 +909,7 @@ function compareEnds(p, pg, sv) {
   const there = endThere(sv);
   const both = `here: ${here.words}; there: ${there.words}`;
   if (here.endless && there.endless) {
-    return ENDLESS.has(p.id)
+    return ENDLESS.has(textHash(p))
       ? { same: true, note: `never ends, here or there -- ${both}` }
       : { same: false, note: `neither run ended, and the program is not known to be endless -- ${both}` };
   }
