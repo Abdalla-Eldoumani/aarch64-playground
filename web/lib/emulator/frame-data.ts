@@ -18,7 +18,8 @@ export interface FrameLayoutPayload {
 /** The frames exports as a wasm build has them: absent on one that
  *  predates the stack frames view, which hides the view. */
 export interface FrameExports {
-  frames?(): Float64Array;
+  /** `rows` leaves the chain mark and the call tree empty. */
+  frames?(rows?: boolean): Float64Array;
   frame_layout?(): Float64Array;
   frame_names?(): string[];
 }
@@ -45,7 +46,7 @@ export const FRAME_ROW = 18;
 /** How many calls deep the program is, main counted: the drawn frames, the
  *  ones folded between main and them, and the ones past the machine's cap
  *  (header slots 8, 2 and 1 of `view_numbers` in emulator/src/frames.rs). */
-export function callDepth(frames: readonly number[]): number {
+export function callDepth(frames: ArrayLike<number>): number {
   return frames[8] + frames[2] + frames[1];
 }
 
