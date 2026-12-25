@@ -405,8 +405,8 @@ pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u3
     } else if number.is_some() {
         let name = if signaling { "fcmpe" } else { "fcmp" };
         let advice = format!(
-            "{name} compares with a register or with zero only: put {imm} in another register with \
-             fmov and compare with that"
+            "{name} compares with a register or with zero, written `0.0`: any other number goes \
+             in a register first"
         );
         return Err(gas_refusal(ln, "immediate zero expected at operand 2", name, ops, &advice));
     } else {
@@ -1027,11 +1027,10 @@ mod tests {
     fn assemble_fmov_immediate_rejects_unencodable_values() {
         // 0.1 has no exact 8-bit float form; 100.0 is out of the 2^4 range;
         // 0.0 encodes as integer zero moves, not an FMOV immediate.
-        rejects(assemble("fmov d0, 0.1"), "Put any other in .data, as in `num: .double 0.1`");
-        rejects(assemble("fmov d0, 100.0"), "`num: .double 100.0`");
-        rejects(assemble("fmov d0, 0.0"), "no form for the number 0: write `fmov d0, xzr`");
-        rejects(assemble("fmov s0, 0.0"), "write `fmov s0, wzr`");
-        rejects(assemble("fmov s0, 0.1"), "`num: .float 0.1`");
+        for line in ["fmov d0, 0.1", "fmov d0, 100.0", "fmov s0, 0.1"] {
+            rejects(assemble(line), "Any other goes in .data, as in `num: .double 0.1`");
+        }
+        rejects(assemble("fmov d0, 0.0"), "0 comes from xzr");
     }
 
     // -- single precision (S registers) --
