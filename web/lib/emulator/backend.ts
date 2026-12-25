@@ -68,7 +68,7 @@ export interface EmulatorBackend {
   saveState(name: string): Promise<StateSnapshot>;
   loadState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
   deleteState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
-  uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot>;
+  uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot>;
   readVfsFile(path: string): Promise<Uint8Array>;
   deleteVfsFile(path: string): Promise<{ removed: boolean; snapshot: StateSnapshot }>;
   resolveLabel(name: string): Promise<number | null>;
@@ -280,8 +280,8 @@ class MainThreadBackend implements EmulatorBackend {
     return this.notifyAndReturn({ ok, snapshot: this.snapshot() });
   }
 
-  async uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot> {
-    this.requireEmu().uploadVfsFile(path, data);
+  async uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot> {
+    this.requireEmu().uploadVfsFile(path, data, isCopy);
     return this.notifyAndReturn(this.snapshot());
   }
 
