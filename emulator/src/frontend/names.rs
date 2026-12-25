@@ -99,6 +99,9 @@ struct Object {
     copies: bool,
     now: i64,
     fault: Option<usize>,
+    /// Whether it is not even a size: an operator between two sides that no
+    /// number comes of. GAS has one for `==` and for `-x` all the same.
+    no_size: bool,
     /// The value by the rules of arithmetic, with the run of a place, for a
     /// directive that needs its number at once.
     exact: Option<(Placed, usize)>,
@@ -202,6 +205,7 @@ impl Names {
             copies: false,
             now: 0,
             fault: None,
+            no_size: false,
             exact: None,
             stamps: [0; 2],
             busy: false,
@@ -471,12 +475,14 @@ impl Names {
         match object.what {
             // A number that is there by the line is part of it, as in `early`.
             What::Number if object.section == NUMBER && object.known_from <= line => Some((object.add, 0)),
-            _ => {
-                let from = self.early.partition_point(|(at, ..)| *at < line);
-                let here = self.early[from..].iter().take_while(|(at, ..)| *at == line);
-                here.clone().find(|(_, of, _)| *of == id).map(|(.., number)| (*number, 0)).or_else(|| self.placed(id))
-            }
+            _ => self.early_at(id, line).map(|number| (number, 0)).or_else(|| self.placed(id)),
         }
+    }
+
+    fn early_at(&self, id: Id, line: usize) -> Option<i64> {
+        let from = self.early.partition_point(|(at, ..)| *at < line);
+        let here = self.early[from..].iter().take_while(|(at, ..)| *at == line);
+        here.clone().find(|(_, of, _)| *of == id).map(|(.., number)| *number)
     }
 
     fn placed(&self, id: Id) -> Option<Placed> {
@@ -495,7 +501,8 @@ impl Names {
 
     /// Why a name that a line reads has no value.
     pub fn fault_at(&self, name: &str, line: usize) -> Option<&(usize, Fault)> {
-        self.object_at(name, line).and_then(|id| self.objects[id].fault).map(|fault| &self.faults[fault])
+        let id = self.object_at(name, line).filter(|&id| self.early_at(id, line).is_none())?;
+        self.objects[id].fault.map(|fault| &self.faults[fault])
     }
 
     pub fn has_faults(&self) -> bool {
@@ -602,6 +609,7 @@ impl Names {
         let Object { section: was, what, add, stretch, replaced, .. } = self.objects[id];
         for part in parts(what).into_iter().flatten() {
             self.objects[id].fault = self.objects[id].fault.or(self.objects[part].fault);
+            self.objects[id].no_size |= !matches!(what, What::One(..) | What::Two("==" | "<>", ..)) && self.objects[part].no_size;
         }
         let [(left, from), (right, by)] = match parts(what) {
             [a, b] => [a, b].map(|part| part.map_or((0, NUMBER), |id| (self.objects[id].now, self.objects[id].section))),
@@ -637,18 +645,19 @@ impl Names {
                 if op != "!" && from != NUMBER {
                     self.refuse(id, op, None, one);
                 }
-                // GAS asks `!` of a place's distance from the start of its file's part.
+                // Of a place GAS takes the distance from the start of its file's part.
                 let zero = if self.done && is_place(from) { self.stretches[self.objects[one].stretch].part } else { 0 };
-                (if open { NUMBER } else { was }, if op == "!" { i64::from(left == zero) } else { expr::on_number(op, left) })
+                (if open { NUMBER } else { was }, expr::on_number(op, left.wrapping_sub(zero)))
             }
             (_, What::Two(op, a, b)) => {
-                let one_section = from == by && (from != NOTHING || a == b);
+                let one_section = a == b || from == by && from != NOTHING && !self.objects[a].no_size && !self.objects[b].no_size;
                 let equality = matches!(op, "==" | "<>");
                 let fits = from == NUMBER && by == NUMBER
                     || equality
                     || one_section && matches!(op, "-" | "<" | "<=" | ">=" | ">");
                 if !fits {
                     self.refuse(id, op, Some(a), b);
+                    self.objects[id].no_size |= self.done;
                 }
                 if matches!(op, "/" | "%") && right == 0 && by == NUMBER {
                     self.fail(id, |names| Fault::Zero(names.name_in(b)));
@@ -698,7 +707,8 @@ impl Names {
         let Object { section, what, add, stretch, .. } = self.objects[id];
         let part = |id: Id| self.objects[id].exact;
         let ((value, base), run) = match what {
-            What::Number if section == NOTHING => return None,
+            // A place in a section of its own: `==` can tell it from any other.
+            What::Number if section == NOTHING => ((0, OBJECT + id as i64), 0),
             What::Number if is_place(section) => {
                 let Stretch { start, run, .. } = self.stretches[stretch];
                 ((section + start, section), run)
@@ -707,14 +717,23 @@ impl Names {
             What::Same(other) => part(other)?,
             // GAS has looked at this one before it had a value, and holds on to that.
             _ if section != NUMBER && section != WAITS => return None,
-            What::One(op, one) => (expr::apply(op, None, part(one)?.0, 0).ok()?, 0),
+            What::One(op, one) => match part(one)?.0 {
+                (n, 0) => ((expr::on_number(op, n), 0), 0),
+                _ => return None,
+            },
             What::Two(op, a, b) => {
                 let ((a, x), (b, y)) = (part(a)?, part(b)?);
-                let far = a.1 != 0 && b.1 != 0 && x != y;
-                if far || matches!(op, "/" | "%") && b.0 == 0 {
-                    return None;
+                let known_apart = a.1 == b.1 && x == y;
+                match op {
+                    "==" | "<>" => ((-i64::from((op == "==") == (known_apart && a.0 == b.0)), 0), 0),
+                    "/" | "%" if b.0 == 0 => return None,
+                    "+" if b.1 == 0 => ((a.0.wrapping_add(b.0), a.1), x),
+                    "+" if a.1 == 0 => ((a.0.wrapping_add(b.0), b.1), y),
+                    "-" if b.1 == 0 => ((a.0.wrapping_sub(b.0), a.1), x),
+                    "-" | "<" | "<=" | ">=" | ">" if known_apart => ((expr::on_numbers(op, a.0, b.0), 0), 0),
+                    _ if a.1 == 0 && b.1 == 0 => ((expr::on_numbers(op, a.0, b.0), 0), 0),
+                    _ => return None,
                 }
-                (expr::apply(op, Some(a), b, 0).ok()?, x.max(y))
             }
         };
         Some(((value.wrapping_add(add), base), run))
@@ -763,13 +782,14 @@ impl Names {
         self.placed(id).map(|(n, section)| (n.wrapping_add(value.0), section))
     }
 
-    /// The same for a size, which GAS works out before it looks for a
-    /// division by zero: this one is by 1.
+    /// The same for a size. GAS works one out before it looks for mistakes:
+    /// a division by zero is by 1, what goes round is 0, and an address counts
+    /// from its section's start after a `-`.
     pub fn size(&self, value: Placed, line: usize) -> Result<Placed, (usize, Fault)> {
-        self.at_last(value, line).or_else(|fault| match fault.1 {
-            Fault::Zero(_) => self.total(value).ok_or(fault),
-            _ => Err(fault),
-        })
+        match self.object(value) {
+            Some((id, _)) if self.objects[id].no_size => self.at_last(value, line),
+            _ => self.total(value).map_or_else(|| self.at_last(value, line), Ok),
+        }
     }
 
     /// The same for a value of a data line, in the slot at `here`. GAS keeps
