@@ -364,6 +364,23 @@ describe("no room for a copy", () => {
     expect(toast.error).toHaveBeenCalledTimes(2);
   });
 
+  it("says so for a program opened into a full store once it is typed in, and not before", async () => {
+    const handle = await open();
+    leaveRoomFor(20);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const opened = `// opened ${"x".repeat(400)}`;
+    act(() => handle.loadProgram({ source: opened }));
+    const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    expect(toast.error).not.toHaveBeenCalled();
+    for (const more of ["a", "ab"]) {
+      act(() => editorProps.current!.onChange(opened + more, true));
+      await later();
+    }
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
   it("asks nothing where the browser stores nothing, and lists the program meanwhile", async () => {
     window.localStorage.clear();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
