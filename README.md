@@ -239,8 +239,16 @@ m4 on each.
 - **A name taken from itself in an instruction**, such as `lsl x0, x1, end-end`
   above `end:`, which the server takes. After `mov x0, gap-gap`, with `gap` a
   distance to a label further down, a copy of `gap` can have another value
-  there. The server also takes `A == A` in a `.balign`, with `A` an expression,
-  and the same label twice at one place. Take them out.
+  there. The server also takes `A == A` in a `.balign` when a line such as
+  `C = A` stands above the one that gives `A` its value, and the same label
+  twice at one place. Take them out.
+- **Two sizes made from one name that is set below them**, when the first line
+  or one between them reads that name too. With `bytes = count*4` and
+  `longs = count*8` above `count = 10`, then `.comm ages, bytes, 8` and
+  `.comm seen, count`, a `.comm sums, longs, 8` is refused here (`bad or
+  irreducible absolute expression`). So it is in `.lcomm`, `.balign` and
+  `.fill`, and in a `.skip` whose fill byte is a name set further down. Set
+  `count` above the names made from it.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
