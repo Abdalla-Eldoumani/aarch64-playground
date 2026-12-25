@@ -447,7 +447,10 @@ impl Line<'_> {
             let address = op.strip_prefix('[').and_then(|op| op.trim_end_matches('!').strip_suffix(']'));
             let inside = address.filter(|_| Some(i) == memory).unwrap_or("[");
             let ends = *op == "." || !op.ends_with(any_of(".!#")) && !op.contains("! ") && runs_on(op).is_none();
-            let value = ends && !op.contains(any_of("[]{}\":,")) && (self.name == "ldr" || !op.starts_with('='));
+            // z0 and p1 are registers to GNU as, which has more to say of them.
+            let number = op.strip_prefix(any_of("zZpP")).and_then(|rest| rest.split('.').next()).unwrap_or("");
+            let scalable = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+            let value = ends && !scalable && !op.contains(any_of("[]{}\":,")) && (self.name == "ldr" || !op.starts_with('='));
             value && (i > 1 || !is_modifier(op, false)) || inside.chars().all(|c| is_word(c) || ", #+-*'".contains(c))
         })
     }
@@ -515,6 +518,10 @@ impl Line<'_> {
             return Ok(());
         }
         self.stray(kept, rest)?;
+        if rest.starts_with('(') && is_branch(&self.name) {
+            let advice = "{name} takes a plain label, with no `+` or `-` offset; branch to the label directly";
+            return self.refuse("", 0, advice, &[]);
+        }
         let advice = "`{a}` comes right after `{b}`: a comma goes between two operands, no blank inside a name, and `//` \
              before a note";
         let last = kept.rsplit(' ').next().unwrap_or(kept);
@@ -555,7 +562,10 @@ impl Line<'_> {
             _ if i == 0 => self.register_words(0),
             _ => NO_COMMA,
         };
-        let operand = if i == all { all } else { i + 1 };
+        self.takes_so_many(words, if i == all { all } else { i + 1 }, all)
+    }
+
+    fn takes_so_many(&self, words: &str, operand: usize, all: usize) -> Result<(), EmuError> {
         self.refuse(words, operand, "{name} takes {a}{b}", &[&count(all), &self.form()])
     }
 
@@ -568,12 +578,13 @@ impl Line<'_> {
     /// there.
     fn no_register(&self, i: usize, all: usize) -> Result<(), EmuError> {
         let (op, words, kind) = (self.ops[i], self.register_words(i), self.kind(self.ops[i]));
+        // `add w20, 1` may lack the first of its registers or the last value, and
+        // `cbz w9done` its comma, of which GNU as says other things.
+        if self.ops.len() < all {
+            return self.takes_so_many(if kind == Kind::Value { words } else { "" }, i + 1, all);
+        }
         if matches!(kind, Kind::NoSuch | Kind::Unknown) {
             return self.no_such_register(words, i + 1, op);
-        }
-        // `add w20, 1` may lack the first of its registers or the last value.
-        if self.ops.len() < all && kind == Kind::Value {
-            return self.refuse(words, i + 1, "{name} takes {a}{b}", &[&count(all), &self.form()]);
         }
         let first = if kind.is_number() { ". A number or an address goes into a free register first" } else { "" };
         self.refuse(words, i + 1, "`{a}` is no register, and {name} takes one there{b}{c}", &[op, &self.form(), first])
@@ -586,8 +597,12 @@ impl Line<'_> {
             (2, _) if self.name == "fmul" => UNEXPECTED_REGISTER,
             (_, words) => words,
         };
-        let advice = "`{a}` holds a whole number, and {name} takes a floating-point register there: `scvtf` turns \
-             one into the other";
+        let advice = if i == 0 {
+            "expected a b, h, s, d or q register, or a v one with an arrangement (v3.16b), got: `{a}`"
+        } else {
+            "`{a}` holds a whole number, and {name} takes a floating-point register there: `scvtf` turns one into the \
+             other"
+        };
         self.refuse(words, i + 1, advice, &[op])
     }
 
@@ -758,6 +773,10 @@ impl Line<'_> {
         if !self.ops[at].contains(":lo12:") {
             return self.refuse("", 0, "`:lo12:` has a colon on both sides, as in `:lo12:label`", &[]);
         }
+        // `add x0, x0 :lo12:msg`
+        if self.name == "add" && self.ops.len() < 3 && !self.ops[at].starts_with(any_of(":#")) {
+            return self.wrong_count(3);
+        }
         let mut operand = at + 1;
         let words = match self.name.as_str() {
             _ if at > 0 && self.ops[at - 1].starts_with('[') => {
@@ -808,6 +827,10 @@ impl Line<'_> {
             }
             let kind = self.kind(op);
             match (slot, kind) {
+                // `tbz w0, done`
+                ('n' | 's', Kind::Label | Kind::Later | Kind::Unknown | Kind::NoSuch) if self.ops.len() < all => {
+                    return self.takes_so_many(NOT_CONSTANT, i + 1, all);
+                }
                 ('n' | 'o' | 's', Kind::Label) => return self.refuse(NOT_CONSTANT, i + 1, NO_LABEL, &[op]),
                 ('n' | 'o' | 's', Kind::Later) => return self.refuse(NOT_CONSTANT, i + 1, NOT_YET, &[op]),
                 ('n' | 'o' | 's', Kind::Unknown | Kind::NoSuch) => {
@@ -939,6 +962,9 @@ impl Line<'_> {
         }
         // ldrsw has no w form, which GNU as names first.
         let takes_label = self.name == "ldr" || self.width(to) == Some(true);
+        if self.width(op).is_some() && takes_label && self.ops.len() > 2 {
+            self.refuse("", 0, NO_BRACKETS, &[&self.form()])?;
+        }
         if self.width(op).is_some() && takes_label {
             let message = format!(
                 "undefined reference to `{op}'\n`{op}` without brackets is read as a label: to load from the address \
