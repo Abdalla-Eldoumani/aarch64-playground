@@ -587,9 +587,11 @@ pub fn frame_view(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
     view(cpu, layout, true)
 }
 
-/// `frame_view` without its costly parts, which only the drawing needs: no
-/// chain walk (`chain_ok` false), no `hidden_entry` and an empty call tree.
-/// For a run that looks at every call and return.
+/// `frame_view` for a run that looks at every call and return, without the
+/// parts that cost the most and only the drawing needs: no chain walk
+/// (`chain_ok` false), no `hidden_entry`, an empty call tree, and of the
+/// waiting calls only the outermost two and those with something to tell: sp
+/// off a multiple of 16 or a saved word written over. The rest count as hidden.
 pub fn frame_rows(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
     view(cpu, layout, false)
 }
@@ -607,7 +609,8 @@ fn view(cpu: &Cpu, layout: &FrameLayout, whole: bool) -> FrameView {
         Some(a) if whole && hidden_run.iter().all(|b| b.entry == a.entry) => a.entry,
         _ => 0,
     };
-    let shown = (0..n.min(1)).chain(first_shown..n);
+    let tells = |a: &Activation| !a.sp_entry.is_multiple_of(16) || a.fp_hit.step != 0 || a.lr_hit.step != 0;
+    let shown = (0..n.min(1)).chain(first_shown..n).filter(|&i| whole || i < 2 || i + 1 == n || tells(&acts[i]));
     let frames: Vec<Frame> = shown
         .map(|i| {
             let a = acts[i];
@@ -657,7 +660,7 @@ fn view(cpu: &Cpu, layout: &FrameLayout, whole: bool) -> FrameView {
     FrameView {
         step: cpu.steps_taken(),
         uncounted: stack.uncounted,
-        hidden,
+        hidden: n - frames.len(),
         hidden_entry,
         chain_ok: whole && chain_matches(stack, &regs, &cpu.mem),
         bad_return: stack.bad_return,
