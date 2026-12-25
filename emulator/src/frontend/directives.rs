@@ -256,20 +256,19 @@ pub(super) fn parse_directive(
         Some(Directive::Sized(sizing)) => {
             let most = if sizing == Sizing::Space { 2 } else { 3 };
             let operands = operands(name, rest, line, most)?;
-            let walked = || Item::Sized { sizing, operands: operands.iter().map(|tokens| tokens.to_vec()).collect() };
             let item = if rest.iter().any(names_something) {
-                walked()
+                Item::Sized { sizing, operands: operands.into_iter().map(<[Token]>::to_vec).collect() }
             } else {
                 let number = |tokens: &&[Token]| match tokens.is_empty() {
                     true => Ok(None),
                     false => evaluate(tokens, &|_| None, 0, line).map(Some),
                 };
                 let values = operands.iter().map(number).collect::<Result<Vec<_>, _>>()?;
-                // The walk has to know of a fill that GAS writes byte by byte.
-                match values[..] {
-                    [_, Some(fill)] if sizing == Sizing::Space && !is_fill(fill) => walked(),
-                    _ => sizing.item(*current, &values, line)?,
+                if sizing == Sizing::Space && matches!(values[..], [_, Some(fill)] if !is_fill(fill)) {
+                    let index = prog.section(*current).map_or(0, |section| section.items.len());
+                    prog.by_byte.insert((*current, index));
                 }
+                sizing.item(*current, &values, line)?
             };
             prog.push(*current, line, item);
         }
