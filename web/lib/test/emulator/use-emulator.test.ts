@@ -571,6 +571,8 @@ describe("useEmulator load + snapshot application", () => {
       expect.stringMatching(/^Line 10: the text after ; runs as another statement/),
       expect.stringMatching(/^Line 12: the text after ; is only a comment here/),
     ]);
+    // A screen reader gets the same words, once.
+    expect(result.current.assembleSaid).toBe(result.current.notes.join(" "));
     expect(result.current.currentSpan).toBeNull();
     const at = (pc: number) => act(() => void fake.fire({ pc: `0x${pc.toString(16).padStart(16, "0")}` }));
     at(CODE_BASE + 4);
@@ -579,6 +581,9 @@ describe("useEmulator load + snapshot application", () => {
     expect([result.current.currentLine, result.current.currentSpan]).toEqual([10, [21, 30]]);
     at(CODE_BASE + 12);
     expect([result.current.currentLine, result.current.currentSpan]).toEqual([12, null]);
+    // While a call runs in the C library, the statement that made it.
+    act(() => void fake.fire({ pc: "0x0000000000500000", externalCall: { name: "puts", callSitePc: CODE_BASE + 8, callSiteLine: 10 } }));
+    expect(result.current.currentSpan).toEqual([21, 30]);
 
     let verdict;
     await act(async () => {
@@ -586,6 +591,8 @@ describe("useEmulator load + snapshot application", () => {
     });
     expect(verdict).toMatchObject({ success: true, notes: [expect.stringMatching(/^Line 10: /), expect.stringMatching(/^Line 12: /)] });
     expect(result.current.notes).toHaveLength(2);
+    act(() => result.current.reset());
+    expect([result.current.notes, result.current.assembleSaid]).toEqual([[], null]);
   });
 
   it("unprints stdout down to a snapshot whose display counter moved back", async () => {
