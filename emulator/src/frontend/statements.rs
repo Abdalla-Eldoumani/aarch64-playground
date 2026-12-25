@@ -14,14 +14,20 @@
 //!   stands, whatever it was meant to be: `; ret`, `; b done` with a line
 //!   `done:` in the program, `; count = 0`, `; done:`.
 //! - Any other text after a `;` is a comment, and so is the rest of its
-//!   line. The server refuses the line.
+//!   line. The server refuses the line, unless the text is an instruction or
+//!   a directive that the playground does not have.
 //! - The text before the first `;` is never a comment.
 //!
 //! Whether a text is taken turns on the whole program: on the names in it,
 //! and on the other texts after a `;`. So the program is built with each of
 //! them in its place, and the ones it is refused for are taken out, until it
 //! is refused for none. A program the server takes is built once.
+//!
+//! A text may be refused only for one that is a comment in the end: `ret`
+//! below `; b nowhere ; .data` stands under `.data` as long as nothing has
+//! refused the branch. It is then put back and built again.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use super::m4::{self, Expanded};
@@ -64,12 +70,15 @@ impl From<EmuError> for Refusals {
 /// How much source is built again to find the comments of a program that is
 /// refused as it stands, in bytes, and how often.
 const BUDGET: usize = 2 * 1024 * 1024;
-const ROUNDS: usize = 12;
+const ROUNDS: u32 = 60;
 
 #[derive(Clone, Copy, PartialEq)]
 enum State {
     In,
+    /// A text that could be nothing else, or that stands behind one.
     Comment,
+    /// One that a build refused, or behind one.
+    Refused,
     /// A refused line that is no comment, without its statement and then
     /// without its labels too. What follows a `;` elsewhere is still told.
     LabelsOnly,
@@ -77,6 +86,7 @@ enum State {
 }
 
 /// A statement of the program.
+#[derive(Clone)]
 struct Row {
     /// The line of m4's output it is on, from 0, and its place there.
     line: usize,
@@ -84,6 +94,20 @@ struct Row {
     /// How many `;` the line has before it.
     nth: usize,
     state: State,
+    /// The rounds that built it, a bit for each, and the last that refused it.
+    built: u64,
+    refused: u32,
+}
+
+impl Row {
+    fn text<'a>(&self, lines: &[&'a str]) -> &'a str {
+        &lines[self.line][self.range.clone()]
+    }
+
+    /// Whether the page draws it as a comment.
+    fn is_note(&self) -> bool {
+        matches!(self.state, State::Comment | State::Refused)
+    }
 }
 
 /// A program cut at its `;`.
@@ -119,39 +143,65 @@ pub fn settle(
     program.file_starts = starts;
     program.line_map = rows.iter().map(|row| editor_line(&program.line_map, row.line + 1)).collect();
     program.tails = rows.iter().map(|row| row.nth > 0).collect();
-    let mut refusal = None;
+    // The refusals of lines that are no comment, and all that is known of the
+    // program as it stood when nothing after a `;` was refused.
+    let mut hard: Vec<(Option<usize>, EmuError)> = Vec::new();
+    let mut settled = None;
     let mut left = BUDGET;
-    for round in 1.. {
+    for round in 0.. {
         program.text = text_of(&rows, &lines);
         program.blank_after_end();
-        let Err(Refusals(refusals)) = build(&program) else { break };
+        let refusals = build(&program).err().map_or(Vec::new(), |Refusals(refusals)| refusals);
         left = left.saturating_sub(program.text.len());
-        let last = round >= ROUNDS || left == 0;
+        let last = round + 1 >= ROUNDS || left == 0;
+        rows.iter_mut().filter(|row| row.state == State::In).for_each(|row| row.built |= 1 << round.min(ROUNDS));
         let at = |error: &EmuError| error.line().and_then(|line| line.checked_sub(1)).filter(|at| *at < rows.len());
-        let found: Vec<usize> = refusals.iter().filter_map(at).collect();
+        let found: Vec<Option<usize>> = refusals.iter().map(at).collect();
         let mut told = false;
-        for &at in &found {
-            if rows[at].nth > 0 {
-                told |= rows[at].state == State::In;
-                to_comment(&mut rows, at);
+        for at in found.iter().copied().flatten().filter(|at| program.tails[*at]) {
+            // One that stands behind another refused one went with it.
+            if rows[at].state == State::In {
+                to_comment(&mut rows, at, round);
+                told = true;
             }
         }
         if told {
             if last {
-                // The server refuses the program, so nothing here is owed to it.
-                (0..rows.len()).filter(|at| program.tails[*at]).for_each(|at| to_comment(&mut rows, at));
+                match settled.take() {
+                    Some(known) => (rows, hard) = known,
+                    // The server refuses the program, so nothing here is owed to it.
+                    None => rows.iter_mut().filter(|row| row.nth > 0).for_each(|row| row.state = State::Refused),
+                }
             }
             continue;
         }
-        refusal = refusal.or_else(|| refusals.into_iter().next());
-        let open = rows.iter().any(|row| row.nth > 0 && row.state == State::In);
-        if !to_the_end || last || !open || found.is_empty() {
+        let clean = refusals.is_empty();
+        hard.extend(found.iter().copied().zip(refusals));
+        // A text that is not refused yet may be what the line is refused for.
+        let open = rows.iter().zip(&program.tails).any(|(row, tail)| *tail && row.state == State::In && (to_the_end || bears(row.text(&lines))));
+        if !last && !clean && open && found.iter().all(Option::is_some) {
+            for at in found.into_iter().flatten() {
+                let row = &mut rows[at];
+                (row.state, row.refused) = (if row.state == State::In { State::LabelsOnly } else { State::Out }, round);
+            }
+            continue;
+        }
+        if last {
             break;
         }
-        for at in found {
-            let row = &mut rows[at];
-            row.state = if row.state == State::In { State::LabelsOnly } else { State::Out };
+        let known = (rows.clone(), hard.clone());
+        if !put_back(&mut rows, &lines, round + 1) {
+            break;
         }
+        settled = Some(known);
+        hard.retain(|(at, _)| at.is_some_and(|at| rows[at].state != State::In));
+    }
+    let refusal = hard.into_iter().next().map(|(_, error)| error);
+    if refusal.is_some() {
+        // The lint reads the refused lines too.
+        rows.iter_mut().filter(|row| !row.is_note()).for_each(|row| row.state = State::In);
+        program.text = text_of(&rows, &lines);
+        program.blank_after_end();
     }
     program.assignments = m4::assignments(&program.text);
     let places = places(&rows, &lines, &program.line_map, source);
@@ -173,7 +223,7 @@ fn cut(lines: &[&str]) -> Vec<Row> {
         for (nth, range) in m4::statements(text).enumerate() {
             if nth == 0 || !text[range.clone()].trim().is_empty() {
                 comment |= nth > 0 && !may_start(&text[range.clone()]);
-                rows.push(Row { line, range, nth, state: if comment { State::Comment } else { State::In } });
+                rows.push(Row { line, range, nth, state: if comment { State::Comment } else { State::In }, built: 0, refused: 0 });
             }
         }
     }
@@ -211,19 +261,101 @@ fn names_a_near_label(text: &str) -> bool {
 }
 
 /// What a row refuses is a comment from there to the end of its line.
-fn to_comment(rows: &mut [Row], at: usize) {
+fn to_comment(rows: &mut [Row], at: usize, round: u32) {
+    rows[at].refused = round;
+    on_from(rows, at).iter_mut().for_each(|row| row.state = State::Refused);
+}
+
+/// A row and those behind it on its line that could be statements.
+fn on_from(rows: &mut [Row], at: usize) -> &mut [Row] {
     let line = rows[at].line;
-    rows[at..].iter_mut().take_while(|row| row.line == line).for_each(|row| row.state = State::Comment);
+    let count = rows[at..].iter().take_while(|row| row.line == line && row.state != State::Comment).count();
+    &mut rows[at..at + count]
+}
+
+/// Whether other lines may read a statement another way for it: it is a
+/// directive, or gives a name.
+fn bears(text: &str) -> bool {
+    m4::after_labels(text).starts_with('.') || !gives(text).is_empty()
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$'))).filter(|word| !word.is_empty())
+}
+
+/// The names a statement gives: its labels, and `x` of `x = 1`, `x .req x0`
+/// and `.equ x, 1`.
+fn gives(text: &str) -> Vec<&str> {
+    let rest = m4::after_labels(text);
+    let mut names: Vec<&str> = words(&text[..text.len() - rest.len()]).collect();
+    let name = words(rest).nth(usize::from(rest.starts_with('.'))).unwrap_or("");
+    let after = rest.strip_prefix(name).unwrap_or(rest).trim_start().to_ascii_lowercase();
+    if !name.is_empty() && (rest.starts_with('.') || after.starts_with('=') || after.starts_with(".req")) {
+        names.push(name);
+    }
+    names
+}
+
+/// Put back what was refused beside statements that do not stand as they did
+/// then, and say whether there was any. One that others are read by goes
+/// alone, so that no two of them are out and in by turns.
+fn put_back(rows: &mut [Row], lines: &[&str], rounds: u32) -> bool {
+    let every = (1 << rounds) - 1;
+    // The rounds in which a row stood another way than now.
+    let changed = |row: &Row| row.built ^ if row.state == State::In { every } else { 0 };
+    let in_rounds = |set: u64| (0..rounds).filter(move |round| set >> round & 1 == 1);
+    // By round: the first such directive, and how many give each name.
+    let mut directive = vec![usize::MAX; rounds as usize];
+    let mut given: HashMap<(&str, u32), usize> = HashMap::new();
+    for (at, row) in rows.iter().enumerate().filter(|(_, row)| changed(row) != 0) {
+        let text = row.text(lines);
+        for round in in_rounds(changed(row)) {
+            if m4::after_labels(text).starts_with('.') {
+                directive[round as usize] = directive[round as usize].min(at);
+            }
+            gives(text).into_iter().for_each(|name| *given.entry((name, round)).or_default() += 1);
+        }
+    }
+    let is_first = |at: usize| at == 0 || rows[at - 1].line != rows[at].line || rows[at - 1].state != State::Refused;
+    let refused = |at: usize| match rows[at].state {
+        State::Refused => is_first(at),
+        State::LabelsOnly | State::Out => true,
+        _ => false,
+    };
+    let stood_otherwise = |at: usize| {
+        let round = rows[at].refused;
+        // What stands behind it on its line goes out and comes back with it.
+        let own = |name: &str| {
+            let behind = rows[at..].iter().take_while(|row| row.line == rows[at].line);
+            behind.filter(|row| changed(row) >> round & 1 == 1).flat_map(|row| gives(row.text(lines))).filter(|own| *own == name).count()
+        };
+        directive[round as usize] < at
+            || words(rows[at].text(lines)).any(|word| given.get(&(word, round)).is_some_and(|count| *count > own(word)))
+    };
+    let mut again: Vec<usize> = (0..rows.len()).filter(|at| refused(*at) && stood_otherwise(*at)).collect();
+    let bears_on_none = |at: &usize| {
+        let line = rows[*at].line;
+        !rows[*at..].iter().take_while(|row| row.line == line).any(|row| bears(row.text(lines)))
+    };
+    if again.iter().any(bears_on_none) {
+        again.retain(bears_on_none);
+    } else {
+        again.truncate(1);
+    }
+    for at in &again {
+        on_from(rows, *at).iter_mut().for_each(|row| row.state = State::In);
+    }
+    !again.is_empty()
 }
 
 fn text_of(rows: &[Row], lines: &[&str]) -> String {
     let mut text = String::with_capacity(lines.iter().map(|line| line.len() + 1).sum());
     for row in rows {
-        let statement = &lines[row.line][row.range.clone()];
+        let statement = row.text(lines);
         text.push_str(match row.state {
             State::In => statement,
             State::LabelsOnly => &statement[..statement.len() - m4::after_labels(statement).len()],
-            State::Comment | State::Out => "",
+            State::Comment | State::Refused | State::Out => "",
         });
         text.push('\n');
     }
@@ -236,10 +368,14 @@ fn text_of(rows: &[Row], lines: &[&str]) -> String {
 fn tell(rows: &[Row], places: &[Option<Range<usize>>], program: &Expanded, source: &str) -> Vec<Semicolon> {
     let source: Vec<&str> = source.lines().collect();
     let mut told: Vec<Semicolon> = Vec::new();
+    let mut ended = false;
     for (at, (row, text)) in rows.iter().zip(program.text.split('\n')).enumerate() {
-        let runs = row.state != State::Comment;
-        // Nothing reads a line below an `.end`, which is blank here.
-        if row.nth == 0 || row.state == State::In && text.trim().is_empty() {
+        let runs = !row.is_note();
+        // Nothing reads a file further than its `.end`.
+        ended &= program.file_starts.binary_search(&(at + 1)).is_err();
+        let below = ended;
+        ended |= m4::opens_with(text, ".end");
+        if row.nth == 0 || below {
             continue;
         }
         let line = program.line_map[at];
