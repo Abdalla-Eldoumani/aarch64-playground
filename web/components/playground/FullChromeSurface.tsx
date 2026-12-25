@@ -695,18 +695,20 @@ export function FullChromeSurface({
   // render: it reads memory and the virtual files out of the machine, which
   // the toolbar must not have to hold. Lines the machine reports count in the
   // assembled layout; the program it carries is the one on screen. A student
-  // sends it to someone, so what earlier runs left in the folder stays out.
-  const buildDiagnostic = () =>
-    collectDiagnostic({
-      machine: {
-        ...emuRef.current,
-        vfsFiles: emuRef.current.vfsFiles.filter((name) => !writtenRef.current?.isFromBefore(name)),
-      },
+  // sends it to someone, so of the files on the machine it names their own and
+  // the ones this run wrote, and none that an earlier program left there.
+  const buildDiagnostic = () => {
+    const machine = emuRef.current;
+    const isTheirs = (name: string) => Object.hasOwn(workingFiles(), name);
+    const isThisRuns = (name: string) => machine.programLoaded && writtenRef.current?.isThisRuns(name);
+    return collectDiagnostic({
+      machine: { ...machine, vfsFiles: machine.vfsFiles.filter((name) => isTheirs(name) || isThisRuns(name)) },
       workspace: { main: source, extras: extraFiles },
       assembled: assembledLayout,
       args: argsText,
       userAgent: navigator.userAgent,
     });
+  };
 
   // The tools' actions, shared by the header band and, in a short window,
   // the run row that carries the tools instead.

@@ -16,9 +16,8 @@ export type WorkingSetMachine = {
 export type WrittenFiles = {
   putBack: () => void;
   remove: (name: string) => void;
-  /** Whether an earlier run left the file there, and neither this run nor
-   *  the student wrote it. */
-  isFromBefore: (name: string) => boolean;
+  /** Whether the program wrote the file since the last assemble or load. */
+  isThisRuns: (name: string) => boolean;
 };
 
 /** A program's input seeds: what assemble's machine reset has to put back. */

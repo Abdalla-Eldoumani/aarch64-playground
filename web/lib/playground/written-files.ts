@@ -173,6 +173,6 @@ export function keepWrittenFiles(
       isNewRun = true;
       upload();
     },
-    isFromBefore: (name) => !isStaged(name) && !wroteNow.has(name),
+    isThisRuns: (name) => wroteNow.has(name),
   };
 }

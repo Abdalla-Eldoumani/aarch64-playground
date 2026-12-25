@@ -100,7 +100,7 @@ describe("the stdin seed", () => {
 describe("the files programs wrote", () => {
   it("go back beside the student's at every assemble and load, and with a removal", async () => {
     const { set } = setup({ isHome: true });
-    const written = { putBack: vi.fn(), remove: vi.fn(), isFromBefore: () => false };
+    const written = { putBack: vi.fn(), remove: vi.fn(), isThisRuns: () => false };
     set().writtenRef.current = written;
     set().applySeeds();
     expect(written.putBack).toHaveBeenCalledTimes(1);
