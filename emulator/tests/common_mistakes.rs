@@ -293,11 +293,15 @@ fn given(text: &str) -> Option<(&str, &str)> {
     if let Some((name, _)) = text.split_once(':').filter(|(name, _)| !name.contains([' ', '\t', '"', '('])) {
         return Some((name, &text[..=name.len()]));
     }
-    if text.contains('=') || text.contains(".req") {
+    if text.contains(".req") || text.split_once('=').is_some_and(|(name, _)| words(name).count() == 1 && !name.contains(['(', '"', '.'])) {
         return Some((words(text).next()?, text));
     }
     let gives = [".equ", ".set", ".global"].contains(&first) || text.starts_with("define(");
     gives.then(|| words(text).nth(1)).flatten().map(|name| (name, text))
+}
+
+fn is_section(code: &str) -> bool {
+    [".text", ".data", ".bss", ".section"].iter().any(|section| code.trim_start().starts_with(section))
 }
 
 /// A long program as one line of it sees it, and where that line is then: the
@@ -329,7 +333,7 @@ fn around(text: &str, line: usize, with_uses: bool) -> (String, usize) {
     loop {
         let before = used.len();
         for (kept, text) in kept.iter_mut().zip(&codes).filter(|(kept, text)| kept.is_empty() && !text.is_empty()) {
-            if [".text", ".data", ".bss", ".section"].iter().any(|section| text.starts_with(section)) {
+            if is_section(text) {
                 *kept = text;
             } else if let Some((name, short)) = given(text) {
                 if used.contains(name) || own.iter().any(|own| like(own, name)) {
@@ -343,6 +347,15 @@ fn around(text: &str, line: usize, with_uses: bool) -> (String, usize) {
         }
     }
     kept[line - 1] = lines[line - 1];
+    // A section with nothing left in it goes too.
+    let mut empty = true;
+    for (n, text) in kept.iter_mut().enumerate().rev().filter(|(_, text)| !text.is_empty()) {
+        if n + 1 != line && empty && is_section(text) {
+            *text = "";
+        } else {
+            empty = is_section(text);
+        }
+    }
     let at = kept[..line].iter().filter(|text| !text.is_empty()).count();
     let mut kept: String = kept.iter().filter(|text| !text.is_empty()).map(|text| format!("{text}\n")).collect();
     kept.push_str("        .text\n        .balign 4\n        ret\n"); // a program has an instruction
