@@ -14,7 +14,7 @@ const emu = new Emulator();
 afterAll(() => emu.free());
 
 const lines = (code: string) => code.split("; ").map((line) => (/^\w+:/.test(line) ? line : `        ${line}`));
-const fn = (name: string, code: string) => ["        .balign 4", `        .global ${name}`, `${name}:`, ...lines(code), "        ret"];
+const fn = (name: string, code: string) => ["        .balign 4", `        .global ${name}`, `${name}:`, ...lines(code)];
 
 interface Program {
   helper: string;
@@ -22,16 +22,18 @@ interface Program {
   before?: string;
   /** main, from the call to its end. */
   after?: string;
+  /** How main ends, the next function right behind it. */
+  leave?: string;
   /** Other functions, by name, laid out after main. */
   others?: Record<string, string>;
 }
 
-function shares({ helper, before = "mov x19, 5", after = "nop", others = {} }: Program): boolean {
+function shares({ helper, before = "mov x19, 5", after = "nop", leave = "ret", others = {} }: Program): boolean {
   const source = [
     "        .text",
-    ...fn("helper", helper),
-    ...fn("main", `stp x29, x30, [sp, -32]!; mov x29, sp; ${before}; bl helper; back: nop; ${after}; ldp x29, x30, [sp], 32`),
-    ...Object.entries(others).flatMap(([name, code]) => fn(name, code)),
+    ...fn("helper", `${helper}; ret`),
+    ...fn("main", `stp x29, x30, [sp, -32]!; mov x29, sp; ${before}; bl helper; back: nop; ${after}; ldp x29, x30, [sp], 32; ${leave}`),
+    ...Object.entries(others).flatMap(([name, code]) => fn(name, `${code}; ret`)),
     "",
   ].join("\n");
   const loaded = emu.assemble_and_load(source) as { success: boolean; error?: string };
@@ -52,6 +54,7 @@ describe("a register a helper leaves for the rest of the program", () => {
     ["main reads it", "mov x0, x19"],
     ["main compares it as a w register", "cmp w19, 3"],
     ["main stores it in a local", "str x19, [sp, 16]"],
+    ["main reads it where a b goes", "b 1f; nop; 1: mov x0, x19"],
     ["main reads it on the taken side of a cbz", "cbz x0, 1f; b 2f; 1: mov x0, x19; 2: nop"],
     ["... of a tbz", "tbz x0, 3, 1f; b 2f; 1: mov x0, x19; 2: nop"],
     ["... of a b.cond", "b.eq 1f; b 2f; 1: mov x0, x19; 2: nop"],
@@ -64,10 +67,10 @@ describe("a register a helper leaves for the rest of the program", () => {
   it.each([
     ["main never reads it", "mov x0, 0"],
     ["main sets it first", "mov x19, 0; mov x0, x19"],
-    ["only another function reads it, after main's ret", "mov x0, 0"],
-    ["only another function reads it, after a br that leaves main", "ldp x29, x30, [sp], 32; br x30"],
-  ])("is not when %s", (_, after) => {
-    expect(shares({ helper: SETS, after, others: { show: "mov x0, x19" } })).toBe(false);
+    ["only the function behind main's ret reads it", "nop", "ret"],
+    ["only the function behind a br that ends main reads it", "nop", "br x30"],
+  ])("is not when %s", (_, after, leave?: string) => {
+    expect(shares({ helper: SETS, after, leave, others: { show: "mov x0, x19" } })).toBe(false);
   });
 
   it.each([
