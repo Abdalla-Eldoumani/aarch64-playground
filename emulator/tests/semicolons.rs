@@ -213,8 +213,8 @@ fn a_file_of_a_program_reads_its_own_names_after_a_semicolon() {
     assert_eq!(exit_of(&build(&source)), Some(7), "the 7 its own file gives, and not the 3 above");
 }
 
-/// The linker tells all the lines it refuses, so a program of many notes does
-/// not run out of rounds.
+/// The linker tells all the instructions it refuses, so a program of many
+/// notes does not run out of rounds.
 #[test]
 fn many_notes_that_read_as_statements_cost_no_other_line_its_statement() {
     let built = build(&in_main(&("        nop ; b nowhere\n".repeat(80) + "        nop ; mov w0, 7\n")));
@@ -229,6 +229,11 @@ fn a_line_is_refused_for_no_text_that_is_a_comment() {
     // as refuses a 5 under .bss, and never comes to ld, which refuses the branch.
     let source = in_main("        nop ; b nowhere ; .bss\n        b 1f\n        .word 5\n1:      mov w0, 7\n");
     assert_eq!(answer(&source), "exit 7, comment 10.1");
+    // With a name that nothing defines beside the 5, that is what is wrong.
+    let source = in_main("        nop ; k = 3\n        nop ; b nowhere ; .bss\n        b 1f\n        .byte 5, other\n1:      mov w0, 7\n");
+    let refusal = build(&source).image.unwrap_err();
+    assert_eq!(refusal.line(), Some(13));
+    assert!(refusal.to_string().contains("other") && !refusal.to_string().contains(".bss"), "{refusal}");
 }
 
 /// A refused text may say what the lines below it are, until it is out.

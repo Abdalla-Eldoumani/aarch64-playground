@@ -1006,3 +1006,9 @@ m         mov w1, 3')
 | mov w0, 7
 | add w0, w0, y
 > exit 7
+
+| nop ; adr x2, there ; .balign 4
+| nop ; and ; .data
+| there: nop
+| nop ; mov w0, 7
+> exit 7, comment 11.1
