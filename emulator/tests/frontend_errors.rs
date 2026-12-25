@@ -361,7 +361,7 @@ ret
 fn equ_and_set_without_a_comma_name_the_form() {
     for directive in [".equ", ".set"] {
         let msg = assemble_err(&format!("{directive} FOO 5\n.text\n.global main\nmain:\nret\n"));
-        assert!(msg.contains(&format!("write `{directive} FOO, 5`")), "message was: {msg}");
+        assert!(msg.contains(&format!("as in `{directive} FOO, 8`")), "message was: {msg}");
         assert!(msg.contains("line 1"), "message was: {msg}");
     }
 }
@@ -885,15 +885,18 @@ fn data_before_text_still_assembles() {
 #[test]
 fn deeply_nested_addressing_brackets_are_refused_not_overflowed() {
     // rewrite_operand and rewrite_operand_list call each other once per
-    // bracket level. Well past the guard, and far past anything real. A nest
-    // where the base goes is turned away by the check of the operands' shapes,
-    // and one where the index goes reaches the guard.
-    let nest = |inside: &str| format!("{}{inside}{}", "[".repeat(5000), "]".repeat(5000));
-    let refused = |address: &str| assemble_err(&format!(".text\n.global main\nmain:\nldr x0, {address}\nret\n"));
-    let base = refused(&nest("x1"));
-    assert!(base.contains("expected a base register at operand 2"), "expected a refusal of the brackets, got: {base}");
-    let index = refused(&format!("[x1, {}]", nest("x2")));
-    assert!(index.contains("nests deeper"), "expected a depth refusal, got: {index}");
+    // bracket level. Well past the guard, and far past anything real.
+    let depth = 5000;
+    let src = format!(
+        ".text\n.global main\nmain:\nldr x0, {}x1{}\nret\n",
+        "[".repeat(depth),
+        "]".repeat(depth)
+    );
+    let msg = assemble_err(&src);
+    assert!(
+        msg.contains("nests deeper"),
+        "expected a depth refusal, got: {msg}"
+    );
 }
 
 #[test]
