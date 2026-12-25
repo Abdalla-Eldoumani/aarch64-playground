@@ -25,8 +25,8 @@ interface ConsolePanelProps {
   terminalOwnedFrom?: number | null;
   exitCode: number | null;
   vfsFiles: string[];
-  /** How a file is removed and which are not kept, after their names. */
-  filesNote?: ReactNode;
+  /** How a file is removed, after their names. */
+  filesNote?: string;
   /** Queue stdin. The second argument marks a line typed at a prompt, which
    *  the machine echoes into the transcript as a read consumes it. */
   pushStdin: (s: string, interactive?: boolean) => void;
@@ -296,8 +296,9 @@ export function ConsolePanel({
         )}
         <div ref={callRef}>{call}</div>
       </div>
+      {/* Many files scroll in a line or two of a short window, where the output needs the room. */}
       {vfsFiles.length > 0 && (
-        <div className="max-h-[40%] overflow-y-auto px-2 py-1 border-t border-[var(--border)] bg-[var(--bg-sunken)] text-[12px] text-[var(--text-secondary)]">
+        <div className="max-h-[20%] overflow-y-auto px-2 py-1 border-t border-[var(--border)] bg-[var(--bg-sunken)] text-[12px] text-[var(--text-secondary)]">
           vfs: {vfsFiles.join(", ")}
           {filesNote}
         </div>
