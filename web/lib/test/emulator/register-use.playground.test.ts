@@ -16,6 +16,8 @@ const { Emulator } = nodeRequire(path.join(process.cwd(), "lib/wasm-node/aarch64
 const emu = new Emulator();
 afterAll(() => emu.free());
 
+/** The places the examples name; each program here has one, `lab`. */
+const PLACE = /\b(label|msg|loop|done|even|odd)\b/g;
 /** The conditions and their other names: one of them stands for all. */
 const CONDITION = /\b(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)\b/g;
 
@@ -39,6 +41,7 @@ function shapes(): string[] {
       .replace(/\/\/.*$/, "")
       .trim()
       .toLowerCase()
+      .replace(PLACE, "lab")
       .replace(/\b(?:([xw])(?:[0-9]|[12][0-9]|30)|fp|lr)\b/g, (_, width = "x") => `${width}${next++}`);
     const shape = renamed
       .replace(/(?<![\w.])(0x[0-9a-f]+|\d*\.?\d+(e-?\d+)?)\.?/g, "1")
@@ -50,6 +53,9 @@ function shapes(): string[] {
 }
 
 const QUADS = Array.from({ length: 64 }, (_, i) => `0x${(0x3ff0123456789abcn + BigInt(i) * 0x0001111122223333n).toString(16)}`).join(", ");
+/** The 32 vector registers hold the first 512 bytes of data, and so does the stack where the line reads it: main starts with none. */
+const vectors = (name: string) =>
+  Array.from({ length: 8 }, (_, i) => `        ${name}     {v${i * 4}.2d, v${i * 4 + 1}.2d, v${i * 4 + 2}.2d, v${i * 4 + 3}.2d}, [x9], 64`).join("\n");
 const programFor = (line: string, flags: string) => `        .data
         .balign 16
 data:   .dword ${QUADS}
@@ -58,7 +64,8 @@ data:   .dword ${QUADS}
         .balign 4
         .global main
 main:   ldr     x9, =data
-${Array.from({ length: 8 }, (_, i) => `        ld1     {v${i * 4}.2d, v${i * 4 + 1}.2d, v${i * 4 + 2}.2d, v${i * 4 + 3}.2d}, [x9], 64`).join("\n")}
+${vectors("ld1")}
+${line.includes("[sp") ? `        sub     sp, sp, 512\n        mov     x9, sp\n${vectors("st1")}` : ""}
         mov     x9, 1
         mov     x10, 0x8000000000000000
         ${flags}
@@ -114,15 +121,17 @@ function watch(line: string, registers: number[]): Seen | null {
       return {
         before,
         registers: before.map((_, i) => emu.get_register(i)),
-        rest: [error, sp, emu.get_pc(), emu.get_nzcv(), ...emu.get_vector_registers(), read(data, 768), read(Number(sp) - 64, 128)].join(),
+        rest: [error, sp, emu.get_pc(), emu.get_nzcv(), ...emu.get_vector_registers(), read(data, 768), read(Number(sp) - 64, 256)].join(),
         faulted: error !== undefined,
       };
     };
-    // Which registers have to hold an address is found by trying.
+    // Which registers have to hold an address, or a small number beside one, is found by trying.
     let start: Values | undefined;
-    for (let pick = 0; pick < 1 << registers.length && !start; pick++) {
-      const values: Values = new Map(registers.map((r, i) => [r, (pick >> i) & 1 ? BigInt(data + 128 + i * 64) : numbers[i]]));
-      if (!run(values).faulted) start = values;
+    for (const from of [numbers, numbers.slice(1)]) {
+      for (let pick = 0; pick < 1 << registers.length && !start; pick++) {
+        const values: Values = new Map(registers.map((r, i) => [r, (pick >> i) & 1 ? BigInt(data + 128 + i * 64) : from[i]]));
+        if (!run(values).faulted) start = values;
+      }
     }
     if (!start) return null;
     const base = run(start);
@@ -143,14 +152,19 @@ function watch(line: string, registers: number[]): Seen | null {
 describe("the registers each instruction reads and sets", () => {
   it("are those the machine reads and sets, in every operand shape, and the decode strip names them so", { timeout: 120_000 }, () => {
     const wrong: string[] = [];
+    const leftOut: string[] = [];
     const compared = new Set<string>();
     for (const line of shapes()) {
       const registers = [...line.matchAll(/\b[xw](19|2[0-8])\b/g)].map((m) => Number(m[1]));
       const machine = watch(line, registers);
-      if (!machine) continue;
+      if (!machine) {
+        leftOut.push(line);
+        continue;
+      }
       compared.add(line.split(/\s/)[0].replace(/^b\..*/, "b.cond"));
       const { word, reads, sets } = machine;
-      const list = (all: Iterable<number>) => [...new Set(all)].filter((r) => registers.includes(r)).sort().map((r) => `x${r}`).join(" ") || "none";
+      // Any register the table names beside the line's own is wrong too, but for sp, the zero register and lr.
+      const list = (all: Iterable<number>) => [...new Set(all)].filter((r) => r < 30).sort((a, b) => a - b).map((r) => `x${r}`).join(" ") || "none";
       const table = registerUse(word);
       if (list(table.reads) !== list(reads)) wrong.push(`${line}: reads ${list(reads)}, not ${list(table.reads)}`);
       if (list(table.sets) !== list(sets)) wrong.push(`${line}: sets ${list(sets)}, not ${list(table.sets)}`);
@@ -163,7 +177,8 @@ describe("the registers each instruction reads and sets", () => {
       });
     }
     expect(wrong).toEqual([]);
-    // brk stops the program, so it has no register to compare.
+    // brk stops the program, so it has no register to compare. Every other shape has to run.
+    expect(leftOut).toEqual(["brk 'a'", "brk #1000", "brk lab"]);
     const names = new Set(REFERENCE_INSTRUCTIONS.map((entry) => entry.mnemonic));
     expect([...names].filter((name) => !compared.has(name))).toEqual(["brk"]);
   });
