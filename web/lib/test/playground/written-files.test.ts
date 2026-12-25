@@ -99,10 +99,11 @@ describe("the files programs write", () => {
   it("are as this page has them while the store still has an older one", async () => {
     vi.useFakeTimers();
     const disk = new Map([["written-files", new Map([["best.sav", bytes("old")]])]]);
-    // The first answer comes, and none after it.
-    let isFirst = true;
-    installIdbStub(disk, () => (isFirst ? ((isFirst = false), Promise.resolve()) : new Promise(() => {})));
+    // The answer to what was asked before the write comes, and none after it.
+    const waits = [10];
+    installIdbStub(disk, () => sleep(waits.shift() ?? 1e9));
     const tab = openTab();
+    await vi.advanceTimersByTimeAsync(5);
     tab.write("best.sav", "new");
     const run = tab.nextRun();
     await vi.advanceTimersByTimeAsync(1_000);
@@ -166,15 +167,20 @@ describe("the files programs write", () => {
     tab.write("large", `${most}yy`);
     expect(tab.notKept()).toBe("large");
     expect(await tab.nextRun()).toEqual({ last: "z", large: most });
+    // One that fits again before the run is over is not named.
+    tab.write("large", `${most}yy`);
     tab.write("large", "small again");
     expect(tab.notKept()).toBe("");
   });
 
   it("tell the page what goes for a file another tab wrote", async () => {
     const [a, b] = [openTab(), openTab()];
+    await b.ready();
     for (let i = 0; i < 16; i++) a.write(`${i}`, "x");
     await a.ready();
     b.write("16", "x");
+    // Only the store knows of the others yet.
+    expect(b.notKept()).toBe("");
     await b.ready();
     expect(b.notKept()).toBe("0");
   });
