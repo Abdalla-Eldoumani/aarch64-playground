@@ -225,7 +225,10 @@ export interface EmulatorState {
   setWindowSize: (cols: number, rows: number) => void;
   /** Signal end-of-input (ctrl-d): getchar sees EOF, scanf finishes. */
   closeStdin: () => void;
-  uploadVfsFile: (path: string, data: Uint8Array) => void;
+  /** With `isCopy` the bytes are a copy the page held, and a machine whose
+   *  program has taken a step refuses them: the program may have written to
+   *  the file since. */
+  uploadVfsFile: (path: string, data: Uint8Array, isCopy?: boolean) => void;
   readVfsFile: (path: string) => Promise<Uint8Array>;
   deleteVfsFile: (path: string) => Promise<boolean>;
   resolveLabel: (name: string) => Promise<number | null>;
