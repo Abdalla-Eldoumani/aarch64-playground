@@ -474,8 +474,8 @@ describe("checkHiddenCase", () => {
 
   // A call made with sp off a multiple of 16, the note the run makes for it.
   const misaligned = { kind: "sp", fn: "bump", line: 24, by: "main" } as const;
-  // x19 changed by a call, and the reason it does not count.
-  const excused = { kind: "callee", fn: "tick", line: 30, register: 19, excuse: "the whole program shares x19" } as const;
+  // x19 changed by a call, in a program that shares it.
+  const shared = { kind: "callee", fn: "tick", line: 30, register: 19, shared: true } as const;
 
   it("fails a case for a stack rule a call broke, after every other cause, in the first note's words", () => {
     const noted = run({ frameNotes: [misaligned, { ...misaligned, line: 40 }] });
@@ -488,9 +488,9 @@ describe("checkHiddenCase", () => {
     expect(checkHiddenCase(testCase, { ...noted, stdout: "24\n" }).miss).toBe("stdout");
   });
 
-  it("passes a case whose only notes are excused, and still finds a broken rule behind one", () => {
-    expect(checkHiddenCase(testCase, run({ frameNotes: [excused] }))).toEqual({ pass: true, miss: null, detail: "" });
-    expect(checkHiddenCase(testCase, run({ frameNotes: [excused, misaligned] })).detail).toContain("calls bump");
+  it("passes a case whose only notes are of shared registers, and still finds a broken rule behind one", () => {
+    expect(checkHiddenCase(testCase, run({ frameNotes: [shared] }))).toEqual({ pass: true, miss: null, detail: "" });
+    expect(checkHiddenCase(testCase, run({ frameNotes: [shared, misaligned] })).detail).toContain("calls bump");
   });
 });
 
@@ -514,11 +514,10 @@ describe("frameNoteText", () => {
     );
   });
 
-  it("says why an excused change does not count, in place of the rule", () => {
-    expect(
-      frameNoteText({ kind: "callee", fn: "tick", line: 49, register: 19, excuse: "tick reads the value it finds in x19" }),
-    ).toBe(
-      "tick, called on line 49, changed x19 and did not put it back. That is not counted: tick reads the value it finds in x19.",
+  it("says a shared register does not count, in place of the rule", () => {
+    expect(frameNoteText({ kind: "callee", fn: "tick", line: 49, register: 19, shared: true })).toBe(
+      "tick, called on line 49, changed x19 and did not put it back. " +
+        "That is not counted: the whole program uses x19 as one shared variable.",
     );
   });
 });
