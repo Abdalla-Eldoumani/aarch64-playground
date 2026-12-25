@@ -768,7 +768,7 @@ async function runServerSide(programs) {
   tar("-czf", "upload.tgz", "programs", "on-a-terminal.py");
   const upload = fs.readFileSync(path.join(scratchRoot, "upload.tgz"));
   const runner = Buffer.from(RUNNER.replace(/\r\n/g, "\n")).toString("base64");
-  const folder = `parity-${Date.now().toString(36)}`;
+  const folder = `parity-${crypto.randomBytes(6).toString("hex")}`;
   console.log(`\n=== server side ===\n  running ${programs.length} programs there, one at a time, in ~/${folder}`);
 
   let stopped = false;
@@ -789,15 +789,17 @@ async function runServerSide(programs) {
 
   if (stopped) console.error("  stopped: the record stays as it was");
   let last = run.out;
-  if (!last.includes(GONE) && (stopped || last.includes(STARTED))) {
+  const started = last.includes(STARTED);
+  if (!last.includes(GONE) && (stopped || started)) {
     // The connection went before the runner could say so. It takes its folder
-    // away by itself: look, and after ten seconds remove what is left.
+    // away by itself: look, and after ten seconds remove what is left. Until
+    // the runner has said that it made the folder, one of that name may be
+    // somebody else's, so that is only looked at.
     const there = `"$HOME/${folder}"`;
     const gone = `[ -e ${there} ] || { echo "${GONE}"; exit; }`;
-    const look =
-      `for i in 1 2 3 4 5; do sleep 2; ${gone}; done; ` +
-      `find ${there} ! -type d -delete; find ${there} -depth -type d -exec rmdir {} \\;; ${gone}`;
-    last = (await ssh(look)).out;
+    const look = `for i in 1 2 3 4 5; do sleep 2; ${gone}; done`;
+    const remove = `find ${there} ! -type d -delete; find ${there} -depth -type d -exec rmdir {} \\;; ${gone}`;
+    last = (await ssh(started ? `${look}; ${remove}` : look)).out;
     if (!last.includes(GONE)) {
       process.once("exit", () => console.error(`could not see that ~/${folder} is gone from the server: look, and remove it there`));
     }
@@ -808,7 +810,7 @@ async function runServerSide(programs) {
     process.exitCode = 130;
     return false;
   }
-  if (!run.out.includes(STARTED)) throw new Error(`the server did not answer: ${run.why}`);
+  if (!started) throw new Error(`the server did not answer: ${run.why}`);
   const results = run.out.split(`${RESULTS_START}\n`)[1]?.split(RESULTS_END);
   if (results?.length !== 2) throw new Error(`the runner did not finish: ${run.why}`);
   fs.writeFileSync(path.join(scratchRoot, "results.tgz"), Buffer.from(results[0], "base64"));
