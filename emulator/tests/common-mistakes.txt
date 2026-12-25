@@ -194,7 +194,6 @@ server: expected a register or register list at operand 1 -- `mov r0,0'
 +         mov     wO, 0
 29:17 `wO`
 There is no register called `wO`. Did you mean `w0`?
-fix: `w0`
 server: expected a register or register list at operand 1 -- `mov wO,0'
 
 # an x and a w register in one mov
@@ -437,14 +436,14 @@ server: operand mismatch -- `ret w19'
 # an address without its brackets
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, fp, x_s
-27:21 `fp`
-`fp` without brackets is read as a label: to load from the address in a register, put brackets round it, as in `[x1]`.
+27:9 `ldr     w1, fp, x_s`
+An address goes in square brackets, as in `ldr x0, [x1]` or `ldr x0, [x1, 8]`.
 
 # an address without its [
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, fp, x_s]
-27:21 `fp`
-`fp` without brackets is read as a label: to load from the address in a register, put brackets round it, as in `[x1]`.
+27:9 `ldr     w1, fp, x_s]`
+An address goes in square brackets, as in `ldr x0, [x1]` or `ldr x0, [x1, 8]`.
 
 # an epilogue without its [
 -         ldp     fp, lr, [sp], 32
@@ -775,7 +774,7 @@ server: unexpected comma after the mnemonic name `b' -- `b, loop'
 -         ldr     w1, [fp, x_s]
 +         ldr     w1, {fp, x_s}
 27:9 `ldr     w1, {fp, x_s}`
-The address is missing: it goes in square brackets, as in `[x1]`.
+Expected [ for addressing mode.
 
 # a word of m4 the playground does not have
 -         mov     w20, 0
