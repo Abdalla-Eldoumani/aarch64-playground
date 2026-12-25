@@ -445,7 +445,7 @@ jobs:
           - browser: chromium
           - browser: firefox
           - browser: webkit
-            areas: editing editor-worker frames input-output keeps long-files machine
+            areas: editing editor-worker frames full-store input-output keeps long-files machine
           - browser: webkit
             areas: program recents running two-windows
           - browser: webkit
