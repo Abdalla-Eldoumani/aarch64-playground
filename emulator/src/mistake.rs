@@ -102,11 +102,28 @@ const NOT_HERE: &[(&str, &str)] = &[
     ("for", "There is no for: `cmp` compares two values, and a branch such as `b.lt label` goes back to a label"),
 ];
 
-/// Words of other assemblers a slip away from an instruction here, which may
-/// do something else.
-const ELSEWHERE: &str = "clr stb ldub stx ldx smul umul xor nor not sll srl sra jal beq subu addu move movl addl lea jne jle jge \
-     shl shr sar imul idiv moveq movne swi rsb blx rem test store load loop cmpi muli fld fst fsub. fmove sqrt abs exit halt \
-     end begin print addi subi addf subf mulf divf";
+/// Words of x86, 32-bit ARM, MIPS, RISC-V and SPARC a slip away from an
+/// instruction here, which may do something else: `rol` is no `ror`. The names
+/// of 32-bit ARM that start with a v are left out, since none here does.
+const ELSEWHERE: &str = "aad aadd aand aas abs absw add.s addb addcs addd addf addhi addhs addi addl addls addps addq addsc addsd addss \
+     addu addvc addvs addw andb andi andl andn andq andw aor asrl asrs asub b.a bclr begin beq beqc beqi beql bext \
+     bextr bfcsel bfl bgec bgel bgeu bgez bgtl bgtu bgtz binv blal blcs blel bleu blez blsi blsr bltc bltl bltu \
+     bltz blx bnec bnei bnel bng bra bset bsfl bsr bsrl btc btl btq btr btsl bxal bxcs cbw cdp clr clsw clts clzw \
+     cmovz cmpb cmpi cmpl cmpq cmps cmpw cps ctz dadd dclz ddiv dext dins div divf dla dli dmul dneg dret dror \
+     dsbcs dsub dvp emt end eors eret exit extp extrq exts fadds fdivl fdivp fdivr fdivs fidiv fisub fld fld1 fmove \
+     fnop fsin fst fstp fsub. fsubp fsubr fsubs ftst halt hlt hvc idiv imul inb inl insb insd insl insv insw int \
+     inw iret isbcs jal jge jic jle jne jns lar lbe ld.b ld.h lda ldab ldah ldc ldc1 ldc2 ldc3 ldl ldm ldpc ldrd \
+     ldrt lds ldsl ldsw ldub lduh ldx lea lesl lfsl lgsl lla lle load loop lsll lslq lsls lslw lsrs lssl lwl lwp \
+     lwr maddu min mlss movb movd move moveq movf movhi movl movmi movne movq movs movt movw mret mrs msubu muh \
+     mulal mulb mulf mulh muli mull mulo mulq muls mult mulu mulw mulx mvd mvm mvmn mvnhi mvnmi mvns nand negb negd \
+     negl negq negu negw nopl nopq nopw nor not notb notl notq notw orb ori orl orns orq orrs orw pand pext pfadd \
+     pfmax pfmin pfmul pfsub pli por print pushl qadd qsub rcr rem rep retf retl retq retw rex64 rol rorb rori rorl \
+     rorq rors rorw rorx rotr rsb rsbcs saa saad sadd sal sar sarb sbb sbe sdl seb sel seq setb setl setp sev sge \
+     sgt sha she shl shlb shld shldl shlq shlr shlw shlx shlxl shr shrb shrd shrl shrq shrw shrx sle sll slli sllv \
+     slt slti slx smc smul smulls sne sqrt sqshll sra srai sret srl srx ssax ssub st.b st.h stb stc stc2 std sti \
+     stl stlb stlh stm store strd strl strq strt strw stui stx sub.s subb subcs subd subf subhi subhs subi subl \
+     subls subps subq subsd subss subu subvs subw swi swl swp swr tbb tbh teq test tge tlt tne tsb ttt ud1 ud2 umul \
+     umulls uqshll usax wadd wfi wmul wsub xadd xand xor xorr yadd yeq";
 
 /// The registers with a name of their own.
 const NAMED_REGISTERS: &str = "sp xzr wzr";
@@ -641,8 +658,10 @@ impl<'a> Reader<'a> {
         let gap = self.operands().iter().any(|(start, end)| start == end);
         // A slip in another line may have given the name its second meaning.
         let twice = self.names.iter().filter(|name| name.text == new).count() > 1;
-        // `jal` and `set` do something in another assembler, perhaps not this.
-        let foreign = span.0 == self.start && (new.strip_prefix('.') == Some(old) || listed(ELSEWHERE, &old.to_lowercase()));
+        // `rol` and `set` do something in another assembler, perhaps not this.
+        let small = old.to_lowercase();
+        let elsewhere = new.strip_prefix('.') == Some(old) || small.starts_with('v') || listed(ELSEWHERE, &small);
+        let foreign = span.0 == self.start && elsewhere;
         if gap || twice || foreign || !mends(old, new) || one_letter || cut_off {
             return false;
         }
@@ -673,7 +692,7 @@ impl<'a> Reader<'a> {
     /// The instruction or the directive in a word that has lost its blank:
     /// `movw9`, `.skip16`. In `b1 printf` the operand comes after the word.
     fn glued<'w>(&self, word: &'w str) -> Option<&'w str> {
-        let last = self.find(word).is_none_or(|(_, end)| !from(self.code, end).starts_with([' ', '\t']));
+        let last = self.find(word).is_some_and(|(_, end)| !from(self.code, end).starts_with([' ', '\t']));
         let operand = |word: &str| {
             assembler::is_register(word) || last && word.bytes().all(|b| b.is_ascii_digit()) || self.named(word, ANY).is_some()
         };
@@ -840,7 +859,7 @@ impl<'a> Reader<'a> {
         }
         // Code that names it, or an instruction after it, says it is a label,
         // unless it is a directive without its dot.
-        let named = self.elsewhere(word) && self.named(word, ANY).is_none();
+        let named = self.mark.is_some() && self.elsewhere(word) && self.named(word, ANY).is_none();
         let next = split(statement, " \t").get(1).copied().unwrap_or("");
         let dotted = DIRECTIVES.contains(&format!(".{word}").as_str()) && !(named && statement == word);
         if !dotted && (named || DIRECTIVES.contains(&next) || is_mnemonic(next)) {
@@ -1481,7 +1500,7 @@ mod tests {
         assert_eq!(fix("mul     d0, d0, d1").as_deref(), Some("fmul"));
         // Two slips in one line, a word of another assembler, a comma in the word.
         assert!(asked("b1      main").ends_with("Did you mean `b` or `bl`?"), "{}", asked("b1      main"));
-        for line in ["dr      x0", "eq      main", "dlr     x9", "sto     x29, [sp, -16]!", "lde     x1, x1, [x9]", "mov     w2O, 0", "imul    x0, x0, x1", "nop\n        text", "b,lt    main"] {
+        for line in ["dr      x0", "eq      main", "dlr     x9", "sto     x29, [sp, -16]!", "lde     x1, x1, [x9]", "mov     w2O, 0", "imul    x0, x0, x1", "rol     x0, x0, 4", "vadd    x0, x0, x1", "nop\n        text", "b,lt    main"] {
             assert_eq!(fix(line), None, "{line}: {}", asked(line));
         }
         assert!(!mends("loop1", "loop2") && !mends("x10", "x10a"), "the digits stay, and a register is a word of its own");
@@ -1656,6 +1675,9 @@ mod tests {
             let define = if body.is_empty() { "define(square, mul $1, $1, $1)".to_string() } else { format!("define(square, `{body}')") };
             assert_eq!(record(&format!("{define}\n{HEAD}{line}\n        ret\n")).what, what);
         }
+        // In a body the word is on no line that is at fault, so nothing is said of a blank or a colon.
+        let digit = record(&format!("define(`call', `b1 main')\n{HEAD}call\n        ret\n"));
+        assert!(digit.what.starts_with("There is no instruction called `b1` here. Check the spelling"), "{}", digit.what);
         // A define that is wrong is named where it is used.
         let used = record(&format!("define(i_r, w 19)\n{HEAD}mov     i_r, 0\n        ret\n"));
         assert!(used.what.ends_with("`i_r` stands for `w 19`: see its `define` on line 1."), "{}", used.what);
