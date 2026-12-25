@@ -3,6 +3,7 @@ import path from "node:path";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
+import { yieldToEventLoop } from "@/lib/emulator/run-loop";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import { emptyStateSnapshot, type Request } from "@/lib/worker/protocol";
 
@@ -136,7 +137,46 @@ tick:
         b       tick
 `;
 
+// Counts forever.
+const COUNTING = `
+        .text
+        .balign 4
+        .global main
+main:   mov     w19, 0
+top:    add     w19, w19, 1
+        b       top
+`;
+
 describe("useEmulator main-thread lifecycle", () => {
+  it("stops restoring a bookmark when it unmounts on the way", async () => {
+    window.localStorage.setItem("aarch64-playground:backend", "main");
+    const view = await mountBooted();
+    // Each look at the clock is 20 ms after the last, so the restore gives the
+    // page a turn after every chunk, on a fast computer and a slow one.
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 20));
+    const machine = machines[0];
+    const run = vi.spyOn(machine, "run_to");
+    const step = vi.spyOn(machine, "step");
+    const settled = vi.fn();
+    try {
+      act(() => {
+        void view.result.current.restoreBookmark({ source: COUNTING, stepCount: 1_000_000 }).then(settled);
+      });
+      while (run.mock.calls.length < 3) await act(() => yieldToEventLoop());
+      const before = run.mock.calls.length;
+      // On the way: the whole of it is a hundred chunks.
+      expect(before).toBeLessThan(50);
+      view.unmount();
+      for (let turn = 0; turn < 50; turn++) await yieldToEventLoop();
+      expect(run.mock.calls.length).toBe(before);
+    } finally {
+      now.mockRestore();
+    }
+    expect(step).not.toHaveBeenCalled();
+    expect(settled).not.toHaveBeenCalled();
+  });
+
   it("stops a run paced by sleeps when it unmounts during a sleep", async () => {
     // With no worker to terminate, only the hub can stop its run drive:
     // otherwise the program runs on after the student leaves the playground.
