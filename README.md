@@ -352,11 +352,16 @@ m4 on each.
   whether its output is a terminal is told yes here, even under `> file` in the
   terminal pane. A file a program writes stays for every later run in the
   playground, as in your folder on the server, until `rm` removes it in the
-  terminal pane, but only the 16 written last stay, 1 MiB together. A lesson,
-  an exercise and **run checks** start without them. A file you uploaded, an
-  example's own file, or one you made in the terminal pane with `>`, `cp` or
-  `mv` comes back for each run as you put it there, whatever a program wrote
-  over it; on the server that stays written over.
+  terminal pane, but only the 16 written last stay, 1 MiB together. A file over
+  1 MiB stays as it was before the run that made it so large. The console names
+  each file that is not kept. A lesson, an exercise and **run checks** start
+  without the files programs wrote. Two programs that run at the same time in
+  two tabs each write to a copy of their own, and the copy written last stays;
+  on the server both write to one file, and with `O_APPEND` it holds what each
+  of them added. A file you uploaded, an example's own file, or one you made in
+  the terminal pane with `>`, `cp` or `mv` comes back for each run as you put
+  it there, whatever a program wrote over it; on the server that stays written
+  over.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), each section holds at
   most 1 MiB, and `time` returns a fixed value, so a program that seeds `rand`
