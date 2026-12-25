@@ -188,14 +188,15 @@ assembler, the executor, or an example.
 
 ## Compare with the course server
 
-On request only, not part of CI. `scripts/parity-sweep.js` runs the programs
-the site ships (the examples, the lesson and exercise starters, the reference
-and pitfall programs, the home page's program, and the two starters in
-[authoring-content.md](authoring-content.md)) in the emulator and with
-the course toolchain (`m4`, then `gcc`) on the course server, and compares the
-output, the exit code, and the files written, byte for byte. The server half
-needs key-based ssh access to that server. Without it, run the emulator half
-alone:
+`scripts/parity-sweep.js` runs the programs the site ships (the examples, the
+lesson programs, the exercise starters and their reference answers, the
+reference, pitfall, and calling-convention programs, the home page's program,
+and the two starters in [authoring-content.md](authoring-content.md)) in the
+emulator and with the course toolchain (`m4`, then `gcc`) on the course server,
+and compares the output, the exit code, and the files written, byte for byte.
+It runs on request, because the server half needs ssh access to that server
+with a key, and `PARITY_HOST` set to your login there (`user@host`). Without
+it, run the emulator half alone:
 
 ```bash
 node scripts/parity-sweep.js --playground-only
@@ -204,24 +205,76 @@ node scripts/parity-sweep.js --playground-only
 It writes the programs and each side's results under
 `aarch64-playground-parity` in the OS temp folder, or under `PARITY_SCRATCH`
 if you set it, never in the repository. A run with both halves also writes a
-`report.md` there with one row per program.
+`report.md` there with one row per program. On the server it runs one program
+at a time, with a limit on its time and on the size of what it writes, and
+pauses after each. The 714 programs take about six minutes.
 
-What the comparisons with the course server found, read on 2026-11-23:
+The run on the server is one connection and one new folder in your home there,
+and the runner takes that folder away itself when it ends. It also ends, within
+about 30 seconds, when the connection goes: on Ctrl+C, a closed terminal, or a
+lost network. The script then looks once whether the folder is gone, and
+when it cannot see that, its last line names the folder to remove. Only a
+runner that is killed outright or a server that restarts can leave it behind.
 
-- **The site's programs.** The sweep covers 622: 30 examples, 76 lesson
+Two runs are the same when they print the same, end the same way, and write the
+same files. What a program writes to its error output is not compared.
+
+- **A crash** is the same only when it is the same fault: the playground's
+  message has to stand for the signal that ended the program on the server.
+- **A program the assembler refuses** is the same only when the server refuses
+  it in the words the playground's message starts with.
+- **A program that never ends** cannot be compared to its end: the playground
+  stops it at a number of steps, and the server's run at 10 seconds. That proves
+  only that neither ended, so it counts as the same for one program alone,
+  whose endless loop is its lesson (`ENDLESS` in the script). For any other it
+  is a difference.
+
+An example that waits for a person gets a session that comes out the same every
+time (`SESSIONS` in the script). `calc` and `two-sum` run their console face,
+and `dsav` a typed session through all its modules. `deadzone` and `snake` run
+on a terminal with a key for each frame, `snake` in its menu only, because a
+game takes its luck from the kernel. `flappy` draws 240 ticks of its autopilot
+from a fixed seed.
+
+A program that differs for a reason the README lists is named in the script
+with that entry (`LISTED`). When gcc on the server refuses it, it is also built
+the way the entry says, such as with `-lm`, and has to run the same after that.
+
+### The server record
+
+`node scripts/parity-sweep.js --record` does the same and writes
+`scripts/server-record.json`: the day, the server's tool versions, and one line
+for each program with a hash of its files, arguments, and input, and the
+verdict, which is `same`, `differs`, or `not yet read`. A difference the README
+lists carries the title of its entry, and an example with a session says how it
+was run.
+
+`node scripts/parity-sweep.js --check` holds that file to the tree, in about a
+second, with no server. CI runs it on every pull request into `main`. It fails
+for a program with no line, for a line whose program is gone, for a program
+whose files, arguments, or input changed since, and for one that differs without
+an entry in the README's list. A record that is missing, broken, or empty
+fails, and so does a kind of program the script finds none of. The hash is of
+the programs and not of the emulator, so a change to the emulator alone does
+not ask for a new reading. A program not yet read passes only while the version
+in the root `package.json` is a pre-release, such as `2.11.0-rc.1`.
+[Releasing](DEPLOY.md#releasing) says when to write the record again.
+
+### What the comparisons found
+
+The first item is from 2026-12-25, and the others are from 2026-11-23:
+
+- **The site's programs.** The sweep covers 714: 30 examples, 78 lesson
   programs, 71 exercise programs (68 starters and the programs of 3 frame
-  exercises), 370 reference programs, 72 pitfalls, the home page's program,
-  and the two starters in
-  [authoring-content.md](authoring-content.md). The exercises' hidden
-  solutions and the guide's programs are not in it. 621 of the 622 were run
-  on the server on 2026-11-06. Here, 616 of those give the same output, exit
-  code, and written files, byte for byte, or both sides refuse to build them.
-  One terminal game builds on both sides and is not compared. The other 4
-  differ, each for a reason the README's list gives: the math functions, a
-  `_start` program, an unfinished exercise starter that prints registers it
-  never set, and an example whose files define the same names, which GNU m4
-  cannot read as one pasted file. The newest example, flappy, has not been
-  run on the server yet.
+  exercises), the 68 reference answers, 385 reference programs, 72 pitfalls,
+  the calling-convention guide's 7 programs, the home page's program, and the
+  two starters in [authoring-content.md](authoring-content.md). 710 give the
+  same output, exit code, and written files, byte for byte, or both sides
+  refuse to build them. The other 4 differ, each for a reason the README's list
+  gives: the math functions (`calc`), a `_start` program (`snake`), an example
+  whose files define the same names, which GNU m4 cannot read as one pasted file
+  (`dsav`), and an unfinished exercise starter that prints registers it never
+  set. Built the way the README says, the three examples run the same too.
 - **C programs.** `c_corpus` holds 101 programs compiled by gcc on the
   server, at three optimization levels. 98 print the server's output and exit
   with its code at every level; the other 3 crash on purpose and must stop
@@ -322,9 +375,9 @@ npm run smoke:browser
 `integration`, and weekly. Its jobs start together, and each one first checks
 which files changed (`.github/scripts/classify-changes.js`). On a pull request
 a job with nothing to check skips its steps and passes. A pull request into
-`main` always builds the site and runs the feature checks on that build,
-whatever it changes. Beyond that, a docs change runs nothing, except the two
-docs the tests read. `docs/authoring-content.md` runs
+`main` always builds the site, runs the feature checks on that build, and
+checks the server record, whatever it changes. Beyond that, a docs change runs
+nothing, except the two docs the tests read. `docs/authoring-content.md` runs
 `wasm`, `corpus`, `web-build`, and `web-test`, and
 `docs/instruction-reference.md` runs those four and `rust`. A lesson or
 example change skips lint and typecheck, and a change under `emulator/tests/`
@@ -374,6 +427,10 @@ request open runs no tests.
   change that runs the build runs the smoke too. The smoke stays on its last
   page for 13 seconds after the file of the editor's worker was last asked for
   or answered, because the page reports a worker that failed only after 10.
+- `server-record`: on a pull request into `main` only,
+  `node scripts/parity-sweep.js --check`, which holds
+  [the server record](#the-server-record) to the programs in the tree and to
+  the README's list. It needs no server.
 - `features`: on a pull request into `main` only, every
   [feature check](CONTRIBUTING.md#feature-checks) in Chromium, WebKit, and
   Firefox. It starts when `web-build` is done and opens the build that job

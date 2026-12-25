@@ -19,8 +19,8 @@ const WORKFLOW = read(".github/workflows/check.yml").split(/\r?\n/);
 
 // A push to integration only warms caches, so the jobs that only test skip
 // it; the coverage floors run where the whole suite gates a landing; the
-// feature checks run on every pull request into main; ci's name marks the
-// warm-up run with the skip's negation.
+// feature checks and the server record's check run on every pull request into
+// main; ci's name marks the warm-up run with the skip's negation.
 const SKIP = "github.event_name != 'push' || github.ref_name != 'integration'";
 const GATE = "github.ref_name == 'main' || github.head_ref == 'integration'";
 const INTO_MAIN = "github.base_ref == 'main'";
@@ -102,11 +102,19 @@ describe("check.yml", () => {
       corpus: SKIP,
       "web-static": SKIP,
       "web-build": undefined,
+      "server-record": INTO_MAIN,
       features: INTO_MAIN,
       "web-test": SKIP,
       coverage: GATE,
       ci: "always()",
     });
+  });
+
+  it("holds the server record to the tree, and lets no job or step fail unseen", () => {
+    const run = steps(job("server-record")).at(-1) ?? [];
+    expect(key(run, "run", 8)).toBe("node scripts/parity-sweep.js --check");
+    expect(key(run, "if", 8), "a condition on the check").toBeUndefined();
+    expect(WORKFLOW.filter((line) => line.includes("continue-on-error"))).toEqual([]);
   });
 
   it("runs web-build's browser smoke on every run but the warm-up push", () => {
@@ -138,7 +146,7 @@ describe("check.yml", () => {
     expect(stray, "a branch condition that differs from its other copies").toEqual([]);
     const copies = (condition: string) => WORKFLOW.filter((line) => line.includes(condition)).length;
     expect(copies(GATE), "copies of the coverage gate (the COVERAGE flag, the blob upload, the coverage job)").toBe(3);
-    expect(copies(INTO_MAIN), "copies of the pull request into main (the build's upload, the features job)").toBe(2);
+    expect(copies(INTO_MAIN), "copies of the pull request into main (the build's upload, the server-record and features jobs)").toBe(3);
     expect(copies(WARM_UP), "copies of the warm-up run's test in ci's name").toBe(1);
   });
 
