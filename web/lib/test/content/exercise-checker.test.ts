@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   checkExercise,
-  checkHiddenCase,
-  frameNoteText,
   type CheckerSnapshot,
   type HiddenRunOutcome,
 } from "@/lib/content/exercise-checker";
 import type { Acceptance, HiddenCase } from "@/lib/content/exercise-schema";
+import { checkHiddenCase, frameNoteText } from "@/lib/content/hidden-checker";
 
 // Plain mock snapshots: no wasm, no React. Every register defaults to zero and
 // each case overrides only what it exercises.
