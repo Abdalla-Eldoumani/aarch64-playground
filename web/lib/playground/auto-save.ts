@@ -126,7 +126,7 @@ export function useAutoSave(
         // One replaced since is listed already, and an undo costs nothing. No kept program goes for an example.
         const mayGo = !isShown || open.typed === "undone" ? "nothing" : open.site ? "copies" : "any";
         const stored = storeWork(savedAs(open), { open, mayGo, ...withTheirs(open) });
-        if (!stored && open.typed && !toldRef.current) {
+        if (!stored && open.typed === true && !toldRef.current) {
           toldRef.current = true;
           onUnsaved();
         }
