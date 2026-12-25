@@ -101,6 +101,17 @@ impl EmuError {
         self
     }
 
+    /// The line a refusal is of.
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Self::AssemblyError { line, .. }
+            | Self::PreprocError { line, .. }
+            | Self::ParseError { line, .. }
+            | Self::LinkError { line, .. } => Some(*line),
+            _ => None,
+        }
+    }
+
     /// The editor line and message an assemble result shows. The line
     /// already names where, so the four variants with one hand back their
     /// bare message; any other error is its whole text, with no line.
