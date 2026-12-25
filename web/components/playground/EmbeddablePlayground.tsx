@@ -11,6 +11,7 @@ import {
 import type { RegView, StepGoal } from "@/lib/emulator/emulator-state";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
+import type { SavedProgram } from "@/lib/playground/auto-save";
 import type { WalkCommand, WalkState } from "@/lib/playground/use-autoplay";
 import type { Action } from "@/lib/playground/commands";
 import { answerPress, takeEarlyPresses } from "@/lib/playground/early-press";
@@ -94,6 +95,10 @@ export type EmbeddablePlaygroundProps = {
   /** Extra files a share-link boot carried. Defined (even empty) means
    *  "replace the persisted files strip"; undefined leaves it alone. */
   startFiles?: SourceFile[];
+  /** Full chrome: the saved program as the host read it when it chose
+   *  `startSource`. Read again here, it could be one that another window has
+   *  saved since. */
+  startSaved?: SavedProgram;
   startArgs?: string;
   startStdin?: string;
   startCursor?: { line: number; column: number };
