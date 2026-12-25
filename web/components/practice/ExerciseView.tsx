@@ -18,8 +18,6 @@ import type {
 } from "@/lib/content/exercise-schema";
 import {
   checkExercise,
-  checkHiddenCase,
-  frameNoteText,
   type CheckResult,
   type HiddenCaseCheck,
   type StructuralCheck,
@@ -221,7 +219,10 @@ async function runHiddenCases(
   source: string,
   cases: HiddenCase[],
 ): Promise<{ checks: HiddenCaseCheck[]; notes: string[] }> {
-  const { runHeadless, withHeadlessMachine } = await import("@/lib/emulator/headless-run");
+  const [{ runHeadless, withHeadlessMachine }, { checkHiddenCase, frameNoteText }] = await Promise.all([
+    import("@/lib/emulator/headless-run"),
+    import("@/lib/content/hidden-checker"),
+  ]);
   return withHeadlessMachine(async (machine) => {
     const checks: HiddenCaseCheck[] = [];
     const notes = new Map<number | undefined, string>();
