@@ -82,8 +82,9 @@ A few suites are worth knowing by name:
   place, must build. A second test starts from the programs the site ships and
   makes one slip in a line: a character left out, typed twice, swapped with the
   next or with its neighbour on the keyboard, a blank, a mark or an operand too
-  many or too few, another width, capitals. It does what the message says, to
-  the letter, and what comes out must run like the program it started from. The
+  many or too few, another width, capitals. It puts in the
+  fix, or the one name of a "Did you mean", and with a fix the program must run
+  like the one it started from. No other advice is followed. The
   suite takes a sample; this takes every slip on every line, in some minutes:
   `cargo test --release --test common_mistakes -- --ignored --nocapture`.
 - `operand_shapes`: which registers and numbers each instruction takes. The

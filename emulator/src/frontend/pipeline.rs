@@ -1298,7 +1298,7 @@ fn extract_ldr_eq_operand(
     };
     let dest = parse_ldr_dest(reg).filter(|dest| dest.opc < 2)?;
     let operand = &tokens[4 + hash..];
-    (!operand.is_empty() && !runs_on(operand)).then_some((operand, dest))
+    (!runs_on(operand)).then_some((operand, dest))
 }
 
 /// Whether an operand is over before its tokens are: `fmt / the text`, which

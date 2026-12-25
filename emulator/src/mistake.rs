@@ -104,6 +104,29 @@ const NOT_HERE: &[(&str, &str)] = &[
     ("for", "There is no for: `cmp` compares two values, and a branch such as `b.lt label` goes back to a label"),
 ];
 
+/// Words of x86, 32-bit ARM, MIPS, RISC-V and SPARC a slip away from an
+/// instruction here, which may do something else: `rol` is no `ror`. The names
+/// of 32-bit ARM that start with a v are left out, since none here does.
+const ELSEWHERE: &str = "aad aadd aand aas abs absw add.s addb addcs addd addf addhi addhs addi addl addls addps addq addsc addsd addss \
+     addu addvc addvs addw andb andi andl andn andq andw aor asrl asrs asub b.a bclr begin beq beqc beqi beql bext \
+     bextr bfcsel bfl bgec bgel bgeu bgez bgtl bgtu bgtz binv blal blcs blel bleu blez blsi blsr bltc bltl bltu \
+     bltz blx bnec bnei bnel bng bra bset bsfl bsr bsrl btc btl btq btr btsl bxal bxcs cbw cdp clr clsw clts clzw \
+     cmovz cmpb cmpi cmpl cmpq cmps cmpw cps ctz dadd dclz ddiv dext dins div divf dla dli dmul dneg dret dror \
+     dsbcs dsub dvp emt end eors eret exit extp extrq exts fadds fdivl fdivp fdivr fdivs fidiv fisub fld fld1 fmove \
+     fnop fsin fst fstp fsub. fsubp fsubr fsubs ftst halt hlt hvc idiv imul inb inl insb insd insl insv insw int \
+     inw iret isbcs jal jge jic jle jne jns lar lbe ld.b ld.h lda ldab ldah ldc ldc1 ldc2 ldc3 ldl ldm ldpc ldrd \
+     ldrt lds ldsl ldsw ldub lduh ldx lea lesl lfsl lgsl lla lle load loop lsll lslq lsls lslw lsrs lssl lwl lwp \
+     lwr maddu min mlss movb movd move moveq movf movhi movl movmi movne movq movs movt movw mret mrs msubu muh \
+     mulal mulb mulf mulh muli mull mulo mulq muls mult mulu mulw mulx mvd mvm mvmn mvnhi mvnmi mvns nand negb negd \
+     negl negq negu negw nopl nopq nopw nor not notb notl notq notw orb ori orl orns orq orrs orw pand pext pfadd \
+     pfmax pfmin pfmul pfsub pli por print pushl qadd qsub rcr rem rep retf retl retq retw rex64 rol rorb rori rorl \
+     rorq rors rorw rorx rotr rsb rsbcs saa saad sadd sal sar sarb sbb sbe sdl seb sel seq setb setl setp sev sge \
+     sgt sha she shl shlb shld shldl shlq shlr shlw shlx shlxl shr shrb shrd shrl shrq shrw shrx sle sll slli sllv \
+     slt slti slx smc smul smulls sne sqrt sqshll sra srai sret srl srx ssax ssub st.b st.h stb stc stc2 std sti \
+     stl stlb stlh stm store strd strl strq strt strw stui stx sub.s subb subcs subd subf subhi subhs subi subl \
+     subls subps subq subsd subss subu subvs subw swi swl swp swr tbb tbh teq test tge tlt tne tsb ttt ud1 ud2 umul \
+     umulls uqshll usax wadd wfi wmul wsub xadd xand xor xorr yadd yeq";
+
 /// The registers with a name of their own.
 const NAMED_REGISTERS: &str = "sp xzr wzr";
 
@@ -147,7 +170,7 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
     let blanked = m4::strip_block_comments(source, true).unwrap_or_else(|_| source.to_string());
     let hosted = crate::detect_hosted_mode(source);
     let whole: Vec<&str> = blanked.lines().collect();
-    let written = without_notes(source, &whole, hosted, host);
+    let (written, notes) = without_notes(source, &whole, hosted, host);
     let mut desk = Desk {
         lines: written.iter().copied().map(Cow::from).collect(),
         in_order: !m4::uses_gnu_order_forms(source),
@@ -155,7 +178,9 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
         host,
         left: BUDGET,
     };
-    let (line, message) = desk.first(error).into_line_and_message();
+    let error = desk.first(error);
+    let (from_ld, _) = place(&error);
+    let (line, message) = error.into_line_and_message();
     let (server, plain) = match message.split_once('\n') {
         Some((server, plain)) => (Some(server.to_string()), plain),
         None => (None, message.as_str()),
@@ -172,6 +197,7 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
         source,
         names: names(&written),
         written,
+        notes,
         desk,
         line,
         raw,
@@ -197,6 +223,7 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
     let marked = reader.mark.or_else(|| reader.marked(server.as_deref().unwrap_or_default(), &what));
     let (start, end) = marked.unwrap_or((0, 0));
     let units = |text: &str| text.encode_utf16().count();
+    let in_order = reader.desk.in_order && !reader.stops_above(from_ld);
     // Blanking a comment keeps every byte's place, so the offsets hold in the source.
     let raw = line.checked_sub(1).and_then(|i| source.lines().nth(i)).unwrap_or("");
     Mistake {
@@ -205,16 +232,16 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
         length: raw.get(start..end).map_or(0, units),
         what,
         fix: reader.fix,
-        server: server.filter(|server| !reader.server_takes_it && (reader.desk.in_order || server.starts_with("ERROR: "))),
+        server: server.filter(|server| !reader.server_takes_it && (in_order || server.starts_with("ERROR: "))),
     }
 }
 
 /// The lines without what turned out to be a comment after a `;`, which says
-/// nothing and would be found out again at every build.
-fn without_notes<'a>(source: &str, lines: &[&'a str], hosted: bool, host: &HostTable) -> Vec<&'a str> {
+/// nothing and would be found out again at every build, and which lines held one.
+fn without_notes<'a>(source: &str, lines: &[&'a str], hosted: bool, host: &HostTable) -> (Vec<&'a str>, Vec<usize>) {
     let mut lines = lines.to_vec();
     if !source.contains(';') {
-        return lines;
+        return (lines, Vec::new());
     }
     let told = if hosted {
         pipeline::build_hosted(source, host, false).map(|built| built.semicolons)
@@ -222,11 +249,12 @@ fn without_notes<'a>(source: &str, lines: &[&'a str], hosted: bool, host: &HostT
         assembler::build_bare(source, false).map(|built| built.semicolons)
     };
     let source: Vec<&str> = source.lines().collect();
-    for note in told.unwrap_or_default().iter().filter(|one| !one.runs && one.column > 0) {
+    let notes: Vec<_> = told.unwrap_or_default().into_iter().filter(|one| !one.runs).collect();
+    for note in notes.iter().filter(|one| one.column > 0) {
         let line = &mut lines[note.line - 1];
         *line = cut(line, (0, note.before(source[note.line - 1]).len()));
     }
-    lines
+    (lines, notes.iter().map(|note| note.line).collect())
 }
 
 /// The source on the table: lines can be taken out of it and the rest built
@@ -385,11 +413,9 @@ fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
             [word, ..] if word.starts_with("define(") => {
                 let inside = from(rest, "define(".len()).trim_end().trim_end_matches(')');
                 if let Some((name, body)) = inside.split_once(',') {
-                    let mut body = unquoted(body);
-                    // m4 leaves what follows a second comma alone.
-                    if body.starts_with(',') {
-                        body = "";
-                    }
+                    // m4 leaves what follows a second comma alone, unless quotes hold it.
+                    let quoted = body.trim_start().starts_with('`');
+                    let body = if quoted { unquoted(body) } else { m4::split_args(body)[0].trim_end() };
                     let kind = if assembler::is_register(body) { Kind::Register } else { Kind::Macro };
                     add(unquoted(name), kind, body);
                 }
@@ -432,6 +458,8 @@ struct Reader<'a> {
     desk: Desk<'a>,
     /// Every line, its block comments blanked and its notes after a `;` gone.
     written: Vec<&'a str>,
+    /// The lines those notes stood on.
+    notes: Vec<usize>,
     names: Vec<Name<'a>>,
     line: usize,
     /// The line at fault, its first statement with the labels, and where the
@@ -485,6 +513,15 @@ impl<'a> Reader<'a> {
         };
         let theirs = server.starts_with("comma expected") || server.starts_with("expected a register or register list");
         self.server_takes_it |= theirs && parts(self.code).iter().any(a_vector);
+        // `square w21` is `mul ,,w21` once m4 has read it: these two are about a line nobody wrote.
+        if parts(self.statement()).first().is_some_and(|word| self.named(word, &[Kind::Macro]).is_some()) {
+            if plain.starts_with("a comma comes right after") {
+                return "expected a register here, got ``".to_string();
+            }
+            if plain.starts_with("something is missing at the end") {
+                return "expected an expression, found end of input".to_string();
+            }
+        }
         // `ldr x0, buf, 8`: GAS stops at what else is wrong on the line, before
         // it or ld looks for the name.
         let unknown = server.starts_with("undefined ") || server.contains("*UND*");
@@ -525,7 +562,9 @@ impl<'a> Reader<'a> {
             if let Some(text) = self.blank_missing(word) {
                 return text;
             }
-            let names = self.nearest(word, &[], &[COMMON_DIRECTIVES], DIRECTIVES);
+            // `.int32` is no `.int`.
+            let sized = word.ends_with(|c: char| c.is_ascii_digit());
+            let names = if sized { Vec::new() } else { self.nearest(word, &[], &[COMMON_DIRECTIVES], DIRECTIVES) };
             return self.offer(word, names, &format!("There is no directive called `{word}`"), plain);
         }
         if let Some(word) = named("There is no register called `") {
@@ -579,6 +618,13 @@ impl<'a> Reader<'a> {
         format!("{before} register first, as in `ldr {width}{n}, ={number}`")
     }
 
+    /// Whether the servers print something else, or never end. To GAS a note
+    /// after a `;` is a statement, and it stops there before ld has its turn; m4
+    /// puts a `define` that names itself in again and again.
+    fn stops_above(&self, from_ld: bool) -> bool {
+        self.notes.iter().any(|&line| from_ld || line < self.line) || self.names.iter().any(|name| parts(name.body).contains(&name.text))
+    }
+
     /// The statement at fault, from after its label to its comment.
     fn statement(&self) -> &'a str {
         from(self.code, self.start)
@@ -595,12 +641,12 @@ impl<'a> Reader<'a> {
         (1..).zip(&self.written).any(has)
     }
 
-    /// A line that is a macro's name alone, or a call of one: the statement at
-    /// fault, one of several perhaps, stands where the macro is defined.
+    /// A line that a macro's name starts, with nothing after its bracket: the
+    /// statement at fault, one of several perhaps, stands where it is defined.
     fn by_macro(&self) -> Option<String> {
         let word = *parts(self.statement()).first()?;
         let rest = from(self.statement(), word.len());
-        let call = rest.is_empty() || rest.starts_with('(') && rest.ends_with(')');
+        let call = !rest.starts_with('(') || rest.ends_with(')');
         let line = self.named(word, &[Kind::Macro])?.line;
         let told = format!(" `{word}` writes that line: look at its `define` on line {line}.");
         (call && self.fix.is_none()).then_some(told)
@@ -630,7 +676,8 @@ impl<'a> Reader<'a> {
     /// The rule for a fix: one word of the line is another word, in the same
     /// place, and nothing else of the line changes.
     /// - The new word is one slip away, or the same register in the other width.
-    ///   It has every digit of the old one: `.skip16` is no `.skip`.
+    ///   It has the same digits: `x1l` is `x1` or `x11`. A slip leaves too little of
+    ///   a word of two letters.
     /// - Nothing says that the slip is somewhere else.
     /// - The whole program builds with it.
     fn certain(&mut self, span: Span, new: &str) -> bool {
@@ -643,7 +690,11 @@ impl<'a> Reader<'a> {
         let gap = self.operands().iter().any(|(start, end)| start == end);
         // A slip in another line may have given the name its second meaning.
         let twice = self.names.iter().filter(|name| name.text == new).count() > 1;
-        if gap || twice || !mends(old, new) || one_letter || cut_off {
+        // `rol` and `set` do something in another assembler, perhaps not this.
+        let small = old.to_lowercase();
+        let elsewhere = new.strip_prefix('.') == Some(old) || small.starts_with('v') || listed(ELSEWHERE, &small);
+        let foreign = span.0 == self.start && elsewhere;
+        if gap || twice || foreign || !mends(old, new) || one_letter || cut_off {
             return false;
         }
         // The slip is where the name gets its meaning, and this line is right. An
@@ -671,10 +722,11 @@ impl<'a> Reader<'a> {
     }
 
     /// The instruction or the directive in a word that has lost its blank:
-    /// `movw9`, `.skip16`.
+    /// `movw9`, `.skip16`. In `b1 printf` the operand comes after the word.
     fn glued<'w>(&self, word: &'w str) -> Option<&'w str> {
+        let last = self.find(word).is_some_and(|(_, end)| !from(self.code, end).starts_with([' ', '\t']));
         let operand = |word: &str| {
-            assembler::is_register(word) || word.bytes().all(|b| b.is_ascii_digit()) || self.named(word, ANY).is_some()
+            assembler::is_register(word) || last && word.bytes().all(|b| b.is_ascii_digit()) || self.named(word, ANY).is_some()
         };
         let known = |word: &str| is_mnemonic(word) || DIRECTIVES.contains(&word);
         let at = (1..word.len()).find(|&at| known(cut(word, (0, at))) && operand(from(word, at)))?;
@@ -839,13 +891,14 @@ impl<'a> Reader<'a> {
         }
         // Code that names it, or an instruction after it, says it is a label,
         // unless it is a directive without its dot.
-        let named = self.elsewhere(word) && self.named(word, ANY).is_none();
+        let named = self.mark.is_some() && self.elsewhere(word) && self.named(word, ANY).is_none();
         let next = split(statement, " \t").get(1).copied().unwrap_or("");
         let dotted = DIRECTIVES.contains(&format!(".{word}").as_str()) && !(named && statement == word);
         if !dotted && (named || DIRECTIVES.contains(&next) || is_mnemonic(next)) {
             return format!("{opening}. The name of a line ends with a colon, as in `loop:`, and a number gets one with an `=`, as in `SIZE = 8`");
         }
-        if assembler::is_register(word) || self.named(word, &[Kind::Register]).is_some() {
+        // `b1 printf` is a slip for `bl`.
+        if assembler::is_register(word) && !small.starts_with('b') || self.named(word, &[Kind::Register]).is_some() {
             return format!("`{word}` is a register, and a line starts with what to do: `mov`, `add` and so on");
         }
         if statement.ends_with(':') && statement.contains(' ') {
@@ -858,7 +911,8 @@ impl<'a> Reader<'a> {
         let is_word = |word: &&str| word.bytes().all(|b| b.is_ascii_alphabetic());
         let note = format!("{opening}. If this line is a note, start it with `//`");
         let prose = parts(statement);
-        let plain = if prose.len() > 3 && prose.iter().take(3).all(is_word) { &note } else { plain };
+        let is_prose = prose.len() > 3 && prose.iter().take(3).all(is_word) && !statement.contains(any_of(",[("));
+        let plain = if is_prose { &note } else { plain };
         let rare = [SUPPORTED_MNEMONICS, DIRECTIVES].concat();
         let mut names = self.nearest(word, &[Kind::Macro], &[COMMON, COMMON_DIRECTIVES], &rare);
         // `bb` is as near `b` as `bl`.
@@ -939,6 +993,8 @@ impl<'a> Reader<'a> {
         let mut names = if to_code { Vec::new() } else { respelt(word) };
         names.extend(self.nearest(word, if to_code { &[Kind::Code] } else { ANY }, known, &[]));
         let mut what = self.offer(word, names, &opening, &plain);
+        // The servers' C library has thousands of functions: `uname`.
+        self.server_takes_it |= call && !what.contains("Did you mean");
         if self.fix.as_ref().is_some_and(|name| call && listed(IN_LIBM, name)) {
             what.push_str(" On the servers gcc finds it with `-lm` at the end of its line.");
         }
@@ -1010,8 +1066,13 @@ impl<'a> Reader<'a> {
         let Some(span) = self.mark else { return self.as_written(plain) };
         let mut alone = names.len() <= TRIED;
         let mut fit: Vec<Offer> = Vec::new();
+        // `dlr x9` may be an `ldr` with an operand too few, `lde x0, x0, [x9]` one with an operand too many.
+        let mut short = usize::MAX;
         for (rank, name, line) in names.into_iter().take(TRIED) {
-            if self.builds(span, &name) == Some(false) {
+            if let Some(Some(refusal)) = self.refusal(span, &name) {
+                if refusal.contains(" operands") || refusal.contains("square brackets") {
+                    short = short.min(rank);
+                }
                 continue;
             }
             // `cmp w9, w9` is not worth a question, and may be meant all the same.
@@ -1023,6 +1084,7 @@ impl<'a> Reader<'a> {
         }
         alone &= fit.len() == 1;
         let nearest = fit.iter().map(|(rank, ..)| *rank).min();
+        alone &= nearest < Some(short);
         fit.retain(|(rank, ..)| Some(*rank) == nearest);
         if fit.is_empty() || fit.len() > OFFERED {
             return self.as_written(plain);
@@ -1061,13 +1123,16 @@ impl<'a> Reader<'a> {
         [cut(self.code, (0, start)), new, from(self.code, end)].concat()
     }
 
-    /// Whether the line at fault gets through with `new` in place of `span`,
-    /// every line of it when `new` has more than one.
+    /// Whether the line at fault gets through with `new` in place of `span`.
     fn builds(&mut self, span: Span, new: &str) -> Option<bool> {
+        self.refusal(span, new).map(|refusal| refusal.is_none())
+    }
+
+    /// What the line is refused for then, if it is.
+    fn refusal(&mut self, span: Span, new: &str) -> Option<Option<String>> {
         let text = self.with(span, new) + self.tail();
-        let result = self.desk.build(Some((self.line, &text)))?;
-        let last = self.line + text.matches('\n').count();
-        Some(result.err().is_none_or(|error| !(self.line..=last).contains(&place(&error).1)))
+        let error = self.desk.build(Some((self.line, &text)))?.err();
+        Some(error.filter(|error| place(error).1 == self.line).map(|error| error.into_line_and_message().1))
     }
 
     /// The statements after the one at fault on its line, from their `;` on.
@@ -1237,18 +1302,17 @@ fn has_broken(text: &str, word: &str) -> bool {
 }
 
 /// Whether `new` is `old` as it was meant: one slip away or in other capitals,
-/// by its name here, or the same register in the other width. A number has only
-/// itself, and the digits of a word stay in it.
+/// or the same register in the other width. A number has only itself, and the
+/// digits of a word stay in it.
 fn mends(old: &str, new: &str) -> bool {
     let is_wide = |word: &str| word.starts_with(any_of("xX"));
     let digits = |word: &str| word.chars().filter(char::is_ascii_digit).collect::<String>();
-    second(OTHER_NAMES, &old.to_ascii_lowercase()) == Some(new)
-        || match (assembler::is_register(old), assembler::is_register(new)) {
-            (true, true) => from(old, 1) == from(new, 1) && is_wide(old) != is_wide(new),
-            (true, false) => false,
-            _ if old.starts_with(|c: char| c.is_ascii_digit()) || !digits(new).starts_with(&digits(old)) => false,
-            _ => old.eq_ignore_ascii_case(new) || within(old.as_bytes(), new.as_bytes(), 1),
-        }
+    match (assembler::is_register(old), assembler::is_register(new)) {
+        (true, true) => from(old, 1) == from(new, 1) && is_wide(old) != is_wide(new),
+        (true, false) => false,
+        _ if old.starts_with(|c: char| c.is_ascii_digit()) || digits(new) != digits(old) => false,
+        _ => old.eq_ignore_ascii_case(new) || old.len() > 2 && within(old.as_bytes(), new.as_bytes(), 1),
+    }
 }
 
 /// Whether a line does something: it copies nothing to itself, and compares
@@ -1402,7 +1466,7 @@ mod tests {
         let fill = record(&format!("{HEAD}bl      fill\n        ret\nfill\n        ret\n"));
         assert!(fill.what.contains("ends with a colon"), "{}", fill.what);
         let text = record(&format!(".data\nn: .word 1\ntext\n{HEAD}ret\n"));
-        assert_eq!(text.fix.as_deref(), Some(".text"), "{}", text.what);
+        assert!(text.what.ends_with("Did you mean `.text`?"), "{}", text.what);
         // The name of a C function may be meant either way.
         let exit = record(&format!("{HEAD}b.ne    exit\n        nop\nexit\n        ret\n"));
         assert!(exit.what.contains("`bl`") && exit.what.contains("colon"), "{}", exit.what);
@@ -1497,7 +1561,40 @@ mod tests {
         assert_eq!(fix("fcmpp   d0, d0"), None, "`fcmp` or `fcmpe`");
         assert_eq!(fix("ldr     w9, [w1]").as_deref(), Some("x1"));
         assert_eq!(fix("mul     d0, d0, d1").as_deref(), Some("fmul"));
-        assert_eq!(fix("mov     wO, 0").as_deref(), Some("w0"));
+        // Two slips in one line, a word of another assembler, a comma in the word.
+        assert!(asked("b1      main").ends_with("Did you mean `b` or `bl`?"), "{}", asked("b1      main"));
+        for line in ["dr      x0", "eq      main", "dlr     x9", "sto     x29, [sp, -16]!", "lde     x1, x1, [x9]", "mov     w2O, 0", "imul    x0, x0, x1", "rol     x0, x0, 4", "vadd    x0, x0, x1", "nop\n        text", "b,lt    main"] {
+            assert_eq!(fix(line), None, "{line}: {}", asked(line));
+        }
+        assert!(!mends("loop1", "loop2") && !mends("x10", "x10a"), "the digits stay, and a register is a word of its own");
+    }
+
+    #[test]
+    fn a_line_is_not_told_what_would_make_another_program_of_it() {
+        for (line, what) in [
+            ("ldr     w3, x19, 8", "An address goes in square brackets, as in `ldr x0, [x1]` or `ldr x0, [x1, 8]`."),
+            ("ldr     x0, =main  # the start", "Unexpected tokens after expression."),
+            ("ldr     x0, #main", "Expected [ for addressing mode."),
+            ("nop\nsize = 4 bytes", "One whole number goes here."),
+            ("mov1    x0, 5", "There is no instruction called `mov1`. Did you mean `mov`?"),
+            ("b,main", "There is no instruction called `b,main` here. Check the spelling, or look it up in the instruction reference."),
+            ("cbz     w9main", "`cbz` takes 2 operands, as in `cbz w0, label`."),
+            (
+                "fcvt    w3, d1",
+                "Expected a b, h, s, d or q register, or a v one with an arrangement (v3.16b), got: `w3`.",
+            ),
+            ("bl      main()", "`bl` takes a plain label, with no `+` or `-` offset; branch to the label directly."),
+            ("add     x0, x0 :lo12:main", "`add` takes 3 operands, as in `add w0, w1, w2` or `add w0, w1, 4`."),
+            ("tbz     w0, main", "`tbz` takes 3 operands, as in `tbz w0, 3, label`."),
+            (
+                "st p    fp, lr, [sp, -16]!",
+                "There is no instruction called `st` here. Check the spelling, or look it up in the instruction reference.",
+            ),
+        ] {
+            assert_eq!(record(&format!("{HEAD}{line}\n        ret\n")).what, what);
+        }
+        let sized = record(&format!("{HEAD}ret\n        .data\nn:      .int32  5\n"));
+        assert!(sized.what.starts_with("There is no directive called `.int32` here. Check the spelling"), "{}", sized.what);
     }
 
     #[test]
@@ -1545,6 +1642,22 @@ mod tests {
             assert_eq!(mistake.server, None, "{line}: {mistake:?}");
         }
         assert!(record(&format!("{HEAD}add x0, x0, 4 + n\n        ret\n")).server.is_some());
+    }
+
+    #[test]
+    fn no_server_words_where_the_server_stops_above() {
+        let server = |above: &str, line: &str| record(&format!("{above}\n{HEAD}{line}\n        ret\n")).server;
+        assert!(server("// a note", "bl      prinf").is_some() && server("", "mvo     x0, 5").is_some());
+        for above in ["nop ; a note", "define(b_r, b_r, x20)"] {
+            assert_eq!((server(above, "bl      prinf"), server(above, "mvo     x0, 5")), (None, None), "{above}");
+        }
+        // as comes to a note further down before ld has its turn, and after this line.
+        assert_eq!(server("", "bl      prinf ; a note"), None);
+        assert!(server("", "mvo     x0, 5 ; a note").is_some());
+        // Registers of as, a comma it words another way, and a function its library has.
+        for line in ["mov     z0, x1", "mov     p1, 1", "b,lt    main", "cbz     w9main", "mov     w00", "bl      uname"] {
+            assert_eq!(server("", line), None, "{line}");
+        }
     }
 
     #[test]
@@ -1615,6 +1728,19 @@ mod tests {
             beside.what,
             "`5` comes right after `w9`: a comma goes between two operands, no blank inside a name, and `//` before a note."
         );
+        // m4 gives `$1` nothing when the macro has no bracket right behind it.
+        for (body, line, what) in [
+            ("mul $1, $1, $1", "square  w21", "Expected a register here, got ``. `square` writes that line: look at its `define` on line 1."),
+            ("ldr x0, =$1\n        nop", "square  main, 5", "Expected an expression, found end of input. `square` writes that line: look at its `define` on line 1."),
+            // Without quotes m4 leaves all that follows the second comma alone.
+            ("", "square(w21)", "`mul` takes 3 operands, as in `mul x0, x1, x2`. `square` stands for `mul $1`: see its `define` on line 1."),
+        ] {
+            let define = if body.is_empty() { "define(square, mul $1, $1, $1)".to_string() } else { format!("define(square, `{body}')") };
+            assert_eq!(record(&format!("{define}\n{HEAD}{line}\n        ret\n")).what, what);
+        }
+        // In a body the word is on no line that is at fault, so nothing is said of a blank or a colon.
+        let digit = record(&format!("define(`call', `b1 main')\n{HEAD}call\n        ret\n"));
+        assert!(digit.what.starts_with("There is no instruction called `b1` here. Check the spelling"), "{}", digit.what);
         // A define that is wrong is named where it is used.
         let used = record(&format!("define(i_r, w 19)\n{HEAD}mov     i_r, 0\n        ret\n"));
         assert!(used.what.ends_with("`i_r` stands for `w 19`: see its `define` on line 1."), "{}", used.what);

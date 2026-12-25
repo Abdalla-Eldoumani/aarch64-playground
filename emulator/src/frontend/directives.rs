@@ -324,7 +324,7 @@ pub(super) fn parse_directive(
             [Token { kind: TokenKind::Ident(symbol) | TokenKind::DirectiveIdent(symbol), .. }, Token { kind: TokenKind::Comma, .. }, body @ ..]
                 if !body.is_empty() =>
             {
-                whole(&[body])?;
+                whole(&[body], ONE_NUMBER)?;
                 let body = stringify_tokens_space(body);
                 prog.push(*current, line, Item::SymbolAssignment { name: symbol.clone(), body, for_good: false, original_line: line });
             }
@@ -427,20 +427,19 @@ fn operands<'a>(name: &str, rest: &'a [Token], line: usize, most: usize) -> Resu
         let comma = Token { kind: TokenKind::Comma, line, col: 0 };
         return Err(junk(&comma, &format!("`{name}` takes at most {most} operand{}", if most == 1 { "" } else { "s" })));
     }
-    whole(&operands)?;
+    whole(&operands, ONE_NUMBER)?;
     Ok(operands)
 }
 
+pub(super) const ONE_NUMBER: &str = "one whole number goes here";
+
 /// Refuses a list with more than one whole number between two commas.
-pub(super) fn whole(list: &[&[Token]]) -> Result<(), EmuError> {
+pub(super) fn whole(list: &[&[Token]], advice: &str) -> Result<(), EmuError> {
     if let Some(hash) = list.iter().filter_map(|tokens| tokens.first()).find(|t| matches!(t.kind, TokenKind::Hash)) {
         return Err(err(hash.line, "bad expression\nnumbers here are written without the `#`"));
     }
     match list.iter().find_map(|tokens| leftover(tokens)) {
-        Some(next) => Err(junk(
-            next,
-            "one whole number goes here: put a comma between two, and a number with a point under `.double` or `.float`",
-        )),
+        Some(next) => Err(junk(next, advice)),
         None => Ok(()),
     }
 }
@@ -530,7 +529,8 @@ fn emit_int_list(
     // symbol lists) report a baffling "end of input" for a file that ends
     // nowhere near this line.
     let exprs = values(rest, line)?;
-    whole(&exprs)?;
+    let advice = "one whole number goes here: put a comma between two, and a number with a point under `.double` or `.float`";
+    whole(&exprs, advice)?;
     // A value naming a label or `.` waits for the linker, which alone knows
     // addresses (`.dword label_january, ...`; `.quad .L2` lexes as a
     // DirectiveIdent). The whole list waits so its slots stay together;
