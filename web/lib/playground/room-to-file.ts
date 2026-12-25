@@ -21,7 +21,7 @@ import { safeGetItem, safeKeys, safeSetItem } from "@/lib/playground/safe-storag
  * Whether the browser takes even a write that needs no room. Where it does
  * not, nothing is stored, so no load takes anything stored away.
  */
-export function storesAnything(): boolean {
+function storesAnything(): boolean {
   const key = safeKeys()[0];
   return key === undefined ? storeRecents([]) : safeSetItem(key, safeGetItem(key) ?? "");
 }
