@@ -5,6 +5,7 @@
  * its lazy chunk and never in a page's first load.
  */
 import type { AssemblyError, FrameCheckRow, LintWarning } from "@/lib/emulator/emulator-state";
+import { semicolonText } from "@/lib/emulator/semicolon-note";
 
 // The rules as the crate numbers them (emulator/src/frames/check.rs).
 const OVERLAP = 0;
@@ -16,12 +17,20 @@ const ODD_FRAME = 4;
 const LABEL = "frame check: ";
 const NOT_GAS = " (The playground checks this; gcc on the server does not.)";
 
-/** Every lint row as a warning the editor shows. A frame size the lint
+/** A worded lint row. It marks its whole line, or with a `column` the line from there on. */
+export interface LintMark extends AssemblyError {
+  column?: number;
+  /** Told for the student to know, with nothing wrong. */
+  info?: boolean;
+}
+
+/** Every lint row as a mark the editor shows. A frame size the lint
  *  already flags on the same line is left to the lint. */
-export function wordLint(rows: readonly LintWarning[]): AssemblyError[] {
+export function wordLint(rows: readonly LintWarning[]): LintMark[] {
   const linted = new Set(rows.flatMap((row) => ("message" in row ? [row.line] : [])));
-  return rows.flatMap((row) => {
+  return rows.flatMap((row): LintMark[] => {
     if ("message" in row) return [row];
+    if ("runs" in row) return [{ line: row.line, column: row.column || 1, message: semicolonText(row), info: row.runs }];
     if (row.check[0] === ODD_FRAME && linted.has(row.line)) return [];
     return [{ line: row.line, message: LABEL + frameCheckText(row) + NOT_GAS }];
   });
