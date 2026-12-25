@@ -33,6 +33,7 @@ function panel(props: {
   changedFpRegs?: Set<number>;
   source?: string;
   currentLine?: number | null;
+  currentSpan?: [number, number];
 }) {
   return (
     <RegisterPanel
@@ -46,6 +47,7 @@ function panel(props: {
       nzcv={0}
       source={props.source}
       currentLine={props.currentLine ?? null}
+      currentSpan={props.currentSpan}
     />
   );
 }
@@ -160,6 +162,21 @@ describe("RegisterPanel auto-switch across three views", () => {
         changedFpRegs: new Set([2]),
         source: INS_THEN_MOV,
         currentLine: 2,
+      }),
+    );
+    expect(screen.getByText("v2 (q2)")).toBeTruthy();
+  });
+
+  it("reads the statement that executed on a line that holds several", () => {
+    const source = "        mov     x1, 42 ; ins v2.d[0], x1 ; ret\n";
+    const { rerender } = render(panel({ source, currentLine: 1, currentSpan: [26, 41] }));
+    rerender(
+      panel({
+        vectorRegisters: vecsWith("0x0000000000000000000000000000002a", 2),
+        changedFpRegs: new Set([2]),
+        source,
+        currentLine: 1,
+        currentSpan: [44, 47],
       }),
     );
     expect(screen.getByText("v2 (q2)")).toBeTruthy();
