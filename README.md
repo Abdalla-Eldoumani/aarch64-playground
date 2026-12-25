@@ -312,11 +312,11 @@ m4 on each.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
-- **A size that hangs on itself**, such as a `.skip` by a distance that the
-  `.skip` is part of, or by a name that is made of itself until a later line
-  sets it again, or a size below 0 that hangs on another size further down.
-  Both places try sizes until one holds, and they can stop at different ones,
-  or only one of them stops. Write the number.
+- **A size or a number that hangs on itself**, such as a `.skip` by a distance
+  that the `.skip` is part of, a name that is made of itself until a later line
+  sets it again, or a size below 0 worked out from labels further down. Both
+  places try values until one holds, and they can stop at different ones, or
+  only one of them stops. Write the number.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
