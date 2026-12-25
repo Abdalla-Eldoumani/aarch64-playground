@@ -11,7 +11,8 @@ import {
 
 // Wrong programs that used to pass a coding exercise's checks. Each is the
 // reference solution (or the starter) with one realistic mistake made in it,
-// and each must now fail. A hole reopening shows up here by name.
+// and each must now fail. A hole reopening shows up here by name. The last
+// group is the other way round: right programs that a rule used to turn down.
 
 /** `text` with `from` replaced once; throws when `from` is missing, so an edit to the source cannot turn a test into a no-op. */
 function edit(text: string, from: string, to: string): string {
@@ -193,5 +194,80 @@ describe("shortcuts around the point of an exercise", () => {
     expect((await grade(exercise, reference, budget)).pass).toBe(true);
     const inScratch = edit(reference, "define(i_r, x19)", "define(i_r, x9)");
     expect((await grade(exercise, inScratch, budget)).pass).toBe(false);
+  });
+
+  it("bubble-up-the-order rejects printing the values in order while the array stays as it was", () => {
+    // For each value the loop prints the smallest one left. The stp saves two registers, and no store reaches the array.
+    const exercise = codingExercise("bubble-up-the-order");
+    const printed = edit(
+      edit(exercise.starter, "        ldr     a_r, [base_r, i_r, sxtw 2]\n", PICK_NEXT),
+      "        mov     fp, sp\n",
+      "        mov     fp, sp\n        stp     x25, x26, [sp, -16]!\n",
+    ).replace("finished:\n", "finished:\n        ldp     x25, x26, [sp], 16\n");
+    const result = checkExercise(exercise.acceptance, runToSnapshot(printed, [], exercise.stdin), printed);
+    expect(result.results.map((check) => check.pass)).toEqual([true, true]);
+    expect(result.structural.map((check) => check.pass)).toEqual([false, true]);
+  });
+});
+
+/** a_r = the smallest value of the array above w25, the one printed before; w25 starts at 0, below every sample value. */
+const PICK_NEXT = `        mov     a_r, 0x7fffffff
+        mov     j_r, 0
+pick_loop:
+        ldr     b_r, [base_r, j_r, sxtw 2]
+        cmp     b_r, w25
+        ccmp    b_r, a_r, 0, gt
+        csel    a_r, b_r, a_r, lt
+        add     j_r, j_r, 1
+        cmp     j_r, n_r
+        b.lt    pick_loop
+        mov     w25, a_r
+`;
+
+describe("right programs that use another instruction for the same work", () => {
+  // Each edit of the reference solution, and the instruction it no longer has.
+  it.each([
+    [
+      "bubble-up-the-order", "str",
+      [["        str     b_r, [base_r, j_r, sxtw 2]\n        str     a_r, [base_r, w9, sxtw 2]\n",
+        "        add     x10, base_r, j_r, sxtw 2\n        stp     b_r, a_r, [x10]\n"]],
+    ],
+    [
+      "rotate-by-k", "str",
+      [["        ldr     first_r, [base_r]           // one turn: the first element steps out,\n",
+        "        ldp     w1, w2, [base_r]\n        ldp     w3, w4, [base_r, 8]\n        ldp     w5, w6, [base_r, 16]\n        ldp     w7, w10, [base_r, 24]\n" +
+        "        stp     w2, w3, [base_r]\n        stp     w4, w5, [base_r, 8]\n        stp     w6, w7, [base_r, 16]\n        stp     w10, w1, [base_r, 24]\n        b       turned\n"],
+       ["        str     w10, [base_r, w11, sxtw 2]\n", ""],
+       ["        str     first_r, [base_r, w11, sxtw 2] // and the first one re-enters at the end\n", "turned:\n"]],
+    ],
+    [
+      "vending-machine-brain", "str",
+      [["        ldr     x10, =sold\n        ldr     w11, [x10]\n        add     w11, w11, 1\n        str     w11, [x10]\n",
+        "        ldr     x9, =credit\n        ldr     w11, [x9, 4]                // sold, the word behind credit\n        add     w11, w11, 1\n        stp     credit_r, w11, [x9]\n        b       c_done\n"],
+       ["        str     credit_r, [x9]\n", "        ldr     w11, [x9, 4]\n        stp     credit_r, w11, [x9]\n"]],
+    ],
+    ["count-by-sevens", "cmp", [["cmp     i_r, limit_r\n        b.le", "subs    x9, limit_r, i_r\n        b.ge"]]],
+    [
+      "the-multiplication-table", "cmp",
+      [["cmp     col_r, n_r\n        b.le", "subs    x9, n_r, col_r\n        b.ge"], ["cmp     row_r, n_r\n        b.le", "subs    x9, n_r, row_r\n        b.ge"]],
+    ],
+    ["pick-the-bigger-one", "cmp", [["cmp     b_r, a_r", "subs    x9, b_r, a_r"]]],
+    ["the-overeager-counter", "sub", [["sub     i_r, i_r, 1", "subs    i_r, i_r, 1"]]],
+    ["warm-up-the-registers", "sub", [["sub     result_r, result_r, c_r", "subs    result_r, result_r, c_r"]]],
+    ["warm-up-the-registers", "sub", [["sub     result_r, result_r, c_r", "neg     c_r, c_r\n        add     result_r, result_r, c_r"]]],
+    [
+      "fizzbuzz-by-hand", "udiv",
+      [["mov     x9, 3\n        udiv", "mov     x9, 3\n        sdiv"], ["mov     x9, 5\n        udiv", "mov     x9, 5\n        sdiv"]],
+    ],
+    ["fibonacci-goes-large", "add", [["add     next_r", "adds    next_r"], ["add     i_r", "adds    i_r"]]],
+  ])("%s takes one without %s", async (slug, gone, edits) => {
+    const source = edits.reduce((text, [from, to]) => edit(text, from, to), solutionFor(slug));
+    expect(source).not.toMatch(new RegExp(`^\\s+${gone}\\s`, "m"));
+    expect(await grade(codingExercise(slug), source)).toEqual({ pass: true, why: "" });
+  });
+
+  it.each(["bubble-up-the-order", "mirror-mirror", "rotate-by-k", "vending-machine-brain"])("%s still asks for a store: its starter has none", (slug) => {
+    const { acceptance, starter, stdin } = codingExercise(slug);
+    expect(checkExercise(acceptance, runToSnapshot(starter, [], stdin), starter).structural[0]).toMatchObject({ pass: false });
   });
 });
