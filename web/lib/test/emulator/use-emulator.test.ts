@@ -138,6 +138,8 @@ interface BackendConfig {
   assembleError?: string;
   assembleErrorLine?: number;
   assembleThrows: boolean;
+  /** What a successful or refused assemble says of the text after each `;`. */
+  assembleTold?: Pick<AssembleResultPayload, "semicolons" | "statements">;
   /** What a failed assemble leaves in the machine. The bare-metal assembler
    *  clears the machine only on success, so a failure can keep the old one. */
   failedAssembleSnapshot: Partial<StateSnapshot>;
@@ -284,12 +286,13 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       calls.assemble.push([source, args]);
       if (cfg.assembleThrows) return Promise.reject(new Error("boom"));
       const result: AssembleResultPayload = cfg.assembleSuccess
-        ? { success: true, instruction_count: cfg.instructionCount }
+        ? { success: true, instruction_count: cfg.instructionCount, ...cfg.assembleTold }
         : {
             success: false,
             error: cfg.assembleError,
             error_line: cfg.assembleErrorLine,
             instruction_count: 0,
+            ...cfg.assembleTold,
           };
       const s = fire(cfg.assembleSuccess ? {} : cfg.failedAssembleSnapshot);
       return Promise.resolve({ result, snapshot: s });
@@ -536,7 +539,8 @@ describe("useEmulator load + snapshot application", () => {
   });
 
   it("words a note's lines per file in the workspace it assembled", async () => {
-    const fake = makeBackend();
+    const [CALL, READ] = [CODE_BASE + 20, CODE_BASE + 24];
+    const fake = makeBackend({ lineMapFlat: [...FLAT_LINE_MAP, CALL, 16, READ, 17] });
     const { result } = await mountLoaded(fake);
     const helper = { name: "util.s", body: "util:\n        bl      puts\n        add     x1, x9, 1" };
     const combined = combineSources(HOSTED_SOURCE, [helper]);
@@ -546,12 +550,42 @@ describe("useEmulator load + snapshot application", () => {
     // HOSTED_SOURCE is 13 lines and the boundary comment is 14, so the
     // helper's lines 2 and 3 are 16 and 17 of the joined string.
     act(() => {
-      fake.fire({ clobberNotes: [9, 0, 16, 17] });
+      fake.fire({ clobberNotes: [9, 0, CALL, READ] });
     });
     expect(result.current.notes).toHaveLength(1);
     expect(result.current.notes[0]).toMatch(
       /^util\.s line 3 reads x9, but the puts call on util\.s line 2 overwrote it\./,
     );
+  });
+
+  it("says once in the console what became of the text after each `;`, and marks the statement that is next", async () => {
+    // Line 10 holds two instructions; line 12 has a comment after its `;`.
+    const flat = [CODE_BASE, 9, CODE_BASE + 4, 10, CODE_BASE + 8, 10, CODE_BASE + 12, 12, CODE_BASE + 16, 13];
+    const fake = makeBackend({
+      lineMapFlat: flat,
+      assembleTold: { semicolons: [10, 20, 1, 12, 20, 0], statements: [CODE_BASE + 4, 9, 18, CODE_BASE + 8, 21, 30] },
+      stepResult: { pc: CODE_BASE + 8, halted: false, error: null, outcome: "advance", exitCode: null },
+    });
+    const { result } = await mountAssembled(fake);
+    expect(result.current.notes).toEqual([
+      expect.stringMatching(/^Line 10: the text after ; runs as another statement/),
+      expect.stringMatching(/^Line 12: the text after ; is only a comment here/),
+    ]);
+    expect(result.current.currentSpan).toBeNull();
+    const at = (pc: number) => act(() => void fake.fire({ pc: `0x${pc.toString(16).padStart(16, "0")}` }));
+    at(CODE_BASE + 4);
+    expect([result.current.currentLine, result.current.currentSpan]).toEqual([10, [9, 18]]);
+    at(CODE_BASE + 8);
+    expect([result.current.currentLine, result.current.currentSpan]).toEqual([10, [21, 30]]);
+    at(CODE_BASE + 12);
+    expect([result.current.currentLine, result.current.currentSpan]).toEqual([12, null]);
+
+    let verdict;
+    await act(async () => {
+      verdict = await result.current.assembleForTool(HOSTED_SOURCE);
+    });
+    expect(verdict).toMatchObject({ success: true, notes: [expect.stringMatching(/^Line 10: /), expect.stringMatching(/^Line 12: /)] });
+    expect(result.current.notes).toHaveLength(2);
   });
 
   it("unprints stdout down to a snapshot whose display counter moved back", async () => {
@@ -1055,7 +1089,8 @@ describe("useEmulator stepping and running", () => {
 
   // A row for x19 (code 19): the ret on line 13 left it, line 11 read it.
   it("notes a caller reading x19 a call left changed, and hands the row to the frames view", async () => {
-    const fake = makeBackend({ frameLayout: MAIN_ONLY, runSnapshot: { clobberNotes: [19, 0, 13, 11] } });
+    const rows = [19, 0, CODE_BASE + 16, CODE_BASE + 8];
+    const fake = makeBackend({ frameLayout: MAIN_ONLY, runSnapshot: { clobberNotes: rows } });
     const { result } = await mountAssembled(fake);
     await act(async () => {
       result.current.run();
@@ -1064,7 +1099,7 @@ describe("useEmulator stepping and running", () => {
     expect(result.current.notes[0]).toMatch(
       /^Line 11 in main reads x19, but main changed it and its ret on line 13 did not put it back\. /,
     );
-    expect(result.current.noteRows).toEqual([19, 0, 13, 11]);
+    expect(result.current.noteRows).toEqual(rows);
   });
 
   it("step advances the step counter and clears prior errors", async () => {
