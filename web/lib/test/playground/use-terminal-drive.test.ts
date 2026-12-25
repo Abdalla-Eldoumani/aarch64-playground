@@ -344,6 +344,19 @@ describe("attaching a session", () => {
     });
   });
 
+  it("lets a bookmark's restore come to its step before it takes the program over", async () => {
+    const machine = makeMachine({ wantsTerminal: true });
+    const h = setup({ wantsTerminal: true, restoring: true }, machine);
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io as TerminalProgramIO));
+    expect(io.setForeground).not.toHaveBeenCalled();
+    await h.update({ restoring: false });
+    expect(io.setForeground).toHaveBeenCalledTimes(1);
+    expect(machine.run).toHaveBeenCalledTimes(1);
+    machine.isHalted = true;
+    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
+  });
+
   it("refuses a second drive while one owns the pane, and honours a held request after", async () => {
     const h = setup();
     const io = makeIO();
@@ -870,6 +883,31 @@ describe("what a raw-mode program wrote before the pane took it", () => {
     });
     expect(io2.write).not.toHaveBeenCalledWith(stdout);
     await halt(named, session);
+  });
+
+  it.each(["paused", "stopped"] as const)("leaves a program that is %s alone, and gives it its setup when it is run again", async (held) => {
+    const stdout = "\x1b[?1000hterminal is 80x24";
+    const machine = makeMachine({ wantsTerminal: true, stdout });
+    machine.run();
+    if (held === "paused") machine.isRunning = false;
+    else machine.error = "paused after 1,000,000 steps";
+    const h = setup({ wantsTerminal: true, stdout }, machine);
+    const io = makeIO();
+    await act(async () => {
+      h.drive().registerTermIO(io as TerminalProgramIO);
+    });
+    expect(io.setForeground).not.toHaveBeenCalled();
+    expect(machine.run).toHaveBeenCalledTimes(1);
+
+    machine.error = null;
+    await act(async () => {
+      h.drive().requestTerminalRun();
+    });
+    expect(machine.run).toHaveBeenCalledTimes(2);
+    expect(io.write.mock.calls[0]).toEqual([stdout]);
+    machine.isRunning = false;
+    machine.isHalted = true;
+    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
   });
 
   it("replays nothing into a pane that remounts during a session it already took over", async () => {
