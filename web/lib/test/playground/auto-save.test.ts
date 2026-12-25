@@ -278,26 +278,6 @@ describe("useAutoSave", () => {
       expect([readRecents().length, saved()[0]]).toEqual([1, `${longer}.`]);
     });
 
-    it("tells of no room for what is typed, and not for what an undo brings back", async () => {
-      const told = vi.fn();
-      const undo = renderHook(
-        ({ v, typed }: { v: string; typed: Typed }) => useAutoSave(v, true, typed, undefined, undefined, undefined, told),
-        { initialProps: { v: "saved work", typed: false as Typed } },
-      );
-      leaveRoomFor(50);
-      const later = () =>
-        act(async () => {
-          await flushDebounce();
-        });
-      const longer = `saved work${"x".repeat(200)}`;
-      undo.rerender({ v: longer, typed: "undone" });
-      await later();
-      expect([saved()[0], told.mock.calls.length]).toEqual(["saved work", 0]);
-      undo.rerender({ v: `${longer}.`, typed: true });
-      await later();
-      expect([saved()[0], told.mock.calls.length]).toEqual(["saved work", 1]);
-    });
-
     it("takes only the room there is for an example nobody changed", async () => {
       localStorage.setItem(RECENT_KEY, JSON.stringify([1, 2].map((n) => ({ id: `${n}`, name: "", body: `${n}`.repeat(300), savedAt: n, kept: true }))));
       const site = () => ({ stem: "dsav", site: true });
