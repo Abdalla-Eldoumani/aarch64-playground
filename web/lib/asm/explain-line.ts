@@ -4,7 +4,7 @@
  * instruction" line is its one reader.
  */
 import { lookupDoc } from "@/lib/asm/instruction-docs";
-import { withoutComment } from "@/lib/asm/without-comment";
+import { statementsOn } from "@/lib/asm/without-comment";
 
 /**
  * Collect `define(name, value)` aliases so a gloss can show `score1_r = w19`.
@@ -22,16 +22,17 @@ export function extractAliases(source: string): Record<string, string> {
 }
 
 /**
- * One-line plain-English explanation of a single source line. Returns null for
- * blank, comment-only, and label-only lines so callers can fall back to a
- * prompt. Optionally inlines m4 alias resolutions into the operand list.
+ * One-line plain-English explanation of a single source line, or of the first
+ * statement on it. Returns null for blank, comment-only, and label-only lines
+ * so callers can fall back to a prompt. Optionally inlines m4 alias
+ * resolutions into the operand list.
  */
 export function describeLine(
   rawLine: string,
   aliases?: Record<string, string>,
 ): string | null {
   if (!rawLine) return null;
-  let line = withoutComment(rawLine).trim();
+  let line = statementsOn(rawLine)[0].trim();
   if (!line) return null;
   // Strip a leading `label:` if present.
   const labelMatch = line.match(/^[A-Za-z_.$][\w.$]*\s*:\s*(.*)$/);
