@@ -48,11 +48,12 @@ rather than resolve anything their lockfile does not name. The build command is
    `web/next.config.mjs` can read.
 6. Runs `next build --webpack` a second time. Vercel collects `web/public/`
    during the build, so the worker the first build wrote after it finished
-   would never ship. The second build has the same id, so it produces the same
+   would never ship. The second build has the same id, and
+   `web/next.config.mjs` puts the pages in one order, so it produces the same
    files and ships that worker.
 7. Runs `node ../scripts/write-precache-list.js --check`, which fails the
    deploy if the worker's file list does not match the files the second build
-   made.
+   made, and names the files that only one of the two has.
 
 Every file the script downloads must match a sha256 written in the script
 before anything runs it; on a mismatch `sha256sum` prints `FAILED` and the
@@ -111,6 +112,10 @@ deployment, which matters for rollback (see [Releasing](#releasing)).
   A failed download usually works on a redeploy. A hash that keeps failing
   means the file changed upstream; check it against the publisher's checksum
   before changing the pin.
+- **`public/sw.js does not list the files of build`**: the script's second
+  build made other files than its first, and the lines after it name them. The
+  site keeps its last deployment. The same commit should build the same files
+  every time, so look for what differs between two runs of `npm run build`.
 - **The playground says "failed to load emulator"**: open the browser's
   network tab and find the `.wasm` request. A 404 means the build ran before
   `web/lib/wasm/` existed; run `npm run build` in `web/` locally and look for a
