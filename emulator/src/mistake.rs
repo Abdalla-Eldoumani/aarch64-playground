@@ -57,7 +57,7 @@ const COMMON: &str = "mov add sub mul sdiv udiv msub madd cmp b bl ret ldr str l
      b.le b.gt b.ge lsl lsr asr and orr eor neg mvn ldrb strb ldrh strh ldrsw ldrsb ldrsh adr adrp tst csel cset \
      sxtw sxtb sxth uxtw uxtb uxth ands subs adds bic tbz tbnz blr br svc nop fadd fsub fmul fdiv fmov fcmp scvtf \
      fcvtzs fcvt fneg fabs fsqrt";
-const COMMON_DIRECTIVES: &str = ".text .data .bss .section .global .balign .align .string .asciz .ascii .byte .hword .word .quad .double \
+const COMMON_DIRECTIVES: &str = ".text .data .bss .section .global .balign .align .string .asciz .ascii .byte .hword .word .dword .quad .double \
      .float .single .skip .equ .set";
 
 /// Words for an instruction that has another name here.
@@ -429,6 +429,14 @@ impl<'a> Reader<'a> {
         if server == pipeline::UNDEFINED_MAIN {
             return self.no_main(plain);
         }
+        if server.starts_with("ERROR: end of file") && self.is_closed_below() {
+            self.server_takes_it = true;
+            return "The playground reads a `define` of several lines only with m4 quotes round what it stands for".to_string();
+        }
+        // On a number's name from further up the server puts the label's.
+        if let Some((name, _)) = plain.strip_prefix('`').and_then(|text| text.split_once("` is a label and the name of a number")) {
+            self.server_takes_it = self.named(name, &[Kind::Number]).is_some_and(|number| number.line < self.line);
+        }
         // `.string %d"` has another mistake than the first pass to read it says.
         let (directive, text) = self.statement().split_once(any_of(" \t")).unwrap_or_default();
         if listed(".string .asciz .ascii", directive) && text.contains('"') && !text.trim_start().starts_with('"') {
@@ -446,14 +454,27 @@ impl<'a> Reader<'a> {
             number.is_some_and(|(number, _)| number.parse::<u8>().is_ok())
         };
         let theirs = server.starts_with("comma expected") || server.starts_with("expected a register or register list");
-        self.server_takes_it = theirs && parts(self.code).iter().any(a_vector);
+        self.server_takes_it |= theirs && parts(self.code).iter().any(a_vector);
         // `ldr x0, buf, 8`: GAS stops at what else is wrong on the line, before
         // it or ld looks for the name.
         let unknown = server.starts_with("undefined ") || server.contains("*UND*");
         let written = self.as_written(plain);
         if let Some(name) = quoted(&written, "`").first().filter(|_| unknown) {
             let known = if server.starts_with("undefined reference") { "." } else { "8" };
-            self.server_takes_it |= self.find(name).is_some_and(|span| self.builds(span, known) == Some(false));
+            if let Some(span @ (start, end)) = self.find(name) {
+                // Of a sum such as `4 - n` or `n * 2` it says other things.
+                let (before, after) = (cut(self.code, (0, start)).trim_end(), from(self.code, end).trim_start());
+                let sum = before.ends_with(any_of("-~*/%&|^<>!")) || before.ends_with("==") || after.starts_with(any_of("*/%&|^<>=!"));
+                self.server_takes_it |= sum && !server.contains("*UND*") || self.builds(span, known) == Some(false);
+            }
+        }
+        // GAS puts the blanks of a line with a `:` in it another way, and has
+        // more to say of a brace.
+        let colon = server.starts_with("unknown mnemonic") && self.statement().trim_end_matches(':').contains(':');
+        self.server_takes_it |= colon || server.starts_with("junk at end") && self.statement().contains(any_of("{}"));
+        if server.starts_with("local label") && listed(".double .float .single", directive) {
+            self.server_takes_it = true;
+            return "A number has no letter at its end here".to_string();
         }
         // In GNU m4's order m4 refuses the word itself, and says more.
         if !plain.contains("m4 ") {
@@ -486,6 +507,18 @@ impl<'a> Reader<'a> {
         }
         let written = self.with_a_register(self.as_written(plain));
         self.word_to_write(server, written)
+    }
+
+    /// Whether the bracket of the `define` at fault closes on a line below, as
+    /// m4 counts: in a text and a `//` comment too, and not after a `#`.
+    fn is_closed_below(&self) -> bool {
+        let mut open = 0;
+        self.source.lines().skip(self.line - 1).any(|line| {
+            line.split('#').next().unwrap_or("").chars().any(|c| {
+                open += i32::from(c == '(') - i32::from(c == ')');
+                c == ')' && open == 0
+            })
+        })
     }
 
     /// Advice that ends in the word to write in place of the one at fault gives
@@ -944,10 +977,18 @@ impl<'a> Reader<'a> {
             }
         }
         let alone = all && fit.len() == 1;
-        let nearest = fit.first().map(|(rank, ..)| *rank);
-        fit.retain(|(rank, ..)| Some(*rank) == nearest);
+        let nearest = fit.first().map_or(0, |(rank, ..)| *rank);
+        fit.retain(|(rank, ..)| rank / 2 == nearest / 2);
+        // With too many, the rare ones go: `.dword` is as near `.fword` as `.word`.
+        if fit.len() > OFFERED {
+            fit.retain(|(rank, ..)| *rank == nearest);
+        }
         if fit.is_empty() || fit.len() > OFFERED {
             return self.as_written(plain);
+        }
+        // `b.lt vowel_;oop`: what is left of the word says little.
+        if span.1 == self.code.len() && from(self.raw, span.1).starts_with(';') {
+            return format!("{opening}. A `;` opens a comment, so the line ends before it");
         }
         let mut what = format!("{opening}. Did you mean ");
         for (i, (_, name, line)) in fit.iter().enumerate() {
@@ -1153,11 +1194,15 @@ fn says_something(line: &str) -> bool {
     !same(&parts(m4::after_labels(m4::strip_comment(line))))
 }
 
-/// The registers a word was meant for: `r0` of 32-bit ARM, and the letters O
-/// and l where a digit goes.
+/// The registers a word was meant for: `r0` of 32-bit ARM, `f0` of other
+/// machines, and the letters O and l where a digit goes.
 fn respelt(word: &str) -> Vec<Offer> {
     let small = word.to_ascii_lowercase();
-    let kinds = if small.starts_with('r') { &["x", "w"][..] } else { &[cut(&small, (0, 1))] };
+    let kinds = match cut(&small, (0, 1)) {
+        "r" => &["x", "w"][..],
+        "f" => &["d", "s"],
+        same => &[same],
+    };
     let digit = |c| match c {
         'o' | 'O' => '0',
         'l' | 'I' => '1',
@@ -1335,6 +1380,10 @@ mod tests {
         assert_eq!(fix("mvo     x0, 5\n        ad x0, x0"), None, "the program does not build with it");
         assert_eq!(fix("mvo     x0, 5;1"), None);
         assert_eq!(fix("bb      main"), None, "`b` or `bl`");
+        let asked = |line: &str| record(&format!("{HEAD}{line}\n        ret\n")).what;
+        assert!(asked("nop\n        .fword 1").ends_with("Did you mean `.hword`, `.word` or `.dword`?"), "{}", asked("nop\n        .fword 1"));
+        assert!(asked("fmov    f1, 1.0").ends_with("Did you mean `d1` or `s1`?"), "{}", asked("fmov    f1, 1.0"));
+        assert!(asked("nop\n        b       mai;n").ends_with("A `;` opens a comment, so the line ends before it."), "{}", asked("nop\n        b       mai;n"));
         let gap = record(&format!("MAX = 8\n{HEAD}ret\n        .bss\nbuf:    .skip   ,AX\n"));
         assert_eq!(gap.fix, None, "{}", gap.what);
         assert_eq!(fix("bl      prinf").as_deref(), Some("printf"));
@@ -1358,6 +1407,7 @@ mod tests {
             ("ldr     x0. =main", "The `.` after `x0` does not belong there."),
             ("ldrb    w0, [sp. -16]!", "The `.` after `sp` does not belong there."),
             ("fmul    d2. d1, d1", "The `.` after `d2` does not belong there."),
+            ("ldr     w0, [x1.8]", "The `.` after `x1` does not belong there."),
             ("add     v0.4s. v1.4s, v2.4s", "The `.` after `v0.4s` does not belong there."),
             ("add     x0, x1, x2, lsl 3.", "The `.` after `lsl 3` does not belong there."),
             ("mov     %w20, 0", "The `%` before `w20` does not belong there."),
@@ -1374,6 +1424,24 @@ mod tests {
         assert!(told("mov W10, 1 // x11").ends_with("`ldr x12, =5`."), "{}", told("mov W10, 1 // x11"));
         let all = told("// x10 x11 x12 x13 x14 x15");
         assert!(all.ends_with("with `ldr` and an `=`."), "{all}");
+    }
+
+    #[test]
+    fn what_the_server_takes_gets_no_server_words() {
+        let over_two = record(&format!("define(bump, add $1, $1, 1\n        cmp $1, 5)\n{HEAD}bump(w19)\n        ret\n"));
+        assert_eq!((over_two.line, over_two.server.as_deref()), (1, None), "{}", over_two.what);
+        assert!(over_two.what.contains("m4 quotes"), "{}", over_two.what);
+        let open = record(&format!("define(bump, w19\n{HEAD}mov bump, 0\n        ret\n"));
+        assert_eq!(open.server.as_deref(), Some("ERROR: end of file in argument list"));
+        // GAS takes the label's address below a number of the same name, and refuses the other way round.
+        let twice = |lines: &str| record(&format!("{HEAD}ret\n{lines}\n")).server;
+        assert_eq!(twice("A = 8\nA:      .word 5"), None);
+        assert_eq!(twice("A:      .word 5\nA = 8").as_deref(), Some("symbol `A' is already defined"));
+        for line in ["add x0, x0, -n", "add x0, x0, 4 - n", "mov x0, n * 2", "days[3]: .word 1", "nop\nq: .double 1.0e-10f", "nop\nq: .word {1, 2}"] {
+            let mistake = record(&format!("{HEAD}{line}\n        ret\n"));
+            assert_eq!(mistake.server, None, "{line}: {mistake:?}");
+        }
+        assert!(record(&format!("{HEAD}add x0, x0, 4 + n\n        ret\n")).server.is_some());
     }
 
     #[test]
