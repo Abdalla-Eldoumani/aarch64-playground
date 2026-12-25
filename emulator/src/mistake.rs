@@ -837,9 +837,7 @@ impl<'a> Reader<'a> {
             return text;
         }
         let mut names = respelt(word);
-        if names.is_empty() {
-            names = self.nearest(word, &[Kind::Register], &[NAMED_REGISTERS], &[]);
-        }
+        names.extend(self.nearest(word, &[Kind::Register], &[NAMED_REGISTERS], &[]));
         self.offer(word, names, &format!("There is no register called `{word}`"), plain)
     }
 
@@ -898,9 +896,7 @@ impl<'a> Reader<'a> {
             _ => &[NAMED_REGISTERS, "stdin stdout stderr"],
         };
         let mut names = if to_code { Vec::new() } else { respelt(word) };
-        if names.is_empty() {
-            names = self.nearest(word, if to_code { &[Kind::Code] } else { ANY }, known, &[]);
-        }
+        names.extend(self.nearest(word, if to_code { &[Kind::Code] } else { ANY }, known, &[]));
         let mut what = self.offer(word, names, &opening, &plain);
         if self.fix.as_ref().is_some_and(|name| call && listed(IN_LIBM, name)) {
             what.push_str(" On the servers gcc finds it with `-lm` at the end of its line.");
@@ -979,7 +975,7 @@ impl<'a> Reader<'a> {
             }
         }
         let alone = all && fit.len() == 1;
-        let nearest = fit.first().map(|(rank, ..)| *rank);
+        let nearest = fit.iter().map(|(rank, ..)| *rank).min();
         fit.retain(|(rank, ..)| Some(*rank) == nearest);
         if fit.is_empty() || fit.len() > OFFERED {
             return self.as_written(plain);
@@ -1212,7 +1208,7 @@ fn respelt(word: &str) -> Vec<Offer> {
     for kind in kinds.iter().filter(|_| number.bytes().all(|b| b.is_ascii_digit())) {
         let name = format!("{kind}{number}");
         if assembler::is_register(&name) && !name.eq_ignore_ascii_case(word) {
-            names.push((0, name, None));
+            names.push((2, name, None));
         }
     }
     names
@@ -1381,6 +1377,8 @@ mod tests {
         assert_eq!(fix("bb      main"), None, "`b` or `bl`");
         let asked = |line: &str| record(&format!("{HEAD}{line}\n        ret\n")).what;
         assert!(asked("nop\n        .fword 1").ends_with("Did you mean `.hword`, `.word` or `.dword`?"), "{}", asked("nop\n        .fword 1"));
+        let swapped = record(&format!("define(lr, x30)\n{HEAD}stp     x29, rl, [sp, -16]!\n        ret\n"));
+        assert!(swapped.what.contains("`x1` or `lr` on line 1?"), "{}", swapped.what);
         let capital = record(&format!("define(fp, x29)\n{HEAD}str     x0, [Fp, 16]\n        ret\n"));
         assert!(capital.what.contains("Did you mean `fp`, on line 1?"), "{}", capital.what);
         assert_eq!(capital.fix, None, "sp builds too");
