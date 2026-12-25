@@ -1340,6 +1340,11 @@ mod tests {
             ("mov     w20, w21.", "The `.` after `w21` does not belong there."),
             ("ldr     w20, [x21., 4]", "The `.` after `x21` does not belong there."),
             ("str     w20, [sp]. 32", "The `.` after `[sp]` does not belong there."),
+            ("ldr     x0. =main", "The `.` after `x0` does not belong there."),
+            ("ldrb    w0, [sp. -16]!", "The `.` after `sp` does not belong there."),
+            ("fmul    d2. d1, d1", "The `.` after `d2` does not belong there."),
+            ("add     v0.4s. v1.4s, v2.4s", "The `.` after `v0.4s` does not belong there."),
+            ("add     x0, x1, x2, lsl 3.", "The `.` after `lsl 3` does not belong there."),
             ("mov     %w20, 0", "The `%` before `w20` does not belong there."),
             ("str     w20, [sp, -16!]", "A `!` goes only after a `]`: `[sp, -16]!` moves sp before the access, and `[sp], 16` after it."),
         ] {
