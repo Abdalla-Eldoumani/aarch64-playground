@@ -236,9 +236,11 @@ m4 on each.
 - **An equate over a name nothing defines, when no line reads it**, such as a
   `SIZE = CUONT` that is never used. The server's assembler says nothing. Here
   it is refused, because it is most often a typo. Correct the name.
-- **A distance from a label further down to itself as a shift amount or a bit
-  number**, such as `lsl x0, x1, end-end` above `end:`, and the same label
-  twice at one place. The server takes both. Take them out.
+- **A name taken from itself in an instruction**, such as `lsl x0, x1, end-end`
+  above `end:`, which the server takes. After `mov x0, gap-gap`, with `gap` a
+  distance to a label further down, a copy of `gap` can have another value
+  there. The server also takes `A == A` in a `.balign`, with `A` an expression,
+  and the same label twice at one place. Take them out.
 - **A library function the playground does not have**, such as `ungetc`. The
   link fails here with ``undefined reference to `ungetc'``; gcc on the server
   links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
@@ -312,8 +314,9 @@ m4 on each.
   itself. The server's linker makes such a line do nothing. Branch to a label.
 - **A size that hangs on itself**, such as a `.skip` by a distance that the
   `.skip` is part of, or by a name that is made of itself until a later line
-  sets it again. Both places try sizes until one holds, and they can stop at
-  different ones, or only one of them stops. Write the number.
+  sets it again, or a size below 0 that hangs on another size further down.
+  Both places try sizes until one holds, and they can stop at different ones,
+  or only one of them stops. Write the number.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
