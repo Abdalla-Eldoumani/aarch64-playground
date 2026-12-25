@@ -79,7 +79,7 @@ const UNKNOWN_IFDEF = "Unsupported m4 construct: ifdef.";
 const NO_MAIN: Parameters<typeof failed> = [
   0,
   [0, 0],
-  "Every program starts at `main`, and no line here is called that: write `.global main` and then `main:` above the first instruction.",
+  "Every program starts at `main`, and no line here is called that: `.global main` and then `main:` go above the first instruction.",
   "undefined reference to `main'",
 ];
 
@@ -110,7 +110,7 @@ describe.each(LOADS)("$name", ({ load }) => {
         failed(
           5,
           [21, 2],
-          "`add` takes three operands: a register or a number is missing at the end, or, to change `x0` itself, write `add x0, x0, x1`.",
+          "`add` takes 3 operands, as in `add w0, w1, w2` or `add w0, w1, 4`.",
           "comma expected between operands at operand 3 -- `add x0,x1'",
         ),
       );
@@ -129,16 +129,13 @@ describe.each(LOADS)("$name", ({ load }) => {
   // A string with no closing quote: the reader's message, at its line.
   it("names the line of a string with no closing quote", () => {
     withEmulator((emu) => {
-      // Text that ends in a new line is whole but for its quote. Any other may
-      // have been going on, so it gets no fix.
-      for (const [text, fix] of [["abc", undefined], ["abc\\n", '"abc\\n"']] as const) {
+      for (const text of ["abc", "abc\\n"]) {
         expect(load(emu, hosted(`        .string "${text}`))).toStrictEqual(
           failed(
             5,
             [17, text.length + 1],
             'This text has no closing quote: put a `"` at its end, on the same line (`\\n` stands for a new line in it).',
             "Warning: unterminated string; newline inserted",
-            fix,
           ),
         );
       }
