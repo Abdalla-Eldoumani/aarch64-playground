@@ -35,6 +35,9 @@ export default (check) => {
     await press(page, where);
     await has(() => where.verdict(page), BROKEN, "what is wrong");
     await has(() => where.verdict(page), /[1-7] of 8 checks/i, "the count");
+    // Several hidden inputs fail on the one call: the rule is said for the first.
+    await is(async () => (await where.verdict(page)).split("x19 to x28 are callee-saved").length - 1, 1, "times the rule is said");
+    await has(() => where.verdict(page), /it breaks the same rule as hidden input \d/, "the next input");
     await page.goto(`${site}/practice`);
     await page.waitForTimeout(600);
     await is(() => where.solved(page, "sum-to-n"), false, "the solved mark");
@@ -45,9 +48,13 @@ export default (check) => {
     await press(page, where);
     await has(() => where.verdict(page), /8 of 8 checks/i, "the count");
     for (const register of ["x19", "x20"]) {
-      const note = `note: add_next, called on line ${callLine(SHARES)}, changed ${register} and did not put it back. That is not counted: add_next reads the value it finds in ${register}, so the whole program uses ${register} as one shared variable.`;
+      const note = `note: add_next, called on line ${callLine(SHARES)}, changed ${register} and did not put it back. That is not counted: the whole program uses ${register} as one shared variable.`;
       await is(async () => (await where.verdict(page)).split(note).length - 1, 1, `the note on ${register}`);
     }
+    // The console, which cannot know that, does not call the same registers broken beside it.
+    const box = await where.frame(page);
+    await has(() => where.frameOutput(box), "sum = ", "the output");
+    await is(async () => /reads x\d+, but/.exec(await box.innerText()), null, "what the console says of a register");
     await page.goto(`${site}/practice`);
     await holds(() => where.solved(page, "sum-to-n"), "the solved mark");
   });
