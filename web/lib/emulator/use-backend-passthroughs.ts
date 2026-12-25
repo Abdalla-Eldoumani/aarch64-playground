@@ -11,7 +11,7 @@ export interface BackendPassthroughs {
   setRealTime: (on: boolean) => void;
   setWindowSize: (cols: number, rows: number) => void;
   lint: (source: string) => Promise<LintWarning[]>;
-  uploadVfsFile: (path: string, data: Uint8Array) => void;
+  uploadVfsFile: (path: string, data: Uint8Array, isCopy?: boolean) => void;
   readVfsFile: (path: string) => Promise<Uint8Array>;
   readMemory: (addr: number, len: number) => Promise<Uint8Array>;
   deleteVfsFile: (path: string) => Promise<boolean>;
@@ -99,10 +99,10 @@ export function useBackendPassthroughs(
   );
 
   const uploadVfsFile = useCallback(
-    (path: string, data: Uint8Array) => {
+    (path: string, data: Uint8Array, isCopy?: boolean) => {
       const backend = backendRef.current;
       if (!backend) return;
-      void backend.uploadVfsFile(path, data);
+      void backend.uploadVfsFile(path, data, isCopy);
     },
     [backendRef],
   );
