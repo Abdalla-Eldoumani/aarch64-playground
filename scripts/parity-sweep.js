@@ -1244,6 +1244,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readServerResults,
-  readmeEntries, recordBefore, recordProblems,
+  RUNNER, check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, materialize, nextRecord,
+  readServerResults, readmeEntries, recordBefore, recordProblems, runServerSide,
 };
