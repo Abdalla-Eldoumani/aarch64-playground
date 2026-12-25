@@ -24,7 +24,7 @@
     "structural": [
       {
         "kind": "uses-instruction",
-        "mnemonic": "cmp"
+        "mnemonic": "cmp or subs or cbz or cbnz"
       }
     ]
   },
