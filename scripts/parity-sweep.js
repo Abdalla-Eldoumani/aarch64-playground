@@ -1142,9 +1142,13 @@ function recordProblems(programs, record, entries, version) {
 
 function check(programs, read = readTree) {
   const record = readRecord(read);
-  const problems = record
-    ? recordProblems(programs, record, readmeEntries(read("README.md")), JSON.parse(read("package.json")).version)
-    : [`${RECORD_FILE} is missing, broken or empty`];
+  if (!record) {
+    console.error(`${RECORD_FILE} is missing, broken or empty: write it with ${COMMAND}`);
+    process.exitCode = 1;
+    return;
+  }
+  const { version } = JSON.parse(read("package.json"));
+  const problems = recordProblems(programs, record, readmeEntries(read("README.md")), version);
   if (problems.length === 0) {
     console.log(`\nthe server record of ${record.date} holds for all ${programs.length} programs`);
     return;
