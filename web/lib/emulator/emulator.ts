@@ -1,7 +1,7 @@
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
-import { takeWrittenFiles, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
+import { takeWrittenFiles, uploadFile, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import type { ExternalCall, RunGoal } from "@/lib/worker/protocol";
@@ -219,8 +219,8 @@ export class EmulatorInstance {
     return code == null ? null : Number(code);
   }
 
-  uploadVfsFile(path: string, data: Uint8Array): void {
-    this.inner.upload_vfs_file(path, data);
+  uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): void {
+    uploadFile(this.inner, path, data, isCopy);
   }
 
   listVfsFiles(): string[] {
@@ -478,7 +478,6 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExport
   take_clobber_notes?(): Uint32Array;
   is_blocked(): boolean;
   get_exit_code(): bigint | number | null | undefined;
-  upload_vfs_file(path: string, data: Uint8Array): void;
   list_vfs_files(): string[];
   delete_vfs_file(path: string): boolean;
   resolve_label(name: string): bigint | number | null | undefined;
