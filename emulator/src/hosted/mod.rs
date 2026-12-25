@@ -220,7 +220,6 @@ pub struct HostContext<'a> {
     pub stdin_closed: bool,
     pub vfs: &'a mut std::collections::HashMap<String, Vec<u8>>,
     pub open_files: &'a mut std::collections::HashMap<u32, crate::cpu::OpenFile>,
-    pub next_fd: &'a mut u32,
     /// State for the rand/srand stubs. Lives on the `Cpu` (and in every
     /// snapshot) so draws are deterministic and replay-stable.
     pub rand_state: &'a mut crate::hosted::libc::RandState,

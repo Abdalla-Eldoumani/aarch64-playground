@@ -2675,3 +2675,136 @@ fn a_jump_into_rodata_runs_the_bytes_there() {
     let source = small_program("        .section .rodata\n        .balign 4\ncode:           .word 0x52800060, 0xd65f03c0", "", &body);
     assert_eq!(run_with_stdin(&source, "").1, "3\n");
 }
+
+/// `mov`s the arguments into x0 to x3 and the number into x8, makes the
+/// system call and prints what it returned.
+fn call_and_print(number: u32, arguments: [&str; 4]) -> String {
+    let load = |(i, value): (usize, &&str)| match value.strip_prefix('=') {
+        Some(_) => format!("        ldr     x{i}, {value}\n"),
+        None => format!("        mov     x{i}, {value}\n"),
+    };
+    let loads: String = arguments.iter().enumerate().map(load).collect();
+    format!("{loads}        mov     x8, {number}\n        svc     0\n{PRINT_X0}")
+}
+
+const LOG: &str = r#"path:           .string "log.txt"
+here:           .string "."
+text:           .string "one,two,over,""#;
+
+// Every number was read from the GNU toolchain's build of the same calls.
+#[test]
+fn with_o_append_every_write_goes_to_the_end() {
+    let open = call_and_print(56, ["-100", "=path", "02102", "0644"]); // O_RDWR|O_CREAT|O_APPEND
+    let write = |fd, at, count| call_and_print(64, [fd, at, count, "0"]);
+    let seek = |to, whence| call_and_print(62, ["3", to, whence, "0"]);
+    let body = [
+        open.clone(),
+        open,
+        write("3", "=text", "4"),
+        write("4", "=text+4", "4"),
+        seek("0", "0"),
+        write("3", "=text+8", "5"),
+        seek("0", "1"),
+        seek("0", "0"),
+        call_and_print(63, ["3", "=arr", "40", "0"]),
+    ];
+    let (cpu, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
+    assert_eq!(out, "3\n4\n4\n4\n0\n5\n13\n0\n13\n");
+    assert_eq!(cpu.vfs["log.txt"], b"one,two,over,");
+}
+
+#[test]
+fn o_excl_refuses_a_file_that_exists_and_a_closed_number_is_given_out_again() {
+    let open = |path, flags| call_and_print(56, ["-100", path, flags, "0644"]);
+    let close = |fd| call_and_print(57, [fd, "0", "0", "0"]);
+    let body = [
+        open("=path", "0302"), // O_RDWR|O_CREAT|O_EXCL makes it once
+        open("=path", "0302"),
+        open("=here", "0302"),
+        open("=slash", "0302"), // a name with a slash after it is no file to make
+        open("=path", "0202"), // without O_CREAT, O_EXCL means nothing
+        open("=path", "02"),
+        close("3"),
+        close("4"),
+        open("=path", "02"),
+        open("=path", "02"),
+        open("=path", "02"),
+    ];
+    let names = format!("{LOG}\nslash:          .string \"new/\"");
+    let (_, out) = run_with_stdin(&small_program(&names, "", &body.concat()), "");
+    assert_eq!(out, "3\n-17\n-17\n-21\n4\n5\n0\n0\n3\n4\n6\n");
+}
+
+#[test]
+fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
+    let modes = format!("{LOG}\nmade:           .string \"wx\"\nadd:            .string \"ax\"\nboth:           .string \"a+\"");
+    let fopen = |mode| format!("        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n");
+    let body = [
+        &fopen("made"),
+        "        str     x0, [sp, 16]\n        mov     x1, x0\n        ldr     x0, =text\n        bl      fputs\n",
+        "        ldr     x0, [sp, 16]\n        bl      fclose\n",
+        &fopen("made"),
+        PRINT_X0,
+        &fopen("add"),
+        PRINT_X0,
+        &fopen("both"),
+        "        str     x0, [sp, 16]\n        mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 5\n        bl      fgets\n",
+        "        ldr     x0, =arr\n        bl      puts\n",
+        "        ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n",
+    ];
+    let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
+    assert_eq!(out, "0\n0\none,\n");
+    assert_eq!(cpu.vfs["log.txt"], b"one,two,over,.");
+}
+
+#[test]
+fn a_descriptor_open_only_for_writing_cannot_be_read_and_no_bytes_move_nothing() {
+    let open = |flags| call_and_print(56, ["-100", "=path", flags, "0644"]);
+    let write_none = call_and_print(64, ["3", "=text", "0", "0"]);
+    let read = |count| call_and_print(63, ["3", "=arr", count, "0"]);
+    let seek = |to, whence| call_and_print(62, ["3", to, whence, "0"]);
+    let close = call_and_print(57, ["3", "0", "0", "0"]);
+    let body = [
+        open("01101"), // O_WRONLY|O_CREAT|O_TRUNC
+        call_and_print(64, ["3", "=text", "4", "0"]),
+        seek("0", "0"),
+        read("4"),
+        read("0"),
+        close.clone(),
+        open("02102"), // O_RDWR|O_CREAT|O_APPEND
+        seek("1", "0"),
+        write_none.clone(),
+        seek("0", "1"),
+        read("4"),
+        close.clone(),
+        open("02"), // O_RDWR
+        seek("9", "0"),
+        write_none.clone(),
+        seek("0", "1"),
+        seek("0", "2"),
+        close.clone(),
+        open("0"),
+        write_none,
+        close,
+    ];
+    let (_, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
+    assert_eq!(out, "3\n4\n0\n-9\n-9\n0\n3\n1\n0\n1\n3\n0\n3\n9\n0\n9\n4\n0\n3\n-9\n0\n");
+}
+
+#[test]
+fn a_stream_open_only_for_writing_reads_as_its_end() {
+    let modes = format!("{LOG}\nadd:            .string \"a\"\nmake:           .string \"w\"");
+    let print = "        sxtw    x0, w0\n";
+    let body = ["make", "add"].map(|mode| {
+        format!(
+            "        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n        str     x0, [sp, 16]\n\
+             \x20       mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 20\n        bl      fgets\n{PRINT_X0}\
+             \x20       ldr     x0, [sp, 16]\n        bl      getc\n{print}{PRINT_X0}\
+             \x20       ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n\
+             \x20       ldr     x0, [sp, 16]\n        bl      fclose\n"
+        )
+    });
+    let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
+    assert_eq!(out, "0\n-1\n0\n-1\n");
+    assert_eq!(cpu.vfs["log.txt"], b"..");
+}

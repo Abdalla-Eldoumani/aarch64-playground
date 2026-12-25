@@ -253,7 +253,6 @@ impl Cpu {
             stdin_closed: self.stdin_closed,
             vfs: &mut self.vfs,
             open_files: &mut self.open_files,
-            next_fd: &mut self.next_fd,
             rand_state: &mut self.rand_state,
             term: &mut self.term,
             // Only while the ring is paused: a step it records never sees the
