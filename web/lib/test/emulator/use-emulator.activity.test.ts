@@ -383,6 +383,30 @@ describe("an answer to something the student has moved on from", () => {
       }
     }
   });
+
+  it("a loaded save brings no program back to a machine that was reset", async () => {
+    const { hub, passAll } = await assembled();
+    act(() => {
+      hub().loadState("a");
+      hub().reset();
+    });
+    await passAll();
+    expect(hub()).toMatchObject({ programLoaded: false, activity: "idle" });
+  });
+
+  it("a bookmark says nothing more once a reset took its place, at any moment", async () => {
+    for (let at = 0; at < 24; at++) {
+      const { machine, hub, passAll, unmount } = await assembled();
+      const said = vi.fn();
+      act(() => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 }).then(said));
+      for (let i = 0; i < at; i++) await act(async () => void machine.passOn());
+      act(() => hub().reset());
+      await passAll();
+      expect(said, `${at}`).not.toHaveBeenCalled();
+      expect(hub()).toMatchObject({ programLoaded: false, activity: "idle", stepCount: 0 });
+      unmount();
+    }
+  });
 });
 
 describe("lines sent to a program that reads", () => {
