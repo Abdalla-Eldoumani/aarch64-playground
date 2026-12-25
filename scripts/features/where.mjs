@@ -150,6 +150,29 @@ export async function underlined(page) {
 export const links = (page) => page.locator(".monaco-editor .detected-link").allInnerTexts();
 /** The lines marked as not building. */
 export const badLines = (page) => marked(page, ".error-line-highlight");
+/** The word underlined as the one that is wrong, or null. */
+export async function wrongWord(page) {
+  if (await touch(page)) return page.evaluate(() => document.querySelector("pre[aria-hidden] .squiggly-error")?.textContent ?? null);
+  return page.evaluate(() => {
+    const mark = document.querySelector(".monaco-editor .squiggly-error")?.getBoundingClientRect();
+    if (!mark) return null;
+    // The mark is a box of its own over the code: the letters inside it are the word.
+    const row = [...document.querySelectorAll(".monaco-editor .view-line")].find((l) => Math.abs(l.getBoundingClientRect().top - mark.top) < 6);
+    const letters = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    let word = "";
+    for (let node = letters.nextNode(); node; node = letters.nextNode()) {
+      for (let i = 0; i < node.length; i++) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const box = range.getBoundingClientRect();
+        const middle = (box.left + box.right) / 2;
+        if (middle > mark.left && middle < mark.right) word += node.data[i];
+      }
+    }
+    return word;
+  });
+}
 /** The words of the note that opens over a word on a line. */
 export async function hoverText(page, line, word) {
   await caretOn(page, line);

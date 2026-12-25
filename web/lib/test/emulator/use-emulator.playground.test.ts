@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { StepTarget } from "@/lib/emulator/emulator-state";
+import { combineSources } from "@/lib/playground/file-map";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
 import { dispatchCommand } from "@/lib/terminal/dispatch";
 
@@ -282,6 +283,31 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
     await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
     expect(view.result.current.paused).toBe(false);
+  });
+
+  it("words a refusal for the student and marks its word, and gives the terminal the server's order", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    // The helper's loop is line 5 of the joined source and line 1 of its file.
+    const main = "        .text\n        .global main\nmain:   b       lopp";
+    const extras = [{ name: "count.s", body: "loop:   b       loop\n" }];
+    const source = combineSources(main, extras);
+    const what = "There is no `lopp` in this program. Did you mean `loop`, on count.s line 1?";
+    const server = "undefined reference to `lopp'";
+    await act(async () => {
+      await expect(view.result.current.assemble(source, [], { main, extras })).resolves.toBe(false);
+    });
+    expect(view.result.current.error).toBe(`${what}\n${server}`);
+    expect(view.result.current.assemblyErrors).toEqual([
+      { line: 3, message: `${what}\n${server}`, mistake: { line: 3, column: 17, length: 4, what, fix: "loop", server } },
+    ]);
+    await act(async () => {
+      await expect(view.result.current.assembleForTool(source, [], { main, extras })).resolves.toEqual({
+        success: false,
+        error: `${server}\n${what}`,
+        errorLine: 3,
+      });
+    });
   });
 
   it("blames a crash through a wiped register on the call, once", async () => {

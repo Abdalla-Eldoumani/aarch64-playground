@@ -205,6 +205,12 @@ impl Cpu {
         self.text_end
     }
 
+    /// Where the program's own last instruction was: after a jump out of the
+    /// program, the `ret` or `br` that made it.
+    pub fn last_program_pc(&self) -> u64 {
+        self.last_program_pc
+    }
+
     /// Steps taken since the last load or reset, as the step ceiling counts
     /// them: bulk work charged, sleeps refunded.
     pub fn steps_total(&self) -> u64 {

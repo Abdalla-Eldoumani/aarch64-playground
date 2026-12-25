@@ -74,13 +74,25 @@ A few suites are worth knowing by name:
   in `emulator/tests/error-parity/` has the program and what the course server
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
+- `common_mistakes`: 121 slips, one at a time, in one small program that works:
+  a misspelled name, a missing comma, a number that does not fit.
+  `emulator/tests/common-mistakes.txt` has what a student reads for each: the
+  word that is marked, what is wrong, the fix when it is certain, and the
+  server's words where they are known. Each fix, put in the marked word's
+  place, must build. A second test starts from the programs the site ships and
+  makes one slip in a line: a character left out, typed twice, swapped with the
+  next or with its neighbour on the keyboard, a blank, a mark or an operand too
+  many or too few, another width, capitals. It puts in the
+  fix, or the one name of a "Did you mean", and with a fix the program must run
+  like the one it started from. No other advice is followed. The
+  suite takes a sample; this takes every slip on every line, in some minutes:
+  `cargo test --release --test common_mistakes -- --ignored --nocapture`.
 - `operand_shapes`: which registers and numbers each instruction takes. The
-  4,634 lines in `emulator/tests/operand-shapes.txt` are grouped under the
+  8,103 lines in `emulator/tests/operand-shapes.txt` are grouped under the
   answer GNU `as` 2.42 gives each one. A line it builds must build here, and a
-  line it refuses must be refused here in the same words, with one line of
-  advice under them. An instruction the advice says to write must build too,
-  and following the advice must give the value the refused line meant without
-  writing over a register the line names. The file is written from the
+  line it refuses must be refused here, in the same words or with the advice
+  alone, never in other words. The advice gives no line to write; a word it
+  gives in place of another must build. The file is written from the
   assembler's output, never by hand.
 - `gnu_spellings`: the less common ways to write an instruction, such as
   `bics`, `mov x0, x1, lsl 2`, `fmov d0, .5` or a shift amount that is a
@@ -118,9 +130,10 @@ A few suites are worth knowing by name:
   disassembler. `any_source` (`emulator/tests/any_source.rs`) sends 4,000
   sources up to the editor's 1 MiB cap, a quarter random bytes and the rest
   lines built from the assembler's mnemonics, directives, and library names,
-  through the lint, both assemblers, and the loader. An error, a fault, or a
-  halt passes; a panic fails and names the seed and the case. The seed is
-  fixed, so a rerun repeats every case in order:
+  through the lint, both assemblers, the loader, and the message a refusal
+  becomes; then it gives every instruction each kind of operand, and none, in
+  each place. An error, a fault, or a halt passes; a panic fails and names the
+  seed and the case. The seed is fixed, so a rerun repeats every case in order:
   `cargo test --manifest-path emulator/Cargo.toml --test any_word`.
 
 On Windows, if a debug test build fails with
@@ -207,7 +220,8 @@ What the comparisons with the course server found, read on 2026-11-23:
   with its code at every level; the other 3 crash on purpose and must stop
   with the playground's own fault message.
 - **Error messages.** `error_parity` holds 15 common mistakes with the
-  server's own error on record.
+  server's own error on record, and `common_mistakes` 76 with GNU `m4`, `as`
+  and `ld`'s.
 - **Vector instructions.** Each of the 2,208 Advanced SIMD forms in
   `emulator/tests/simd-inventory.txt` assembles to the word GNU `as` gives on
   the server, and the results match the server's in all 6,618 recorded cases

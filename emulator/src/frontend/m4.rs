@@ -30,6 +30,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::assembler::any_of;
 use crate::errors::EmuError;
 
 const MAX_RECURSION: usize = 32;
@@ -210,7 +211,7 @@ fn starts_file(line: &str) -> bool {
 }
 
 /// The source holds a backtick or a word only GNU m4's order runs.
-fn uses_gnu_order_forms(source: &str) -> bool {
+pub(crate) fn uses_gnu_order_forms(source: &str) -> bool {
     // Searching for the text first spares most sources the split into words.
     source.contains('`')
         || (["dnl", "divert", "divnum", "changecom"].iter().any(|w| source.contains(w))
@@ -238,7 +239,7 @@ fn builtin_as_mnemonic(text: &str) -> bool {
 const BLANKS: &[char] = &[' ', '\t'];
 
 /// A line from its first word that is not a label.
-fn after_labels(line: &str) -> &str {
+pub(crate) fn after_labels(line: &str) -> &str {
     let mut rest = line.trim_start_matches(BLANKS);
     while let Some(after) = label_prefix(rest) {
         rest = after.trim_start_matches(BLANKS);
@@ -258,15 +259,17 @@ pub(crate) fn opens_with(line: &str, directive: &str) -> bool {
         && !after.trim_start().starts_with([':', '='])
 }
 
-/// The text after a leading `name:` label, if the line opens with one.
-fn label_prefix(s: &str) -> Option<&str> {
+/// The text after a leading `name:` or `name :` label, if the line opens
+/// with one.
+pub(crate) fn label_prefix(s: &str) -> Option<&str> {
     let symbol = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$');
     let first = *s.as_bytes().first()?;
     if first.is_ascii_digit() || !symbol(first) {
         return None;
     }
     let end = s.bytes().position(|c| !symbol(c)).unwrap_or(s.len());
-    s[end..].strip_prefix(':')
+    let after = &s[end..];
+    after.strip_prefix(':').or_else(|| after.trim_start_matches(BLANKS).strip_prefix(':'))
 }
 
 /// GNU m4's order: m4 over the source as written, then the same two
@@ -276,7 +279,7 @@ fn label_prefix(s: &str) -> Option<&str> {
 /// budget the line pass used.
 fn expand_in_gnu_order(source: &str, spent: usize) -> Result<Expanded, EmuError> {
     let scan = super::m4_gnu::scan_after(source, spent)?;
-    let blanked = strip_block_comments(&scan.text).map_err(|e| match e {
+    let blanked = strip_block_comments(&scan.text, false).map_err(|e| match e {
         EmuError::PreprocError { line, message } => EmuError::PreprocError {
             line: scan.lines.get(line.wrapping_sub(1)).copied().unwrap_or(line),
             message,
@@ -319,7 +322,7 @@ fn expand_by_line(source: &str, work: &mut usize) -> Result<Expanded, EmuError> 
     // Pass 0: blank C-style block comments. Course assignment headers wrap
     // multi-line prose (even #include lines) in /* ... */, which the
     // per-line comment stripping below cannot see.
-    let source = strip_block_comments(source)?;
+    let source = strip_block_comments(source, false)?;
     let source = source.as_str();
     // Pass 1: collect `define()` aliases for substitution, record `name =
     // expr` assignments separately (they stay inline so the parser can
@@ -381,10 +384,7 @@ fn expand_by_line(source: &str, work: &mut usize) -> Result<Expanded, EmuError> 
         if is_attempted_define(trimmed) {
             return Err(EmuError::PreprocError {
                 line: line_num,
-                message: format!(
-                    "malformed m4 define: {}. Write it as `define(NAME, body)`",
-                    diagnose_define(trimmed, raw.trim())
-                ),
+                message: diagnose_define(trimmed, raw.trim()),
             });
         }
         if let Some((name, body)) = parse_assignment(trimmed) {
@@ -704,13 +704,13 @@ fn closing_paren(s: &str) -> Option<usize> {
 
 /// A call's arguments: split at the commas outside nested parentheses,
 /// each without its leading whitespace. `f()` has one, empty, argument.
-fn split_args(inside: &str) -> Vec<&str> {
+pub(crate) fn split_args(inside: &str) -> Vec<&str> {
     let mut args = Vec::new();
     let (mut depth, mut start) = (0usize, 0);
     for (i, c) in inside.bytes().enumerate() {
         match c {
             b'(' => depth += 1,
-            b')' => depth -= 1,
+            b')' => depth = depth.saturating_sub(1),
             b',' if depth == 0 => {
                 args.push(inside[start..i].trim_start());
                 start = i + 1;
@@ -770,11 +770,12 @@ fn hash_opens_comment(before: &[u8]) -> bool {
 }
 
 /// Blank `/* ... */` comments across the whole source, keeping their
-/// newlines so line numbers match the editor. A `/*` inside a literal or a
+/// newlines so line numbers match the editor; `in_place` leaves a space for
+/// each byte, so columns match it too. A `/*` inside a literal or a
 /// `//` or `#` comment (left for `strip_comment`) never opens a block. Literal
 /// state resets at each newline because assembly literals are single-line,
 /// so one stray quote cannot swallow the rest of the file.
-fn strip_block_comments(source: &str) -> Result<String, EmuError> {
+pub(crate) fn strip_block_comments(source: &str, in_place: bool) -> Result<String, EmuError> {
     if !source.contains("/*") {
         return Ok(source.to_string());
     }
@@ -802,10 +803,15 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
                 i += 2;
                 // GAS reads a comment as a blank, which parts the two words of `.word/**/4`.
                 let text = |byte: Option<&u8>| byte.is_some_and(|b| !b.is_ascii_whitespace());
-                if text(out.last()) && text(bytes.get(i)) {
+                if in_place {
+                    out.extend(b"  ");
+                } else if text(out.last()) && text(bytes.get(i)) {
                     out.push(b' ');
                 }
                 continue;
+            }
+            if in_place {
+                out.push(b' ');
             }
             i += 1;
             continue;
@@ -834,6 +840,9 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
             b'/' if !in_string && !in_char && i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
                 in_block = true;
                 block_open_line = line;
+                if in_place {
+                    out.extend(b"  ");
+                }
                 i += 2;
                 continue;
             }
@@ -848,10 +857,12 @@ fn strip_block_comments(source: &str) -> Result<String, EmuError> {
     if in_block {
         return Err(EmuError::PreprocError {
             line: block_open_line,
-            message: "unterminated /* comment: no closing */ before the end of the file".into(),
+            message: "Warning: end of file in multiline comment\n`/*` opens a comment here, and no `*/` closes \
+                      it: put one where the comment stops"
+                .into(),
         });
     }
-    // Only ASCII spans were removed, so the bytes are still valid UTF-8.
+    // Only whole comments were blanked, so the bytes are still valid UTF-8.
     Ok(String::from_utf8(out)
         .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
@@ -916,14 +927,10 @@ fn up_to_comment(line: &str, hash_opens: fn(&[u8]) -> bool) -> &str {
     line
 }
 
-/// The same two gates `parse_define` opens with: the keyword and an
-/// opening paren. A line that passes both is an attempted define even when
-/// the rest is malformed.
+/// The gate `parse_define` opens with. A line that passes it is an attempted
+/// define even when the rest is malformed.
 fn is_attempted_define(trimmed: &str) -> bool {
-    trimmed
-        .strip_prefix("define")
-        .map(str::trim_start)
-        .is_some_and(|rest| rest.starts_with('('))
+    trimmed.starts_with("define(")
 }
 
 /// Name what is wrong with an attempted define. Only called after
@@ -932,13 +939,7 @@ fn is_attempted_define(trimmed: &str) -> bool {
 /// is the line as written, needed to tell a truncating comment apart from
 /// a genuinely unbalanced paren.
 fn diagnose_define(trimmed: &str, raw: &str) -> String {
-    let rest = trimmed
-        .strip_prefix("define")
-        .map(str::trim_start)
-        .unwrap_or("");
-    let Some(inside_plus) = rest.strip_prefix('(') else {
-        return "expected `(` after define".to_string();
-    };
+    let inside_plus = trimmed.strip_prefix("define(").unwrap_or("");
     let Some((inside, after)) = split_outer_parens(inside_plus) else {
         // Comments are stripped before defines are parsed, so a `;` or
         // `//` INSIDE the body cuts the line off ahead of its real closing
@@ -946,26 +947,38 @@ fn diagnose_define(trimmed: &str, raw: &str) -> String {
         // sitting right there in the editor.
         if let Some(marker) = comment_inside_define_body(raw) {
             return format!(
-                "the `{marker}` comment inside the body ends the line before the \
-                 closing `)`. Move the comment after the `)`"
+                "the `{marker}` opens a comment inside the `define`, so the line ends before the `)`: put the \
+                 comment after the `)`"
             );
         }
-        return "the closing `)` is missing".to_string();
+        // `define(i_r; w19)`: here the `;` opens a comment, and m4 reads on.
+        if raw.strip_prefix("define(").and_then(split_outer_parens).is_some() {
+            return NO_COMMA.to_string();
+        }
+        return NOT_CLOSED.to_string();
     };
+    if after.trim_matches(any_of(") \t")).is_empty() && !after.trim().is_empty() {
+        return "one `)` closes the `define`, and there are more".to_string();
+    }
     if !after.trim().is_empty() {
-        return format!("unexpected text after the closing `)`: `{}`", after.trim());
+        return format!("the `define` is over at its `)`, and `{}` comes after it: a comment starts with `//`", after.trim());
     }
     let Some((name, _body)) = split_top_level_comma(inside) else {
-        return "the comma between the name and the body is missing".to_string();
+        return NO_COMMA.to_string();
     };
-    let name = name.trim();
+    not_a_name(name.trim())
+}
+
+// GNU m4 reads on to the end of the file for the bracket.
+const NOT_CLOSED: &str = "ERROR: end of file in argument list\nthe bracket of this `define` is not closed: it goes as in \
+     `define(sum_r, w19)`";
+const NO_COMMA: &str = "a comma goes between the name of a `define` and what it stands for, as in `define(sum_r, w19)`";
+
+fn not_a_name(name: &str) -> String {
     if name.is_empty() {
-        return "the macro name is empty".to_string();
+        return "a name goes before the comma of a `define`, as in `define(sum_r, w19)`".to_string();
     }
-    format!(
-        "`{name}` is not a valid macro name (letters, digits and _ only, \
-         not starting with a digit)"
-    )
+    format!("`{name}` cannot be a name for m4: a name has letters, digits and _ only, and does not start with a digit")
 }
 
 /// Which line-comment marker sits INSIDE a `define(...)` body, if that is
@@ -987,12 +1000,10 @@ fn comment_inside_define_body(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn parse_define(trimmed: &str) -> Option<(String, String)> {
-    // Tolerate `define (...)` with whitespace; bare "define" alone is not
-    // a define so require the opening paren.
-    let rest = trimmed.strip_prefix("define")?;
-    let rest = rest.trim_start();
-    let inside_plus = rest.strip_prefix('(')?;
+pub(crate) fn parse_define(trimmed: &str) -> Option<(String, String)> {
+    // GNU m4 reads a call only when the bracket follows the name directly:
+    // `define (fp, x29)` reaches the assembler as it is written.
+    let inside_plus = trimmed.strip_prefix("define(")?;
     let (inside, after) = split_outer_parens(inside_plus)?;
     if !after.trim().is_empty() {
         return None;
@@ -1015,10 +1026,7 @@ fn parse_define(trimmed: &str) -> Option<(String, String)> {
 /// at the define; the result is the name, the body with its comments
 /// stripped, and how many lines the call spans.
 fn parse_quoted_define(lines: &[&str], line_num: usize) -> Result<(String, String, usize), EmuError> {
-    let bad = |why: &str| EmuError::PreprocError {
-        line: line_num,
-        message: format!("malformed m4 define: {why}. Write it as `define(NAME, body)`"),
-    };
+    let bad = |message: String| EmuError::PreprocError { line: line_num, message };
     let first = lines[0].trim_start();
     let first = &first[first.find('(').unwrap_or(0) + 1..];
     let mut args: Vec<String> = vec![String::new()];
@@ -1048,13 +1056,13 @@ fn parse_quoted_define(lines: &[&str], line_num: usize) -> Result<(String, Strin
                 _ if leading && c.is_whitespace() => {}
                 ')' if parens == 0 => {
                     if !strip_comment(&text[i + 1..]).trim().is_empty() {
-                        return Err(bad("unexpected text after the closing `)`"));
+                        return Err(bad("the `define` is over at its `)`: a comment after it starts with `//`".to_string()));
                     }
                     let [name, body, ..] = args.as_slice() else {
-                        return Err(bad("the comma between the name and the body is missing"));
+                        return Err(bad(NO_COMMA.to_string()));
                     };
                     if !is_valid_ident(name.trim_end()) {
-                        return Err(bad(&format!("`{}` is not a valid macro name", name.trim_end())));
+                        return Err(bad(not_a_name(name.trim_end())));
                     }
                     // Comments leave here, as they leave every other line.
                     let mut kept = String::with_capacity(body.len());
@@ -1082,7 +1090,7 @@ fn parse_quoted_define(lines: &[&str], line_num: usize) -> Result<(String, Strin
             }
         }
     }
-    Err(bad("the closing `)` is missing"))
+    Err(bad(NOT_CLOSED.to_string()))
 }
 
 /// `undefine(`name')` (the GNU-required quoted form) or `undefine(name)`,
@@ -1114,7 +1122,7 @@ fn parse_undefine(trimmed: &str) -> Option<Vec<String>> {
     Some(names)
 }
 
-fn parse_assignment(trimmed: &str) -> Option<(String, String)> {
+pub(crate) fn parse_assignment(trimmed: &str) -> Option<(String, String)> {
     if trimmed.ends_with(':') {
         return None;
     }
@@ -1395,17 +1403,17 @@ mod tests {
         ] {
             let err = expand(src).unwrap_err().to_string();
             assert!(
-                err.contains(&format!("`{marker}` comment inside the body")),
+                err.contains(&format!("the `{marker}` opens a comment inside the `define`")),
                 "message was: {err}"
             );
             assert!(
-                !err.contains("closing `)` is missing"),
+                !err.contains("is not closed"),
                 "message was: {err}"
             );
         }
         // A genuinely unbalanced define still gets the structural message.
         let err = expand("define(NL, 10\n").unwrap_err().to_string();
-        assert!(err.contains("closing `)` is missing"), "message was: {err}");
+        assert!(err.contains("the bracket of this `define` is not closed"), "message was: {err}");
     }
 
     #[test]
@@ -1627,7 +1635,7 @@ mod tests {
         match err {
             EmuError::PreprocError { line, message } => {
                 assert_eq!(line, 3);
-                assert!(message.contains("unterminated"), "message was: {message}");
+                assert!(message.contains("no `*/` closes it"), "message was: {message}");
             }
             other => panic!("expected PreprocError, got {other:?}"),
         }
@@ -1727,7 +1735,7 @@ mod tests {
         match expand("dnl a header\n/* open\n\tret\n") {
             Err(EmuError::PreprocError { line, message }) => {
                 assert_eq!(line, 2);
-                assert!(message.contains("unterminated /* comment"), "message was: {message}");
+                assert!(message.contains("no `*/` closes it"), "message was: {message}");
             }
             other => panic!("expected the open comment, got {other:?}"),
         }
@@ -2009,10 +2017,10 @@ mod tests {
 
     #[test]
     fn define_with_whitespace_between_name_and_paren_not_required() {
-        // The corpus writes `define(fp, x29)` with no space, but we accept
-        // `define (fp, x29)` too since GAS's m4 does.
+        // GNU m4 reads a call only with the bracket right after the name: this
+        // one is no define, and goes to the assembler as it is written.
         let r = exp("define (fp, x29)\nmov x0, fp\n");
-        assert_eq!(r.text, "\nmov x0, x29");
+        assert_eq!(r.text, "define (fp, x29)\nmov x0, fp");
     }
 
     #[test]

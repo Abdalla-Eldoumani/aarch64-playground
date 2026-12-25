@@ -522,7 +522,7 @@ main:   mov     x0, 0
     let err = assemble_hosted(src, &cpu.host).expect_err("must not assemble");
     let text = err.to_string();
     assert!(
-        text.contains("unterminated string literal"),
+        text.contains("this text has no closing quote"),
         "error should name the real problem, got: {text}"
     );
     assert!(text.contains("line 2"), "error should blame line 2, got: {text}");
@@ -639,7 +639,7 @@ fn an_immediate_that_needs_more_than_a_shift_is_refused_with_the_rule() {
     // 4097 is neither <= 4095 nor a multiple of 4096.
     let err = assemble("add x0, x1, 4097").unwrap_err().to_string();
     assert!(
-        err.contains("multiple of 4096"),
+        err.contains("`4097` is too big for `add`, which takes a number up to 4095"),
         "the message should name the rule, got: {err}"
     );
 }
@@ -918,8 +918,8 @@ fn ldur_and_stur_take_general_registers_as_gas_does() {
     for (src, fragment) in [
         ("stur x0, [sp, -8]!", "writeback"),
         ("stur x0, [sp], 8", "writeback"),
-        ("stur x0, [sp, 256]", "[-256, 255]"),
-        ("stur x0, [sp, -257]", "[-256, 255]"),
+        ("stur x0, [sp, 256]", "-256 to 255"),
+        ("stur x0, [sp, -257]", "-256 to 255"),
         ("stur x0, [sp, x1]", "register offset"),
         ("ldur x0, [sp, x1, lsl 3]", "register offset"),
         ("stur sp, [x0]", "sp"),

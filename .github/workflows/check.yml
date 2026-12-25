@@ -449,7 +449,7 @@ jobs:
           - browser: webkit
             areas: practice-calls program recents running two-windows
           - browser: webkit
-            areas: directives leaving site sizes spellings tools
+            areas: directives errors leaving site sizes spellings tools
     steps:
       - uses: actions/checkout@v7
 

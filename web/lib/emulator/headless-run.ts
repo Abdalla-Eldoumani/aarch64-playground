@@ -12,6 +12,7 @@ import type { EmulatorInstance } from "@/lib/emulator/emulator";
 import type { FrameNote, HiddenRunOutcome } from "@/lib/content/exercise-checker";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { parseLineMap, pcToSourceLineFromMap } from "@/lib/emulator/line-map";
+import { serverLast } from "@/lib/emulator/mistake";
 import { registerExcuses } from "@/lib/emulator/shared-registers";
 import { decodeFrameLayout, decodeFrames, hex, type FrameRow } from "@/lib/emulator/stack-frames";
 import type { Workspace } from "@/lib/playground/file-map";
@@ -234,7 +235,7 @@ export async function runHeadless(
   const loaded = machine.assembleAndLoadWithArgs(source, args);
   if (!loaded.success) {
     return {
-      assembleError: loaded.error ?? "the program did not assemble",
+      assembleError: serverLast(loaded.error ?? "the program did not assemble"),
       error: null,
       errorLine: null,
       finished: false,
@@ -291,7 +292,7 @@ export async function runHeadless(
   const returnedFromMain = finished && BigInt(machine.getPc()) === returnAddress;
   return {
     assembleError: null,
-    error: error && (wipedFault(error, errorLine, machine.takeClobberNotes(), ws)?.error ?? error),
+    error: error && serverLast(wipedFault(error, errorLine, machine.takeClobberNotes(), ws)?.error ?? error),
     errorLine,
     finished,
     stdout: machine.takeStdout(),

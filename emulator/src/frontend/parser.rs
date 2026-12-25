@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::directives::{parse_directive, whole};
+use super::directives::{parse_directive, whole, ONE_NUMBER};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4::expand;
 use super::sections::{Item, Program, SectionKind, SymbolValue};
@@ -24,7 +24,7 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
         if let EmuError::ParseError { line, message } = &mut e {
             if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
                 *message = "junk at end of line, first unrecognized character is `#'\n\
-                            write the note with `//`: a `#` opens one only at the start of a line"
+                            a `#` opens a note only at the start of a line: write the note with `//`"
                     .to_string();
             }
         }
@@ -370,7 +370,7 @@ fn parse_line(
             // lex+evaluate it, so `.` and label references pick up the
             // right meaning.
             let body_tokens = &line_tokens[2..];
-            whole(&[body_tokens])?;
+            whole(&[body_tokens], ONE_NUMBER)?;
             let body = stringify_tokens_space(body_tokens);
             prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
             Ok(())
@@ -405,6 +405,11 @@ fn parse_line(
         // A comment, which `strip_comment` takes out where it is written in
         // the source. This one is from a macro's body.
         TokenKind::Hash => Ok(()),
+        TokenKind::StringLit(_) => Err(err(first.line, "text goes under a directive, as in `.string \"hi\"`")),
+        TokenKind::Equals => {
+            Err(err(first.line, "a name gets its value with an `=` and no colon, as in `SIZE = 8`"))
+        }
+        TokenKind::Colon => Err(err(first.line, "one `:` is enough after a name")),
         other => Err(err(
             first.line,
             &format!(
@@ -920,7 +925,7 @@ mod tests {
 
     #[test]
     fn unknown_directive_errors() {
-        rejects(parse(".nosuch 1\n"), "unknown directive `.nosuch`");
+        rejects(parse(".nosuch 1\n"), "There is no directive called `.nosuch`");
     }
 
     #[test]
@@ -1100,7 +1105,7 @@ mod tests {
         // cannot pass without testing anything.
         let unknown = parse(".nosuchthing 1\n").unwrap_err().to_string();
         assert!(
-            unknown.contains("unknown directive"),
+            unknown.contains("There is no directive called"),
             "the probe must reach the fallthrough, got: {unknown}"
         );
         for name in DIRECTIVES {
@@ -1119,7 +1124,7 @@ mod tests {
             if let Err(e) = parse(&format!("{name}{operand}\n")) {
                 let message = e.to_string();
                 assert!(
-                    !message.contains("unknown directive"),
+                    !message.contains("There is no directive called"),
                     "`{name}` is listed in DIRECTIVES but falls through the \
                      match: {message}"
                 );

@@ -76,13 +76,13 @@ pub(super) fn encode_bitfield_alias(
     let reg_size: i64 = if sf { 64 } else { 32 };
 
     if width < 1 {
-        return asm_err(ln, &format!("{name} width must be at least 1"));
+        return asm_err(ln, "the last number is how many bits to take: 1 or more");
     }
     if lsb < 0 || lsb >= reg_size {
-        return asm_err(ln, &format!("{name} lsb is out of range for the register width"));
+        return Err(shift_too_far(lsb, reg_size as u8, ln));
     }
     if lsb + width > reg_size {
-        return asm_err(ln, &format!("{name} field runs past the top of the register"));
+        return asm_err(ln, &format!("bits {lsb} to {} go past the register's last, {}", lsb + width - 1, reg_size - 1));
     }
 
     let (immr, imms) = match form {
@@ -120,14 +120,7 @@ pub(super) fn encode_ror(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
         let reg_size: i64 = if sf { 64 } else { 32 };
         let amount = parse_immediate(op3, ln)?;
         if !(0..reg_size).contains(&amount) {
-            return asm_err(
-                ln,
-                &format!(
-                    "rotate amount {amount} is out of range for a {reg_size}-bit register \
-                     (valid: 0-{})",
-                    reg_size - 1
-                ),
-            );
+            return Err(shift_too_far(amount, reg_size as u8, ln));
         }
         // EXTR Rd, Rn, Rn, #amount. N tracks sf, as it does for every
         // other extract/bitfield encoding.
@@ -210,15 +203,11 @@ fn encode_log_imm(ops: &[&str], opc: u32, ln: usize) -> Result<u32, EmuError> {
 /// The refusal of a number no logical instruction can hold, in GAS's words.
 fn not_a_pattern(name: &str, ops: &[&str], ln: usize) -> EmuError {
     let number = ops[ops.len() - 1].trim_start_matches('#');
-    let spare = spare_register(ops, parse_register(ops[0], ln).is_ok_and(|(_, x)| x));
-    let mut advice = format!(
-        "{name} takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and {number} is not one: put it \
-         in a register first, with `ldr {spare}, ={number}`, and use that"
+    let width = if ops[0].starts_with(['x', 'X']) { 'x' } else { 'w' };
+    let advice = format!(
+        "`{name}` takes only a number whose bits repeat, such as 0xff or 0xf0f0f0f0, and `{number}` is not one: it goes \
+         into a free {width} register first, with `ldr` and an `=`"
     );
-    // With a register last, no logical instruction writes sp.
-    if is_sp_name(ops[0]) {
-        advice.push_str(&format!(", with the result in it too, then `mov {}, {spare}`", ops[0]));
-    }
     gas_refusal(ln, &format!("immediate out of range at operand {}", ops.len()), name, ops, &advice)
 }
 
@@ -299,13 +288,7 @@ pub(super) fn encode_shift(ops: &[&str], shift_type: u8, ln: usize) -> Result<u3
         // rejects anything outside the register width.
         let raw = parse_immediate(op3, ln)?;
         if !(0..reg_size as i64).contains(&raw) {
-            return asm_err(
-                ln,
-                &format!(
-                    "shift amount {raw} is out of range for a {reg_size}-bit register (valid: 0-{})",
-                    reg_size - 1
-                ),
-            );
+            return Err(shift_too_far(raw, reg_size, ln));
         }
         let amt = raw as u8;
         let (opc, immr, imms) = match shift_type {
@@ -420,7 +403,7 @@ mod tests {
     fn bic_takes_a_number_and_mvn_does_not() {
         assert_eq!(assemble("BIC X0, X1, #1").unwrap(), assemble("AND X0, X1, #-2").unwrap());
         rejects(assemble("BIC W0, W1, #5"), "immediate out of range at operand 3 -- `bic W0,W1,#5'");
-        rejects(assemble("MVN X0, #1"), "write `mov x9, 1`, then `mvn X0, x9`");
+        rejects(assemble("MVN X0, #1"), "`#1` is no register, and `mvn` takes one there");
         assert!(assemble("BIC X0, X1, X2, LSL #1").is_ok());
         assert!(assemble("MVN X0, X1, LSL #2").is_ok());
     }
@@ -586,7 +569,7 @@ mod tests {
         assert_eq!(x, 0x927F_F820);
         // A genuinely invalid pattern names the remedy.
         let err = assemble("AND W0, W1, #0x12345").unwrap_err();
-        assert!(err.to_string().contains("ldr w9, =0x12345"), "was: {err}");
+        assert!(err.to_string().contains("`0x12345` is not one"), "was: {err}");
     }
 
     // -- sign / zero extension --
@@ -634,7 +617,7 @@ mod tests {
             assert_eq!(encode_line(src, 0, &labels, 1).unwrap(), want, "{src}");
         }
         let err = encode_line("uxtw x0, x0", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("write `uxtw x0, w0`"), "{err}");
+        assert!(err.contains("write `w0`"), "{err}");
         let source = r#"
             MOV X1, #-1
             UXTW X2, W1
@@ -840,11 +823,11 @@ mod tests {
     #[test]
     fn assemble_ubfx_rejects_out_of_range_fields() {
         // Field runs past the register top.
-        rejects(assemble("UBFX W0, W1, #28, #8"), "UBFX field runs past the top of the register");
+        rejects(assemble("UBFX W0, W1, #28, #8"), "bits 28 to 35 go past the register's last, 31");
         // Zero width.
-        rejects(assemble("UBFX X0, X1, #4, #0"), "UBFX width must be at least 1");
+        rejects(assemble("UBFX X0, X1, #4, #0"), "how many bits to take: 1 or more");
         // lsb outside the register.
-        rejects(assemble("UBFX W0, W1, #32, #1"), "UBFX lsb is out of range");
+        rejects(assemble("UBFX W0, W1, #32, #1"), "`32` is too far: the bits of a w register go from 0 to 31");
     }
 
     // -- bitfield insert --
@@ -956,8 +939,8 @@ mod tests {
 
     #[test]
     fn assemble_bfi_rejects_out_of_range_fields() {
-        rejects(assemble("BFI W0, W1, #30, #4"), "BFI field runs past the top of the register");
-        rejects(assemble("BFI X0, X1, #0, #0"), "BFI width must be at least 1");
-        rejects(assemble("BFI W0, W1, #32, #1"), "BFI lsb is out of range");
+        rejects(assemble("BFI W0, W1, #30, #4"), "bits 30 to 33 go past the register's last, 31");
+        rejects(assemble("BFI X0, X1, #0, #0"), "how many bits to take: 1 or more");
+        rejects(assemble("BFI W0, W1, #32, #1"), "`32` is too far: the bits of a w register go from 0 to 31");
     }
 }
