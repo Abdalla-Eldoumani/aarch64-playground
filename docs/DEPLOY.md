@@ -160,8 +160,9 @@ record: programs that have not changed keep their line, the lines of programs
 that are gone are dropped, and the others are marked `not yet read`. CI accepts
 that only while the root `package.json` names a pre-release, such as
 `2.11.0-rc.1`, so the final version waits until the command has reached the
-server. [TESTING.md](TESTING.md#the-server-record) says
-what the record holds.
+server. A record that is broken, such as one with the marks of a merge in it,
+is not written over: restore the last good one from git, then run the command.
+[TESTING.md](TESTING.md#the-server-record) says what the record holds.
 
 ### Check a release before it goes live
 
