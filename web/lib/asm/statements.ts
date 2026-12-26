@@ -57,4 +57,3 @@ function splitOperands(text: string): string[] {
   }
   return operands.map((operand) => operand.trim());
 }
-
