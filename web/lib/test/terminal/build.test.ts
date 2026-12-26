@@ -97,6 +97,7 @@ describe("the ways to build a program of two files", () => {
     ["a source and an object file", ["gcc -c twice.s", "gcc main.s twice.o -o prog"]],
     ["wildcards", ["gcc -c *.s", "gcc *.o -o prog"]],
     ["the output first, and joined to -o", ["gcc -oprog main.s twice.s"]],
+    ["options with a word of their own", ["gcc -I . main.s twice.s -L lib -o prog -l m"]],
     ["a comment copied along", ["gcc main.s twice.s -o prog     # assemble both files and link them"]],
   ])("%s", async (_, lines) => {
     const { type } = session(PAIR);
@@ -149,7 +150,8 @@ describe("what a command makes", () => {
       [],
       ["gcc: y.o: no such file in vfs"],
     ]);
-    expect([...ctx.built.keys()].sort()).toEqual(["v", "w", "z"]);
+    // v went with its failed link.
+    expect([...ctx.built.keys()].sort()).toEqual(["w", "z"]);
   });
 
   it("leaves the machine as it is after gcc -c and as, and the program in it after a link", async () => {
@@ -365,6 +367,11 @@ describe("what a command that fails leaves", () => {
     expect(ctx.built.has("x")).toBe(false);
     await type("gcc x.s -o x", "gcc -c none.s", "gcc none.o -o x");
     expect(ctx.built.has("x")).toBe(false);
+    // An object file that is not there is the linker's to find missing, and a source is not.
+    await type("gcc x.s -o x", "gcc x.s nope.s -o x");
+    expect(ctx.built.has("x")).toBe(true);
+    await type("gcc x.s nope.o -o x");
+    expect(ctx.built.has("x")).toBe(false);
   });
 
   it("no old object file", async () => {
@@ -382,20 +389,24 @@ describe("what a command that fails leaves", () => {
         "as main.s -o",
         "gcc -c main.s twice.s -o both.o",
         "gcc main.s twice.s -o ./main.s",
+        "as main.s twice.s -o ./twice.s",
         'gcc main.s -o ""',
         "gcc main.s -o .",
         "gcc main.s twice.s -o bin/prod",
+        "gcc main.s twice.s -o /tmp/prod",
         "gcc -c main.o",
       ),
     ).toEqual([
       ["gcc: no input files"],
       ["gcc: missing filename after '-o'"],
-      ["as: missing filename after '-o'"],
-      ["gcc: cannot specify '-o' with '-c' and several files"],
+      ["as: option requires an argument -- 'o'"],
+      ["gcc: cannot specify '-o' with '-c', '-S' or '-E' with multiple files"],
       ["gcc: input file 'main.s' is the same as output file"],
+      ["as: The input 'twice.s' and output 'twice.s' files are the same"],
       ["gcc: cannot open output file '': it names no file"],
       ["gcc: cannot open output file '.': it names no file"],
       ["gcc: cannot open output file 'bin/prod': there is no folder bin"],
+      ["gcc: cannot open output file '/tmp/prod': what gcc and as make stays in the terminal's own folder here"],
       ["gcc: main.o: linker input file unused because linking not done"],
     ]);
     expect(ctx.built.size).toBe(0);
