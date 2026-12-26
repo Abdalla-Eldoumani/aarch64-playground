@@ -2,8 +2,7 @@ name: runner stop loop
 
 # Repeats the test of the parity runner that stops a run in the middle, on the
 # image and the setup the vitest shards have, and prints what is still there
-# when the runner did not end. Then the install of the browsers from a package
-# mirror that sends 40 kB/s. For this branch only.
+# when the runner did not end. For this branch only.
 on:
   push:
     branches: [test/runner-stop-loop]
@@ -23,14 +22,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: bare wait, the one test
-            loops: "bare-one 100 5 0;bare-traced 20 5 0"
-          - name: bare wait, the whole file
-            loops: "bare-whole 36 3 0"
+          - name: bare wait, what the shell says
+            loops: "bare-traced 40 5 0"
+          - name: bare wait, the watch lives on
+            loops: "bare-stays 200 5 0;bare-one 50 5 0"
           - name: by number, the one test
-            loops: "one 300 5 0;one 300 5 6;traced 100 5 0"
+            loops: "one 300 5 0;one 300 5 6"
           - name: by number, the whole file
-            loops: "whole 90 3 0;whole 45 3 4"
+            loops: "whole 90 3 0"
     steps:
       - uses: actions/checkout@v7
 
@@ -54,47 +53,3 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bash .github/scripts/bare-wait.sh 300
-
-  install:
-    name: install ${{ matrix.browser }}, slow ${{ matrix.slow }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { browser: webkit, slow: none }
-          - { browser: chromium, slow: none }
-          - { browser: webkit, slow: pool }
-          - { browser: firefox, slow: all }
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: ./.github/actions/node-setup
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: a slow mirror first in the list
-        if: matrix.slow != 'none'
-        run: |
-          nohup node .github/scripts/slow-mirror.mjs ${{ matrix.slow }} > mirror.log 2>&1 &
-          sudo sed -i -E '1s#^[^[:space:]]+#http://127.0.0.1:8099/ubuntu/#' /etc/apt/apt-mirrors.txt
-          cat /etc/apt/apt-mirrors.txt
-
-      - name: install ${{ matrix.browser }}
-        uses: ./.github/actions/install-browsers
-        with:
-          browsers: ${{ matrix.browser }}
-
-      - name: open it
-        working-directory: web
-        run: |
-          cat /etc/apt/apt-mirrors.txt
-          node -e '
-            require("playwright").${{ matrix.browser }}.launch().then(async (browser) => {
-              const page = await browser.newPage();
-              await page.setContent("<title>opened</title>");
-              console.log("${{ matrix.browser }}", browser.version(), await page.title());
-              await browser.close();
-            });
-          '
