@@ -384,6 +384,8 @@ fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
                     // m4 leaves what follows a second comma alone, unless quotes hold it.
                     let quoted = body.trim_start().starts_with('`');
                     let body = if quoted { unquoted(body) } else { m4::split_args(body)[0].trim_end() };
+                    // With a blank before the comma m4 has another name.
+                    let body = if name.ends_with([' ', '\t']) { "" } else { body };
                     let kind = if assembler::is_register(body) { Kind::Register } else { Kind::Macro };
                     add(unquoted(name), kind, body);
                 }
@@ -744,7 +746,7 @@ impl<'a> Reader<'a> {
         Some((open?, open? + text.len()))
     }
 
-    /// `add w0, w1; w2`: a `;` where a comma goes, which opens a comment.
+    /// `add w0, w1; w2`: a `;` where a comma goes, which ends the statement.
     fn cut_off(&mut self) -> Option<String> {
         let rest = from(self.raw, self.code.len()).trim_start().strip_prefix(';')?;
         let end = (self.code.len(), self.code.len());
@@ -753,17 +755,19 @@ impl<'a> Reader<'a> {
         }
         let at = self.raw.len() - rest.len();
         self.mark = Some((at - 1, at));
-        Some("A `;` opens a comment, so the line ends before it".to_string())
+        Some("A `;` ends the statement: a comma goes there".to_string())
     }
 
-    /// A name whose `define` puts nothing in its place: `define(i_r,, w19)`.
+    /// A name whose `define` puts nothing in its place: `define(i_r,, w19)` or
+    /// `define(i_r , w19)`.
     fn empty_name(&mut self) -> Option<String> {
         let nothing = |name: &&Name| {
             name.kind == Kind::Macro && name.body.is_empty() && name.line < self.line && self.find(name.text).is_some()
         };
         let &Name { text, line, .. } = self.names.iter().find(nothing)?;
         self.mark = self.find(text);
-        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes as in `define({text}, w19)`"))
+        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes as in `define({text}, w19)`, with one comma \
+                      and no blank before it"))
     }
 
     /// `mov x0, eval(16 + 8)`: a word of m4 that the server's m4 knows.
@@ -1059,7 +1063,7 @@ impl<'a> Reader<'a> {
         }
         // `b.lt vowel_;oop`: what is left of the word says little.
         if span.1 == self.code.len() && from(self.raw, span.1).starts_with(';') {
-            return format!("{opening}. A `;` opens a comment, so the line ends before it");
+            return format!("{opening}. A `;` ends the statement there");
         }
         let mut what = format!("{opening}. Did you mean ");
         for (i, (_, name, line)) in fit.iter().enumerate() {
@@ -1481,7 +1485,7 @@ mod tests {
         assert!(capital.what.contains("Did you mean `fp`, on line 1?"), "{}", capital.what);
         assert_eq!(capital.fix, None, "sp builds too");
         assert!(asked("fmov    f1, 1.0").ends_with("Did you mean `d1` or `s1`?"), "{}", asked("fmov    f1, 1.0"));
-        assert!(asked("nop\n        b       mai;n").ends_with("A `;` opens a comment, so the line ends before it."), "{}", asked("nop\n        b       mai;n"));
+        assert!(asked("nop\n        b       mai;n").ends_with("A `;` ends the statement there."), "{}", asked("nop\n        b       mai;n"));
         let gap = record(&format!("MAX = 8\n{HEAD}ret\n        .bss\nbuf:    .skip   ,AX\n"));
         assert_eq!(gap.fix, None, "{}", gap.what);
         assert_eq!(fix("bl      prinf").as_deref(), Some("printf"));
