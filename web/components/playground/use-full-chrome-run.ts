@@ -19,7 +19,6 @@ export function useFullChromeRun({
   argsText,
   assembleWithHistory,
   requestPane,
-  terminalOpen,
   requestTerminalRun,
   resetMachine,
   foregroundLive,
@@ -27,7 +26,6 @@ export function useFullChromeRun({
 }: Pick<FullChromeSurfaceProps, "emu" | "emuRef" | "source" | "extraFiles" | "argsText"> & {
   assembleWithHistory: FullChromeSurfaceProps["assemble"];
   requestPane: (pane: RightTab) => void;
-  terminalOpen: Drive["terminalOpen"];
   requestTerminalRun: Drive["requestTerminalRun"];
   resetMachine: Drive["resetMachine"];
   foregroundLive: Drive["foregroundLive"];
@@ -66,9 +64,7 @@ export function useFullChromeRun({
   // changed since the last assemble; only an unchanged program that paused
   // carries on. Assemble alone loads without running. In terminal mode a
   // loaded program is handed the pane: the tab switches, and the attach
-  // effect starts the drive once the pane's io registration lands. In the
-  // console's mode one that reads its keys there gets them back too, behind
-  // whatever tab the student has in front.
+  // effect starts the drive once the pane's io registration lands.
   const handleRun = useCallback(() => {
     if (emu.isAssembling || emu.isRunning) return;
     const loaded = loadedRef.current;
@@ -80,10 +76,13 @@ export function useFullChromeRun({
       void assembleAndRun();
       return;
     }
-    if (launchMode === "terminal") requestPane("term");
-    if (launchMode === "terminal" || (emu.wantsTerminal && terminalOpen)) requestTerminalRun();
-    else emu.run();
-  }, [emu, argsText, source, extraFiles, assembleAndRun, launchMode, requestPane, terminalOpen, requestTerminalRun]);
+    if (launchMode === "terminal") {
+      requestPane("term");
+      requestTerminalRun();
+      return;
+    }
+    emu.run();
+  }, [emu, argsText, source, extraFiles, assembleAndRun, launchMode, requestPane, requestTerminalRun]);
   const handleRunRef = useRef(handleRun);
   useEffect(() => {
     handleRunRef.current = handleRun;
