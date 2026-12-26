@@ -119,6 +119,10 @@ export async function build(
       lines.push(`  m4 ${name} > ${name.replace(/\.asm$/, ".s")}`);
       return null;
     }
+    if (name.endsWith(".c")) {
+      say(`${name}: there is no C compiler here. Build a program with C files on the course server`);
+      return null;
+    }
     const body = await ctx.readVfs(name);
     if (body !== undefined) return { name, body };
     say(ctx.built.has(name) ? `${name}: is machine code already, not a source file` : `${name}: no such file in vfs`);
