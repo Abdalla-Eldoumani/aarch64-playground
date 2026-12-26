@@ -14,21 +14,19 @@ const MIB = 1024 * 1024;
 function openTab({ staged = {} as Record<string, string>, readHome = async () => {}, room = 32 } = {}) {
   const onMachine = new Map<string, string>();
   const told: string[] = [];
-  const uploadVfsFile = vi.fn((name: string, data: Uint8Array, isCopy?: boolean) => {
-    // The machine refuses a copy once its program runs, and none is anything but one.
-    expect(isCopy).toBe(true);
-    if (onMachine.size < room) onMachine.set(name, new TextDecoder().decode(data));
+  const putFilesBack = vi.fn((files: [string, Uint8Array][]) => {
+    for (const [name, data] of files) if (onMachine.size < room) onMachine.set(name, new TextDecoder().decode(data));
   });
-  const files = keepWrittenFiles({ current: { uploadVfsFile } }, () => staged, readHome, (names) => told.push(names));
+  const files = keepWrittenFiles({ current: { putFilesBack } }, () => staged, readHome, (notKept) => told.push(notKept));
   const assemble = () => {
     onMachine.clear();
-    uploadVfsFile.mockClear();
-    files.putBack();
+    files.begin();
+    putFilesBack(files.files());
     return Object.fromEntries(onMachine);
   };
   return {
     ...files,
-    write: (name: string, text: string) => files.wrote([[name, bytes(text)]]),
+    write: (name: string, text: string, isOlder = false) => files.wrote([[name, bytes(text)]], isOlder),
     /** The files the next run finds beside the staged ones: the hub waits for `ready`, then the page puts them back. */
     nextRun: async () => {
       await files.ready();
@@ -36,8 +34,9 @@ function openTab({ staged = {} as Record<string, string>, readHome = async () =>
     },
     assemble,
     onMachine: () => Object.fromEntries(onMachine),
-    uploads: () => uploadVfsFile.mock.calls.length,
     notKept: () => told.at(-1),
+    /** The names in that note. */
+    lost: () => /^not kept for the next run: (.*?)\. /.exec(told.at(-1) ?? "")?.[1],
   };
 }
 
@@ -55,7 +54,6 @@ describe("the files programs write", () => {
     expect(await other.nextRun()).toEqual({});
     tab.write("best.sav", "7");
     expect(await tab.nextRun()).toEqual({ "best.sav": "7" });
-    expect(tab.uploads()).toBe(1);
     expect(await openTab().nextRun()).toEqual({ "best.sav": "7" });
     expect(await other.nextRun()).toEqual({ "best.sav": "7" });
   });
@@ -103,7 +101,8 @@ describe("the files programs write", () => {
     const waits = [10];
     installIdbStub(disk, () => sleep(waits.shift() ?? 1e9));
     const tab = openTab();
-    await vi.advanceTimersByTimeAsync(5);
+    await vi.advanceTimersByTimeAsync(10);
+    tab.assemble();
     tab.write("best.sav", "new");
     const run = tab.nextRun();
     await vi.advanceTimersByTimeAsync(1_000);
@@ -149,23 +148,23 @@ describe("the files programs write", () => {
     tab.write("16", "x");
     tab.write("1", "written again, so the newest");
     tab.write("17", "x");
-    expect(tab.notKept()).toBe("0, 2");
+    expect(tab.lost()).toBe("0, 2");
     const names = Object.keys(await tab.nextRun());
     expect(names).toHaveLength(16);
     expect(names).toContain("1");
     expect(names).not.toContain("0");
     expect(names).not.toContain("2");
-    expect(tab.notKept()).toBe("0, 2");
+    expect(tab.lost()).toBe("0, 2");
 
     // 1 MiB less one byte, then the last one: all the others go.
     const most = "y".repeat(MIB - 1);
     tab.write("large", most);
     tab.write("last", "z");
-    expect(tab.notKept()?.split(", ")).toHaveLength(16);
+    expect(tab.lost()?.split(", ")).toHaveLength(16);
     expect(Object.keys(await tab.nextRun()).sort()).toEqual(["large", "last"]);
     // One too large by itself stays as it was.
     tab.write("large", `${most}yy`);
-    expect(tab.notKept()).toBe("large");
+    expect(tab.lost()).toBe("large");
     expect(await tab.nextRun()).toEqual({ last: "z", large: most });
     // One that fits again before the run is over is not named.
     tab.write("large", `${most}yy`);
@@ -182,7 +181,7 @@ describe("the files programs write", () => {
     // Only the store knows of the others yet.
     expect(b.notKept()).toBe("");
     await b.ready();
-    expect(b.notKept()).toBe("0");
+    expect(b.lost()).toBe("0");
   });
 
   it("are put back newest first, so the one written last is there when the machine is nearly full", async () => {
@@ -221,6 +220,156 @@ describe("the files programs write", () => {
     const again = tab.nextRun();
     await vi.advanceTimersByTimeAsync(0);
     expect(await again).toEqual({ "best.sav": "7" });
+  });
+
+  it("stay as they were when a machine that shows an older moment writes to them, and the page hears so", async () => {
+    const tab = openTab({ staged: { "input.txt": "as uploaded" } });
+    tab.write("log.txt", "xxxxx");
+    await tab.nextRun();
+    tab.write("log.txt", "x", true);
+    tab.write("new.txt", "n", true);
+    tab.write("input.txt", "the student's, which no run keeps", true);
+    expect(tab.notKept()).toBe(
+      "not kept for the next run: log.txt, new.txt. Once a save or a bookmark is loaded, files stay as they were until the next assemble.",
+    );
+    expect(await tab.nextRun()).toEqual({ "log.txt": "xxxxx" });
+    expect(await openTab().nextRun()).toEqual({ "log.txt": "xxxxx" });
+  });
+
+  describe("with a store that answers after the run has begun", () => {
+    let answer = () => {};
+    let disk = new Map<string, unknown>();
+    const onDisk = () =>
+      Object.fromEntries(
+        [...((disk.get("written-files") ?? new Map()) as Map<string, Uint8Array>)].map(([name, data]) => [
+          name,
+          new TextDecoder().decode(data),
+        ]),
+      );
+    /** A page that opens on `files`, whose store answers nothing until `answer`. */
+    async function openLate(files: Record<string, string>) {
+      vi.useFakeTimers();
+      disk = new Map([["written-files", new Map(Object.entries(files).map(([name, text]) => [name, bytes(text)]))]]);
+      hold();
+      const tab = openTab();
+      expect(await firstRun(tab)).toEqual({});
+      return tab;
+    }
+    /** From here on the store answers nothing until `answer`. */
+    function hold() {
+      let isLate = true;
+      const wait: (() => void)[] = [];
+      answer = () => {
+        isLate = false;
+        wait.splice(0).forEach((go) => go());
+      };
+      installIdbStub(disk, () => (isLate ? new Promise((resolve) => wait.push(resolve)) : Promise.resolve()));
+    }
+    async function firstRun(tab: ReturnType<typeof openTab>) {
+      const run = tab.nextRun();
+      await vi.advanceTimersByTimeAsync(1_000);
+      return run;
+    }
+    const answered = async () => {
+      answer();
+      await vi.advanceTimersByTimeAsync(10);
+    };
+
+    it("never give way to what that run writes, then or later, and the page hears so", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      tab.write("log.txt", "x");
+      await answered();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx" });
+      expect(tab.notKept()).toBe(
+        "not kept for the next run: log.txt. The browser's storage answered after the program had started, and the file it has from an earlier run stays.",
+      );
+      tab.write("log.txt", "xx");
+      expect(tab.lost()).toBe("log.txt");
+      await tab.ready();
+      expect(await tab.nextRun()).toEqual({ "log.txt": "xxxxx" });
+      // That one had it, so what it writes is kept.
+      tab.write("log.txt", "xxxxxx");
+      await tab.ready();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxxx" });
+      expect(tab.notKept()).toBe("");
+    });
+
+    it("stay although the run first writes to them after the answer", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      await answered();
+      tab.write("log.txt", "x");
+      await tab.ready();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx" });
+    });
+
+    it("take in the files the store did not have, as they are written on", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      tab.write("new.txt", "n");
+      await answered();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx", "new.txt": "n" });
+      tab.write("new.txt", "nn");
+      await tab.ready();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx", "new.txt": "nn" });
+      expect(tab.notKept()).toBe("");
+    });
+
+    it("are for the next run what the last one left, until the store says otherwise", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      tab.write("log.txt", "x");
+      tab.write("new.txt", "n");
+      expect(await firstRun(tab)).toEqual({ "log.txt": "x", "new.txt": "n" });
+      tab.write("log.txt", "xx");
+      tab.write("new.txt", "nn");
+      await answered();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx", "new.txt": "nn" });
+    });
+
+    it("are written on by a run that did have them", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      await answered();
+      await tab.nextRun();
+      hold();
+      // The store is slow once more, but nothing has changed in it since.
+      expect(await firstRun(tab)).toEqual({ "log.txt": "xxxxx" });
+      tab.write("log.txt", "xxxxxx");
+      await answered();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxxx" });
+    });
+
+    it("stay when another tab wrote to them meanwhile", async () => {
+      const tab = await openLate({ "log.txt": "x" });
+      await answered();
+      await tab.nextRun();
+      hold();
+      expect(await firstRun(tab)).toEqual({ "log.txt": "x" });
+      disk.set("written-files", new Map([["log.txt", bytes("xxxxx")]]));
+      tab.write("log.txt", "xx");
+      await answered();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx" });
+    });
+
+    it("are gone when the student removed them, and the run's own then stays", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx", "best.sav": "7" });
+      tab.write("log.txt", "x");
+      tab.remove("log.txt");
+      tab.remove("best.sav");
+      tab.write("log.txt", "xx");
+      await answered();
+      expect(onDisk()).toEqual({ "log.txt": "xx" });
+    });
+
+    it("stay when the store failed at first", async () => {
+      vi.useFakeTimers();
+      disk = new Map([["written-files", new Map([["log.txt", bytes("xxxxx")]])]]);
+      const broken = { open: vi.fn(() => { throw new Error("not now"); }) };
+      (globalThis as Record<string, unknown>).indexedDB = broken;
+      const tab = openTab();
+      expect(await firstRun(tab)).toEqual({});
+      installIdbStub(disk);
+      tab.write("log.txt", "x");
+      await tab.ready();
+      expect(onDisk()).toEqual({ "log.txt": "xxxxx" });
+    });
   });
 
   it("start over when the store holds something else under the name", async () => {
