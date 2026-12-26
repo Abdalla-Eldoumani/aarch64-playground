@@ -767,8 +767,12 @@ impl<'a> Reader<'a> {
         };
         let &Name { text, line, .. } = self.names.iter().find(nothing)?;
         self.mark = self.find(text);
-        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes as in `define({text}, w19)`, with one comma \
-                      and no blank before it"))
+        // What follows the comma, up to the `)`, when that is one text.
+        let (_, value) = m4::strip_comment(self.written[line - 1]).split_once(',')?;
+        let value = value.trim_end().trim_start_matches(any_of(" \t,"));
+        let one = !value.contains(',') && value.bytes().any(|c| c.is_ascii_alphanumeric());
+        let example = if one { format!(" as in `define({text}, {value}`,") } else { String::new() };
+        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes{example} with one comma and no blank before it"))
     }
 
     /// `mov x0, eval(16 + 8)`: a word of m4 that the server's m4 knows.

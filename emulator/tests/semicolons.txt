@@ -189,3 +189,5 @@ code define(late, nop) ; zzq
 code undefine(`none')nop ; none
 -    undefine(`two')
 code nop ; zzq␤nop ; zzq
+code mov w0, 'a';zzq
+code mov w0, /* c␤ d */ #5 ; zzq
