@@ -2,12 +2,17 @@
 // touch (open, one store, get and put in a transaction), over a plain Map that
 // stands for the browser's disk: every tab of a test opens the same one. A
 // transaction runs alone and completes once its last request is answered.
-// `late` holds each open back; the answer counts the connections made, and the
-// ones still open.
+// `late` holds each open back, and a write that the store `refuses` ends its
+// transaction with nothing written, as a full disk does. The answer counts the
+// connections made, and the ones still open.
 
 type Handler = (() => void) | null;
 
-export function installIdbStub(disk: Map<string, unknown>, late = () => Promise.resolve()) {
+export function installIdbStub(
+  disk: Map<string, unknown>,
+  late = () => Promise.resolve(),
+  refuses = () => false,
+) {
   const connections = { made: 0, open: 0 };
   let queue: Array<() => Promise<void>> = [];
   let running = false;
@@ -20,6 +25,7 @@ export function installIdbStub(disk: Map<string, unknown>, late = () => Promise.
 
   const transaction = () => {
     const requests: Array<() => void> = [];
+    let isAborted = false;
     const ask = <T,>(answer: () => T) => {
       const request: { result: T | undefined; onsuccess: Handler; onerror: Handler } = {
         result: undefined,
@@ -40,7 +46,10 @@ export function installIdbStub(disk: Map<string, unknown>, late = () => Promise.
         get: (key: string) => ask(() => structuredClone(disk.get(key))),
         put: (value: unknown, key: string) => {
           const copy = structuredClone(value);
-          return ask(() => void disk.set(key, copy));
+          return ask(() => {
+            isAborted = refuses();
+            if (!isAborted) disk.set(key, copy);
+          });
         },
       }),
     };
@@ -49,7 +58,8 @@ export function installIdbStub(disk: Map<string, unknown>, late = () => Promise.
         next();
         await Promise.resolve();
       }
-      tx.oncomplete?.();
+      if (isAborted) tx.onabort?.();
+      else tx.oncomplete?.();
     });
     queueMicrotask(() => void pump());
     return tx;
