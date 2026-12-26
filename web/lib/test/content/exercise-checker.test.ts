@@ -131,6 +131,10 @@ describe("checkExercise structural assertions", () => {
     ["the frame's record", "stp     fp, lr, [sp, -16]!", false],
     ["registers saved in the frame", "stp x19, x20, [ fp, 16]", false],
     ["... by its number", "stp\tx19, x20, [x29, 16]", false],
+    ["... by another name", "define(frame, x29)\n    stp x19, x20, [frame, 16]", false],
+    ["... by a name for that name", "define(`frame', `fp')\ndefine(mine, frame)\n    stp x19, x20, [mine, 16]", false],
+    ["... by a name the assembler knows", "frame .req x29\n    stp x19, x20, [frame, 16]", false],
+    ["two through a pointer beside another name for fp", "define(frame, x29)\ndefine(base_r, x19)\n    stp w9, w10, [base_r]", true],
   ])("counts a stp beside str when it stores %s: %s", (_, line, expected) => {
     expect(uses("str or stp", `    ${line}\n    ret\n`)).toBe(expected);
     // Asked for alone, any stp will do: that is how an exercise asks for a frame.
