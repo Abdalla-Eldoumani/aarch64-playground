@@ -2,7 +2,7 @@
 
 import { useRef, type RefObject } from "react";
 import { parseArgs } from "@/lib/playground/args";
-import { planBreakpointRemap, sameWorkspace, type Workspace } from "@/lib/playground/file-map";
+import { MAIN_FILE, planBreakpointRemap, resolveLine, sameWorkspace, type Workspace } from "@/lib/playground/file-map";
 import type { OpenProgram } from "@/lib/playground/recent-programs";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
@@ -80,15 +80,18 @@ export function useSaves({
       return;
     }
     const { workspace } = program;
+    const { main, extras } = workspace;
+    // By name: the tabs can have changed since the assemble. Files that the
+    // terminal built together have no main.asm, so theirs is the one it stands in.
+    const tab = extras.findIndex((file) => file.name === extraFiles[activeFile]?.name);
     // The dots are on the lines of the text as it is now.
     const moved = planBreakpointRemap(emu.breakpoints, { main: source, extras: extraFiles }, workspace);
     const isTyped = JSON.stringify(parseArgs(argsText)) === JSON.stringify(program.args);
     pagesRef.current.set(name, {
       workspace,
-      open: openProgram(workspace.extras, workspace.main),
+      open: openProgram(extras, main),
       args: isTyped ? argsText : formatArgs(program.args),
-      // By name: the tabs can have changed since the assemble. Not found is main.asm's -1.
-      tab: workspace.extras.findIndex((file) => file.name === extraFiles[activeFile]?.name),
+      tab: tab === MAIN_FILE && !main ? resolveLine(emu.currentLine ?? 2, main, extras).file : tab,
       isAtStart: emu.stepCount === 0,
       breakpoints: [...emu.breakpoints].flatMap((line) => (moved ? (moved.get(line) ?? []) : line)),
       checks,
