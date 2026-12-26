@@ -22,6 +22,8 @@ const isNowhere = (open: OpenProgram, sites: OpenProgram[]): boolean =>
 export function useUnsavedNotice(
   source: string,
   files: SourceFile[],
+  /** New at every assemble, which stores the program where there is room by now. */
+  assembled: unknown,
   openProgram: () => OpenProgram,
   tell: () => void,
 ): void {
@@ -41,7 +43,7 @@ export function useUnsavedNotice(
   useEffect(() => {
     const timer = setTimeout(ask, AFTER_SAVE_MS);
     return () => clearTimeout(timer);
-  }, [source, files, ask]);
+  }, [source, files, assembled, ask]);
   useEffect(() => {
     document.addEventListener("visibilitychange", ask);
     return () => document.removeEventListener("visibilitychange", ask);
