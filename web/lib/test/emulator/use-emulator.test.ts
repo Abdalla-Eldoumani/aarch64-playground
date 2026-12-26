@@ -181,6 +181,7 @@ interface BackendCalls {
   loadState: string[];
   deleteState: string[];
   uploadVfsFile: Array<[string, Uint8Array]>;
+  putFilesBack: Array<Array<[string, Uint8Array]>>;
   readVfsFile: string[];
   deleteVfsFile: string[];
   resolveLabel: string[];
@@ -239,6 +240,7 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
     loadState: [],
     deleteState: [],
     uploadVfsFile: [],
+    putFilesBack: [],
     readVfsFile: [],
     deleteVfsFile: [],
     resolveLabel: [],
@@ -393,6 +395,10 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
     uploadVfsFile(path, data) {
       calls.uploadVfsFile.push([path, data]);
       return Promise.resolve(fire({ vfsFiles: [path] }));
+    },
+    putFilesBack(files) {
+      calls.putFilesBack.push(files);
+      return Promise.resolve(fire({ vfsFiles: files.map(([name]) => name) }));
     },
     readVfsFile(path) {
       calls.readVfsFile.push(path);
@@ -720,6 +726,54 @@ describe("useEmulator assemble", () => {
       });
       expect(result.current.programLoaded).toBe(true);
     }
+  });
+
+  it("says which files an older moment wrote, from a loaded save or a bookmark until the next program is loaded", async () => {
+    const fake = makeBackend({ runDeferred: true });
+    const { result } = await mountAssembled(fake);
+    const told: [string, boolean][] = [];
+    result.current.keptFilesRef.current = {
+      wrote: (files, isOlder) => files.forEach(([name]) => told.push([name, isOlder])),
+      ready: async () => {},
+    };
+    const writes = (name: string) => act(() => void fake.fire({ writtenFiles: [[name, new Uint8Array()]] }));
+    writes("run");
+    await act(async () => result.current.loadState("early"));
+    writes("save");
+    await act(async () => {
+      const done = result.current.assemble(HOSTED_SOURCE);
+      // What a run of the save wrote last comes while the next program is on its way.
+      fake.fire({ writtenFiles: [["last of the save", new Uint8Array()]] });
+      await done;
+    });
+    writes("next run");
+
+    const applySeeds = vi.fn(() => expect(result.current.activity).not.toBe("restoring"));
+    let restored: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      restored = result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }, applySeeds);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect([applySeeds.mock.calls.length, fake.calls.run]).toEqual([1, [55]]);
+    writes("replay");
+    await act(async () => {
+      fake.triggerRun();
+      await restored;
+    });
+    writes("bookmark");
+    await act(async () => void (await result.current.assemble(HOSTED_SOURCE)));
+    fake.cfg.loadStateOk = false;
+    await act(async () => result.current.loadState("ghost"));
+    writes("no such save");
+    expect(told).toEqual([
+      ["run", false],
+      ["save", true],
+      ["last of the save", true],
+      ["next run", false],
+      ["replay", true],
+      ["bookmark", true],
+      ["no such save", false],
+    ]);
   });
 
   it("leaves a machine that was reset meanwhile without a program", async () => {
@@ -2683,6 +2737,15 @@ describe("useEmulator backend passthroughs", () => {
     await waitFor(() => expect(result.current.stepCount).toBe(3));
     // The frames stepped after the save belong to a timeline that is gone.
     expect(result.current.replayFrames).toHaveLength(0);
+  });
+
+  it("putFilesBack hands the machine all the files in one message", async () => {
+    const fake = makeBackend();
+    const { result } = await mountLoaded(fake);
+    const files: [string, Uint8Array][] = [["a", new Uint8Array([1])], ["b", new Uint8Array()]];
+    act(() => result.current.putFilesBack(files));
+    expect(fake.calls.putFilesBack).toEqual([files]);
+    expect(result.current.vfsFiles).toEqual(["a", "b"]);
   });
 
   it("uploadVfsFile forwards path and data", async () => {
