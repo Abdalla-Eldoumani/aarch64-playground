@@ -8,7 +8,7 @@
 import init, { Emulator, memoryMap } from "@/lib/wasm/aarch64_emulator";
 import { readFrameLayout, readFrames, type FrameExports } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
-import { putFilesBack, takeWrittenFiles } from "@/lib/emulator/file-data";
+import { putFilesBack, takeRefusedFiles, takeWrittenFiles } from "@/lib/emulator/file-data";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
 import { untilItComes } from "@/lib/until-it-comes";
@@ -500,6 +500,7 @@ function snapshot(written = emulator ? takeWrittenFiles(emulator) : []): StateSn
     // and any pre-assemble snapshot run with no emulator.
     return emptyStateSnapshot(frame);
   }
+  const refused = takeRefusedFiles(emulator);
   const regs = emulator.get_all_registers() as {
     gpr: string[];
     sp: string;
@@ -570,6 +571,7 @@ function snapshot(written = emulator ? takeWrittenFiles(emulator) : []): StateSn
     ...(callCard ? { callCard } : {}),
     vfsFiles: emulator.list_vfs_files(),
     ...(written.length ? { writtenFiles: written } : {}),
+    ...(refused.length ? { refusedFiles: refused } : {}),
     savedStates: emulator.list_states(),
     wantsTerminal,
     externalCall,
