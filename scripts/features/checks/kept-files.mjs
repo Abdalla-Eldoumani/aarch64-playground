@@ -2,7 +2,6 @@
 import { has, is, until } from "../say.mjs";
 
 const NEW = { since: "2.11.0" };
-const NOT_SAVED = "so what you type is not saved. Export the program to keep it.";
 /** Adds an x to a file of its own, then prints what the file holds. */
 const tally = (file, print = "runs") => `// a tally in ${file}
         .bss
@@ -156,17 +155,41 @@ const storeIsLate = (page, ms) =>
       return seen;
     };
   }, ms);
-/** Fills what is left of the browser's storage for the site. */
-const fill = (page) =>
-  page.evaluate(() => {
-    for (let n = 1 << 21; n > 0; ) {
-      try {
-        localStorage.setItem(`fill ${n} ${Math.random()}`, "x".repeat(n));
-      } catch {
-        n >>= 1;
-      }
-    }
+/** From the next page on, the browser's store of files answers nothing until the page's `answer()`. */
+const storeWaits = (page) =>
+  page.addInitScript(() => {
+    const { open } = IDBFactory.prototype;
+    let waiting = [];
+    window.answer = () => {
+      waiting.forEach((go) => go());
+      waiting = null;
+    };
+    IDBFactory.prototype.open = function (...asked) {
+      const real = open.apply(this, asked);
+      if (!waiting) return real;
+      const seen = { get result() { return real.result; } };
+      real.onupgradeneeded = () => seen.onupgradeneeded?.();
+      real.onsuccess = () => (waiting ? waiting.push(() => seen.onsuccess?.()) : seen.onsuccess?.());
+      real.onerror = () => seen.onerror?.();
+      return seen;
+    };
   });
+/** The files the browser keeps, by name, asked once: a wait until they are right would miss a moment at which they are not. */
+const kept = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done, failed) => {
+        const opening = indexedDB.open("aarch64-playground", 1);
+        opening.onerror = failed;
+        opening.onsuccess = () => {
+          const read = opening.result.transaction("vfs").objectStore("vfs").get("written-files");
+          read.onsuccess = () => {
+            opening.result.close();
+            done(Object.fromEntries([...(read.result ?? [])].map(([name, data]) => [name, new TextDecoder().decode(data)])));
+          };
+        };
+      }),
+  );
 
 export default (check) => {
   /** Assembles and runs what is open, and waits for this many x. */
@@ -224,30 +247,71 @@ export default (check) => {
     }
   });
 
-  check("a full store that does not take what is typed says so once", { ...NEW, open: { source: tally("a.txt") } }, async ({ page, where }) => {
-    await page.waitForTimeout(800);
-    await fill(page);
-    const said = page.getByText(NOT_SAVED);
-    await where.caretOn(page, 1);
-    await where.insert(page, `// ${"typed ".repeat(20)}\n`);
-    await until(() => said.count(), (n) => n === 1, "the notice", "one");
-    await page.waitForTimeout(6000);
-    await where.insert(page, "// more\n");
-    await page.waitForTimeout(1500);
-    await is(() => said.count(), 0, "the notice, after more typing");
+  for (const [thread, stored] of [["a worker", undefined], ["no worker", { "aarch64-playground:backend": "main" }]]) {
+    check(`a save or a bookmark that is loaded leaves the files as the last run left them, with ${thread}`, { ...NEW, stored, open: { source: tally("log.txt") } }, async ({ page, where }) => {
+      const stays = async (n, after) => {
+        await page.waitForTimeout(800);
+        const now = (await kept(page))["log.txt"];
+        if (now !== "x".repeat(n)) throw new Error(`${after}: wanted ${n} x in the file, got ${now}`);
+      };
+      await where.press(page, "assemble");
+      await where.press(page, "step");
+      await is(() => where.steps(page), 1, "a step");
+      await where.saveState(page, "the save");
+      await where.bookmark(page, "the early one");
+      await where.press(page, "run");
+      await is(() => where.output(page), "runs: x\n", "run 1");
+      for (const n of [2, 3, 4, 5]) await runs(page, where, n);
+      const end = await where.steps(page);
+      await where.bookmark(page, "the end");
+      await stays(5, "five runs");
+
+      await where.openState(page, "the end");
+      await is(() => where.steps(page), end, "the steps of the bookmark");
+      await stays(5, "the bookmark loaded, and nothing pressed after it");
+      await has(() => where.said(page), `restored the end (step ${end}), with the files as they are now`, "what the page says of it");
+      await runs(page, where, 6);
+
+      for (const [n, name] of [[6, "the save"], [7, "the early one"]]) {
+        await where.openState(page, name);
+        await is(() => where.steps(page), 1, `the steps of ${name}`);
+        await where.press(page, "step");
+        await stays(n, `${name} loaded, and one step on`);
+        await where.press(page, "run");
+        await has(() => where.consoleText(page), "not kept for the next run: log.txt. Once a save or a bookmark is loaded, files stay as they were", "the note");
+        await stays(n, `${name} loaded, and run on`);
+        await runs(page, where, n + 1);
+      }
+    });
+  }
+
+  check("a bookmark's program finds the student's own files again", { ...NEW, open: { source: tally("mine.txt") } }, async ({ page, where }) => {
+    await where.uploadFile(page, { name: "mine.txt", mimeType: "text/plain", buffer: Buffer.from("mine") });
+    await has(() => where.consoleText(page), "mine.txt", "the file in the console");
+    await where.press(page, "assemble");
+    await where.press(page, "run");
+    await is(() => where.output(page), "runs: minex\n", "what the run reads");
+    const end = await where.steps(page);
+    await where.bookmark(page, "the end");
+    await where.clearConsole(page);
+    await where.openState(page, "the end");
+    await is(() => where.steps(page), end, "the steps of the bookmark");
+    await is(() => where.output(page), "runs: minex\n", "what the bookmark's program reads");
   });
 
-  check("a program opened into a full store says so once it is typed in, and not before", { ...NEW, open: { source: tally("a.txt") } }, async ({ page, open, where }) => {
-    await page.waitForTimeout(800);
-    await fill(page);
-    page.on("dialog", (asked) => asked.accept());
-    await open({ source: `${tally("b.txt")}// ${"opened ".repeat(60)}\n` });
-    const said = page.getByText(NOT_SAVED);
-    await page.waitForTimeout(1500);
-    await is(() => said.count(), 0, "the notice, before any typing");
-    await where.caretOn(page, 1);
-    await where.insert(page, `// ${"typed ".repeat(20)}\n`);
-    await until(() => said.count(), (n) => n === 1, "the notice", "one");
+  check("a store that answers after the run has begun loses no file, and the console says what is not kept", { ...NEW, open: { source: tally("late.txt") } }, async ({ page, where }) => {
+    for (const n of [1, 2, 3]) await runs(page, where, n);
+    await page.waitForTimeout(500);
+    await storeWaits(page);
+    await page.reload();
+    await where.ready(page);
+    // It waits a second for the store, and then begins without the file.
+    await runs(page, where, 1);
+    await page.evaluate(() => window.answer());
+    await has(() => where.consoleText(page), "not kept for the next run: late.txt. The browser's storage answered after the program had started", "the note");
+    await runs(page, where, 4);
+    await runs(page, where, 5);
+    await is(async () => (await kept(page))["late.txt"], "xxxxx", "the file in the browser's storage");
   });
 
   check("the console names a file that is not kept, and how to remove one that is", { ...NEW, open: { source: seventeen } }, async ({ page, where }) => {
