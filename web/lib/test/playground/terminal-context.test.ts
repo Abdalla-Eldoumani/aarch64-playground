@@ -31,7 +31,7 @@ function setup(
     stageVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
     driveForeground: vi.fn(async () => 0),
-    executables: new Map<string, string>(),
+    built: new Map(),
     ...depOverrides,
   };
   return { hub, deps, ctx: createTerminalContext(deps) };
@@ -405,13 +405,13 @@ describe("gcc's assemble channel", () => {
 
 describe("the context itself", () => {
   it("starts with an empty scratch vfs and shares the caller's executables map", () => {
-    const executables = new Map<string, string>([["prog", SOURCE]]);
-    const { deps, ctx } = setup({}, { executables });
+    const built = new Map([["prog", { files: [{ name: "prog.s", body: SOURCE }], plain: null }]]);
+    const { deps, ctx } = setup({}, { built });
     expect(ctx.vfs.size).toBe(0);
     // `gcc -o name` writes this registry and `./name` reads it, so it has to
     // outlive every per-snapshot context rebuild.
-    expect(ctx.executables).toBe(executables);
-    expect(createTerminalContext(deps).executables).toBe(executables);
+    expect(ctx.built).toBe(built);
+    expect(createTerminalContext(deps).built).toBe(built);
   });
 
   it("reads through the ref, so a rebuilt hub is visible to an old context", async () => {
@@ -424,7 +424,7 @@ describe("the context itself", () => {
       stageVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
       driveForeground: vi.fn(async () => null),
-      executables: new Map<string, string>(),
+      built: new Map(),
     });
     machine.current = makeHub({ pc: 0x400040 });
     expect(ctx.pcAddress()).toBe(0x400040);
