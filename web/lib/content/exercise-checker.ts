@@ -244,17 +244,25 @@ function hasInstruction(text: string, mnemonic: string): boolean {
   return standaloneTokenRegex(token).test(instructionText(text).replace(/[ \t]+/g, " "));
 }
 
-/** A `stp` to sp or fp: a frame's record, or registers saved in a frame. */
-const FRAME_PAIR = /\bstp\b[^[\n]*\[\s*(?:sp|fp|x29)\b[^;\n]*/gi;
+/** `define(name, value)`, quoted or not, or `name .req value`. */
+const GIVEN_NAME = /\bdefine\(\s*`?(\w+)'?\s*,\s*`?(\w+)|^\s*(\w+)\s+\.req\s+(\w+)/gm;
+
+/** A `stp` to sp or the frame pointer, by any name `source` gives them: a frame's record, or registers saved in a frame. */
+function framePair(source: string): RegExp {
+  const names = ["sp", "fp", "x29"];
+  for (const m of source.matchAll(GIVEN_NAME)) if (names.includes(m[2] ?? m[4])) names.push(m[1] ?? m[3]);
+  return new RegExp(`\\bstp\\b[^[\\n]*\\[\\s*(?:${names.join("|")})\\b[^;\\n]*`, "gi");
+}
 
 /**
- * Whether the text has the instruction a rule asks for, or one of those that
- * do the same work, as in "str or stp". Every frame is pushed with a `stp`, so
- * beside another name only one that stores through a pointer counts.
+ * Whether the text, a part of `source`, has the instruction a rule asks for, or
+ * one of those that do the same work, as in "str or stp". Every frame is pushed
+ * with a `stp`, so beside another name only one that stores through a pointer
+ * counts.
  */
-function usesInstruction(text: string, mnemonic: string): boolean {
+function usesInstruction(text: string, mnemonic: string, source: string): boolean {
   const names = mnemonic.split(" or ");
-  const code = names.length > 1 ? text.replace(FRAME_PAIR, "") : text;
+  const code = names.length > 1 ? text.replace(framePair(source), "") : text;
   return names.some((name) => hasInstruction(code, name));
 }
 
@@ -264,7 +272,7 @@ function evaluateStructural(assertion: StructuralAssertion, strippedSource: stri
   if (scope === null) return { assertion, pass: false, scopeMissing: true };
   switch (assertion.kind) {
     case "uses-instruction":
-      return { assertion, pass: usesInstruction(scope, assertion.mnemonic) };
+      return { assertion, pass: usesInstruction(scope, assertion.mnemonic, strippedSource) };
     case "forbids-instruction": {
       const found = assertion.mnemonics.find((m) => hasInstruction(scope, m));
       return found === undefined ? { assertion, pass: true } : { assertion, pass: false, found };
