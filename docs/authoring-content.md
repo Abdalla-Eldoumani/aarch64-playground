@@ -234,7 +234,7 @@ frame drawing counts on neither side.
 
 `/practice` sends the browser one short row per exercise: the title, slug,
 order, topic, difficulty, variant, and that summary. `npm run size` fails
-once those rows pass 16 kB. With 139 exercises they measure about 15.7 kB:
+once those rows pass 16 kB. With 139 exercises they measure about 15.9 kB:
 the payload carries the build's random id, which moves the compressed size
 a little from one build to the next. So keep a prompt's first line short. If
 a new exercise still pushes the rows over the limit, say so in the pull
@@ -290,7 +290,11 @@ broken program the reader fixes) add:
 useful for requiring an approach or ruling out a shortcut:
 
 - `{ "kind": "uses-instruction", "mnemonic": "sub" }`: the source must use an
-  instruction. The mnemonic may carry its operand, as in `"bl fact"`.
+  instruction. The mnemonic may carry its operand, as in `"bl fact"`, and
+  name others that do the same work, as in `"sub or subs"`. Do that unless
+  the prompt asks for the one instruction: a right answer must pass. In
+  `"str or stp"` a `stp` to `sp` or `fp` does not count, since every frame
+  has one.
 - `{ "kind": "forbids-instruction", "mnemonics": ["mul", "madd"] }`: none of
   these may appear. Each entry is matched as a whole word, so it can also
   name a register such as `x19`.
