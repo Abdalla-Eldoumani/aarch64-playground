@@ -110,7 +110,6 @@ export function tokenizeLines(lines: readonly string[], commentIn?: string): Tok
   });
 }
 
-
 /** Per-kind Tailwind classes; colors read the per-theme `--syntax-*` tokens. */
 export const KIND_CLASS: Record<TokenKind, string> = {
   keyword: "font-bold text-[var(--syntax-keyword)]",
