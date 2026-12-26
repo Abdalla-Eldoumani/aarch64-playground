@@ -21,15 +21,22 @@ function makeMachine(): WorkingSetMachine {
   return {
     pushStdin: vi.fn(),
     uploadVfsFile: vi.fn(),
+    putFilesBack: vi.fn(),
     deleteVfsFile: vi.fn(async () => true),
   };
 }
 
-/** Names and bodies delivered to the machine, in call order. */
+/** Names and bodies delivered to the machine: what went back on it, then what the student put there. */
 function uploads(machine: WorkingSetMachine): Array<[string, string]> {
-  return vi
-    .mocked(machine.uploadVfsFile)
-    .mock.calls.map(([name, data]) => [name, new TextDecoder().decode(data)]);
+  const back = vi.mocked(machine.putFilesBack).mock.calls.flatMap(([files]) => files);
+  return [...back, ...vi.mocked(machine.uploadVfsFile).mock.calls].map(([name, data]) => [
+    name,
+    new TextDecoder().decode(data),
+  ]);
+}
+function forgetUploads(machine: WorkingSetMachine): void {
+  vi.mocked(machine.putFilesBack).mockClear();
+  vi.mocked(machine.uploadVfsFile).mockClear();
 }
 
 function setup(opts: {
@@ -98,16 +105,32 @@ describe("the stdin seed", () => {
 });
 
 describe("the files programs wrote", () => {
-  it("go back beside the student's at every assemble and load, and with a removal", async () => {
-    const { set } = setup({ isHome: true });
-    const written = { putBack: vi.fn(), remove: vi.fn(), isThisRuns: () => false };
-    set().writtenRef.current = written;
-    set().applySeeds();
-    expect(written.putBack).toHaveBeenCalledTimes(1);
+  it("go back beside the student's at every assemble and load, all in one message", () => {
+    const { machine, set } = setup({ isHome: true });
+    const files = (): [string, Uint8Array][] => [["best.sav", new Uint8Array([7])], ["log.txt", new Uint8Array()]];
+    const begin = vi.fn();
+    set().writtenRef.current = { files, begin, remove: vi.fn(), isThisRuns: () => false };
+    act(() => set().stageVfsFile("mine.txt", "1"));
+    act(() => set().applySeeds());
+    // A load begins no run: what the one before it wrote last is still on its way.
     act(() => set().seedFromPayload({}));
-    expect(written.putBack).toHaveBeenCalledTimes(2);
-    await act(async () => void (await set().removeVfsFile("best.sav")));
-    expect(written.remove).toHaveBeenCalledWith("best.sav");
+    expect(begin).toHaveBeenCalledTimes(1);
+    const names = vi.mocked(machine.putFilesBack).mock.calls.map(([files]) => files.map(([name]) => name));
+    expect(names).toEqual([["mine.txt", "best.sav", "log.txt"], ["mine.txt", "best.sav", "log.txt"]]);
+  });
+
+  it("are gone with a removal once the machine has answered it, when all that was written before has come", async () => {
+    const { machine, set } = setup({ isHome: true });
+    let answer = (_: boolean) => {};
+    vi.mocked(machine.deleteVfsFile).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const remove = vi.fn();
+    set().writtenRef.current = { files: () => [], begin: vi.fn(), remove, isThisRuns: () => false };
+    const removed = set().removeVfsFile("best.sav");
+    await Promise.resolve();
+    expect(remove).not.toHaveBeenCalled();
+    answer(true);
+    expect(await removed).toBe(true);
+    expect(remove).toHaveBeenCalledWith("best.sav");
     // The checks run on what the student put there.
     expect(set().workingFiles()).toEqual({});
   });
@@ -126,7 +149,7 @@ describe("a program handoff's files", () => {
     expect(delivered).toContainEqual(["numbers.txt", "1 2 3\n"]);
     expect(delivered).toContainEqual(["mine.txt", "fixture wins"]);
     // The merged map, not just the payload, is what a later assemble restores.
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine).sort()).toEqual([
       ["mine.txt", "fixture wins"],
@@ -139,7 +162,7 @@ describe("a program handoff's files", () => {
     const { machine, set } = setup({ isHome: false });
     act(() => set().stageVfsFile("leftover.txt", "from the last figure"));
     act(() => set().seedFromPayload({ vfs: { "figure.txt": "only me" } }));
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine)).toEqual([["figure.txt", "only me"]]);
   });
@@ -167,15 +190,16 @@ describe("a running program's files", () => {
   it("are the machine's to refuse for every copy the page held, and the student's to replace", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({ "stored.txt": "1" }));
     const { machine, set } = setup({ isHome: true });
-    const isCopy = () => vi.mocked(machine.uploadVfsFile).mock.calls.map((call) => call[2] === true);
     // Read back late, at a load, and after an assemble.
     await set().readHome();
     act(() => set().seedFromPayload({ vfs: { "input.txt": "2" } }));
     act(() => set().applySeeds());
-    expect(isCopy()).toEqual([true, true, true, true, true]);
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    expect(uploads(machine)).toHaveLength(5);
+    expect(machine.uploadVfsFile).not.toHaveBeenCalled();
+    forgetUploads(machine);
     act(() => set().stageVfsFile("input.txt", "3"));
-    expect(isCopy()).toEqual([false]);
+    expect(machine.uploadVfsFile).toHaveBeenCalledTimes(1);
+    expect(machine.putFilesBack).not.toHaveBeenCalled();
   });
 });
 
@@ -184,7 +208,7 @@ describe("the user write paths", () => {
     const { machine, set } = setup({ isHome: true });
     act(() => set().stageVfsFile("lab5.s", "mov x0, 0\n"));
     expect(uploads(machine)).toEqual([["lab5.s", "mov x0, 0\n"]]);
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine)).toEqual([["lab5.s", "mov x0, 0\n"]]);
   });
@@ -194,7 +218,7 @@ describe("the user write paths", () => {
     const bytes = new TextEncoder().encode("binary-ish\n");
     act(() => set().stageVfsFile("data.bin", bytes));
     expect(vi.mocked(machine.uploadVfsFile).mock.calls[0][1]).toBe(bytes);
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine)).toEqual([["data.bin", "binary-ish\n"]]);
   });
@@ -209,7 +233,7 @@ describe("the user write paths", () => {
     });
     expect(removed).toBe(true);
     expect(machine.deleteVfsFile).toHaveBeenCalledWith("a.txt");
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine)).toEqual([["b.txt", "2"]]);
   });
@@ -293,7 +317,7 @@ describe("rehydrating the home directory", () => {
     // The link's fixtures land before the store's read resolves.
     act(() => set().seedFromPayload({ vfs: { "shared.txt": "the link's copy" } }));
     await waitFor(() => expect(uploads(machine)).toContainEqual(["old.txt", "still here"]));
-    vi.mocked(machine.uploadVfsFile).mockClear();
+    forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine).sort()).toEqual([
       ["old.txt", "still here"],
@@ -331,12 +355,12 @@ describe("rehydrating the home directory", () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({}));
     const empty = setup({ isHome: true });
     await waitFor(() => expect(persistMock.loadPersistedVfs).toHaveBeenCalled());
-    expect(empty.machine.uploadVfsFile).not.toHaveBeenCalled();
+    expect(uploads(empty.machine)).toEqual([]);
 
     persistMock.loadPersistedVfs.mockImplementation(async () => null);
     const unavailable = setup({ isHome: true });
     await waitFor(() => expect(persistMock.loadPersistedVfs).toHaveBeenCalledTimes(2));
-    expect(unavailable.machine.uploadVfsFile).not.toHaveBeenCalled();
+    expect(uploads(unavailable.machine)).toEqual([]);
   });
 
   it("never reads the store from a sandbox surface", async () => {
