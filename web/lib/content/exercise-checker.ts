@@ -12,6 +12,7 @@ import type {
   StructuralAssertion,
 } from "@/lib/content/exercise-schema";
 import { escapeRegExp } from "@/lib/asm/escape-regexp";
+import { statementsOn } from "@/lib/asm/without-comment";
 
 /**
  * The structural subset of the embed's `EmbeddableState` the checker reads.
@@ -67,16 +68,18 @@ const STRING_LITERAL = /"(?:[^"\\\n]|\\.)*"/.source;
  * Strip AArch64 comments so structural checks see only real code. One
  * left-to-right pass: a `//` inside a string stays text, and a `//` inside a
  * block comment goes with the block. A `#` opens a comment only where nothing
- * but labels stands before it on its line.
+ * but labels stands before it on its line. Then each statement gets a line of
+ * its own, and a note after a `;` goes.
  */
 function stripComments(source: string): string {
   const pieces = new RegExp(
     `(${STRING_LITERAL})|^((?:[ \\t]*[\\w.$]+[ \\t]*:)*[ \\t]*)#[^\\n]*|/\\*[\\s\\S]*?\\*/|//[^\\n]*`,
     "gm",
   );
-  return source.replace(pieces, (match, literal?: string, labels?: string) =>
+  const code = source.replace(pieces, (match, literal?: string, labels?: string) =>
     literal ?? labels ?? (match.startsWith("/*") ? " " : ""),
   );
+  return code.split("\n").flatMap(statementsOn).join("\n");
 }
 
 /**
