@@ -639,6 +639,18 @@ server: ERROR: end of file in argument list
 16:17 `sum_r`
 `sum_r` stands for nothing: look at its `define` on line 3, which goes as in `define(sum_r, w19)`, with one comma and no blank before it.
 
+# a semicolon in a define
+- define(sum_r, w19)
++ define(sum_r, w19 ; the sum)
+3:1 `define`
+The line ends at the `;` here, before the `)` of the `define`: put the comment after the `)`, with `//`.
+
+# a semicolon for the comma of a define
+- define(sum_r, w19)
++ define(sum_r; w19)
+3:1 `define`
+A comma goes between the name of a `define` and what it stands for, as in `define(sum_r, w19)`.
+
 # define with a blank before its comma
 - define(sum_r, w19)
 + define(sum_r , w19)
