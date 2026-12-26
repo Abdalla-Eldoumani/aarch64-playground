@@ -584,6 +584,19 @@ pub struct FrameView {
 /// and the hidden-run check grow with depth, which is why this runs per
 /// snapshot and never per step.
 pub fn frame_view(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
+    view(cpu, layout, true)
+}
+
+/// `frame_view` for a run that looks at every call and return, without the
+/// parts that cost the most and only the drawing needs: no chain walk
+/// (`chain_ok` false), no `hidden_entry`, an empty call tree, and of the waiting
+/// calls it draws only main, main's own call and those with something to tell: sp
+/// off a multiple of 16 or a saved word written over. The rest count as hidden.
+pub fn frame_rows(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
+    view(cpu, layout, false)
+}
+
+fn view(cpu: &Cpu, layout: &FrameLayout, whole: bool) -> FrameView {
     let stack = cpu.call_stack();
     let acts = stack.activations();
     let regs = cpu.regs.snapshot();
@@ -593,10 +606,11 @@ pub fn frame_view(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
     let first_shown = 1 + hidden;
     let hidden_run = acts.get(1..first_shown).unwrap_or_default();
     let hidden_entry = match hidden_run.first() {
-        Some(a) if hidden_run.iter().all(|b| b.entry == a.entry) => a.entry,
+        Some(a) if whole && hidden_run.iter().all(|b| b.entry == a.entry) => a.entry,
         _ => 0,
     };
-    let shown = (0..n.min(1)).chain(first_shown..n);
+    let tells = |a: &Activation| !a.sp_entry.is_multiple_of(16) || a.fp_hit.step != 0 || a.lr_hit.step != 0;
+    let shown = (0..n.min(1)).chain(first_shown..n).filter(|&i| whole || i < 2 || i + 1 == n || tells(&acts[i]));
     let frames: Vec<Frame> = shown
         .map(|i| {
             let a = acts[i];
@@ -642,22 +656,22 @@ pub fn frame_view(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
             }
         })
         .collect();
+    let tree = if whole { stack.tree.clone() } else { CallTree::default() };
     FrameView {
         step: cpu.steps_taken(),
         uncounted: stack.uncounted,
-        hidden,
+        hidden: n - frames.len(),
         hidden_entry,
-        chain_ok: chain_matches(stack, &regs, &cpu.mem),
+        chain_ok: whole && chain_matches(stack, &regs, &cpu.mem),
         bad_return: stack.bad_return,
         frames,
         leftovers: cpu.regs.callee_leftovers(),
-        tree: stack.tree.clone(),
-        arg_widths: stack
-            .tree
+        arg_widths: tree
             .nodes()
             .iter()
             .map(|n| layout.function_at(n.entry).filter(|f| f.entry == n.entry).map_or(0, |f| f.arg_width))
             .collect(),
+        tree,
         x0_width: cpu.regs.write_width(0),
     }
 }

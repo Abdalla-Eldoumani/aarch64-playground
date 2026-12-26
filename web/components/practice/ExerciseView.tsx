@@ -7,7 +7,7 @@
  * a reference solution.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { buildShareHash } from "@/lib/playground/share";
 import { parseArgs } from "@/lib/playground/args";
 import type {
@@ -224,6 +224,8 @@ type HiddenState =
 /** A register the whole program uses as one variable, and the note that says so. */
 type SharedRegister = [register: number, note: string];
 
+const NOTHING_SHARED: readonly number[] = [];
+
 /**
  * Every hidden case graded, and the registers the program shares between its
  * functions. Those are told only when every case passes: a function that
@@ -233,6 +235,7 @@ type SharedRegister = [register: number, note: string];
 async function runHiddenCases(
   source: string,
   cases: HiddenCase[],
+  signal: AbortSignal,
 ): Promise<{ checks: HiddenCaseCheck[]; shared: SharedRegister[] }> {
   const [{ runHeadless, withHeadlessMachine }, { checkHiddenCase, frameNoteText }] = await Promise.all([
     import("@/lib/emulator/headless-run"),
@@ -242,7 +245,7 @@ async function runHiddenCases(
     const checks: HiddenCaseCheck[] = [];
     const shared = new Map<number, string>();
     for (const testCase of cases) {
-      const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin, {}, true);
+      const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin, {}, true, undefined, signal);
       checks.push(checkHiddenCase(testCase, outcome));
       for (const note of outcome.frameNotes) {
         const { register } = note;
@@ -293,6 +296,8 @@ export function ExerciseView({
   // What the student typed and no save has taken yet.
   const typedRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The registers the last check found this source sharing: another source may lose the same ones.
+  const [sharedNow, setSharedNow] = useState(NOTHING_SHARED);
 
   const persist = useCallback(
     (next: string) => {
@@ -311,6 +316,7 @@ export function ExerciseView({
   // this view would re-render the prompt and the whole specification table.
   const handleSourceChange = useCallback(
     (next: string, typed: boolean) => {
+      setSharedNow(NOTHING_SHARED);
       if (typed) typedRef.current = next;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
@@ -339,16 +345,26 @@ export function ExerciseView({
   }, [exercise.slug, exercise.starter]);
 
   const [hidden, setHidden] = useState<HiddenState>({ status: "idle" });
-  const hiddenBusyRef = useRef(false);
   const hiddenCases = exercise.hiddenCases ?? [];
   const resultsRef = useRef<HTMLDivElement>(null);
   // Bumped by every check press, so the panel scrolls into view only in
   // answer to one, never on a render of its own.
   const [checkCount, setCheckCount] = useState(0);
+  // Where the page was last sent, how near it has come, and whether the
+  // student has scrolled since the press.
+  const viewRef = useRef({ goal: 0, near: 0, moved: false });
 
-  const handleCheck = (snapshot: EmbeddableState): void => {
-    // A second press while the hidden cases run would share their machine.
-    if (hiddenBusyRef.current) return;
+  const handleCheckStart = (signal: AbortSignal): void => {
+    viewRef.current = { goal: window.scrollY, near: 0, moved: false };
+    // Ended before its verdict: the page is as it was before any check. The
+    // hidden inputs show only below a result.
+    signal.addEventListener("abort", () => {
+      setResult(null);
+      setSharedNow(NOTHING_SHARED);
+    });
+  };
+
+  const handleCheck = async (snapshot: EmbeddableState, signal: AbortSignal): Promise<void> => {
     // Read the LIVE editor source so structural checks run on what the student
     // wrote, falling back to the starter before the embed has registered.
     const source = embedRef.current?.getSource() ?? exercise.starter;
@@ -365,26 +381,53 @@ export function ExerciseView({
       setHidden({ status: "waiting" });
       return;
     }
-    hiddenBusyRef.current = true;
     setHidden({ status: "running" });
-    runHiddenCases(source, hiddenCases)
-      .then(({ checks, shared }) => {
-        setHidden({ status: "done", checks, shared });
-        setCheckCount((n) => n + 1);
-        if (checks.every((check) => check.pass)) markSolved(exercise.slug);
-      })
-      .catch(() => setHidden({ status: "failed" }))
-      .finally(() => {
-        hiddenBusyRef.current = false;
-      });
+    try {
+      const { checks, shared } = await runHiddenCases(source, hiddenCases, signal);
+      if (signal.aborted) return;
+      setHidden({ status: "done", checks, shared });
+      setSharedNow(shared.map(([register]) => register));
+      setCheckCount((n) => n + 1);
+      if (checks.every((check) => check.pass)) markSolved(exercise.slug);
+    } catch {
+      if (!signal.aborted) setHidden({ status: "failed" });
+    }
   };
 
   useEffect(() => {
-    if (checkCount === 0) return;
+    const onScroll = (): void => {
+      const view = viewRef.current;
+      const off = Math.abs(window.scrollY - view.goal);
+      // On its way there the page only comes nearer: any other move is the student's.
+      if (off > view.near + 1) view.moved = true;
+      view.near = Math.min(view.near, off);
+    };
+    // Safari goes on its way there through a turn of the wheel, which then moves nothing.
+    const onWheel = (): void => {
+      if (viewRef.current.near > 1) viewRef.current.moved = true;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+
+  // Before the next scroll event, which a page grown shorter can bring by itself.
+  useLayoutEffect(() => {
     const panel = resultsRef.current;
-    if (panel && typeof panel.scrollIntoView === "function") {
-      panel.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-    }
+    const view = viewRef.current;
+    if (checkCount === 0 || view.moved || typeof panel?.scrollIntoView !== "function") return;
+    const from = window.scrollY;
+    // Straight there first, which tells where that is.
+    panel.scrollIntoView({ block: "nearest", behavior: "instant" });
+    view.goal = window.scrollY;
+    view.near = 0;
+    if (view.goal === from || prefersReducedMotion()) return;
+    window.scrollTo({ top: from, behavior: "instant" });
+    view.near = Math.abs(view.goal - from);
+    panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [checkCount]);
 
   const hiddenChecks = hidden.status === "done" ? hidden.checks : [];
@@ -467,8 +510,9 @@ export function ExerciseView({
             showArgs={Boolean(exercise.args)}
             readOnly={false}
             onSourceChange={handleSourceChange}
+            onCheckStart={handleCheckStart}
             onCheck={handleCheck}
-            sharedRegisters={shared.map(([register]) => register)}
+            sharedRegisters={sharedNow}
           />
         </div>
 

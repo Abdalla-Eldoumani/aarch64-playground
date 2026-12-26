@@ -13,6 +13,7 @@ import type { FrameNote, HiddenRunOutcome } from "@/lib/content/exercise-checker
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { parseLineMap, pcToSourceLineFromMap } from "@/lib/emulator/line-map";
 import { serverLast } from "@/lib/emulator/mistake";
+import { CHUNK_STEPS, yieldToEventLoop } from "@/lib/emulator/run-loop";
 import { sharedRegisters } from "@/lib/emulator/shared-registers";
 import { decodeFrameLayout, decodeFrames, hex, type FrameRow } from "@/lib/emulator/stack-frames";
 import type { Workspace } from "@/lib/playground/file-map";
@@ -35,6 +36,7 @@ export type HeadlessMachine = Pick<
   | "setRegister"
   | "getMemoryRange"
   | "frames"
+  | "frameRows"
   | "frameLayout"
   | "getLineMap"
   | "setBreakpoint"
@@ -78,8 +80,9 @@ export function withHeadlessMachine<T>(use: (machine: HeadlessMachine) => Promis
  */
 export const HEADLESS_STEP_BUDGET = 5_000_000;
 
-/** Steps per slice; the run yields between slices so the page keeps painting. */
-const SLICE_STEPS = 250_000;
+/** How long the runs hold the page before it gets a turn, and when it last had one: a check makes many short runs. */
+const TURN_MS = 16;
+let lastTurn = 0;
 
 /**
  * Bytes checked above main's entry sp. That is the caller's frame on real
@@ -87,23 +90,20 @@ const SLICE_STEPS = 250_000;
  */
 const FRAME_GUARD_BYTES = 64;
 
-function nextTask(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
 
 /**
  * Stops one run's frame checks take: function entries, rets and returns, and
- * also slice ends, sleeps, the fault that ends a run and the halt, since the
- * run reads the call stack after every slice.
+ * also sleeps, the fault that ends a run, the halt, and every `STEPS_A_STOP`
+ * steps without one of these.
  *
  * shortcut: a long run is checked only in part: past these stops the rest of
  * the run goes unchecked; raise this if an exercise ever needs more.
  */
 const MAX_FRAME_STOPS = 2_000;
+const STEPS_A_STOP = 250_000;
 
 /**
  * Broken rules one run keeps. Their key already makes a call broken inside a
@@ -131,7 +131,7 @@ const KEPT = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
  * changes the program shares. Null on a wasm build without the frames exports.
  */
 function watchFrames(machine: HeadlessMachine) {
-  const start = machine.frames();
+  const start = machine.frameRows();
   const payload = machine.frameLayout();
   const layout = payload && decodeFrameLayout(payload);
   if (!start || !layout) return null;
@@ -167,18 +167,20 @@ function watchFrames(machine: HeadlessMachine) {
     b !== undefined && a.entry === b.entry && a.callPc === b.callPc && a.spEntry === b.spEntry;
   let depth = callDepth(start);
   let stops = 0;
+  let last = { steps: 0, pc: 0 };
   return {
     goal: () => (stops < MAX_FRAME_STOPS ? { depth: depth - 1 } : undefined),
-    read() {
+    read(steps: number) {
       if (stops === MAX_FRAME_STOPS) return;
       stops += 1;
-      const numbers = machine.frames();
+      const pc = machine.getPc();
+      last = { steps, pc };
+      const numbers = machine.frameRows();
       const snapshot = numbers && decodeFrames(numbers);
       if (snapshot?.badReturn) stops = MAX_FRAME_STOPS;
       if (stops === MAX_FRAME_STOPS) machine.clearAllBreakpoints();
       if (!numbers || !snapshot || snapshot.badReturn) return;
       depth = callDepth(numbers);
-      const pc = machine.getPc();
       const sp = Number(machine.getSp());
       const inner = snapshot.frames.at(-1);
 
@@ -192,16 +194,23 @@ function watchFrames(machine: HeadlessMachine) {
         const { row, kept } = ended;
         const fn = nameOf(row.entry);
         const line = lineOf(row.callPc);
-        const returns = [pc, ...snapshot.frames.map((waiting) => waiting.retAddr).reverse()];
+        // Where the calls go back to. Past this one's own they need the whole call stack, which is asked for once, if at all.
+        let waiting: FrameRow[] | undefined;
+        const returns = function* () {
+          yield pc;
+          waiting ??= decodeFrames(machine.frames() ?? [])?.frames.reverse() ?? [];
+          for (const { retAddr } of waiting) yield retAddr;
+        };
         KEPT.forEach((register, i) => {
           if (machine.getRegister(register) === kept[i]) return;
           if (register === 29) add({ kind: "fpChanged", fn, line });
-          else if (!isShared(register, row.entry, returns)) add({ kind: "callee", fn, line, register });
+          else if (!isShared(register, row.entry, returns())) add({ kind: "callee", fn, line, register });
           else if (!shared.has(register)) shared.set(register, { kind: "callee", fn, line, register, shared: true });
         });
       }
 
       for (const row of snapshot.frames) {
+        if (row.spEntry % 16 === 0 && !row.fpHit && !row.lrHit) continue;
         const fn = nameOf(row.entry);
         const line = row.index > 0 ? lineOf(row.callPc) : null;
         if (row.spEntry % 16 !== 0) add({ kind: "sp", fn, line, by: functionAt(row.callPc) });
@@ -215,6 +224,7 @@ function watchFrames(machine: HeadlessMachine) {
       }
     },
     notes: () => [...broken.values(), ...shared.values()],
+    last: () => last,
   };
 }
 
@@ -233,8 +243,12 @@ const TELLTALES = KEPT.filter((register) => register < 29).map((register) => [re
  * The loader leaves x19 to x28 at 0, where one that a function loses or puts
  * back from the wrong place looks kept. So a run that kept every rule is made
  * again with a value in each of them, and its notes are the ones that count.
- * A program that reads one it never set goes another way on that second run:
- * then the first run's notes stand, and it is graded as the student saw it.
+ * It ends at the first run's last stop: a note is only made at a stop, and a
+ * run that goes the same way makes the same ones. A program that reads one it
+ * never set goes another way on that second run: then the first run's notes
+ * stand. The outcome is always the first run's, as the student saw it.
+ *
+ * An aborted `signal` ends the run at its next turn, and the promise rejects.
  */
 export async function runHeadless(
   machine: HeadlessMachine,
@@ -244,12 +258,13 @@ export async function runHeadless(
   files: Record<string, string> = {},
   notes = false,
   ws: Workspace = { main: source, extras: [] },
+  signal?: AbortSignal,
 ): Promise<HiddenRunOutcome> {
-  const { steps, ...outcome } = await runOnce(machine, source, args, stdin, files, notes, ws);
-  if (!notes || !outcome.finished || outcome.error !== null || outcome.frameNotes.some((note) => !note.shared)) return outcome;
-  const { steps: again, ...second } = await runOnce(machine, source, args, stdin, files, notes, ws, { registers: TELLTALES, steps });
-  const sameWay = again === steps && JSON.stringify({ ...second, frameNotes: [] }) === JSON.stringify({ ...outcome, frameNotes: [] });
-  return sameWay ? { ...outcome, frameNotes: second.frameNotes } : outcome;
+  const { outcome, last } = await runOnce(machine, source, args, stdin, files, notes, ws, signal);
+  if (!last || !outcome.finished || outcome.error !== null || outcome.frameNotes.some((note) => !note.shared)) return outcome;
+  const again = await runOnce(machine, source, args, stdin, files, notes, ws, signal, { registers: TELLTALES, steps: last.steps });
+  const sameWay = again.last?.steps === last.steps && again.last.pc === last.pc && outcome.stdout.startsWith(again.outcome.stdout);
+  return sameWay ? { ...outcome, frameNotes: again.outcome.frameNotes } : outcome;
 }
 
 async function runOnce(
@@ -260,11 +275,12 @@ async function runOnce(
   files: Record<string, string>,
   notes: boolean,
   ws: Workspace,
+  signal: AbortSignal | undefined,
   start: { registers: readonly (readonly [number, bigint])[]; steps: number } = { registers: [], steps: HEADLESS_STEP_BUDGET },
-): Promise<HiddenRunOutcome & { steps: number }> {
+): Promise<{ outcome: HiddenRunOutcome; last: { steps: number; pc: number } | null }> {
   const loaded = machine.assembleAndLoadWithArgs(source, args);
   if (!loaded.success) {
-    return {
+    const outcome: HiddenRunOutcome = {
       assembleError: serverLast(loaded.error ?? "the program did not assemble"),
       error: null,
       errorLine: null,
@@ -274,8 +290,8 @@ async function runOnce(
       stackBalanced: null,
       frameIntact: true,
       frameNotes: [],
-      steps: 0,
     };
+    return { outcome, last: null };
   }
   for (const [register, value] of start.registers) machine.setRegister(register, value);
   // The load emptied the file system.
@@ -294,26 +310,29 @@ async function runOnce(
   let error: string | null = null;
   let errorLine: number | null = null;
   let steps = 0;
-  let sinceYield = 0;
+  let sinceStop = 0;
   const watch = notes ? watchFrames(machine) : null;
   try {
     while (!machine.isHalted() && error === null && steps < start.steps) {
-      const slice = machine.runUntilBreak(Math.min(SLICE_STEPS, start.steps - steps), watch?.goal());
-      error = slice.error;
-      errorLine = slice.error_line;
-      watch?.read();
-      // A slice that made no progress without halting cannot make any later
-      // either, so it ends the run rather than spinning until the budget.
-      if (slice.steps_executed === 0 && !slice.halted) break;
-      steps += slice.steps_executed;
-      sinceYield += slice.steps_executed;
-      // A stop at a call or a return is not a slice of its own: the page
-      // still gets its turn once per SLICE_STEPS.
-      const frameStop = slice.hit_breakpoint || slice.reached || slice.bad_return;
-      if (!machine.isHalted() && error === null && (!frameStop || sinceYield >= SLICE_STEPS)) {
-        sinceYield = 0;
-        await nextTask();
+      if (performance.now() - lastTurn >= TURN_MS) {
+        await yieldToEventLoop();
+        lastTurn = performance.now();
       }
+      signal?.throwIfAborted();
+      const length = Math.min(CHUNK_STEPS, start.steps - steps);
+      const chunk = machine.runUntilBreak(length, watch?.goal());
+      error = chunk.error;
+      errorLine = chunk.error_line;
+      steps += chunk.steps_executed;
+      sinceStop += chunk.steps_executed;
+      const stopped = chunk.hit_breakpoint || chunk.reached || chunk.bad_return || chunk.halted || error !== null;
+      if (stopped || chunk.steps_executed < length || sinceStop >= STEPS_A_STOP || steps === start.steps) {
+        watch?.read(steps);
+        sinceStop = 0;
+      }
+      // A chunk that made no progress without halting cannot make any later
+      // either, so it ends the run rather than spinning until the budget.
+      if (chunk.steps_executed === 0 && !chunk.halted) break;
     }
   } finally {
     // The machine is shared: the next run on it must go straight through.
@@ -322,7 +341,7 @@ async function runOnce(
 
   const finished = machine.isHalted();
   const returnedFromMain = finished && BigInt(machine.getPc()) === returnAddress;
-  return {
+  const outcome: HiddenRunOutcome = {
     assembleError: null,
     error: error && serverLast(wipedFault(error, errorLine, machine.takeClobberNotes(), ws)?.error ?? error),
     errorLine,
@@ -332,8 +351,8 @@ async function runOnce(
     stackBalanced: returnedFromMain ? BigInt(machine.getSp()) === entrySp : null,
     frameIntact: sameBytes(guardBefore, machine.getMemoryRange(guardAddress, FRAME_GUARD_BYTES)),
     frameNotes: watch?.notes() ?? [],
-    steps,
   };
+  return { outcome, last: watch?.last() ?? null };
 }
 
 /** What the frames view draws from, read at a frame exercise's pause. */
@@ -364,7 +383,7 @@ export async function runToPause(
     let hits = 0;
     let steps = 0;
     while (!machine.isHalted() && steps < HEADLESS_STEP_BUDGET) {
-      const slice = machine.runUntilBreak(Math.min(SLICE_STEPS, HEADLESS_STEP_BUDGET - steps));
+      const slice = machine.runUntilBreak(Math.min(CHUNK_STEPS, HEADLESS_STEP_BUDGET - steps));
       if (slice.error !== null || slice.steps_executed === 0) return null;
       steps += slice.steps_executed;
       if (slice.hit_breakpoint && slice.pc === at && ++hits === pause.hit) {
@@ -374,7 +393,7 @@ export async function runToPause(
         const [sp, fp] = [machine.getSp(), machine.getRegister(29)].map(Number);
         return { frames, layout, sp, fp, pc: machine.getPc() };
       }
-      if (!slice.hit_breakpoint) await nextTask();
+      if (!slice.hit_breakpoint) await yieldToEventLoop();
     }
     return null;
   } finally {

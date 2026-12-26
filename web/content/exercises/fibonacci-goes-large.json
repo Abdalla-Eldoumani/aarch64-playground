@@ -24,7 +24,7 @@
     "structural": [
       {
         "kind": "uses-instruction",
-        "mnemonic": "add"
+        "mnemonic": "add or adds"
       },
       {
         "kind": "forbids-literal",

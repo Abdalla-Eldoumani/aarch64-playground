@@ -147,9 +147,12 @@ export type EmbeddablePlaygroundProps = {
    *  typed it. The practice checker persists the student's work from here;
    *  nothing else listens. */
   onSourceChange?: (source: string, typed: boolean) => void;
-  /** Checker's Check button: gets the machine state after a run of the
-   *  current source. */
-  onCheck?: (state: EmbeddableState) => void;
+  /** Checker's Check button was pressed. The signal aborts when another
+   *  source, a reset or leaving ends the check before it is over. */
+  onCheckStart?: (signal: AbortSignal) => void;
+  /** Gets the machine state after a run of the source that was checked. The
+   *  check is over once the promise settles; a press before that does nothing. */
+  onCheck?: (state: EmbeddableState, signal: AbortSignal) => void | Promise<void>;
   /** Checker only: the registers (19 to 28) the last check found the whole
    *  program sharing. The console and the stack view then keep back their
    *  note that a call should have put one back. */

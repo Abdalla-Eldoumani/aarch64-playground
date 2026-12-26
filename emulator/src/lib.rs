@@ -938,9 +938,11 @@ impl Emulator {
 
     /// The call stack as the program stands, as the flat numbers
     /// `frames::view_numbers` lays out; worked out on each call, so the
-    /// web asks once per snapshot.
-    pub fn frames(&self) -> Vec<f64> {
-        frames::view_numbers(&frames::frame_view(&self.cpu, &self.frame_layout))
+    /// web asks once per snapshot. `rows` asks for the few that a run which
+    /// looks at every call and return needs (`frames::frame_rows`).
+    pub fn frames(&self, rows: Option<bool>) -> Vec<f64> {
+        let view = if rows == Some(true) { frames::frame_rows } else { frames::frame_view };
+        frames::view_numbers(&view(&self.cpu, &self.frame_layout))
     }
 
     /// The last assemble's frame layout as the flat numbers
