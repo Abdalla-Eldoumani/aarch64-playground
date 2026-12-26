@@ -13,7 +13,13 @@ import { ARM64_MNEMONIC_NAMES } from "@/lib/asm/mnemonics";
 // Tests tie these names to the assembler's own SUPPORTED_MNEMONICS, so a new
 // instruction is known here with nothing to add. BRANCH_RE covers `b.cond`.
 const ARM64_MNEMONICS: ReadonlySet<string> = new Set(ARM64_MNEMONIC_NAMES);
-const BRANCH_RE = /^b(?:\.?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)|\.(?:al|nv))$/i;
+const CONDITION = "eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le";
+const BRANCH_RE = new RegExp(`^b(?:\\.?(?:${CONDITION})|\\.(?:al|nv))$`, "i");
+/** What an operand reads as a register, a shift or a condition, whatever a line makes of the name. */
+const OPERAND_WORD = new RegExp(
+  `^(?:[xwbhsdqv]\\d+|v\\d+\\..+|w?sp|[xw]zr|fp|lr|ip[01]|ls[lr]|asr|ror|[su]xt[bhwx]|${CONDITION}|al|nv)$`,
+  "i",
+);
 
 export const isInstruction = (word: string): boolean => ARM64_MNEMONICS.has(word.toLowerCase()) || BRANCH_RE.test(word);
 
@@ -36,10 +42,14 @@ export const statementAt = (line: string, at = 0): string => STATEMENT.exec(line
 /** Whether a text after a `;` has the shape of a statement. */
 export function readsAsStatement(text: string): boolean {
   const code = text.replace(COMMENT_OR_LITERAL, (part) => (part.startsWith("/*") ? " " : "0")).trim();
-  const rest = code.replace(LABELS, "");
+  const [labels = ""] = LABELS.exec(code) ?? [];
+  const rest = code.slice(labels.length);
+  const [, word = "", after = ""] = /^([\w.$]*)\s*(.*)$/.exec(rest) ?? [];
+  // The names it gives a meaning.
+  const given = /^\.(?:set|equ|l?comm)$/i.test(word) ? after.split(",")[0] : /^(?:=|\.req\b)/i.test(after) ? word : "";
+  if (`${labels} ${given}`.split(/[\s:]+/).some((name) => OPERAND_WORD.test(name))) return false;
   // A `#` opens a comment where a statement could start.
   if (rest === "" || rest[0] === "#") return code !== "";
-  const [, word = "", after = ""] = /^([\w.$]*)\s*(.*)$/.exec(rest) ?? [];
   if (/^[a-z_.$]/i.test(word) && after.startsWith("=")) return /^=[^=]/.test(after) && !TWO_IN_A_ROW.test(after);
   if (/^\.req\s+\w+$/i.test(after) || /^\.end$/i.test(word)) return true;
   if (!isInstruction(word) && !/^\.[a-z]/i.test(word)) return false;
