@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dispatchCommand, fitTable, parseCommandLine, type DispatchContext, type GdbBuild } from "@/lib/terminal/dispatch";
+import { copyVfs } from "@/lib/test/terminal/helpers/copy-vfs";
 
 const { Emulator } = createRequire(import.meta.url)(
   path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
@@ -54,7 +55,9 @@ describe("parseCommandLine", () => {
 afterEach(() => vi.restoreAllMocks());
 
 function makeCtx(over: Partial<DispatchContext> = {}): DispatchContext {
-  return {
+  const ctx: DispatchContext = {
+    copyVfs: copyVfs(() => ctx),
+    whyNot: () => null,
     m4Expand: async (source: string) => ({ success: true, text: source }),
     compileSource: async () => ({ success: true, errors: [], needs: [], offers: [] }),
     assembleSource: async () => ({ success: true, errors: [] }),
@@ -84,6 +87,7 @@ function makeCtx(over: Partial<DispatchContext> = {}): DispatchContext {
     reset: async () => {},
     ...over,
   };
+  return ctx;
 }
 
 describe("dispatchCommand", () => {
@@ -165,6 +169,30 @@ describe("dispatchCommand", () => {
     expect(r.status).toBe("ok");
     expect(writes).toEqual([["new.txt", "body"]]);
     expect(removed).toEqual(["old.txt"]);
+  });
+
+  it("copies nothing the machine has of a loaded save, by cp, mv or a redirect, and says why", async () => {
+    const writes: string[] = [];
+    const ran = vi.fn(async () => ({ stdout: "out", stderr: "", exitCode: 0 }));
+    const why = "this one is from the save";
+    const ctx = makeCtx({
+      listVfs: () => ["log.txt", "mine.txt"],
+      readVfs: () => "text",
+      writeVfs: (name) => void writes.push(name),
+      whyNot: (name) => (name === "log.txt" ? why : null),
+      copyVfs: async (from) => (from === "log.txt" ? why : null),
+      runProgram: ran,
+    });
+    for (const line of ["cp log.txt b.txt", "mv log.txt b.txt", "m4 log.txt > b.txt"]) {
+      expect(await dispatchCommand(line, ctx)).toMatchObject({ status: "err", lines: [`${line.split(" ")[0]}: log.txt: ${why}`] });
+    }
+    expect((await dispatchCommand("./program < log.txt > b.txt", ctx)).lines).toEqual([`./program: log.txt: ${why}`]);
+    expect([writes, ran.mock.calls]).toEqual([[], []]);
+    // Looking is no copy, and the student's own go on as ever.
+    for (const line of ["cat log.txt", "m4 log.txt", "./program < log.txt", "m4 mine.txt > b.txt"]) {
+      expect((await dispatchCommand(line, ctx)).status).toBe("ok");
+    }
+    expect(writes).toEqual(["b.txt"]);
   });
 
   it("./program runs the loaded program with args", async () => {
