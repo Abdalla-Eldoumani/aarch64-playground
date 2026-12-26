@@ -56,13 +56,13 @@ export interface GdbLabels {
 export function useBreakpoints({
   backendRef,
   lineMapRef,
-  sourceRef,
+  programRef,
   programLoadedRef,
   codeBase,
 }: {
   backendRef: RefObject<EmulatorBackend | null>;
   lineMapRef: RefObject<LineMap>;
-  sourceRef: RefObject<string>;
+  programRef: RefObject<{ source: string }>;
   programLoadedRef: RefObject<boolean>;
   codeBase: number;
 }): Breakpoints {
@@ -89,10 +89,10 @@ export function useBreakpoints({
       if (!isEmptyLineMap(map)) {
         return lineToAddrFromMap(line, map);
       }
-      const instrIndex = sourceLineToInstrIndex(line, sourceRef.current);
+      const instrIndex = sourceLineToInstrIndex(line, programRef.current.source);
       return instrIndex === null ? null : codeBase + instrIndex * 4;
     },
-    [codeBase, lineMapRef, sourceRef],
+    [codeBase, lineMapRef, programRef],
   );
 
   const toggleBreakpoint = useCallback(
