@@ -99,6 +99,7 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     setWindowSize: vi.fn(),
     closeStdin: vi.fn(),
     uploadVfsFile: vi.fn(),
+    putFilesBack: vi.fn(),
     readVfsFile: vi.fn(async () => new Uint8Array()),
     deleteVfsFile: vi.fn(async () => true),
     resolveLabel: vi.fn(async () => null),
