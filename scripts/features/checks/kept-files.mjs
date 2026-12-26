@@ -174,6 +174,16 @@ const storeWaits = (page) =>
       return seen;
     };
   });
+/** The browser's store of files takes nothing more, as on a full disk: each write ends its transaction. */
+const storeIsFull = (page) =>
+  page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...asked) {
+      const request = put.apply(this, asked);
+      this.transaction.abort();
+      return request;
+    };
+  });
 /** The files the browser keeps, by name, asked once: a wait until they are right would miss a moment at which they are not. */
 const kept = (page) =>
   page.evaluate(
@@ -308,10 +318,51 @@ export default (check) => {
     // It waits a second for the store, and then begins without the file.
     await runs(page, where, 1);
     await page.evaluate(() => window.answer());
-    await has(() => where.consoleText(page), "not kept for the next run: late.txt. The browser's storage answered after the program had started", "the note");
+    await has(() => where.consoleText(page), "not there for this run: late.txt. The browser's storage answered after the program had started", "the note");
     await runs(page, where, 4);
     await runs(page, where, 5);
     await is(async () => (await kept(page))["late.txt"], "xxxxx", "the file in the browser's storage");
+  });
+
+  check("a browser that takes no more files says which are not stored, and a reload brings back the last ones that were", { ...NEW, open: { source: tally("full.txt") } }, async ({ page, where }) => {
+    for (const n of [1, 2, 3]) await runs(page, where, n);
+    await page.waitForTimeout(500);
+    await storeIsFull(page);
+    for (const n of [4, 5]) await runs(page, where, n);
+    await has(() => where.consoleText(page), "not stored: full.txt. The browser's storage is full", "the note");
+    await is(async () => (await kept(page))["full.txt"], "xxx", "the file in the browser's storage");
+    await page.reload();
+    await where.ready(page);
+    await runs(page, where, 4);
+  });
+
+  check("a file the machine has no room for beside an upload stays as it was, and the console names it", { ...NEW, open: { source: tally("log.txt") } }, async ({ page, where }) => {
+    for (const n of [1, 2, 3]) await runs(page, where, n);
+    await where.uploadFile(page, { name: "large.txt", mimeType: "text/plain", buffer: Buffer.alloc(4 * 1024 * 1024 - 2, "y") });
+    await has(() => where.consoleText(page), "large.txt", "the upload in the console");
+    await runs(page, where, 1);
+    await has(() => where.consoleText(page), "not there for this run: log.txt. A program has room for 32 files, 4 MiB together", "the note");
+    await page.waitForTimeout(500);
+    await is(async () => (await kept(page))["log.txt"], "xxx", "the file in the browser's storage");
+    await where.shell(page, "rm large.txt");
+    await until(() => where.shellText(page), (t) => /rm large\.txt\s+\S*\$\s*$/.test(t.trimEnd()), "rm", "the prompt again");
+    await runs(page, where, 4);
+  });
+
+  check("mv and cp in the terminal leave the later file alone while a save is loaded", { ...NEW, open: { source: tally("log.txt") } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await where.press(page, "run");
+    await is(() => where.output(page), "runs: x\n", "run 1");
+    await where.saveState(page, "early");
+    for (const n of [2, 3]) await runs(page, where, n);
+    await where.openState(page, "early");
+    await where.shell(page, "mv log.txt old.txt");
+    await has(async () => (await where.shellText(page)).replace(/\s+/g, " "), "mv: log.txt: this one is from the save or the bookmark, and the later one stays. Assemble first", "mv");
+    await page.waitForTimeout(500);
+    await is(() => kept(page), { "log.txt": "xxx" }, "the files in the browser's storage");
+    await runs(page, where, 4);
+    await where.shell(page, "mv log.txt old.txt");
+    await is(() => kept(page), { "old.txt": "xxxx" }, "the files after an mv of the present one");
   });
 
   check("the console names a file that is not kept, and how to remove one that is", { ...NEW, open: { source: seventeen } }, async ({ page, where }) => {
