@@ -237,17 +237,17 @@ fn orders<'a>(texts: &[&'a str]) -> Vec<Vec<&'a str>> {
 
 #[test]
 fn the_order_of_the_lines_does_not_change_which_texts_run() {
-    let sets: [(&[&str], &[&str]); 8] = [
-        // What asks a question gives way to what sets the name.
+    let sets: [(&[&str], &[&str]); 7] = [
+        // A question sets no name.
         (&["i == a * b", "i = 0", "j = i + 1", "mov w0, j"], &["i = 0", "j = i + 1", "mov w0, j"]),
-        (&["n == 1", "n == 2", "n = 3", "mov w0, n"], &["mov w0, n", "n = 3"]),
-        (&["spot == 1", "spot: nop", "b spot"], &["b spot", "spot: nop"]),
-        // Of two that are alike none runs, nor what needs them.
+        // Of two that say different things of a name none runs, nor what needs them.
         (&["spot: nop", "spot: mov w0, 7", "b spot", "k = 1"], &["k = 1"]),
-        (&["k == 1", "k == 2", "mov w0, k"], &[]),
         (&["k = 1", "k: nop", "mov w0, k", "b k"], &[]),
-        // Names that need each other.
-        (&["i = j + 1", "j = i + 1", "k = i", "m = 2"], &["m = 2"]),
+        // Names that need each other go, and one that only reads them does not.
+        (&["i = j + 1", "j = i + 1", "k = i", "m = 2"], &["k = i", "m = 2"]),
+        (&["i = i - k", "spot = i + 1", "nop"], &["nop", "spot = i + 1"]),
+        // An operator that GAS refuses goes before the circle it is on is looked at.
+        (&["done = i * n", "n = done + 1", "nop"], &["n = done + 1", "nop"]),
         // A second name for one that nothing defines is no mistake to GAS, and a sum with it is.
         (&["f = g", "h = g + f", "t = f - g", "k = h"], &["f = g", "k = h"]),
     ];
@@ -286,9 +286,7 @@ fn a_text_after_a_semicolon_gives_way_to_the_first_statement_of_a_line() {
     for (first, text) in [
         ("spot: nop", "spot: mov w0, 7"),
         ("spot = 4", "spot: mov w0, 7"),
-        ("spot == 4", "spot = 7"),
         ("spot: nop", "spot = 7"),
-        ("spot = 4", "spot == 7"),
     ] {
         for (above, below, at) in [("", "\n", 10), ("\n", "", 11)] {
             let first = format!("        {first}\n");
@@ -298,10 +296,16 @@ fn a_text_after_a_semicolon_gives_way_to_the_first_statement_of_a_line() {
         }
     }
     // Of two first statements the later one is refused, as in GAS.
-    assert_eq!(answer(&in_main("        k == 1\n        nop ; nop\n        k == 2\n")), "refused 12");
-    // Each file counts its own names.
-    let source = in_main("        nop ; k == 1\n        bl other\n") + "# 1 \"other.s\"\n        .global other\nother:  mov w0, k\n        ret ; k == 7\n";
-    assert_eq!(answer(&source), "exit 7");
+    assert_eq!(answer(&in_main("        k: nop\n        nop ; nop\n        k: nop\n")), "refused 12");
+}
+
+/// GNU as takes each of these, and the playground none on a line of its own.
+#[test]
+fn a_statement_that_the_playground_does_not_have_is_a_comment_after_a_semicolon() {
+    for text in ["dmb ish", ".octa 1", "i == 0", "mrs x9, nzcv"] {
+        assert_eq!(answer(&in_main(&format!("        nop ; {text} ; mov w0, 7\n"))), "exit 1, comment 10.1", "{text}");
+        assert!(build(&in_main(&format!("        {text}\n"))).image.is_err(), "{text}");
+    }
 }
 
 #[test]
