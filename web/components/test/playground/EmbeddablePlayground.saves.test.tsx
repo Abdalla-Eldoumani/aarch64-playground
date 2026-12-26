@@ -98,6 +98,7 @@ import {
   type EmbeddablePlaygroundHandle,
   type EmbeddablePlaygroundProps,
 } from "@/components/playground/EmbeddablePlayground";
+import { parseArgs } from "@/lib/playground/args";
 import { readRecents } from "@/lib/playground/recent-programs";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 
@@ -346,13 +347,19 @@ describe("a save of another program", () => {
   it("is of the program the terminal built, when that made it", async () => {
     await open();
     await assemble();
-    await act(async () => void (await hub().assembleForTool(ALONE, ["7", "two words"])));
+    const args = ["7", "two words", "", 'say "hi"', "it's", "C:\\dir\\"];
+    await act(async () => void (await hub().assembleForTool(ALONE, args)));
     act(() => hub().step());
     await rest();
+    // A tab that the terminal's program does not have.
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
     await save("in gdb");
     await assemble();
     await load("in gdb");
-    expect([page.getSource(), files(), page.getArgs()]).toEqual([ALONE, [], '7 "two words"']);
+    expect([page.getSource(), files()]).toEqual([ALONE, []]);
+    expect(page.getArgs()).toBe('7 "two words" "" "say \\"hi\\"" "it\'s" "C:\\\\dir\\\\"');
+    expect(parseArgs(page.getArgs())).toEqual(args);
+    expect(editor().value).toBe(ALONE);
     expect([editor().currentLine, hub().lineLabel(hub().pc)]).toEqual([lineOf(ALONE, "mov     x29"), `line ${lineOf(ALONE, "mov     x29")}`]);
     await run();
     expect(hub().stdout).toBe("A 6 4 2 ");
@@ -417,6 +424,12 @@ describe("a save of the program on screen", () => {
     await load("crash");
     expect(shown()).toEqual(then);
     expect(editor().focusRequest).toBe(jump);
+    // Over other code there is no caret to leave alone, so the line is shown.
+    type(B);
+    await load("crash");
+    expect(shown()).toEqual(then);
+    expect(editor().focusRequest).toMatchObject({ line: jump!.line });
+    expect(editor().focusRequest).not.toBe(jump);
   });
 
   it("holds the console and the count of the moment the machine took it in a run", async () => {
