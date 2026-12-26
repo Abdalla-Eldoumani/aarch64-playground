@@ -19,6 +19,7 @@ const DOM_LIB_TESTS = [
   "lib/test/emulator/use-emulator.activity.test.ts",
   "lib/test/emulator/use-emulator.lifecycle.test.ts",
   "lib/test/emulator/use-emulator.playground.test.ts",
+  "lib/test/emulator/use-emulator.seek.test.ts",
   "lib/test/hooks/use-breakpoint.test.ts",
   "lib/test/hooks/use-focus-trap.test.tsx",
   "lib/test/hooks/use-layout-persistence.test.ts",
