@@ -28,6 +28,7 @@ function setup(
     },
     workspace: () => ({ main: SOURCE, extras: [] }),
     applySeeds: vi.fn(),
+    workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
     driveForeground: vi.fn(async () => 0),
@@ -154,6 +155,15 @@ describe("running a program", () => {
     expect(result.exitCode).toBe(0);
   });
 
+  it("starts in the pane once the page shows the new program, not the end of the one before", async () => {
+    const machine = { current: makeHub({ isHalted: true }) };
+    const driveForeground = vi.fn(async () => (machine.current.isHalted ? null : 0));
+    const { ctx } = setup({}, { machine, driveForeground });
+    setTimeout(() => (machine.current = makeHub()), 40);
+    const io = { write: vi.fn(), setForeground: vi.fn() };
+    expect((await ctx.runSource(SOURCE, ["./x"], undefined, io)).exitCode).toBe(0);
+  });
+
   it("runs the text it is given, not the editor's buffer, through runSource", async () => {
     const { hub, ctx } = setup();
     haltsWith(hub, { exitCode: 0 });
@@ -273,6 +283,21 @@ describe("the VFS surface", () => {
     hub.readVfsFile = vi.fn(async () => new Uint8Array());
     expect(await ctx.readVfs("empty.txt")).toBe("");
     expect(await ctx.readVfs("gone.txt")).toBeUndefined();
+  });
+
+  // An assemble of the page's and a reset leave the machine's folder empty.
+  it("has the student's files while no program is loaded, and the program's once one is", async () => {
+    const removeVfsFile = vi.fn(async () => false);
+    const workingFiles = () => ({ "f1.s": SOURCE });
+    const { hub, ctx } = setup({ programLoaded: false, vfsFiles: [] }, { workingFiles, removeVfsFile });
+    expect(ctx.listVfs()).toEqual(["f1.s"]);
+    expect(await ctx.readVfs("f1.s")).toBe(SOURCE);
+    expect(await ctx.deleteVfs("f1.s")).toBe(true);
+    expect(removeVfsFile).toHaveBeenCalledWith("f1.s");
+    hub.programLoaded = true;
+    hub.vfsFiles = ["out.txt"];
+    expect(ctx.listVfs()).toEqual(["out.txt"]);
+    expect(await ctx.readVfs("f1.s")).toBeUndefined();
   });
 
   it("routes writes and deletes through the playground's staged paths", async () => {
@@ -398,11 +423,83 @@ describe("gcc's assemble channel", () => {
 
   it("hands on the warning for a text after a `;`, whether it builds or not", async () => {
     const { hub, ctx } = setup();
-    const note = "Line 3: the text after ; is only a comment here";
-    hub.assembleForTool = vi.fn(async () => ({ success: true, error: null, errorLine: null, note }));
-    expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [], note });
-    hub.assembleForTool = vi.fn(async () => ({ success: false, error: "expected register", errorLine: 7, note }));
-    expect(await ctx.assembleSource("bad")).toEqual({ success: false, errors: ["line 7: expected register"], note });
+    const files = { main: "", extras: [{ name: "a.s", body: "nop\nnop ; one\n" }] };
+    const source = combineSources(files.main, files.extras);
+    const note = "A.s line 2: the text after ; is only a comment here";
+    hub.tryBuild = vi.fn(async () => ({ success: true, instruction_count: 0, semicolons: [4] }));
+    expect((await ctx.compileSource(source, files)).note?.toLowerCase()).toContain(note.toLowerCase());
+    hub.tryBuild = vi.fn(async () => ({ success: false, error: "no", instruction_count: 0, semicolons: [4] }));
+    expect((await ctx.compileSource(source, files)).note?.toLowerCase()).toContain(note.toLowerCase());
+  });
+
+  it("asks for an object file beside the machine, and words its lines by file", async () => {
+    const { hub, deps, ctx } = setup({ activity: "running", isRunning: true });
+    const files = { main: "", extras: [{ name: "a.s", body: "bl far" }, { name: "b.s", body: "a:" }] };
+    hub.tryBuild = vi.fn(async () => ({ success: true, instruction_count: 0, needs: [["far", 3] as [string, number]], offers: ["a"] }));
+    expect(await ctx.compileSource("text", files)).toEqual({ success: true, errors: [], needs: [["far", 3]], offers: ["a"] });
+    expect(hub.tryBuild).toHaveBeenCalledWith("text", true);
+    hub.tryBuild = vi.fn(async () => ({ success: false, error: "`a` first appears on line 5", error_line: 3, instruction_count: 0 }));
+    expect((await ctx.compileSource("text", files)).errors).toEqual(["line 3: `a` first appears on b.s line 1"]);
+    expect(hub.assembleForTool).not.toHaveBeenCalled();
+    expect(deps.applySeeds).not.toHaveBeenCalled();
+  });
+
+  it("hands the files over, so an error can name one", async () => {
+    const { hub, ctx } = setup();
+    const files = { main: "", extras: [{ name: "a.s", body: "nop" }, { name: "b.s", body: "nop" }] };
+    await ctx.assembleSource("joined", files);
+    expect(hub.assembleForTool).toHaveBeenCalledWith("joined", [], files);
+  });
+
+  it.each([
+    ["runs", { activity: "running", isRunning: true }],
+    ["waits for input", { activity: "waiting", blocked: true }],
+    ["is being assembled", { isAssembling: true }],
+  ] as const)("leaves the machine to a program of the page that %s, and still has a verdict", async (_, page) => {
+    const { hub, deps, ctx } = setup(page);
+    hub.tryBuild = vi.fn(async () => ({ success: false, error: "expected register", error_line: 7, instruction_count: 0 }));
+    expect(await ctx.assembleSource("bad")).toEqual({ success: false, errors: ["line 7: expected register"], busy: true });
+    expect(hub.tryBuild).toHaveBeenCalledWith("bad", false);
+    expect(hub.assembleForTool).not.toHaveBeenCalled();
+    expect(deps.applySeeds).not.toHaveBeenCalled();
+  });
+
+  it("takes a program that is paused, stopped or over out of the machine", async () => {
+    for (const activity of ["idle", "asking", "paused", "stopped", "ended"] as const) {
+      const { hub, ctx } = setup({ activity });
+      expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [] });
+      expect(hub.assembleForTool).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("has a verdict when the page's Run takes the machine before or during its assemble", async () => {
+    let acts = 0;
+    const watchMachine = () => {
+      const before = acts;
+      return () => acts !== before;
+    };
+    const { hub, deps, ctx } = setup({ watchMachine });
+    hub.assembleForTool = vi.fn(async () => {
+      // Its own act, and then the page's.
+      acts++;
+      await Promise.resolve();
+      acts++;
+      return { success: false, error: null, errorLine: null };
+    });
+    expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [], busy: true });
+    expect(deps.applySeeds).not.toHaveBeenCalled();
+    // The page had it before the next one.
+    expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [], busy: true });
+    expect(hub.assembleForTool).toHaveBeenCalledTimes(1);
+    // The next command starts from what is there now, and may assemble twice.
+    const next = createTerminalContext(deps);
+    hub.assembleForTool = vi.fn(async () => {
+      acts++;
+      return { success: true, error: null, errorLine: null };
+    });
+    expect(await next.assembleSource(SOURCE)).toEqual({ success: true, errors: [] });
+    expect(await next.assembleSource("")).toEqual({ success: true, errors: [] });
+    expect(hub.assembleForTool).toHaveBeenCalledTimes(2);
   });
 
   it("returns an empty error list when the verdict carries no message", async () => {
@@ -410,6 +507,15 @@ describe("gcc's assemble channel", () => {
     hub.assembleForTool = failedAssemble(null, null);
     expect(await ctx.assembleSource("bad")).toEqual({ success: false, errors: [] });
   });
+});
+
+it("a text file written under a built one's name takes its place at once", () => {
+  const program = { files: [{ name: "prog.s", body: SOURCE }], plain: null };
+  const built = new Map([["prog", program], ["other", program]]);
+  const { deps, ctx } = setup({}, { built });
+  ctx.writeVfs("prog", "a list\n");
+  expect(deps.stageVfsFile).toHaveBeenCalledWith("prog", "a list\n");
+  expect([...built.keys()]).toEqual(["other"]);
 });
 
 describe("the context itself", () => {
@@ -430,6 +536,7 @@ describe("the context itself", () => {
       machine,
       workspace: () => ({ main: SOURCE, extras: [] }),
       applySeeds: vi.fn(),
+      workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
       driveForeground: vi.fn(async () => null),
