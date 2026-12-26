@@ -372,6 +372,10 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     fireEvent.click(over);
     await waitFor(() => expect(afterWipe()).toContain("[program stopped]"), { timeout: 10_000 });
     expect(afterWipe()).toContain(`${SETUP}FRAME`);
+    // The picture is there again, and not the prompt, while the next call waits for a key.
+    fireEvent.click(over);
+    await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
+    await waitFor(() => expect(afterWipe()).toBe(`${SETUP}FRAME`));
   }, 40_000);
 
   it("keeps a step over's goal across the key its call waits for", async () => {
@@ -391,7 +395,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     await waitFor(() => expect(afterWipe()).toMatch(/FRAME[^]*\[program stopped\]\r\nreached [^$]*\$ $/), { timeout: 10_000 });
     type(helper, "gdb ni\r");
     await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
-    await waitFor(() => expect(afterWipe()).toBe(""));
+    await waitFor(() => expect(afterWipe()).toBe(`${SETUP}FRAME`));
     type(helper, "a");
     // Not "waiting for input", which it no longer does.
     await waitFor(() => expect(afterWipe()).toMatch(/\[program stopped\]\r\n\$ $/), { timeout: 10_000 });
