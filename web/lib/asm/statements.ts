@@ -40,7 +40,7 @@ export function readsAsStatement(text: string): boolean {
   // A `#` opens a comment where a statement could start.
   if (rest === "" || rest[0] === "#") return code !== "";
   const [, word = "", after = ""] = /^([\w.$]*)\s*(.*)$/.exec(rest) ?? [];
-  if (/^[a-z_.$]/i.test(word) && after.startsWith("=")) return /^==?[^=]/.test(after) && !TWO_IN_A_ROW.test(after);
+  if (/^[a-z_.$]/i.test(word) && after.startsWith("=")) return /^=[^=]/.test(after) && !TWO_IN_A_ROW.test(after);
   if (/^\.req\s+\w+$/i.test(after) || /^\.end$/i.test(word)) return true;
   if (!isInstruction(word) && !/^\.[a-z]/i.test(word)) return false;
   const operands = after === "" ? [] : splitOperands(after);
