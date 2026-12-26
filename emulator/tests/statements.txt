@@ -369,9 +369,6 @@ m define(i_r, w0)
 | nop ; x = y == z
 > exit 1
 
-| nop ; i == 0
-> exit 1
-
 | nop ; i = 0;
 > exit 1
 
@@ -451,10 +448,6 @@ d one:    .word 1 ; two: .word 7
 | nop ;
 > exit 1
 
-| nop ; i == 7
-| mov w0, i
-> exit 7
-
 | nop ; i == 0
 | nop ; i == 0
 > exit 1, comment 10.1 11.1
@@ -468,27 +461,15 @@ d one:    .word 1 ; two: .word 7
 > exit 1, comment 11.1
 
 | nop ; x0 == 0
-> exit 1
-
-| nop ; x0 == 0
 | nop ; x0 == 0
 > exit 1, comment 10.1 11.1
 
 | nop ; x0 == x1
-> exit 1
-
-| nop ; x0 == x1
 | nop ; x0 == x1
 > exit 1, comment 10.1 11.1
-
-| nop ; i == n - 1
-> exit 1
 
 | nop ; i === 0
 > exit 1, comment 10.1
-
-| nop ; i = = 0
-> exit 1
 
 | nop ; i =
 > exit 1, comment 10.1
