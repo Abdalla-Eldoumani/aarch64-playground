@@ -135,6 +135,11 @@ describe("check.yml", () => {
     }
   });
 
+  it("installs browsers only through the action that leaves a slow mirror", () => {
+    const own = ["check.yml", "browser.yml"].filter((file) => read(`.github/workflows/${file}`).includes("npx playwright"));
+    expect(own, "workflows with an install of their own").toEqual([]);
+  });
+
   it("writes each condition on the branch the same way everywhere", () => {
     const stray = WORKFLOW.flatMap((line, i) =>
       /github\.(ref_name|head_ref|base_ref)\b/.test(
