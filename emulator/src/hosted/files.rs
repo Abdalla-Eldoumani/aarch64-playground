@@ -53,12 +53,14 @@ impl FileUndo {
     }
 }
 
-/// The running step's log, and the files the program has changed since the
-/// web last asked, so it can keep them for the next run.
+/// The running step's log, and what the web asks for: the files the program
+/// has changed since it last did, so it can keep them for the next run, and
+/// the ones it sent that there was no room for.
 #[derive(Debug, Default)]
 pub struct FileLog {
     pub undo: FileUndo,
     pub changed: Vec<String>,
+    pub refused: Vec<String>,
 }
 
 impl FileLog {
