@@ -114,6 +114,10 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
   // While set, keystrokes bypass the shell's line editing and stream to
   // the program's stdin verbatim (arrow-key CSI sequences included).
   const foregroundRef = useRef<TerminalForegroundProgram | null>(null);
+  // A command that is not done yet writes the next prompt itself.
+  const isBusyRef = useRef(false);
+  // The program was given a key since the last command came back.
+  const isKeyedRef = useRef(false);
   // Full screen, read by the key handlers the terminal was built with, and
   // where the focus goes back when it ends.
   const fullRef = useRef(false);
@@ -137,9 +141,11 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       fg.resize(t.cols, t.rows);
     },
     clear: () => {
-      // reset() wipes scrollback and terminal state (SGR included),
-      // which is exactly what a raw-mode takeover wants.
-      termRef.current?.reset();
+      // RIS wipes scrollback and terminal state (SGR included), which is
+      // exactly what a raw-mode takeover wants. Written, and not xterm's
+      // reset(), which overtakes what is written but not drawn yet: the last
+      // program's exit line and prompt then stood on the clean screen.
+      termRef.current?.write("\x1bc");
     },
     focus: () => termRef.current?.focus(),
     altScreen: () => termRef.current?.buffer.active.type === "alternate",
@@ -151,7 +157,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           ? `\r\n[exit ${exitCode}]\r\n`
           : "\r\n[program stopped]\r\n",
       );
-      t.write(PROMPT);
+      if (!isBusyRef.current) t.write(PROMPT);
     },
   });
 
@@ -200,9 +206,15 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // else: no output, no error, no prompt. Whatever happens, the student
       // gets a line and their prompt back; the raw detail (often internal
       // wording) goes to the console only.
+      isBusyRef.current = true;
       try {
         const ctx = { ...buildContextRef.current(), terminalIO: terminalIORef.current };
         const result = await dispatchCommand(line, ctx);
+        // A full-screen program that gdb set going has the pane until it stops,
+        // and with a key it goes on from where gdb's words left it.
+        isKeyedRef.current = false;
+        while (foregroundRef.current) await new Promise((r) => setTimeout(r, 16));
+        if (isKeyedRef.current) return;
         if (result.control === "clear") {
           t.clear();
           return;
@@ -215,6 +227,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           `${name}: the command failed. run it again, or press reset to start over`,
         ]);
       } finally {
+        isBusyRef.current = false;
         writePrompt();
       }
     },
@@ -348,6 +361,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           fg.cancel();
           return;
         }
+        isKeyedRef.current = true;
         fg.pushInput(data);
         return;
       }
