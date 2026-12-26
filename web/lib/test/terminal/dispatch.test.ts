@@ -56,6 +56,7 @@ afterEach(() => vi.restoreAllMocks());
 function makeCtx(over: Partial<DispatchContext> = {}): DispatchContext {
   return {
     m4Expand: async (source: string) => ({ success: true, text: source }),
+    compileSource: async () => ({ success: true, errors: [], needs: [], offers: [] }),
     assembleSource: async () => ({ success: true, errors: [] }),
     runSource: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
     built: new Map(),
@@ -397,10 +398,22 @@ describe("the course toolchain", () => {
     for (const [errors, status, lines] of [[[], "ok", [said]], [["line 2: no"], "err", ["p.s: line 2: no", said]]] as const) {
       const ctx = makeCtx({
         readVfs: () => "nop ; one\n",
-        assembleSource: async () => ({ success: errors.length === 0, errors: [...errors], note }),
+        compileSource: async () => ({ success: errors.length === 0, errors: [...errors], note, needs: [], offers: [] }),
       });
       expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
     }
+  });
+
+  it.each(["&&", "||", "|", ";", "&"])("gcc says that a line holds one command when it meets a `%s`", async (joint) => {
+    const built: DispatchContext["built"] = new Map();
+    const ctx = makeCtx({ readVfs: () => "mov x0, 7\n", built });
+    const said = `gcc: one command goes on a line here, without \`${joint}\`: type what comes after it on the next line`;
+    expect(await dispatchCommand(`gcc a.s -o prod ${joint} ./prod`, ctx)).toEqual({ status: "err", lines: [said] });
+    if (joint === ";") expect((await dispatchCommand("gcc a.s -o prod; ./prod", ctx)).lines).toEqual([said]);
+    expect(built.size).toBe(0);
+    // Quoted it is a name.
+    await dispatchCommand(`gcc a.s -o "${joint}"`, ctx);
+    expect([...built.keys()]).toEqual([joint]);
   });
 
   it("gcc defaults the output name to a.out", async () => {
