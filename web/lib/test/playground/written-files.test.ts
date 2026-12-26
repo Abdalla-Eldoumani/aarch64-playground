@@ -20,13 +20,15 @@ function openTab({ staged = {} as Record<string, string>, readHome = async () =>
   const files = keepWrittenFiles({ current: { putFilesBack } }, () => staged, readHome, (notKept) => told.push(notKept));
   const assemble = () => {
     onMachine.clear();
-    files.begin();
-    putFilesBack(files.files());
+    const given = files.begin();
+    putFilesBack(given);
+    const refused = given.map(([name]) => name).filter((name) => !onMachine.has(name));
+    if (refused.length > 0) files.refused(refused);
     return Object.fromEntries(onMachine);
   };
   return {
     ...files,
-    write: (name: string, text: string, isOlder = false) => files.wrote([[name, bytes(text)]], isOlder),
+    write: (name: string, text: string) => files.wrote([[name, bytes(text)]]),
     /** The files the next run finds beside the staged ones: the hub waits for `ready`, then the page puts them back. */
     nextRun: async () => {
       await files.ready();
@@ -35,8 +37,9 @@ function openTab({ staged = {} as Record<string, string>, readHome = async () =>
     assemble,
     onMachine: () => Object.fromEntries(onMachine),
     notKept: () => told.at(-1),
-    /** The names in that note. */
-    lost: () => /^not kept for the next run: (.*?)\. /.exec(told.at(-1) ?? "")?.[1],
+    /** The names in that note, and the first words of it. */
+    lost: () => /: (.*?)\. /.exec(told.at(-1) ?? "")?.[1],
+    why: () => told.at(-1)?.split(":")[0],
   };
 }
 
@@ -73,6 +76,7 @@ describe("the files programs write", () => {
     a.write("best.sav", "8");
     await b.ready();
     expect(await a.nextRun()).toEqual({ "best.sav": "8", "log.txt": "from b" });
+    await b.nextRun();
     b.write("best.sav", "9");
     await b.ready();
     expect(await a.nextRun()).toEqual({ "best.sav": "9", "log.txt": "from b" });
@@ -115,7 +119,8 @@ describe("the files programs write", () => {
     a.write("log.txt", "kept");
     await a.ready();
     expect(await b.nextRun()).toHaveProperty(["best.sav"]);
-    b.remove("best.sav");
+    expect(b.remove("best.sav", false)).toBe(true);
+    expect(b.remove("never.there", false)).toBe(false);
     expect(await b.nextRun()).toEqual({ "log.txt": "kept" });
     expect(await a.nextRun()).toEqual({ "log.txt": "kept" });
   });
@@ -144,11 +149,12 @@ describe("the files programs write", () => {
   it("go oldest first past 16 files or 1 MiB, and the page hears which, until the next run writes", async () => {
     const tab = openTab();
     for (let i = 0; i < 16; i++) tab.write(`${i}`, "x");
+    await tab.ready();
     expect(tab.notKept()).toBe("");
     tab.write("16", "x");
     tab.write("1", "written again, so the newest");
     tab.write("17", "x");
-    expect(tab.lost()).toBe("0, 2");
+    await vi.waitFor(() => expect(tab.lost()).toBe("0, 2"));
     const names = Object.keys(await tab.nextRun());
     expect(names).toHaveLength(16);
     expect(names).toContain("1");
@@ -160,16 +166,42 @@ describe("the files programs write", () => {
     const most = "y".repeat(MIB - 1);
     tab.write("large", most);
     tab.write("last", "z");
-    expect(tab.lost()?.split(", ")).toHaveLength(16);
+    await vi.waitFor(() => expect(tab.lost()?.split(", ")).toHaveLength(16));
     expect(Object.keys(await tab.nextRun()).sort()).toEqual(["large", "last"]);
-    // One too large by itself stays as it was.
+    // One too large by itself stays as it last fit.
     tab.write("large", `${most}yy`);
     expect(tab.lost()).toBe("large");
     expect(await tab.nextRun()).toEqual({ last: "z", large: most });
     // One that fits again before the run is over is not named.
     tab.write("large", `${most}yy`);
     tab.write("large", "small again");
-    expect(tab.notKept()).toBe("");
+    await vi.waitFor(() => expect(tab.notKept()).toBe(""));
+  });
+
+  it("are named when they have grown too large, although the store only now answers for the smaller ones before", async () => {
+    const tab = openTab();
+    await tab.nextRun();
+    tab.write("log.txt", "x".repeat(MIB));
+    tab.write("log.txt", "x".repeat(MIB + 1));
+    await tab.ready();
+    expect([tab.why(), tab.lost()]).toEqual(["not kept for the next run", "log.txt"]);
+    expect((await tab.nextRun())["log.txt"]).toHaveLength(MIB);
+  });
+
+  it("are named for each reason there is", async () => {
+    let isFull = false;
+    installIdbStub(new Map(), undefined, () => isFull);
+    const tab = openTab();
+    await tab.nextRun();
+    isFull = true;
+    tab.write("log.txt", "x");
+    tab.older();
+    tab.write("log.txt", "older");
+    await vi.waitFor(() => expect(tab.notKept()).toMatch(/^not kept for the next run: log\.txt\. Once .* not stored: log\.txt\./));
+    isFull = false;
+    await tab.ready();
+    expect(tab.notKept()).toMatch(/^not kept for the next run: log\.txt\. Once [^:]*$/);
+    expect(await openTab().nextRun()).toEqual({ "log.txt": "x" });
   });
 
   it("tell the page what goes for a file another tab wrote", async () => {
@@ -205,8 +237,86 @@ describe("the files programs write", () => {
     const tab = openTab();
     tab.write("best.sav", "7");
     expect(await tab.nextRun()).toEqual({ "best.sav": "7" });
-    tab.remove("best.sav");
+    expect([tab.why(), tab.lost()]).toEqual(["not stored", "best.sav"]);
+    tab.remove("best.sav", false);
     expect(await tab.nextRun()).toEqual({});
+    expect(tab.notKept()).toBe("");
+  });
+
+  it("are named when the store takes nothing, last until the page is left, and are stored once it does", async () => {
+    const disk = new Map();
+    let isFull = false;
+    installIdbStub(disk, undefined, () => isFull);
+    const tab = openTab();
+    await tab.nextRun();
+    tab.write("log.txt", "xxxxx");
+    await tab.nextRun();
+    isFull = true;
+    tab.write("log.txt", "xxxxxx");
+    tab.write("new.txt", "n");
+    await vi.waitFor(() =>
+      expect(tab.notKept()).toBe(
+        "not stored: log.txt, new.txt. The browser's storage is full or closed to this page, so a reload brings back what was there before.",
+      ),
+    );
+    // The next run has it, writes on, and it is still named, although that run writes another file first.
+    expect(await tab.nextRun()).toEqual({ "log.txt": "xxxxxx", "new.txt": "n" });
+    tab.write("other.txt", "o");
+    tab.write("log.txt", "xxxxxxx");
+    await vi.waitFor(() => expect(tab.lost()?.split(", ").sort()).toEqual(["log.txt", "new.txt", "other.txt"]));
+    expect(await openTab().nextRun()).toEqual({ "log.txt": "xxxxx" });
+    isFull = false;
+    await tab.nextRun();
+    expect(tab.notKept()).toBe("");
+    expect(await openTab().nextRun()).toEqual({ "log.txt": "xxxxxxx", "new.txt": "n", "other.txt": "o" });
+  });
+
+  it("stay when the machine had no room for them, and both that and what was then written there is named", async () => {
+    const full = openTab();
+    for (const name of ["log.txt", "b.txt", "c.txt"]) full.write(name, "xxxxx");
+    await full.ready();
+    const tab = openTab({ room: 2 });
+    expect(await tab.nextRun()).toEqual({ "c.txt": "xxxxx", "b.txt": "xxxxx" });
+    expect([tab.why(), tab.lost()]).toEqual(["not there for this run", "log.txt"]);
+    tab.write("log.txt", "x");
+    expect([tab.why(), tab.lost()]).toEqual(["not there for this run", "log.txt"]);
+    tab.write("c.txt", "xxxxxx");
+    expect(await openTab().nextRun()).toEqual({ "log.txt": "xxxxx", "b.txt": "xxxxx", "c.txt": "xxxxxx" });
+  });
+
+  it("stay when another window's run wrote there since this one was assembled, and are its own to copy but not to move", async () => {
+    const [a, b] = [openTab(), openTab()];
+    a.write("log.txt", "xx");
+    await a.nextRun();
+    await b.nextRun();
+    for (const text of ["xxx", "xxxx", "xxxxx"]) {
+      b.write("log.txt", text);
+      await b.nextRun();
+    }
+    expect([a.whyNot("log.txt", true), a.whyNot("log.txt", false)]).toEqual([null, null]);
+    a.write("log.txt", "xxx");
+    await vi.waitFor(() => expect(a.notKept()).toMatch(/^not kept for the next run: log\.txt\. A program in another tab/));
+    a.write("log.txt", "xxxa");
+    expect(a.lost()).toBe("log.txt");
+    expect([typeof a.whyNot("log.txt", true), a.whyNot("log.txt", false)]).toEqual(["string", null]);
+    expect(await a.nextRun()).toEqual({ "log.txt": "xxxxx" });
+    a.write("log.txt", "xxxxxa");
+    expect(await b.nextRun()).toEqual({ "log.txt": "xxxxxa" });
+  });
+
+  it("go where mv puts them, but never take another window's newer one away", async () => {
+    const [a, b] = [openTab(), openTab()];
+    a.write("log.txt", "x");
+    await a.nextRun();
+    await b.nextRun();
+    b.write("log.txt", "xx");
+    await b.ready();
+    // This window has not heard of it yet.
+    expect(a.put("old.txt", bytes("x"))).toBe(true);
+    expect(a.remove("log.txt", true)).toBe(true);
+    await vi.waitFor(() => expect([a.why(), a.lost()]).toEqual(["still in your folder", "log.txt"]));
+    expect(await b.nextRun()).toEqual({ "log.txt": "xx", "old.txt": "x" });
+    expect(a.put("large", new Uint8Array(MIB + 1))).toBe(false);
   });
 
   it("hold an assemble up for one second when the store never answers, and only once", async () => {
@@ -226,12 +336,15 @@ describe("the files programs write", () => {
     const tab = openTab({ staged: { "input.txt": "as uploaded" } });
     tab.write("log.txt", "xxxxx");
     await tab.nextRun();
-    tab.write("log.txt", "x", true);
-    tab.write("new.txt", "n", true);
-    tab.write("input.txt", "the student's, which no run keeps", true);
+    tab.older();
+    tab.write("log.txt", "x");
+    tab.write("new.txt", "n");
+    tab.write("input.txt", "the student's, which no run keeps");
     expect(tab.notKept()).toBe(
-      "not kept for the next run: log.txt, new.txt. Once a save or a bookmark is loaded, files stay as they were until the next assemble.",
+      "not kept for the next run: log.txt, new.txt. Once a save or a bookmark is loaded, files stay as they were until the next assemble. " +
+        "not kept for the next run: input.txt. You put it there, so every run gets it as you did.",
     );
+    expect(tab.whyNot("log.txt", false)).toMatch(/Assemble first/);
     expect(await tab.nextRun()).toEqual({ "log.txt": "xxxxx" });
     expect(await openTab().nextRun()).toEqual({ "log.txt": "xxxxx" });
   });
@@ -278,10 +391,12 @@ describe("the files programs write", () => {
     it("never give way to what that run writes, then or later, and the page hears so", async () => {
       const tab = await openLate({ "log.txt": "xxxxx" });
       tab.write("log.txt", "x");
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect([tab.why(), tab.lost()]).toEqual(["not stored", "log.txt"]);
       await answered();
       expect(onDisk()).toEqual({ "log.txt": "xxxxx" });
       expect(tab.notKept()).toBe(
-        "not kept for the next run: log.txt. The browser's storage answered after the program had started, and the file it has from an earlier run stays.",
+        "not there for this run: log.txt. The browser's storage answered after the program had started. What this run writes there is not kept.",
       );
       tab.write("log.txt", "xx");
       expect(tab.lost()).toBe("log.txt");
@@ -292,6 +407,15 @@ describe("the files programs write", () => {
       await tab.ready();
       expect(onDisk()).toEqual({ "log.txt": "xxxxxx" });
       expect(tab.notKept()).toBe("");
+    });
+
+    it("are named although the run writes nothing there, and the student's own that come as late are too", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      expect(tab.areLate(["input.txt"])).toBe(true);
+      await answered();
+      expect([tab.why(), tab.lost()]).toEqual(["not there for this run", "input.txt, log.txt"]);
+      tab.ended();
+      expect(tab.areLate(["input.txt"])).toBe(false);
     });
 
     it("stay although the run first writes to them after the answer", async () => {
@@ -310,7 +434,7 @@ describe("the files programs write", () => {
       tab.write("new.txt", "nn");
       await tab.ready();
       expect(onDisk()).toEqual({ "log.txt": "xxxxx", "new.txt": "nn" });
-      expect(tab.notKept()).toBe("");
+      expect(tab.lost()).toBe("log.txt");
     });
 
     it("are for the next run what the last one left, until the store says otherwise", async () => {
@@ -351,18 +475,19 @@ describe("the files programs write", () => {
     it("are gone when the student removed them, and the run's own then stays", async () => {
       const tab = await openLate({ "log.txt": "xxxxx", "best.sav": "7" });
       tab.write("log.txt", "x");
-      tab.remove("log.txt");
-      tab.remove("best.sav");
+      expect(tab.remove("log.txt", false)).toBe(true);
+      // Nobody has seen this one yet, and rm says so.
+      expect(tab.remove("best.sav", false)).toBe(false);
       tab.write("log.txt", "xx");
       await answered();
-      expect(onDisk()).toEqual({ "log.txt": "xx" });
+      expect(onDisk()).toEqual({ "log.txt": "xx", "best.sav": "7" });
     });
 
     it("make way for the run's own once the student has removed the one it missed", async () => {
       const tab = await openLate({ "log.txt": "xxxxx" });
       tab.write("log.txt", "x");
       await answered();
-      tab.remove("log.txt");
+      tab.remove("log.txt", false);
       tab.write("log.txt", "xx");
       await tab.ready();
       expect(onDisk()).toEqual({ "log.txt": "xx" });
