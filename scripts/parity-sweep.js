@@ -768,7 +768,7 @@ async function runServerSide(programs) {
   tar("-czf", "upload.tgz", "programs", "on-a-terminal.py");
   const upload = fs.readFileSync(path.join(scratchRoot, "upload.tgz"));
   const runner = Buffer.from(RUNNER.replace(/\r\n/g, "\n")).toString("base64");
-  const folder = `parity-${Date.now().toString(36)}`;
+  const folder = `parity-${crypto.randomBytes(6).toString("hex")}`;
   console.log(`\n=== server side ===\n  running ${programs.length} programs there, one at a time, in ~/${folder}`);
 
   let stopped = false;
@@ -789,15 +789,17 @@ async function runServerSide(programs) {
 
   if (stopped) console.error("  stopped: the record stays as it was");
   let last = run.out;
-  if (!last.includes(GONE) && (stopped || last.includes(STARTED))) {
+  const started = last.includes(STARTED);
+  if (!last.includes(GONE) && (stopped || started)) {
     // The connection went before the runner could say so. It takes its folder
-    // away by itself: look, and after ten seconds remove what is left.
+    // away by itself: look, and after ten seconds remove what is left. Until
+    // the runner has said that it made the folder, one of that name may be
+    // somebody else's, so that is only looked at.
     const there = `"$HOME/${folder}"`;
     const gone = `[ -e ${there} ] || { echo "${GONE}"; exit; }`;
-    const look =
-      `for i in 1 2 3 4 5; do sleep 2; ${gone}; done; ` +
-      `find ${there} ! -type d -delete; find ${there} -depth -type d -exec rmdir {} \\;; ${gone}`;
-    last = (await ssh(look)).out;
+    const look = `for i in 1 2 3 4 5; do sleep 2; ${gone}; done`;
+    const remove = `find ${there} ! -type d -delete; find ${there} -depth -type d -exec rmdir {} \\;; ${gone}`;
+    last = (await ssh(started ? `${look}; ${remove}` : look)).out;
     if (!last.includes(GONE)) {
       process.once("exit", () => console.error(`could not see that ~/${folder} is gone from the server: look, and remove it there`));
     }
@@ -808,7 +810,7 @@ async function runServerSide(programs) {
     process.exitCode = 130;
     return false;
   }
-  if (!run.out.includes(STARTED)) throw new Error(`the server did not answer: ${run.why}`);
+  if (!started) throw new Error(`the server did not answer: ${run.why}`);
   const results = run.out.split(`${RESULTS_START}\n`)[1]?.split(RESULTS_END);
   if (results?.length !== 2) throw new Error(`the runner did not finish: ${run.why}`);
   fs.writeFileSync(path.join(scratchRoot, "results.tgz"), Buffer.from(results[0], "base64"));
@@ -819,15 +821,22 @@ async function runServerSide(programs) {
   return true;
 }
 
-function readServerResults(programs) {
+function readServerResults(programs, root = serverResultsRoot) {
   const out = {};
   for (const p of programs) {
-    const dir = path.join(serverResultsRoot, p.id);
-    if (!fs.existsSync(path.join(dir, "m4.exit"))) { out[p.id] = null; continue; }
+    const dir = path.join(root, p.id);
     const read = (name) => {
       const f = path.join(dir, name);
       return fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null;
     };
+    // null for a step that was not reached, NaN for a file with no number in
+    // it: a full disk leaves it empty, and that is no exit 0.
+    const [m4Exit, compileExit, exit] = ["m4.exit", "compile.exit", "exit"].map((name) => {
+      const text = read(name);
+      return text === null ? null : /^\d+\s*$/.test(text) ? Number(text) : NaN;
+    });
+    const cut = m4Exit === null || (m4Exit === 0 && compileExit === null);
+    if (cut || [m4Exit, compileExit, exit].some(Number.isNaN)) { out[p.id] = null; continue; }
     const files = {};
     const filesDir = path.join(dir, "files");
     if (fs.existsSync(filesDir)) {
@@ -835,8 +844,6 @@ function readServerResults(programs) {
         files[f] = fs.readFileSync(path.join(filesDir, f), "latin1");
       }
     }
-    const compileExit = Number((read("compile.exit") || "1").trim());
-    const m4Exit = Number(read("m4.exit").trim());
     // timeout(1) reports 124; the runner stops before gcc when m4 fails, so
     // the m4 verdict has to carry its own wording.
     const m4Note = m4Exit === 124
@@ -848,7 +855,7 @@ function readServerResults(programs) {
       m4err: m4Exit === 0 ? "" : m4Note,
       stdout: read("stdout"),
       stderr: read("stderr"),
-      exit: read("exit") === null ? null : Number(read("exit").trim()),
+      exit,
       files,
     };
   }
@@ -876,8 +883,10 @@ const SIGNALS = [
 ];
 // Programs that never end, by design. The step limit here and the time limit
 // there prove no more than that neither run ended, so no other program may
-// rest on it.
-const ENDLESS = new Set(["pitfall-20-broken"]);
+// rest on it. Each is named by the hash of its text, the one in the record.
+const ENDLESS = new Set([
+  "2bf54d9f2f691a6f", // the pitfall whose function returns to itself, since it never saved lr
+]);
 
 // How a run ended: with an exit code, by a signal, or not at all.
 function endHere(pg) {
@@ -900,7 +909,7 @@ function compareEnds(p, pg, sv) {
   const there = endThere(sv);
   const both = `here: ${here.words}; there: ${there.words}`;
   if (here.endless && there.endless) {
-    return ENDLESS.has(p.id)
+    return ENDLESS.has(textHash(p))
       ? { same: true, note: `never ends, here or there -- ${both}` }
       : { same: false, note: `neither run ended, and the program is not known to be endless -- ${both}` };
   }
@@ -1064,13 +1073,18 @@ const textHash = (p) =>
     .digest("hex")
     .slice(0, 16);
 
-// `rows` is null when the server gave no answer: a program whose text is still
-// the recorded one keeps its verdict, and any other is not yet read.
+// `rows` is null when the server gave no answer: a program whose text is in the
+// record keeps its line, and any other is not yet read. Its own line comes
+// first, but some ids are a place in a list, so when a program is added or
+// taken out, those after it have theirs under another id.
 function nextRecord(previous, programs, rows, machine) {
+  const lines = Object.values(previous.programs);
   const entries = programs.map((p) => {
     const text = textHash(p);
-    const old = previous.programs[p.id];
-    if (!rows) return [p.id, old?.text === text ? old : { text, verdict: NOT_READ }];
+    if (!rows) {
+      const old = [previous.programs[p.id], ...lines].find((line) => line?.text === text);
+      return [p.id, old ?? { text, verdict: NOT_READ }];
+    }
     const { verdict, entry } = rows.find((row) => row.p.id === p.id);
     return [p.id, { text, verdict, entry, how: p.how }];
   });
@@ -1080,20 +1094,43 @@ function nextRecord(previous, programs, rows, machine) {
   return { date, tools, programs: Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1))) };
 }
 
+/** The old ids whose program left the site. One that moved, or whose text changed, did not. */
+function droppedPrograms(previous, next) {
+  const texts = (record) => new Set(Object.values(record.programs).map((line) => line.text));
+  const [before, now] = [texts(previous), texts(next)];
+  return Object.keys(previous.programs).filter((id) => {
+    const here = next.programs[id];
+    return !now.has(previous.programs[id].text) && (!here || before.has(here.text));
+  });
+}
+
 const readTree = (file) => fs.readFileSync(path.join(repoRoot, file), "utf8");
 
 /** The record, or null when it is missing, broken or names no program. */
 function readRecord(read) {
   try {
     const record = JSON.parse(read(RECORD_FILE));
-    return Object.keys(record.programs).length > 0 ? record : null;
+    const lines = Object.values(record.programs);
+    return lines.length > 0 && lines.every((line) => typeof line?.text === "string") ? record : null;
   } catch {
     return null;
   }
 }
 
-function writeRecord(programs, rows, machine) {
-  const previous = readRecord(readTree) ?? { programs: {} };
+/** The record --record starts from, or null when there is none yet. A broken one is refused: its readings can still be brought back. */
+function recordBefore(read) {
+  const record = readRecord(read);
+  if (record) return record;
+  try {
+    read(RECORD_FILE);
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+  throw new Error(`${RECORD_FILE} is broken or empty, and --record does not write over it: restore the last good one from git first`);
+}
+
+function writeRecord(previous, programs, rows, machine) {
   const record = nextRecord(previous, programs, rows, machine);
   const lines = Object.entries(record.programs).map(([id, read]) => `    ${JSON.stringify(id)}: ${JSON.stringify(read)}`);
   fs.writeFileSync(
@@ -1101,7 +1138,7 @@ function writeRecord(programs, rows, machine) {
     `{\n  "date": ${JSON.stringify(record.date)},\n  "tools": ${JSON.stringify(record.tools)},\n` +
       `  "programs": {\n${lines.join(",\n")}\n  }\n}\n`,
   );
-  const dropped = Object.keys(previous.programs).filter((id) => !record.programs[id]);
+  const dropped = droppedPrograms(previous, record);
   const unread = Object.keys(record.programs).filter((id) => record.programs[id].verdict === NOT_READ);
   console.log(`\nwrote ${RECORD_FILE}: ${programs.length} programs`);
   if (dropped.length > 0) console.log(`  no longer on the site, so dropped: ${dropped.join(", ")}`);
@@ -1143,7 +1180,7 @@ function recordProblems(programs, record, entries, version) {
 function check(programs, read = readTree) {
   const record = readRecord(read);
   if (!record) {
-    console.error(`${RECORD_FILE} is missing, broken or empty: write it with ${COMMAND}`);
+    console.error(`${RECORD_FILE} is missing, broken or empty: restore the last good one from git, then run ${COMMAND}`);
     process.exitCode = 1;
     return;
   }
@@ -1165,6 +1202,7 @@ async function main() {
     check(programs);
     return;
   }
+  const previous = RECORD ? recordBefore(readTree) : null;
   fs.mkdirSync(scratchRoot, { recursive: true });
   materialize(programs);
   const pgAll = runPlaygroundSide(programs);
@@ -1179,9 +1217,9 @@ async function main() {
     try {
       if (!(await runServerSide(programs))) return;
     } catch (error) {
-      if (!RECORD) throw error;
+      if (!previous) throw error; // no --record, or no line to keep
       console.error(`  no reading: ${error.message}`);
-      writeRecord(programs, null);
+      writeRecord(previous, programs, null);
       return;
     }
   }
@@ -1192,12 +1230,20 @@ async function main() {
   const machine = fs.readFileSync(machinePath, "utf8");
   const rows = report(programs, pgAll, readServerResults(programs), machine);
   if (RECORD) {
-    writeRecord(programs, rows, machine);
+    writeRecord(previous ?? { programs: {} }, programs, rows, machine);
     check(programs);
   }
 }
 
 // A test loads the report helpers without starting a sweep.
-if (require.main === module) main();
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
 
-module.exports = { check, compare, enumerate, listOf, loadWebModules, markdownCell, nextRecord, readmeEntries, recordProblems };
+module.exports = {
+  RUNNER, check, compare, droppedPrograms, enumerate, listOf, loadWebModules, markdownCell, materialize, nextRecord,
+  readServerResults, readmeEntries, recordBefore, recordProblems, runServerSide,
+};
