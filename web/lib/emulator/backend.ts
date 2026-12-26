@@ -9,11 +9,13 @@ import type { LintWarning } from "@/lib/emulator/emulator-state";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
+import type { RunRecorder } from "@/lib/emulator/run-recorder";
 import {
   emptyStateSnapshot,
   type AssembleResultPayload,
   type RunGoal,
   type RunResultPayload,
+  type SeekPayload,
   type StateSnapshot,
   type StepResultPayload,
 } from "@/lib/worker/protocol";
@@ -40,6 +42,14 @@ export interface EmulatorBackend {
     maxSteps: number,
     until?: RunGoal,
   ): Promise<{ runResult: RunResultPayload; snapshot: StateSnapshot }>;
+  /** The run from its start as numbers lib/emulator/recording reads, made on
+   *  a machine of its own with what the program has been given so far. In a run
+   *  longer than the drawing, the stretch around the machine's step `around`.
+   *  Null when no program is loaded, or once the run is another one. */
+  record(around?: number): Promise<Uint32Array | null>;
+  /** Put the machine at `step` of its run, as if it had been stepped there.
+   *  Null when no program is loaded or a later act came first. */
+  seek(step: number): Promise<SeekPayload>;
   pause(): Promise<void>;
   reset(): Promise<StateSnapshot>;
   /** Queue stdin. `interactive` is a line typed at a prompt: the machine
@@ -86,7 +96,7 @@ export interface EmulatorBackend {
    *  a wasm build that predates it. */
   frameLayout(): Promise<FrameLayoutPayload | null>;
   /** Moved by every operation that cancels a run in flight (assemble,
-   *  stepBack, reset, loadState, dispose): a drive that saw it move is
+   *  stepBack, reset, loadState, seek, dispose): a drive that saw it move is
    *  driving a machine that no longer exists. */
   readonly epoch: number;
   /** Subscribe to state-snapshot events: every response and every heartbeat. */
@@ -103,6 +113,7 @@ export interface EmulatorBackend {
  */
 class MainThreadBackend implements EmulatorBackend {
   private emu: EmulatorInstance | null = null;
+  private runs: RunRecorder | null = null;
   private regions: MemoryRegion[] | null = null;
   private frame = 0;
   // Bumped by every machine-replacing operation; a run loop that wakes
@@ -116,7 +127,10 @@ class MainThreadBackend implements EmulatorBackend {
   }
 
   async init(): Promise<StateSnapshot> {
-    this.emu = await loadEmulator();
+    // In a chunk of its own, which a page with a worker never asks for.
+    const [emu, { keepRun }] = await Promise.all([loadEmulator(), import("@/lib/emulator/run-recorder")]);
+    this.emu = emu;
+    this.runs = keepRun(emu.machine, async () => (await loadEmulator()).machine);
     return this.snapshot();
   }
 
@@ -193,6 +207,18 @@ class MainThreadBackend implements EmulatorBackend {
     // reads run state from snapshot events, and on the worker path the
     // client already fans the response snapshot out the same way.
     return this.notifyAndReturn({ runResult, snapshot: this.snapshot() });
+  }
+
+  async record(around?: number): Promise<Uint32Array | null> {
+    return this.runs?.record(around) ?? null;
+  }
+
+  async seek(step: number): Promise<SeekPayload> {
+    this.runEpoch++;
+    const seekResult = await this.runs?.seek(step);
+    if (!seekResult) return null;
+    this.frame++;
+    return this.notifyAndReturn({ seekResult, snapshot: this.snapshot() });
   }
 
   async pause(): Promise<void> {
