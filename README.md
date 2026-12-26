@@ -446,9 +446,9 @@ m4 on each.
     Opening a folder itself, such as `.`, returns -2 here and a file descriptor
     on the server.
   - A file the program writes itself lasts here only until the next link or run
-    (Run, `gcc` without `-c`, or `./program`), which starts the machine again with only
-    your uploaded files, an example's own files, and the files you made in the
-    terminal pane with `>`, `cp` or `mv`; on the server it stays.
+    (Run, `gcc` without `-c`, or `./program`), which starts the machine again
+    with only your uploaded files, an example's own files, and the files you
+    made in the terminal pane with `>`, `cp` or `mv`; on the server it stays.
   - When you `rm` or `mv` a file that a program has open, its next write makes
     the old name again here, without what was in the file; on the server the
     name stays gone.
@@ -470,13 +470,12 @@ m4 on each.
 
 ### Stepping and the terminal pane
 
-- **What `gcc` and `as` make** in the terminal pane is no file like the
-  others. An object file or a program is there for `ls`, `cp`, `mv`, `rm`,
-  `gcc` and `./name`, until you close or reload the page; a visit to another
-  page of the site and back keeps it. `cat` says it is
-  machine code, and `ls -l` says what it is and not how long. When the name
-  after `-o` is a text file of yours, gcc on the server writes over it, and here
-  it refuses.
+- **What `gcc` and `as` make** in the terminal pane is no file like the others.
+  An object file or a program is there for `ls`, `cp`, `mv`, `rm`, `gcc` and
+  `./name` until you close or reload the page; a visit to another page of the
+  site and back keeps it. `cat` says it is machine code, and `ls -l` says what it
+  is and not how long. When the name after `-o` is a text file of yours, gcc and
+  as on the server write over it, and here they refuse.
 - **`gcc` and `as` say less** in the pane. They name the first mistake of each
   file, where the server lists them all, and they ignore every flag but `-c`,
   `-o` and `-g`, so `-S` builds the program. A `*` in a file name works for these
