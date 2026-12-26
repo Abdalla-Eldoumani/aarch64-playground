@@ -44,6 +44,8 @@ export interface Access {
   address: number | null;
   /** The offset as written, when it is a name and the base is fp or sp. */
   slot: string | null;
+  /** The same from any other base: the part of a record the student gave a name. */
+  field: string | null;
   isIndexed: boolean;
   /** How far the instruction moves the base, and whether it does so first. */
   moves: number;
@@ -252,6 +254,12 @@ export class RunTrace {
       case "and":
       case "bic":
         return typeof first === "object" ? unnamed : "number";
+      case "madd":
+      case "smaddl":
+      case "umaddl": {
+        const base = sources[2] == null ? "number" : this.origin(sources[2], i);
+        return typeof base === "object" ? base : "number";
+      }
       case "csel":
         return (sources[0] != null && Number(this.held(sources[0], i)) === value ? first : second) ?? "number";
       case "adrp":
@@ -362,11 +370,14 @@ export class RunTrace {
         ? this.amount(offset, modifier, i)
         : 0n;
     const isIndexed = registerOf(offset) !== null;
+    const isFrame = base.number === SP || base.number === FP;
+    const name = !isIndexed && isName(slot) ? slot : null;
     return {
       base: { ...base, number: base.number },
       baseName,
       address: movesFirst ? after : plus === null ? null : before + Number(plus),
-      slot: (base.number === SP || base.number === FP) && !isIndexed && isName(slot) ? slot : null,
+      slot: isFrame ? name : null,
+      field: isFrame || moves ? null : name,
       isIndexed,
       moves,
       movesFirst,
