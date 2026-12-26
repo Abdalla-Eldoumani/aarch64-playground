@@ -146,7 +146,7 @@ pub fn compile(source: &str, host: &HostTable) -> Result<Object, EmuError> {
 
 /// The global names a file defines.
 fn offers(prog: &Program, layout: &Layout) -> Vec<String> {
-    let common = prog.commons.iter().filter(|common| !common.local).map(|common| &common.name);
+    let common = prog.commons.iter().filter(|common| !common.hidden).map(|common| &common.name);
     let has_value = |name: &str| layout.names.at(name, usize::MAX).is_some_and(|value| layout.lent(value).is_none());
     let marked = prog.globals.iter().filter(|name| layout.label_lines.contains_key(*name) || has_value(name));
     let mut names: Vec<String> = common.chain(marked).cloned().collect();
@@ -1072,9 +1072,20 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                     let mut bytes = Vec::with_capacity(exprs.len() * width);
                     for (i, read) in data.by_ref().take(exprs.len()).enumerate() {
                         let here = base + offset + (i * width) as u64;
-                        let value = layout.slot_value(*read, (here as i64, base as i64), *width, *original_line);
-                        // No linker puts an address in one byte.
-                        let value = value.or_else(|e| if *width > 1 { layout.or_left(e) } else { Err(e) })?;
+                        let here = (here as i64, base as i64);
+                        let value = match layout.slot_value(*read, here, *width, *original_line) {
+                            // No linker puts an address in one byte.
+                            Err(e) if *width > 1 => {
+                                let zero = layout.or_left(e)?;
+                                if !layout.names.can_link(*read, here, *original_line) {
+                                    let what = crate::frontend::parser::stringify_tokens_space(&exprs[i]);
+                                    let advice = "the linker adds a number to a name of another file, or takes a label of the line's own section away";
+                                    return Err(err(*original_line, &format!("can't resolve {what}\n{advice}")));
+                                }
+                                zero
+                            }
+                            value => value?,
+                        };
                         if section.kind == SectionKind::Bss && value != 0 {
                             return Err(not_in_bss(NON_ZERO_IN_BSS, *original_line));
                         }
