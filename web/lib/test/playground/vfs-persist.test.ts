@@ -11,7 +11,7 @@ afterEach(removeIdbStub);
 describe("vfs persistence", () => {
   it("degrades to session-only when IndexedDB is absent", async () => {
     expect(await loadPersistedVfs()).toBeNull();
-    await expect(savePersistedVfs({ "a.txt": "1" })).resolves.toBeUndefined();
+    await expect(savePersistedVfs({ "a.txt": "1" })).resolves.toBe("refused");
   });
 
   it("roundtrips the working set through the store", async () => {
@@ -32,12 +32,19 @@ describe("vfs persistence", () => {
   it("skips an over-cap save and keeps the previous copy", async () => {
     const backing = new Map<string, unknown>();
     installIdbStub(backing);
-    await savePersistedVfs({ "keep.txt": "safe" });
+    expect(await savePersistedVfs({ "keep.txt": "safe" })).toBe("stored");
     // One byte past the live VFS cap must not replace the stored set.
     const oversized = { "huge.bin": "x".repeat(MAX_VFS_BYTES + 1) };
     expect(workingSetBytes(oversized)).toBeGreaterThan(MAX_VFS_BYTES);
-    await savePersistedVfs(oversized);
+    expect(await savePersistedVfs(oversized)).toBe("over");
     expect(await loadPersistedVfs()).toEqual({ "keep.txt": "safe" });
+  });
+
+  it("says when the store does not take it", async () => {
+    const backing = new Map<string, unknown>();
+    installIdbStub(backing, undefined, () => true);
+    expect(await savePersistedVfs({ "a.txt": "1" })).toBe("refused");
+    expect(backing.size).toBe(0);
   });
 
   it("measures the set in utf-8 bytes, names included", () => {
