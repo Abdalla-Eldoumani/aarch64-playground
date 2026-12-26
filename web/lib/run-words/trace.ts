@@ -1,0 +1,458 @@
+/**
+ * What each register held at each step of a recording, and what an address in
+ * one is called. A recording has numbers only, so a name is followed back to
+ * the instruction that made the address: `ldr x9, =nums` is where `nums[1]`
+ * comes from, `add x1, fp, a_s` where `a_s` does, through copies, sums, stores
+ * and calls. The frames view names an address by the machine's live frames
+ * (`slotAt`), which a recording does not have. An address no such instruction
+ * is found for goes without a name, but for the one that lies in the data: the
+ * label there is the assembler's.
+ */
+
+import { CLOBBER_HEX } from "@/lib/emulator/clobber-note";
+import { regionFor } from "@/lib/emulator/memory-map";
+import type { Recording } from "@/lib/emulator/recording";
+import { pcToSourceLine } from "@/lib/emulator/source-lines";
+import { LANE_BYTES, type LaneWidth } from "@/lib/emulator/vector-lanes";
+import {
+  FP,
+  LR,
+  registerOf,
+  SP,
+  splitOperands,
+  V0,
+  type Instruction,
+  type ProgramText,
+  type Register,
+} from "@/lib/run-words/program";
+
+/** Where an address came from: a label, a slot of a frame, or a place without a name. */
+interface Place {
+  name: string | null;
+  at: number;
+  /** The step that made it, for the frame a slot is in; -1 for a label, which every function shares. */
+  step: number;
+}
+
+/** A register holds an address, a number, or something the recording does not say the source of. */
+type Origin = Place | "number" | "unknown";
+
+export interface Access {
+  base: Register & { number: number };
+  baseName: string;
+  /** Null where the offset is an expression the words do not work out. */
+  address: number | null;
+  /** The offset as written, when it is a name and the base is fp or sp. */
+  slot: string | null;
+  isIndexed: boolean;
+  /** How far the instruction moves the base, and whether it does so first. */
+  moves: number;
+  movesFirst: boolean;
+  /** The brackets as written. */
+  written: string;
+}
+
+/** Library functions that hand back a block of their own, and those that hand back a pointer into one they are given. */
+const NEW_BLOCK = new Set(["malloc", "calloc", "realloc", "fopen"]);
+const INTO_ARGUMENT: Record<string, number> = {
+  strcpy: 0, strncpy: 0, strcat: 0, strchr: 0, strstr: 0, strtok: 0, memset: 0, memcpy: 0, memmove: 0, fgets: 0, bsearch: 1,
+};
+
+export class RunTrace {
+  readonly count: number;
+  /** For each register, its writes in order, as places in `recording.registers`. */
+  private readonly writesTo: number[][] = Array.from({ length: 64 }, () => []);
+  private readonly stepOfWrite: Uint32Array;
+  /** The first step of the call each step is in; -1 when that lies before the recording. */
+  private readonly entered: Int32Array;
+  /** Functions the program only hands out by address, as to qsort: the frame layout knows those a `bl` names. */
+  private readonly calledByAddress = new Map<number, string>();
+  private readonly hasLines: boolean;
+  private readonly origins = new Map<number, Origin>();
+  private stores: Map<number, number[]> | null = null;
+
+  constructor(
+    readonly text: ProgramText,
+    readonly recording: Recording,
+  ) {
+    const { count, ends, registers, depths, pcs } = recording;
+    this.count = count;
+    this.hasLines = recording.lines.some((line) => line > 0);
+    this.stepOfWrite = new Uint32Array(registers.length);
+    for (let i = 0, k = 0; i < count; i++) {
+      for (; k < ends.registers[i]; k++) {
+        this.writesTo[registers[k]].push(k);
+        this.stepOfWrite[k] = i;
+      }
+    }
+    this.entered = new Int32Array(count);
+    const open: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const depth = depths[i];
+      const isNew = i === 0 ? recording.first === 0 : depth > depths[i - 1] || pcs[i] === pcs[open[depth]];
+      if (isNew) open[depth] = i;
+      if (isNew && i > 0 && !text.program.functions.some(({ entry }) => entry === pcs[i])) {
+        const label = this.label(BigInt(pcs[i]));
+        if (label) this.calledByAddress.set(pcs[i], label);
+      }
+      this.entered[i] = open[depth] ?? -1;
+    }
+  }
+
+  line(i: number): number {
+    const { lines, pcs } = this.recording;
+    const { regions, source } = this.text.program;
+    // A step without a line is padding between functions. A program without a
+    // directive has no line map at all, and its lines are counted.
+    if (this.hasLines) return lines[i];
+    return pcToSourceLine((pcs[i] - (regions.find(({ name }) => name === ".text")?.start ?? 0)) / 4, source) ?? 0;
+  }
+
+  instruction(i: number): Instruction | null {
+    return this.text.instruction(this.line(i));
+  }
+
+  functionAt(pc: number): string | null {
+    const found = this.text.program.functions.find(({ entry, end }) => entry <= pc && pc < end);
+    let [entry, name] = [found?.entry ?? 0, found?.name ?? null];
+    for (const [at, label] of this.calledByAddress) if (at <= pc && at > entry) [entry, name] = [at, label];
+    return name;
+  }
+
+  /**
+   * The student's one name for a register at a line, or null. A name for the
+   * width asked about comes before one for the other, and of two names for it
+   * the one the function there uses.
+   */
+  nameOf(register: number, bits: number, line: number): string | null {
+    const spelled = register > SP ? `${{ 32: "s", 64: "d" }[bits] ?? "v"}${register - V0}` : `${bits === 32 ? "w" : "x"}${register}`;
+    const names = [...this.text.registerNames(line)].filter(([, text]) => registerOf(text)?.number === register);
+    const exact = names.filter(([, text]) => text === spelled);
+    const candidates = (exact.length > 0 ? exact : names).map(([name]) => name);
+    if (candidates.length < 2) return candidates[0] ?? null;
+    const owner = this.text.functionOn(line);
+    const own = owner ? candidates.filter((name) => this.text.isWordOn(name, this.text.linesOf(owner))) : [];
+    return own.length === 1 ? own[0] : null;
+  }
+
+  firstStepOfCall(i: number): number {
+    return this.entered[i];
+  }
+
+  /** The last write of a register before step `i`, or -1. */
+  private writeBefore(register: number, i: number): number {
+    const to = i > 0 ? this.recording.ends.registers[i - 1] : 0;
+    const list = this.writesTo[register];
+    let [low, high] = [0, list.length];
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (list[middle] < to) low = middle + 1;
+      else high = middle;
+    }
+    return low > 0 ? list[low - 1] : -1;
+  }
+
+  /** The step that last wrote a register before step `i`, or -1. */
+  writerBefore(register: number, i: number): number {
+    const k = this.writeBefore(register, i);
+    return k < 0 ? -1 : this.stepOfWrite[k];
+  }
+
+  /** All the bits a register held as step `i` began; at `count`, as the recording ended. */
+  held(register: number, i: number): bigint {
+    const { values, registersBefore } = this.recording;
+    const k = this.writeBefore(register, i);
+    const [low, high] = k < 0 ? registersBefore.subarray(register * 2) : values.subarray(k * 4 + 2);
+    return register < V0 ? low : low | (high << 64n);
+  }
+
+  wrote(register: number, i: number): boolean {
+    return this.writerBefore(register, i + 1) === i;
+  }
+
+  /** The registers step `i` wrote. */
+  written(i: number): number[] {
+    const { ends, registers } = this.recording;
+    return [...registers.subarray(i ? ends.registers[i - 1] : 0, ends.registers[i])];
+  }
+
+  /** Whether a register holds only what a library call left there. */
+  isLost(register: number, i: number): boolean {
+    const mask = register < V0 ? CLOBBER_HEX : CLOBBER_HEX.repeat(2);
+    const writer = this.writerBefore(register, i);
+    return this.held(register, i) === BigInt(`0x${mask}`) && (writer < 0 || this.libraryCall(writer) !== null);
+  }
+
+  /** The library function step `i` called; "" for one called through a register, null for any other step. */
+  libraryCall(i: number): string | null {
+    const { op, operands: [target] = [] } = this.instruction(i) ?? {};
+    if (op === "bl" && target) return this.text.labels.has(target.text) ? null : target.text;
+    if (op !== "blr" || target?.register?.number == null) return null;
+    return this.functionAt(Number(this.held(target.register.number, i))) === null ? "" : null;
+  }
+
+  /** Step `i` calls a library function that calls one of the program's next, as qsort does its compare function. */
+  isCallback(i: number): boolean {
+    const { depths, pcs } = this.recording;
+    return i + 1 < this.count && this.libraryCall(i) !== null && depths[i + 1] > depths[i] && this.functionAt(pcs[i + 1]) !== null;
+  }
+
+  /** The label that stands exactly at an address. */
+  private label(value: bigint): string | null {
+    const below = value < BigInt(Number.MAX_SAFE_INTEGER) ? this.text.labelBelow(Number(value)) : null;
+    return below && below.at === Number(value) ? below.name : null;
+  }
+
+  /** Where what a register holds as step `i` begins came from. */
+  private origin(register: number, i: number): Origin {
+    const k = this.writeBefore(register, i);
+    if (k < 0) return "unknown";
+    let origin = this.origins.get(k);
+    if (!origin) this.origins.set(k, (origin = this.makerOf(register, this.stepOfWrite[k])));
+    return origin;
+  }
+
+  private makerOf(register: number, i: number): Origin {
+    const value = Number(this.held(register, i + 1));
+    const unnamed: Place = { name: null, at: value, step: i };
+    if (register === SP || register === FP || register === LR) return unnamed;
+    const called = this.libraryCall(i);
+    if (this.isCallback(i)) return "unknown";
+    if (called !== null) {
+      if (register !== 0 || value === 0) return "number";
+      if (NEW_BLOCK.has(called)) return unnamed;
+      return called in INTO_ARGUMENT ? this.origin(INTO_ARGUMENT[called], i) : "number";
+    }
+    const { op, operands } = this.instruction(i) ?? { op: "", operands: [] };
+    if (operands.length === 0) return "unknown";
+    const [to, ...from] = operands;
+    const access = this.access(i);
+    if (access?.base.number === register && access.moves) return this.origin(register, i);
+    if (operands.find((each) => each.register?.number === register)?.register?.bits !== 64) return "number";
+    if (access) return this.loaded(access, value, to.register?.number === register ? 0 : 8, i);
+    const label = this.labelMade(i);
+    if (label) return label;
+    const sources = from.map((each) => each.register?.number);
+    const [first, second] = sources.map((number) => (number == null ? "number" : this.origin(number, i)) as Origin);
+    switch (op) {
+      case "mov":
+        return sources[0] === SP || sources[0] === FP ? unnamed : (first ?? "number");
+      case "add":
+      case "sub":
+      case "adds":
+      case "subs": {
+        if (sources[0] === SP || sources[0] === FP) {
+          return { ...unnamed, name: isName(from[1]?.written) && sources[1] == null ? from[1].written : null };
+        }
+        if (typeof first === "object" && typeof second === "object") return op.startsWith("sub") ? "number" : "unknown";
+        if (typeof first === "object") return first;
+        if (typeof second === "object" && op.startsWith("add")) return second;
+        return first === "unknown" || second === "unknown" ? "unknown" : "number";
+      }
+      case "and":
+      case "bic":
+        return typeof first === "object" ? unnamed : "number";
+      case "csel":
+        return (sources[0] != null && Number(this.held(sources[0], i)) === value ? first : second) ?? "number";
+      case "adrp":
+        return unnamed;
+      default:
+        return "number";
+    }
+  }
+
+  /** The name whose address step `i` makes: `ldr x0, =nums`, `adr x0, nums`, `add x0, x0, :lo12:nums`. */
+  labelMade(i: number): Place | null {
+    const { op, operands } = this.instruction(i) ?? { op: "", operands: [] };
+    const text = operands[operands.length - 1]?.text ?? "";
+    const lead = op === "ldr" ? /^=\s*/ : op.startsWith("adr") ? /^/ : op === "add" ? /^#?:lo12:/ : null;
+    const name = lead?.test(text) ? /^[A-Za-z_.$][\w.$]*/.exec(text.replace(lead, ""))?.[0] : undefined;
+    if (!name) return null;
+    const at = this.text.labels.get(name);
+    if (at !== undefined) return { name, at, step: -1 };
+    // A name of the C library, such as stdin, is on no line of the program.
+    const to = operands[0].register?.number;
+    return op === "ldr" && to != null && this.text.constant(name) === null
+      ? { name, at: Number(this.held(to, i + 1)), step: -1 }
+      : null;
+  }
+
+  /** What a load found: the address some step stored there, or one the program's data has. */
+  private loaded({ address, base }: Access, value: number, into: number, i: number): Origin {
+    if (address === null) return "unknown";
+    const from = this.origin(base.number, i);
+    // What stdin holds is an address of the C library's own.
+    if (typeof from === "object" && from.step < 0 && !this.text.labels.has(from.name ?? "")) return { name: null, at: value, step: i };
+    const store = this.storeTo(address + into, i);
+    if (store) return store.register !== null && store.register < V0 ? this.origin(store.register, store.step) : "number";
+    const label = this.label(BigInt(value));
+    if (label) return { name: label, at: value, step: -1 };
+    return this.dataLabelAt(address) ? "number" : "unknown";
+  }
+
+  /** The last write to an address before step `i`, in the recording, and the register it stored: null for a
+   *  library call's, and for a store of another width. */
+  storeTo(address: number, i: number): { step: number; register: number | null } | null {
+    const { memory, ends } = this.recording;
+    if (!this.stores) {
+      this.stores = new Map();
+      for (let step = 0, k = 0; step < this.count; step++) {
+        for (; k < ends.memory[step]; k++) {
+          for (let at = memory[k * 3]; at < memory[k * 3] + Math.min(memory[k * 3 + 1], 16); at += 8) {
+            const steps = this.stores.get(at);
+            if (steps) steps.push(step);
+            else this.stores.set(at, [step]);
+          }
+        }
+      }
+    }
+    const step = this.stores.get(address)?.findLast((each) => each < i);
+    if (step === undefined) return null;
+    const { op, operands } = this.instruction(step) ?? { op: "", operands: [] };
+    const start = memory[(step ? ends.memory[step - 1] : 0) * 3];
+    const from = operands[op === "stp" && address !== start ? 1 : 0]?.register;
+    return { step, register: /^st(?:r|p|ur)$/.test(op) && from?.bits === 64 ? from.number : null };
+  }
+
+  /** The value of an operand that may be shifted or widened: a register, or an immediate. */
+  amount(text: string, modifier: string | undefined, i: number, register = registerOf(text)): bigint | null {
+    let value = register ? BigInt.asIntN(register.bits, this.read(register, i)) : this.text.constant(text);
+    const [, how, by] = /^([a-z]+)\s*(.*)$/i.exec(modifier ?? "") ?? [];
+    if (value === null || !how) return value;
+    const count = by ? this.text.constant(by) : 0n;
+    if (count === null) return null;
+    const [, sign, size] = /^([su])xt([bhwx])$/i.exec(how) ?? [];
+    if (sign) {
+      const bits = { b: 8, h: 16, w: 32, x: 64 }[size.toLowerCase()]!;
+      value = sign.toLowerCase() === "s" ? BigInt.asIntN(bits, value) : BigInt.asUintN(bits, value);
+      return value << count;
+    }
+    if (/^lsl$/i.test(how)) return value << count;
+    if (/^asr$/i.test(how)) return value >> count;
+    if (/^ror$/i.test(how) && register) {
+      const pattern = BigInt.asUintN(register.bits, value);
+      return BigInt.asUintN(register.bits, (pattern >> count) | (pattern << (BigInt(register.bits) - count)));
+    }
+    return /^lsr$/i.test(how) && register ? BigInt.asUintN(register.bits, value) >> count : null;
+  }
+
+  /** The bits an operand reads of its register as step `i` begins. */
+  read({ number, bits, lanes }: Register, i: number): bigint {
+    if (number === null) return 0n;
+    return BigInt.asUintN(bits, this.held(number, i) >> BigInt((lanes?.index ?? 0) * bits));
+  }
+
+  /** The brackets of a load or a store, worked out as step `i` found the registers in them. */
+  access(i: number): Access | null {
+    const { operands } = this.instruction(i) ?? { operands: [] };
+    const at = operands.findIndex(({ text }) => text.startsWith("["));
+    if (at < 0) return null;
+    const inside = (text: string) => splitOperands(text.replace(/^\[|\]!?$/g, ""));
+    const [baseText, offset, modifier] = inside(operands[at].text);
+    const [baseName, slot] = inside(operands[at].written);
+    const base = registerOf(baseText);
+    if (base?.number == null) return null;
+    const [before, after] = [Number(this.held(base.number, i)), Number(this.held(base.number, i + 1))];
+    const movesFirst = operands[at].text.endsWith("!");
+    const moves = movesFirst || operands[at + 1] ? after - before : 0;
+    const low = /^:lo12:(.*)$/.exec(offset ?? "");
+    const plus = low
+      ? BigInt((this.text.labels.get(low[1]) ?? 0) & 0xfff)
+      : offset
+        ? this.amount(offset, modifier, i)
+        : 0n;
+    const isIndexed = registerOf(offset) !== null;
+    return {
+      base: { ...base, number: base.number },
+      baseName,
+      address: movesFirst ? after : plus === null ? null : before + Number(plus),
+      slot: (base.number === SP || base.number === FP) && !isIndexed && isName(slot) ? slot : null,
+      isIndexed,
+      moves,
+      movesFirst,
+      written: operands[at].written.replace(/!$/, ""),
+    };
+  }
+
+  private dataLabelAt(address: number) {
+    const region = regionFor(address, this.text.program.regions)?.name;
+    return region && /^\.(?:data|bss|rodata|text)$/.test(region) ? this.text.labelBelow(address) : null;
+  }
+
+  /** What the student calls the memory a load or store of `width` bytes reaches, or null. */
+  accessName(i: number, access: Access, width: number): string | null {
+    if (access.slot) return access.slot;
+    if (access.address === null) return null;
+    let origin = this.origin(access.base.number, i);
+    if (origin === "unknown") {
+      const label = this.dataLabelAt(access.address);
+      if (label) origin = { ...label, step: -1 };
+    }
+    return typeof origin === "object" ? this.nameIn(origin, access.address, width, access.isIndexed, i) : null;
+  }
+
+  /** Whether a value lies in the machine's memory, or at the stack's far end, where sp starts. */
+  private isPlace(value: number): boolean {
+    const { regions } = this.text.program;
+    return (regionFor(value, regions) ?? regions.find(({ name, end }) => name === "stack" && end === value)) !== undefined;
+  }
+
+  /** What an address in a register is called ("" for one without a name), or null when what it holds is a number. */
+  addressName(register: number, i: number): string | null {
+    const held = this.held(register, i);
+    if (held > BigInt(Number.MAX_SAFE_INTEGER) || held === 0n) return null;
+    const value = Number(held);
+    let origin = this.origin(register, i);
+    if (origin === "unknown") {
+      const label = this.label(held);
+      if (label) origin = { name: label, at: value, step: -1 };
+      else return this.isPlace(value) ? "" : null;
+    }
+    if (typeof origin !== "object") return null;
+    // What is left of an address after `and x9, x9, 15` is a number again.
+    return this.nameIn(origin, value, null, false, i) ?? (this.isPlace(value) ? "" : null);
+  }
+
+  /** What the program's data has under a name an access was given: null for a slot of a frame. */
+  dataOf(place: string | null) {
+    const label = place?.split(/\[| \+/)[0] ?? "";
+    return this.text.labels.has(label) ? this.text.dataUnder(label) : null;
+  }
+
+  /** The lanes to show a whole vector register in when the operand names none: by the data it was loaded from,
+   *  or by the instruction that made it. */
+  lanesFor(place: string | null, register: number, i: number): NonNullable<Register["lanes"]> {
+    const size = this.dataOf(place)?.size;
+    const width = (Object.keys(LANE_BYTES) as LaneWidth[]).find((each) => LANE_BYTES[each] === size);
+    if (width) return { width, count: 16 / LANE_BYTES[width], index: null };
+    const maker = this.instruction(this.writerBefore(register, i));
+    return maker?.operands[0]?.register?.lanes ?? { width: "b", count: 16, index: null };
+  }
+
+  private nameIn({ name, at, step }: Place, address: number, width: number | null, isIndexed: boolean, i: number): string | null {
+    const offset = address - at;
+    if (name === null || offset < 0) return null;
+    if (step < 0) {
+      const data = this.text.dataUnder(name);
+      const size = data.size === undefined ? width : data.size;
+      const isMany = data.hasMany(size);
+      if (offset === 0 && (width === null || !isMany || !size)) return name;
+      return size && isMany && offset % size === 0 ? `${name}[${offset / size}]` : `${name} + ${offset}`;
+    }
+    const own = this.ownerOf(step, i) + name;
+    const isArray = isIndexed || this.text.program.functions.some(({ arrays }) => arrays.some((array) => array.name === name));
+    if (offset === 0 && (width === null || !isArray)) return own;
+    return width && offset % width === 0 ? `${own}[${offset / width}]` : `${own} + ${offset}`;
+  }
+
+  /** Whose frame a slot named at `step` is in, when it is not the one step `i` runs in. */
+  private ownerOf(step: number, i: number): string {
+    if (this.entered[step] === this.entered[i]) return "";
+    const { pcs } = this.recording;
+    const owner = this.functionAt(pcs[step]);
+    return owner && owner !== this.functionAt(pcs[i]) ? `${owner}'s ` : "an earlier call's ";
+  }
+}
+
+/** A name, and not a number or a register. */
+const isName = (text = "") => /^[A-Za-z_]\w*$/.test(text) && registerOf(text) === null;
