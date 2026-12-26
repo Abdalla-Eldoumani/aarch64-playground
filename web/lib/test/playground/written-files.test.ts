@@ -358,6 +358,16 @@ describe("the files programs write", () => {
       expect(onDisk()).toEqual({ "log.txt": "xx" });
     });
 
+    it("make way for the run's own once the student has removed the one it missed", async () => {
+      const tab = await openLate({ "log.txt": "xxxxx" });
+      tab.write("log.txt", "x");
+      await answered();
+      tab.remove("log.txt");
+      tab.write("log.txt", "xx");
+      await tab.ready();
+      expect(onDisk()).toEqual({ "log.txt": "xx" });
+    });
+
     it("stay when the store failed at first", async () => {
       vi.useFakeTimers();
       disk = new Map([["written-files", new Map([["log.txt", bytes("xxxxx")]])]]);
