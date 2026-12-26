@@ -18,18 +18,22 @@ fn texts(source: &str) -> Vec<Text> {
     let bytes = source.as_bytes();
     let next = |at: usize| bytes.get(at).copied().unwrap_or(b'\n');
     let mut found: Vec<Text> = Vec::new();
-    let mut line = 0;
-    // The last `;` of the line, and the last byte that is no blank or comment.
-    let (mut semicolon, mut last) = (None, b'\n');
+    // The line, the `;` its text is behind, and the text's end or 0.
+    let (mut line, mut semicolon, mut end) = (0, None, 0);
+    // The last byte that is no blank or comment.
+    let mut last = b'\n';
     // The `"` of an open string, the `*` of an open comment, or neither.
     let mut inside = 0;
     let mut ended = false;
     let mut at = 0;
-    while at < bytes.len() {
-        let (from, c) = (at, bytes[at]);
+    while at <= bytes.len() {
+        let (from, c) = (at, next(at));
         at += 1;
         if c == b'\n' {
-            (line, semicolon) = (line + 1, None);
+            if let (Some(semicolon), 1..) = (semicolon, end) {
+                found.push((line, semicolon..end));
+            }
+            (line, semicolon, end) = (line + 1, None, 0);
             // A statement goes on past a comment of several lines.
             if inside == 0 {
                 last = c;
@@ -69,13 +73,12 @@ fn texts(source: &str) -> Vec<Text> {
         // GNU as reads a file no further than its `.end`.
         ended |= inside == 0 && matches!(last, b'\n' | b';') && opens_with(&source[from..], ".end");
         last = c;
-        if c == b';' && inside == 0 {
-            semicolon = Some(from);
-        } else if let (Some(semicolon), false) = (semicolon, ended) {
-            match found.last_mut() {
-                Some((there, place)) if *there == line => place.end = at,
-                _ => found.push((line, semicolon..at)),
+        if c != b';' || inside != 0 {
+            if semicolon.is_some() && !ended {
+                end = at;
             }
+        } else if end == 0 {
+            semicolon = Some(from);
         }
     }
     found
