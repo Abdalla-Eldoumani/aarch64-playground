@@ -250,6 +250,12 @@ describe("an error is told by the command that finds it on the server", () => {
     expect(linked[0]).toContain("on x.s line 4");
   });
 
+  it("a program with a _start of its own needs no main", async () => {
+    const start = "        .text\n        .global _start\nhere: _start:\n        bl      twice\n        mov     x8, 93\n        svc     0\n";
+    const { type } = session({ "start.s": start, "twice.s": TWICE });
+    expect(await type("gcc -c start.s", "gcc start.o twice.s -o s", "./s")).toEqual([[], [], ["[exit 2]"]]);
+  });
+
   it("a constant of another file, which the joined files would hide too", async () => {
     const uses = TWICE.replace("w0, w0, w0", "w0, w0, SIZE");
     const { type } = session({ "main.s": `SIZE = 21\n${MAIN}`, "twice.s": uses });
