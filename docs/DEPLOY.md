@@ -172,8 +172,8 @@ is not written over: restore the last good one from git, then run the command.
 ### During a term
 
 While a course is using the site, the live site gets fixes only, so a program
-behaves in the last week as it did in the first. A fix is a wrong answer, a
-crash, lost work, or a security update. New work stays on the `integration`
+behaves in the last week as it did in the first. A fix is for a wrong answer, a
+crash, lost work, or a security hole. New work stays on the `integration`
 branch until the term is over. Vercel builds a preview of that branch after
 each push, and the preview is the place to try the new work: open it from the
 branch's newest deployment in the project's **Deployments** list, in a browser
