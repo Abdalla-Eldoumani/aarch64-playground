@@ -94,7 +94,13 @@ describe("a register a helper leaves for the rest of the program", () => {
     ["another function adds to it in x9", { count: "mov x9, x19; add x9, x9, 1; mov x19, x9" }, "bl count", true],
     ["another function trades it for x20 through x9", { swap: "mov x9, x19; mov x19, x20; mov x20, x9" }, "bl swap", true],
     ["another function leaves it for main in x9", { take: "mov x9, x19; mov x19, 0" }, "bl take; mov x0, x9", true],
+    ["... or for one further out", { take: "mov x9, x19; mov x19, 0", pass: "stp x29, x30, [sp, -16]!; bl take; ldp x29, x30, [sp], 16" }, "bl pass; mov x0, x9", true],
+    ["... or for one that calls it both ways", { take: "mov x9, x19; mov x19, 0" }, "bl take; mov x9, 0; adr x10, take; blr x10; mov x0, x9", true],
+    ["... or for one that called itself", { take: "mov x9, x19; mov x19, 0", down: "stp x29, x30, [sp, -16]!; cbz x0, 1f; mov x0, 0; bl down; mov x0, x9; b 2f; 1: bl take; 2: ldp x29, x30, [sp], 16" }, "bl down", true],
     ["another function hands it on in x9", { pass: "mov x9, x19; mov x19, 0; b show", show: "mov x0, x9" }, "bl pass", true],
+    ["... by a cbz", { pass: "mov x9, x19; mov x19, 0; cbz x19, show", show: "mov x0, x9" }, "bl pass", true],
+    ["... by a tbz", { pass: "mov x9, x19; mov x19, 0; tbz x19, 3, show", show: "mov x0, x9" }, "bl pass", true],
+    ["... by running into it", { pass: "mov x9, x19; mov x19, 0; .global show; show: mov x0, x9" }, "bl pass", true],
     ["... through a register", { pass: "mov x9, x19; mov x19, 0; adr x10, show; br x10", show: "mov x0, x9" }, "bl pass", true],
     ["another function hands it on in x0", { pass: "mov x0, x19; mov x19, 0" }, "bl pass", true],
   ])("follows the calls main makes: %s", (_, others, after, expected) => {
