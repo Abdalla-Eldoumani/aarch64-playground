@@ -379,6 +379,16 @@ describe("the per-call frame notes", () => {
       ],
       { kind: "callee", fn: "keep", register: 27 },
     ],
+    [
+      "the stops run out in a loop that sleeps, long after the call that loses x24",
+      "sum-to-n", "3\n",
+      [
+        // Six stops for the two calls, so the 2,000th is the 1,994th sleep.
+        [MAIN, `        .balign 4\n        .global wipe\n${wipe("x24")}\n${MAIN}`],
+        [EPILOGUE, `        bl      wipe\n        bl      wipe\n        mov     x22, 2000\nrest:   mov     x0, 1\n        bl      usleep\n        sub     x22, x22, 1\n        cbnz    x22, rest\n${EPILOGUE}`],
+      ],
+      { kind: "callee", fn: "wipe", register: 24 },
+    ],
   ])("note a broken rule that the loader's 0 hides: %s", async (_, slug, stdin, edits, note) => {
     const source = edits.reduce((text, [from, to]) => {
       expect(text).toContain(from);
