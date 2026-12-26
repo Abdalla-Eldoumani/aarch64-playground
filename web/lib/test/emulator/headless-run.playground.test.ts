@@ -274,6 +274,7 @@ describe("the per-call frame notes", () => {
     ["is counted when it goes as the first did", "nop", [{ kind: "callee", fn: "lose", line: 13, register: 21 }]],
     ["is not when it prints something else", "ldr x0, =fmt; mov x1, x25; bl printf", []],
     ["is not when it is somewhere else after as many steps", "nop; stay: cbnz x25, stay", []],
+    ["is not when it ends at the same place sooner", "cbnz x25, past; nop; past: nop", []],
     ["is not when it faults on the way", "ldrb w0, [x9, x25]", []],
   ])("a second run %s", async (_, between, frameNotes) => {
     const { noted, plain } = await bothRuns(callsLose(between, "ldr x9, =fmt"));
@@ -441,6 +442,34 @@ describe("the per-call frame notes", () => {
     ]);
   });
 
+  it("ask for the whole call stack only when a register is lost, and for the few rows at every stop", async () => {
+    const asked = { frames: 0, frameRows: 0 };
+    const count = (what: keyof typeof asked) => ({ value: () => ((asked[what] += 1), machine[what]()) });
+    const counted: HeadlessMachine = Object.create(machine, { frames: count("frames"), frameRows: count("frameRows") });
+    // Three calls take nine stops, main's ret and the halt one each, and each of the two runs looks once before it starts.
+    await runHeadless(counted, callsLose("nop", "nop", "nop"), [], undefined, {}, true);
+    expect(asked).toEqual({ frames: 0, frameRows: 24 });
+  });
+
+  it("end at once when the signal aborts, and leave the machine to the next run", async () => {
+    const left = new AbortController();
+    let chunks = 0;
+    const counted: HeadlessMachine = Object.create(machine, {
+      runUntilBreak: {
+        value: (...args: Parameters<HeadlessMachine["runUntilBreak"]>) => {
+          chunks += 1;
+          if (chunks === 3) left.abort();
+          return machine.runUntilBreak(...args);
+        },
+      },
+    });
+    const run = runHeadless(counted, manyCalls(1001), [], undefined, {}, true, undefined, left.signal);
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(chunks).toBe(3);
+    machine.assembleAndLoadWithArgs(manyCalls(1001), []);
+    expect(machine.runUntilBreak(1_000_000)).toMatchObject({ hit_breakpoint: false, halted: true });
+  });
+
   // Each run takes the whole 5,000,000-step budget, about 2.5 s on this
   // machine with or without the notes, so the three need more than 5 s.
   it("still end a ret that loops back into its own function at the step budget", { timeout: 30_000 }, async () => {
@@ -516,6 +545,12 @@ describe("how many calls a run checks", () => {
     const checked = await runHeadless(machine, manyCalls(666), [], undefined, {}, true);
     expect(checked.frameNotes).toEqual([{ kind: "fpChanged", fn: "count", line: 36 }]);
     expect((await runHeadless(machine, manyCalls(667), [], undefined, {}, true)).frameNotes).toEqual([]);
+  });
+
+  it("check the first 660 calls after 20 sleeps, which take a stop each", async () => {
+    const sleeps = (from: number) => manyCalls(from).replace("spun:\n", `spun:\n${"        mov     x0, 1\n        bl      usleep\n".repeat(20)}`);
+    expect((await runHeadless(machine, sleeps(660), [], undefined, {}, true)).frameNotes).toHaveLength(1);
+    expect((await runHeadless(machine, sleeps(661), [], undefined, {}, true)).frameNotes).toEqual([]);
   });
 
   // Every 250,000 steps with no stop also take a stop. A run that finishes
