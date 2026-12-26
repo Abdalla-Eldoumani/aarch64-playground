@@ -183,7 +183,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           ? `\r\n[exit ${exitCode}]\r\n`
           : "\r\n[program stopped]\r\n",
       );
-      if (shellRef.current.running === null) t.write(PROMPT);
+      if (shellRef.current.running === null) t.write(PROMPT + stateRef.current.buffer);
     },
   });
 
