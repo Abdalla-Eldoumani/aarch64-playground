@@ -169,6 +169,16 @@ server. A record that is broken, such as one with the marks of a merge in it,
 is not written over: restore the last good one from git, then run the command.
 [TESTING.md](TESTING.md#the-server-record) says what the record holds.
 
+### During a term
+
+While a course is using the site, the live site gets fixes only, so a program
+behaves in the last week as it did in the first. A fix is a wrong answer, a
+crash, lost work, or a security update. New work stays on the `integration`
+branch until the term is over. Vercel builds a preview of that branch after
+each push, and the preview is the place to try the new work: open it from the
+branch's newest deployment in the project's **Deployments** list, in a browser
+signed in to Vercel.
+
 ### Check a release before it goes live
 
 Vercel's steps below come from its docs on
