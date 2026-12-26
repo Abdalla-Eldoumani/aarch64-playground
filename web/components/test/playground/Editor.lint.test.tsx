@@ -192,6 +192,30 @@ describe("Editor lint markers", () => {
     );
   });
 
+  it("marks a text after a `;` as a warning, and no longer once its line is mended", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "main: nop ; one // two\n  nop ; three";
+    const marks = [{ line: 1, column: 11, end: 16 }, { line: 2, column: 7, end: 14 }];
+    const props = { ...base, lintWarnings: [], semicolons: { file: null, text: value, marks } };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const mark = (startLineNumber: number, startColumn: number, endColumn: number) => ({
+      severity: 4,
+      message: "The text after `;` is only a comment here, but code to the server. Write the comment with `//`.",
+      startLineNumber,
+      startColumn,
+      endLineNumber: startLineNumber,
+      endColumn,
+    });
+    const shown = () => expect(fake.monaco.editor.setModelMarkers);
+    // The marks are there once Monaco is.
+    await waitFor(() => shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(1, 11, 16), mark(2, 7, 14)]));
+    rerender(<Editor {...props} value={"new:\nmain: nop // one // two\n  nop ; three"} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(3, 7, 14)]);
+    // The next assemble found none.
+    rerender(<Editor {...props} value={value} semicolons={undefined} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", []);
+  });
+
   it("words a frame check finding into a warning on its line", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
     // total_s: 8 bytes at fp + 20 in main's 32-byte frame (rule 3, off a multiple of 8).
