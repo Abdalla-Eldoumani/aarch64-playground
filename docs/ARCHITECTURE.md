@@ -77,6 +77,7 @@ All paths below are under `web/`.
 | A panel | `components/panels/`, one file per panel; the register panel's view and stored settings are in `register-view-state.ts` and `register-panel-settings.ts` |
 | The playground's layout | `components/playground/FullLayout.tsx` picks `ResizableLayout.tsx` on a wide screen or `PhoneLayout.tsx` on a phone; `EmbedLayout.tsx` lays out the editors in lessons and exercises |
 | How a program loads, runs, and steps | `lib/emulator/use-emulator.ts`, which `components/playground/EmbeddableCore.tsx` owns |
+| What a step of a recorded run says | `lib/run-words/words.ts` (its header has the rules, and its table names the pattern of each instruction); a pattern's sentence has a case in `lib/test/run-words/instructions.test.ts` |
 | The full debugger on `/playground` | `components/playground/FullChromeSurface.tsx` and its hooks: `use-workspace-import.ts`, `use-full-chrome-run.ts`, `use-active-file.ts`, `use-debug-panes.tsx` |
 | The editor | `components/playground/Editor.tsx`; Monaco's language, completion, and hover setup is `monaco-setup.ts`; phones use `TouchEditor.tsx` |
 | A keyboard shortcut | `app/playground/page.tsx`, the command palette's rows in `lib/playground/palette-commands.ts`, and the help list in `components/playground/ShortcutsHelp.tsx` |
@@ -286,6 +287,21 @@ so the page never shows a step in between. Breakpoints, named saves, and what
 the console already shows stay with the page. Input the run was given later is
 given again when the program gets back to that step, unless the student types
 something else first. Of several seeks waiting, only the newest is made.
+
+## The words of a recorded run
+
+`web/lib/run-words/` turns a recording into what a student reads beside it: a
+short sentence and a label for each step (`words.ts`), and the registers in
+groups (`registers.ts`). It is made of plain functions, and no page uses it
+yet. A page makes one `ProgramText` of the program it assembled, one
+`readRun` of each recording, and asks for the words of the steps it shows,
+since a long run has thousands that nobody looks at.
+
+A recording has only numbers, so `trace.ts` follows an address back to the
+line that made it to call it `nums[1]` or `a_s`. Where that gives no name, the
+sentence has the register or the brackets as the student wrote them. Every sum
+is worked out again and held to what the register then had. When the two
+differ, the sentence is only `x9 = 42`.
 
 ## Keeping the page in step
 
