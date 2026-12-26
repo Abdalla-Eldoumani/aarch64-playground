@@ -97,9 +97,10 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     return set;
   };
   const dec = new TextDecoder();
-  // An assemble of the page's and a reset empty the machine's folder. While no
-  // program is in it, the files are the kept ones: none can have changed them.
-  const kept = () => (machine.current.programLoaded ? {} : deps.workingFiles());
+  // An assemble of the page's and a reset empty the machine's folder, before the
+  // hub says so. While no program is in it, or another than the one this command
+  // found, the files are the kept ones: a student's must not read as empty.
+  const kept = () => (machine.current.programLoaded && !isTaken() ? {} : deps.workingFiles());
   // The hub is a render behind the machine, and further behind on a slow
   // computer, so what a run printed is in the first hub made after its end.
   const runToHalt = async () => {
