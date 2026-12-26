@@ -20,7 +20,9 @@ vi.mock("@/components/playground/lazy-editor", () => ({
   ),
 }));
 vi.mock("@/components/panels/RegisterPanel", () => ({ RegisterPanel: () => null }));
-vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => null }));
+vi.mock("@/components/panels/ConsolePanel", () => ({
+  ConsolePanel: ({ notes }: { notes: string[] }) => <pre data-testid="console">{notes.join("\n")}</pre>,
+}));
 const useEmulatorMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/emulator/use-emulator", () => ({ useEmulator: useEmulatorMock }));
 vi.mock("@/lib/emulator/emulator", () => ({ loadEmulator: vi.fn(async () => ({})) }));
@@ -52,14 +54,17 @@ const PRINTS_SEVEN: HiddenRunOutcome = {
   stackBalanced: true, frameIntact: true, frameNotes: [],
 };
 
-/** The hidden runs still going, each to be ended by the test. Like the real ones, an aborted run rejects. */
-let runs: { source: string; signal: AbortSignal; end: () => void }[] = [];
+/** The hidden runs still going, each to be ended by the test. Like the real ones, an aborted run rejects, at once or at its next turn. */
+let runs: { source: string; signal: AbortSignal; end: (outcome?: HiddenRunOutcome) => void; stop: () => void }[] = [];
+let stopsAtOnce = true;
 beforeEach(() => {
   runs = [];
+  stopsAtOnce = true;
   vi.mocked(runHeadless).mockImplementation((_machine, source, _args, _stdin, _files, _notes, _ws, signal) =>
     new Promise((resolve, reject) => {
-      signal!.addEventListener("abort", () => reject(signal!.reason));
-      runs.push({ source, signal: signal!, end: () => resolve(PRINTS_SEVEN) });
+      const stop = () => reject(signal!.reason);
+      if (stopsAtOnce) signal!.addEventListener("abort", stop);
+      runs.push({ source, signal: signal!, end: (outcome = PRINTS_SEVEN) => resolve(outcome), stop });
     }),
   );
   // Each run of the student's machine is over at once, and right.
@@ -67,6 +72,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // The page has one headless machine: a run left going would keep the next test's waiting.
+  for (const run of runs) run.stop();
   window.localStorage.clear();
   Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   vi.restoreAllMocks();
@@ -150,6 +157,50 @@ describe("a change while the hidden inputs run", () => {
     await endRuns(3);
     expect(results()).toContain("all checks passed");
     expect(isSolved(SLUG)).toBe(true);
+  });
+
+  it("says nothing of the runs it ended while the next check goes on", async () => {
+    stopsAtOnce = false;
+    open();
+    await pressAndRun();
+    type(`${RIGHT}// again\n`);
+    await press();
+    await waitFor(() => expect(results()).toContain("running 2 hidden inputs"));
+    act(() => runs[0].stop());
+    await settle();
+    expect(results()).toContain("running 2 hidden inputs");
+  });
+
+  it("counts nothing when the change comes with the end of the last run", async () => {
+    open();
+    await pressAndRun();
+    act(() => runs[0].end());
+    await waitFor(() => expect(runs).toHaveLength(2));
+    act(() => {
+      runs[1].end();
+      type("// wrong\n");
+    });
+    await settle();
+    expect(results()).toBe("");
+    expect(isSolved(SLUG)).toBe(false);
+  });
+
+  it("lets the console speak again of a register that the check before had found shared", async () => {
+    const note = "line 5 reads x19, but tick changed it";
+    useEmulatorMock.mockReturnValue(makeHub({ ...FINISHED, notes: [note], assemble: vi.fn(async () => true) }));
+    open();
+    await press();
+    const shares: HiddenRunOutcome = { ...PRINTS_SEVEN, frameNotes: [{ kind: "callee", fn: "tick", line: 2, register: 19, shared: true }] };
+    for (const i of [0, 1]) {
+      await waitFor(() => expect(runs.length).toBeGreaterThan(i));
+      act(() => runs[i].end(shares));
+    }
+    await settle();
+    expect(screen.getByTestId("console").textContent).toBe("");
+
+    await pressAndRun(3);
+    fireEvent.click(button("reset"));
+    expect(screen.getByTestId("console").textContent).toBe(note);
   });
 
   it("leaves the student's machine as the finished run left it", async () => {
