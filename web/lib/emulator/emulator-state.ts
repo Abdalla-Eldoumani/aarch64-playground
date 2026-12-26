@@ -253,6 +253,17 @@ export interface EmulatorState {
   setBreakpointAddress: (addr: number) => Promise<void>;
   /** Leaves the stop when a gutter dot is on the same instruction. */
   clearBreakpointAddress: (addr: number) => Promise<void>;
+  /** The run from its start, as the numbers lib/emulator/recording reads, with
+   *  the input and files it has been given so far; of a run longer than 2,500
+   *  steps, the stretch around the machine's step `around`. Null when no program
+   *  is loaded, or once there is another one, a newer recording or more input. */
+  record: (around?: number) => Promise<Uint32Array | null>;
+  /** Put the machine at `step` of this run, forward or back, its own steps
+   *  counted (a recording's `rans`). It ends a run that is on, and what the
+   *  student does meanwhile waits for it. Resolves to the step it stands at,
+   *  short of `step` where the run ends or waits for input, and to null when a
+   *  later seek or another program came first. */
+  seek: (step: number) => Promise<number | null>;
   /** Where the terminal keeps `gdb b`'s breakpoints for this machine; the
    *  editor's assemble sets them again and loading a program clears them. */
   gdbLabels: RefObject<GdbLabels | null>;
