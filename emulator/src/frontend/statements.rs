@@ -14,8 +14,8 @@
 //!   stands, whatever it was meant to be: `; ret`, `; b done` with a line
 //!   `done:` in the program, `; count = 0`, `; done:`.
 //! - Any other text after a `;` is a comment, and so is the rest of its
-//!   line. The server refuses the line, unless the text is an instruction or
-//!   a directive that the playground does not have.
+//!   line. The server refuses the line, unless the text is one that the
+//!   playground does not have, such as `dmb ish` or the question `n == 0`.
 //! - The text before the first `;` is never a comment.
 //!
 //! Whether a text is taken turns on the whole program: on the names in it,
@@ -23,19 +23,17 @@
 //! them in its place (`settle`). The texts that a build refuses are comments
 //! from there on, all of them together, and the program is built again, until
 //! a build refuses none. No text comes back, so there are never more of these
-//! builds than texts, and the order of the lines does not change which texts
-//! run.
+//! builds than texts. Which texts run does not turn on the order of the lines,
+//! but where GAS itself reads it: a later `=` replaces an earlier one.
 //!
 //! That makes a comment of a text too that was refused only beside another
 //! one, such as `; j = 5 * i` below `; i = a * b`. The server refuses that
 //! program, so nothing it runs is lost.
 //!
 //! Two lines may give one name meanings that do not go together: a label at
-//! two places, a label and a number, or `n == 1` and any other value. One of
-//! them goes by this rule (`contradictions`), whichever stands first: a text
-//! after a `;` gives way to a line's first statement, and `==`, which in a
-//! note asks a question, to `=` and to a label. Of texts that are alike in
-//! this all go.
+//! two places, or a label and a number. Which of them goes does not turn on
+//! which stands first (`contradictions`): a text after a `;` gives way to a
+//! line's first statement, and of two texts after a `;` both go.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -236,16 +234,13 @@ fn write(program: &mut Expanded, rows: &[Row]) {
     program.blank_after_end();
 }
 
-/// What a line gives a name. A label carries its place, and a number the file
-/// it counts in.
+/// What a line makes of a name. GAS takes a label twice at one place, and a
+/// number as often as it likes.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Meaning {
     Label(u64),
-    Number(usize),
-    /// `n == 1`, which no other line may change.
-    ForGood(usize),
+    Number,
 }
-use Meaning::{ForGood, Label, Number};
 
 /// A line that gives a name a meaning.
 #[derive(Clone, Copy)]
@@ -255,59 +250,30 @@ pub struct Given<'a> {
     pub line: usize,
 }
 
-impl Given<'_> {
-    /// Whether another line may give the name its meaning too.
-    fn goes_with(&self, other: &Given) -> bool {
-        match (self.meaning, other.meaning) {
-            // GAS takes a label twice at one place.
-            (Label(a), Label(b)) => a == b,
-            (Number(_), Number(_)) => true,
-            (Number(a) | ForGood(a), Number(b) | ForGood(b)) => a != b || self.line == other.line,
-            _ => false,
-        }
-    }
-}
-
-/// Refuse the lines that lose a name to another line, by the rule above.
-/// `tails` says whether a line came after a `;`. Of two lines that did not,
-/// only `==` is looked at here.
+/// Refuse the texts after a `;` that lose a name to another line, by the rule
+/// above. `tails` says whether a line came after one.
 pub fn contradictions(tails: &[bool], given: &[Given]) -> Result<(), Refusals> {
-    // The lines of a higher rank give way.
-    let rank = |one: &Given| match one.meaning {
-        _ if tails.get(one.line.wrapping_sub(1)) != Some(&true) => 0,
-        ForGood(_) => 2,
-        _ => 1,
-    };
-    // By name, enough of its lines to compare each with: of those that are
-    // alike the first, and one that does not go with that.
-    let mut kept: HashMap<&str, Vec<Given>> = HashMap::new();
-    for one in given {
-        let kept = kept.entry(one.name).or_default();
-        let mut alike = kept.iter().filter(|other| {
-            rank(one) == rank(other) && (one.meaning == other.meaning || matches!((one.meaning, other.meaning), (Label(_), Label(_))))
-        });
-        if alike.next().is_none_or(|first| !first.goes_with(one) && alike.next().is_none()) {
-            kept.push(*one);
+    let is_tail = |one: &Given| tails.get(one.line.wrapping_sub(1)) == Some(&true);
+    // By name, enough of its lines to compare each with: the first after a `;`
+    // and the first other one, each with one that means something else.
+    let mut kept: HashMap<String, Vec<usize>> = HashMap::new();
+    for (at, one) in given.iter().enumerate() {
+        let kept = kept.entry(one.name.to_string()).or_default();
+        let mut alike = kept.iter().map(|&other| &given[other]).filter(|other| is_tail(one) == is_tail(other));
+        if alike.next().is_none_or(|first| first.meaning != one.meaning && alike.next().is_none()) {
+            kept.push(at);
         }
     }
-    let loses = |one: &Given, up_to: u8| {
-        kept[one.name].iter().any(|other| {
-            let is_told = match rank(one) {
-                0 => rank(other) == 0 && other.line < one.line && [one, other].iter().any(|line| matches!(line.meaning, ForGood(_))),
-                own => rank(other) <= own.min(up_to),
-            };
-            is_told && !one.goes_with(other)
-        })
+    let loses = |one: &Given, to_all: bool| {
+        let to = |&other: &usize| one.meaning != given[other].meaning && (to_all || !is_tail(&given[other]));
+        is_tail(one) && kept[one.name].iter().any(to)
     };
     let mut refusals = Vec::new();
     for one in given {
-        // What gives way to a better one is out before two alike are looked at.
-        let up_to = (0..2).find(|up_to| kept[one.name].iter().any(|other| loses(other, *up_to)));
-        if loses(one, up_to.unwrap_or(2)) {
-            let message = format!(
-                "symbol `{}' is already defined\n`==` gives a name its one value: write `=` to give it another further down",
-                one.name
-            );
+        // What gives way to a first statement is out before two texts are looked at.
+        let to_all = !kept[one.name].iter().any(|&other| loses(&given[other], false));
+        if loses(one, to_all) {
+            let message = format!("symbol `{}' is already defined", one.name);
             refusals.push(EmuError::AssemblyError { line: one.line, message });
         }
     }

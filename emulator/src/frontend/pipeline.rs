@@ -170,12 +170,10 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
     })
 }
 
-/// Refuse the lines that give a name another meaning than another line does,
-/// as `statements` has the rule. The walk refuses two labels, and a label and
-/// a number, of lines that came after no `;`.
+/// Refuse the texts after a `;` that give a name another meaning than another
+/// line does, as `statements` has the rule. The walk refuses first statements.
 fn check_meanings(prog: &Program) -> Result<(), Refusals> {
-    let for_good = |item: &Item| matches!(item, Item::SymbolAssignment { for_good: true, .. });
-    if prog.tails.is_empty() && !prog.sections.iter().any(|section| section.items.iter().any(for_good)) {
+    if prog.tails.is_empty() {
         return Ok(());
     }
     let mut given = Vec::new();
@@ -185,10 +183,7 @@ fn check_meanings(prog: &Program) -> Result<(), Refusals> {
         for item in &section.items {
             let (name, meaning, line) = match item {
                 Item::Label { name, original_line } => (name, Meaning::Label(above), *original_line),
-                Item::SymbolAssignment { name, for_good, original_line, .. } => {
-                    let file = prog.file_starts.partition_point(|start| start <= original_line);
-                    (name, if *for_good { Meaning::ForGood(file) } else { Meaning::Number(file) }, *original_line)
-                }
+                Item::SymbolAssignment { name, original_line, .. } => (name, Meaning::Number, *original_line),
                 _ => {
                     above += 1;
                     continue;

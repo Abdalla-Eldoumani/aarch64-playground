@@ -373,18 +373,20 @@ fn parse_line(
         TokenKind::Ident(name) | TokenKind::DirectiveIdent(name)
             if line_tokens
                 .get(1)
-                .is_some_and(|t| matches!(t.kind, TokenKind::Equals)) =>
+                .is_some_and(|t| matches!(t.kind, TokenKind::Equals))
+                && !line_tokens
+                    .get(2)
+                    .is_some_and(|t| matches!(t.kind, TokenKind::Equals)) =>
         {
             // Record as a symbol-assignment item so Pass 1a can evaluate the
             // body at this exact section offset. We keep the body as raw
             // text (via the tokens' textual form) and let the linker
             // lex+evaluate it, so `.` and label references pick up the
             // right meaning.
-            let for_good = line_tokens.get(2).is_some_and(|t| matches!(t.kind, TokenKind::Equals));
-            let body_tokens = &line_tokens[2 + usize::from(for_good)..];
+            let body_tokens = &line_tokens[2..];
             whole(&[body_tokens], ONE_NUMBER)?;
             let body = stringify_tokens_space(body_tokens);
-            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, for_good, original_line: first.line });
+            prog.push(*current, first.line, Item::SymbolAssignment { name: name.clone(), body, original_line: first.line });
             Ok(())
         }
         TokenKind::DirectiveIdent(name) => {

@@ -96,8 +96,6 @@ pub enum Item {
     SymbolAssignment {
         name: String,
         body: String,
-        /// Written with `==`, which GAS lets no other line change.
-        for_good: bool,
         original_line: usize,
     },
     /// Raw token slice for an instruction line, encoded later by the linker.
