@@ -819,6 +819,32 @@ describe("the pane's size", () => {
   });
 });
 
+it("a ./name program that goes on keeps its way back, until it reads its keys in raw mode", async () => {
+  const h = setup();
+  const { machine } = h;
+  const io = makeIO();
+  act(() => h.drive().registerTermIO(io));
+  const session = h.drive().driveForeground(io);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  machine.isRunning = false;
+  await act(async () => void (await session));
+  vi.mocked(machine.setSnapshotsPaused).mockClear();
+  vi.mocked(machine.setRealTime).mockClear();
+
+  machine.isRunning = true;
+  h.move("run");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(io.setForeground).toHaveBeenCalledTimes(3);
+  expect(machine.setSnapshotsPaused).not.toHaveBeenCalled();
+  machine.wantsTerminal = true;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(vi.mocked(machine.setSnapshotsPaused).mock.calls).toEqual([[true]]);
+  expect(vi.mocked(machine.setRealTime).mock.calls).toEqual([[true]]);
+  machine.isHalted = true;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(io.setForeground).toHaveBeenLastCalledWith(null);
+});
+
 describe("putting the pane back when a session ends", () => {
   // What a stopped program may have left set in the pane: its alternate
   // screen (left only while it is still up, since leaving it moves the
