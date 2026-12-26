@@ -135,12 +135,22 @@ line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups
 the lines by section, and links (`pipeline.rs`). Linking places the labels,
 and places them again while a size waits for a name further down. Then it
 writes the bytes, builds the pool that `ldr xN, =label` loads from, and plants
-a two-instruction jump for each library function a program calls. When a line
-has text after a `;`, `statements.rs` gives each statement a line of its own
-and runs the parser and the linker again without the texts they refuse, which
-are comments. Every error
+a two-instruction jump for each library function a program calls. Every error
 keeps the line number from before m4 ran, so the editor marks the line the
 student wrote.
+
+A `;` ends a statement, as in GAS, and `statements.rs` tells a statement after
+one from a note. It gives each statement a line of its own and builds the
+program with all of them. The texts after a `;` that the build refuses become
+comments, all of them together and each with the rest of its line, and the
+program is built again until none is refused. No text comes back, so there are
+never more of these builds than texts, and the order of the lines does not
+change which texts run. When two lines give one name meanings that do not go
+together, one rule says which of them goes, whichever stands first: a text
+after a `;` gives way to a line's first statement, `==` gives way to `=` and to
+a label, and of texts that are alike all go. A program that the server takes
+is built once. One that takes more than 16 builds and 8 MiB of built text is
+refused, so that a made-up one cannot hold the page up.
 
 ## Encoding and decoding
 
