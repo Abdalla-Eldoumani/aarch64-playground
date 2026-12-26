@@ -6,6 +6,7 @@ import {
   type EmulatorInstance,
 } from "@/lib/emulator/emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
@@ -68,7 +69,8 @@ export interface EmulatorBackend {
   saveState(name: string): Promise<StateSnapshot>;
   loadState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
   deleteState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
-  uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot>;
+  uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot>;
+  putFilesBack(files: WrittenFile[]): Promise<StateSnapshot>;
   readVfsFile(path: string): Promise<Uint8Array>;
   deleteVfsFile(path: string): Promise<{ removed: boolean; snapshot: StateSnapshot }>;
   resolveLabel(name: string): Promise<number | null>;
@@ -126,7 +128,8 @@ class MainThreadBackend implements EmulatorBackend {
   ): Promise<{ result: AssembleResultPayload; snapshot: StateSnapshot }> {
     this.runEpoch++;
     const emu = this.requireEmu();
-    // Taken now: the assemble clears the files a stopped run just wrote.
+    // Taken now, as by all that replaces the machine: the assemble clears the
+    // files a stopped run just wrote.
     const written = emu.takeWrittenFiles();
     const result = args.length > 0
       ? emu.assembleAndLoadWithArgs(source, args)
@@ -153,6 +156,7 @@ class MainThreadBackend implements EmulatorBackend {
   async stepBack(): Promise<{ stepResult: StepResultPayload; snapshot: StateSnapshot }> {
     this.runEpoch++;
     const emu = this.requireEmu();
+    const written = emu.takeWrittenFiles();
     const raw = emu.stepBack();
     const stepResult: StepResultPayload = {
       pc: raw.pc,
@@ -163,7 +167,7 @@ class MainThreadBackend implements EmulatorBackend {
       exitCode: raw.exitCode,
     };
     this.frame++;
-    return this.notifyAndReturn({ stepResult, snapshot: this.snapshot() });
+    return this.notifyAndReturn({ stepResult, snapshot: this.snapshot(written) });
   }
 
   async runUntilBreak(
@@ -267,9 +271,11 @@ class MainThreadBackend implements EmulatorBackend {
 
   async loadState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }> {
     this.runEpoch++;
-    const ok = this.requireEmu().loadState(name);
+    const emu = this.requireEmu();
+    const written = emu.takeWrittenFiles();
+    const ok = emu.loadState(name);
     if (ok) this.frame++;
-    return this.notifyAndReturn({ ok, snapshot: this.snapshot() });
+    return this.notifyAndReturn({ ok, snapshot: this.snapshot(written) });
   }
 
   async deleteState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }> {
@@ -277,8 +283,13 @@ class MainThreadBackend implements EmulatorBackend {
     return this.notifyAndReturn({ ok, snapshot: this.snapshot() });
   }
 
-  async uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): Promise<StateSnapshot> {
-    this.requireEmu().uploadVfsFile(path, data, isCopy);
+  async uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot> {
+    this.requireEmu().uploadVfsFile(path, data);
+    return this.notifyAndReturn(this.snapshot());
+  }
+
+  async putFilesBack(files: WrittenFile[]): Promise<StateSnapshot> {
+    this.requireEmu().putFilesBack(files);
     return this.notifyAndReturn(this.snapshot());
   }
 
