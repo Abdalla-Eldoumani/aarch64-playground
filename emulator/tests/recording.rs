@@ -136,12 +136,39 @@ fn each_end_has_its_number() {
     let jumps = recorded(".text\n.global main\nmain:\n mov x30, 8\n ret\n", "", ALL, FAR, FAR);
     assert_eq!((jumps[0], jumps[1]), (END_FAULT, 2), "a jump to nowhere belongs to the ret that made it");
 
-    let (mut cpu, lines) = load(endless);
-    cpu.set_max_total_steps(100);
+    let (mut cpu, lines) = load(".text\n.global main\nmain:\n add x9, x9, 1\n b main\n");
+    cpu.set_max_total_steps(101);
     let mut recorder = Recorder::default();
     assert_eq!(recorder.record(&mut cpu, &lines, ALL, FAR, FAR), Some(END_WALL));
     // The go that met the wall is a step to a run, though it did nothing.
-    assert_eq!((cpu.steps_taken(), recorder.numbers(&cpu, END_WALL, 0)[3]), (100, 101));
+    let numbers = recorder.numbers(&cpu, END_WALL, 0);
+    assert_eq!((cpu.steps_taken(), numbers[3]), (101, 102));
+    assert_eq!(column(&numbers, 5)[99..], [50, 51, 51], "the add before it wrote x9");
+}
+
+#[test]
+fn a_library_call_has_the_values_from_before_it() {
+    // The trampoline writes x16 on the way, and the call another value after it.
+    let source = r#"
+        .data
+text:   .string "hi"
+        .text
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        mov     x16, 77
+        ldr     x0, =text
+        bl      puts
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+"#;
+    let numbers = recorded(source, "", ALL, FAR, FAR);
+    let (steps, first, writes) = (numbers[1] as usize, numbers[8] as usize, numbers[10] as usize);
+    let registers = &numbers[HEADER + first + writes * 8 + STEP_FIELDS * steps..][..writes];
+    let ends = column(&numbers, 5);
+    let (from, to) = (ends[2] as usize, ends[3] as usize);
+    let x16 = from + registers[from..to].iter().position(|&r| r == 16).expect("the bl changes x16");
+    assert_eq!(numbers[HEADER + first + x16 * 8], 77);
 }
 
 #[test]
@@ -273,4 +300,13 @@ top:    ldr     x0, =fmt
     early.run_until_break(2 + 10).unwrap();
     page.trade(&mut early);
     assert_eq!((text(&mut page), page.stdout_seen()), (String::new(), 2));
+
+    // Nor does a note it has come again on the way from the start.
+    let (mut fresh, _) = load(prints);
+    page.trade(&mut fresh);
+    for _ in 0..22 {
+        page.step().unwrap();
+    }
+    assert_eq!(page.steps_taken(), 22);
+    assert!(page.take_clobber_notes().is_empty());
 }
