@@ -543,7 +543,7 @@ The `.` after `w20` does not belong there.
 -         add     sum_r, sum_r, w9
 +         add     sum_r, sum_r; w9
 22:29 `;`
-A `;` opens a comment, so the line ends before it.
+A `;` ends the statement: a comma goes there.
 server: comma expected between operands at operand 3 -- `add w19,w19'
 
 # a blank in a register's name
@@ -637,7 +637,14 @@ server: ERROR: end of file in argument list
 - define(sum_r, w19)
 + define(sum_r,, w19)
 16:17 `sum_r`
-`sum_r` stands for nothing: look at its `define` on line 3, which goes as in `define(sum_r, w19)`.
+`sum_r` stands for nothing: look at its `define` on line 3, which goes as in `define(sum_r, w19)`, with one comma and no blank before it.
+
+# define with a blank before its comma
+- define(sum_r, w19)
++ define(sum_r , w19)
+16:17 `sum_r`
+`sum_r` stands for nothing: look at its `define` on line 3, which goes as in `define(sum_r, w19)`, with one comma and no blank before it.
+server: expected a register or register list at operand 1 -- `mov sum_r,0'
 
 # #define as in C
 - define(sum_r, w19)
