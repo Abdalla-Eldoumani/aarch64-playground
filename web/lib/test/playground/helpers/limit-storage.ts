@@ -1,6 +1,8 @@
 import { vi } from "vitest";
 
 const characters = (text: string) => text.length;
+// The browser's own, however often a test changes the limit.
+const { setItem } = Storage.prototype;
 /** Safari's way: a text with one character past ÿ takes two bytes for each. */
 export const bytes = (text: string) => text.length * (/[^\0-\xff]/.test(text) ? 2 : 1);
 
@@ -11,7 +13,6 @@ export const bytes = (text: string) => text.length * (/[^\0-\xff]/.test(text) ? 
  */
 export function limitStorage(chars: number, weigh = characters): void {
   const store = window.localStorage;
-  const setItem = Storage.prototype.setItem;
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
     let used = 0;
     for (let i = 0; i < store.length; i++) {
