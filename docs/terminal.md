@@ -90,6 +90,11 @@ terminal's files, not whatever the editor happens to show. As on the server, a
 link that fails takes the old program of that name with it, and a file that
 does not assemble its old object file.
 
+Under its own errors, or alone when the file builds, the command that reads a
+`.s` file warns about the lines with a text after a `;`, which is a comment
+here and code to the server's assembler; `m4` keeps those texts in what it
+writes, and leaves the comments out.
+
 An object file holds its source as it read when you made it. Edit `clamp.s`,
 and `clamp.o` stays as it was until the next `gcc -c clamp.s`. Object files and
 executables live for the session: `ls` lists them, `ls -l` with their kind in

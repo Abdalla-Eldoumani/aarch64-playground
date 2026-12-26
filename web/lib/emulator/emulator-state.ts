@@ -6,6 +6,7 @@ import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import type { Mistake } from "@/lib/emulator/mistake";
 import type { ReplayFrame } from "@/lib/emulator/replay";
+import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import type { Workspace } from "@/lib/playground/file-map";
 import type { ExternalCall } from "@/lib/worker/protocol";
@@ -59,6 +60,8 @@ export interface AssembleOutcome {
   /** The refusal as a terminal prints it, the server's words first. */
   error: string | null;
   errorLine: number | null;
+  /** The warning for the texts after a `;`, whether it builds or not. */
+  note?: string;
 }
 
 export interface EmulatorState {
@@ -187,6 +190,10 @@ export interface EmulatorState {
   /** Why the last step over, step out or run to cursor stopped, until the
    *  machine moves again. */
   stopReason: string | null;
+  /** The texts after a `;` in each file of the last assemble. */
+  semicolons: FileMarks[];
+  /** What the last assemble noted in the console, for a screen reader. */
+  assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
   toggleBreakpoint: (line: number) => void;

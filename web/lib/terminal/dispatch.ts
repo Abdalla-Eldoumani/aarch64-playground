@@ -206,7 +206,7 @@ export interface DispatchContext {
   /** Assemble source text into the machine (the `gcc` step). Resolves with
    *  the assembler's verdict; errors carry the student-facing message, after
    *  its `line N: ` when it has one. `workspace` is the files `source` joins. */
-  assembleSource(source: string, workspace?: Workspace): Promise<{ success: boolean; errors: string[] }>;
+  assembleSource(source: string, workspace?: Workspace): Promise<{ success: boolean; errors: string[]; note?: string }>;
   /** Run previously-compiled source (a `gcc` output) with argv and stdin. */
   runSource(
     source: string,

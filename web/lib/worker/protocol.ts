@@ -120,6 +120,8 @@ export interface AssembleResultPayload {
   error?: string;
   error_line?: number;
   instruction_count: number;
+  /** The lines with a text after a `;`, when there are any (semicolon-note.ts). */
+  semicolons?: number[];
   /** The same refusal in parts, for the editor and the messages beside it. */
   mistake?: Mistake;
 }

@@ -2808,3 +2808,34 @@ fn a_stream_open_only_for_writing_reads_as_its_end() {
     assert_eq!(out, "0\n-1\n0\n-1\n");
     assert_eq!(cpu.vfs["log.txt"], b"..");
 }
+
+// GNU as 2.42 takes a label a second time at the place it stands, and no
+// further than the next `.balign` that may move it.
+#[test]
+fn a_label_twice_at_one_place_builds() {
+    let host = Cpu::new().host;
+    let build = |body: &str| assemble_hosted(&format!("        .text\n        .global main\n{body}\n        ret\n"), &host);
+    for body in [
+        "main:\nmain:",
+        "main: main:",
+        "main:\n        .skip 0\nmain:",
+        "main:\n        .global main\nmain:",
+        "main:\n        .data\n        .text\nmain:",
+        "main:\n        .data\na:\n        .text\n        nop\n        .data\na:      .word 1\n        .text",
+    ] {
+        assert!(build(body).is_ok(), "{body}: {:?}", build(body).err());
+    }
+    for body in [
+        "main:   nop\nmain:",
+        "main:\n        .balign 4\nmain:",
+        "main:\n        .data\nmain:\n        .text",
+        // Two files of a program, each with its own.
+        "main:   nop\na:\n# 1 \"b.s\"\na:",
+    ] {
+        let refusal = build(body).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refusal.contains("is already defined"), "{body}: {refusal}");
+    }
+    let bare = |body: &str| aarch64_emulator::assembler::assemble(body);
+    assert_eq!(bare("a:\na: nop\nb a\n"), bare("a: nop\nb a\n"));
+    assert!(bare("a: nop\na: nop\n").is_err_and(|e| e.to_string().contains("is already defined")));
+}

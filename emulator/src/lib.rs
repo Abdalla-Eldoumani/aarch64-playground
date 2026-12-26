@@ -422,7 +422,7 @@ struct HostCallJs {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct AssembleResultJs {
     success: bool,
     /// The refusal as a terminal prints it, and its line: what `mistake` has
@@ -431,24 +431,25 @@ struct AssembleResultJs {
     error_line: Option<usize>,
     instruction_count: usize,
     mistake: Option<mistake::Mistake>,
+    /// The lines with a text after a `;` (`frontend::semicolons`), left out
+    /// when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    semicolons: Vec<u32>,
 }
 
 #[cfg(target_arch = "wasm32")]
-fn assembled(instruction_count: usize) -> JsValue {
-    let result = AssembleResultJs { success: true, error: None, error_line: None, instruction_count, mistake: None };
-    serde_wasm_bindgen::to_value(&result).unwrap()
+fn assembled(instruction_count: usize) -> AssembleResultJs {
+    AssembleResultJs { success: true, instruction_count, ..Default::default() }
 }
 
 #[cfg(target_arch = "wasm32")]
-fn refused(mistake: mistake::Mistake) -> JsValue {
-    let result = AssembleResultJs {
-        success: false,
+fn refused(mistake: mistake::Mistake) -> AssembleResultJs {
+    AssembleResultJs {
         error: Some(mistake.printed()),
         error_line: Some(mistake.line),
-        instruction_count: 0,
         mistake: Some(mistake),
-    };
-    serde_wasm_bindgen::to_value(&result).unwrap()
+        ..Default::default()
+    }
 }
 
 /// The D view of the register file, as `get_fp_registers` hands it to
@@ -502,6 +503,12 @@ impl Emulator {
 
     /// Both load exports' one body, so a hosted change lands once.
     fn load(&mut self, source: &str, args: &[&str]) -> JsValue {
+        let mut result = self.build(source, args);
+        result.semicolons = frontend::semicolons::semicolons(source);
+        serde_wasm_bindgen::to_value(&result).unwrap()
+    }
+
+    fn build(&mut self, source: &str, args: &[&str]) -> AssembleResultJs {
         // Each assemble replaces the line map; clear it up front so a
         // failed assemble or the bare-metal path leaves it empty and the
         // web layer falls back to the legacy line-count heuristic.
@@ -518,14 +525,7 @@ impl Emulator {
                             self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
                             assembled(count)
                         }
-                        Err(e) => serde_wasm_bindgen::to_value(&AssembleResultJs {
-                            success: false,
-                            error: Some(e.to_string()),
-                            error_line: None,
-                            instruction_count: 0,
-                            mistake: None,
-                        })
-                        .unwrap(),
+                        Err(e) => AssembleResultJs { error: Some(e.to_string()), ..Default::default() },
                     }
                 }
                 Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
@@ -853,10 +853,10 @@ impl Emulator {
     /// GNU m4 does, so `gcc file.s` names the lines the server's gcc names.
     /// Returns `{ success, text?, error?, error_line? }`.
     pub fn m4_expand(&self, source: &str) -> JsValue {
-        match frontend::m4::expand(source) {
-            Ok(expanded) => serde_wasm_bindgen::to_value(&M4ResultJs {
+        match frontend::semicolons::m4_text(source) {
+            Ok(text) => serde_wasm_bindgen::to_value(&M4ResultJs {
                 success: true,
-                text: Some(expanded.text),
+                text: Some(text),
                 error: None,
                 error_line: None,
             })

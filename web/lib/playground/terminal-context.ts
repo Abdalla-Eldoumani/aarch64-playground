@@ -264,7 +264,8 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       // machine; reseed it either way so `ls` right after a build (or
       // a failed one) still shows the student's files.
       applySeeds();
-      if (verdict.success) return { success: true, errors: [] };
+      const { note } = verdict;
+      if (verdict.success) return { success: true, errors: [], note };
       const errors = verdict.error
         ? [
             verdict.errorLine != null
@@ -272,7 +273,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
               : verdict.error,
           ]
         : [];
-      return { success: false, errors };
+      return { success: false, errors, note };
     },
     runSource: runText,
     built: deps.built,

@@ -391,6 +391,18 @@ describe("the course toolchain", () => {
     expect(built.size).toBe(0);
   });
 
+  it("gcc prints the warning for a text after a `;` under its own messages", async () => {
+    const note = "Line 1: the text after ; is only a comment here";
+    const said = "p.s: line 1: the text after ; is only a comment here";
+    for (const [errors, status, lines] of [[[], "ok", [said]], [["line 2: no"], "err", ["p.s: line 2: no", said]]] as const) {
+      const ctx = makeCtx({
+        readVfs: () => "nop ; one\n",
+        assembleSource: async () => ({ success: errors.length === 0, errors: [...errors], note }),
+      });
+      expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
+    }
+  });
+
   it("gcc defaults the output name to a.out", async () => {
     const built: DispatchContext["built"] = new Map();
     const ctx = makeCtx({

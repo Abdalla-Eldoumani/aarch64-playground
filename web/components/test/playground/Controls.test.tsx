@@ -768,6 +768,10 @@ describe("Controls' step over, step out and run to cursor", () => {
     rerender(<Controls {...props()} />);
     expect(screen.getByRole("status")).toBe(line);
     expect(line.textContent).toBe("");
+    // What an assemble notes is on the screen in the console: said here, and not shown.
+    rerender(<Controls {...props({ assembleSaid: "Line 3: the text after ;" })} />);
+    expect(screen.getByRole("status")).toBe(line);
+    expect([line.textContent, line.className]).toEqual(["Line 3: the text after ;", "sr-only"]);
     // An error's alert says more, and the status keeps its place for later.
     rerender(<Controls {...props({ stopReason: "reached line 43", error: "memory fault" })} />);
     expect(screen.getByRole("status")).toBe(line);
