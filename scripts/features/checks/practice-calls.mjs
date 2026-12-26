@@ -54,6 +54,7 @@ export default (check) => {
   const start = async (page, site, where) => {
     await page.goto(`${site}/practice/sum-to-n`);
     const box = await where.frame(page);
+    await where.frameEditor(box);
     await where.framePress(box, "check");
     await has(() => where.verdict(page), /running 5 hidden inputs/, "the results");
     await is(() => where.frameChecking(box), true, "whether the button says that a check runs");
