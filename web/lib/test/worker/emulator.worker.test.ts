@@ -15,6 +15,8 @@ const wasm = vi.hoisted(() => {
     stepThrows: null as unknown,
     /** The files the program changed since the worker last asked. */
     written: [] as string[],
+    /** The files it had no room for. */
+    refused: [] as string[],
     /** The files put on the machine, and by which export. */
     put: [] as string[],
   };
@@ -50,6 +52,9 @@ const wasm = vi.hoisted(() => {
     }
     take_changed_files() {
       return state.written.splice(0);
+    }
+    take_refused_files() {
+      return state.refused.splice(0);
     }
     read_vfs_file(name: string) {
       return new TextEncoder().encode(`what ${name} holds`);
@@ -127,7 +132,7 @@ async function send(request: Request): Promise<Reply> {
 }
 
 beforeEach(async () => {
-  Object.assign(wasm.state, { initCalls: 0, initFailures: 0, built: 0, stepThrows: null, written: [], put: [] });
+  Object.assign(wasm.state, { initCalls: 0, initFailures: 0, built: 0, stepThrows: null, written: [], refused: [], put: [] });
   posted = [];
   onMessage = null;
   vi.stubGlobal("self", {
@@ -169,9 +174,11 @@ describe("the emulator worker", () => {
     expect(files(await send({ id: 8, kind: "stepBack" }))).toHaveLength(1);
   });
 
-  it("leaves it to the machine whether a copy the page held may still go on it", async () => {
+  it("leaves it to the machine whether a copy the page held may still go on it, and says what it refused", async () => {
     const data = new Uint8Array([1]);
-    await send({ id: 1, kind: "putFilesBack", files: [["copy.txt", data], ["other.txt", data]] });
+    wasm.state.refused = ["other.txt"];
+    const { value } = await send({ id: 1, kind: "putFilesBack", files: [["copy.txt", data], ["other.txt", data]] });
+    expect((value as StateSnapshot).refusedFiles).toEqual(["other.txt"]);
     await send({ id: 2, kind: "uploadVfsFile", path: "mine.txt", data });
     expect(wasm.state.put).toEqual(["put back copy.txt", "put back other.txt", "upload mine.txt"]);
   });
