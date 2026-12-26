@@ -249,7 +249,7 @@ async function gdb(view: Hub, command: string) {
     stageVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
     driveForeground: vi.fn(async () => 0),
-    executables: new Map(),
+    built: new Map(),
   });
   let lines: string[] = [];
   await act(async () => {
@@ -310,6 +310,25 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
     await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
     expect(view.result.current.paused).toBe(false);
+  });
+
+  it("names the file of a fault in a program the terminal linked of two", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    // No file of it is main.asm, so that one is empty. The load is line 3 of
+    // its file, and line 10 of the joined source.
+    const extras = [
+      { name: "main.s", body: "        .text\n        .global main\nmain:   b       load\n" },
+      { name: "load.s", body: "        .global load\nload:   mov     x9, 0\n        ldr     x0, [x9]\n" },
+    ];
+    const ws = { main: "", extras };
+    await act(async () => {
+      await view.result.current.assembleForTool(combineSources(ws.main, ws.extras), [], ws);
+    });
+    await act(async () => {
+      await view.result.current.run();
+    });
+    expect(view.result.current.error).toMatch(/^load\.s line 3: stopped: tried to read from address 0x0/);
   });
 
   it("words a refusal for the student and marks its word, and gives the terminal the server's order", async () => {
@@ -915,7 +934,7 @@ describe("gdb n and s, stop for stop with gdb on a -g build", () => {
       stageVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
       driveForeground: vi.fn(async () => 0),
-      executables: new Map(),
+      built: new Map(),
     });
     // Into spin, then its two lines over and over, each pass adding to w9.
     const done = dispatchCommand("gdb s 100000000", ctx);
