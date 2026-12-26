@@ -270,6 +270,9 @@ const BT_SHOWN = 20;
 // building megabytes of hex lines.
 const MAX_EXAMINE_COUNT = 1024;
 
+/** ./x3 and ././x3 are x3. */
+const bare = (path: string) => path.replace(/^(\.\/+)+/, "");
+
 export async function dispatchCommand(
   line: string,
   ctx: DispatchContext,
@@ -280,7 +283,7 @@ export async function dispatchCommand(
   const { cmd } = parsed;
   // ./out.txt is out.txt, the name a program's ./out.txt is kept under, unless a file saved earlier is ./out.txt.
   const files = ctx.listVfs();
-  const named = (path: string) => (files.includes(path) ? path : path.replace(/^(\.\/+)+/, ""));
+  const named = (path: string) => (files.includes(path) ? path : bare(path));
   // A program gets its arguments as typed.
   const args = cmd === "program" || cmd.startsWith("./") ? parsed.args : parsed.args.map(named);
   const stdinFrom = parsed.stdinFrom && named(parsed.stdinFrom);
@@ -411,7 +414,7 @@ export async function dispatchCommand(
         : [`${cmd}: ${src}: assembly failed`];
       return { status: "err", lines: [...lines, ...note] };
     }
-    ctx.executables.set(outName, body);
+    ctx.executables.set(bare(outName), body);
     // The note is about gcc's -g; `as` builds no executable on the server.
     const build = ctx.gdbBuild?.();
     if (build && cmd === "gcc") {
@@ -421,7 +424,7 @@ export async function dispatchCommand(
   }
 
   if (cmd === "./program" || cmd === "program" || cmd.startsWith("./")) {
-    const name = cmd.startsWith("./") ? cmd.slice(2) : cmd;
+    const name = bare(cmd);
     // A compiled artifact always wins: otherwise `gcc x.s -o program` is
     // silently shadowed by the editor buffer.
     const compiled = ctx.executables.get(name);

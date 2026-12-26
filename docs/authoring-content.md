@@ -234,7 +234,7 @@ frame drawing counts on neither side.
 
 `/practice` sends the browser one short row per exercise: the title, slug,
 order, topic, difficulty, variant, and that summary. `npm run size` fails
-once those rows pass 16 kB. With 139 exercises they measure about 15.7 kB:
+once those rows pass 16 kB. With 139 exercises they measure about 15.9 kB:
 the payload carries the build's random id, which moves the compressed size
 a little from one build to the next. So keep a prompt's first line short. If
 a new exercise still pushes the rows over the limit, say so in the pull
