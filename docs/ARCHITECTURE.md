@@ -148,9 +148,9 @@ never more of these builds than texts, and the order of the lines does not
 change which texts run. When two lines give one name meanings that do not go
 together, one rule says which of them goes, whichever stands first: a text
 after a `;` gives way to a line's first statement, `==` gives way to `=` and to
-a label, and of texts that are alike all go. A program that the server takes
-is built once. One that takes more than 16 builds and 8 MiB of built text is
-refused, so that a made-up one cannot hold the page up.
+a label, and of texts that are alike all go. A program whose texts all
+assemble is built once. One that takes more than 16 builds and 8 MiB of built
+text is refused, so that a made-up one cannot hold the page up.
 
 ## Encoding and decoding
 
