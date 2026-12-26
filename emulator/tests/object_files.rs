@@ -79,6 +79,13 @@ fn a_line_that_needs_a_number_is_told_of_the_name_it_lacks() {
 }
 
 #[test]
+fn a_distance_the_linker_cannot_know_is_refused_in_the_assemblers_words() {
+    let (line, words) = refusal("        .data\nsizes:  .word   4\n        .word   far - near\n        .text\n        bl      far\n");
+    assert_eq!(line, 3);
+    assert!(words.starts_with("can't resolve far - near\n"), "{words}");
+}
+
+#[test]
 fn a_mistake_is_found_among_any_number_of_missing_names() {
     let calls: String = (0..400).map(|i| format!("        bl      far{i}\n")).collect();
     let (line, words) = refusal(&format!("{calls}        movq    x0, 1\n        ret\n"));
