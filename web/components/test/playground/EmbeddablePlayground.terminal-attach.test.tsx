@@ -60,7 +60,7 @@ vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
 
 // xterm stand-in: what reached the pane, in order, a wipe as its own entry.
 const xterm = vi.hoisted(() => ({ log: [] as string[] }));
-const WIPE = "<wipe>";
+const WIPE = "\x1bc";
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
     textarea = document.createElement("textarea");
@@ -204,6 +204,30 @@ const GAME = RAW.replace(
   "round:  ldr     x0, =nap\n        mov     x1, 0\n        mov     x8, 101\n        svc     0\n        b       round\n",
 ).replace("key:            .skip 1\n", "        .balign 8\nnap:            .dword 0, 20000000\n");
 
+// The same, but its loop is three calls: one that shows nothing, one that draws, and one that reads a key.
+const CALLS = RAW.replace(
+  / {8}mov {5}x0, 0\n {8}ldr {5}x1, =key\n[^]*/,
+  `ready:  bl      nothing
+drawn:  bl      draw
+reads:  bl      getkey
+after:  b       ready
+nothing:
+        ret
+draw:   mov     x0, 1
+        ldr     x1, =frame
+        mov     x2, 5
+        mov     x8, SYS_WRITE
+        svc     0
+        ret
+getkey: mov     x0, 0
+        ldr     x1, =key
+        mov     x2, 1
+        mov     x8, SYS_READ
+        svc     0
+        ret
+`,
+).replace("key:            .skip 1\n", "key:            .skip 1\nframe:          .ascii \"FRAME\"\n");
+
 const isOn = (name: string) => !screen.getByRole("button", { name }).hasAttribute("disabled");
 const selected = () => screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent;
 const type = (helper: HTMLElement, text: string) => {
@@ -288,12 +312,12 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     expect(xterm.log.filter((entry) => entry === WIPE)).toHaveLength(1);
   }, 20_000);
 
-  /** KEYS at a breakpoint in its loop, with the stack in front. */
-  async function atItsBreakpoint() {
-    const helper = await withThePaneOpen(KEYS);
+  /** A program at a breakpoint in its loop, with the stack in front. */
+  async function atItsBreakpoint(source = KEYS, label = "next") {
+    const helper = await withThePaneOpen(source);
     fireEvent.click(screen.getAllByRole("button", { name: "assemble" })[0]);
     await waitFor(() => expect(isOn("step")).toBe(true), { timeout: 10_000 });
-    type(helper, "gdb b next\r");
+    type(helper, `gdb b ${label}\r`);
     await waitFor(() => expect(xterm.log.join("")).toContain("breakpoint 1 at"));
     fireEvent.click(screen.getByRole("tab", { name: "console" }));
     fireEvent.click(screen.getByRole("button", { name: "run" }));
@@ -331,6 +355,46 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     expect(selected()).toBe("stack");
     type(helper, "\x03");
     await waitFor(() => expect(xterm.log).toContain("^C\r\n"), { timeout: 10_000 });
+  }, 40_000);
+
+  it("leaves the pane and the keyboard alone in a step over that shows nothing, and draws in one that does", async () => {
+    await atItsBreakpoint(CALLS, "ready");
+    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    xterm.log.length = 0;
+    const over = screen.getByRole("button", { name: "step over" });
+    act(() => over.focus());
+    fireEvent.click(over);
+    await screen.findByText(/^reached /, {}, { timeout: 10_000 });
+    await waitFor(() => expect(document.activeElement).toBe(over));
+    expect(xterm.log).toEqual([]);
+
+    // Over in the page's first task of it, so before any render says that it runs.
+    fireEvent.click(over);
+    await waitFor(() => expect(afterWipe()).toContain("[program stopped]"), { timeout: 10_000 });
+    expect(afterWipe()).toContain(`${SETUP}FRAME`);
+  }, 40_000);
+
+  it("keeps a step over's goal across the key its call waits for", async () => {
+    const helper = await atItsBreakpoint(CALLS, "reads");
+    fireEvent.click(screen.getByRole("button", { name: "step over" }));
+    await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
+    expect(selected()).toBe("stack");
+    type(helper, "a");
+    // Without its goal it would go round to the breakpoint.
+    await screen.findByText(/^reached /, {}, { timeout: 10_000 });
+  }, 40_000);
+
+  it("holds gdb's words and the prompt back until the program lets the pane go", async () => {
+    const helper = await atItsBreakpoint(CALLS, "drawn");
+    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    type(helper, "gdb ni\r");
+    await waitFor(() => expect(afterWipe()).toMatch(/FRAME[^]*\[program stopped\]\r\nreached [^$]*\$ $/), { timeout: 10_000 });
+    type(helper, "gdb ni\r");
+    await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
+    await waitFor(() => expect(afterWipe()).toBe(""));
+    type(helper, "a");
+    // Not "waiting for input", which it no longer does.
+    await waitFor(() => expect(afterWipe()).toMatch(/\[program stopped\]\r\n\$ $/), { timeout: 10_000 });
   }, 40_000);
 
   it("runs it with no pane on the page, and gives it the one the student opens", async () => {
