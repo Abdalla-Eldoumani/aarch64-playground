@@ -365,6 +365,7 @@ class MainThreadBackend implements EmulatorBackend {
     if (!this.emu) {
       return emptyStateSnapshot(this.frame);
     }
+    const refused = this.emu.takeRefusedFiles();
     const regs = this.emu.getAllRegisters();
     // Feature-detected display counters: null on an older wasm build, and
     // the key then stays off the snapshot so the hub skips the unprint.
@@ -396,6 +397,7 @@ class MainThreadBackend implements EmulatorBackend {
       ...(callCard ? { callCard } : {}),
       vfsFiles: this.emu.listVfsFiles(),
       ...(written.length ? { writtenFiles: written } : {}),
+      ...(refused.length ? { refusedFiles: refused } : {}),
       savedStates: this.emu.listStates(),
       wantsTerminal: this.emu.wantsTerminal(),
       externalCall: this.emu.hostCallContext(),
