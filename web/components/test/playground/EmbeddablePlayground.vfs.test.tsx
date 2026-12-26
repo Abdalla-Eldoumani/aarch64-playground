@@ -89,11 +89,14 @@ function engage(container: HTMLElement) {
 const decode = (data: Uint8Array | string) =>
   typeof data === "string" ? data : new TextDecoder().decode(data);
 
-/** Names and bodies delivered to the machine, in call order. */
+/** Names and bodies delivered to the machine: what went back on it, then what the student put there. */
 function uploads(hub: Hub): Array<[string, string]> {
-  return (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mock.calls.map(
-    (call) => [call[0] as string, decode(call[1] as Uint8Array)],
-  );
+  const back = vi.mocked(hub.putFilesBack).mock.calls.flatMap(([files]) => files);
+  return [...back, ...vi.mocked(hub.uploadVfsFile).mock.calls].map(([name, data]) => [name, decode(data)]);
+}
+function forgetUploads(hub: Hub): void {
+  vi.mocked(hub.putFilesBack).mockClear();
+  vi.mocked(hub.uploadVfsFile).mockClear();
 }
 
 function setWidth(px: number): void {
@@ -139,7 +142,7 @@ describe("the student's saved files (full chrome)", () => {
       expect(uploads(hub)).toContainEqual(["notes.txt", "keep me\n"]),
     );
     // Assemble resets the machine; the saved files must come back.
-    vi.mocked(hub.uploadVfsFile).mockClear();
+    forgetUploads(hub);
     await act(async () => {
       ref.current!.assemble();
     });
@@ -235,10 +238,10 @@ describe("a file the program wrote", () => {
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
     const terminal = await openTerminal();
     await waitFor(() => expect(uploads(hub)).toContainEqual(["input.txt", "1 2 3\n"]));
-    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")], ["input.txt", bytes("gone")]]));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")], ["input.txt", bytes("gone")]], false));
 
     const nextRun = async () => {
-      vi.mocked(hub.uploadVfsFile).mockClear();
+      forgetUploads(hub);
       await act(async () => ref.current!.assemble());
       await waitFor(() => expect(uploads(hub)).not.toEqual([]));
       return Object.fromEntries(uploads(hub));
@@ -260,8 +263,8 @@ describe("a file the program wrote", () => {
     const said = () => screen.getByTestId("console").textContent;
     await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
     expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
-    act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]]));
-    expect(said()).toMatch(/^not kept for the next run: big\.bin\. /);
+    act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]], false));
+    expect(said()).toMatch(/^not kept for the next run: big\.bin\. Of the files programs write, the last 16 stay/);
   });
 
   it("goes into the report of the run that wrote it, and not into a later one's", async () => {
@@ -276,9 +279,9 @@ describe("a file the program wrote", () => {
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
     const terminal = await openTerminal();
     act(() => terminal.buildContext().writeVfs("input.txt", "1 2 3\n"));
-    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]]));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]], false));
     await act(async () => ref.current!.assemble());
-    act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]]));
+    act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]], false));
     const open = () => fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
     const report = () => screen.getAllByRole<HTMLTextAreaElement>("textbox").map((box) => box.value).join("\n");
     open();
@@ -310,7 +313,7 @@ describe("the terminal's gcc and run commands and the saved files", () => {
       expect(uploads(hub)).toContainEqual(["notes.txt", "keep me\n"]),
     );
     const terminal = await openTerminal();
-    vi.mocked(hub.uploadVfsFile).mockClear();
+    forgetUploads(hub);
     await act(async () => {
       await terminal.buildContext().assembleSource("mov x0, 0\nsvc 0\n");
     });
@@ -362,7 +365,7 @@ describe("the terminal's gcc and run commands and the saved files", () => {
       expect(uploads(hub)).toContainEqual(["input.txt", "1 2 3\n"]),
     );
     const terminal = await openTerminal();
-    vi.mocked(hub.uploadVfsFile).mockClear();
+    forgetUploads(hub);
     await act(async () => {
       await terminal.buildContext().runSource("mov x0, 0\nsvc 0\n", ["prog"]);
     });
