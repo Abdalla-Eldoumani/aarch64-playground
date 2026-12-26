@@ -5,6 +5,7 @@
  */
 
 import type { Mistake } from "@/lib/emulator/mistake";
+import type { SeekResult } from "@/lib/emulator/run-recorder";
 
 export type RequestKind =
   | "init"
@@ -12,6 +13,8 @@ export type RequestKind =
   | "step"
   | "stepBack"
   | "runUntilBreak"
+  | "record"
+  | "seek"
   | "pause"
   | "reset"
   | "pushStdin"
@@ -55,6 +58,8 @@ export type Request =
   | BaseRequest<"step">
   | BaseRequest<"stepBack">
   | (BaseRequest<"runUntilBreak"> & { maxSteps: number; until?: RunGoal })
+  | (BaseRequest<"record"> & { around?: number })
+  | (BaseRequest<"seek"> & { step: number })
   | BaseRequest<"pause">
   | BaseRequest<"reset">
   | (BaseRequest<"pushStdin"> & { text: string; interactive?: boolean })
@@ -174,6 +179,9 @@ export interface RunResultPayload {
    *  its own caller. */
   bad_return?: boolean;
 }
+
+/** What a seek answers: null when there is no run, or a later act came first. */
+export type SeekPayload = { seekResult: SeekResult; snapshot: StateSnapshot } | null;
 
 /**
  * What step over, step out, run to cursor and gdb's n and s run until,
