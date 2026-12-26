@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { reads, type Activity, type Move } from "@/lib/emulator/activity";
+import { reads, runs, type Activity, type Move } from "@/lib/emulator/activity";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { validateStdin } from "@/lib/playground/upload-guard";
@@ -35,10 +35,11 @@ const isRun = (activity: Activity) =>
 type SessionOptions = {
   /** The student asked for the terminal: a clean screen at once. */
   clearAtStart?: boolean;
-  /** The hub is starting a run, so the session starts none. It may be a step
-   *  over that is done in a moment: the pane stays as it is until the program
-   *  writes, waits for a key or has run for `STAYS_MS`. */
-  asRunBegins?: boolean;
+  /** A run that the session takes over and does not start, since another `run`
+   *  would drop its goal (a step over). One that is `on` is found at its work
+   *  or at a read. One that `begins` may be done in a moment: the pane stays as
+   *  it is until the program writes, waits for a key or has run `STAYS_MS`. */
+  takes?: "on" | "begins";
 };
 const STAYS_MS = 250;
 
@@ -289,7 +290,7 @@ export function useTerminalDrive(opts: {
         const replay = picture.replace(QUESTIONS, "") + missed;
         if (replay && machine.current.wantsTerminal) io.write(replay);
       };
-      if (!driveOpts?.asRunBegins) take();
+      if (driveOpts?.takes !== "begins") take();
       // Live sessions skip the step-back ring: stepping back mid-session
       // has no meaning.
       machine.current.setSnapshotsPaused(true);
@@ -358,9 +359,9 @@ export function useTerminalDrive(opts: {
       const focusHeld = document.activeElement;
       try {
         const { activity, stepCount, isHalted, run } = machine.current;
-        // A run that is on, or stands at a read, may have a goal (a step
-        // over), which another `run` would drop.
-        if (!driveOpts?.asRunBegins && !isRun(activity) && !isHalted) run();
+        // A read that a step came to belongs to no run yet: that one starts here.
+        const isTheirs = driveOpts?.takes === "begins" || (driveOpts?.takes === "on" && isRun(activity));
+        if (!isTheirs && !runs(activity) && !isHalted) run();
         // The hub's activity arrives through React state, so the first
         // polls after run() can still read the one from before the run.
         // Ending the session there printed "[program stopped]" over a
@@ -455,15 +456,15 @@ export function useTerminalDrive(opts: {
   // program that stands anywhere else, where a step, a breakpoint, a save or a
   // bookmark left it, stays there until the student has it go on.
   const takeOver = useCallback(
-    (asRunBegins: boolean) => {
+    (takes: SessionOptions["takes"]) => {
       const io = termIORef.current;
-      if (io && machine.current.wantsTerminal) void driveForeground(io, { asRunBegins });
+      if (io && machine.current.wantsTerminal) void driveForeground(io, { takes });
     },
     [machine, driveForeground],
   );
   useEffect(() => {
     onMove((by) => {
-      if (by === "run") takeOver(true);
+      if (by === "run") takeOver("begins");
       if (by === "replace" && pictureRef.current != null) pictureRef.current = replayAfterRef.current = null;
     });
     return () => onMove(null);
@@ -473,7 +474,7 @@ export function useTerminalDrive(opts: {
   // still held the pane.
   useEffect(() => {
     if (!reads(activity)) leftReadRef.current = false;
-    if (isRun(activity) || (activity === "asking" && !leftReadRef.current)) takeOver(false);
+    if (isRun(activity) || (activity === "asking" && !leftReadRef.current)) takeOver("on");
   }, [wantsTerminal, activity, termIO, foregroundLive, takeOver]);
 
   return {
