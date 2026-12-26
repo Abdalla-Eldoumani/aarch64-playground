@@ -17,9 +17,11 @@ export function takeWrittenFiles(emu: FileExports): WrittenFile[] {
   return (emu.take_changed_files?.() ?? []).map((name) => [name, emu.read_vfs_file(name)]);
 }
 
-/** Put a file on the machine, the same way in both backends. What `isCopy`
- *  means is with EmulatorState's uploadVfsFile. */
-export function uploadFile(emu: FileExports, path: string, data: Uint8Array, isCopy?: boolean): void {
-  if (isCopy && emu.put_back_vfs_file) emu.put_back_vfs_file(path, data);
-  else emu.upload_vfs_file(path, data);
+/** Put back what the page held copies of (EmulatorState's putFilesBack), the
+ *  same way in both backends. */
+export function putFilesBack(emu: FileExports, files: WrittenFile[]): void {
+  for (const [name, data] of files) {
+    if (emu.put_back_vfs_file) emu.put_back_vfs_file(name, data);
+    else emu.upload_vfs_file(name, data);
+  }
 }
