@@ -24,7 +24,7 @@
 + total = 2
 + y = val
 + size = 4
-+ x0 = b
++ t = b
 + count = last_m1
 + y = x1
 + size = 8
@@ -35,16 +35,16 @@
 + size = 6
 + count = size
 + size = last_m1
-+ x0 = 1
++ t = 1
 + total = !b
 + size = b
-+ x0 = main
++ t = main
 + count = a
 - total = sp || size
 + size = b ^ N
 + count = N * count
 - total = 1 > val
-+ x0 = -size + b
++ t = -size + b
 - total = a && 7
 - total = last_m1 - val
 - total = last_m1 / -b
@@ -62,7 +62,7 @@
 - total = x1 << size
 + size = 7 + 7
 + total = -count || 4
-- x0 = a || count
+- t = a || count
 + count = a == last_m1
 + total = last_m1 << count
 + total = count * last_m1
@@ -79,9 +79,9 @@
 - total = 4 % a
 + total = 6 - 9
 - count = a >> last_m1
-+ x0 = -size < 1
++ t = -size < 1
 + size = last_m1 * b
-- x0 = b > -b
+- t = b > -b
 + total = last_m1 + 7
 + total = size && last_m1
 - total = b && a
@@ -95,10 +95,10 @@
 + total = w2 == b
 + size = N * a
 - y = -a && 7
-+ x0 = size ^ last_m1
++ t = size ^ last_m1
 - total = -b | b
 - total = x1 * !a
-+ x0 = -count << last_m1
++ t = -count << last_m1
 + size = main + 1
 - total = 7 - b
 - count = b * 8
@@ -118,7 +118,7 @@
 + total = 3 + a
 - total = a | size
 - total = ~a && x1
-+ x0 = last_m1 - 7
++ t = last_m1 - 7
 - total = -main - sp
 - total = 7 | a
 + count = b - 6
@@ -139,11 +139,11 @@
 - total = -a / 9
 + total = 3 & count
 - total = 9 * x1
-- x0 = a | 1
+- t = a | 1
 - count = x1 ^ count
 + size = 1 << 5
 - y = val % 6
-- x0 = 3 ^ ~a
+- t = 3 ^ ~a
 + count = last_m1 + count
 + size = -size - count
 + count = N / count
@@ -156,19 +156,19 @@
 - y = N - val
 + size = 8 - -count
 - total = -a < sp
-+ x0 = 5 + sp
++ t = 5 + sp
 + total = last_m1 + !b
-+ x0 = last_m1 >> 1
++ t = last_m1 >> 1
 - total = a / sp
 + y = count + w2
 + total = size * ~count
 + size = 8 / last_m1
 + size = -size + a
 - y = N >> a
-+ x0 = -count % 6
++ t = -count % 6
 + size = sp / w2
-- x0 = w2 << main
-- x0 = a ^ last_m1
+- t = w2 << main
+- t = a ^ last_m1
 - total = sp & !b
 - count = b >> b
 + total = last_m1 - -size
@@ -187,20 +187,20 @@
 + size = -b == 2
 - y = x1 < N
 - total = a / 7
-+ x0 = N && 5
++ t = N && 5
 + total = count % count
-+ x0 = ~count >> count
++ t = ~count >> count
 + total = 9 == a
 - y = a + main
 + size = 5 - b
 - count = x1 || val
 - total = -N / a
-+ x0 = 1 + b
++ t = 1 + b
 + total = 2 % 2
-+ x0 = 5 << !a
++ t = 5 << !a
 - count = a * -main
 - total = 5 - ~val
-- x0 = x1 ^ ~size
+- t = x1 ^ ~size
 + size = N * 1
 + y = last_m1 - N
 + total = b - !last_m1
@@ -209,7 +209,7 @@
 - total = a | a
 + size = -b / -last_m1
 + total = 8 == 2
-+ x0 = 4 && 6
++ t = 4 && 6
 + size = ~size & -size
 - y = w2 < sp
 + count = 8 == b
@@ -222,25 +222,25 @@
 + total = N + 3
 - total = a * b
 + total = N + w2
-+ x0 = 3 / 3
++ t = 3 / 3
 - total = !a < b
 + total = 8 / 2
-- x0 = a / last_m1
+- t = a / last_m1
 - total = size & -a
 + total = last_m1 >> 7
-- x0 = last_m1 && a
-+ x0 = last_m1 + last_m1
-- x0 = a >> 8
+- t = last_m1 && a
++ t = last_m1 + last_m1
+- t = a >> 8
 + y = last_m1 + val
 - total = size << a
-+ x0 = size / size
-+ x0 = 2 * N
++ t = size / size
++ t = 2 * N
 - total = b & ~size
-- x0 = main || 1
+- t = main || 1
 + total = val - 5
 + size = 4 ^ N
 + total = last_m1 < N
-+ x0 = 4 * 1
++ t = 4 * 1
 + count = 6 >> ~N
 + total = ~N && count
 + size = 6 | a
@@ -251,11 +251,11 @@
 + y = val + !a
 - count = 2 << b
 - total = a | N
-+ x0 = 2 & 6
++ t = 2 & 6
 + size = count - val
 + total = 5 + size
 - y = sp * b
-- x0 = ~a * -val
+- t = ~a * -val
 - count = b + a
 + total = 8 - ~count
 - total = w2 || val
@@ -263,7 +263,7 @@
 + y = count ^ N
 + total = w2 + !b
 + size = N + 5
-- x0 = a ^ a
+- t = a ^ a
 + size = -b < a
 + count = b == x1
 + size = 9 * ~size
@@ -273,7 +273,7 @@
 - total = size / a
 + y = count * last_m1
 + size = main + size
-+ x0 = !val >> 9
++ t = !val >> 9
 + size = 5 < sp
 + total = -last_m1 - 7
 + size = ~count && a
@@ -288,13 +288,13 @@
 + size = a - N
 + total = -size < 5
 - count = last_m1 / !N
-+ x0 = 4 | last_m1 % 8
++ t = 4 | last_m1 % 8
 + size = a * 7 / 4
 - total = (-size + 4) - a
 - total = w2 && -a - -N
 + size = (5 % 6) || N
 - total = w2 + main < 3
-- x0 = (w2 >> b) ^ x1
+- t = (w2 >> b) ^ x1
 - total = -a * 8 & b
 - total = 1 * a == size
 - total = N + b << !count
@@ -309,17 +309,17 @@
 - total = -b / a / b
 + size = 6 >> x1 + b
 - y = count > !b & a
-+ x0 = count + 4 + 3
++ t = count + 4 + 3
 - y = a ^ main / last_m1
 - y = count < a + N
-- x0 = b + -a - -size
+- t = b + -a - -size
 - total = -last_m1 << 4 << a
-- x0 = -a ^ 1 < ~b
+- t = -a ^ 1 < ~b
 + count = (2 + 1) + b
 - y = 9 >> 6 || -a
 + total = count - 6 * N
 + count = count - size - -count
-+ x0 = 8 + 7 * size
++ t = 8 + 7 * size
 + count = count ^ 8 + a
 + size = a % b % count
 - y = sp >> last_m1 * !b
@@ -329,8 +329,8 @@
 - count = sp + a ^ main
 - total = (7 << -a) / !b
 + total = 3 << 6 / 9
-- x0 = last_m1 - last_m1 | ~val
-- x0 = w2 - a < N
+- t = last_m1 - last_m1 | ~val
+- t = w2 - a < N
 + size = 7 && (last_m1 << 3)
 + y = ~size * count * -last_m1
 - total = !main % size & a
@@ -341,25 +341,25 @@
 + total = 5 + 4 * size
 - count = N % (~N || b)
 - count = b | (N * ~size)
-- x0 = (w2 / 6) % 8
-- x0 = (b | val) ^ 6
+- t = (w2 / 6) % 8
+- t = (b | val) ^ 6
 - total = 2 & 9 >> b
-- x0 = N & x1 < count
+- t = N & x1 < count
 + total = !size * !count / count
 - total = N + 7 - x1
 - total = size + b + val
 - total = !a + b < 4
-- x0 = 8 && N >> val
+- t = 8 && N >> val
 - count = N + x1 % 7
-- x0 = -count && (a ^ main)
+- t = -count && (a ^ main)
 + size = 8 * 1 * b
-- x0 = 2 ^ val - last_m1
+- t = 2 ^ val - last_m1
 - total = ~count < 3 * b
-+ x0 = count % (9 * -size)
++ t = count % (9 * -size)
 + count = 6 || -last_m1 % 1
 - total = a * main ^ val
 - total = !last_m1 % 2 < b
-- x0 = 8 * main - size
+- t = 8 * main - size
 - total = b >> -b >> b
 + size = size > last_m1 + count
 + size = a && main + ~last_m1
@@ -371,20 +371,20 @@
 - y = 6 % (sp && count)
 + total = (5 == 3) - count
 - total = b / 2 + 1
-+ x0 = ~last_m1 < 7 + -count
++ t = ~last_m1 < 7 + -count
 + size = (b * 7) - N
 - total = (N & sp) & 3
 + count = !size & N - 5
-- x0 = size % b * a
+- t = size % b * a
 - y = 5 / (a / ~a)
 - total = sp && 9 > b
 + y = count | size << count
 + count = 5 << last_m1 * 4
 + size = N / a + w2
 + count = 2 * 3 << 2
-+ x0 = last_m1 | count << 9
++ t = last_m1 | count << 9
 - count = 5 - (a + val)
-- x0 = ~last_m1 - size < -a
+- t = ~last_m1 - size < -a
 - total = b << b + w2
 + total = (size == sp) / ~last_m1
 - total = (count == b) / b
@@ -393,7 +393,7 @@
 + size = a | b / N
 - count = a * b - size
 - total = 6 - size > main
-- x0 = 1 * w2 * !b
+- t = 1 * w2 * !b
 + count = N / ~last_m1 + last_m1
 + total = N + (N * 8)
 - total = a / count & val
@@ -404,13 +404,13 @@
 - count = N / a | -N
 - y = size + val * count
 - count = 1 > (x1 + 5)
-- x0 = a > size | b
+- t = a > size | b
 - total = 4 + (~a + size)
 - y = count / (b - 3)
 - total = count - a - a
 + y = sp + 2 >> 1
 - count = w2 << w2 % main
-+ x0 = count < (size < 7)
++ t = count < (size < 7)
 + y = !N * ~last_m1 << count
 - total = a * val + 1
 + total = 2 % count << 6
@@ -418,11 +418,11 @@
 - count = b >> count + -count
 - count = (6 > size) && w2
 + size = 7 << (!val == 3)
-- x0 = 8 * (a * -a)
+- t = 8 * (a * -a)
 + count = a + (7 ^ 7)
-+ x0 = size && 3 < last_m1
++ t = size && 3 < last_m1
 - total = (-b > -size) * N
-- x0 = last_m1 - w2 >> -count
+- t = last_m1 - w2 >> -count
 - total = val + 8 + b
 + size = -main + -a * 8
 - total = size < (count < x1)
@@ -433,22 +433,22 @@
 + size = size >> a == last_m1
 - total = ~a + -N + !N
 + total = 4 % last_m1 + b
-+ x0 = !size + ~N * N
-+ x0 = last_m1 > (7 >> N)
++ t = !size + ~N * N
++ t = last_m1 > (7 >> N)
 - y = (count / !last_m1) * -count
 + total = (1 * !main) + 4
 - total = (3 % w2) - b
 - total = last_m1 && a - 6
 + count = count > 5 > 3
-- x0 = (count < 5) - a
+- t = (count < 5) - a
 + y = 6 * 8 && 3
 + size = 4 < -a << -b
 - total = ~b >> a >> 4
 + total = last_m1 + 5 + b
 + size = 5 < w2 > size
-+ x0 = count + !main > last_m1
++ t = count + !main > last_m1
 + count = (size < 6) && count
-- x0 = w2 * (w2 % a)
+- t = w2 * (w2 % a)
 - y = -main / a - last_m1
 - total = (a * a) < -a
 - total = 4 | sp << a
@@ -456,38 +456,38 @@
 + size = a << a - count
 + size = main | sp % a
 - total = 5 == x1 << count
-+ x0 = 7 == 8 | size
++ t = 7 == 8 | size
 - total = last_m1 > 1 | a
 - total = -a | w2 < ~b
 + size = ~last_m1 << 4 + last_m1
-- x0 = w2 * b >> 6
+- t = w2 * b >> 6
 + size = !last_m1 ^ -N % main
 - total = sp / x1 * ~main
 - count = 6 / N / b
 - total = (b * 7) > 5
 - count = ~b - count - b
-- x0 = 6 * N - -b
+- t = 6 * N - -b
 - total = size == 9 << b
-+ x0 = N == 4 * 6
++ t = N == 4 * 6
 + total = (7 / count) / 9
 + size = b || (1 * w2)
-- x0 = size >> -a || b
+- t = size >> -a || b
 - total = 4 || size + ~a
 - total = main << 9 == -b
 - y = sp >> 1 && a
 + count = 9 == a || 8
-- x0 = val + (8 + a)
+- t = val + (8 + a)
 + y = 1 && 3 == ~size
 - y = a / (5 % b)
 + size = (size + -size) > 5
-+ x0 = size / N + count
++ t = size / N + count
 - count = (a + 1) && -val
-- x0 = main || a > 6
+- t = main || a > 6
 + total = sp - -count / 9
 - total = -a % 2 * ~N
-- x0 = 5 * b + a
+- t = 5 * b + a
 + total = 6 > count == N
-- x0 = last_m1 & N % main
+- t = last_m1 & N % main
 - count = 1 / count ^ a
 - count = 7 / (size == N)
 - total = count + -N / b
@@ -504,7 +504,7 @@
 - total = 3 - b - count
 + total = (-last_m1 && 7) || 6
 - total = (4 > a) + main
-- x0 = b & sp == x1
+- t = b & sp == x1
 - total = b + w2 | b
 - total = count < val | a
 + y = count == b - size
@@ -521,7 +521,7 @@
 - total = sp + (w2 - !size)
 - total = (val - 5) / a
 + size = size ^ val % N
-- x0 = count >> main % size
+- t = count >> main % size
 + total = val + (last_m1 && size)
 + count = count ^ last_m1 + x1
 - y = (val || b) || a
@@ -538,9 +538,9 @@
 - total = (a + 3) | count
 + total = (7 << 5) * 6
 + y = size % 6 + 5
-- x0 = b / val * 8
+- t = b / val * 8
 + y = -N << 8 << 7
-- x0 = count && 7 + main
+- t = count && 7 + main
 - count = (-last_m1 / -val) > size
 + total = !a | !val + -last_m1
 + size = N * w2 > ~size
@@ -554,7 +554,7 @@
 - total = 8 % (a << x1)
 - total = (b + 2) << 8
 - total = 4 - N - b
-+ x0 = 5 ^ 4 / 4
++ t = 5 ^ 4 / 4
 + total = 9 || (8 % !main)
 - y = 1 & -a || val
 + y = ~N || count / 4
@@ -567,28 +567,28 @@
 - total = count / -a * b
 + size = x1 * b & count
 + size = b - x1 & 2
-- x0 = -val & size + w2
+- t = -val & size + w2
 + total = (-last_m1 / 6) * ~count
 - total = (b || b) > 2
 - total = val ^ !a < x1
 - total = val || last_m1 * 1
-- x0 = a > (count + -b)
+- t = a > (count + -b)
 - total = N > (~b * b)
-+ x0 = N + (N == val)
++ t = N + (N == val)
 + y = 2 + sp - !N
 - total = 9 >> a && !size
 - count = size / N * b
 - total = 3 << -a ^ N
 - total = count && 6 - b
 - total = !count >> N * w2
-- x0 = N == w2 * b
+- t = N == w2 * b
 - y = last_m1 + -a * x1
 + size = 4 << last_m1 * a
 + y = count + (-count * last_m1)
 + size = !count > 9 || 5
 - count = 2 / b & 8
 - total = val < (9 ^ ~main)
-+ x0 = size - count * N
++ t = size - count * N
 - total = (8 + size) << b
 - total = main / -count >> 4
 - total = N - (x1 + count)
@@ -597,7 +597,7 @@
 - total = 9 >> 8 + -a
 - total = x1 < 9 * a
 + count = (9 + count) / size
-- x0 = (9 * x1) < 7
+- t = (9 * x1) < 7
 - count = ~size - -N > b
 + y = 6 & 8 % N
 - total = b >> (-a || -size)
@@ -614,14 +614,14 @@
 + size = size - (1 * val)
 - total = 4 ^ x1 > -b
 - total = (!a * b) << size
-- x0 = w2 - !b * b
+- t = w2 - !b * b
 - total = a % sp || N
 + y = a + 4 + 4
 - total = -main + count * main
 - total = (a + -count) < 2
 - total = sp || a * 4
 - total = size << (a + -last_m1)
-- x0 = !main > a % a
+- t = !main > a % a
 + size = 1 + last_m1 || !size
 + size = ~size + (b << last_m1)
 + total = count * 7 < 9
@@ -636,22 +636,22 @@
 - count = -count || (3 | b)
 + size = last_m1 | 5 * size
 - count = 1 ^ 4 / a
-+ x0 = 6 || (last_m1 % -N)
++ t = 6 || (last_m1 % -N)
 - count = a * 8 * 4
-- x0 = N + ~a + -count >> -a
+- t = N + ~a + -count >> -a
 - total = (N & -b) + 4 - !b
 - total = val + w2 > 1 > !b
 + size = a < (-count || size) - count
-- x0 = 6 + a >> b * b
+- t = 6 + a >> b * b
 - count = (4 - main) - (N - b)
-- x0 = (-a >> last_m1) - (w2 - b)
+- t = (-a >> last_m1) - (w2 - b)
 - total = val || 2 - last_m1 == a
-- x0 = (-count ^ -a % 3) - last_m1
-+ x0 = 6 / 1 % 7 & last_m1
+- t = (-count ^ -a % 3) - last_m1
++ t = 6 / 1 % 7 & last_m1
 + size = (3 ^ val) + 8 ^ N
 + size = (last_m1 * (last_m1 && b)) % size
 + total = (1 + 2 & 7) + 5
-- x0 = (~N / count - x1) >> -a
+- t = (~N / count - x1) >> -a
 - total = a + 5 & (main << count)
 - total = 5 ^ 5 + count < -b
 - y = (val > last_m1) < (x1 ^ b)
@@ -663,7 +663,7 @@
 + size = last_m1 / (5 && (size < a))
 + size = ((!b | -size) * a) < 6
 - total = (a & 3) > ~N * 8
-+ x0 = last_m1 - 5 == b + size
++ t = last_m1 - 5 == b + size
 + size = a ^ (a * b - last_m1)
 + size = (last_m1 + N) * 4 && N
 - total = N - 2 / (w2 ^ b)
@@ -671,12 +671,12 @@
 + size = 8 >> last_m1 >> w2 >> last_m1
 - count = size + val * 7 + sp
 - total = w2 - N - -N - x1
-- x0 = x1 > 8 == val && 6
+- t = x1 > 8 == val && 6
 - total = N * size | ~main - 1
 - total = b > ~size * main ^ 5
 - count = a << x1 + (N + a)
 - y = main && (N > b % !last_m1)
-- x0 = count / -a && size * main
+- t = count / -a && size * main
 - y = (N + ~a) & count || count
 - count = b << a < count + 2
 + size = (4 * a) << (N / size)
@@ -690,10 +690,10 @@
 + total = 2 + 6 || -size - last_m1
 + size = (-count - 3) && (last_m1 > last_m1)
 + count = 7 / 5 / !b / 5
-- x0 = b * main * a / ~count
+- t = b * main * a / ~count
 - total = 9 + (last_m1 - sp) - 3
 - count = a || (4 - -a) + last_m1
-- x0 = count - (2 > 5 * b)
+- t = count - (2 > 5 * b)
 + total = N / (b - b) / N
 - total = last_m1 & size << (main ^ sp)
 - total = x1 * val || 4 + 5
@@ -703,10 +703,10 @@
 - total = size / w2 & 4 == count
 + count = count + (N * (2 & 9))
 - count = last_m1 - ~main + N == count
-- x0 = (size > size) / (N * val)
+- t = (size > size) / (N * val)
 - total = 5 - 5 << (8 && a)
 + total = size * (count / N) << 2
-- x0 = (b * 5 == main) & count
+- t = (b * 5 == main) & count
 + total = size + last_m1 & count + size
 - total = a < b / a && ~count
 - total = 1 < sp >> b && 5
@@ -716,32 +716,32 @@
 - total = -N * (count < main - 5)
 + count = 1 | (9 >> N - N)
 - total = -a / b / 7 + 4
-- x0 = b >> 3 ^ 1 - a
+- t = b >> 3 ^ 1 - a
 + size = -a + main > count + 5
-- x0 = 6 == 8 / a >> 2
+- t = 6 == 8 / a >> 2
 - total = (3 + (6 & b)) | a
 - total = (7 > x1 - b) - w2
 - total = (a >> x1) / x1 + b
-- x0 = b && N * N | val
+- t = b && N * N | val
 + size = (x1 + (b * b)) < count
-- x0 = -b * (2 << last_m1 == N)
+- t = -b * (2 << last_m1 == N)
 - total = (b / b) < a & N
 - total = 9 + (b & (size * 5))
-- x0 = a ^ -b == -a == ~N
+- t = a ^ -b == -a == ~N
 - total = 7 ^ 4 * size ^ a
 - y = count || ~size | x1 % b
-- x0 = -count < (size % (size * a))
-- x0 = main > a >> 4 & N
+- t = -count < (size % (size * a))
+- t = main > a >> 4 & N
 + size = val || b * sp << N
-- x0 = ~b * a * 8 / 1
-- x0 = count == (w2 + ~a) + !last_m1
-+ x0 = N && 6 + last_m1 | 9
+- t = ~b * a * 8 / 1
+- t = count == (w2 + ~a) + !last_m1
++ t = N && 6 + last_m1 | 9
 + size = x1 < 7 && last_m1 || 3
 + size = a > 3 || val * b
 + total = 1 ^ size - (size + 5)
 + total = (a == 9) | (val == count)
 - total = 4 || (N - -val) & x1
-- x0 = -last_m1 | b - a && a
+- t = -last_m1 | b - a && a
 - total = 5 / main > sp || -b
 - total = b && 5 - a < 6
 - total = (b - 1 * count) & size
@@ -750,16 +750,16 @@
 - total = -count > ~last_m1 << x1 / -b
 - y = 7 || (-b == !a == b)
 - total = main < a + 3 - count
-- x0 = b && 1 * b > count
+- t = b && 1 * b > count
 - total = (7 % 7) | 2 * a
 + size = last_m1 + (5 == 1 == val)
 - y = size ^ (count ^ sp) < count
 - count = b + !size == (N - ~a)
-- x0 = 7 * -size + (sp * 3)
+- t = 7 * -size + (sp * 3)
 - total = -count + count << (b * -a)
 + total = last_m1 & N & (6 - last_m1)
 + total = 3 * last_m1 + 4 + size
-- x0 = 5 * (5 / w2 % b)
+- t = 5 * (5 / w2 % b)
 - count = 9 * (-a & count) / N
 + size = (size && !N) + 9 & last_m1
 + size = val - b > count + 3
@@ -771,10 +771,10 @@
 - total = (a * 8) & count % w2
 - y = -last_m1 + b / b + N
 + y = 4 + 6 % N / !count
-+ x0 = 6 < size ^ last_m1 / ~size
++ t = 6 < size ^ last_m1 / ~size
 + size = sp * x1 >> last_m1 && -last_m1
 - count = b + -last_m1 - -b || !b
-- x0 = 2 == (w2 < ~a & w2)
+- t = 2 == (w2 < ~a & w2)
 - total = (4 && last_m1) / (a > 2)
 - total = x1 & main * 4 >> val
 + size = (-main << 2) >> count >> main
@@ -782,7 +782,7 @@
 + size = main << 8 * size || b
 + size = -N & w2 - (count + 9)
 - count = last_m1 < a * N && a
-- x0 = b && (w2 > N % 2)
+- t = b && (w2 > N % 2)
 - total = count - sp && count | last_m1
 + total = (7 + N) / !main / -count
 - total = ~b << 9 & N << w2
@@ -792,7 +792,7 @@
 - total = (a | 4) ^ (1 == -a)
 + y = 6 + count << -size == N
 - y = ((b >> main) + !size) > sp
-- x0 = -last_m1 || 6 * (5 * a)
+- t = -last_m1 || 6 * (5 * a)
 + size = (!size * w2) + main * a
 + total = -last_m1 * 6 * !last_m1 && N
 + count = N ^ size || 8 == 7
@@ -807,7 +807,7 @@
 - count = N + 5 << 4 - a
 - total = (count << sp) * last_m1 > -size
 + size = 6 % (size * (-N * val))
-- x0 = (a && ~a) - (main + -last_m1)
+- t = (a && ~a) - (main + -last_m1)
 - total = ((~count >> -b) & w2) * b
 - total = (a << val || ~last_m1) % 3
 - total = a << count == !size / 2
@@ -844,8 +844,8 @@
 - count = a << size || (-N / N)
 + size = val >> b - w2 / 5
 + count = N - 4 - (last_m1 < last_m1)
-- x0 = 1 / sp || w2 < last_m1
-- x0 = 8 * x1 && -b | a
+- t = 1 / sp || w2 < last_m1
+- t = 8 * x1 && -b | a
 + size = (8 | !count) * (count % last_m1)
 - total = a * (N | b - count)
 - total = last_m1 + (main * 3) - 8
@@ -856,13 +856,13 @@
 + y = N - ((-N && size) / 2)
 - total = (b || 2 / 7) % N
 - total = (b % 7) == ~a + w2
-- x0 = b >> count ^ a + 7
+- t = b >> count ^ a + 7
 - total = 6 >> -last_m1 / (sp + 2)
 + size = ~count / 2 & a * a
 - count = ((-b + b) + w2) && -size
 + size = (val ^ 5) + a < 7
 - total = (val * N / 7) % 8
-- x0 = 2 % count - -N - x1
+- t = 2 % count - -N - x1
 - y = !N / size && (5 == -a)
 - total = N + 9 + a & ~count
 - total = 3 + a / -N + -b
@@ -875,9 +875,9 @@
 + y = 7 / ~N == b && size
 + total = -size / last_m1 == 2 + 2
 - total = b - 8 + last_m1 / a
-- x0 = count << 1 || -a ^ 9
+- t = count << 1 || -a ^ 9
 + total = (N && 1) / N - size
-+ x0 = b + ((N == 1) * 5)
++ t = b + ((N == 1) * 5)
 + total = (last_m1 ^ N) + -size + b
 + total = b == 3 < -N & 2
 - count = b * N * 3 << a
@@ -887,31 +887,31 @@
 - total = (2 == N + N) | w2
 + size = !b << ~size * b + size
 - total = (a - N / b) & b
-- x0 = (a & last_m1) + (count << size)
-- x0 = a > !b || (6 - -a)
+- t = (a & last_m1) + (count << size)
+- t = a > !b || (6 - -a)
 + count = 7 + (7 / 1 + size)
 - total = N || N && b & 2
 - total = (x1 + -a) == a * ~last_m1
 + size = 9 == (count + a + -b)
 - total = !size % -count / last_m1 ^ w2
-- x0 = 3 * (val % 6) / sp
-+ x0 = N + a - N * 2
+- t = 3 * (val % 6) / sp
++ t = N + a - N * 2
 + size = -N * (6 << 2) + 2
 - y = N * a ^ a && ~count
 + size = (b | ~count) & size ^ val
 + total = N ^ size % (5 - -last_m1)
 + size = (a & -N) / N * -last_m1
 + total = 5 << size + 2 + val
-- x0 = (b + (3 + b)) ^ N
+- t = (b + (3 + b)) ^ N
 - count = -a / -N - b % N
 - total = main > 7 | 8 || x1
-- x0 = -b * last_m1 / a / N
+- t = -b * last_m1 / a / N
 + size = 7 && (5 << (last_m1 / count))
 - count = !a * (4 | a) && ~size
 - total = w2 / -b - (5 * val)
 + total = 7 << -count ^ size / count
 - total = last_m1 > last_m1 * sp == a
-- x0 = count / b & 4 < w2
+- t = count / b & 4 < w2
 + total = count + size / (4 + last_m1)
 - total = a >> (N + (!b % a))
 - count = (~a * b) * 1 + -last_m1
@@ -940,7 +940,7 @@
 + y = -count == 5 + (!a < 8)
 - count = count / count - x1 < 9
 - total = (a & !size) << 3 / 8
-+ x0 = -size << (2 >> !N) + main
++ t = -size << (2 >> !N) + main
 - y = last_m1 % size + count / a
 - y = last_m1 * (size / a) + a
 + size = (a && b) * -size / N
@@ -948,13 +948,13 @@
 - y = a / 4 >> (9 - 2)
 - total = last_m1 * 5 + a & b
 - y = (-b == last_m1) > count - b
-+ x0 = last_m1 || (2 | 2) ^ count
++ t = last_m1 || (2 | 2) ^ count
 - total = size - sp - 3 / 6
 - total = (-count * 7) + N & main
 - total = (main ^ count) | -main < val
 - total = 5 || 7 % (7 & w2)
 - total = (3 + ~main) | a / b
-- x0 = 1 + b / 6 - b
+- t = 1 + b / 6 - b
 - y = a / ((6 + main) - w2)
 - count = (6 / sp << -last_m1) / a
 + total = 7 / size / -size * 8
@@ -964,10 +964,10 @@
 - total = ~val / last_m1 + 3 + 3
 + count = 7 + 1 && -last_m1 / 7
 - y = 3 >> w2 * 4 - a
-- x0 = (5 * last_m1 && -a) * ~val
+- t = (5 * last_m1 && -a) * ~val
 - y = (a * 3) && 2 * size
 - count = (7 / last_m1) - 9 * w2
-- x0 = N || (-count + (9 << sp))
+- t = N || (-count + (9 << sp))
 - total = 9 + count + (val % ~count)
 + size = -b % 8 * last_m1 + 5
 + size = 1 / -b - last_m1 * a
@@ -978,28 +978,28 @@
 - count = 1 - 1 * -size ^ main
 - total = sp * 9 - x1 || val
 - total = !last_m1 >> a / N > count
-- x0 = (7 / sp ^ last_m1) && -N
+- t = (7 / sp ^ last_m1) && -N
 + total = a + (last_m1 | 5 / count)
 - count = !a & w2 % N + x1
 - total = last_m1 || 5 & x1 == -N
 + size = 9 + N / !size % val
 + count = (-last_m1 * N) < 6 + 3
 - total = ~N < (last_m1 + 6) - a
-- x0 = count * count + -b * count
+- t = count * count + -b * count
 + size = 8 >> a - b == b
 - total = -size == 3 && main > -b
 - y = count - 8 ^ x1 ^ -a * main
 - total = 7 > (a | a) && 3 ^ 6
 - total = ~a * (b && count ^ 9 / 4)
-- x0 = -count * count % b << a - a
+- t = -count * count % b << a - a
 - total = N >> ((a > 7) / 5) / -a
 - total = a * ~N >> (size ^ -size || last_m1)
 - total = ((b || 2) && -size >> 8) > -b
 - count = (!b + (b | 6)) ^ N * count
-- x0 = (!last_m1 / b) - last_m1 * (!size + N)
+- t = (!last_m1 / b) - last_m1 * (!size + N)
 + size = !a == !a % val / 6 * N
 - count = count || size >> ((a > last_m1) ^ 6)
-- x0 = (6 >> b) - 6 / -N >> sp
+- t = (6 >> b) - 6 / -N >> sp
 - total = ((x1 ^ last_m1) == !size) * (-size + 2)
 - total = -b == last_m1 + (9 / N % a)
 + size = last_m1 < (count / ((N - main) - main))
@@ -1012,14 +1012,14 @@
 - total = a * b * ((a + 7) > 9)
 - total = a >> ((-a >> b * b) * count)
 - total = -b + 7 - count % ~last_m1 && count
-- x0 = (-main * last_m1) % count / (4 && 8)
+- t = (-main * last_m1) % count / (4 && 8)
 + total = 1 * 3 / 9 == 2 || last_m1
 + size = ((2 || 3) || sp) | (sp + b)
-- x0 = (last_m1 * 8) || (b << x1 >> 5)
+- t = (last_m1 * 8) || (b << x1 >> 5)
 + total = (count - last_m1) - -count ^ -size + sp
-- x0 = 4 > ((w2 - a / 6) | b)
+- t = 4 > ((w2 - a / 6) | b)
 - y = (-a * 4) * (N ^ sp & 2)
-- x0 = (b * a) % (x1 + size - 3)
+- t = (b * a) % (x1 + size - 3)
 - total = -N & -size + b > b - 8
 - total = 6 >> 2 - N == -a ^ b
 - total = (!b & x1) - (4 >> (a | 5))
@@ -1031,16 +1031,16 @@
 + size = a - x1 ^ (N / count) * count
 + size = N + (3 + count) < (4 << x1)
 - y = size >> (count && N | last_m1 ^ val)
-- x0 = !count > (count ^ val) & !count ^ size
+- t = !count > (count ^ val) & !count ^ size
 + count = (!count * 9 * 8 > size) > 3
 - count = ~main & (size % val) > last_m1 + -N
 - y = a + 9 & N % last_m1 * -a
 + size = size + ((2 | N) + sp) ^ 6
 - count = b - ((sp && 8) + x1 >> w2)
 - y = (a ^ 3 || !count) && size || last_m1
-- x0 = last_m1 > -N >> a || count - -b
+- t = last_m1 > -N >> a || count - -b
 - count = (main + 3) * a + last_m1 * sp
-- x0 = (-b / 1 << !b * size) == 7
+- t = (-b / 1 << !b * size) == 7
 - y = (val * a * last_m1) ^ b << val
 - y = b + count | a << N * 7
 - count = size || w2 / (8 % 3 | val)
@@ -1052,17 +1052,17 @@
 + total = 5 * count | last_m1 & (6 > 1)
 + count = 9 && (size + N * size) + 9
 - count = val | b % 2 | w2 * -count
-- x0 = 2 < 5 * (N & b + size)
+- t = 2 < 5 * (N & b + size)
 - total = size == sp << ~size % size > last_m1
 - total = (b & 5 + sp >> 4) << size
 - y = (a % 9 == -N) + b % sp
 - total = b * ~N + N * N * 2
 - total = 9 < count * (x1 > 1 - N)
-- x0 = (-size & b && 2) >> x1 >> !b
+- t = (-size & b && 2) >> x1 >> !b
 + size = (N / count) && (x1 > a < last_m1)
 - count = (b * -a * last_m1) + size && a
 - total = a + (-size | last_m1) | (a || main)
-- x0 = last_m1 & 2 >> last_m1 / sp | sp
+- t = last_m1 & 2 >> last_m1 / sp | sp
 - total = (-a ^ 4) * (!size && val) / ~N
 - total = N + (b / (2 + a < 2))
 + size = !N + 7 || ~a < 1 * 9
@@ -1084,7 +1084,7 @@
 - count = 9 < size * 1 + -a / last_m1
 - total = b && x1 > val + 8 == N
 - total = main < !b * b || last_m1 * a
-- x0 = a * ((~last_m1 & (a * 9)) || sp)
+- t = a * ((~last_m1 & (a * 9)) || sp)
 - total = b ^ 7 * count - size / sp
 - total = 9 >> a || a < a + last_m1
 - count = x1 * (9 || (main % x1 * 6))
@@ -1101,29 +1101,29 @@
 - total = 8 + a & x1 + 7 / 4
 - count = sp > ((count << 1) | N * w2)
 - count = 2 >> a / size - 5 + 5
-- x0 = (8 && b & w2 * !count) + main
-- x0 = size - ((N + b) * 2) == b
+- t = (8 && b & w2 * !count) + main
+- t = size - ((N + b) * 2) == b
 - count = ((x1 & -main) || count) ^ main + main
 + total = (4 & count << last_m1) || ~N << 9
 - total = b * (w2 >> ~main) > size + 4
-- x0 = (last_m1 * (size && last_m1)) | w2 + a
+- t = (last_m1 * (size && last_m1)) | w2 + a
 + size = size ^ ~N * 8 && last_m1 && N
 - total = val + (b / a * main | 7)
-- x0 = a % (count | -count < 8) + x1
+- t = a % (count | -count < 8) + x1
 + size = size * (sp < size && !last_m1) % 3
 - y = val + -a + (last_m1 / count) + -size
 - count = b & count + 2 | w2 + size
 - total = size << (main == a) + a * size
-- x0 = a & size - a * last_m1 << val
+- t = a & size - a * last_m1 << val
 - total = 9 << (N + 4 * x1) << -b
-- x0 = 3 + (last_m1 && 2 / 7 + a)
+- t = 3 + (last_m1 && 2 / 7 + a)
 - count = b == (a / x1 + count || count)
 - total = (-size % (a >> -N)) - -main & 8
 - count = -N / main - main < 5 + ~main
 - y = val * count < b + !a && 1
 - total = main - -a || b + ~last_m1 && val
 - count = b && 1 / 6 * val + 2
-- x0 = a || 1 / last_m1 - last_m1 > val
+- t = a || 1 / last_m1 - last_m1 > val
 - total = -size - size + count && a && b
 + size = last_m1 == 8 - a == 2 | size
 - total = (4 ^ w2 * 4 && 7) < val
@@ -1145,27 +1145,27 @@
 - total = last_m1 / (2 && 4 < 2 + 1)
 - total = sp < -N - -a * sp - 2
 - count = val > (8 * count - 6 >> 3)
-- x0 = sp + count + ((4 > a) + 2)
+- t = sp + count + ((4 > a) + 2)
 + size = last_m1 + (-a && a) || a + 8
 - total = 8 ^ 9 - (size + x1 >> count)
-- x0 = (-count / 8 / (2 * b)) ^ ~b
+- t = (-count / 8 / (2 * b)) ^ ~b
 - total = (~b && -a) % 3 >> 6 < 5
 - total = 8 + size + (N > -N / w2)
-- x0 = a + !val / (a && count < !val)
+- t = a + !val / (a && count < !val)
 + size = N >> b - (N && (a / a))
 - total = a == (x1 * a) && (b && b)
 - count = (b * (N ^ -size) | -b) >> count
-- x0 = 9 == a / x1 - main | 8
+- t = 9 == a / x1 - main | 8
 - total = 1 && 8 < 8 - x1 / N
 - total = -N + size / ((!a ^ 8) + a)
 - y = N / 6 ^ last_m1 | -N | ~b
 - total = 1 * N % b + 9 / N
 - y = 4 * sp >> ((count / a) | 5)
 - count = val > !b + ~last_m1 && a + main
-- x0 = b * last_m1 >> count + (1 * -main)
+- t = b * last_m1 >> count + (1 * -main)
 - total = (size + 7) & (-b * ~last_m1) < -a
 + size = -a / a + (a | count) << main
-- x0 = 4 >> (7 >> size) / a / a
+- t = 4 >> (7 >> size) / a / a
 - count = 6 + 9 > a || 3 >> last_m1
 + size = w2 - count - b < (7 - b)
 + size = N * -count * 2 | 5 + a
@@ -1177,9 +1177,9 @@
 - total = last_m1 % ~b >> last_m1 + 4 - a
 - total = size % w2 << b & b | b
 - total = -count / last_m1 > main / (-size % size)
-- x0 = ~main + (size - size * 9) && last_m1
+- t = ~main + (size - size * 9) && last_m1
 + total = (2 % 1 ^ !b) && (5 & size)
-- x0 = -a | N - (size > w2 / val)
+- t = -a | N - (size > w2 / val)
 + size = x1 / (5 < b ^ a & 6)
 - total = (a * a) > 6 < -size ^ a
 - total = x1 << ((b - b) | sp && w2)
@@ -1193,19 +1193,19 @@
 - total = last_m1 | val > (6 & last_m1) << main
 + y = (1 << last_m1 - 6) & size - size
 - count = ((count > count) & b / !a) ^ 8
-+ x0 = 3 ^ size * !a * last_m1 * -N
++ t = 3 ^ size * !a * last_m1 * -N
 - total = (N * ((b * w2) - last_m1)) + 8
 - count = ((4 < 2) < N / b) ^ a
 - count = ((3 && w2) >> 4 / w2) / 5
-- x0 = (a + x1) < !count && size < 8
-- x0 = (last_m1 || b) | (3 + main) + val
+- t = (a + x1) < !count && size < 8
+- t = (last_m1 || b) | (3 + main) + val
 + total = ((8 + 9) == 8 + a) ^ N
-- x0 = 5 / x1 * (val / 1 > w2)
-- x0 = -a * (-count || a - b + 3)
+- t = 5 / x1 * (val / 1 > w2)
+- t = -a * (-count || a - b + 3)
 - total = (val >> -last_m1) >> -last_m1 * ~a * N
 + size = N && b == (sp * 3 * 3)
-- x0 = last_m1 << (1 * count) + a << ~a
-- x0 = (b && last_m1) >> a + (count % 5)
+- t = last_m1 << (1 * count) + a << ~a
+- t = (b && last_m1) >> a + (count % 5)
 - y = -count | 4 - (last_m1 + ~b - 8)
 + size = (!last_m1 - !last_m1) * b - -a & size
 - total = 9 > (-a >> 4) < main ^ size
@@ -1215,12 +1215,12 @@
 - total = (5 | a) * N - b + size
 - y = size % sp | a % size + a
 + count = b == 9 && (b == -size) * size
-- x0 = ~b && N / 2 & last_m1 >> 7
+- t = ~b && N / 2 & last_m1 >> 7
 - total = (val > -b && -N) + a * a
 - total = ~N || (last_m1 ^ ~a << a / -b)
 + size = -size % 5 + a | N % -N
 + size = !last_m1 - 9 ^ N | -N < last_m1
-- x0 = b + -last_m1 * ((1 % a) * 7)
+- t = b + -last_m1 * ((1 % a) * 7)
 + size = count + 7 % (-a % -size ^ N)
 - y = sp < val * 6 << -main + -a
 - total = N > (size / val == N || x1)
@@ -1233,40 +1233,40 @@
 - total = 2 / -b >> 4 && -a ^ !val
 + size = a + count * sp * a || !val
 - y = a >> (a << a - (3 ^ a))
-- x0 = size >> -size - 7 ^ -main && w2
+- t = size >> -size - 7 ^ -main && w2
 - total = last_m1 * main / -b ^ count - !val
-- x0 = ((6 & w2) == N << b) * 4
+- t = ((6 & w2) == N << b) * 4
 - y = w2 >> (sp < x1) || (val < 9)
 - total = a - (4 * a) < -size > 9
 - total = ~count | size / (a + -last_m1) * size
 - total = N == N * ~N - (x1 || N)
 - total = count / 5 || -a < b * -val
-- x0 = (a * a | N || a) * 1
+- t = (a * a | N || a) * 1
 - total = val * size & main << 1 * size
 + size = (last_m1 / 3) > (3 + a || a)
 + total = (last_m1 + 2 & count) ^ count | last_m1
 + size = -count ^ a % 4 / 7 + a
 - total = (b >> ~count) * count | size | count
 + size = -last_m1 / last_m1 < w2 * a << b
-- x0 = 6 / last_m1 - a + 9 * 3
+- t = 6 / last_m1 - a + 9 * 3
 - y = a > N + a && count % size
-- x0 = b & a << b - (b == w2)
+- t = b & a << b - (b == w2)
 + count = size - -size >> 5 * (9 < count)
-- x0 = (main - -last_m1) % count | 5 << 9
+- t = (main - -last_m1) % count | 5 << 9
 + size = count > a < x1 - a + a
 + size = N ^ a < count > last_m1 || last_m1
 - count = -last_m1 * x1 + 7 + 6 + a
 + size = (main && count) > 6 && (last_m1 / 2)
 + y = (size - 3) < 3 + (3 << 8)
-- x0 = a * !b ^ 1 < (size || 9)
+- t = a * !b ^ 1 < (size || 9)
 - y = 1 < (w2 << 5 / x1) % b
 - y = N >> 3 > -b * b > !size
 + size = 9 % 8 << (6 | x1 == a)
 - count = w2 >> ((!a / -a) | b) / -main
 - count = val * ((8 ^ 7 * a) ^ b)
-- x0 = main && (N * N ^ 8 - 8)
+- t = main && (N * N ^ 8 - 8)
 - total = main ^ (size || (a && (a & val)))
-- x0 = count ^ (1 | a) - (5 + size)
+- t = count ^ (1 | a) - (5 + size)
 - total = (a + 6 == N - -b) ^ 1
 - total = b > 7 + a >> (b + N)
 - total = ~N + (7 % b % 7 / 1)
@@ -1278,7 +1278,7 @@
 - total = 3 + sp / (N * -b) > a
 - y = (last_m1 / -b | w2) % sp + 8
 - total = a / count / size / count / -size
-- x0 = count + b - main * last_m1 + last_m1
+- t = count + b - main * last_m1 + last_m1
 - count = ((main || w2 >> count) >> -main) * 3
 - total = -b && 8 * b * size - last_m1
 - y = -last_m1 * b * count << b - val
@@ -1291,7 +1291,7 @@
 - total = ((b + 6) - (-b % size)) * a
 - count = size << 5 && (x1 > count - 5)
 + total = size >> count + size / size < 5
-+ x0 = (N / ~count && last_m1) << 1 > size
++ t = (N / ~count && last_m1) << 1 > size
 - total = ~a == b / size < ~a + 7
 - total = a & ((size > a) << (!b << 4))
 - y = (b * b) + ((~last_m1 % w2) + 7)
@@ -1300,11 +1300,11 @@
 - total = 6 / N + !count >> 5 * main
 - count = last_m1 >> !b | b && count + 3
 - total = a - ((6 & last_m1) ^ x1 & w2)
-- x0 = val >> last_m1 && x1 || 2 & 3
+- t = val >> last_m1 && x1 || 2 & 3
 + y = -last_m1 - !a - (count || size * -size)
 - total = last_m1 - w2 < -N * count * N
 + size = (main & size + (size || size)) >> count
-- x0 = (1 / 3 / sp) + (N - 8)
+- t = (1 / 3 / sp) + (N - 8)
 - total = count / (3 ^ (b < !a)) == 6
 - total = (last_m1 - (size + !a)) % (size == N)
 - total = b * 6 - 1 - 4 >> main
@@ -1313,7 +1313,7 @@
 - count = b < (count || count) + 8 - size
 + size = N << 4 || -b - a || 1
 + size = (2 && count) > ~last_m1 / -size & N
-- x0 = 6 ^ main == (size / last_m1) & -last_m1
+- t = 6 ^ main == (size / last_m1) & -last_m1
 + size = 1 > ~count % val * (size == sp)
 - count = (-count * 2 == b - b) < b
 - total = b == -N == 4 == (-a - a)
@@ -1323,20 +1323,20 @@
 + size = (-size - (N > b)) + N % b
 + y = 3 > count + count - ~N / 3
 - total = (x1 * size) * 9 && b / last_m1
-- x0 = b + -a && 4 << size / val
+- t = b + -a && 4 << size / val
 + y = (count < last_m1) ^ 5 && 3 / ~size
 - total = (sp * ((x1 - size) + a)) * -a
 - total = -last_m1 > (x1 << !b << main) | -size
 - total = count - main & 4 - size < -last_m1
 - total = count | b && a * (N | a)
-- x0 = -last_m1 + 4 + x1 << b == a
+- t = -last_m1 + 4 + x1 << b == a
 - total = (size + last_m1) - (7 | 1) < b
 - total = last_m1 << size & sp == val >> 7
 - total = ~count % w2 * (~count * b) < 8
 - total = (count * a) * ~last_m1 * 4 + a
 - total = 2 + ~last_m1 || b / (N & size)
 - count = (count * -last_m1) - main & size * size
-- x0 = b / 4 + a && b + !val
+- t = b / 4 + a && b + !val
 - total = 5 / 6 * b < (!N % last_m1)
 - area = width + height
 + area = width + 2
@@ -1344,7 +1344,7 @@
 + area = width + count
 + area = count + height
 - x9 = x1 + x2
-+ w9 = w1 + 4
+* w9 = w1 + 4
 + area = val + 2
 - area = val + width
 + area = main + 4
@@ -1354,7 +1354,7 @@
 + area = width - count
 - area = count - height
 - x9 = x1 - x2
-+ w9 = w1 - 4
+* w9 = w1 - 4
 + area = val - 2
 - area = val - width
 + area = main - 4
@@ -1463,8 +1463,8 @@
 + area = 2 == height
 + area = width == count
 + area = count == height
-+ x9 = x1 == x2
-+ w9 = w1 == 4
+* x9 = x1 == x2
+* w9 = w1 == 4
 + area = val == 2
 + area = val == width
 + area = main == 4
@@ -1627,9 +1627,9 @@
 - x1 = address of score1 on stack
 - x1 = address of score2 on stack
 - x1 = address of score3 on stack
-+ w19 = score1
-+ w20 = score2
-+ w21 = score3
+* w19 = score1
+* w20 = score2
+* w21 = score3
 - sum = s1 + s2
 - sum += s3
 - integer divide drops the remainder: 257 / 3 = 85
@@ -1722,7 +1722,7 @@
 - Read an integer radius, compute area = pi * r * r, print it.
 - w19 = radius (int)
 - d1 = (double)radius
-+ d0 = pi
+* d0 = pi
 - Compute area = pi * r * r
 - d2 = r * r
 - d0 = pi * r^2
@@ -1742,9 +1742,9 @@
 - dx = 1 (right)
 - Survivable: 20 touches at full health
 - Score = kills * 10
-+ Parameters: w0 = row
+* Parameters: w0 = row
 - Parameters: x0 = name, w1 = value. Draws at the current position.
-+ w21 = score
+* w21 = score
 - w19 = wave (temp)
 - w19 = kills (temp)
 - w19 = frame counter
@@ -1760,7 +1760,7 @@
 - Parameters: x0 = pointer to string
 - Parameters: w0 = row, w1 = glyph, w2 = colour
 - Parameters: w0 = row, x1 = eight glyphs, byte 0 landing in column 0,
-+ w2 = colour
+* w2 = colour
 - and a textured row costs the same ten stores a flat fill does.
 - Parameters: w0 = x, w1 = y, w2 = width, w3 = height, w4 = frame colour
 - Parameters: w0 = x, w1 = y, w2 = segments, w3 = segments filled,
@@ -1783,12 +1783,12 @@
 + XP = 0
 - Returns: w0 = X position
 - Returns: w0 = Y position
-+ Returns: w0 = health
+* Returns: w0 = health
 - Returns: w0 = max health. The health gauge needs both ends of the range,
 - and max HP climbs ten a level.
-+ Returns: w0 = level
-+ Returns: w0 = XP
-+ Returns: w0 = kills
+* Returns: w0 = level
+* Returns: w0 = XP
+* Returns: w0 = kills
 - Parameters: w0 = dx (-1, 0, or 1), w1 = dy (-1, 0, or 1)
 - Returns: w0 = 1 if moved, 0 if blocked
 - New X = X + dx
@@ -2061,11 +2061,11 @@
 - rb_search(x0 = root, w1 = value) -> x0 = matching node or 0
 - rb_minimum(x0 = node) -> x0 = leftmost node of the subtree
 - rb_transplant(x0 = u, x1 = v) - splice subtree v into the slot u held
-+ x19 = u
-+ x20 = v
+* x19 = u
+* x20 = v
 - rb_delete_fixup(x0 = x) - rebalance after removing a black node
 - x19 = x (fixup node)
-+ x21 = sibling
+* x21 = sibling
 - rb_delete(x0 = &root, w1 = value) -> w0 = 1 if deleted
 - x19 = &root
 - w20 = value to delete
@@ -2218,7 +2218,7 @@
 - Example: find_max Function
 - find_max(x0 = arr base, w1 = n) -> w0 = max value
 - x12 = array base
-+ w13 = n
+* w13 = n
 - Initialize max = arr[0]
 - w10 = max = arr[0]
 + i = 1
@@ -2328,8 +2328,8 @@
 - Output:  Hello from a system call!
 - Handle n == 2
 - b.eq fires when bit 0 is clear, so n is even
-+ w9 = n
-+ w10 = divisor
+* w9 = n
+* w10 = divisor
 - Check if n % divisor == 0
 - remainder = n - (n / d) * d
 - while divisor^2 <= n
@@ -2390,7 +2390,7 @@
 - Color codes: \x1b[92m=bright green, \x1b[93m=bright yellow, \x1b[96m=bright cyan
 - \x1b[91m=bright red, \x1b[95m=bright magenta, \x1b[1m=bold, \x1b[0m=reset
 - main: calls increment 3 times, prints each result
-+ w10 = count
+* w10 = count
 - w0 = new count
 - int id, 4 bytes (16 + 20 = 36)
 - char grade, 1 byte (16 + 24 = 40)
@@ -2427,7 +2427,7 @@
 - Output: w0 = 1 on a match, 0 otherwise
 - Output: w0 = exit code
 - add up to one total. ARRAY_MAX is below HASH_SIZE, so an empty slot always
-+ Input:  w0 = val
+* Input:  w0 = val
 - w1 = probes so far
 - Output: w0 = slot index
 - w1 = 1 if val sits at that slot, 0 if the slot is empty
@@ -2438,7 +2438,7 @@
 - arr[i] = val
 - Input:  w0 = row, x1 = number, x2 = name, x3 = blurb
 - Input:  x0 = screen name
-+ Input:  w0 = row
+* Input:  w0 = row
 - Input:  x0 = hint text
 - Input:  x0 = data pointer (length * 4 bytes)
 - x1 = &length
@@ -2450,9 +2450,9 @@
 + Params:
 - w0 = highlight_i (-1 for none)
 - w1 = highlight_j (-1 for none)
-+ w2 = mode
+* w2 = mode
 - w0 = highlight_slot (-1 for none)
-+ w1 = highlight_mode
+* w1 = highlight_mode
 - Column: 6 + (slot mod 8) * 6.
 - w0 = mode    (0 = brute force, 1 = hash set)
 - w1 = stat_a  (comparisons for BF, probes for HS)
@@ -2463,14 +2463,14 @@
 - w25  val = arr[i]
 - w26  complement = target - val
 - Input:  w0 = row, w1 = col
-+ Input:  w0 = role
+* Input:  w0 = role
 - Input:  w0 = row, w1 = col, w2 = role, x3 = text
-+ Input:  w0 = milliseconds
+* Input:  w0 = milliseconds
 - Input:  w0 = row, w1 = col, x2 = prompt string, w3 = printf argument
 - Input:  x0 = format, w1 / w2 / w3 = its arguments
 - Output: w0 = 1 when a token arrived, 0 at end of input
 - and the digit count is capped so the value stays well inside the
-+ Output: w0 = value
+* Output: w0 = value
 - w1 = 1 when the token was a whole number, 0 otherwise
 - Input:  w0 = min, w1 = max
 - Output: w0 = validated integer
@@ -2567,7 +2567,7 @@
 - and pull out its register-format fields with ubfx
 - address = x9 + x10 * 4
 - address = x9 + w10 * 4
-+ w10 = 0x11223344
+* w10 = 0x11223344
 - The body prints i first, then the test i <= 5 decides whether to go again
 - i = 6: the test is false from the start
 - i = i + 1
@@ -2603,7 +2603,7 @@
 - A leaf subroutine tri(n) = n(n + 1) / 2, called from main for k = 1 to 6
 - tri(w0 = n) -> w0 = n(n + 1) / 2
 - Leaf: it calls nothing, so lr still holds the way back and no frame is needed
-+ w9 = n + 1
+* w9 = n + 1
 - w9 = n(n + 1)
 - lr = address of the next line
 - Leaf: no frame
@@ -2687,7 +2687,7 @@
 - and one here
 - and the age here
 - TODO: add a format string to .data, then print the whole tag
-+ d1 = n
+* d1 = n
 - and repeat  next = (guess + n / guess) / 2  until next is no
 - TODO: put the low byte of value_r in byte_r, then build swap_r
 - add two 32-bit integers and report signed overflow and unsigned carry
@@ -2740,15 +2740,15 @@
 - TODO: compute (a + b) - c into result_r
 - TODO: fetch the byte at fp + word_s and the three bytes after
 - TODO: subtract b from a, leaving the result in a
-+ x9 = 42
+* x9 = 42
 - copy: x10 = 42 too
-+ x9 = 0x1234
+* x9 = 0x1234
 - keep the rest: x9 = 0xbeef1234
 - x9 = ~0 = -1, all ones
-+ x11 = 13
+* x11 = 13
 - immediate form: x12 = 113
 - w10 = 12, and nzcv describes the sum
-+ x10 = 42
+* x10 = 42
 - w10 = -2 and n is set: b.lt reads that flag
 - high sum = 1 + 2 + carry = 4
 - w11 = 0 and c is set
@@ -2761,10 +2761,10 @@
 - high half = 0 - 0 - 1 = -1
 - low half = -5, and c clears
 - high half = -1, and n is set: the whole number is negative
-+ x11 = 42
+* x11 = 42
 - x12 = 100 + 6 * 7 = 142
 - x12 = 100 - 6 * 7 = 58
-+ x3 = -42
+* x3 = -42
 - x10 = -1 and n is set: subs from zero
 - x11 = -15, exact in 64 bits
 - x11 = 0x1fffffffe: no 32-bit wrap
@@ -2772,50 +2772,50 @@
 - x4 = 85: 100 + (-15)
 - x5 = 115: 100 - (-15)
 - x6 = 0x500000055: w1 read as 0xfffffffd
-+ x7 = 0xfffffffb00000073
-+ x8 = 15
-+ x9 = 0xfffffffb0000000f
+* x7 = 0xfffffffb00000073
+* x8 = 15
+* x9 = 0xfffffffb0000000f
 - x11 = 8: the remainder is discarded
-+ x9 = -42
+* x9 = -42
 - x11 = -8: truncation goes toward zero
-+ x10 = -7
+* x10 = -7
 - keep the low nibble: w10 = 0xc
 - w10 = 0 and z is set: 6 is even
-+ w11 = 0xff
+* w11 = 0xff
 - shared bits cancel: w11 = 0xf0
 - every bit flipped: w10 = 0xfffffff0
 - clear bit 0: w12 = 0xfe
 - every set bit cleared: w11 = 0 and z is set
-+ w12 = 1
-+ x0 = 0xffffffffffffff00
+* w12 = 1
+* x0 = 0xffffffffffffff00
 - x0 = -1: equal inputs make xnor all-ones
-+ w1 = 0x01234567
-+ w0 = 7
+* w1 = 0x01234567
+* w0 = 7
 - x3 = 64: zero answers the full width
 - x0 = 63: 64 sign bits, minus the top one
 - x3 = 63 as well
-+ w0 = 0xe6a2c480
-+ w0 = 0x67452301
-+ w0 = 0x23016745
-+ x0 = 0xff000000
+* w0 = 0xe6a2c480
+* w0 = 0x67452301
+* w0 = 0x23016745
+* x0 = 0xff000000
 - x2 = 0xff00000000000000: the same opcode, the other width
 - w10 = 48: left shift multiplies by 16
 - w10 = 3: unsigned divide by 16
-+ w9 = -32
+* w9 = -32
 - w10 = -8: asr copies the sign bit down
 - w11 = 48: the amount comes from w10
 - w11 = 3: the same as lsr w11, w9, w10
 - w11 = -8: the same as asr w11, w9, w10
 - w11 = 0xf0000000: the same as ror w11, w9, w10
 - w10 = -128, the sign carried up
-+ w10 = -32768
+* w10 = -32768
 - w11 = -1 as an int
 - x12 = -1 across all 64 bits
 - 321: more than one byte
 - only the byte survives: w10 = 0x41
-+ w9 = 0x123400
+* w9 = 0x123400
 - low halfword only: w10 = 0x3400
-+ x2 = 0xffffffff
+* x2 = 0xffffffff
 - x3 = -1: sxtw carries the sign, uxtw does not
 - pull bits 8-11 down to 0: w10 = 0xb
 - merge at bit 4: w9 = 0xffc0
@@ -2830,7 +2830,7 @@
 - w10 = 1: 6 is even
 - w2 = 1: a == 1 && b == 2, no branch taken
 - -3 + 3 = 0, so z is set
-+ w2 = 1
+* w2 = 1
 - the smaller, no branch: w11 = 3
 - ne is false: the else arm, w10 = w9 + 1 = 4
 - ne is false: the else arm, w10 = ~3
@@ -2846,18 +2846,18 @@
 - condition false: x8 = 7
 - read back: w10 = 7
 - w10 = 0x41 = 65
-+ w10 = 65
+* w10 = 65
 - w10 = 0xbeef, zero-extended
-+ w10 = 0x1234
+* w10 = 0x1234
 - pop it back: x11 = 1, x12 = 2
 - w10 = -128: the sign came back
 - x10 = -1 across all 64 bits
 - x11 = -5 across all 64 bits, x12 = 7
 - d3 = 2.0
 - w10 = 0xff, zero-extended
-+ w10 = 0xff
+* w10 = 0xff
 - w10 = 0xfffe, zero-extended
-+ w10 = 0xfffe
+* w10 = 0xfffe
 - w10 = -5: the sign came back
 - w10 = -300, sign-extended
 - x10 = -5 across all 64 bits
@@ -2871,24 +2871,24 @@
 - w0 == 0, so branch to done
 - x9 = 5: the double, made visible
 - d18 = 4.0
-+ x9 = 4
+* x9 = 4
 - d18 = 3.5
 - x9 = 3: conversion truncates
 - d18 = 10.0
-+ x9 = 10
+* x9 = 10
 - d18 = 4.5
 - x9 = 4: the fraction is cut, not rounded
 - d16 = -2.0: only the sign bit changes
-+ x9 = -2
+* x9 = -2
 - d16 = -3.0
 - d17 = 3.0: distance from zero
-+ x9 = 3
+* x9 = 3
 - d17 = 3.0
 - w9 = 1: d16 is below d17
-+ w9 = 1
+* w9 = 1
 - w9 = 1: a < b && b > a, no branch taken
 - widen: d1 = 2.5 exactly
-+ x9 = 2
+* x9 = 2
 - d16 = 7.0
 - x10 = 7: round-tripped
 - d17 = 1.5: the fixed-point form divides by 4
@@ -2897,28 +2897,28 @@
 - w1 = 2: the tie goes to the even neighbor
 - w2 = 2 as well, but by truncation
 - w4 = 4: ties to even lands upward here
-+ w1 = 2
+* w1 = 2
 - w3 = 0: negatives saturate
 - w1 = 2: the fraction is cut, not rounded
 - w1 = 3: the tie goes away from zero
 - w2 = 2: the tie goes to the even neighbour
 - w4 = -3: away from zero in both directions
-+ w1 = 3
+* w1 = 3
 - w1 = -1: floor, so it walks away from zero
 - w2 = 0: truncation walks toward it
 - w1 = 0: ceiling
-+ w3 = 3
+* w3 = 3
 - d0 = -1.0
 - d1 = 1.8446744073709552e19: the same bits, read unsigned
 - d3 = 1.5: the condition held
 - d4 = 2.5: it did not
-+ x9 = 1
+* x9 = 1
 - d3 = 5.0
-+ x9 = 5
+* x9 = 5
 - d4 = 3.0
-+ d1 = nan
+* d1 = nan
 - d3 = 5.0: the nan is ignored
-+ d4 = nan
+* d4 = nan
 - d3 = 3.0
 - d3 = -6.0
 - d4 = 22.0: d3 + d1*d2, not d1 + d2*d3
@@ -2958,10 +2958,10 @@
 - every lane = 5
 - v3 = 12 in the lower half, 5 in the upper
 - v3 = 0x18 in the lower half, 10 in the upper
-+ b3 = 0x60
-+ h3 = 0x0060
-+ b3 = 12
-+ b3 = 5
+* b3 = 0x60
+* h3 = 0x0060
+* b3 = 12
+* b3 = 5
 - every lane = 0x0018
 - every lane = 0x0c16
 - every lane = 7
@@ -3073,7 +3073,7 @@
 - encode(x0 = Rd, x1 = Rn, x2 = imm12) -> w0 = the add (immediate) word
 - Leaf: sf = 1, op = 0, S = 0, 100010, sh = 0, imm12, Rn, Rd
 - ldr leaves the flags alone
-+ d0 = average
+* d0 = average
 - logical: zeros come in at the top
 - unsigned: anything but 0 or 1 is out
 - w9 = 0x7fffff, the largest fraction
