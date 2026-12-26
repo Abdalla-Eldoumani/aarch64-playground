@@ -67,7 +67,7 @@ fn the_terminals_m4_leaves_the_text_for_gcc_to_warn_of() {
     }
 }
 
-/// A program of a megabyte, the largest the page takes, is read in time that
+/// A program of half a megabyte, half of what the page takes, is read in time that
 /// follows its length, whatever it is made of.
 #[test]
 fn a_large_program_is_read_in_time_in_line_with_its_length() {
