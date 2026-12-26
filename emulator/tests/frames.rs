@@ -1484,17 +1484,22 @@ define(lr, x30)
 
         .text
 // deep(5) calls itself down to deep(0). deep(2) writes over deep(3)'s saved
-// fp, and deep(0) calls odd with sp off a multiple of 16.
+// fp, deep(1) over deep(2)'s saved lr, and deep(0) calls odd with sp off a
+// multiple of 16.
         .balign 4
         .global deep
 deep:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
-        cmp     x0, 2
-        b.ne    whole
         ldr     x9, [fp]
+        cmp     x0, 2
+        b.ne    not_two
         str     xzr, [x9]
-whole:
+not_two:
+        cmp     x0, 1
+        b.ne    not_one
+        str     xzr, [x9, 8]
+not_one:
         cbz     x0, last
         sub     x0, x0, 1
         bl      deep
@@ -1517,9 +1522,9 @@ main:
         ret
 "#,
     );
-    p.run_to_line(28); // leaf's ret: main, deep(5) to deep(0), odd and leaf
+    p.run_to_line(33); // leaf's ret: main, deep(5) to deep(0), odd and leaf
     assert_eq!(p.cpu.call_stack().activations().len(), 9);
-    assert_eq!(told_rows(&p), [0, 1, 3, 7, 8]);
+    assert_eq!(told_rows(&p), [0, 1, 3, 4, 7, 8]);
 }
 
 /// main reserves 16 more bytes after it points fp at its frame record, so
