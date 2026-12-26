@@ -458,7 +458,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
     }
   } catch (e) {
     if (isDeadInstance(e)) {
-      // Dropping both makes the next mutating message build a fresh machine
+      // Dropping them makes the next mutating message build a fresh machine
       // instead of wedging the playground until the student reloads the page.
       emulator = runs = null;
       wasmReady = null;
