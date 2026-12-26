@@ -420,7 +420,7 @@ describe("no room for a copy", () => {
     expect(handle.getFiles()).toEqual(HELPER);
   });
 
-  it("says once that what is typed is not saved, and again only after a save", async () => {
+  it("says once that the program on screen is not saved, and again only after a save", async () => {
     await open();
     const type = async (text: string) => {
       act(() => editorProps.current!.onChange(text, true));
@@ -432,7 +432,7 @@ describe("no room for a copy", () => {
     await type(`${long}, and more`);
     expect(toast.error.mock.calls).toEqual([
       [
-        "The browser's storage for this site is full, so what you type is not saved. Export the program to keep it.",
+        "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.",
       ],
     ]);
     expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
@@ -442,7 +442,7 @@ describe("no room for a copy", () => {
     expect(toast.error).toHaveBeenCalledTimes(2);
   });
 
-  it("says so for a program opened into a full store once it is typed in, and not before", async () => {
+  it("says so for a program opened into a full store, and not again when it is typed in", async () => {
     const handle = await open();
     leaveRoomFor(20);
     vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -451,7 +451,7 @@ describe("no room for a copy", () => {
     const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     await later();
     expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
     for (const more of ["a", "ab"]) {
       act(() => editorProps.current!.onChange(opened + more, true));
       await later();
