@@ -10,6 +10,7 @@ import type {
   Request,
   RunGoal,
   RunResultPayload,
+  SeekPayload,
   StateSnapshot,
   StepResultPayload,
   WorkerMessage,
@@ -134,6 +135,15 @@ export class WorkerClient implements EmulatorBackend {
     until?: RunGoal,
   ): Promise<{ runResult: RunResultPayload; snapshot: StateSnapshot }> {
     return this.send({ id: 0, kind: "runUntilBreak", maxSteps, until });
+  }
+
+  record(around?: number): Promise<Uint32Array | null> {
+    return this.send({ id: 0, kind: "record", around });
+  }
+
+  seek(step: number): Promise<SeekPayload> {
+    this.runEpoch++;
+    return this.send({ id: 0, kind: "seek", step });
   }
 
   pause(): Promise<void> {
