@@ -163,7 +163,7 @@ class SlowMachine {
 }
 
 /** The hub on such a machine, with a program in it, and the terminal's drive beside it. */
-async function assembled() {
+async function assembled(terminalTabActive = true) {
   const machine = new SlowMachine();
   h.backend = machine.backend;
   const launchModeRef = { current: "console" as const };
@@ -181,7 +181,7 @@ async function assembled() {
       stdout: hub.stdout,
       onRun: hub.onRun,
       launchModeRef,
-      terminalTabActive: true,
+      terminalTabActive,
       requestPane,
     });
     return { hub, drive };
@@ -659,10 +659,10 @@ const HAS_IT: Record<Activity, boolean> = {
 
 describe("the terminal and a full-screen program", () => {
   const look = (hub: EmulatorState) => hub.uploadVfsFile("a", new Uint8Array());
-  /** The hub, with a terminal on the page or none, and a clock the test moves. */
-  async function besideIt(isOpen = true) {
+  /** The hub, with a terminal in front, behind another tab or not on the page, and a clock the test moves. */
+  async function besideIt(isOpen = true, isInFront = isOpen) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const setup = await assembled();
+    const setup = await assembled(isInFront);
     const setForeground = vi.fn<TerminalProgramIO["setForeground"]>();
     const io = { write: vi.fn(), clear: vi.fn(), setForeground, sessionEnded: vi.fn() };
     const open = () => act(() => setup.drive().registerTermIO(io as unknown as TerminalProgramIO));
@@ -680,12 +680,13 @@ describe("the terminal and a full-screen program", () => {
   type Beside = Awaited<ReturnType<typeof besideIt>>;
 
   describe.each([
-    ["on the page", true],
-    ["not there", false],
-  ])("the terminal %s", (_, isOpen) => {
+    ["in front", true, true],
+    ["behind another tab", true, false],
+    ["not on the page", false, false],
+  ])("the terminal %s", (_, isOpen, isInFront) => {
     it.each(Object.keys(HAS_IT) as Activity[])("%s", async (state) => {
       for (const isRaw of [true, false]) {
-        const setup = await besideIt(isOpen);
+        const setup = await besideIt(isOpen, isInFront);
         const { machine, hub, drive, tabs, time, open } = setup;
         machine.isRaw = isRaw;
         await REACH[state](setup);
