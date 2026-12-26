@@ -15,6 +15,7 @@ use aarch64_emulator::frames::{
 use aarch64_emulator::hosted::{
     ARG_FP, ARG_STACK, CALL_NO_INPUT, CALL_NO_MATCH, CALL_SCANF, CALL_STOPPED, MAX_CALL_BYTES,
 };
+use aarch64_emulator::record;
 use aarch64_emulator::registers::FLAGS_CODE;
 use aarch64_emulator::{CALL_HEADER, CALL_ROW};
 
@@ -113,6 +114,25 @@ fn frame_states_and_flags() {
     assert_eq!(
         web, states,
         "stack-frames.ts's FRAME_STATE copies the crate's frames::COMPLETE to NO_RECORD"
+    );
+}
+
+#[test]
+fn recording_layout_and_ends() {
+    check(
+        "recording.ts",
+        &[
+            ("HEADER", record::HEADER as i64, "record::HEADER"),
+            ("STEP_FIELDS", record::STEP_FIELDS as i64, "record::STEP_FIELDS"),
+            ("MAX_RUN_BYTES", record::MAX_RUN_BYTES as i64, "record::MAX_RUN_BYTES"),
+            ("MAX_TEXT_BYTES", record::MAX_TEXT_BYTES as i64, "record::MAX_TEXT_BYTES"),
+            ("END_EXITED", record::END_EXITED.into(), "record::END_EXITED"),
+            ("END_FAULT", record::END_FAULT.into(), "record::END_FAULT"),
+            ("END_WALL", record::END_WALL.into(), "record::END_WALL"),
+            ("END_INPUT", record::END_INPUT.into(), "record::END_INPUT"),
+            ("END_TERMINAL", record::END_TERMINAL.into(), "record::END_TERMINAL"),
+            ("END_LIMIT", record::END_LIMIT.into(), "record::END_LIMIT"),
+        ],
     );
 }
 
