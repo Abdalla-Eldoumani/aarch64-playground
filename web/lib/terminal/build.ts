@@ -40,15 +40,25 @@ function worded(files: SourceFile[], [said = "assembly failed"]: string[]): stri
   return `${line ? place(files, Number(line)) : files.map((file) => file.name).join(" ")}: ${error}`;
 }
 
+/** What makes a name of one file one that the others see, or null when none of
+ *  them defines it: an m4 `define` of another file can have hidden that. */
+function exporting(name: string, files: SourceFile[]): string | null {
+  const word = `(^|[^\\w.$])${name.replace(/[.$]/g, "\\$&")}(?![\\w.$])`;
+  const has = (line: string) => files.some(({ body }) => new RegExp(line, "m").test(body));
+  if (has(`\\.local\\b.*${word}`)) return `\`.local ${name}\` keeps the name to its own file: write \`.global ${name}\` in its place.`;
+  if (!has(`${word}\\s*[:=]|\\.(set|equ)\\b${word}`)) return null;
+  return `The file that defines \`${name}\` needs the line \`.global ${name}\`: without it no other file sees the name.`;
+}
+
 /** The first name an object needs and no other offers. The joined files hide
  *  it: there a label is visible everywhere, marked `.global` or not. */
-function unexported(parts: Built[]): string | null {
+function unexported(parts: Built[], linked: SourceFile[]): string | null {
   const offered = new Set(parts.flatMap((part) => part.object?.offers ?? []));
   for (const { files, object } of parts) {
     const [name, line] = object?.needs.find(([need]) => !offered.has(need)) ?? [];
     if (name === undefined || line === undefined) continue;
-    const advice = `The file that defines \`${name}\` needs the line \`.global ${name}\`: without it no other file sees the name.`;
-    return `${place(files, line)}: undefined reference to \`${name}'\n${advice}`;
+    const advice = exporting(name, linked);
+    return `${place(files, line)}: undefined reference to \`${name}'${advice ? `\n${advice}` : ""}`;
   }
   return null;
 }
@@ -194,7 +204,7 @@ export async function build(
   const files = parts.flatMap((part) => part.files);
   const linked = await ctx.assembleSource(...joined(files));
   if (ctx.isStopped?.()) return stopped;
-  const refused = linked.success ? unexported(parts) : worded(files, linked.errors);
+  const refused = linked.success ? unexported(parts, files) : worded(files, linked.errors);
   if (refused) {
     lines.push(refused);
     // An empty text leaves the machine without the program it cannot be.
