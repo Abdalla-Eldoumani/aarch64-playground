@@ -7,11 +7,14 @@
 //   gnu-in  like one, with GNU's coreutils inside the sandbox
 //   gnu-out like one, with GNU's timeout around the sandbox
 //   sudo-ws like one, with the older sudo (sudo.ws)
+// With bare- in front, the runner ends with the bare wait it had before.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 
-const [variant, times, atOnce, busy] = [process.argv[2], ...process.argv.slice(3).map(Number)];
+const [named, times, atOnce, busy] = [process.argv[2], ...process.argv.slice(3).map(Number)];
+const bare = named.startsWith("bare-");
+const variant = named.replace("bare-", "");
 const TEST = "lib/test/content/parity-runner.test.ts";
 const COPY = "lib/test/content/runner-stop-loop.test.ts";
 const SWEEP = "../scripts/parity-sweep.js";
@@ -67,8 +70,8 @@ const ALIVE = `await run.said(); const stopped = Date.now();
       const dir = run.at("").replace(/\\/$/, "");
       const about = spawnSync("bash", ["-c", ${JSON.stringify(LOOK)}, "look-at", dir], { encoding: "utf8" });
       console.log("STUCK, the stop was sent at " + sent / 1000 + ", the sweep had ended at " + stopped / 1000 + ", now " + Date.now() / 1000 + "\\n" + about.stdout + about.stderr);
-      let late = "nothing in 45 s more";
-      for (let i = 0; i < 450 && late.startsWith("nothing"); i++) {
+      let late = "nothing in 12 s more";
+      for (let i = 0; i < 120 && late.startsWith("nothing"); i++) {
         if (existsSync(run.at("alive"))) late = "written down after " + (Date.now() - stopped) + " ms: " + JSON.stringify(readFileSync(run.at("alive"), "utf8")) + ", home " + run.home();
         else await new Promise((go) => setTimeout(go, 100));
       }
@@ -89,17 +92,27 @@ if (variant !== "whole") {
     `it.for(Array.from({ length: ${times} }, (_, i) => i))("LOOP %i", async (_i, { onTestFinished }) => {`,
   ]]);
 }
+let sweep = fs.readFileSync(SWEEP, "utf8");
+if (bare) sweep = change(sweep, [["  wait $(jobs -p) 2> /dev/null\n", "  wait\n"]]);
 if (variant === "traced") {
-  fs.writeFileSync(SWEEP_COPY, change(fs.readFileSync(SWEEP, "utf8"), [[
+  sweep = change(sweep, [[
     `ROOT="$HOME/$1"\n`,
     `exec 9>>/dev/trace; BASH_XTRACEFD=9; PS4='+ $EPOCHREALTIME $BASHPID '; set -x\nROOT="$HOME/$1"\n`,
-  ]]));
+  ], [
+    // What the shell takes for a running job, and what the kernel has.
+    bare ? "  wait\n" : "  wait $(jobs -p) 2> /dev/null\n",
+    `  : "jobs the shell has: $(jobs -l | tr -s " " | cut -c1-60 | tr "\\n" ";")"; : "children the kernel has: $(< /proc/$$/task/$$/children)"\n` +
+      (bare ? "  wait\n" : "  wait $(jobs -p) 2> /dev/null\n"),
+  ]]);
   // The sudo side writes down how it ended: a killed sandbox shows there.
   test = change(test, [
-    [`"parity-sweep.js"`, `"parity-sweep-loop.js"`],
     [`["-n", "timeout", "-s", "KILL", "60", ...inside`,
       `["-n", "bash", "-c", 'dir=$1; shift; "$@"; echo "$? at $EPOCHREALTIME" > "$dir/dev/sudo"', "sudo-side", root.replace(/.$/, ""), "timeout", "-s", "KILL", "60", ...inside`],
   ]);
+}
+if (sweep !== fs.readFileSync(SWEEP, "utf8")) {
+  fs.writeFileSync(SWEEP_COPY, sweep);
+  test = change(test, [[`"parity-sweep.js"`, `"parity-sweep-loop.js"`]]);
 }
 if (variant === "gnu-in") {
   const names = fs.readdirSync("/usr/bin").filter((name) => /^gnu[a-z0-9]+$/.test(name) && fs.existsSync(`/usr/bin/${name.slice(3)}`));
@@ -136,10 +149,12 @@ try {
 const count = (pattern) => (out.match(pattern) ?? []).length;
 const took = [...out.matchAll(/^TOOK (\d+)/gm)].map((match) => Number(match[1])).sort((a, b) => a - b);
 const stuck = count(/^STUCK/gm);
-console.log(`== ${variant}, ${busy} busy loops, ${atOnce} at once: ended ${took.length}, stuck ${stuck}, tests failed ${count(/^\s*× /gm)}, ` +
+console.log(`== ${named}, ${busy} busy loops, ${atOnce} at once: ended ${took.length}, stuck ${stuck}, tests failed ${count(/^\s*× /gm)}, ` +
   `written down after ms min ${took[0]} median ${took[took.length >> 1]} max ${took.at(-1)}; ${Math.round((Date.now() - before) / 1000)} s, load ${os.loadavg().map((n) => n.toFixed(1))}`);
-for (const line of out.match(/^LATE.*$/gm) ?? []) console.log(`  ${line}`);
-// Three failures in full, and whatever failed in another way.
-const shown = out.split(/^(?=STUCK)/m).slice(1, 4);
+const late = {};
+for (const line of out.match(/^LATE.*$/gm) ?? []) late[line] = (late[line] ?? 0) + 1;
+console.log(late);
+// Two failures in full, and whatever failed in another way.
+const shown = out.split(/^(?=STUCK)/m).slice(1, 3);
 for (const part of shown) console.log(part.split(/\n\n ?[✓×↓❯]/)[0].slice(0, 14_000));
 if (took.length + stuck < times) console.log(`not all ran:\n${spawnSync("tail", ["-60"], { input: out, encoding: "utf8" }).stdout}`);
