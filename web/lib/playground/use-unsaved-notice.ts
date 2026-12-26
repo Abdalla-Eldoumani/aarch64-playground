@@ -25,8 +25,7 @@ export function useUnsavedNotice(
   openProgram: () => OpenProgram,
   tell: () => void,
 ): void {
-  /** The program last found to be nowhere, while that has not changed. */
-  const lostRef = useRef<OpenProgram | null>(null);
+  const wasLostRef = useRef(false);
   // The site's own programs this page has shown. An undo brings one back as mere text.
   const sitesRef = useRef<OpenProgram[]>([]);
   const ask = useCallback(() => {
@@ -36,12 +35,10 @@ export function useUnsavedNotice(
     if (open.site) sitesRef.current = [open, ...sitesRef.current.filter((site) => !isWithin(site, open))];
     // Where the browser stores nothing at all, there is no room to miss.
     const isLost = isNowhere(open, sitesRef.current) && storesAnything();
-    if (isLost && !lostRef.current) tell();
-    lostRef.current = isLost ? open : null;
+    if (isLost && !wasLostRef.current) tell();
+    wasLostRef.current = isLost;
   }, [openProgram, tell]);
   useEffect(() => {
-    // An assemble may have listed it since.
-    if (lostRef.current && !isNowhere(lostRef.current, sitesRef.current)) lostRef.current = null;
     const timer = setTimeout(ask, AFTER_SAVE_MS);
     return () => clearTimeout(timer);
   }, [source, files, ask]);
