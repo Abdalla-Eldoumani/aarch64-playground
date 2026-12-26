@@ -82,8 +82,8 @@ interface Run {
   given: Array<Given & { at: number }>;
   /** How many of them the machine on the page has had: not all once it went back. */
   had: number;
-  /** Whether the page has gone to a step of it with a seek. */
-  isSought: boolean;
+  /** How many of them it had at the page's last seek. */
+  sought: number;
   bytes: number;
 }
 
@@ -186,7 +186,7 @@ export class RunRecorder {
   loaded(program: Program | null): void {
     this.changes++;
     this.last = program;
-    this.run = program && { program, given: [], had: 0, isSought: false, bytes: 0 };
+    this.run = program && { program, given: [], had: 0, sought: 0, bytes: 0 };
   }
 
   /** The machine on the page was given this. What an earlier try was given at
@@ -196,6 +196,7 @@ export class RunRecorder {
     if (!run || this.isHanding) return;
     this.changes++;
     run.given.length = run.had;
+    run.sought = Math.min(run.sought, run.had);
     run.given.push({ ...what, at: this.page.steps_taken() });
     run.had++;
     run.bytes += ENTRY_BYTES + ("text" in what ? what.text.length : "path" in what ? (what.data?.length ?? 0) : 0);
@@ -203,15 +204,16 @@ export class RunRecorder {
   }
 
   /** The machine on the page took steps back, and what it was given in them is
-   *  not in it any more: the program asks for it again. After a seek the run
-   *  stays as it is, and what comes later in it comes at its step. */
+   *  not in it any more: the program asks for it again. But what a seek gave it
+   *  stays in the run, and comes again at its step. */
   steppedBack(): void {
     const { run } = this;
     if (!run) return;
     this.countHad(run);
-    if (run.isSought || run.had === run.given.length) return;
+    const kept = Math.max(run.had, run.sought);
+    if (kept === run.given.length) return;
     this.changes++;
-    run.given.length = run.had;
+    run.given.length = kept;
   }
 
   saved(name: string): void {
@@ -306,7 +308,7 @@ export class RunRecorder {
     if (!result || isOver()) return null;
     page.trade(spare);
     this.countHad(run);
-    run.isSought = true;
+    run.sought = run.given.length;
     return result;
   }
 
