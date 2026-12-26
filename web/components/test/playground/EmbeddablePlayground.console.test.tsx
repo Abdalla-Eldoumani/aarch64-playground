@@ -77,7 +77,7 @@ describe("embed console rendering", () => {
     useEmulatorMock.mockReturnValue(
       makeHub({
         error:
-          "memory fault: the program tried to read 0x0000000800600008, which no section covers. The base register (the first one inside the brackets, or a pointer passed to a call) does not hold an address, usually because `ldr xN, label` lost its `=` (it loads the value stored at the label) or a `mov` was written where `ldr xN, =label` was meant",
+          "memory fault: the program tried to read 0x0000000800600008, which no section covers. The first register inside the brackets, or a pointer given to the call, holds no address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a `mov` was written where `ldr xN, =label` was meant",
       }),
     );
     const { container } = render(
@@ -104,6 +104,22 @@ describe("embed console rendering", () => {
     );
     engage(container);
     expect(screen.getByText("exit 3")).toBeTruthy();
+  });
+
+  it("keeps back its notes on the registers the host found the program sharing, and no other", () => {
+    const changed = (register: number) =>
+      `Line 31 reads x${register}, but tick changed it and its ret on line 20 did not put it back.`;
+    useEmulatorMock.mockReturnValue(makeHub({ stdout: "6\n", notes: [changed(19), changed(20)] }));
+    const view = (sharedRegisters?: number[]) => (
+      <EmbeddablePlayground chrome="embed" startSource="mov x0, #1" sharedRegisters={sharedRegisters} />
+    );
+    const { container, rerender } = render(view());
+    engage(container);
+    expect(screen.getByText(/reads x19, but/)).toBeTruthy();
+
+    rerender(view([19]));
+    expect(screen.queryByText(/reads x19, but/)).toBeNull();
+    expect(screen.getByText(/reads x20, but/)).toBeTruthy();
   });
 
   it("sends stdin from the embed console to the hub, newline-terminated", () => {

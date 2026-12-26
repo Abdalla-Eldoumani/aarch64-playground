@@ -1092,8 +1092,9 @@ describe("terminal context", () => {
     // false and report the output from before the run.
     let phase: "idle" | "running" | "done" = "idle";
     const assemble = vi.fn(async () => true);
-    const run = vi.fn(() => {
+    const run = vi.fn(async () => {
       phase = "running";
+      return null;
     });
     useEmulatorMock.mockImplementation(() => ({
       ...makeHub(),
@@ -1153,6 +1154,31 @@ describe("terminal context", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the phone playground's view", () => {
+  function setSize(width: number, height: number): void {
+    Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+    Object.defineProperty(window, "innerHeight", { value: height, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  afterEach(() => setSize(1024, 768));
+
+  it.each([
+    ["goes to the console when a run ends the program", "running", "console"],
+    ["stays when a bookmark's own steps end it", "restoring", "more"],
+  ] as const)("%s", async (_, activity, shown) => {
+    setSize(390, 844);
+    const program = { programLoaded: true, stdout: "hi", stepCount: 9 };
+    useEmulatorMock.mockReturnValue(makeHub({ ...program, activity, isRunning: true }));
+    const view = () => <EmbeddablePlayground chrome="full" startSource="b ." />;
+    const { rerender } = render(view());
+    fireEvent.click(await screen.findByRole("tab", { name: "more" }));
+    useEmulatorMock.mockReturnValue(makeHub({ ...program, isHalted: true }));
+    rerender(view());
+    expect(screen.getByRole("tab", { selected: true }).textContent).toContain(shown);
   });
 });
 

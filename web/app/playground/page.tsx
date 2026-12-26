@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import type { ShareState } from "@/lib/playground/share";
 import { parseDeepLink } from "@/lib/hooks/use-deep-link";
@@ -13,7 +13,9 @@ import {
   type LaunchMode,
   type PlaygroundBoot,
 } from "@/lib/playground/playground-handoff";
-import { loadAutoSavedBuffer } from "@/lib/playground/auto-save";
+import { isEmbedAddress, loadSavedProgram, type SavedProgram } from "@/lib/playground/auto-save";
+import { canReplaceSaved } from "@/lib/playground/room-to-file";
+import { followOtherTabs } from "@/lib/playground/two-tabs";
 import { useTheme } from "@/lib/hooks/use-theme";
 import type { Action } from "@/lib/playground/commands";
 import type { Shortcut } from "@/components/playground/ShortcutsHelp";
@@ -65,6 +67,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: "Ctrl+S", description: "nothing to save: your code saves as you type" },
   { keys: "Ctrl+/", description: "toggle line comment" },
   { keys: "Shift+Alt+A", description: "toggle block comment" },
+  { keys: "Ctrl+Space", description: "in the editor, list names that finish the word" },
   { keys: "Tab", description: "in the editor, indent" },
   { keys: "Esc, then Tab", description: "leave the editor and move to the next control" },
   { keys: "Ctrl+M, then Tab", description: "leave the terminal and move to the next control" },
@@ -93,10 +96,6 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function subscribeEmbedParam(): () => void {
   return () => {};
 }
-function readEmbedParam(): boolean {
-  if (typeof window === "undefined") return false;
-  return new URLSearchParams(window.location.search).get("embed") === "1";
-}
 
 /**
  * Apply a `?run=` override to an example payload. Absent leaves the
@@ -113,7 +112,9 @@ function withRun(payload: HandoffPayload, run: LaunchMode | undefined): HandoffP
 // default. This runs during render, so after a client-side navigation it sees
 // the PREVIOUS route's URL; the effect below re-reads the committed URL and
 // delivers what this pass missed. Theme, embed and examples wait for mount.
-function initialBoot(): PlaygroundBoot {
+// The saved program goes along as it was read here: the playground renders in
+// a later task, and another window can save in between.
+function initialBoot(): PlaygroundBoot & { saved?: SavedProgram } {
   if (typeof window === "undefined") {
     return {
       source: DEFAULT_SOURCE,
@@ -122,12 +123,21 @@ function initialBoot(): PlaygroundBoot {
       fromBundle: false,
     };
   }
-  return resolveBoot(
-    window.location.search,
-    window.location.hash,
-    loadAutoSavedBuffer(),
-    DEFAULT_SOURCE,
-  );
+  const saved = loadSavedProgram();
+  const boot = resolveBoot(window.location.search, window.location.hash, saved.body, DEFAULT_SOURCE);
+  // No room to keep the saved program: it opens itself, and the pass after
+  // mount brings the link's in as it would to an open page, which asks first.
+  const opensLater = boot.fromShare && !isEmbedAddress() && !canReplaceSaved(boot);
+  return { ...(opensLater ? resolveBoot("", "", saved.body, DEFAULT_SOURCE) : boot), saved };
+}
+
+/** Stands before the playground in the page, so that its layout effect comes first: the playground's own already
+ *  writes, and the other windows have to hear of that. */
+function FollowOtherTabs() {
+  useLayoutEffect(() => {
+    if (!isEmbedAddress()) followOtherTabs();
+  }, []);
+  return null;
 }
 
 export default function Home() {
@@ -135,7 +145,7 @@ export default function Home() {
   const [boot] = useState(initialBoot);
   const isEmbed = useSyncExternalStore(
     subscribeEmbedParam,
-    readEmbedParam,
+    isEmbedAddress,
     () => false,
   );
   const chrome: EmbeddableChrome = isEmbed ? "embed" : "full";
@@ -373,11 +383,13 @@ export default function Home() {
             that composes it (hero, lessons, exercises, reference) keeps one
             main of its own, and this route has one too. */}
         <main id="main" tabIndex={-1} className="flex-1 min-h-0 flex flex-col">
+          <FollowOtherTabs />
           <EmbeddablePlayground
             ref={playgroundRef}
             chrome={chrome}
             startSource={boot.source}
             startFiles={boot.fromShare ? boot.files ?? [] : undefined}
+            startSaved={boot.saved}
             startArgs={boot.args}
             startStdin={boot.stdin}
             startCursor={boot.cursor}

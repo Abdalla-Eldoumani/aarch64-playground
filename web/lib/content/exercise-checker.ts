@@ -8,7 +8,6 @@
 
 import type {
   Acceptance,
-  HiddenCase,
   ResultAssertion,
   StructuralAssertion,
 } from "@/lib/content/exercise-schema";
@@ -59,7 +58,7 @@ export interface CheckResult {
 const MAX_DISPLAY = 200;
 
 /** The exit code a run reports when it never got that far. */
-const NO_EXIT = "none (the program did not finish)";
+export const NO_EXIT = "none (the program did not finish)";
 
 /** A double-quoted string literal on one line, escapes included. */
 const STRING_LITERAL = /"(?:[^"\\\n]|\\.)*"/.source;
@@ -67,12 +66,16 @@ const STRING_LITERAL = /"(?:[^"\\\n]|\\.)*"/.source;
 /**
  * Strip AArch64 comments so structural checks see only real code. One
  * left-to-right pass: a `//` inside a string stays text, and a `//` inside a
- * block comment goes with the block.
+ * block comment goes with the block. A `#` opens a comment only where nothing
+ * but labels stands before it on its line.
  */
 function stripComments(source: string): string {
-  const pieces = new RegExp(`(${STRING_LITERAL})|/\\*[\\s\\S]*?\\*/|//[^\\n]*`, "g");
-  return source.replace(pieces, (match, literal?: string) =>
-    literal ?? (match.startsWith("/*") ? " " : ""),
+  const pieces = new RegExp(
+    `(${STRING_LITERAL})|^((?:[ \\t]*[\\w.$]+[ \\t]*:)*[ \\t]*)#[^\\n]*|/\\*[\\s\\S]*?\\*/|//[^\\n]*`,
+    "gm",
+  );
+  return source.replace(pieces, (match, literal?: string, labels?: string) =>
+    literal ?? labels ?? (match.startsWith("/*") ? " " : ""),
   );
 }
 
@@ -280,7 +283,8 @@ function evaluateStructural(assertion: StructuralAssertion, strippedSource: stri
  * out with sp off a multiple of 16. `fp` and `lr`: the write on line `at`
  * changed the saved fp or lr in the call's frame. `fpChanged` and `callee`:
  * the call came back to its call site with sp where it began but fp, or
- * x`register` (19 to 28), not as the call found it.
+ * x`register` (19 to 28), not as the call found it. A register that is
+ * `shared` is only told to the student and fails nothing.
  */
 export interface FrameNote {
   kind: "sp" | "fp" | "lr" | "fpChanged" | "callee";
@@ -289,36 +293,11 @@ export interface FrameNote {
   /** The call's line in the run's source; null for main's own frame. */
   line: number | null;
   at?: number | null;
+  /** The function holding the line that broke an `sp`, `fp` or `lr` rule. */
+  by?: string;
   register?: number;
-}
-
-/**
- * Whether a run collects frame notes and a note fails a hidden case. Off
- * until after the CPSC 355 final on 2026-12-16, so pass and fail stay as
- * students know them this term; turning it on is the one change that makes
- * the notes count.
- */
-export const FRAME_NOTES_COUNT = false;
-
-/** A frame note in words. */
-export function frameNoteText(note: FrameNote): string {
-  const lineText = (line: number | null | undefined) => (line == null ? "a line" : `line ${line}`);
-  const call = note.line === null ? note.fn : `the call to ${note.fn} on ${lineText(note.line)}`;
-  switch (note.kind) {
-    case "sp":
-      return `${lineText(note.line)} calls ${note.fn} with sp not a multiple of 16`;
-    case "fp":
-    case "lr":
-      return `${lineText(note.at)} writes over the saved ${note.kind} of ${call}`;
-    case "fpChanged":
-      return `${call} returns with fp changed`;
-    case "callee":
-      return `${call} returns with x${note.register} changed`;
-    default: {
-      const exhaustive: never = note.kind;
-      return exhaustive;
-    }
-  }
+  /** The whole program uses the register as one variable (lib/emulator/shared-registers). */
+  shared?: true;
 }
 
 /**
@@ -341,8 +320,8 @@ export interface HiddenRunOutcome {
   stackBalanced: boolean | null;
   /** False when the program wrote above main's entry sp, into its caller's frame. */
   frameIntact: boolean;
-  /** Each stack rule a checked call broke, once, up to eight a run; empty
-   *  when the run did not collect them. */
+  /** Each stack rule a checked call broke, once, up to eight a run, then each
+   *  register the program shares; empty when the run did not collect them. */
   frameNotes: FrameNote[];
 }
 
@@ -357,32 +336,6 @@ export interface HiddenCaseCheck {
   pass: boolean;
   miss: HiddenMiss | null;
   detail: string;
-}
-
-/**
- * Grade one hidden case. Beyond output and exit status, it fails an unbalanced
- * stack or a write into the caller's frame: real hardware punishes both later
- * (a misaligned sp at the next call, the caller's saved registers overwritten).
- * A frame note fails it only once `notesCount` is on (FRAME_NOTES_COUNT; the
- * parameter lets a test throw that switch).
- */
-export function checkHiddenCase(
-  testCase: HiddenCase,
-  outcome: HiddenRunOutcome,
-  notesCount: boolean = FRAME_NOTES_COUNT,
-): HiddenCaseCheck {
-  const missed = (miss: HiddenMiss, detail = ""): HiddenCaseCheck => ({ pass: false, miss, detail });
-  if (outcome.assembleError !== null) return missed("assemble", outcome.assembleError);
-  if (outcome.error !== null) return missed("fault", outcome.error);
-  if (!outcome.finished) return missed("unfinished");
-  if (outcome.stdout !== testCase.stdout) return missed("stdout", display(outcome.stdout));
-  if (outcome.exitCode !== testCase.exitCode) {
-    return missed("exit", outcome.exitCode === null ? NO_EXIT : String(outcome.exitCode));
-  }
-  if (outcome.stackBalanced === false) return missed("stack");
-  if (!outcome.frameIntact) return missed("frame");
-  if (notesCount && outcome.frameNotes.length > 0) return missed("calls", frameNoteText(outcome.frameNotes[0]));
-  return { pass: true, miss: null, detail: "" };
 }
 
 /**

@@ -6,6 +6,8 @@
 //! VFS-backed file calls (openat, close, lseek), and the terminal set
 //! (ioctl, fcntl, nanosleep, clock_gettime, getrandom).
 
+use std::collections::HashMap;
+
 use crate::cpu::OpenFile;
 use crate::errors::EmuError;
 use crate::hosted::printf::read_c_string;
@@ -35,11 +37,17 @@ const ENOENT: i64 = -2;
 const EBADF: i64 = -9;
 /// Returned by a non-blocking read on empty stdin.
 const EAGAIN: i64 = -11;
+const EACCES: i64 = -13;
+const EFAULT: i64 = -14;
+const EEXIST: i64 = -17;
+const ENOTDIR: i64 = -20;
+const EISDIR: i64 = -21;
 const EINVAL: i64 = -22;
 const EMFILE: i64 = -24;
 const ENOTTY: i64 = -25;
 const EFBIG: i64 = -27;
 const ENOSPC: i64 = -28;
+const ENAMETOOLONG: i64 = -36;
 
 /// termios request numbers (AArch64 Linux ABI). TCSETSW/TCSETSF drain
 /// or flush first on real hardware; here all three just apply.
@@ -91,19 +99,26 @@ pub const MAX_VFS_FILES: usize = 16;
 
 /// Most descriptors open at once. The file-count cap does not cover this:
 /// reopening one file in a loop grows `open_files`, and each entry copies
-/// its path (200 reopens of a 60 KiB path held 11 MiB, cloned into every
-/// snapshot). Linux answers EMFILE past its own limit.
+/// its path into every snapshot. Linux answers EMFILE past its own limit.
 pub const MAX_OPEN_FILES: usize = 16;
 
-/// Linux `O_*` flag bits we care about. Matches the AArch64 Linux ABI.
-const O_WRONLY: u32 = 0o1;
-const O_RDWR: u32 = 0o2;
-const O_CREAT: u32 = 0o100;
-const O_TRUNC: u32 = 0o1000;
+/// Linux's PATH_MAX: a path this long, its zero byte counted, is refused.
+/// It also bounds what `locate` walks for one open.
+const PATH_MAX: usize = 4096;
 
-/// Dispatch a syscall. `number` is the value of `x8`.
+/// Linux `O_*` flag bits we care about. Matches the AArch64 Linux ABI.
+pub(crate) const O_RDONLY: u32 = 0;
+pub(crate) const O_WRONLY: u32 = 0o1;
+pub(crate) const O_RDWR: u32 = 0o2;
+pub(crate) const O_CREAT: u32 = 0o100;
+pub(crate) const O_EXCL: u32 = 0o200;
+pub(crate) const O_TRUNC: u32 = 0o1000;
+pub(crate) const O_APPEND: u32 = 0o2000;
+
+/// Dispatch a syscall. `number` is the value of `x8`. A call told to store
+/// where the program has no memory fails, and the program runs on.
 pub fn dispatch(number: u64, ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
-    match number {
+    let outcome = match number {
         SYS_WRITE => sys_write(ctx),
         SYS_READ => sys_read(ctx),
         SYS_EXIT | SYS_EXIT_GROUP => sys_exit(ctx),
@@ -123,7 +138,12 @@ pub fn dispatch(number: u64, ctx: &mut HostContext<'_>) -> Result<HostOutcome, E
                  getrandom(278); use `mov x8, 93` then `svc 0` to exit"
             ),
         }),
+    };
+    if let Err(EmuError::StoreFault { .. }) = outcome {
+        ctx.regs.write_gpr(0, true, EFAULT as u64);
+        return Ok(HostOutcome::Continue);
     }
+    outcome
 }
 
 /// ioctl(fd, request, argp). On the console TCGETS reports a cooked
@@ -306,8 +326,15 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
             if !file.writable {
                 return EBADF;
             }
+            // No bytes move nothing: not the offset, not the file's end.
+            if bytes.is_empty() {
+                return 0;
+            }
             let path = file.path.clone();
-            let offset = file.offset as usize;
+            let current_len = ctx.vfs.get(&path).map_or(0, Vec::len);
+            // With O_APPEND every write goes to the end, wherever a read or
+            // an lseek left the offset and whatever another descriptor wrote.
+            let offset = if file.append { current_len } else { file.offset as usize };
             // Reject a write that would grow the file past the cap rather than
             // resizing the backing Vec to a guest-chosen (possibly huge) size.
             if offset.saturating_add(bytes.len()) > MAX_VFS_FILE_BYTES {
@@ -315,7 +342,6 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
             }
             // The whole-VFS bound: growth in this file counts against the
             // total, so several files cannot multiply the per-file cap.
-            let current_len = ctx.vfs.get(&path).map_or(0, Vec::len);
             let growth = offset.saturating_add(bytes.len()).saturating_sub(current_len);
             let total: usize = ctx.vfs.values().map(Vec::len).sum();
             if total.saturating_add(growth) > MAX_VFS_TOTAL_BYTES {
@@ -333,7 +359,7 @@ pub(crate) fn write_to_fd(ctx: &mut HostContext<'_>, fd: u64, bytes: &[u8]) -> i
                 .open_files
                 .get_mut(&(fd as u32))
                 .expect("fd existed moments ago");
-            file.offset += bytes.len() as u64;
+            file.offset = (offset + bytes.len()) as u64;
         }
     }
     bytes.len() as i64
@@ -369,9 +395,11 @@ pub fn sys_read(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
         ctx.regs.write_gpr(0, true, n as u64);
         return Ok(HostOutcome::Continue);
     }
-    // VFS-backed fd. Unknown means EBADF, same as write: the program
-    // keeps running and the student's own error check can fire.
-    let Some(file) = ctx.open_files.get_mut(&(fd as u32)) else {
+    // VFS-backed fd. Unknown, or open only for writing, means EBADF, same as
+    // write: the program keeps running and the student's own error check can
+    // fire.
+    let file = ctx.open_files.get_mut(&(fd as u32)).filter(|file| file.readable);
+    let Some(file) = file else {
         ctx.regs.write_gpr(0, true, EBADF as u64);
         return Ok(HostOutcome::Continue);
     };
@@ -396,10 +424,9 @@ pub fn sys_exit(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 }
 
 /// openat(dirfd, pathname, flags, mode) -> fd or a negated errno.
-/// `dirfd` is ignored (AT_FDCWD or any value; VFS paths are absolute-ish
-/// keys). `flags` picks writable vs read-only and whether to create or
-/// truncate the file in the VFS. `mode` is ignored because the VFS
-/// doesn't model permissions.
+/// `dirfd` is ignored: every path that is not absolute starts from the
+/// program's folder. `mode` is ignored because the VFS doesn't model
+/// permissions.
 pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     // x0 = dirfd (ignored), x1 = pathname, x2 = flags, x3 = mode.
     let path_ptr = ctx.regs.read_gpr(1, true);
@@ -407,11 +434,7 @@ pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let bytes = read_c_string(ctx.mem, path_ptr, "the openat path")?;
     let path = String::from_utf8_lossy(&bytes).into_owned();
 
-    let writable = (flags & O_WRONLY) != 0 || (flags & O_RDWR) != 0;
-    let create = (flags & O_CREAT) != 0;
-    let truncate = (flags & O_TRUNC) != 0;
-
-    let answer = match open_vfs(ctx, &path, writable, create, truncate, false) {
+    let answer = match open_vfs(ctx, &path, flags) {
         Ok(fd) => i64::from(fd),
         Err(errno) => errno,
     };
@@ -419,23 +442,96 @@ pub fn sys_openat(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     Ok(HostOutcome::Continue)
 }
 
-/// The wall-checked open half of openat, shared with fopen: every cap
-/// (open descriptors, VFS file count, missing-without-create) refuses
-/// with the negated errno before anything is created, so an open loop
-/// cannot grow the fd table or the VFS. `append` starts the offset at
-/// the current end of file instead of 0.
-pub(crate) fn open_vfs(
-    ctx: &mut HostContext<'_>,
+/// The parts of a path that name something: `./a//b` is `a` and `b`.
+fn parts(path: &str) -> impl Iterator<Item = &str> {
+    path.split('/').filter(|part| !matches!(*part, "" | "."))
+}
+
+/// What Linux has in `/dev` and opens for anyone. Here each is a plain
+/// file, made when a program creates it.
+const DEVICES: [&str; 9] =
+    ["null", "zero", "full", "random", "urandom", "tty", "stdin", "stdout", "stderr"];
+
+/// The name `path`'s file is kept under, or will be once `create` has made
+/// it; otherwise what Linux answers. Files here have no folders of their
+/// own, so a folder is there when a file's name goes through it, as after
+/// `cp a.txt out/a.txt` in the terminal pane. A file can also be made where
+/// Linux lets an ordinary user make one: in the folders above the
+/// program's, `/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock` (`/var/lock` is
+/// the same one there) and any home folder under `/home`.
+fn locate(
+    vfs: &HashMap<String, Vec<u8>>,
     path: &str,
     writable: bool,
     create: bool,
-    truncate: bool,
-    append: bool,
-) -> Result<u32, i64> {
+) -> Result<String, i64> {
+    if vfs.contains_key(path) {
+        return Ok(path.to_string());
+    }
+    let absolute = path.starts_with('/');
+    let names = || vfs.keys().filter(|name| name.starts_with('/') == absolute);
+    let file = |at: &[&str]| names().filter(|name| parts(name).eq(at.iter().copied())).min();
+    let folder = |at: &[&str]| match at {
+        [] | [.., ".."] => true,
+        ["tmp" | "dev" | "home" | "var" | "run"] if absolute => true,
+        ["var", "tmp" | "lock"] | ["dev", "shm"] | ["run", "lock"] if absolute => true,
+        _ => names().any(|name| {
+            let mut rest = parts(name);
+            at.iter().all(|part| rest.next() == Some(part)) && rest.next().is_some()
+        }),
+    };
+    let mut at = Vec::new();
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        if !folder(&at) {
+            if file(&at).is_some() {
+                return Err(ENOTDIR);
+            }
+            if !(absolute && at[0] == "home") {
+                return Err(ENOENT);
+            }
+        }
+        match part {
+            "." => {}
+            ".." if absolute || at.last().is_some_and(|last| *last != "..") => {
+                at.pop();
+            }
+            _ => at.push(part),
+        }
+    }
+    let slash = path.ends_with('/');
+    if (create && slash) || ((create || writable) && folder(&at)) {
+        return Err(EISDIR);
+    }
+    match file(&at) {
+        Some(_) if slash => Err(ENOTDIR),
+        Some(name) => Ok(name.clone()),
+        None if !create => Err(ENOENT),
+        None => match at[..] {
+            // Only root may make a file in these.
+            [_] | ["home" | "var" | "run", _] if absolute => Err(EACCES),
+            ["dev", name] if absolute && !DEVICES.contains(&name) => Err(EACCES),
+            // `./x.txt` and `out/../x.txt` are x.txt.
+            _ => Ok(format!("{}{}", if absolute { "/" } else { "" }, at.join("/"))),
+        },
+    }
+}
+
+/// The wall-checked open half of openat, shared with fopen: every cap
+/// (open descriptors, VFS file count, missing-without-create) refuses
+/// with the negated errno before anything is created, so an open loop
+/// cannot grow the fd table or the VFS.
+pub(crate) fn open_vfs(ctx: &mut HostContext<'_>, path: &str, flags: u32) -> Result<u32, i64> {
+    let writable = flags & (O_WRONLY | O_RDWR) != 0;
+    let create = flags & O_CREAT != 0;
+    // On its own O_EXCL means nothing.
+    let only_new = create && flags & O_EXCL != 0;
     if path.is_empty() {
         // Linux answers ENOENT for an empty path. The usual cause here
         // is a filename buffer that was reserved (.skip) but never filled.
         return Err(ENOENT);
+    }
+    if path.len() >= PATH_MAX {
+        return Err(ENAMETOOLONG);
     }
 
     // Descriptor wall: refuse before creating anything, so an open loop
@@ -444,37 +540,32 @@ pub(crate) fn open_vfs(
         return Err(EMFILE);
     }
 
-    if !ctx.vfs.contains_key(path) {
-        if !create {
-            return Err(ENOENT);
-        }
+    // `locate` compares each part of the path with every name, however long.
+    let names: u64 = ctx.vfs.keys().map(|name| name.len() as u64).sum();
+    ctx.mem.note_host_work(path.split('/').count() as u64 * names);
+    let path = match locate(ctx.vfs, path, writable, create) {
+        // A folder is there too.
+        Err(EISDIR) if only_new && !path.ends_with('/') => return Err(EEXIST),
+        found => found?,
+    };
+    if !ctx.vfs.contains_key(&path) {
         // File-count wall: a create loop could otherwise insert entries
         // without bound, each eligible for its own per-file growth.
         if ctx.vfs.len() >= MAX_VFS_FILES {
             return Err(ENOSPC);
         }
-        ctx.vfs.insert(path.to_string(), Vec::new());
-    } else if truncate {
-        if let Some(data) = ctx.vfs.get_mut(path) {
-            data.clear();
-        }
+        ctx.vfs.insert(path.clone(), Vec::new());
+    } else if only_new {
+        return Err(EEXIST);
+    } else if flags & O_TRUNC != 0 {
+        ctx.vfs.insert(path.clone(), Vec::new());
     }
 
-    let offset = if append {
-        ctx.vfs.get(path).map_or(0, |d| d.len() as u64)
-    } else {
-        0
-    };
-    let fd = *ctx.next_fd;
-    *ctx.next_fd += 1;
-    ctx.open_files.insert(
-        fd,
-        OpenFile {
-            path: path.to_string(),
-            offset,
-            writable,
-        },
-    );
+    // The lowest number nothing has open, so a closed one is given out again.
+    let fd = (3..).find(|fd| !ctx.open_files.contains_key(fd)).unwrap_or(3);
+    let readable = flags & O_WRONLY == 0;
+    let append = flags & O_APPEND != 0;
+    ctx.open_files.insert(fd, OpenFile { path, offset: 0, readable, writable, append });
     Ok(fd)
 }
 
@@ -668,6 +759,126 @@ mod tests {
         assert_eq!(h.vfs.get("new.txt").map(|v| v.as_slice()), Some(b"".as_slice()));
     }
 
+    /// openat's answer for `path` in a folder that holds `files`, and the
+    /// names there afterwards.
+    fn open(files: &[&str], path: &str, flags: u32) -> (i64, Vec<String>) {
+        let mut h = Host::new();
+        for name in files {
+            h.vfs.insert(name.to_string(), b"hi".to_vec());
+        }
+        place_path(&mut h, 0x0060_0000, path);
+        h.regs.write_gpr(0, true, (-100i64) as u64); // AT_FDCWD
+        h.regs.write_gpr(1, true, 0x0060_0000);
+        h.regs.write_gpr(2, true, flags as u64);
+        dispatch(SYS_OPENAT, &mut h.ctx()).unwrap();
+        let mut names: Vec<String> = h.vfs.keys().cloned().collect();
+        names.sort();
+        (h.regs.read_gpr(0, true) as i64, names)
+    }
+
+    /// Each row is what Linux answered under qemu-aarch64, as an ordinary
+    /// user in a folder that held f.txt alone: to O_WRONLY, then with O_CREAT.
+    #[test]
+    fn openat_answers_a_path_as_linux_does() {
+        for (path, plain, creating) in [
+            ("x.txt", ENOENT, 3),
+            ("./x.txt", ENOENT, 3),
+            ("../x.txt", ENOENT, 3),
+            ("../../x.txt", ENOENT, 3),
+            ("/tmp/x.txt", ENOENT, 3),
+            ("/var/tmp/x.txt", ENOENT, 3),
+            ("/dev/shm/x.txt", ENOENT, 3),
+            ("/run/lock/x.txt", ENOENT, 3),
+            ("/var/lock/x.txt", ENOENT, 3),
+            ("f.txt", 3, 3),
+            ("./f.txt", 3, 3),
+            (".//f.txt", 3, 3),
+            // A folder on the way is missing.
+            ("out/x.txt", ENOENT, ENOENT),
+            ("./out/x.txt", ENOENT, ENOENT),
+            ("a//b", ENOENT, ENOENT),
+            ("a/b/c", ENOENT, ENOENT),
+            ("../nodir/x.txt", ENOENT, ENOENT),
+            ("/nodir/x.txt", ENOENT, ENOENT),
+            ("/tmp/nodir/x.txt", ENOENT, ENOENT),
+            ("/dev/nodir/x.txt", ENOENT, ENOENT),
+            ("/var/nodir/x.txt", ENOENT, ENOENT),
+            ("~/x.txt", ENOENT, ENOENT),
+            ("out/../x.txt", ENOENT, ENOENT),
+            ("out/.", ENOENT, ENOENT),
+            ("out/x.txt/", ENOENT, ENOENT),
+            // A file is used as one.
+            ("f.txt/x", ENOTDIR, ENOTDIR),
+            ("./f.txt/x/y", ENOTDIR, ENOTDIR),
+            ("f.txt/..", ENOTDIR, ENOTDIR),
+            ("f.txt/../f.txt", ENOTDIR, ENOTDIR),
+            // The path names a folder.
+            ("f.txt/", ENOTDIR, EISDIR),
+            ("x.txt/", ENOENT, EISDIR),
+            (".", EISDIR, EISDIR),
+            ("..", EISDIR, EISDIR),
+            ("/", EISDIR, EISDIR),
+            ("/tmp", EISDIR, EISDIR),
+            ("/var/tmp", EISDIR, EISDIR),
+            ("/dev/shm", EISDIR, EISDIR),
+            // Only root may make a file here.
+            ("/x.txt", ENOENT, EACCES),
+            ("//x.txt", ENOENT, EACCES),
+            ("/home/x.txt", ENOENT, EACCES),
+            ("/dev/x.txt", ENOENT, EACCES),
+            ("/dev/shm/../x.txt", ENOENT, EACCES),
+            ("/var/x.txt", ENOENT, EACCES),
+            ("/run/x.txt", ENOENT, EACCES),
+        ] {
+            for (flags, answer) in [(O_WRONLY, plain), (O_WRONLY | O_CREAT, creating)] {
+                let (got, names) = open(&["f.txt"], path, flags);
+                assert_eq!(got, answer, "`{path}` with flags {flags:#o}");
+                let made = flags & O_CREAT != 0 && answer == 3 && !path.ends_with("f.txt");
+                assert_eq!(names.len(), 1 + usize::from(made), "`{path}` with flags {flags:#o} left {names:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_is_there_when_a_files_name_goes_through_it() {
+        // `cp f.txt out/f.txt` in the terminal pane names a file so.
+        let files = ["out/deep/f.txt"];
+        assert_eq!(open(&files, "out/x.txt", O_WRONLY | O_CREAT), (3, vec!["out/deep/f.txt".into(), "out/x.txt".into()]));
+        assert_eq!(open(&files, "./out/deep/../deep//f.txt", O_WRONLY), (3, vec!["out/deep/f.txt".into()]));
+        assert_eq!(open(&files, "out", O_WRONLY | O_CREAT).0, EISDIR);
+        assert_eq!(open(&files, "ou/x.txt", O_WRONLY | O_CREAT).0, ENOENT);
+        assert_eq!(open(&files, "/out/x.txt", O_WRONLY | O_CREAT).0, ENOENT);
+        // The server has home folders, so a file can be made in one here.
+        assert_eq!(open(&[], "/home/me/x.txt", O_WRONLY | O_CREAT).0, 3);
+        assert_eq!(open(&["/home/me/f.txt"], "/home/me/f.txt/x", O_WRONLY | O_CREAT).0, ENOTDIR);
+    }
+
+    #[test]
+    fn a_new_file_is_kept_under_its_plain_name() {
+        for (path, name) in [
+            ("./x.txt", "x.txt"),
+            ("out/../x.txt", "x.txt"),
+            (".//out/./x.txt", "out/x.txt"),
+            ("out/../../x.txt", "../x.txt"),
+            ("/tmp//x.txt", "/tmp/x.txt"),
+            // Linux opens its devices. Here they are plain files.
+            ("/dev/null", "/dev/null"),
+            ("/dev/stdout", "/dev/stdout"),
+        ] {
+            let mut names = vec![name.to_string(), "out/f.txt".to_string()];
+            names.sort();
+            assert_eq!(open(&["out/f.txt"], path, O_WRONLY | O_CREAT), (3, names), "`{path}`");
+        }
+    }
+
+    #[test]
+    fn a_path_as_long_as_path_max_is_refused() {
+        let path = format!("{}f.txt", "./".repeat(2045)); // 4095 bytes and the zero byte
+        assert_eq!(path.len(), PATH_MAX - 1);
+        assert_eq!(open(&["f.txt"], &path, 0).0, 3);
+        assert_eq!(open(&["f.txt"], &format!("/{path}"), 0).0, ENAMETOOLONG);
+    }
+
     #[test]
     fn openat_with_o_trunc_clears_existing_contents() {
         let mut h = Host::new();
@@ -684,7 +895,7 @@ mod tests {
         let mut h = Host::new();
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "x".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "x".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         dispatch(SYS_CLOSE, &mut h.ctx()).unwrap();
@@ -706,7 +917,7 @@ mod tests {
         h.vfs.insert("file".into(), b"abcdefgh".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 4);
@@ -722,7 +933,7 @@ mod tests {
         h.vfs.insert("file".into(), b"abcdefgh".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 0);
@@ -737,7 +948,7 @@ mod tests {
         h.vfs.insert("file".into(), b"ABCDE".to_vec());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "file".into(), offset: 0, writable: false },
+            crate::cpu::OpenFile { path: "file".into(), offset: 0, readable: true, writable: false, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, 0x0060_0000);
@@ -756,7 +967,7 @@ mod tests {
         h.vfs.insert("out.txt".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "out.txt".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "out.txt".into(), offset: 0, readable: true, writable: true, append: false },
         );
         for (i, b) in b"Hi!".iter().enumerate() {
             h.mem.write_u8(0x0060_0000 + i as u64, *b).unwrap();
@@ -786,7 +997,7 @@ mod tests {
         h.vfs.insert("f".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "f".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "f".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.regs.write_gpr(0, true, 3);
         h.regs.write_gpr(1, true, MAX_VFS_FILE_BYTES as u64 + 1);
@@ -804,7 +1015,9 @@ mod tests {
             crate::cpu::OpenFile {
                 path: "f".into(),
                 offset: MAX_VFS_FILE_BYTES as u64,
+                readable: true,
                 writable: true,
+                append: false,
             },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
@@ -844,7 +1057,7 @@ mod tests {
         h.vfs.insert("b".into(), Vec::new());
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "b".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "b".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
         h.mem.write_u8(0x0060_0001, b'y').unwrap();
@@ -863,7 +1076,7 @@ mod tests {
         h.vfs.insert("a".into(), vec![0u8; MAX_VFS_TOTAL_BYTES]);
         h.open_files.insert(
             3,
-            crate::cpu::OpenFile { path: "a".into(), offset: 0, writable: true },
+            crate::cpu::OpenFile { path: "a".into(), offset: 0, readable: true, writable: true, append: false },
         );
         h.mem.write_u8(0x0060_0000, b'x').unwrap();
         h.regs.write_gpr(0, true, 3);

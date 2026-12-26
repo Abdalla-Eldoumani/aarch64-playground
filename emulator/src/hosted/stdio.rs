@@ -12,7 +12,9 @@
 
 use crate::errors::EmuError;
 use crate::hosted::printf::{format_into, read_c_string};
-use crate::hosted::syscalls::{open_vfs, write_to_fd};
+use crate::hosted::syscalls::{
+    open_vfs, write_to_fd, O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY,
+};
 use crate::hosted::{HostContext, HostOutcome};
 use crate::memory::Memory;
 
@@ -107,9 +109,10 @@ fn fd_of(ctx: &HostContext<'_>, handle: u64) -> Option<u32> {
 
 /// fopen(path, mode) -> FILE* or NULL.
 /// Modes follow C: `r` read, `w` write+create+truncate, `a` append
-/// (create, offset at end), a `+` anywhere adds the other direction,
-/// `b` means nothing here. An unrecognized mode or any refused wall
-/// answers NULL, which is the value course code checks.
+/// (create, every write at the end), a `+` anywhere adds the other
+/// direction, an `x` refuses a file that is there, `b` means nothing here.
+/// An unrecognized mode or any refused wall answers NULL, which is the
+/// value course code checks.
 pub fn fopen(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let path_ptr = ctx.regs.read_gpr(0, true);
     let mode_ptr = ctx.regs.read_gpr(1, true);
@@ -119,12 +122,15 @@ pub fn fopen(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let mode = String::from_utf8_lossy(&mode_bytes).into_owned();
 
     let plus = mode.contains('+');
-    let opened = match mode.chars().next() {
-        Some('r') => open_vfs(ctx, &path, plus, false, false, false).ok(),
-        Some('w') => open_vfs(ctx, &path, true, true, true, false).ok(),
-        Some('a') => open_vfs(ctx, &path, true, true, false, true).ok(),
+    let write = if plus { O_RDWR } else { O_WRONLY };
+    let only_new = if mode.contains('x') { O_EXCL } else { 0 };
+    let flags = match mode.chars().next() {
+        Some('r') => Some(if plus { O_RDWR } else { O_RDONLY }),
+        Some('w') => Some(write | O_CREAT | O_TRUNC | only_new),
+        Some('a') => Some(write | O_CREAT | O_APPEND | only_new),
         _ => None,
     };
+    let opened = flags.and_then(|flags| open_vfs(ctx, &path, flags).ok());
     match opened {
         Some(fd) => ctx.regs.write_gpr(0, true, handle_of(fd)),
         None => ctx.regs.write_gpr(0, true, 0),
@@ -168,10 +174,18 @@ pub fn fputs(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 /// as an unsigned char, or EOF when the write is refused. glibc's putchar
 /// is `putc(c, stdout)`, which is the call optimized code makes.
 pub fn putc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    put_byte(ctx, "putc")
+}
+
+pub fn fputc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    put_byte(ctx, "fputc")
+}
+
+fn put_byte(ctx: &mut HostContext<'_>, call: &str) -> Result<HostOutcome, EmuError> {
     let byte = ctx.regs.read_gpr(0, true) as u8;
     let handle = ctx.regs.read_gpr(1, true);
     let Some(fd) = fd_of(ctx, handle) else {
-        return Err(not_a_stream("putc", handle));
+        return Err(not_a_stream(call, handle));
     };
     let written = write_to_fd(ctx, fd as u64, &[byte]) == 1;
     ctx.regs.write_gpr(0, true, if written { u64::from(byte) } else { EOF });
@@ -181,14 +195,22 @@ pub fn putc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
 /// getc(stream): the next byte as an unsigned char, or EOF. On stdin it is
 /// getchar, stall contract included; glibc's getchar is `getc(stdin)`.
 pub fn getc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    get_byte(ctx, "getc")
+}
+
+pub fn fgetc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
+    get_byte(ctx, "fgetc")
+}
+
+fn get_byte(ctx: &mut HostContext<'_>, call: &str) -> Result<HostOutcome, EmuError> {
     let handle = ctx.regs.read_gpr(0, true);
     let Some(fd) = fd_of(ctx, handle) else {
-        return Err(not_a_stream("getc", handle));
+        return Err(not_a_stream(call, handle));
     };
     if fd == 0 {
         return crate::hosted::libc::getchar(ctx);
     }
-    // An output stream has no open-file entry, so it reads as end of file.
+    // An output stream reads as end of file.
     // The answer is an int in w0, so EOF leaves x0's upper half clear, as in glibc.
     let byte = take_line_from_file(ctx, fd, 1);
     ctx.regs.write_gpr(0, false, byte.first().map_or(EOF, |b| u64::from(*b)));
@@ -287,7 +309,7 @@ fn take_line_from_stdin(ctx: &mut HostContext<'_>, limit: usize) -> Option<Vec<u
 
 /// The same read against an open virtual file, advancing its cursor.
 fn take_line_from_file(ctx: &mut HostContext<'_>, fd: u32, limit: usize) -> Vec<u8> {
-    let Some(file) = ctx.open_files.get(&fd) else {
+    let Some(file) = ctx.open_files.get(&fd).filter(|file| file.readable) else {
         return Vec::new();
     };
     let offset = file.offset as usize;
@@ -378,7 +400,7 @@ mod tests {
             self.vfs.insert(path.to_string(), contents.to_vec());
             self.open_files.insert(
                 fd,
-                OpenFile { path: path.to_string(), offset: 0, writable: true },
+                OpenFile { path: path.to_string(), offset: 0, readable: true, writable: true, append: false },
             );
             handle_of(fd)
         }

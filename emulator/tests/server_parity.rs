@@ -198,7 +198,7 @@ done:
 "#;
     let (mut cpu, message) = run_expect_halt_message(source);
     assert!(
-        message.contains("segmentation") && message.contains("m4 alias"),
+        message.contains("segmentation") && message.contains("names a register already in use"),
         "message names the servers' behavior and the likely cause: {message}"
     );
     assert_eq!(
@@ -383,16 +383,17 @@ store:  str     x2, [x1]
     assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "x1 = 1\n");
 }
 
-// A library call that stores into the program's code, into page 0, or into
-// the 64 KiB just under 4 GiB (where an address built from sp twice lands)
-// is a segmentation fault on the servers, after the output the program
-// printed.
+// A library call that stores into the program's code, into page 0, or
+// where nothing is mapped (0xffffffb8 is an address built from sp twice) is
+// a segmentation fault on the servers, after the output the program printed.
 #[test]
 fn a_library_call_storing_where_the_program_has_no_memory_is_a_segmentation_fault() {
     let targets = [
         ("adr     x1, main", None),
         ("mov     x1, 0", Some(0)),
         ("mov     x1, 0xffb8\n        movk    x1, 0xffff, lsl 16", Some(0xffff_ffb8)),
+        ("mov     x1, 0x40000000", Some(0x4000_0000)),
+        ("mov     x1, 0x100000000", Some(0x1_0000_0000)),
     ];
     for (load, address) in targets {
         let source = format!(
@@ -629,7 +630,9 @@ done:
 // GAS accepts `ldr <reg>, <label>`, LDR (literal), a load FROM the
 // label's address, and course code writes it alongside `ldr =label`.
 // The value must be read at run time: this program stores to the label
-// first and loads it back through the literal form.
+// first and loads it back through the literal form. As it stands, the server's
+// linker refuses it, because `n_var` is 5 bytes into .data, and the README says
+// so; with a `.balign 8` above `n_var` it builds there and prints the same.
 #[test]
 fn ldr_label_literal_load_reads_memory_at_run_time() {
     let source = r#"
@@ -675,6 +678,7 @@ define(lr, x30)
 
         .data
 fmt:            .string "%d %.1f\n"
+        .balign 8
 d_var:          .double 2.5
 
         .bss
@@ -821,6 +825,104 @@ main:
 "#;
     let (_, out) = run_with_stdin(source, "");
     assert_eq!(out, "5 0\n");
+}
+
+// Linux maps whole pages, so on the servers a load of any width goes on to
+// the end of the last page of a section, however little of the page the
+// section fills: each of these ended with exit 0 from the GNU toolchain's
+// build. The ones across the page's end stop here, and there with exit 139,
+// but for .data's, where .bss comes next. Nothing is stored in the page
+// first, which would map it here.
+#[test]
+fn a_load_of_any_width_reads_to_the_end_of_a_sections_last_page() {
+    let loads = [
+        (1, "ldrb    w1"), (2, "ldrh    w1"), (2, "ldrsh   x1"), (2, "ldr     h0"),
+        (4, "ldr     w1"), (4, "ldrsw   x1"), (4, "ldr     s0"), (8, "ldr     x1"), (8, "ldr     d0"),
+        (16, "ldr     q0"), (16, "ld1     {v0.16b}"), (32, "ld1     {v0.4s, v1.4s}"),
+        (8, "ldp     w1, w2"), (8, "ldpsw   x1, x2"), (16, "ldp     x1, x2"),
+        (8, "ldp     s0, s1"), (16, "ldp     d0, d1"), (32, "ldp     q0, q1"),
+    ];
+    let data = "                .skip 5000\ndata_end:\n        .section .rodata\n                .skip 5000\nrodata_end:";
+    let mut wrong = Vec::new();
+    for (width, load) in loads {
+        let body = format!("        {load}, [x9]\n        mov     x0, 1\n{PRINT_X0}");
+        let source = small_program(data, "                .skip 5000\nbss_end:", &body) + "text_end:\n";
+        let image = assemble_hosted(&source, &Cpu::new().host).expect("assemble");
+        for label in ["data_end", "rodata_end", "bss_end", "text_end"] {
+            let end = image.symbols[label];
+            let page_end = end.next_multiple_of(4096);
+            for at in [end - width, end - 1, end, end + 100, page_end - width, page_end - 1] {
+                let mut cpu = Cpu::new();
+                cpu.load_linked_image(&image).expect("load");
+                cpu.regs.write_gpr(9, true, at);
+                // The first four pages of .text are always mapped here.
+                let past = at + width > page_end && label != "text_end";
+                // The watch panel calls an address readable when a load is.
+                assert_eq!((at..at + width).all(|byte| cpu.mem.is_mapped(byte)), !past, "{load}, {at:#x}");
+                cpu.run_until_break(2_000_000).expect("run");
+                let message = cpu.abort_message.clone().unwrap_or_default();
+                if past != message.starts_with("memory fault") || past != cpu.take_stdout().is_empty() {
+                    wrong.push(format!("{load}, [{label} + {}]: {message}", at as i64 - end as i64));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} loads:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// Slips that send a load far outside its array. Each stopped with exit 139
+// from the GNU toolchain's build, so none may find zeros between .data and
+// .bss here and print a sum, an element or a length. Only strlen's sometimes
+// ended there: what lies 50000 bytes on changes from run to run.
+#[test]
+fn a_load_far_outside_an_array_stops_the_program() {
+    let data = "nums:           .word 4, 8, 15, 16, 23, 42\ntable:          .skip 800";
+    let slips = [
+        ("250000 typed as the count of six", 0x60_1000, r#"
+        ldr     x0, =infmt
+        ldr     x1, =arr
+        bl      scanf
+        ldr     x9, =arr
+        ldr     x10, [x9]
+        ldr     x9, =nums
+        mov     x0, 0
+sum:    ldrsw   x11, [x9], 4
+        add     x0, x0, x11
+        subs    x10, x10, 1
+        b.gt    sum"#),
+        ("an index scaled twice", 0x60_16a0, r#"
+        ldr     x9, =table
+        mov     x10, 90
+        lsl     x10, x10, 3
+        ldr     x0, [x9, x10, lsl 3]"#),
+        ("an index of -20000", 0x6e_c780, r#"
+        ldr     x9, =arr
+        ldr     x10, =-20000
+        ldrsw   x0, [x9, x10, lsl 2]"#),
+        ("strlen 50000 bytes on", 0x60_c358, r#"
+        ldr     x0, =nums
+        ldr     x10, =50000
+        add     x0, x0, x10
+        bl      strlen"#),
+        ("a search for a byte that is not there", 0x60_1000, r#"
+        ldr     x9, =nums
+find:   ldrb    w0, [x9], 1
+        cmp     w0, 200
+        b.ne    find"#),
+    ];
+    let mut wrong = Vec::new();
+    for (slip, address, body) in slips {
+        let mut cpu = Cpu::new();
+        let image = assemble_hosted(&small_program(data, "", &format!("{body}\n{PRINT_X0}")), &cpu.host).expect("assemble");
+        cpu.load_linked_image(&image).expect("load");
+        cpu.push_stdin(b"250000\n");
+        cpu.run_until_break(2_000_000).expect("run");
+        let message = cpu.abort_message.clone().unwrap_or_default();
+        if !message.contains(&format!("{address:x}, ")) {
+            wrong.push(format!("{slip}: {message:?}, printed {:?}", String::from_utf8_lossy(&cpu.take_stdout())));
+        }
+    }
+    assert!(wrong.is_empty(), "{} programs:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 // gcc ends a function whose last act is a libc call with `b printf`, a
@@ -1544,7 +1646,7 @@ fn a_mov_between_a_w_and_an_x_register_is_refused_like_gas() {
         assert_eq!(message.lines().count(), 2, "{ins}: GAS's line and one guidance line\n{message}");
     }
     let (_, message) = refusal("mov     x1, w3");
-    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "`mov w1, w24`", "`mov x1, x24`", "`sxtw x1, w3`"] {
+    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "takes two of one width", "`sxtw` widens a signed number"] {
         assert!(message.contains(fix), "{fix} is missing from: {message}");
     }
 
@@ -1599,7 +1701,7 @@ helper: add     x0, x0, x0
         ret
 "#;
     // The join the playground's files strip makes.
-    let joined = format!("{main}\n// ---- helper.s ----\n{helper}");
+    let joined = format!("{main}\n# 1 \"helper.s\"\n{helper}");
     let (_, out) = run_with_stdin(&joined, "");
     assert_eq!(out, "helper returned 40\n");
 }
@@ -2103,7 +2205,7 @@ main:
     let bad = source.replace(r"mov     w2, '\w'", r"mov     w2, '\x41'");
     let cpu = Cpu::new();
     let err = assemble_hosted(&bad, &cpu.host).expect_err("'\\x41' is not one letter").to_string();
-    assert!(err.contains("write any other code as a number"), "message was: {err}");
+    assert!(err.contains("write any other character by its number"), "message was: {err}");
 }
 
 // An m4 define named `n` turns the `\n` in a string into `\w19`, and one
@@ -2194,7 +2296,7 @@ done:
         "{message}"
     );
     assert!(
-        message.contains("first one inside the brackets")
+        message.contains("first register inside the brackets")
             && message.contains("`ldr xN, label` lost its `=`"),
         "the hint names the base register and the missing `=`: {message}"
     );
@@ -2291,4 +2393,449 @@ main:
         out,
         "getchar 00000000ffffffff\ngetc 00000000ffffffff\nscanf 00000000ffffffff\ngetc file 00000000ffffffff\n"
     );
+}
+
+/// A program that sets fp up, runs `body` and returns 0, with `data`, `bss`
+/// and one read-only format around it.
+fn small_program(data: &str, bss: &str, body: &str) -> String {
+    format!(
+        r#"
+define(fp, x29)
+define(lr, x30)
+
+        .section .rodata
+fmt:            .string "%ld\n"
+infmt:          .string "%ld"
+
+        .data
+        .balign 8
+v:              .dword 5
+{data}
+        .bss
+        .balign 8
+arr:            .skip 40
+{bss}
+        .text
+        .balign 4
+        .global main
+main:
+        stp     fp, lr, [sp, -32]!
+        mov     fp, sp
+{body}
+        mov     w0, 0
+        ldp     fp, lr, [sp], 32
+        ret
+"#
+    )
+}
+
+const PRINT_X0: &str = "        mov     x1, x0\n        ldr     x0, =fmt\n        bl      printf\n";
+
+// A store where the program has no memory is a segmentation fault (exit 139
+// from the GNU toolchain's build of each address, and from the course server
+// for the three that lie two pages outside .bss, .data and the heap).
+#[test]
+fn a_store_where_the_program_has_no_memory_is_a_segmentation_fault() {
+    let at = |value: &str| format!("        ldr     x9, ={value}");
+    let targets = [
+        (at("0x2000"), 0x2000),
+        (at("0x40000000"), 0x4000_0000),
+        (at("0xffff0000"), 0xffff_0000),
+        (at("0x100000000"), 0x1_0000_0000),
+        (at("0x7000000000"), 0x70_0000_0000),
+        (at("0xdeadbeefdeadbeef"), 0xdead_beef_dead_beef),
+        ("        ldr     x9, =arr\n        add     x9, x9, 8192".to_string(), 0x70_2000),
+        ("        ldr     x9, =v\n        sub     x9, x9, 8192".to_string(), 0x5f_e000),
+        ("        mov     x0, 40\n        bl      malloc\n        sub     x9, x0, 8192".to_string(), 0x8f_e000),
+    ];
+    for (load, address) in targets {
+        let body = format!("        mov     x0, 1\n{PRINT_X0}{load}\n        mov     w10, 7\nstore:  strb    w10, [x9]");
+        let (mut cpu, message) = run_expect_halt_message(&small_program("", "", &body));
+        assert!(
+            message.starts_with(&format!("Segmentation fault\nthis store tried to write to 0x{address:x}, ")),
+            "{address:#x}: {message}"
+        );
+        assert!(message.contains("`ldr x1, =var`"), "{address:#x}: says what to write: {message}");
+        assert_eq!(cpu.regs.read_pc(), cpu.resolve_label("store").unwrap(), "{address:#x}: stops on the store");
+        assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "1\n", "{address:#x}: the output stays");
+        assert!(!cpu.mem.is_mapped(address), "{address:#x}: nothing is mapped there");
+    }
+}
+
+// The servers map .rodata read-only beside .text: a store into it, by an
+// instruction or a library call, is a segmentation fault (exit 139 from the
+// GNU toolchain's build of each), and what is there stays as written.
+#[test]
+fn a_store_into_rodata_is_a_segmentation_fault() {
+    let rodata = "        .section .rodata\nword:           .string \"hi,there\"\n                .skip 8192";
+    let call = |name: &str, x1: &str| format!("        mov     x0, x19\n        {x1}\n        mov     x2, 2\n        bl      {name}");
+    let stores = [
+        ("this store", 1, "        mov     w10, 73\n        strb    w10, [x19, 1]".to_string()),
+        ("this store", 4104, "        str     xzr, [x19, 4104]".to_string()),
+        ("strcpy", 0, call("strcpy", "ldr     x1, =fmt")),
+        ("strtok", 2, "        mov     w1, 44\n        str     w1, [sp, 16]\n        mov     x0, x19\n        add     x1, sp, 16\n        bl      strtok".to_string()),
+        ("memset", 0, call("memset", "mov     w1, 73")),
+        ("scanf", 0, "        ldr     x0, =infmt\n        mov     x1, x19\n        bl      scanf".to_string()),
+    ];
+    for (who, offset, store) in stores {
+        let body = format!("        ldr     x19, =word\n        mov     x0, 1\n{PRINT_X0}{store}");
+        let mut cpu = Cpu::new();
+        let image = assemble_hosted(&small_program(rodata, "", &body), &cpu.host).expect("assemble");
+        cpu.load_linked_image(&image).expect("load");
+        cpu.push_stdin(b"5\n");
+        assert!(cpu.run_until_break(2_000_000).expect("run").halted, "{store}: halts");
+        let message = cpu.abort_message.clone().unwrap_or_default();
+        let word = cpu.resolve_label("word").unwrap();
+        let address = word + offset;
+        assert!(
+            message.starts_with(&format!("Segmentation fault\n{who} tried to write to 0x{address:x}, read-only data: ")),
+            "{store}: {message}"
+        );
+        assert!(message.contains(".rodata") && message.ends_with("under .data"), "{store}: says what to write: {message}");
+        assert_eq!(cpu.mem.read_bytes(word, 9).unwrap(), b"hi,there\0", "{store}: the string stays");
+        assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "1\n", "{store}: the output stays");
+    }
+}
+
+// A loop that never stops filling an array, upwards or downwards, dies soon
+// after it leaves the program's memory, not at the playground's step ceiling.
+#[test]
+fn a_loop_that_leaves_an_array_for_good_is_a_segmentation_fault() {
+    let loops = [
+        ("ldr     x9, =arr", 8, 0x70_1000u64),
+        ("mov     x9, sp", 8, 0x8000_2000),
+        ("ldr     x9, =v", -8, 0x5f_eff8),
+    ];
+    for (array, step, end) in loops {
+        let body = format!("        {array}\nfill:   str     x10, [x9], {step}\n        b       fill");
+        let (_, message) = run_expect_halt_message(&small_program("", "", &body));
+        assert!(
+            message.starts_with(&format!("Segmentation fault\nthis store tried to write to 0x{end:x}, ")),
+            "{array}: {message}"
+        );
+        assert!(message.contains("a loop ran outside its array"), "{array}: {message}");
+    }
+}
+
+// A library call given more than its array holds has no index to check, so
+// the message names the count and the string instead of a loop.
+#[test]
+fn a_library_call_that_runs_past_its_array_names_the_count() {
+    let body = "        ldr     x0, =arr\n        mov     w1, 0\n        ldr     x2, =40000\n        bl      memset";
+    let (_, message) = run_expect_halt_message(&small_program("", "", body));
+    assert!(message.starts_with("Segmentation fault\nmemset tried to write to 0x701000, "), "{message}");
+    assert!(message.contains("wrote more than the array holds") && message.contains("the count"), "{message}");
+    assert!(!message.contains("loop"), "{message}");
+}
+
+// What the servers map around what a program asked for, so a loop that goes
+// one element too far, up or down, finishes there: .bss follows .data, the
+// linker keeps words of its own before .data and so moves the end of .bss off
+// its page's end, malloc keeps a header before each block, argc sits before
+// argv, and the C runtime's frames sit above main's.
+#[test]
+fn stores_into_memory_the_servers_map_still_run() {
+    let at = |label: &str, offset: i32| {
+        format!("        ldr     x9, ={label}\n        ldr     x10, ={offset}\n        add     x9, x9, x10")
+    };
+    let store = |load: &str| {
+        format!("{load}\n        mov     x10, 77\n        str     x10, [x9]\n        ldr     x0, [x9]\n{PRINT_X0}")
+    };
+    let mut stopped = Vec::new();
+    let targets = [
+        at("v", 9000),
+        at("v", -8),
+        at("arr", 16384),
+        "        mov     x0, 40\n        bl      malloc\n        sub     x9, x0, 8".to_string(),
+        "        sub     x9, x1, 8".to_string(),
+        "        add     x9, sp, 4000".to_string(),
+        "        sub     x9, sp, 256, lsl 12".to_string(),
+    ];
+    for load in targets {
+        // arr and big fill .bss to the end of its fourth page.
+        let source = small_program("", "big:            .skip 16344", &store(&load));
+        if run_with_stdin(&source, "").1 != "77\n" {
+            stopped.push(load);
+        }
+    }
+    // With arr in .data too, .data fills one page and there is no .bss.
+    let source = small_program("big:            .skip 4048", "", &store(&at("v", 4096))).replace(".bss", ".data");
+    if run_with_stdin(&source, "").1 != "77\n" {
+        stopped.push("past a .data of one page".to_string());
+    }
+    assert!(stopped.is_empty(), "stopped here and not on the servers:\n{}", stopped.join("\n\n"));
+}
+
+// Where each allowance in `layout::writable` ends: the last byte a first
+// store lands on, and the next one, which faults. The servers land no store
+// further out, but for three: before argv's page, since argv is on the stack
+// there, before the page in front of a malloc block when glibc has put a stdio
+// buffer there, and past the stdio words, which are among the C library's own
+// data. A load goes less far: around .data and .bss it reads zeros in their
+// own pages alone, neither before them nor between them.
+#[test]
+fn each_allowance_outside_a_programs_memory_ends_where_the_layout_says() {
+    let malloc = "mov     x0, 40\n        bl      malloc\n        mov     x9, x0";
+    let stores = [
+        ("", "ldr     x9, =v", -512, -513),
+        ("", "ldr     x9, =arr", 4095, 4096),
+        // .data fills most of a page, so the servers' .bss ends in the next.
+        ("                .skip 4000", "ldr     x9, =arr", 8191, 8192),
+        ("", "ldr     x9, =stdin", 8191, 8192),
+        ("", "mov     x9, x1", 12287, 12288),
+        ("", "mov     x9, x1", -4096, -4097),
+        ("", malloc, -4096, -4097),
+        ("", malloc, (16 << 20) - 1, 16 << 20),
+        ("", "add     x9, x29, 32", 8191, 8192),
+        ("", "add     x9, x29, 32", -(8 << 20) - 4096, -(8 << 20) - 4097),
+    ];
+    let loads = [
+        ("", "ldr     x9, =v", 0, -1),
+        ("", "ldr     x9, =v", 4095, 4096),
+        ("", "ldr     x9, =arr", 0, -1),
+        ("", "ldr     x9, =arr", 4095, 4096),
+        ("                .skip 4000", "ldr     x9, =arr", 4095, 4096),
+        ("", "ldr     x9, =stdin", 8191, 8192),
+    ];
+    let mut wrong = Vec::new();
+    for (insn, fault, edges) in [("strb", "Segmentation fault\nthis store tried", &stores[..]), ("ldrb", "memory fault: ", &loads[..])] {
+        for &(data, base, lands, faults) in edges {
+            for (offset, says, prints) in [(lands, "", "1\n"), (faults, fault, "")] {
+                let body = format!("        {base}\n        ldr     x10, ={offset}\n        {insn}    w10, [x9, x10]\n        mov     x0, 1\n{PRINT_X0}");
+                let mut cpu = Cpu::new();
+                let image = assemble_hosted(&small_program(data, "", &body), &cpu.host).expect("assemble");
+                cpu.load_linked_image(&image).expect("load");
+                cpu.run_until_break(2_000_000).expect("run");
+                let message = cpu.abort_message.clone().unwrap_or_default();
+                if !message.starts_with(says) || cpu.take_stdout() != prints.as_bytes() {
+                    wrong.push(format!("{insn} {base}, {offset}{data}: {message:?}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} accesses:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+// Linux fails a system call that would store where the program has no
+// memory: x0 is -14 (EFAULT), nothing is written or read, and the program
+// runs on, so the scanf after it still gets the 5.
+#[test]
+fn a_system_call_storing_where_the_program_has_no_memory_returns_efault() {
+    let read = |buffer: &str| format!("        mov     x0, 0\n        {buffer}\n        mov     x2, 2\n        mov     x8, 63");
+    let calls = [
+        read("mov     x1, 0"),
+        read("adr     x1, main"),
+        read("ldr     x1, =fmt"),
+        read("ldr     x1, =0x100000000"),
+        "        mov     x0, 0\n        mov     x1, 8\n        mov     x2, 0\n        mov     x8, 278".to_string(), // getrandom
+        "        mov     x0, 1\n        mov     x1, 0\n        mov     x8, 113".to_string(), // clock_gettime
+    ];
+    for call in calls {
+        let body = format!(
+            "{call}\n        svc     0\n        str     x0, [sp, 16]\n{PRINT_X0}        ldr     x0, =infmt\n        \
+             ldr     x1, =v\n        bl      scanf\n        ldr     x0, =v\n        ldr     x0, [x0]\n{PRINT_X0}"
+        );
+        let (cpu, out) = run_with_stdin(&small_program("", "", &body), "5\n");
+        assert_eq!((out.as_str(), cpu.exit_code()), ("-14\n5\n", Some(0)), "{call}");
+    }
+}
+
+// The servers run no code outside .text and .rodata: a jump into .data,
+// .bss, the heap, the stack or nowhere is a segmentation fault even when
+// the bytes there spell instructions (here `mov w0, 3` and `ret`).
+#[test]
+fn a_jump_where_there_is_no_code_is_a_segmentation_fault() {
+    let words = "        .balign 4\ncode:           .word 0x52800060, 0xd65f03c0";
+    let spell = "        ldr     x10, =0xd65f03c052800060\n        str     x10, [x9]";
+    let jumps = [
+        "        bl      code".to_string(),
+        "        ldr     x9, =arr".to_string(),
+        "        ldr     x9, =v\n        sub     x9, x9, 8".to_string(),
+        format!("        add     x9, sp, 16\n{spell}"),
+        format!("        mov     x0, 64\n        bl      malloc\n        mov     x9, x0\n{spell}"),
+        "        mov     x9, 0".to_string(),
+        "        ldr     x9, =0x40000000".to_string(),
+    ];
+    for jump in jumps {
+        let call = if jump.contains("bl      code") { "" } else { "\n        blr     x9" };
+        let (cpu, message) = run_expect_halt_message(&small_program(words, "", &format!("{jump}{call}")));
+        let pc = cpu.regs.read_pc();
+        assert!(
+            message.starts_with(&format!("Segmentation fault\nthe program jumped to 0x{pc:x}, where there is no code. ")),
+            "{jump}: {message}"
+        );
+    }
+}
+
+// The linker puts .rodata in the segment that holds .text, so the servers
+// run what its bytes spell.
+#[test]
+fn a_jump_into_rodata_runs_the_bytes_there() {
+    let body = format!("        ldr     x9, =code\n        blr     x9\n{PRINT_X0}");
+    let source = small_program("        .section .rodata\n        .balign 4\ncode:           .word 0x52800060, 0xd65f03c0", "", &body);
+    assert_eq!(run_with_stdin(&source, "").1, "3\n");
+}
+
+/// `mov`s the arguments into x0 to x3 and the number into x8, makes the
+/// system call and prints what it returned.
+fn call_and_print(number: u32, arguments: [&str; 4]) -> String {
+    let load = |(i, value): (usize, &&str)| match value.strip_prefix('=') {
+        Some(_) => format!("        ldr     x{i}, {value}\n"),
+        None => format!("        mov     x{i}, {value}\n"),
+    };
+    let loads: String = arguments.iter().enumerate().map(load).collect();
+    format!("{loads}        mov     x8, {number}\n        svc     0\n{PRINT_X0}")
+}
+
+const LOG: &str = r#"path:           .string "log.txt"
+here:           .string "."
+text:           .string "one,two,over,""#;
+
+// Every number was read from the GNU toolchain's build of the same calls.
+#[test]
+fn with_o_append_every_write_goes_to_the_end() {
+    let open = call_and_print(56, ["-100", "=path", "02102", "0644"]); // O_RDWR|O_CREAT|O_APPEND
+    let write = |fd, at, count| call_and_print(64, [fd, at, count, "0"]);
+    let seek = |to, whence| call_and_print(62, ["3", to, whence, "0"]);
+    let body = [
+        open.clone(),
+        open,
+        write("3", "=text", "4"),
+        write("4", "=text+4", "4"),
+        seek("0", "0"),
+        write("3", "=text+8", "5"),
+        seek("0", "1"),
+        seek("0", "0"),
+        call_and_print(63, ["3", "=arr", "40", "0"]),
+    ];
+    let (cpu, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
+    assert_eq!(out, "3\n4\n4\n4\n0\n5\n13\n0\n13\n");
+    assert_eq!(cpu.vfs["log.txt"], b"one,two,over,");
+}
+
+#[test]
+fn o_excl_refuses_a_file_that_exists_and_a_closed_number_is_given_out_again() {
+    let open = |path, flags| call_and_print(56, ["-100", path, flags, "0644"]);
+    let close = |fd| call_and_print(57, [fd, "0", "0", "0"]);
+    let body = [
+        open("=path", "0302"), // O_RDWR|O_CREAT|O_EXCL makes it once
+        open("=path", "0302"),
+        open("=here", "0302"),
+        open("=slash", "0302"), // a name with a slash after it is no file to make
+        open("=path", "0202"), // without O_CREAT, O_EXCL means nothing
+        open("=path", "02"),
+        close("3"),
+        close("4"),
+        open("=path", "02"),
+        open("=path", "02"),
+        open("=path", "02"),
+    ];
+    let names = format!("{LOG}\nslash:          .string \"new/\"");
+    let (_, out) = run_with_stdin(&small_program(&names, "", &body.concat()), "");
+    assert_eq!(out, "3\n-17\n-17\n-21\n4\n5\n0\n0\n3\n4\n6\n");
+}
+
+#[test]
+fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
+    let modes = format!("{LOG}\nmade:           .string \"wx\"\nadd:            .string \"ax\"\nboth:           .string \"a+\"");
+    let fopen = |mode| format!("        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n");
+    let body = [
+        &fopen("made"),
+        "        str     x0, [sp, 16]\n        mov     x1, x0\n        ldr     x0, =text\n        bl      fputs\n",
+        "        ldr     x0, [sp, 16]\n        bl      fclose\n",
+        &fopen("made"),
+        PRINT_X0,
+        &fopen("add"),
+        PRINT_X0,
+        &fopen("both"),
+        "        str     x0, [sp, 16]\n        mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 5\n        bl      fgets\n",
+        "        ldr     x0, =arr\n        bl      puts\n",
+        "        ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n",
+    ];
+    let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
+    assert_eq!(out, "0\n0\none,\n");
+    assert_eq!(cpu.vfs["log.txt"], b"one,two,over,.");
+}
+
+#[test]
+fn a_descriptor_open_only_for_writing_cannot_be_read_and_no_bytes_move_nothing() {
+    let open = |flags| call_and_print(56, ["-100", "=path", flags, "0644"]);
+    let write_none = call_and_print(64, ["3", "=text", "0", "0"]);
+    let read = |count| call_and_print(63, ["3", "=arr", count, "0"]);
+    let seek = |to, whence| call_and_print(62, ["3", to, whence, "0"]);
+    let close = call_and_print(57, ["3", "0", "0", "0"]);
+    let body = [
+        open("01101"), // O_WRONLY|O_CREAT|O_TRUNC
+        call_and_print(64, ["3", "=text", "4", "0"]),
+        seek("0", "0"),
+        read("4"),
+        read("0"),
+        close.clone(),
+        open("02102"), // O_RDWR|O_CREAT|O_APPEND
+        seek("1", "0"),
+        write_none.clone(),
+        seek("0", "1"),
+        read("4"),
+        close.clone(),
+        open("02"), // O_RDWR
+        seek("9", "0"),
+        write_none.clone(),
+        seek("0", "1"),
+        seek("0", "2"),
+        close.clone(),
+        open("0"),
+        write_none,
+        close,
+    ];
+    let (_, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
+    assert_eq!(out, "3\n4\n0\n-9\n-9\n0\n3\n1\n0\n1\n3\n0\n3\n9\n0\n9\n4\n0\n3\n-9\n0\n");
+}
+
+#[test]
+fn a_stream_open_only_for_writing_reads_as_its_end() {
+    let modes = format!("{LOG}\nadd:            .string \"a\"\nmake:           .string \"w\"");
+    let print = "        sxtw    x0, w0\n";
+    let body = ["make", "add"].map(|mode| {
+        format!(
+            "        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n        str     x0, [sp, 16]\n\
+             \x20       mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 20\n        bl      fgets\n{PRINT_X0}\
+             \x20       ldr     x0, [sp, 16]\n        bl      getc\n{print}{PRINT_X0}\
+             \x20       ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n\
+             \x20       ldr     x0, [sp, 16]\n        bl      fclose\n"
+        )
+    });
+    let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
+    assert_eq!(out, "0\n-1\n0\n-1\n");
+    assert_eq!(cpu.vfs["log.txt"], b"..");
+}
+
+// GNU as 2.42 takes a label a second time at the place it stands, and no
+// further than the next `.balign` that may move it.
+#[test]
+fn a_label_twice_at_one_place_builds() {
+    let host = Cpu::new().host;
+    let build = |body: &str| assemble_hosted(&format!("        .text\n        .global main\n{body}\n        ret\n"), &host);
+    for body in [
+        "main:\nmain:",
+        "main: main:",
+        "main:\n        .skip 0\nmain:",
+        "main:\n        .global main\nmain:",
+        "main:\n        .data\n        .text\nmain:",
+        "main:\n        .data\na:\n        .text\n        nop\n        .data\na:      .word 1\n        .text",
+    ] {
+        assert!(build(body).is_ok(), "{body}: {:?}", build(body).err());
+    }
+    for body in [
+        "main:   nop\nmain:",
+        "main:\n        .balign 4\nmain:",
+        "main:\n        .data\nmain:\n        .text",
+        // Two files of a program, each with its own.
+        "main:   nop\na:\n# 1 \"b.s\"\na:",
+    ] {
+        let refusal = build(body).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refusal.contains("is already defined"), "{body}: {refusal}");
+    }
+    let bare = |body: &str| aarch64_emulator::assembler::assemble(body);
+    assert_eq!(bare("a:\na: nop\nb a\n"), bare("a: nop\nb a\n"));
+    assert!(bare("a: nop\na: nop\n").is_err_and(|e| e.to_string().contains("is already defined")));
 }

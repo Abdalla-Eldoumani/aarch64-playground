@@ -1048,12 +1048,13 @@ pub enum Instruction {
         fa: u8,
         single: bool,
     },
-    /// FCVT: precision convert. `widen` = FCVT Dd, Sn (exact); otherwise
-    /// FCVT Sd, Dn (rounds to nearest single).
+    /// FCVT: precision convert, between two different widths of 2 (H), 4 (S)
+    /// and 8 (D) bytes. Widening is exact; narrowing rounds to nearest.
     FpCvt {
         fd: u8,
         fn_: u8,
-        widen: bool,
+        from: u8,
+        to: u8,
     },
     /// SBFM / UBFM extract-and-extend (the form behind `sxtb`/`sxth`/
     /// `sxtw`/`uxtb`/`uxth` and `sbfx`/`ubfx`). `immr` is the rotate/lsb,
@@ -1077,7 +1078,7 @@ pub enum Instruction {
     },
     /// NOP.
     Nop,
-    /// SVC supervisor call: `svc #0` enters the syscall dispatcher; any other immediate halts.
+    /// SVC supervisor call: enters the syscall dispatcher, which ignores the immediate.
     Svc {
         imm16: u16,
     },

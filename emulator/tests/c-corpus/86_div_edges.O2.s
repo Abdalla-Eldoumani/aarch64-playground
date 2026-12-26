@@ -3,55 +3,69 @@
 	.align	2
 	.p2align 5,,15
 sdiv_w:
+#APP
 // 11 "programs/86_div_edges.c" 1
 	sdiv w0, w0, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 udiv_w:
+#APP
 // 18 "programs/86_div_edges.c" 1
 	udiv w0, w0, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 sdiv_x:
+#APP
 // 25 "programs/86_div_edges.c" 1
 	sdiv x0, x0, x1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 udiv_x:
+#APP
 // 32 "programs/86_div_edges.c" 1
 	udiv x0, x0, x1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 srem_w:
+#APP
 // 40 "programs/86_div_edges.c" 1
 	sdiv w2, w0, w1
 	msub w0, w2, w1, w0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 srem_x:
+#APP
 // 49 "programs/86_div_edges.c" 1
 	sdiv x2, x0, x1
 	msub x0, x2, x1, x0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 sdiv_w_seen_as_x:
 	mov	w2, w0
+#APP
 // 60 "programs/86_div_edges.c" 1
 	mov x0, -1
 	sdiv w0, w2, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.section .rodata
 	.align	3

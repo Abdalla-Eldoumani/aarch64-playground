@@ -173,7 +173,7 @@ export interface DispatchContext {
   ): Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
   /** Assemble source text into the machine (the `gcc` step). Resolves with
    *  the assembler's verdict; errors carry the student-facing message. */
-  assembleSource(source: string): Promise<{ success: boolean; errors: string[] }>;
+  assembleSource(source: string): Promise<{ success: boolean; errors: string[]; note?: string }>;
   /** Run previously-compiled source (a `gcc` output) with argv and stdin. */
   runSource(
     source: string,
@@ -270,6 +270,9 @@ const BT_SHOWN = 20;
 // building megabytes of hex lines.
 const MAX_EXAMINE_COUNT = 1024;
 
+/** ./x3 and ././x3 are x3. */
+const bare = (path: string) => path.replace(/^(\.\/+)+/, "");
+
 export async function dispatchCommand(
   line: string,
   ctx: DispatchContext,
@@ -277,7 +280,14 @@ export async function dispatchCommand(
   const parsed = parseCommandLine(line);
   if (!parsed.cmd) return { status: "ok", lines: [] };
 
-  const { cmd, args, stdinFrom, stdoutTo } = parsed;
+  const { cmd } = parsed;
+  // ./out.txt is out.txt, the name a program's ./out.txt is kept under, unless a file saved earlier is ./out.txt.
+  const files = ctx.listVfs();
+  const named = (path: string) => (files.includes(path) ? path : bare(path));
+  // A program gets its arguments as typed.
+  const args = cmd === "program" || cmd.startsWith("./") ? parsed.args : parsed.args.map(named);
+  const stdinFrom = parsed.stdinFrom && named(parsed.stdinFrom);
+  const stdoutTo = parsed.stdoutTo && named(parsed.stdoutTo);
 
   if (cmd === "clear") return { status: "ok", lines: [], control: "clear" };
   if (cmd === "help") return { status: "ok", lines: HELP_LINES, table: true };
@@ -397,23 +407,24 @@ export async function dispatchCommand(
     const body = await ctx.readVfs(src);
     if (body === undefined) return { status: "err", lines: [`${cmd}: ${src}: no such file in vfs`] };
     const verdict = await ctx.assembleSource(body);
+    const note = verdict.note ? [`${src}: l${verdict.note.slice(1)}`] : [];
     if (!verdict.success) {
       const lines = verdict.errors.length
         ? verdict.errors.map((e) => `${src}: ${e}`)
         : [`${cmd}: ${src}: assembly failed`];
-      return { status: "err", lines };
+      return { status: "err", lines: [...lines, ...note] };
     }
-    ctx.executables.set(outName, body);
+    ctx.executables.set(bare(outName), body);
     // The note is about gcc's -g; `as` builds no executable on the server.
     const build = ctx.gdbBuild?.();
     if (build && cmd === "gcc") {
       build.plain = debug ? null : ["gcc", "-g", ...args.filter((a) => !a.startsWith("-g"))].join(" ");
     }
-    return { status: "ok", lines: [] };
+    return { status: "ok", lines: note };
   }
 
   if (cmd === "./program" || cmd === "program" || cmd.startsWith("./")) {
-    const name = cmd.startsWith("./") ? cmd.slice(2) : cmd;
+    const name = bare(cmd);
     // A compiled artifact always wins: otherwise `gcc x.s -o program` is
     // silently shadowed by the editor buffer.
     const compiled = ctx.executables.get(name);

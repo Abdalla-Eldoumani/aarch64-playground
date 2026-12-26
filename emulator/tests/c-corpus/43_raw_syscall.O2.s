@@ -8,9 +8,11 @@ sys3:
 	mov	x0, x1
 	mov	x1, x2
 	mov	x2, x3
+#APP
 // 1 "programs/43_raw_syscall.c" 1
 	svc 0
 // 0 "" 2
+#NO_APP
 	ret
 	.text
 	.align	2

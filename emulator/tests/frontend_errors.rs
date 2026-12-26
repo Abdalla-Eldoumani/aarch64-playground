@@ -59,7 +59,7 @@ fn bl_printf_outside_text_is_rejected_not_truncated() {
 
 #[test]
 fn instructions_in_rodata_are_rejected_with_the_section_name() {
-    let src = ".rodata\n\
+    let src = ".section .rodata\n\
                mov x0, 1\n";
     let msg = assemble_err(src);
     assert!(msg.contains(".rodata"), "message was: {msg}");
@@ -160,9 +160,9 @@ fn a_broken_equate_reports_its_own_line_and_cause() {
     assert!(msg.contains("cont"), "message was: {msg}");
     assert!(msg.contains("line 3"), "message was: {msg}");
 
-    let src = ".text\nmain:\nsize = 1 / 0\nmov x0, 1\nret\n";
+    let src = ".text\nmain:\nsize = (1 + 2\nmov x0, 1\nret\n";
     let msg = assemble_err(src);
-    assert!(msg.contains("division by zero"), "message was: {msg}");
+    assert!(msg.contains("a `)` is missing"), "message was: {msg}");
 }
 
 #[test]
@@ -251,7 +251,8 @@ fn the_window_messages_quote_the_section_window() {
     let main = ".text\n.global main\nmain:\nret\n";
 
     let fill = assemble_err(&format!(".data\n.space {}, 1\n{main}", SECTION_WINDOW + 1));
-    assert!(fill.contains(&format!("the section's {n} MiB window")), "message was: {fill}");
+    assert!(fill.contains(&format!("past its {n} MiB window")), "message was: {fill}");
+    assert!(fill.contains("line 2"), "message was: {fill}");
 
     let data = assemble_err(&format!(".data\n.skip {}\n.word 7\n{main}", SECTION_WINDOW));
     assert!(data.contains(&format!("past its {n} MiB window")), "message was: {data}");
@@ -304,7 +305,8 @@ fn an_adr_target_past_the_signed_range_is_out_of_range() {
 
 #[test]
 fn a_branch_to_a_symbol_past_the_signed_range_is_out_of_reach() {
-    // The distance to the target used to overflow before the reach check.
+    // The distance to the target used to overflow before the reach check. A
+    // constant is itself the distance, as in GAS.
     let mut failures = Vec::new();
     for (op, name) in [
         ("b", "b"),
@@ -317,7 +319,7 @@ fn a_branch_to_a_symbol_past_the_signed_range_is_out_of_reach() {
         // Caught one by one so a single run names every encoder that panics.
         match std::panic::catch_unwind(|| assemble_err(&src)) {
             Ok(msg)
-                if msg.contains(&format!("{name} target is out of reach (9223372036850581504 bytes away"))
+                if msg.contains(&format!("{name} target is out of reach (-9223372036854775808 bytes away"))
                     && msg.contains("line 5") => {}
             Ok(msg) => failures.push(format!("{op}: message was: {msg}")),
             Err(_) => failures.push(format!("{op}: panicked")),
@@ -340,21 +342,18 @@ fn a_typod_macro_name_in_an_operand_names_the_symbol() {
     let msg = assemble_err(src);
     assert!(msg.contains("SZIE"), "message was: {msg}");
     assert!(msg.contains("line 5"), "message was: {msg}");
-    // The web layer picks its undefined-symbol teaching block off this
-    // wording, and the terminal pane never runs that layer, so the
-    // emulator has to carry the wording itself.
     assert!(
-        msg.contains("is not defined anywhere in this program"),
+        msg.contains("There is no `SZIE` in this program"),
         "message was: {msg}"
     );
-    // Division by zero keeps its own diagnosis on the same path.
+    // A missing number keeps its own diagnosis on the same path.
     let msg = assemble_err(".text
 .global main
 main:
-mov x0, #(5 / 0)
+mov x0, #(5 + )
 ret
 ");
-    assert!(msg.contains("zero"), "message was: {msg}");
+    assert!(msg.contains("`)` stands where a number goes"), "message was: {msg}");
 }
 
 /// GNU as wants a comma after the name ("expected comma after \"FOO\"").
@@ -362,7 +361,7 @@ ret
 fn equ_and_set_without_a_comma_name_the_form() {
     for directive in [".equ", ".set"] {
         let msg = assemble_err(&format!("{directive} FOO 5\n.text\n.global main\nmain:\nret\n"));
-        assert!(msg.contains(&format!("{directive} NAME, expression")), "message was: {msg}");
+        assert!(msg.contains(&format!("as in `{directive} FOO, 8`")), "message was: {msg}");
         assert!(msg.contains("line 1"), "message was: {msg}");
     }
 }
@@ -382,10 +381,8 @@ fn arch_names_other_than_armv8_a_are_refused() {
 /// ld throws `.note.GNU-stack` away, so GNU ld refuses to link a `main`
 /// written after the note ("defined in discarded section"). gcc writes the
 /// note last; a line after it that places bytes, defines a label or sets an
-/// equate is refused here until a section line ends the note.
-/// The joined files of a program reach the parser as one text, where GNU as
-/// starts each file in .text, so the message tells a helper file to open
-/// with its own section line.
+/// equate is refused here until a section line, or the program's next file,
+/// ends the note.
 #[test]
 fn code_after_the_gnu_stack_note_is_refused() {
     let msg = assemble_err(
@@ -394,7 +391,6 @@ fn code_after_the_gnu_stack_note_is_refused() {
     );
     assert!(msg.contains("line 5"), "message was: {msg}");
     assert!(msg.contains(".text"), "the message names the way out: {msg}");
-    assert!(msg.contains("each file"), "the message names the joined-file cause: {msg}");
 }
 
 /// A line that places nothing may follow the note: GNU as and ld build this
@@ -447,19 +443,14 @@ ret
 main:
 ret
 ");
-    assert!(msg.contains("after the closing"), "message was: {msg}");
+    assert!(msg.contains("is over at its `)`"), "message was: {msg}");
 }
 
 #[test]
-fn a_hash_comment_line_names_the_comment_characters() {
-    let msg = assemble_err(".text
-.global main
-main:
-# set up
-ret
-");
-    assert!(msg.contains("//"), "message was: {msg}");
-    assert!(msg.contains("line 4"), "message was: {msg}");
+fn a_hash_after_an_instruction_is_no_comment() {
+    // GNU as takes a `#` comment only where a statement could start.
+    let msg = assemble_err(".text\n.global main\nmain:\n# set up\nmov x0, 1 # one\nret\n");
+    assert!(msg.contains("line 5"), "message was: {msg}");
 }
 
 #[test]
@@ -532,7 +523,7 @@ main:
 ret
 ");
     assert!(msg.contains("`#`"), "message was: {msg}");
-    assert!(msg.contains("without the #"), "message was: {msg}");
+    assert!(msg.contains("without the `#`"), "message was: {msg}");
     assert!(!msg.contains("Hash"), "message was: {msg}");
     let msg = assemble_err(".data
 v: .word \"hi\"
@@ -542,7 +533,7 @@ main:
 ret
 ");
     assert!(msg.contains("string literal"), "message was: {msg}");
-    assert!(msg.contains(".asciz"), "message was: {msg}");
+    assert!(msg.contains("text goes under `.string`"), "message was: {msg}");
     assert!(!msg.contains("StringLit"), "message was: {msg}");
 }
 
@@ -656,6 +647,9 @@ fn symbol_plus_offset_resolves_into_the_middle_of_an_object() {
                adrp x5, .LC0+19-4\n\
                add  x5, x5, :lo12:.LC0+19-4\n\
                ldrb w6, [x1]\n\
+               adrp x7, .\n\
+               add  x7, x7, :lo12:.\n\
+               adr  x9, .\n\
                mov x8, 93\n\
                svc 0\n";
     let mut cpu = Cpu::new();
@@ -670,6 +664,7 @@ fn symbol_plus_offset_resolves_into_the_middle_of_an_object() {
     assert_eq!(cpu.regs.read_gpr(4, true), base + 19, "adr takes the addend too");
     assert_eq!(cpu.regs.read_gpr(5, true), base + 15, "a negative addend subtracts");
     assert_eq!(cpu.regs.read_gpr(6, false), 115, "index 19 of the string is 's'");
+    assert_eq!(cpu.regs.read_gpr(7, true) + 4, cpu.regs.read_gpr(9, true), "`.` is the line it stands on");
 }
 
 #[test]
@@ -1048,4 +1043,41 @@ fn a_brace_register_list_survives_the_frontend_and_runs() {
         b"a { not an operand } b\0".to_vec(),
         "a brace inside a .string must survive verbatim"
     );
+}
+
+/// The linker counts lines of m4's output, where a macro's body has a line
+/// for each of its own. A student sees the editor's: the line of the call for
+/// all that a call writes, and the line as typed below it.
+#[test]
+fn an_error_a_warning_and_the_line_map_have_the_editors_line_below_a_macro() {
+    // One call of three lines on line 6, so m4's output is two lines longer than the editor from there on.
+    let by_line = "define(three, `mov x0, 1\nmov x1, 2\nmov x2, 3')\n.text\n.global main\nmain: three\n";
+    // GNU m4's own order, which reads a call on to its `)`: this one is on lines 6 and 7.
+    let gnu = "define(three, `mov x0, $1\nmov x1, $2\nmov x2, 3')dnl\n.text\n.global main\nmain: three(1,\n2)\n";
+    for (program, last) in [(by_line, 6), (gnu, 7)] {
+        // What stands below the call, how many lines below it the error is, and words of it.
+        for (below, down, words) in [
+            ("b nowhere", 1, "nowhere"),
+            ("mov x0, nosuch", 1, "nosuch"),
+            ("lsl x0, x0, 99", 1, "99"),
+            ("nop\n.bogus 4", 2, ".bogus"),
+            (".word 1,,2", 1, "between two of the commas"),
+            ("nop\nmov x0, 10/N\nN = 0", 2, "division by zero"),
+            ("nop\nmain: ret", 2, "`main` first appears on line 6,"),
+            ("nop\nifelse(1, 1, nop)", 2, "ifelse"),
+            ("nop\ninclude(`x.s')", 2, "include"),
+            ("ret\n# 1 \"helper.s\"\nhelp: three(1, 2)\nb nowhere", 4, "nowhere"),
+        ] {
+            let refused = assemble_err(&format!("{program}{below}\n"));
+            assert!(refused.contains(&format!("line {}: ", last + down)) && refused.contains(words), "`{below}` below line {last}: {refused}");
+        }
+        // A line of the body has the line of its call.
+        let refused = assemble_err(&program.replace("mov x2, 3", "mov x2, nosuch"));
+        assert!(refused.contains("line 6: ") && refused.contains("nosuch"), "{refused}");
+        let warned: Vec<_> = lint(&format!("{program}nop\nmov x0, 1/0\n")).iter().map(|w| w.line).collect();
+        assert_eq!(warned, [last + 2]);
+        let image = assemble_hosted(&format!("{program}nop\nret\n"), &Cpu::new().host).unwrap();
+        let lines: Vec<_> = image.line_map.iter().map(|(_, line)| *line as usize).collect();
+        assert_eq!(lines, [6, 6, 6, last + 1, last + 2]);
+    }
 }

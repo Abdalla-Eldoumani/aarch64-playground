@@ -10,6 +10,7 @@ pub mod frontend;
 pub mod hosted;
 pub mod layout;
 pub mod memory;
+pub mod mistake;
 pub mod registers;
 pub mod snapshot;
 #[cfg(test)]
@@ -21,6 +22,8 @@ use serde::Serialize;
 
 #[allow(unused_imports)]
 use cpu::{Cpu, StepOutcome};
+use frontend::directives::{DIRECTIVES, DIRECTIVES_DETECTED_ANYWHERE};
+use frontend::m4::opens_with;
 
 /// Decide whether the source uses the hosted cpsc 355 feature set
 /// (sections, `.global main`, libc BLs, m4 defines). The bare-metal
@@ -28,7 +31,7 @@ use cpu::{Cpu, StepOutcome};
 /// path. Single source of truth: TypeScript callers go through the
 /// wasm-bindgen wrapper rather than maintaining their own list.
 pub fn detect_hosted_mode(source: &str) -> bool {
-    // Strip // and ; comments so fragments inside them don't trigger.
+    // Strip //, ; and # comments so fragments inside them don't trigger.
     let clean: String = source
         .lines()
         .map(|l| {
@@ -38,6 +41,7 @@ pub fn detect_hosted_mode(source: &str) -> bool {
             };
             match without_line_comment.find(';') {
                 Some(p) => &without_line_comment[..p],
+                None if l.trim_start().starts_with('#') => "",
                 None => without_line_comment,
             }
         })
@@ -49,11 +53,12 @@ pub fn detect_hosted_mode(source: &str) -> bool {
     // `.dword`, `.type` and `.size` are directives the parser understands,
     // and a file whose only directive is one of them would take the legacy
     // path. `define(` stays an extra term because m4 runs before the
-    // directives are parsed.
-    if crate::frontend::parser::DIRECTIVES
-        .iter()
-        .any(|directive| lower.contains(directive))
+    // directives are parsed. A row added since counts only as a statement:
+    // a bare program may have a label like `.end_loop`.
+    let (anywhere, as_statement) = DIRECTIVES.split_at(DIRECTIVES_DETECTED_ANYWHERE);
+    if anywhere.iter().any(|directive| lower.contains(directive))
         || lower.contains("define(")
+        || lower.lines().any(|line| as_statement.iter().any(|directive| opens_with(line, directive)))
     {
         return true;
     }
@@ -197,7 +202,8 @@ pub const CALL_ROW: usize = 13;
 /// The printf or scanf call the last step ran, as the call card's numbers:
 /// a header (kind, step, the branch that made the call, w0 as a signed
 /// number, whether the call stopped the program, rows, conversions, format
-/// bytes kept and in all, text bytes kept and in all), `CALL_ROW` numbers
+/// bytes kept (`CallRecord::fmt`) and in all, text bytes kept and in all),
+/// `CALL_ROW` numbers
 /// per row, then the format's bytes, the text's, and each row's label name
 /// followed, on a printf row, by the first `MAX_CALL_BYTES` its %s read
 /// (its `size` says how many it read).
@@ -416,12 +422,34 @@ struct HostCallJs {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 struct AssembleResultJs {
     success: bool,
+    /// The refusal as a terminal prints it, and its line: what `mistake` has
+    /// in parts.
     error: Option<String>,
     error_line: Option<usize>,
     instruction_count: usize,
+    mistake: Option<mistake::Mistake>,
+    /// The lines with a text after a `;` (`frontend::semicolons`), left out
+    /// when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    semicolons: Vec<u32>,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn assembled(instruction_count: usize) -> AssembleResultJs {
+    AssembleResultJs { success: true, instruction_count, ..Default::default() }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn refused(mistake: mistake::Mistake) -> AssembleResultJs {
+    AssembleResultJs {
+        error: Some(mistake.printed()),
+        error_line: Some(mistake.line),
+        mistake: Some(mistake),
+        ..Default::default()
+    }
 }
 
 /// The D view of the register file, as `get_fp_registers` hands it to
@@ -475,6 +503,12 @@ impl Emulator {
 
     /// Both load exports' one body, so a hosted change lands once.
     fn load(&mut self, source: &str, args: &[&str]) -> JsValue {
+        let mut result = self.build(source, args);
+        result.semicolons = frontend::semicolons::semicolons(source);
+        serde_wasm_bindgen::to_value(&result).unwrap()
+    }
+
+    fn build(&mut self, source: &str, args: &[&str]) -> AssembleResultJs {
         // Each assemble replaces the line map; clear it up front so a
         // failed assemble or the bare-metal path leaves it empty and the
         // web layer falls back to the legacy line-count heuristic.
@@ -489,33 +523,12 @@ impl Emulator {
                     match self.cpu.load_linked_image_with_args(&image, args) {
                         Ok(()) => {
                             self.frame_layout = frames::layout::frame_layout(source, &image, &self.cpu.mem);
-                            serde_wasm_bindgen::to_value(&AssembleResultJs {
-                                success: true,
-                                error: None,
-                                error_line: None,
-                                instruction_count: count,
-                            })
-                            .unwrap()
+                            assembled(count)
                         }
-                        Err(e) => serde_wasm_bindgen::to_value(&AssembleResultJs {
-                            success: false,
-                            error: Some(e.to_string()),
-                            error_line: None,
-                            instruction_count: 0,
-                        })
-                        .unwrap(),
+                        Err(e) => AssembleResultJs { error: Some(e.to_string()), ..Default::default() },
                     }
                 }
-                Err(e) => {
-                    let (line, message) = e.into_line_and_message();
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: false,
-                        error: Some(message),
-                        error_line: line,
-                        instruction_count: 0,
-                    })
-                    .unwrap()
-                }
+                Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
             }
         } else {
             match assembler::assemble_bare(source) {
@@ -523,32 +536,9 @@ impl Emulator {
                     let count = code.len();
                     self.cpu.reset();
                     self.cpu.load_program(&code);
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: true,
-                        error: None,
-                        error_line: None,
-                        instruction_count: count,
-                    }).unwrap()
+                    assembled(count)
                 }
-                Err(
-                    errors::EmuError::AssemblyError { line, message }
-                    | errors::EmuError::LinkError { line, message },
-                ) => {
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: false,
-                        error: Some(message),
-                        error_line: Some(line),
-                        instruction_count: 0,
-                    }).unwrap()
-                }
-                Err(e) => {
-                    serde_wasm_bindgen::to_value(&AssembleResultJs {
-                        success: false,
-                        error: Some(e.to_string()),
-                        error_line: None,
-                        instruction_count: 0,
-                    }).unwrap()
-                }
+                Err(e) => refused(mistake::read(source, &self.cpu.host, e)),
             }
         }
     }
@@ -566,10 +556,9 @@ impl Emulator {
             return self.line_map.chunks_exact(2).last().map(|pair| pair[1]);
         }
         let target = self.cpu.host.call_site(pc, self.cpu.regs.read_gpr(30, true)) as u32;
-        self.line_map
-            .chunks_exact(2)
-            .find(|pair| pair[0] == target)
-            .map(|pair| pair[1])
+        let line = |pc: u32| self.line_map.chunks_exact(2).find(|pair| pair[0] == pc).map(|pair| pair[1]);
+        // A jump out of the program is the work of the `ret` or `br` it ran last.
+        line(target).or_else(|| line(self.cpu.last_program_pc() as u32))
     }
 
     /// Execute one instruction.
@@ -751,6 +740,13 @@ impl Emulator {
         self.cpu.regs.read_gpr(index, true)
     }
 
+    /// Set a general-purpose register (0-30) before a run. The loader leaves
+    /// x19 to x28 at 0, where a register put back from the wrong place looks
+    /// kept: the practice checker runs once more with a value in each.
+    pub fn set_register(&mut self, index: u8, value: u64) {
+        self.cpu.regs.write_gpr(index, true, value);
+    }
+
     /// Read the stack pointer.
     pub fn get_sp(&self) -> u64 {
         self.cpu.regs.read_sp()
@@ -857,10 +853,10 @@ impl Emulator {
     /// GNU m4 does, so `gcc file.s` names the lines the server's gcc names.
     /// Returns `{ success, text?, error?, error_line? }`.
     pub fn m4_expand(&self, source: &str) -> JsValue {
-        match frontend::m4::expand(source) {
-            Ok(expanded) => serde_wasm_bindgen::to_value(&M4ResultJs {
+        match frontend::semicolons::m4_text(source) {
+            Ok(text) => serde_wasm_bindgen::to_value(&M4ResultJs {
                 success: true,
-                text: Some(expanded.text),
+                text: Some(text),
                 error: None,
                 error_line: None,
             })
@@ -1302,11 +1298,26 @@ mod hosted_mode_tests {
         assert!(detect_hosted_mode(".size main, 4\n"));
         // And the whole table, so a directive added later cannot be
         // recognized by the parser and missed by detection.
-        for directive in crate::frontend::parser::DIRECTIVES {
+        for directive in crate::DIRECTIVES {
             assert!(
                 detect_hosted_mode(&format!("{directive} 1\n")),
                 "`{directive}` must detect as hosted"
             );
+        }
+    }
+
+    #[test]
+    fn a_label_that_only_starts_like_a_new_directive_keeps_a_bare_program_bare() {
+        for bare in [
+            "_start: mov x0, 1\nb .end_loop\n.end_loop: svc 0\n",
+            "_start: mov x0, 1\n.end: svc 0\n",
+            "_start: b .interval\n.interval: svc 0\n",
+            "# .data and .global main\n_start: svc 0\n",
+        ] {
+            assert!(!detect_hosted_mode(bare), "{bare}");
+        }
+        for hosted in ["_start: svc 0\n.end\n", "_start: .long 0xd4000001\n", "\t.extern printf\n_start: svc 0\n"] {
+            assert!(detect_hosted_mode(hosted), "{hosted}");
         }
     }
 

@@ -1,5 +1,11 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dispatchCommand, fitTable, parseCommandLine, type DispatchContext, type GdbBuild } from "@/lib/terminal/dispatch";
+
+const { Emulator } = createRequire(import.meta.url)(
+  path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
+) as typeof import("@/lib/wasm-node/aarch64_emulator");
 
 describe("parseCommandLine", () => {
   it("splits cmd and args on whitespace", () => {
@@ -385,6 +391,18 @@ describe("the course toolchain", () => {
     expect(executables.size).toBe(0);
   });
 
+  it("gcc prints the warning for a text after a `;` under its own messages", async () => {
+    const note = "Line 1: the text after ; is only a comment here";
+    const said = "p.s: line 1: the text after ; is only a comment here";
+    for (const [errors, status, lines] of [[[], "ok", [said]], [["line 2: no"], "err", ["p.s: line 2: no", said]]] as const) {
+      const ctx = makeCtx({
+        readVfs: () => "nop ; one\n",
+        assembleSource: async () => ({ success: errors.length === 0, errors: [...errors], note }),
+      });
+      expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
+    }
+  });
+
   it("gcc defaults the output name to a.out", async () => {
     const executables = new Map<string, string>();
     const ctx = makeCtx({
@@ -443,6 +461,74 @@ describe("file command chains over one VFS", () => {
     expect(r.status).toBe("err");
     expect(r.lines[0]).toBe("mv: 'a.txt' and 'a.txt' are the same file");
     expect(files.get("a.txt")).toBe("body");
+  });
+
+  it("./out.txt is out.txt, the name a program's ./out.txt is kept under", async () => {
+    const { ctx, files } = vfsCtx({ "out.txt": "3 rows", "./old.txt": "kept" });
+    expect((await dispatchCommand("cat ./out.txt", ctx)).lines).toEqual(["3 rows"]);
+    expect((await dispatchCommand("mv ./out.txt out.txt", ctx)).status).toBe("err");
+    expect((await dispatchCommand("cp ./out.txt ./old.txt", ctx)).status).toBe("ok");
+    expect(files.get("./old.txt")).toBe("3 rows");
+    const run = vi.fn(async () => ({ stdout: "4 rows", stderr: "", exitCode: 0 }));
+    await dispatchCommand("./program ./out.txt < ./out.txt > ./out.txt", { ...ctx, runProgram: run });
+    expect(run).toHaveBeenCalledWith(["./program", "./out.txt"], "3 rows", undefined);
+    expect(files.get("out.txt")).toBe("4 rows");
+    expect((await dispatchCommand("rm ./out.txt", ctx)).status).toBe("ok");
+    expect([...files.keys()]).toEqual(["./old.txt"]);
+  });
+
+  it("a file made as ./a.txt is a.txt to every later command", async () => {
+    const { ctx, files } = vfsCtx({}, { runProgram: async () => ({ stdout: "4 rows", stderr: "", exitCode: 0 }) });
+    await dispatchCommand("./program > ./a.txt", ctx);
+    expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["4 rows"]);
+    expect((await dispatchCommand("ls", ctx)).lines).toEqual(["a.txt"]);
+    await dispatchCommand("mv a.txt ./b.txt", ctx);
+    expect([...files.keys()]).toEqual(["b.txt"]);
+  });
+
+  it("cat a.txt reads what a program wrote to a.txt after cp x.txt ./a.txt", async () => {
+    const machine = new Emulator();
+    const staged = new Map<string, string>();
+    const upload = (body: string, name: string) => machine.upload_vfs_file(name, new TextEncoder().encode(body));
+    const ctx = makeCtx({
+      listVfs: () => machine.list_vfs_files(),
+      readVfs: (p) => (machine.list_vfs_files().includes(p) ? new TextDecoder().decode(machine.read_vfs_file(p)) : undefined),
+      writeVfs: (p, b) => {
+        staged.set(p, b);
+        upload(b, p);
+      },
+      // As the pane does, a run starts the machine again and puts the pane's files back.
+      runProgram: async () => {
+        machine.assemble_and_load(`        .data
+name:   .string "a.txt"
+text:   .ascii  "new"
+        .text
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =name
+        mov     w2, 01101               // O_WRONLY | O_CREAT | O_TRUNC
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =text
+        mov     x2, 3
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        mov     x8, 93
+        svc     0
+`);
+        staged.forEach(upload);
+        machine.run_until_break(1000);
+        return { stdout: "", stderr: "", exitCode: 0 };
+      },
+    });
+    ctx.writeVfs("x.txt", "old");
+    await dispatchCommand("cp x.txt ./a.txt", ctx);
+    await dispatchCommand("./program", ctx);
+    expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["new"]);
+    expect((await dispatchCommand("cat ./a.txt", ctx)).lines).toEqual(["new"]);
   });
 
   it("rm on a missing file reports an error", async () => {
@@ -757,6 +843,41 @@ describe("toolchain edges", () => {
     const r = await dispatchCommand("as", makeCtx());
     expect(r.status).toBe("err");
     expect(r.lines[0]).toBe("as: no input files");
+  });
+
+  it.each([
+    ["gcc x.s -o ./x3", "x3", "./x3"],
+    ["gcc x.s -o ././x3", "x3", "./x3"],
+    ["gcc x.s -o ./x3", "x3", "././x3"],
+    ["gcc x.s -o x3", "x3", ".//x3"],
+    ["as x.s -o ./x3", "x3", "./x3"],
+    ["gcc -o ./x3 ./x.s", "x3", "./x3"],
+    ["gcc x.s -o x3", "x3", "./x3"],
+    ["gcc x.s -ox3", "a.out", "./a.out"],
+    ["gcc x.s", "a.out", "./a.out"],
+    ["gcc x.s -o", "a.out", "./a.out"],
+    ["gcc x.s -o x.s", "x.s", "./x.s"],
+    ["gcc x.s -o bin/x3", "bin/x3", "./bin/x3"],
+    ["gcc x.s -o ../x3", "../x3", "./../x3"],
+  ])("%s builds %s, which %s runs", async (line, name, run) => {
+    const { ctx, files } = vfsCtx({ "x.s": "ret\n" }, { runSource: async (source) => ({ stdout: source, stderr: "", exitCode: 0 }) });
+    expect(await dispatchCommand(line, ctx)).toEqual({ status: "ok", lines: [] });
+    expect([...ctx.executables.keys()]).toEqual([name]);
+    expect((await dispatchCommand(run, ctx)).lines).toEqual(["ret", "[exit 0]"]);
+    expect([...files]).toEqual([["x.s", "ret\n"]]);
+  });
+
+  it("gcc -o ./x3 builds x3 beside a file saved earlier as ./x3", async () => {
+    const { ctx, files } = vfsCtx({ "x.s": "ret\n", "./x3": "kept" });
+    await dispatchCommand("gcc x.s -o ./x3", ctx);
+    expect((await dispatchCommand("./x3", ctx)).lines).toEqual(["[exit 0]"]);
+    expect(files.get("./x3")).toBe("kept");
+  });
+
+  it("././program is ./program, the editor's program", async () => {
+    const runProgram = vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+    expect((await dispatchCommand("././program 5", makeCtx({ runProgram }))).status).toBe("ok");
+    expect(runProgram).toHaveBeenCalledWith(["./program", "5"], undefined, undefined);
   });
 
   it("gcc rejects more than one input file", async () => {

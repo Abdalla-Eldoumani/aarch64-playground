@@ -11,8 +11,10 @@ import {
 import type { RegView, StepGoal } from "@/lib/emulator/emulator-state";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
+import type { SavedProgram } from "@/lib/playground/auto-save";
 import type { WalkCommand, WalkState } from "@/lib/playground/use-autoplay";
 import type { Action } from "@/lib/playground/commands";
+import { answerPress, takeEarlyPresses } from "@/lib/playground/early-press";
 import type { SourceFile } from "@/components/playground/MultiFileTabs";
 import { EmbeddableCore } from "@/components/playground/EmbeddableCore";
 
@@ -93,6 +95,10 @@ export type EmbeddablePlaygroundProps = {
   /** Extra files a share-link boot carried. Defined (even empty) means
    *  "replace the persisted files strip"; undefined leaves it alone. */
   startFiles?: SourceFile[];
+  /** Full chrome: the saved program as the host read it when it chose
+   *  `startSource`. Read again here, it could be one that another window has
+   *  saved since. */
+  startSaved?: SavedProgram;
   startArgs?: string;
   startStdin?: string;
   startCursor?: { line: number; column: number };
@@ -137,12 +143,17 @@ export type EmbeddablePlaygroundProps = {
    *  use what it holds; Check always uses `startArgs`. */
   showArgs?: boolean;
   onStateChange?: (state: EmbeddableState) => void;
-  /** Every editor buffer value, including the first. The practice checker
-   *  persists the student's work from here; nothing else listens. */
-  onSourceChange?: (source: string) => void;
+  /** Every editor buffer value, including the first, and whether the student
+   *  typed it. The practice checker persists the student's work from here;
+   *  nothing else listens. */
+  onSourceChange?: (source: string, typed: boolean) => void;
   /** Checker's Check button: gets the machine state after a run of the
    *  current source. */
   onCheck?: (state: EmbeddableState) => void;
+  /** Checker only: the registers (19 to 28) the last check found the whole
+   *  program sharing. The console and the stack view then keep back their
+   *  note that a call should have put one back. */
+  sharedRegisters?: readonly number[];
   // Page-chrome hooks: the host renders these modals and owns the theme;
   // the component's full-chrome header triggers them so there is no
   // duplicated palette / share / theme logic.
@@ -175,6 +186,15 @@ export const EmbeddablePlayground = forwardRef<
   // A click, a tap, a key, or focus is a user asking for the machine now. The
   // controls stay mounted through it, so the press itself still lands.
   const engage = useCallback(() => setEngaged(true), []);
+
+  // After the current task: a press that lands while React is still starting
+  // is one React goes on to answer itself, and that must not count twice.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      if (wrapperRef.current) for (const button of takeEarlyPresses(wrapperRef.current)) button.click();
+    });
+    return () => clearTimeout(id);
+  }, []);
 
   // An autoplay frame keeps its scroll boxes out of the reader's way until the
   // reader reaches in with a click, a tap, or focus (globals.css,
@@ -303,6 +323,8 @@ export const EmbeddablePlayground = forwardRef<
       ref={wrapperRef}
       data-embed={chrome === "embed" ? "1" : undefined}
       data-hands-off={handsOff || undefined}
+      data-asleep=""
+      onClickCapture={answerPress}
       className={joinClasses("flex flex-col flex-1 min-h-0", className)}
     >
       <EmbeddableCore {...props} engaged={engaged} registerHandle={registerHandle} frameRef={wrapperRef} />

@@ -2,9 +2,11 @@
 
 import MonacoEditor, { type OnMount } from "@monaco-editor/react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
+import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
@@ -13,7 +15,13 @@ import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/compone
 
 interface EditorProps {
   value: string;
-  onChange: (value: string) => void;
+  /** Which file `value` is, for a surface that shows several in turn: each
+   *  path has an undo list of its own. */
+  path?: string;
+  /** `typed` marks an edit made in the editor: a key, a paste, an undo, a
+   *  completion. A file dropped on it, or a value set on it, is not one.
+   *  `undone` says it was an undo, which can reach back past a load. */
+  onChange: (value: string, typed?: boolean, undone?: boolean) => void;
   currentLine: number | null;
   /** The pc is inside a libc call and `currentLine` is the call site, so the
    *  marker goes quieter: three steps inside printf should not read as three
@@ -26,11 +34,17 @@ interface EditorProps {
    *  rendered as Monaco WARNING markers (yellow squiggles with the remedy in
    *  the hover). */
   lintWarnings?: LintWarning[];
+  /** The texts after a `;` the last assemble found in this file, marked as
+   *  the lint's warnings are. */
+  semicolons?: FileMarks;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   /** Format-source command bound to Ctrl+Shift+F inside Monaco. The
    *  parent owns the formatter implementation so the keybinding and
    *  the command-palette entry share one code path. */
   onFormat?: () => void;
+  /** Takes a file dropped here, for a surface that opens it as a program;
+   *  without it the file replaces the text. */
+  onDropFile?: (text: string, name: string) => void;
   /** When true the surface rejects input: Monaco and the phone fallback
    *  both become read-only (embed and checker snapshots). */
   readOnly?: boolean;
@@ -75,13 +89,16 @@ function wantsTouchEditor(): boolean {
 
 export function Editor({
   value,
+  path,
   onChange,
+  onDropFile,
   currentLine,
   currentLineInCall = false,
   breakpoints,
   onToggleBreakpoint,
   assemblyErrors,
   lintWarnings = [],
+  semicolons,
   onCursorChange,
   onFormat,
   readOnly,
@@ -92,6 +109,9 @@ export function Editor({
 }: EditorProps) {
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
+  // Before each path: the editor's own memory of a path (its caret, its scroll)
+  // outlives the page, and must not meet the next visit's file of that name.
+  const [mount] = useState(() => `editor-${Date.now()}`);
   const decorationsRef = useRef<string[]>([]);
   // Lint markers live in Monaco's marker system (owner "lint"), separate
   // from the decoration pipeline: markers give the yellow squiggle, the
@@ -120,7 +140,46 @@ export function Editor({
   useEffect(() => {
     lintRef.current = wordLint(lintWarnings);
     applyLint();
-  }, [lintWarnings, applyLint]);
+  }, [lintWarnings, applyLint, path]);
+  // Placed again at each edit, so a mark is gone once its line is mended.
+  const hadSemicolonsRef = useRef(false);
+  const applySemicolonsRef = useRef(() => {});
+  const underErrorRef = useRef<string[]>([]);
+  useEffect(() => {
+    hadSemicolonsRef.current ||= semicolons !== undefined;
+    applySemicolonsRef.current = () => {
+      const monaco = monacoRef.current;
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!hadSemicolonsRef.current || !monaco || !editor || !model) return;
+      const place = (marks: Mark[] = []) =>
+        semicolons && marks.length > 0 ? marksNow({ ...semicolons, marks }, value) : [];
+      const isError = (mark: Mark) =>
+        assemblyErrors.some((err) => err.line === mark.line && err.mistake?.column === mark.column);
+      monaco.editor.setModelMarkers(
+        model,
+        "semicolon",
+        place(semicolons?.marks.filter((mark) => !isError(mark))).map(({ line, column, end }) => ({
+          severity: monaco.MarkerSeverity.Warning,
+          message: SEMICOLON,
+          startLineNumber: line,
+          startColumn: column,
+          endLineNumber: line,
+          endColumn: end,
+        })),
+      );
+      // Monaco shows a marker's card above the error's. So where the `;` is the
+      // word at fault, the text behind it is drawn as a warning and is no marker.
+      underErrorRef.current = editor.deltaDecorations(
+        underErrorRef.current,
+        place(semicolons?.marks.filter(isError)).map(({ line, column, end }) => ({
+          range: new monaco.Range(line, column + 1, line, end),
+          options: { className: "squiggly-warning", hoverMessage: { value: SEMICOLON } },
+        })),
+      );
+    };
+    applySemicolonsRef.current();
+  }, [semicolons, assemblyErrors, value, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
@@ -176,7 +235,7 @@ export function Editor({
   // change that would push the buffer over MAX_SOURCE_BYTES is rejected and
   // the last in-bounds buffer is kept.
   const handleChange = useCallback(
-    (next: string) => {
+    (next: string, typed?: boolean, undone?: boolean) => {
       const error = validateSource(next);
       if (error) {
         toast.error(error);
@@ -185,7 +244,7 @@ export function Editor({
         console.warn(`rejected over-cap source: ${error}`);
         return;
       }
-      onChange(next);
+      onChange(next, typed, undone);
     },
     [onChange, toast],
   );
@@ -242,6 +301,14 @@ export function Editor({
           hoverMessage: { value: errorHoverMarkdown(err.message, err.card), isTrusted: false },
         },
       });
+      // The word at fault, underlined as Monaco draws an error.
+      if (err.mistake?.length) {
+        const { column, length } = err.mistake;
+        decorations.push({
+          range: new monaco.Range(err.line, column, err.line, column + length),
+          options: { className: "squiggly-error" },
+        });
+      }
     }
 
     decorationsRef.current = editor.deltaDecorations(
@@ -253,7 +320,20 @@ export function Editor({
   useEffect(() => {
     updateDecorationsRef.current = updateDecorations;
     updateDecorations();
-  }, [updateDecorations]);
+  }, [updateDecorations, path]);
+  // A file that was changed while another one was open: the wrapper hands its
+  // text over only when `value` changes, which two files with the same text
+  // never do, and then the old text would stay on screen.
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+  useEffect(() => {
+    const model = editorRef.current?.getModel();
+    if (!model) return;
+    const text = valueRef.current.replace(/\r\n?/g, "\n");
+    if (model.getValue(monacoRef.current?.editor.EndOfLinePreference.LF) !== text) model.setValue(text);
+  }, [path]);
 
   // Jump-to-error: reveal, place the cursor, and focus so the student
   // lands on the offending line instead of hunting for it. A request made
@@ -356,6 +436,13 @@ export function Editor({
       editor.addCommand(monaco.KeyCode.F9, toggleAtCaret);
       editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.F8, toggleAtCaret);
 
+      // The wrapper disposes only the file on screen.
+      editor.onDidDispose(() => {
+        for (const model of monaco.editor.getModels()) {
+          if (model.uri.path.startsWith(`/${mount}/`)) model.dispose();
+        }
+      });
+
       // On coarse pointers, the breakpoint gesture is a single tap on the glyph
       // margin. The CSS below widens that margin to 32px so a fingertip lands
       // reliably. An anywhere-on-line long-press would fight text selection.
@@ -380,9 +467,10 @@ export function Editor({
       // editor loaded would otherwise mark and reveal nothing.
       updateDecorationsRef.current();
       applyLint();
+      applySemicolonsRef.current();
       applyFocusRequest();
     },
-    [applyLint, applyFocusRequest]
+    [applyLint, applyFocusRequest, mount]
   );
 
   const onDrop = useCallback(
@@ -409,19 +497,21 @@ export function Editor({
       }
       file
         .text()
-        .then((text) => handleChange(text))
+        .then((text) =>
+          onDropFile && validateSource(text) === null ? onDropFile(text, file.name) : handleChange(text),
+        )
         .catch(() => {
           toast.error("could not read the dropped file. drop it again, or paste its contents into the editor");
         });
     },
-    [handleChange, toast],
+    [handleChange, onDropFile, toast],
   );
 
   if (fallback) {
     return (
       <TouchEditor
         value={value}
-        onChange={handleChange}
+        onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
         currentLineInCall={currentLineInCall}
         breakpoints={breakpoints}
@@ -466,7 +556,10 @@ export function Editor({
           language="arm64"
           theme="arm64-dark"
           value={value}
-          onChange={(v) => handleChange(v ?? "")}
+          path={path && `${mount}/${path}`}
+          // Committed at once: a render that lands a key late hands the editor
+          // its older text back, which drops the keys typed since.
+          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush, e.isUndoing))}
           onMount={handleMount}
           options={{
             // 16px font on mobile kills iOS's focus-zoom behavior; keep
@@ -503,6 +596,10 @@ export function Editor({
             // who wants more contrast. On, Monaco re-checks forced colours at
             // every options update and can swap that theme for its stock one.
             autoDetectHighContrast: false,
+            // The suggestion list opens on Ctrl+Space and not by itself: open,
+            // it takes the Tab and arrow keys from someone who is just typing.
+            quickSuggestions: false,
+            suggestOnTriggerCharacters: false,
             // Enter always ends the line. With the stock setting, `mov x0, x1`
             // then Enter accepted `x1` from the open list and the next
             // instruction landed on the same line.

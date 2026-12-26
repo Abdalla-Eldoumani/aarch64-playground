@@ -2,6 +2,7 @@
 // error or the pc on a combined line lands on the right file and line.
 
 import { describe, expect, it } from "vitest";
+import joinedLesson from "@/content/lessons/separate-compilation.json";
 import {
   MAIN_FILE,
   combineSources,
@@ -10,6 +11,7 @@ import {
   definesMain,
   errorWithLocation,
   fileNameShapeError,
+  placeLines,
   resolveLine,
   sameWorkspace,
   validateFileName,
@@ -32,15 +34,25 @@ describe("combineSources", () => {
       "line a",
       "line b",
       "line c",
-      "// ---- helpers.asm ----",
+      '# 1 "helpers.asm"',
       "h1",
       "h2",
-      "// ---- data.asm ----",
+      '# 1 "data.asm"',
       "d1",
       "d2",
       "d3",
     ]);
   });
+});
+
+// The lesson on programs in several files shows the joined text, and names
+// the line between the files in its prose.
+it("is what the separate compilation lesson shows", () => {
+  const [, line] = combineSources("", [{ name: "clamp.asm", body: "" }]).split("\n");
+  const prose = joinedLesson.body.map((block) => block.markdown ?? "").join("\n");
+  const editors = joinedLesson.body.map((block) => block.starter ?? "").join("\n");
+  expect(prose).toContain(`above the line \`${line}\` is \`main.asm\``);
+  expect(editors.split("\n").filter((text) => text === line)).toHaveLength(1);
 });
 
 describe("resolveLine", () => {
@@ -152,7 +164,7 @@ describe("validateFileName", () => {
   });
 
   it("refuses a name that would write its own line into the combined source", () => {
-    // combineSources puts the name inside a `// ---- name ----` marker, so
+    // combineSources puts the name inside a `# 1 "name"` marker, so
     // everything after a newline in it is assembled as program text.
     expect(validateFileName("helpers.s\n.global main\nmain:", files)).toBe(
       "file names may use letters, digits, dot, dash, and underscore only",
@@ -227,11 +239,16 @@ describe("errorWithLocation", () => {
   });
 
   it("places where a duplicate label first appears", () => {
-    const message =
-      "symbol `main' is already defined\n`main:` first appears on line 2: give this one a different name";
+    const message = placeLines("`main` first appears on line 2, and a name stands for one line", { main: MAIN, extras: EXTRAS });
     expect(errorWithLocation(message, { line: 8, message }, MAIN, EXTRAS)).toBe(
-      "data.asm line 1: symbol `main' is already defined\n`main:` first appears on main.asm line 2: give this one a different name",
+      "data.asm line 1: `main` first appears on main.asm line 2, and a name stands for one line",
     );
+  });
+
+  it("places every line a refusal names, in a program of one file by its number alone", () => {
+    const asked = "Did you mean `d1`, on line 8, or `h2`, on line 6?";
+    expect(placeLines(asked, { main: MAIN, extras: EXTRAS })).toBe("Did you mean `d1`, on data.asm line 1, or `h2`, on helpers.asm line 2?");
+    expect(placeLines(asked, { main: MAIN, extras: [] })).toBe(asked);
   });
 
   it("leaves an error alone that the located one does not describe", () => {

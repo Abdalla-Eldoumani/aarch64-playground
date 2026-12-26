@@ -3,14 +3,7 @@ import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
-import type { ExternalCall, RunGoal } from "@/lib/worker/protocol";
-
-export interface AssembleResult {
-  success: boolean;
-  error: string | null;
-  error_line: number | null;
-  instruction_count: number;
-}
+import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
 
 export type StepOutcome =
   | "advance"
@@ -68,12 +61,12 @@ export class EmulatorInstance {
     this.inner = inner;
   }
 
-  assembleAndLoad(source: string): AssembleResult {
-    return this.inner.assemble_and_load(source) as AssembleResult;
+  assembleAndLoad(source: string): AssembleResultPayload {
+    return this.inner.assemble_and_load(source) as AssembleResultPayload;
   }
 
-  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResult {
-    return this.inner.assemble_and_load_with_args(source, args) as AssembleResult;
+  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResultPayload {
+    return this.inner.assemble_and_load_with_args(source, args) as AssembleResultPayload;
   }
 
   step(): StepResult {
@@ -302,6 +295,10 @@ export class EmulatorInstance {
     return formatWord64(this.inner.get_register(index));
   }
 
+  setRegister(index: number, value: bigint): void {
+    this.inner.set_register(index, value);
+  }
+
   getSp(): string {
     return formatWord64(this.inner.get_sp());
   }
@@ -440,6 +437,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports {
   reset(): void;
   get_pc(): bigint;
   get_register(index: number): bigint;
+  set_register(index: number, value: bigint): void;
   get_sp(): bigint;
   get_nzcv(): number;
   get_all_registers(): unknown;

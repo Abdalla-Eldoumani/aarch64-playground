@@ -6,35 +6,11 @@
  * instructions.
  */
 
+import { withoutComment } from "@/lib/asm/without-comment";
+
 const INSTRUCTION_INDENT = "        "; // 8 spaces
 const MNEMONIC_WIDTH = 8; // chars including trailing whitespace
 const COMMENT_COLUMN = 40;
-
-function splitOffComment(line: string): { code: string; comment: string | null } {
-  // Strip a trailing line comment without disturbing comments inside
-  // string literals. Course programs only use `//` and `;` as comment
-  // markers.
-  let inString = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === "\\" && inString) {
-      i++; // skip escape
-      continue;
-    }
-    if (c === '"') {
-      inString = !inString;
-      continue;
-    }
-    if (inString) continue;
-    if (c === "/" && line[i + 1] === "/") {
-      return { code: line.slice(0, i), comment: line.slice(i) };
-    }
-    if (c === ";") {
-      return { code: line.slice(0, i), comment: line.slice(i) };
-    }
-  }
-  return { code: line, comment: null };
-}
 
 type CodeShape =
   | { kind: "blank" }
@@ -176,7 +152,8 @@ export function formatAsm(source: string, defined?: Set<string>): string {
       out.push("");
       continue;
     }
-    const { code, comment } = splitOffComment(raw);
+    const code = withoutComment(raw);
+    const comment = code === raw ? null : raw.slice(code.length);
     const cls = classifyCode(code);
     if (cls.kind === "blank") {
       // Pure comment line: leave the original whitespace and comment.

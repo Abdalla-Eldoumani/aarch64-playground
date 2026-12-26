@@ -136,8 +136,8 @@ fn fp_ftype(width: FpWidth, ln: usize) -> Result<u32, EmuError> {
         other => asm_err(
             ln,
             &format!(
-                "a {} register has no scalar floating-point form here: this \
-                 instruction takes s or d registers",
+                "selected processor does not support {ECHO}\n{} registers go in no arithmetic: this instruction \
+                 takes s or d registers, and `fcvt` turns one into the other",
                 other.letter()
             ),
         ),
@@ -165,7 +165,7 @@ pub(super) fn require_same_fp_width(name: &str, widths: &[FpWidth], ln: usize) -
 /// bits 14:10, which is what makes the operand order worth its own test.
 pub(super) fn encode_fp_mul_add(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, o1, o0, _)) = FP_MUL_ADD_OPS.iter().find(|(mn, _, _, _)| *mn == name) else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     if ops.len() != 4 {
         return asm_err(ln, &format!("{name} requires 4 operands: {name} fd, fn, fm, fa"));
@@ -211,7 +211,7 @@ pub(super) fn encode_fcsel(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 /// opcode comes from the shared row rather than a number spelled beside it.
 pub(super) fn encode_fp_binary(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, opcode, _)) = FP_BINARY_OPS.iter().find(|(mn, _, _)| *mn == name) else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     let opcode = u32::from(*opcode);
     if ops.len() != 3 {
@@ -230,6 +230,27 @@ pub(super) fn encode_fp_binary(ops: &[&str], name: &str, ln: usize) -> Result<u3
         | (fd as u32))
 }
 
+/// The 8-bit form of a number fmov can hold. 256 candidates; exact bit match
+/// is the correctness test. Every VFP immediate is exact in f32, so one f64
+/// table serves S too.
+pub(super) fn fmov_imm8(value: f64) -> Option<u8> {
+    (0..=255).find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits())
+}
+
+/// A float operand as GAS reads one: `2.0`, `.5`, `2.` or `20e-1`, after an
+/// optional `#` and a sign that may stand apart (`- 2.0`). `None` when the
+/// operand does not open like a number.
+pub(super) fn float_operand(op: &str, ln: usize) -> Option<Result<f64, EmuError>> {
+    let text = op.trim();
+    let signed = text.strip_prefix('#').unwrap_or(text).trim_start();
+    let number = signed.strip_prefix(['-', '+']).unwrap_or(signed).trim_start();
+    signed.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')).then(|| {
+        let value = number.parse::<f64>().ok().filter(|_| !number.starts_with(['-', '+']));
+        let value = if signed.starts_with('-') { value.map(|v| -v) } else { value };
+        value.ok_or_else(|| asm_error(ln, &format!("cannot parse '{text}' as a floating-point number")))
+    })
+}
+
 pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     if ops.len() != 2 {
         return asm_err(ln, "fmov requires 2 operands");
@@ -237,14 +258,8 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // An arrangement in the destination and a float in the source is the
     // vector immediate; a lane anywhere else is the upper-lane move.
     if let Some(d) = parse_vec_operand(ops[0]).filter(|reg| reg.lane.is_none()) {
-        let source = ops[1].trim();
-        let literal = source.strip_prefix('#').unwrap_or(source);
-        if literal
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.')
-        {
-            return encode_simd_fmov_imm(&d, literal, ln);
+        if let Some(value) = float_operand(ops[1], ln) {
+            return encode_simd_fmov_imm(&d, value?, ops[1], ln);
         }
     }
     if ops.iter().any(|o| parse_vec_operand(o).is_some()) {
@@ -253,9 +268,6 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // General destination is the FP -> GP direction: `fmov x0, d0`,
     // `fmov w0, s0`. Raw bits move; no conversion.
     if let Ok((rd, sf)) = parse_register(ops[0], ln) {
-        if ops[0].trim().eq_ignore_ascii_case("sp") {
-            return asm_err(ln, "fmov cannot target sp");
-        }
         let FpReg { idx: fn_, width: wn } = parse_fp_register(ops[1], ln).map_err(|_| {
             asm_error(
                 ln,
@@ -271,22 +283,8 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     // rather than a register. Only the 8-bit VFP immediates encode;
     // everything else points the student at the data-section fallback.
     let op2 = ops[1].trim();
-    let imm_text = op2.strip_prefix('#').unwrap_or(op2);
-    if !imm_text.is_empty()
-        && imm_text
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit() || c == '-' || c == '+' || c == '.')
-    {
-        let value: f64 = imm_text.parse().map_err(|_| {
-            asm_error(ln, &format!("cannot parse '{op2}' as an FMOV float immediate"))
-        })?;
-        // 256 candidates; exact bit match is the correctness test. Every
-        // VFP immediate is exact in f32, so one f64 table serves S too.
-        let imm8 = (0u16..=255)
-            .map(|c| c as u8)
-            .find(|&c| crate::decoder::expand_fmov_imm8(c) == value.to_bits());
-        let Some(imm8) = imm8 else {
+    if let Some(value) = float_operand(op2, ln) {
+        let Some(imm8) = fmov_imm8(value?) else {
             let fallback = if wd == FpWidth::D { ".double" } else { ".float" };
             return asm_err(
                 ln,
@@ -301,9 +299,6 @@ pub(super) fn encode_fmov(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 
     // General source is the GP -> FP direction: `fmov d0, x0`, `fmov s0, w0`.
     if let Ok((rn, sf)) = parse_register(ops[1], ln) {
-        if ops[1].trim().eq_ignore_ascii_case("sp") {
-            return asm_err(ln, "fmov cannot read sp");
-        }
         return encode_fmov_general(rn, sf, wd, fd, true, ln);
     }
 
@@ -351,7 +346,7 @@ fn encode_fmov_general(
 /// the key into `FP_UNARY_OPS`.
 pub(super) fn encode_fp_unary(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, opcode, _)) = FP_UNARY_OPS.iter().find(|(mn, _, _)| *mn == name) else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     let opcode = u32::from(*opcode);
     if ops.len() != 2 {
@@ -363,7 +358,7 @@ pub(super) fn encode_fp_unary(ops: &[&str], name: &str, ln: usize) -> Result<u32
     Ok(0x1E20_4000 | fp_ftype(width, ln)? | (opcode << 15) | ((fn_ as u32) << 5) | (fd as u32))
 }
 
-/// FCVT converts between the S and D views: `fcvt d0, s1` widens (exact),
+/// FCVT converts between the H, S and D views: `fcvt d0, s1` widens (exact),
 /// `fcvt s0, d1` narrows (rounds). The ftype field names the SOURCE width
 /// and the opcode's low bits name the destination width.
 pub(super) fn encode_fcvt(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
@@ -372,15 +367,23 @@ pub(super) fn encode_fcvt(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     }
     let FpReg { idx: fd, width: wd } = parse_fp_register(ops[0], ln)?;
     let FpReg { idx: fn_, width: wn } = parse_fp_register(ops[1], ln)?;
-    if wd == wn {
-        return asm_err(
-            ln,
-            "fcvt converts between widths: one operand must be an S register and the other a D register (use fmov to copy at the same width)",
-        );
-    }
     // 1-source with opcode 0b0001 followed by dest-type; ftype = source width.
-    let opcode: u32 = if wd == FpWidth::D { 0b000101 } else { 0b000100 };
-    Ok(0x1E20_4000 | fp_ftype(wn, ln)? | (opcode << 15) | ((fn_ as u32) << 5) | (fd as u32))
+    let field = |width| match width {
+        FpWidth::S => Some(0b00),
+        FpWidth::D => Some(0b01),
+        FpWidth::H => Some(0b11),
+        FpWidth::B | FpWidth::Q => None,
+    };
+    match (field(wd), field(wn)) {
+        (Some(to), Some(from)) if to != from => {
+            Ok(0x1E22_4000 | (from << 22) | (to << 15) | ((fn_ as u32) << 5) | (fd as u32))
+        }
+        _ => {
+            let advice = "fcvt converts between widths: write two different ones of s, d and h, as in \
+                 `fcvt d0, s1` (use fmov to copy at the same width)";
+            Err(gas_refusal(ln, "operand mismatch", "fcvt", ops, advice))
+        }
+    }
 }
 
 pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u32, EmuError> {
@@ -391,23 +394,21 @@ pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u3
     // `fcmp d0, #0.0` names no second register: opc bit 3 set, Rm zero.
     // GAS takes any spelling whose bits are zero (`0.00`, `0e0`, the hex
     // pattern `0x0`), so -0.0, with its sign bit set, is refused.
-    let imm = ops[1].trim().trim_start_matches('#');
+    let imm = ops[1].trim().trim_start_matches('#').trim_start();
+    let number = float_operand(imm, ln);
     let bits = match imm.strip_prefix("0x") {
         Some(hex) => u64::from_str_radix(hex, 16).ok(),
-        None => imm.parse::<f64>().ok().map(f64::to_bits),
+        None => number.as_ref().and_then(|value| value.as_ref().ok()).map(|value| value.to_bits()),
     };
     let (fm, zero) = if bits == Some(0) {
         (0, 0b01000)
-    } else if imm.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '-' | '+' | '.')) {
+    } else if number.is_some() {
         let name = if signaling { "fcmpe" } else { "fcmp" };
-        return asm_err(
-            ln,
-            &format!(
-                "immediate zero expected at operand 2 -- `{}'\n{name} compares with a register \
-                 or with zero only: put {imm} in another register with fmov and compare with that",
-                gas_echo(name, &ops.join(","))
-            ),
+        let advice = format!(
+            "{name} compares with a register or with zero, written `0.0`: any other number goes \
+             in a register first"
         );
+        return Err(gas_refusal(ln, "immediate zero expected at operand 2", name, ops, &advice));
     } else {
         let FpReg { idx, width: wm } = parse_fp_register(ops[1], ln)?;
         require_same_fp_width("fcmp", &[wn, wm], ln)?;
@@ -449,7 +450,7 @@ pub(super) fn encode_fccmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u
 pub(super) fn encode_fp_cvt_from_int(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, rmode, opcode, _)) = FP_FROM_INT_OPS.iter().find(|(mn, _, _, _)| *mn == name)
     else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     if ops.len() != 2 && ops.len() != 3 {
         return asm_err(
@@ -503,8 +504,9 @@ fn fixed_point_scale(
         return asm_err(
             ln,
             &format!(
-                "{name} takes a fixed-point scale of 1 to {max} for a {} register",
-                if sf { "64-bit" } else { "32-bit" }
+                "immediate value out of range 1 to {max} at operand 3 -- {ECHO}\nthe last number of `{name}` says \
+                 how many of the bits stand after the point: 1 to {max} for {} register",
+                if sf { "an x" } else { "a w" }
             ),
         );
     }
@@ -517,7 +519,7 @@ fn fixed_point_scale(
 pub(super) fn encode_fp_cvt_int(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, rmode, opcode, _)) = FP_TO_INT_OPS.iter().find(|(mn, _, _, _)| *mn == name)
     else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     if ops.len() != 2 && ops.len() != 3 {
         return asm_err(
@@ -808,7 +810,7 @@ mod tests {
             assert_eq!(encode_line(src, 0, &labels, 1).unwrap(), want, "{src}");
         }
         let err = encode_line("fcsel d0, d1, s2, eq", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("all S or all D"), "{err}");
+        assert!(err.contains("`s2` holds a float and `d0` a double"), "{err}");
         let source = r#"
             FMOV D1, 1.5
             FMOV D2, 2.5
@@ -1025,9 +1027,10 @@ mod tests {
     fn assemble_fmov_immediate_rejects_unencodable_values() {
         // 0.1 has no exact 8-bit float form; 100.0 is out of the 2^4 range;
         // 0.0 encodes as integer zero moves, not an FMOV immediate.
-        rejects(assemble("fmov d0, 0.1"), "0.1 does not fit the FMOV 8-bit float immediate");
-        rejects(assemble("fmov d0, 100.0"), "100.0 does not fit");
-        rejects(assemble("fmov d0, 0.0"), "0.0 does not fit");
+        for line in ["fmov d0, 0.1", "fmov d0, 100.0", "fmov s0, 0.1"] {
+            rejects(assemble(line), "Any other goes in .data, as in `num: .double 0.1`");
+        }
+        rejects(assemble("fmov d0, 0.0"), "0 comes from xzr");
     }
 
     // -- single precision (S registers) --
@@ -1049,10 +1052,10 @@ mod tests {
     #[test]
     fn assemble_rejects_mixed_fp_widths_with_a_clear_error() {
         let err = assemble("fadd s0, d1, s2").unwrap_err().to_string();
-        assert!(err.contains("all S or all D"), "got: {err}");
+        assert!(err.contains("`s0` holds a float and `d1` a double"), "got: {err}");
         assert!(err.contains("fcvt"), "should point at fcvt: {err}");
         rejects(assemble("fmov s0, d1"), "use fcvt to convert between widths");
-        rejects(assemble("fcmp s0, d1"), "use fcvt to convert between widths");
+        rejects(assemble("fcmp s0, d1"), "`s0` holds a float and `d1` a double");
     }
 
     #[test]
@@ -1061,7 +1064,7 @@ mod tests {
         let widen = assemble("fcvt d0, s1").unwrap();
         assert_eq!(widen[0], 0x1E22_C020);
         match crate::decoder::decode(widen[0]).unwrap() {
-            crate::decoder::Instruction::FpCvt { fd, fn_, widen: true } => {
+            crate::decoder::Instruction::FpCvt { fd, fn_, from: 4, to: 8 } => {
                 assert_eq!((fd, fn_), (0, 1));
             }
             other => panic!("expected widening FpCvt, got {other:?}"),
@@ -1069,7 +1072,7 @@ mod tests {
         let narrow = assemble("fcvt s0, d1").unwrap();
         assert_eq!(narrow[0], 0x1E62_4020);
         match crate::decoder::decode(narrow[0]).unwrap() {
-            crate::decoder::Instruction::FpCvt { fd, fn_, widen: false } => {
+            crate::decoder::Instruction::FpCvt { fd, fn_, from: 8, to: 4 } => {
                 assert_eq!((fd, fn_), (0, 1));
             }
             other => panic!("expected narrowing FpCvt, got {other:?}"),
@@ -1231,7 +1234,7 @@ mod tests {
         // in the FP file.
         assert_eq!(encode_line("ucvtf s0, s1", 0, &labels, 1).unwrap(), 0x7E21_D820);
         let err = encode_line("ucvtf s0, q1", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("general-register source"), "{err}");
+        assert!(err.contains("operand mismatch -- `ucvtf s0,q1'"), "{err}");
         let source = r#"
             MOV X0, #-1
             SCVTF D0, X0
@@ -1302,7 +1305,7 @@ mod tests {
         }
         for src in ["fcvtzs w0, d0, #33", "fcvtzs x0, d0, #0", "fcvtzs x0, d0, #65"] {
             let err = encode_line(src, 0, &labels, 1).unwrap_err().to_string();
-            assert!(err.contains("fixed-point scale"), "{src}: {err}");
+            assert!(err.contains("immediate value out of range 1 to "), "{src}: {err}");
         }
         let source = r#"
             FMOV D0, 1.5

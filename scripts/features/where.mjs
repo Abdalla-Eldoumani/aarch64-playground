@@ -1,0 +1,925 @@
+// Where things are on the site. The checks never touch the page themselves: they ask this file to
+// press, open and read, always the way a visitor would, from what is on the screen. When something
+// moves, this file changes and the checks do not.
+
+import { named } from "./say.mjs";
+
+const button = (page, name) => page.getByRole("button", named(name));
+const low = (text) => text.trim().toLowerCase();
+const DEBUG_TAB = { disassembly: "disassembly", memory: "memory", stack: "stack", bytes: "stack", console: "console", terminal: "term", watches: "watches", "memory watches": "memwatch", converter: "convert", saves: "saves", checks: "checks" };
+
+// Opening the playground
+
+/** Waits until the playground can be used: the editor holds the program and its buttons answer. */
+export async function ready(page) {
+  await page.locator(".monaco-editor .view-line:visible, textarea[aria-label^='assembly source' i]:visible").first().waitFor({ timeout: 20000 });
+  await button(page, "assemble").first().waitFor({ timeout: 20000 });
+}
+
+// Running
+
+/** assemble, run, pause, step, back, step over, step out, run to cursor, reset. */
+export async function press(page, name) {
+  const control = name === "assemble" ? button(page, name).last() : button(page, name).first();
+  if (!(await control.isVisible().catch(() => false)) && (await isPhone(page)) && /over|out|cursor/.test(name)) await button(page, "more ways to step").click();
+  await control.click();
+}
+export async function enabled(page, name) {
+  const control = name === "assemble" ? button(page, name).last() : button(page, name).first();
+  return (await control.count()) > 0 && (await control.isEnabled());
+}
+/** How many instructions have run, as the page says it. */
+export async function steps(page) {
+  if (await isPhone(page)) {
+    const said = await page.locator('[role="status"]').allInnerTexts();
+    const hit = said.map((t) => /([\d,]+) steps?/.exec(t)).find(Boolean);
+    return hit ? Number(hit[1].replace(/,/g, "")) : 0;
+  }
+  const label = await page.locator('[role="status"][aria-label$="executed"]').first().getAttribute("aria-label", { timeout: 1500 }).catch(() => null);
+  return label ? Number(/[\d,]+/.exec(label)[0].replace(/,/g, "")) : 0;
+}
+/** The words beside the run controls: an error, a stop's reason, or nothing. */
+export async function said(page) {
+  const parts = await page.locator('[role="alert"], [role="status"]').allInnerTexts();
+  return parts.join("\n").trim();
+}
+/** Only what the page calls out as a problem. */
+export async function problem(page) {
+  return (await page.locator('[role="alert"]').allInnerTexts()).join("\n").trim();
+}
+/** The line of the open file marked as the next to run, or null. */
+export async function markedLine(page) {
+  if (await touch(page)) return page.evaluate(() => {
+    const band = document.querySelector("[data-gutter-line]")?.closest("button").nextElementSibling.querySelector("[style*='top:'][class*='--amber']");
+    return band ? Math.round(parseFloat(band.style.top) / band.offsetHeight) + 1 : null;
+  });
+  const mark = ".current-line-highlight, .current-line-in-call";
+  let [line] = await marked(page, mark);
+  if (line) return line;
+  // Below the fold, where not every browser keeps the lines in the page: scroll down to look, and back.
+  const box = await page.locator(".monaco-editor").first().boundingBox();
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
+  const last = () => page.evaluate(() => Math.max(...[...document.querySelectorAll(".monaco-editor .line-numbers")].map((n) => Number(n.textContent))));
+  let down = 0;
+  for (let before = 0, now = await last(); !line && now > before; before = now, now = await last()) {
+    await page.mouse.wheel(0, box.height / 2);
+    down += box.height / 2;
+    await page.waitForTimeout(80);
+    [line] = await marked(page, mark);
+  }
+  await page.mouse.wheel(0, -down);
+  return line ?? null;
+}
+/** The numbers of the lines that carry a mark in the editor. */
+function marked(page, mark) {
+  return page.evaluate((selector) => {
+    const top = (el) => el.getBoundingClientRect().top;
+    const numbers = [...document.querySelectorAll(".monaco-editor .line-numbers")];
+    return [...document.querySelectorAll(selector)].map((el) => Number(numbers.find((n) => Math.abs(top(n) - top(el)) < 9)?.textContent)).filter(Boolean).sort((a, b) => a - b);
+  }, mark);
+}
+
+// The editor
+
+const touch = (page) => page.locator("textarea[aria-label='assembly source' i]").isVisible();
+/** The key the editor's shortcuts start with: Cmd on a Mac, Ctrl elsewhere. */
+export const cmd = async (page) => ((await page.evaluate(() => navigator.userAgent.includes("Macintosh"))) ? "Meta" : "Control");
+/** Puts several lines in at the caret. Playwright's own way of doing it writes them twice in Firefox, so there they are pasted. */
+export async function insert(page, text) {
+  if (page.context().browser().browserType().name() !== "firefox") return page.keyboard.insertText(text);
+  // `data` and `dataType` are how Firefox takes the text of a paste that a script makes.
+  await page.evaluate((data) => void document.activeElement.dispatchEvent(new ClipboardEvent("paste", { data, dataType: "text/plain", bubbles: true, cancelable: true })), text);
+}
+/** Goes to the start or the end of the code, by the keys the editor has for it. */
+async function goTo(page, end) {
+  const mac = (await cmd(page)) === "Meta" && !(await page.evaluate(() => document.activeElement.matches("[aria-label='assembly source' i]")));
+  await page.keyboard.press(mac ? `Meta+Arrow${end ? "Down" : "Up"}` : `Control+${end ? "End" : "Home"}`);
+}
+/** The text of the open file, or of as much of it as is on screen. */
+export async function source(page) {
+  if (await touch(page)) return page.locator("textarea[aria-label='assembly source' i]").inputValue();
+  return page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line")]
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+    .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n"));
+}
+/** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
+export async function drawn(page) {
+  return page.evaluate(() => {
+    const { top, bottom } = document.querySelector("textarea[aria-label='assembly source' i]").getBoundingClientRect();
+    const rows = [...document.querySelectorAll("pre[aria-hidden] > div")];
+    const middle = (row) => (row.getBoundingClientRect().top + row.getBoundingClientRect().bottom) / 2;
+    return rows.filter((row) => middle(row) > top && middle(row) < bottom).map((row) => row.textContent).join("\n");
+  });
+}
+/** Puts the caret at the end of a line, with the keys, so the page hears of it. */
+export async function caretOn(page, line) {
+  if (await touch(page)) await page.locator("textarea[aria-label='assembly source' i]").focus();
+  else await page.locator(".monaco-editor").first().click({ position: { x: 160, y: 60 } });
+  await goTo(page);
+  for (let n = 1; n < line; n++) await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+}
+/** Puts the caret at the very end of the code, which brings its last line on screen. */
+export async function toEnd(page) {
+  await caretOn(page, 1);
+  await goTo(page, true);
+}
+/** Clicks beside a line number. */
+export async function clickMargin(page, line) {
+  if (await touch(page)) {
+    await caretOn(page, line);
+    const box = await page.locator(`[data-gutter-line="${line}"]`).boundingBox();
+    return page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+  }
+  const number = page.locator(".monaco-editor .line-numbers", { hasText: new RegExp(`^${line}$`) }).first();
+  const box = await number.boundingBox();
+  await page.mouse.click(box.x - 8, box.y + box.height / 2);
+}
+export async function breakpoints(page) {
+  if (await touch(page)) {
+    const said = await page.getByRole("button", { name: /^breakpoints/ }).getAttribute("aria-label");
+    return (/on lines? ([\d, ]+)/.exec(said)?.[1] ?? "").split(", ").filter(Boolean).map(Number);
+  }
+  return marked(page, ".breakpoint-glyph");
+}
+/** How many stretches of the open file are underlined, by kind. */
+export async function underlined(page) {
+  return page.evaluate(() => ({ errors: document.querySelectorAll(".monaco-editor .squiggly-error").length, warnings: document.querySelectorAll(".monaco-editor .squiggly-warning").length }));
+}
+/** The web addresses in the open file that are shown as links. */
+export const links = (page) => page.locator(".monaco-editor .detected-link").allInnerTexts();
+/** The lines marked as not building. */
+export const badLines = (page) => marked(page, ".error-line-highlight");
+/** The word underlined as the one that is wrong, or null. */
+export async function wrongWord(page) {
+  if (await touch(page)) return page.evaluate(() => document.querySelector("pre[aria-hidden] .squiggly-error")?.textContent ?? null);
+  return (await under(page, "error"))[0] ?? null;
+}
+/** The texts with a warning's wavy line under them, from the top. */
+export const warned = (page) => under(page, "warning");
+async function under(page, kind) {
+  return page.evaluate((kind) => [...document.querySelectorAll(`.monaco-editor .squiggly-${kind}`)].map((line) => line.getBoundingClientRect()).sort((a, b) => a.top - b.top).map((mark) => {
+    // The mark is a box of its own over the code: the letters inside it are the word.
+    const row = [...document.querySelectorAll(".monaco-editor .view-line")].find((l) => Math.abs(l.getBoundingClientRect().top - mark.top) < 6);
+    const letters = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    let word = "";
+    for (let node = letters.nextNode(); node; node = letters.nextNode()) {
+      for (let i = 0; i < node.length; i++) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const box = range.getBoundingClientRect();
+        const middle = (box.left + box.right) / 2;
+        if (middle > mark.left && middle < mark.right) word += node.data[i];
+      }
+    }
+    return word.replace(/\u00a0/g, " ");
+  }), kind);
+}
+/** The words of the note that opens over a word on a line. */
+export async function hoverText(page, line, word) {
+  await caretOn(page, line);
+  await page.keyboard.press("Home");
+  const spot = await page.evaluate((w) => {
+    const caret = document.querySelector(".monaco-editor .cursor").getBoundingClientRect();
+    const row = [...document.querySelectorAll(".monaco-editor .view-line")].find((l) => Math.abs(l.getBoundingClientRect().top - caret.top) < 6);
+    const box = [...row.querySelectorAll("span span")].find((x) => x.textContent.includes(w)).getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, word);
+  await page.mouse.move(spot.x + 30, spot.y + 2);
+  await page.mouse.move(spot.x, spot.y, { steps: 4 });
+  const card = page.locator(".monaco-hover:not(.hidden)").first();
+  await card.waitFor({ timeout: 3000 });
+  return card.innerText();
+}
+/** The names in the list that opens while typing, or an empty list. */
+export async function suggestions(page) {
+  const list = page.locator(".suggest-widget.visible .monaco-list-row");
+  await list.first().waitFor({ timeout: 2500 }).catch(() => {});
+  return (await list.allInnerTexts()).map((t) => t.split("\n")[0]);
+}
+/** The words of the box that finds text in the file, when it is open. */
+export const findOpen = (page) => page.locator(".monaco-editor .find-widget.visible").isVisible();
+/** How many colours the program is written in. */
+export async function colours(page) {
+  return page.evaluate(() => new Set([...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s).color)).size);
+}
+
+// The machine
+
+/** Brings a part of the machine on screen and returns it. */
+export async function view(page, name) {
+  if (name === "registers") {
+    if (await isPhone(page)) await phoneTab(page, "regs");
+    return page.getByRole("group", named("register values"));
+  }
+  if (name === "next instruction") return page.getByLabel("next instruction");
+  if (name === "disassembly" && !(await isPhone(page))) return page.getByRole("group", named("disassembly"));
+  if (await isPhone(page)) {
+    await phoneTab(page, name === "console" ? "console" : "more");
+    if (name !== "console") await phoneMore(page, name);
+    return page.locator("#phone-panel");
+  }
+  await page.getByRole("tab", { name: new RegExp(`^${DEBUG_TAB[name]}\\b`) }).click();
+  if (name === "stack" || name === "bytes") {
+    const choice = button(page, name === "bytes" ? "bytes" : "frames");
+    await choice.click();
+  }
+  // A part is fetched the first time it is opened.
+  await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
+  return page.getByRole("tabpanel").first();
+}
+/** An x register's value as the register list shows it, whatever base it is written in. */
+export async function register(page, name) {
+  if (!(await registerRow(page, name.toUpperCase()).count())) await integerRegisters(page);
+  const text = await registerRow(page, name.toUpperCase()).locator("[title]").last().getAttribute("title", { timeout: 1500 });
+  return BigInt(text.replace(/[, ]/g, ""));
+}
+const registerRow = (page, label) => page.getByRole("group", named("register values")).locator("div", { has: page.locator(`xpath=./span[1][normalize-space()="${label}"]`) }).last();
+/** The words of a d or v register's row, spaces made single. */
+export async function floatRegister(page, name) {
+  const view = page.getByRole("group", named("register view")).getByRole("button", { name: new RegExp(`^${name[0]}0`) });
+  if ((await view.getAttribute("aria-pressed")) !== "true") await view.click();
+  const list = page.getByRole("group", named("register values"));
+  const row = list.locator("div", { has: page.locator(`xpath=./span[1][starts-with(normalize-space(), "${name[0] === "v" ? `${name} (` : name.toUpperCase()}")]`) }).first();
+  return (await row.innerText()).replace(/\s+/g, " ");
+}
+export async function integerRegisters(page) {
+  await button(page, "x0–x30").or(page.getByRole("button", { name: "x0–x30 changed" })).first().click();
+}
+export async function numberBase(page, base) {
+  await page.getByRole("group", { name: /value format$/ }).first().getByRole("button", named(base === 10 ? "dec" : "hex")).click();
+}
+/** The set flags, such as "NC". */
+export async function flags(page) {
+  return page.evaluate(() => {
+    const out = [];
+    for (const span of document.querySelectorAll("span")) if (/^[NZCV]$/.test(span.textContent) && / set\b/.test(span.parentElement.textContent.replace(/clear/, ""))) out.push(span.textContent);
+    return [..."NZCV"].filter((f) => out.includes(f)).join("");
+  });
+}
+/** Each call's frame, main first: its name, its size, and its slots with their offset, name and value. */
+export async function frames(page) {
+  const stack = await view(page, "stack");
+  return stack.locator("[data-call]").evaluateAll((calls) => calls.map((call) => {
+    const [head, ...rows] = [call.querySelector("p"), ...call.querySelectorAll("ul > li")];
+    return {
+      name: head.querySelector("span").textContent,
+      bytes: Number(/(\d+) bytes/.exec(head.textContent)?.[1]),
+      from: Number(/line (\d+)/.exec(head.textContent)?.[1]) || null,
+      slots: rows.map((row) => ({ offset: row.children[0].textContent.replace(/\s/g, ""), words: `${row.children[1].children[0].textContent} | ${row.children[1].children[1].textContent}`, marks: row.children[2].textContent.replace(/[←\s]|points here/g, "") })),
+    };
+  }));
+}
+/** The calls made so far, in order, with what each returned. */
+export async function calls(page) {
+  const stack = await view(page, "stack");
+  return stack.locator("[data-calls] p").evaluateAll((rows) => rows.map((row) => `${row.querySelector("[aria-hidden]").textContent} ${/ · (.*?)(, |$)/.exec(row.textContent)?.[1] ?? ""}`));
+}
+/** What the playground says went wrong with the stack. */
+export async function stackNotes(page) {
+  return (await view(page, "stack")).locator("[data-cards] li").allInnerTexts();
+}
+
+// Input and output
+
+/** What the program has printed, with nothing the site adds. */
+export async function output(page) {
+  if (await isPhone(page)) await phoneTab(page, "console");
+  else await page.getByRole("tab", { name: /^console\b/ }).click();
+  const box = page.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first();
+  return box.evaluate((el) => (el.firstElementChild?.tagName === "SPAN" ? el.firstElementChild.textContent : ""));
+}
+/** Everything the console says, the site's own words included. */
+export async function consoleText(page) {
+  return (await view(page, "console")).innerText();
+}
+export async function answer(page, text) {
+  const box = page.getByRole("textbox", named("Standard input"));
+  await box.fill(text);
+  await box.press("Enter");
+}
+export async function endInput(page) {
+  const box = page.getByRole("textbox", named("Standard input"));
+  await box.fill("");
+  await box.press("Control+d");
+}
+export async function waiting(page) {
+  return page.getByText("waiting for input").first().isVisible();
+}
+export async function setArgs(page, text) {
+  if (await isPhone(page)) await openMenu(page);
+  await page.getByRole("textbox", named("args (command-line arguments)")).fill(text);
+  if (await isPhone(page)) await page.keyboard.press("Escape");
+}
+export async function args(page) {
+  if (await isPhone(page)) await openMenu(page);
+  const text = await page.getByRole("textbox", named("args (command-line arguments)")).inputValue();
+  if (await isPhone(page)) await page.keyboard.press("Escape");
+  return text;
+}
+
+// The program
+
+export async function files(page) {
+  // By attribute: after a rename, looking these up by role takes Playwright's Firefox down.
+  return page.locator("[role=group][aria-label='source files' i] button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label") ?? b.textContent).filter((n) => /\.(s|asm|inc)$/.test(n) && !/^remove /.test(n)));
+}
+export async function addFile(page, name) {
+  await page.getByRole("textbox", named("new file name")).fill(name);
+  await button(page, "add file").click();
+}
+export async function openFile(page, name) {
+  await page.getByRole("group", named("source files")).getByRole("button", named(name)).click();
+}
+export async function removeFile(page, name) {
+  await button(page, `remove ${name}`).click();
+}
+export async function renameFile(page, name, next) {
+  page.once("dialog", (d) => d.accept(next));
+  await page.getByRole("group", named("source files")).getByRole("button", named(name)).dblclick();
+}
+async function choose(page, list, choice) {
+  await page.getByRole("combobox", named(list)).click();
+  await page.getByRole("option", named(choice)).click();
+}
+export async function examples(page) {
+  await page.getByRole("combobox", named("load an example program")).click();
+  const names = await page.getByRole("option").allInnerTexts();
+  await page.keyboard.press("Escape");
+  return names;
+}
+/** `agree` answers what the page asks before it replaces edited code; returns what it asked, or null. */
+export async function loadExample(page, name, agree = true) {
+  let asked = null;
+  const answer = (dialog) => { asked = dialog.message(); return agree ? dialog.accept() : dialog.dismiss(); };
+  page.once("dialog", answer);
+  await choose(page, "load an example program", name);
+  await page.waitForTimeout(400);
+  page.off("dialog", answer);
+  return asked;
+}
+export async function recents(page) {
+  const list = page.getByRole("combobox", named("load recent program"));
+  if (!(await list.isEnabled())) return [];
+  await list.click();
+  const names = await page.getByRole("option").allInnerTexts();
+  await page.keyboard.press("Escape");
+  return names.filter((n) => n !== "clear history");
+}
+export async function loadRecent(page, name) {
+  await choose(page, "load recent program", name);
+}
+export async function clearRecents(page) {
+  await choose(page, "load recent program", "clear history");
+}
+/** Hands files to the page as if they had been picked from the computer. `agree` answers what the
+ *  page asks before it replaces code; returns what it asked, or null. */
+export async function importFiles(page, picked, agree = true) {
+  let asked = null;
+  const answer = (dialog) => { asked = dialog.message(); return agree ? dialog.accept() : dialog.dismiss(); };
+  page.once("dialog", answer);
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "import assembly file").click();
+  await (await chooser).setFiles(picked);
+  await page.waitForTimeout(400);
+  page.off("dialog", answer);
+  return asked;
+}
+/** "asm", "s" or "workspace": returns the name and text of the file that lands on the computer. */
+export async function exportAs(page, kind) {
+  await page.getByRole("combobox", named("export the program")).click();
+  return downloaded(page, () => page.getByRole("option", { name: { asm: /\.asm/, s: /\.s\b/, workspace: /workspace/ }[kind] }).click());
+}
+/** "console" or "terminal", for an example that can run in either; null when there is no such choice. */
+export async function runIn(page, where) {
+  const group = page.getByRole("group", named("run in"));
+  if (!(await group.isVisible().catch(() => false))) return null;
+  if (where) await group.getByRole("button", { name: `run in the ${where}` }).click();
+  return low(await group.getByRole("button", { pressed: true }).textContent());
+}
+
+// The tools
+
+/** share, diagnostic bundle, tutorials, commands, keyboard shortcuts, copy, walkthrough: opens it and returns its box. */
+export async function tool(page, name) {
+  const labels = { share: "share program", copy: "copy source to clipboard" };
+  if (name === "walkthrough") {
+    await button(page, "tutorials").click();
+    await button(page, "interface walkthrough").click();
+  } else if (await isPhone(page)) {
+    await openMenu(page);
+    await button(page, labels[name] ?? name).click();
+  } else await button(page, labels[name] ?? name).click();
+  return page.getByRole("dialog").last();
+}
+/** The list of themes, opened if it was not. */
+async function themeList(page) {
+  const phone = await isPhone(page);
+  const list = page.locator(`[role=radiogroup][aria-label=theme]${phone ? "" : "[data-open=true]"}`).filter({ visible: true });
+  if (!(await list.isVisible())) await (phone ? openMenu(page) : page.getByRole("button", { name: /^theme: / }).click());
+  await list.waitFor();
+  return list;
+}
+/** The names in the theme list, in order. */
+export async function themes(page) {
+  const names = await (await themeList(page)).getByRole("radio").evaluateAll((all) => all.map((r) => r.getAttribute("aria-label")));
+  await page.keyboard.press("Escape");
+  return names.map(low);
+}
+export async function pickTheme(page, name) {
+  await (await themeList(page)).getByRole("radio", named(name)).click();
+  await page.keyboard.press("Escape");
+}
+/** Bigger or smaller text in one part of the page; returns the percentage it says. */
+export async function zoom(page, part, change) {
+  const box = part === "registers" ? page.locator("[data-walkthrough=registers]") : page.getByRole("tabpanel").first();
+  if (change) await box.getByRole("button", { name: change > 0 ? "zoom in" : "zoom out" }).click();
+  const label = await box.getByRole("button", { name: /^reset zoom/ }).getAttribute("aria-label");
+  return Number(/(\d+) percent/.exec(label)[1]);
+}
+
+// Phones
+
+export async function isPhone(page) {
+  return (await page.locator("#phone-tab-code, #phone-tab-regs").count()) > 0;
+}
+async function phoneTab(page, id) {
+  const tab = page.locator(`#phone-tab-${id}`);
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+}
+async function phoneMore(page, name) {
+  const wanted = named({ bytes: "stack", "next instruction": "stack" }[name] ?? name);
+  const panel = page.locator("#phone-panel");
+  const list = panel.getByRole("combobox", named("choose a view"));
+  if (await list.isVisible()) {
+    if (wanted.name.test((await list.innerText()).trim())) return;
+    await list.click();
+    await page.getByRole("option", wanted).click();
+  } else await panel.getByRole("button", wanted).click();
+}
+/** The names of the views a phone switches between, in order. */
+export async function phoneViews(page) {
+  return (await page.getByRole("tablist", named("playground view")).getByRole("tab").allInnerTexts()).map(low);
+}
+export async function openMenu(page) {
+  await button(page, "menu").click();
+  return page.getByRole("dialog").last();
+}
+/** Which view a phone has on screen. */
+export async function phoneView(page) {
+  return low(await page.getByRole("tablist", named("playground view")).getByRole("tab", { selected: true }).innerText());
+}
+
+// History
+
+/** Shows the machine as it was after some number of steps. */
+export async function history(page, step) {
+  const slider = page.getByRole("slider", named("replay step slider"));
+  await slider.fill(String(step));
+}
+export async function replay(page) {
+  await button(page, "replay the saved steps").click();
+}
+
+/** Drops a file on the editor. */
+export async function drop(page, name, text) {
+  const data = await page.evaluateHandle(([n, t]) => {
+    const d = new DataTransfer();
+    d.items.add(new File([t], n, { type: "text/plain" }));
+    return d;
+  }, [name, text]);
+  const target = page.locator(".monaco-editor .view-lines, textarea[aria-label='assembly source' i]").first();
+  for (const type of ["dragenter", "dragover", "drop"]) await target.dispatchEvent(type, { dataTransfer: data });
+}
+
+/** Picks a file for the program to open, from the console. */
+export async function uploadFile(page, file) {
+  const chooser = page.waitForEvent("filechooser");
+  await (await view(page, "console")).getByText("upload file").click();
+  await (await chooser).setFiles(file);
+}
+
+// More of the machine
+
+const registers = (page) => page.getByRole("group", named("register values"));
+const registerViews = (page) => page.getByRole("group", named("register view"));
+/** An x register's value exactly as it is written. */
+export async function registerText(page, name) {
+  if (!(await registerRow(page, name.toUpperCase()).count())) await integerRegisters(page);
+  return (await registerRow(page, name.toUpperCase()).locator("[title]").last().innerText()).trim();
+}
+/** Whether a register carries the mark of the last step's write. */
+export async function registerMarked(page, name) {
+  return registerRow(page, name.toUpperCase()).evaluate((row) => {
+    const probe = document.createElement("i");
+    probe.style.color = "var(--changed)";
+    row.append(probe);
+    const changed = getComputedStyle(probe).color;
+    probe.remove();
+    return [...row.querySelectorAll("*")].some((el) => getComputedStyle(el).color === changed && el.textContent.trim());
+  });
+}
+/** Which registers are listed: x, d or v. */
+export async function registerView(page) {
+  if (!(await registerViews(page).isVisible())) return "x";
+  return (await registerViews(page).getByRole("button", { pressed: true }).innerText()).trim()[0];
+}
+/** Whether the list turns to the registers the program writes. */
+export async function follow(page, on) {
+  await page.getByRole("checkbox", named("follow changes")).first().setChecked(on);
+}
+/** b, h, s or d lanes, or float or double. */
+export async function laneWidth(page, width) {
+  if ((await registerView(page)) !== "v") await registerViews(page).getByRole("button", { name: /^v0/ }).click();
+  await page.getByRole("group", named("lane arrangement")).getByRole("button", { name: new RegExp(`^${width}\\b`) }).first().click();
+}
+/** The address of the row marked as next in the machine code list. */
+export async function markedCode(page) {
+  return (await page.getByRole("group", named("disassembly")).locator("tr", { hasText: "▶" }).locator("td").nth(1).innerText()).trim();
+}
+export async function memoryPlaces(page) {
+  await (await view(page, "memory")).getByRole("combobox", named("jump to section")).click();
+  const names = await page.getByRole("option").allInnerTexts();
+  await page.keyboard.press("Escape");
+  return names;
+}
+export async function memoryJump(page, place) {
+  await page.getByRole("combobox", named("jump to section")).click();
+  await page.getByRole("option", named(place)).click();
+}
+export async function memoryAddress(page, address) {
+  const box = page.getByRole("textbox", named("memory base address"));
+  await box.fill(address);
+  await box.press("Enter");
+}
+/** 32 or 64 bits a row in the stack's bytes. */
+export async function slotSize(page, bits) {
+  await page.getByRole("group", named("slot size")).getByRole("button", named(`${bits}-bit`)).click();
+}
+/** "frames" or "bytes": what the stack's part opens on. */
+export async function stackShown(page) {
+  await page.getByRole("tab", { name: /^stack\b/ }).click();
+  return low(await page.getByRole("group", named("frames or bytes")).getByRole("button", { pressed: true }).innerText());
+}
+/** Presses the name of the stack slot a register points to. */
+export async function openPointer(page, name) {
+  await page.getByRole("button", { name: new RegExp(`^${name} points to`) }).click();
+}
+export async function watch(page, expression) {
+  const box = await view(page, "watches");
+  await box.getByRole("textbox", named("watch expression")).fill(expression);
+  await box.getByRole("button", named("add")).click();
+}
+export async function watches(page) {
+  const box = await view(page, "watches");
+  await box.getByRole("textbox", named("watch expression")).waitFor();
+  return box.getByRole("button", { name: /^remove watch/ }).evaluateAll((all) => all.map((b) => b.getAttribute("aria-label").replace("remove watch ", "")));
+}
+export async function watchValue(page, expression) {
+  return (await view(page, "watches")).locator("li", { hasText: expression }).first().innerText();
+}
+export async function unwatch(page, expression) {
+  await (await view(page, "watches")).getByRole("button", named(`remove watch ${expression}`)).click();
+}
+export async function watchMemory(page, name, address, bytes) {
+  const box = await view(page, "memory watches");
+  await box.getByRole("textbox", named("watch label")).fill(name);
+  await box.getByRole("textbox", named("watch address")).fill(address);
+  await box.getByRole("spinbutton", named("watch byte length")).fill(String(bytes));
+  await box.getByRole("button", named("add")).click();
+}
+/** One field of the converter: hex, octal, binary, unsigned or signed. */
+const converterField = async (page, field) => (await view(page, "converter")).getByRole("textbox", { name: new RegExp(`^${field}`) }).first();
+export async function convert(page, field, value) {
+  await (await converterField(page, field)).fill(value);
+}
+export async function converted(page, field) {
+  return (await converterField(page, field)).inputValue();
+}
+export async function flipBit(page, bit) {
+  await (await view(page, "converter")).getByRole("button", named(`bit ${bit}`)).click();
+}
+
+// Moments and bookmarks
+
+export async function saveState(page, name) {
+  const box = await view(page, "saves");
+  await box.getByRole("textbox", named("save state name")).fill(name);
+  await box.getByRole("button", named("save")).click();
+}
+const savedRow = async (page, name) => (await view(page, "saves")).locator("li", { hasText: name }).first();
+export async function openState(page, name) {
+  await (await savedRow(page, name)).getByRole("button", { name: /load|restore|open/ }).click();
+}
+export async function dropState(page, name) {
+  await (await savedRow(page, name)).getByRole("button", { name: /delete|remove|x/ }).last().click();
+}
+export async function bookmark(page, name) {
+  const box = await view(page, "saves");
+  await box.getByRole("textbox", named("bookmark name")).fill(name);
+  await box.getByRole("button", named("bookmark")).click();
+}
+/** The bookmarks as text, to keep or to send. */
+export async function exportBookmarks(page) {
+  await (await view(page, "saves")).getByRole("button", named("export json")).click();
+  await page.waitForFunction(() => window.__copied);
+  return page.evaluate(() => window.__copied);
+}
+export async function importBookmarks(page, text) {
+  const chooser = page.waitForEvent("filechooser");
+  await (await view(page, "saves")).getByRole("button", named("import json")).click();
+  await (await chooser).setFiles({ name: "bookmarks.json", mimeType: "application/json", buffer: Buffer.from(text) });
+}
+async function downloaded(page, press) {
+  const download = page.waitForEvent("download");
+  await press();
+  const file = await download;
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  return { name: file.suggestedFilename(), text: Buffer.concat(chunks).toString("utf8") };
+}
+
+// The terminal
+
+/** Types a command at the shell's prompt. */
+export async function shell(page, command) {
+  await view(page, "terminal");
+  await page.waitForFunction(() => /\$\s*$/.test(document.querySelector(".xterm-rows")?.innerText.trimEnd() ?? ""));
+  await page.locator(".xterm").click();
+  await page.keyboard.type(command, { delay: 8 });
+  await page.keyboard.press("Enter");
+}
+/** What the terminal has on screen. */
+export async function shellText(page) {
+  return page.evaluate(() => (document.querySelector(".xterm-rows")?.innerText ?? "").replace(/\u00a0/g, " "));
+}
+
+/** "open" when the console is on screen, "marked" when its name carries a mark, else "none". */
+export async function consoleNews(page) {
+  const tab = page.getByRole("tab", { name: /^console\b/ });
+  if ((await tab.getAttribute("aria-selected")) === "true") return "open";
+  return (await tab.innerText()).trim() !== "console" || (await tab.locator("span").count()) > 0 ? "marked" : "none";
+}
+export async function clearConsole(page) {
+  await (await view(page, "console")).getByRole("button", named("clear")).click();
+}
+/** What the page says the last library call did. */
+export async function callNote(page) {
+  return (await view(page, "console")).getByLabel(/^what .* did$/).first().innerText();
+}
+/** The same, under the output of a frame. */
+export async function frameCallNote(box) {
+  return box.getByLabel(/^what .* did$/).first().innerText();
+}
+export async function terminalSize(page) {
+  const box = await page.locator(".xterm").boundingBox();
+  return { width: box.width, height: box.height };
+}
+/** Turns the terminal's full screen on, or off again. */
+export async function fullTerminal(page) {
+  await page.getByRole("button", { name: /full screen/ }).first().click();
+}
+
+// More tools
+
+/** The names in the open command list, best match first, or none when it is closed. */
+export async function commands(page) {
+  const list = page.getByRole("dialog", named("command palette")).getByRole("option");
+  return (await list.allInnerTexts()).map((t) => t.split("\n")[0].trim());
+}
+export async function tutorials(page) {
+  const list = page.getByRole("dialog", named("tutorials")).getByRole("combobox");
+  await list.click();
+  const names = await page.getByRole("option").allInnerTexts();
+  await list.click();
+  return names;
+}
+/** The heading of the tutorial step on screen. */
+export async function tutorialStep(page) {
+  return (await page.getByRole("dialog", named("tutorials")).getByRole("heading").last().innerText()).trim();
+}
+/** Adds one of the program's own checks. */
+export async function addCheck(page, { name, args = "", stdin = "", stdout = "", exit = "" }) {
+  const box = await view(page, "checks");
+  await box.getByRole("button", named("add check")).click();
+  const field = (label) => box.getByLabel(label).last();
+  await field(/^name$/).fill(name);
+  await field(/^args/).fill(args);
+  await field(/^stdin$/).fill(stdin);
+  await field(/^expected output$/).fill(stdout);
+  await field(/^exit code/).fill(exit);
+}
+export async function runChecks(page) {
+  await (await view(page, "checks")).getByRole("button", named("run checks")).click();
+}
+export async function sourceLink(page) {
+  if (await isPhone(page)) await openMenu(page);
+  return page.getByRole("link", { name: /source on github|github/i }).last().getAttribute("href");
+}
+
+// Sizes and looks
+
+/** The page's paper and ink, as one string to compare. */
+export async function look(page) {
+  return page.evaluate(() => { const c = getComputedStyle(document.body); return `${c.backgroundColor} ${c.color}`; });
+}
+export async function editorSize(page) {
+  const box = await page.locator(".monaco-editor").first().boundingBox();
+  return { width: box.width, height: box.height };
+}
+const columns = (page) => page.getByRole("separator", { name: /editor and debug column/ });
+/** Drags the edge between the code and the machine sideways. */
+export async function dragSplit(page, by) {
+  const box = await columns(page).boundingBox();
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + by / 2, y, { steps: 5 });
+  await page.mouse.move(x + by, y, { steps: 5 });
+  await page.mouse.up();
+}
+export async function keySplit(page, key) {
+  await columns(page).focus();
+  for (let n = 0; n < 3; n++) await page.keyboard.press(key);
+}
+export async function resetSplit(page) {
+  await columns(page).dblclick();
+}
+export async function wheelZoom(page, part, turn) {
+  await registers(page).hover();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, turn * 120);
+  await page.keyboard.up("Control");
+}
+/** What a phone's status line says the last step wrote. */
+export async function lastWrite(page) {
+  return (await page.getByRole("button", { name: /^last step wrote/ }).innerText()).replace(/\s+/g, " ");
+}
+export async function openLastWrite(page) {
+  await page.getByRole("button", { name: /^last step wrote/ }).click();
+}
+
+// Frames: the small editors in lessons, exercises, the home page and on other sites (?embed=1)
+
+/** The nth frame on a page, from 0, once it answers to a press. */
+export async function frame(page, n = 0) {
+  const box = frameBox(page, n);
+  await awake(box.getByRole("button", { name: /^(run|pause)$/ }).first());
+  await box.scrollIntoViewIfNeeded();
+  return box;
+}
+/** Waits until a control answers: the page draws it before its script has started. */
+async function awake(control) {
+  for (const end = Date.now() + 10000; Date.now() < end; await new Promise((done) => setTimeout(done, 50)))
+    if (await control.evaluate((el) => Object.keys(el).some((key) => key.startsWith("__react")), null, { timeout: 2000 }).catch(() => false)) return;
+  throw new Error("the page never started answering");
+}
+/** The same, without waiting for it to answer. */
+export function frameBox(page, n = 0) {
+  return page.locator(".embed-frame, [data-embed]:not(.embed-frame [data-embed])").nth(n);
+}
+/** run, step, back, step over, step out, run to cursor, reset, check. */
+export async function framePress(box, name) {
+  const control = box.getByRole("button", named(name)).first();
+  if (!(await control.isVisible()) && /over|out|cursor/.test(name)) await box.getByRole("button", named("more ways to step")).click();
+  await control.click();
+}
+/** Brings a frame's code on screen, where a phone shows one part at a time. */
+async function frameCode(box) {
+  const tab = box.getByRole("group", named("view")).getByRole("button", named("code"));
+  if (await tab.isVisible()) await tab.click();
+}
+/** A frame's whole program, read from its top and from its end. */
+export async function frameSource(box) {
+  await frameCode(box);
+  const area = box.locator("textarea[aria-label='assembly source' i]");
+  if (await area.isVisible()) return area.inputValue();
+  const lines = () => box.evaluate((el) => [...el.querySelectorAll(".view-line, pre")].map((l) => l.textContent.replace(/\u00a0/g, " ")).join("\n"));
+  const editor = box.locator(".monaco-editor").first();
+  if (!(await editor.isVisible())) return lines();
+  await editor.click({ position: { x: 160, y: 40 } });
+  // Read after the press, which waits for the editor to hold still: one that has only just come has no lines yet, and
+  // the next read finds it at its end.
+  const top = await lines();
+  await goTo(box.page(), true);
+  await box.page().waitForTimeout(150);
+  return `${top}\n${await lines()}`;
+}
+/** What the frame's program printed. */
+export async function frameOutput(box) {
+  const tab = box.getByRole("group", named("view")).getByRole("button", named("console"));
+  if (await tab.isVisible()) await tab.click();
+  return box.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first().evaluate((el) => (el.firstElementChild?.tagName === "SPAN" ? el.firstElementChild.textContent : ""));
+}
+/** Everything a frame's console says, the site's own words included. */
+export async function frameConsole(box) {
+  await frameOutput(box);
+  return box.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first().innerText();
+}
+/** Runs an instruction's example, or one of a pitfall's two programs ("broken" or "fixed"), on the
+ *  page it is written on, and returns its frame. */
+export async function runExample(page, name) {
+  await button(page, `run this example: ${name}`).click();
+  return frame(page);
+}
+export async function runPitfall(page, title, which) {
+  await button(page, `run the ${which} program: ${title}`).click();
+  return frame(page);
+}
+/** An x register in a frame. */
+export async function frameRegister(box, name) {
+  const tab = box.getByRole("group", named("view")).getByRole("button", named("registers"));
+  if (await tab.isVisible()) await tab.click();
+  const row = box.getByRole("group", named("register values")).locator("div", { has: box.page().locator(`xpath=./span[1][normalize-space()="${name.toUpperCase()}"]`) }).last();
+  return BigInt((await row.locator("[title]").last().getAttribute("title", { timeout: 1500 })).replace(/[, ]/g, ""));
+}
+/** How many programs a page has that can be run where they are. */
+export const frameCount = (page) => page.locator(".embed-frame, [data-embed]:not(.embed-frame [data-embed])").count();
+/** "registers" or "stack" in the frame's pane; every frame on the page follows. */
+export async function frameSide(box, name) {
+  const views = box.getByRole("group", named("view")).getByRole("button", named(name));
+  if (await views.isVisible()) return views.click();
+  await box.getByRole("group", named("registers or stack")).getByRole("button", named(name)).click();
+}
+export async function frameSideShown(box) {
+  return low(await box.getByRole("group", named("registers or stack")).getByRole("button", { pressed: true }).innerText());
+}
+export async function frameAnswer(box, text) {
+  const field = box.getByRole("textbox", named("Standard input"));
+  await field.fill(text);
+  await field.press("Enter");
+}
+/** Types at the end of a line of the frame's code. */
+export async function frameType(box, line, text) {
+  const page = box.page();
+  await frameCode(box);
+  const touchText = box.locator("textarea[aria-label='assembly source' i]");
+  if (await touchText.isVisible()) {
+    await touchText.evaluate((el, n) => { const at = el.value.split("\n").slice(0, n).join("\n").length; el.focus(); el.setSelectionRange(at, at); }, line);
+  } else {
+    await box.locator(".monaco-editor").first().click({ position: { x: 160, y: 40 } });
+    await goTo(page);
+    for (let n = 1; n < line; n++) await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("End");
+  }
+  await insert(page, text);
+}
+
+// Practice
+
+/** What the page says about the last check of an exercise. */
+export async function verdict(page) {
+  return (await page.locator("main [role=status]").allInnerTexts()).join(" ").replace(/\s+/g, " ");
+}
+/** Whether the list of exercises marks one as solved. */
+export async function solved(page, slug) {
+  return /solved/i.test(await page.locator(`a[href="/practice/${slug}"]`).first().evaluate((a) => (a.closest("li") ?? a).textContent + (a.getAttribute("aria-label") ?? "")));
+}
+
+// The rest of the site
+
+/** The menu that leads to the other pages, opened if it has to be. */
+export async function siteMenu(page) {
+  const bar = page.getByRole("navigation", named("primary"));
+  if (await bar.getByRole("link", named("Learn")).isVisible()) return bar;
+  const open = page.getByRole("button", { name: /navigation|menu/i }).first();
+  await awake(open);
+  await open.click();
+  return page.getByRole("dialog").last();
+}
+/** Saves every page for reading without a connection, and waits until they are saved. */
+export async function saveEveryPage(page) {
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.getByRole("button", { name: /^save every page/i }).last().click();
+  await page.getByRole("button", { name: /^available offline/i }).last().waitFor({ timeout: 60000 });
+}
+/** The note that opens over a word in a lesson's text or code. */
+export async function wordNote(page, word) {
+  const spot = page.locator("main [role=note]", { hasText: new RegExp(`^${word}`) }).first();
+  await spot.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await spot.hover();
+  return (await spot.getAttribute("aria-label")) ?? spot.locator("[role=tooltip]").first().innerText();
+}
+export async function exportProgress(page) {
+  return downloaded(page, () => button(page, "export solved progress").click());
+}
+export async function importProgress(page, text) {
+  const chooser = page.waitForEvent("filechooser");
+  await button(page, "import solved progress").click();
+  await (await chooser).setFiles({ name: "progress.json", mimeType: "application/json", buffer: Buffer.from(text) });
+}
+export async function findInstruction(page, words) {
+  await page.getByRole("textbox", named("filter")).or(page.getByRole("searchbox", named("filter"))).first().fill(words);
+}
+/** The names in the instruction list, in order. */
+export async function instructions(page) {
+  return page.locator("main button[aria-current], main button[aria-pressed], main button[data-mnemonic], main li button").evaluateAll((all) => [...new Set(all.filter((b) => b.offsetParent).map((b) => (b.dataset.mnemonic ?? b.getAttribute("aria-label") ?? b.querySelector("span, code")?.textContent ?? b.textContent).trim()).filter((t) => /^[a-z][a-z0-9.]*$/.test(t)))]);
+}
+export async function instructionText(page) {
+  return page.getByRole("region", named("instruction detail")).innerText();
+}
+export async function referencePart(page, name) {
+  await page.getByRole("tab", named(name)).click();
+}

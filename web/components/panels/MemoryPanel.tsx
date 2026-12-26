@@ -123,12 +123,23 @@ export function MemoryPanel({
       const spare = pane.clientHeight - root.offsetHeight;
       setRows((n) => Math.max(DEFAULT_ROWS, n + Math.floor(spare / rowHeight)));
     };
-    const observer = new ResizeObserver(fit);
+    // Fitted in a task of its own. React answers a set state with all the work
+    // it has waiting, which on a page still starting is setting up the panes
+    // again, and done inside the observer's call the browser reports that as a
+    // ResizeObserver loop.
+    let fitting: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(fitting);
+      fitting = setTimeout(fit);
+    });
     observer.observe(pane);
     observer.observe(root);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(fitting);
+    };
   }, []);
-  const zoom = useZoom("memory");
+  const zoom = useZoom("memory", rootRef);
 
   const parsed = parseAddress(baseAddr);
   const addr = parsed ?? lastGoodAddr;
@@ -160,12 +171,6 @@ export function MemoryPanel({
       ref={rootRef}
       className="p-3"
       style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
-      onWheel={(e) => {
-        if (!e.ctrlKey) return;
-        e.preventDefault();
-        if (e.deltaY < 0) zoom.zoomIn();
-        else zoom.zoomOut();
-      }}
     >
       <div className="flex items-center flex-wrap gap-2 mb-2">
         <label htmlFor="memory-base-addr" className="text-[var(--text-secondary)] text-[12px] uppercase tracking-wider">

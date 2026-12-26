@@ -13,7 +13,7 @@ use crate::executor::{self, ExecResult};
 use crate::frames::CallStack;
 use crate::frontend::sections::{align_padding, Item, Program};
 use crate::hosted::{CallRecord, HostContext, HostOutcome, HostTable, Returns, MAIN_RETURN_ADDR};
-use crate::memory::{Memory, StoreGuard};
+use crate::memory::Memory;
 use crate::registers::RegisterFile;
 use crate::snapshot::{SavedState, Snapshot, SnapshotRing};
 
@@ -62,11 +62,10 @@ pub use crate::layout::{
 pub const MAX_TOTAL_STEPS: u64 = 10_000_000;
 
 /// Calm, plain-language abort surfaced through the result `error` field
-/// when a store would allocate past `memory::MAX_MAPPED_PAGES`.
+/// when a store would allocate past `memory::MAX_MAPPED_PAGES`. No loaded
+/// program meets that, so the text gives no advice.
 pub const MEMORY_CAP_MESSAGE: &str = "stopped: the program asked for more memory than \
-     the playground gives it (8 MiB of stack and 16 MiB of heap). Check for a loop that \
-     stores past the end of an array, a malloc inside a loop with no free, or a frame \
-     size computed from a value that was never initialized";
+     the playground gives it (8 MiB of stack and 16 MiB of heap)";
 
 // The ceiling is reported in millions because ten million printed in
 // full is a digit string a student has to count. This keeps the division
@@ -247,7 +246,10 @@ pub struct StepResult {
 pub struct OpenFile {
     pub path: String,
     pub offset: u64,
+    pub readable: bool,
     pub writable: bool,
+    /// O_APPEND: every write goes to the end.
+    pub append: bool,
 }
 
 /// One push worth of queued stdin, in arrival order. `Cpu::stdin` holds
@@ -403,8 +405,6 @@ pub struct Cpu {
     /// Open file descriptors keyed by fd number. fds 0/1/2 stay reserved
     /// for stdin/stdout/stderr; user opens begin at 3.
     pub open_files: HashMap<u32, OpenFile>,
-    /// Next fd number to hand out from `openat`.
-    pub next_fd: u32,
     /// State for the rand/srand host stubs. Starts at 1 (C's unseeded
     /// default) and rides in every snapshot so step-back replays draws.
     pub rand_state: crate::hosted::libc::RandState,
@@ -544,7 +544,6 @@ impl Cpu {
             exit_code: None,
             vfs: HashMap::new(),
             open_files: HashMap::new(),
-            next_fd: 3,
             rand_state: crate::hosted::libc::RandState::default(),
             term: TermState::default(),
             heap: crate::hosted::heap::HeapState::default(),
@@ -643,7 +642,6 @@ impl Cpu {
                 stdin_closed,
                 vfs,
                 open_files,
-                next_fd,
                 rand_state,
                 term,
                 heap,
@@ -675,7 +673,6 @@ impl Cpu {
             if !(open_files.is_empty() && self.open_files.is_empty()) {
                 *open_files = self.open_files.clone();
             }
-            *next_fd = self.next_fd;
             *rand_state = self.rand_state;
             *term = self.term;
             *strtok_save = self.strtok_save;
@@ -741,8 +738,7 @@ impl Cpu {
     /// write fault there is the page cap, as in normal code; a library
     /// call's store the servers would kill names the call; a read fault
     /// through x0 at a library call names the missing `ldr x0, =fmt`, while
-    /// a syscall's keeps the plain text, even from an `svc` a program wrote
-    /// over a trampoline. `Some` is the halt `step` hands back.
+    /// a syscall's keeps the plain text. `Some` is the halt `step` hands back.
     fn host_call(
         &mut self,
         pc: u64,
@@ -752,16 +748,7 @@ impl Cpu {
         let err_before = self.stderr.len();
         let moved = self.mem.bytes_written();
         let queued = self.stdin.len();
-        let guard = self.mem.store_guard();
-        self.mem.set_store_guard(match guard {
-            StoreGuard::Code { text_end } if self.host.contains_address(pc) => {
-                StoreGuard::Library { text_end }
-            }
-            // A system call stays unguarded: Linux fails a bad buffer with an error.
-            _ => StoreGuard::Off,
-        });
         let dispatched = dispatch(self);
-        self.mem.set_store_guard(guard);
         // Echo before the charge so echoed bytes count against the
         // output wall and the display counters like any other output.
         self.echo_consumed_stdin(queued);
@@ -781,12 +768,12 @@ impl Cpu {
             {
                 self.libc_read_fault(pc, address)
             }
-            Err(EmuError::StoreFault { address, code, .. }) => EmuError::StoreFault {
-                address,
-                code,
-                call: self.host.stub_at(pc).map(|stub| stub.name),
-            },
-            Err(e) => map_write_fault(e),
+            Err(mut e) => {
+                if let EmuError::StoreFault { call, .. } = &mut e {
+                    *call = self.host.stub_at(pc).map(|stub| stub.name);
+                }
+                map_write_fault(e)
+            }
         };
         Some(self.halt(e.to_string()))
     }
@@ -981,18 +968,15 @@ impl Cpu {
             ));
         }
 
+        // The servers run code from .text and .rodata, which they map together, and nowhere else.
+        let word = match self.mem.read_u32(pc) {
+            Ok(w) if pc.is_multiple_of(4) && (CODE_BASE..DATA_BASE).contains(&pc) => w,
+            _ => return Ok(self.halt(EmuError::JumpFault { address: pc }.to_string())),
+        };
         // Not the trampoline past the text that a library call goes through.
         if self.in_program(pc) {
             self.last_program_pc = pc;
         }
-        // Checked before the read, so it wins over an unmapped address.
-        if !pc.is_multiple_of(4) {
-            return Ok(self.halt(EmuError::UnalignedAccess { address: pc, required: 4 }.to_string()));
-        }
-        let word = match self.mem.read_u32(pc) {
-            Ok(w) => w,
-            Err(e) => return Ok(self.halt(e.to_string())),
-        };
         let instr = match decoder::decode(word) {
             Ok(i) => i,
             Err(e) => return Ok(self.halt(e.to_string())),
@@ -1010,12 +994,8 @@ impl Cpu {
         }
         self.track_call_or_return(pc, &instr);
 
-        if result == ExecResult::Halted {
-            self.halted = true;
-        }
-
         if result == ExecResult::Syscall {
-            // `svc #0` with x8 == 0 keeps the legacy "halt" behavior so a
+            // `svc` with x8 == 0 keeps the legacy "halt" behavior so a
             // program that traps to stop without setting up the hosted
             // syscall ABI (x8 left zero) still halts cleanly. Non-zero x8
             // dispatches through the hosted syscall table.

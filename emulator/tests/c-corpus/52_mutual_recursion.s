@@ -172,6 +172,8 @@ hof_m:
 .L18:
 	ldp	x29, x30, [sp], 32
 	ret
+	.local	tak_calls
+	.comm	tak_calls,8,8
 	.align	2
 tak:
 	stp	x29, x30, [sp, -48]!
@@ -408,8 +410,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-tak_calls:
-	.skip 8

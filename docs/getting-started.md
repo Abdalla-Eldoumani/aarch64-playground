@@ -94,6 +94,29 @@ onward. The program still gets `./program` as `argv[0]`, the way Linux runs
 it, so `argc` is 1 when the box is empty. The box remembers what you typed for
 each program.
 
+## Get an earlier program back
+
+What you type is saved in your browser as you go. When something takes the
+place of the program you have open (an example, a link, a dropped or imported
+file, another recent program), the playground first puts yours in the
+**recent...** menu: `main.asm`, every file beside it, and the args. Pick it
+there to have all of it back. Removing a file puts the program there too, with
+the file still in it.
+
+The menu names each program by the first comment line of its `main.asm`, so
+start your programs with one. A program that something replaced stays there
+however many you open after it, as long as the browser has room. Beside those
+the menu holds ten more: the versions you assembled since, and examples you
+left as they were. **clear history** empties it, and asks first when it holds
+a program that something replaced.
+
+A browser gives a site a few megabytes, room for hundreds of programs. When
+that is full, the menu drops one program at a time without asking: first copies,
+then versions and unchanged examples, then your older tries of an example you
+changed again since, then your oldest program. The one it listed last stays.
+When there is no room even so, the playground asks before it replaces
+what you have open.
+
 ## Share a program
 
 Press **share**. The dialog shows a link with the whole program compressed
@@ -144,8 +167,8 @@ and memory, and copies it or a link that reopens the program.
   program loses them; only a share link carries them. Reloading a tab opened
   from a share link brings back the checks the link was sent with. Loading an
   example, a recent program, a bookmark, or a tutorial asks first. Opening a
-  link in the same tab, or going back to one, replaces the program, its
-  unsaved edits, and its checks without asking.
+  link in the same tab, or going back to one, asks only before it removes
+  checks you wrote.
 - The **+** beside the file tab adds more source files. They are assembled
   together with `main.asm`.
 - The register panel switches between the integer (`x`), floating-point (`d`),
@@ -191,11 +214,14 @@ and memory, and copies it or a link that reopens the program.
 - **Practice**: a coding exercise gives you a starter program and a **check**
   button. Check runs your program on the visible input and on hidden ones and
   compares the output; it never looks at a stored answer, so any correct
-  approach passes. A frame drawing pauses a program inside one function and
-  asks for its frame: the size, each named slot's offset from `fp`, and where the
-  saved `fp` and `lr` sit. Check runs the program to the pause and marks each
-  field. Your progress and answers stay in this browser; the **progress** row
-  exports them to a file and imports them on another device.
+  approach passes. It also checks that the functions you write keep their
+  caller's frame and registers, and names the function and the line when one
+  does not. An exercise you have solved stays solved. A frame drawing pauses
+  a program inside one function and asks for its frame: the size, each named
+  slot's offset from `fp`, and where the saved `fp` and `lr` sit. Check runs
+  the program to the pause and marks each field. Your progress and answers
+  stay in this browser; the **progress** row exports them to a file and
+  imports them on another device.
 - **Reference**: the list starts with the instructions the course uses, and
   a button above it shows all of them. Type a mnemonic or plain words in the
   box (`/` jumps to it): `multiply`, `load a byte`, and `x * y` all work, and

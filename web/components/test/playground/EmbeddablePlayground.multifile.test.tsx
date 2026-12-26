@@ -109,7 +109,7 @@ import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
 const FILES_KEY = "aarch64-playground:multi-files";
 
 // main.asm is exactly ten lines and util.s exactly ten, so combined line 14
-// is util.s line 3: 10 for main, one for the `// ---- util.s ----` boundary,
+// is util.s line 3: 10 for main, one for the `# 1 "util.s"` boundary,
 // then three into the helper.
 const MAIN = Array.from({ length: 10 }, (_, i) => `        mov x0, ${i}`).join("\n");
 const UTIL = Array.from({ length: 10 }, (_, i) => `        add x1, x1, ${i}`).join("\n");
@@ -503,18 +503,19 @@ describe("the error line under the run row", () => {
   }
 
   it("leads a one-file error with its line, under a hint that fits it", async () => {
-    const text = await mountWithError("expected a register here, got `3`", 4);
-    expect(text).toContain("line 4: expected a register here, got 3");
-    expect(text).toContain("registers only");
+    const text = await mountWithError("sp is 0x7fffffe8, which is not a multiple of 16\nBus error", 4);
+    expect(text).toContain("line 4: sp is 0x7fffffe8, which is not a multiple of 16");
+    expect(text).toContain("The line to change is the last one above this stop that moved sp");
   });
 
   it("names the files of a label defined twice", async () => {
     seedFiles();
     const text = await mountWithError(
-      "symbol `main' is already defined\n`main:` first appears on line 3: give this one a different name",
+      "`main` first appears on main.asm line 3: give this one another name\nsymbol `main' is already defined",
       UTIL_COMBINED_LINE,
     );
-    expect(text).toContain("util.s line 3: symbol `main' is already defined");
+    expect(text).toContain("util.s line 3: main first appears on");
+    expect(text).toContain("symbol `main' is already defined");
     expect(text).toContain("first appears on main.asm line 3");
   });
 });

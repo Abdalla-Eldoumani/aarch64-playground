@@ -20,9 +20,9 @@ export type FinderGroupId =
 // Data processing mixes two ideas a student keeps apart; these are the
 // bitwise, shift, bitfield and extend rows, the rest is arithmetic.
 const LOGIC_AND_SHIFTS: ReadonlySet<string> = new Set([
-  "and", "ands", "orr", "eor", "mvn", "bic", "orn", "eon", "clz", "cls", "rbit",
-  "rev", "rev16", "rev32", "lsl", "lsr", "asr", "ror", "extr", "sbfx", "sxtb",
-  "sxth", "sxtw", "uxtb", "uxth", "uxtw", "ubfx", "bfi", "bfxil", "ubfiz", "sbfiz",
+  "and", "ands", "orr", "eor", "mvn", "bic", "bics", "orn", "eon", "clz", "cls", "rbit",
+  "rev", "rev16", "rev32", "lsl", "lsr", "asr", "ror", "lslv", "lsrv", "asrv", "rorv", "extr", "sbfx", "sxtb",
+  "sxth", "sxtw", "uxtb", "uxth", "uxtw", "ubfx", "bfi", "bfc", "bfxil", "ubfiz", "sbfiz",
 ]);
 
 export const FINDER_GROUPS: readonly { id: FinderGroupId; label: string }[] = [
@@ -67,6 +67,30 @@ const OPERATOR_WORDS: Record<string, string> = {
   "^": "xor exclusive",
   "~": "not invert",
 };
+// What a student types for an instruction when neither its row nor its C has
+// the word: a branch is looked up by its test, msub by the remainder it takes.
+const TESTS = "if equal not less greater than or same higher lower";
+const EVERYDAY_WORDS: Record<string, string> = {
+  add: "increment plus",
+  sub: "decrement minus",
+  msub: "remainder modulo",
+  neg: "negate negative",
+  cmp: TESTS,
+  "b.cond": `${TESTS} else loop while`,
+  cset: `${TESTS} boolean`,
+  csel: `${TESTS} else ternary maximum minimum`,
+  b: "jump loop",
+  bl: "call function subroutine",
+  ret: "function subroutine",
+  stp: "push save registers stack",
+  ldp: "pop restore registers stack",
+  ldr: "array address",
+  str: "array",
+  adr: "load",
+  adrp: "load",
+  ldrb: "string character",
+  strb: "string character",
+};
 const OPERATOR = /<<|>>|\+\+|--|&&|\|\||[*/%+\-&|^~]/g;
 const C_COMMENT = /\/\*[\s\S]*?\*\/|\/\/.*$/gm;
 
@@ -90,8 +114,8 @@ function operatorsIn(c: string): Set<string> {
 }
 
 /** One row, read once. `named` is what the row says it is: the mnemonic,
- *  summary and category, plus the operator's words when its C is that one
- *  operator (mul is `*`, so it is a multiply). `text` adds the whole C
+ *  summary, category and everyday words, plus the operator's words when its C
+ *  is that one operator (mul is `*`, so it is a multiply). `text` adds the whole C
  *  equivalent and its comments, a weaker match. */
 export interface FinderEntry {
   instruction: ReferenceInstruction;
@@ -106,7 +130,8 @@ export function finderEntries(instructions: readonly ReferenceInstruction[]): Fi
   return instructions.map((instruction, order) => {
     const operators = operatorsIn(instruction.cExample);
     const words = [...operators].map((op) => OPERATOR_WORDS[op] ?? "").join(" ");
-    const named = `${instruction.mnemonic} ${instruction.summary} ${instruction.category}`;
+    const everyday = EVERYDAY_WORDS[instruction.mnemonic] ?? "";
+    const named = `${instruction.mnemonic} ${instruction.summary} ${instruction.category} ${everyday}`;
     return {
       instruction,
       group: groupOf(instruction),
@@ -181,6 +206,8 @@ function tierOf(entry: FinderEntry, query: string, typos: boolean): number | nul
   if (mnemonic.includes(query)) return 2;
   const operators = expressionOperators(query);
   if (operators) {
+    // No instruction is `%`: msub takes the remainder once sdiv has divided.
+    if (operators.has("%")) return mnemonic === "msub" ? 3 : null;
     if ([...operators].every((op) => entry.operators.has(op))) {
       return entry.operators.size === operators.size ? 3 : 4;
     }

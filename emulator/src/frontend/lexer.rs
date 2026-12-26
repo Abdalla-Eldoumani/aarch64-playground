@@ -45,6 +45,8 @@ pub enum TokenKind {
     Bang,
     LShift,
     RShift,
+    Less,
+    Greater,
     LParen,
     RParen,
     LBracket,
@@ -86,6 +88,8 @@ pub fn describe(kind: &TokenKind) -> String {
         TokenKind::Bang => "`!`".to_string(),
         TokenKind::LShift => "`<<`".to_string(),
         TokenKind::RShift => "`>>`".to_string(),
+        TokenKind::Less => "`<`".to_string(),
+        TokenKind::Greater => "`>`".to_string(),
         TokenKind::LParen => "`(`".to_string(),
         TokenKind::RParen => "`)`".to_string(),
         TokenKind::LBracket => "`[`".to_string(),
@@ -151,37 +155,27 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
             i += 1;
             continue;
         }
-        // Two-char shift operators.
-        if b == b'<' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'<' {
-                tokens.push(Token {
-                    kind: TokenKind::LShift,
-                    line,
-                    col,
-                });
-                i += 2;
-                continue;
-            }
-            return Err(lex_err(line, "unexpected '<' (did you mean '<<'?)"));
-        }
-        if b == b'>' {
-            if i + 1 < bytes.len() && bytes[i + 1] == b'>' {
-                tokens.push(Token {
-                    kind: TokenKind::RShift,
-                    line,
-                    col,
-                });
-                i += 2;
-                continue;
-            }
-            return Err(lex_err(line, "unexpected '>' (did you mean '>>'?)"));
+        // A shift, or a comparison.
+        if b == b'<' || b == b'>' {
+            let twice = bytes.get(i + 1) == Some(&b);
+            let kind = match (b, twice) {
+                (b'<', true) => TokenKind::LShift,
+                (b'<', false) => TokenKind::Less,
+                (_, true) => TokenKind::RShift,
+                (_, false) => TokenKind::Greater,
+            };
+            tokens.push(Token { kind, line, col });
+            i += if twice { 2 } else { 1 };
+            continue;
         }
         // Dot: standalone or directive identifier. GAS's sized data
         // directives are the only names that start with a digit; split at
         // the digit, `.2byte` read as a `.` and the integer `2b`.
         if b == b'.' {
             let after = &bytes[i + 1..];
-            let sized = [b"2byte", b"4byte", b"8byte"].iter().any(|d| after.starts_with(*d));
+            let sized = after.get(..5).is_some_and(|name| {
+                matches!(name[0], b'2' | b'4' | b'8') && name[1..].eq_ignore_ascii_case(b"byte")
+            });
             if after.first().is_some_and(|&c| is_id_start(c)) || sized {
                 let start = i;
                 i += 1;
@@ -196,16 +190,18 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                 });
                 continue;
             }
-            tokens.push(Token {
-                kind: TokenKind::Dot,
-                line,
-                col,
-            });
-            i += 1;
-            continue;
+            if !after.first().is_some_and(u8::is_ascii_digit) {
+                tokens.push(Token {
+                    kind: TokenKind::Dot,
+                    line,
+                    col,
+                });
+                i += 1;
+                continue;
+            }
         }
         // Numeric literal: integer (decimal/hex/binary/octal) or GAS float.
-        if b.is_ascii_digit() {
+        if b.is_ascii_digit() || b == b'.' {
             let start = i;
             // Check for `0r` float radix prefix.
             if b == b'0' && i + 1 < bytes.len() && (bytes[i + 1] == b'r' || bytes[i + 1] == b'R') {
@@ -230,16 +226,11 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                 i += 1;
             }
             let text = &source[start..i];
-            // A plain decimal run followed by `.digit` is a float literal
-            // the way the real assembler reads it (`.double 3.14`); the
-            // lone `.` current-address symbol never has digits on both
-            // sides, so this stays unambiguous.
+            // A plain decimal run beside a `.` is a float literal the way
+            // the real assembler reads it: `3.14`, `.5`, `2.`. The lone `.`
+            // current-address symbol never touches a digit.
             let plain_decimal = text.bytes().all(|c| c.is_ascii_digit());
-            if plain_decimal
-                && i + 1 < bytes.len()
-                && bytes[i] == b'.'
-                && bytes[i + 1].is_ascii_digit()
-            {
+            if plain_decimal && bytes.get(i) == Some(&b'.') {
                 i += 1;
                 while i < bytes.len() && bytes[i].is_ascii_digit() {
                     i += 1;
@@ -306,6 +297,10 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
                     });
                     continue;
                 }
+            }
+            let word = &source[start..start + source[start..].bytes().take_while(|&b| is_id_continue(b)).count()];
+            if word.len() > text.len() && !word.starts_with("0x") || parse_int(text).is_none() && !word.starts_with('0') {
+                return Err(lex_err(line, &format!("a name cannot start with a digit, and `{word}` does")));
             }
             let value = parse_int(text).ok_or_else(|| lex_err(line, &integer_error(text)))?;
             tokens.push(Token {
@@ -387,35 +382,15 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
             continue;
         }
         if b >= 0x80 {
-            // A non-ASCII byte outside a string literal is almost always a
-            // paste artifact (NBSP, curly quote, em dash). Name the real
-            // character, not its first byte latin-1-widened, and say where
-            // it came from so the student knows to retype the line.
-            let c = source[i..].chars().next().unwrap_or('\u{fffd}');
-            let name = match c {
-                '\u{a0}' => " (non-breaking space)",
-                '\u{2018}' | '\u{2019}' => " (curly single quote)",
-                '\u{201c}' | '\u{201d}' => " (curly double quote)",
-                '\u{2013}' => " (en dash)",
-                '\u{2014}' => " (em dash)",
-                '\u{200b}' => " (zero-width space)",
-                '\u{feff}' => " (byte-order mark)",
-                _ => "",
-            };
-            return Err(lex_err(
-                line,
-                &format!(
-                    "column {col}: non-ASCII character U+{:04X}{name}. Retype this line; \
-                     pasting from a PDF or web page often inserts invisible characters",
-                    c as u32
-                ),
-            ));
+            // Almost always a paste from a web page or a PDF; `mistake` says
+            // which character it is and what to type.
+            return Err(lex_err(line, "this line has a character the assembler does not read"));
         }
         return Err(lex_err(
             line,
             &format!(
-                "unexpected character `{}` here: a line starts with a label, a \
-                 directive, or a mnemonic, and comments start with // or ;",
+                "`{}` has no meaning here. A line holds a label, an instruction or a directive, and a comment starts \
+                 with `//`",
                 b as char
             ),
         ));
@@ -535,11 +510,11 @@ pub(crate) fn integer_error(text: &str) -> String {
         .any(|p| clean.starts_with(p));
     if clean.len() > 1 && clean.starts_with('0') && !radix_prefixed {
         return format!(
-            "invalid integer literal `{text}`: a leading zero means octal, so only the \
-             digits 0-7 are allowed. Drop the zero for decimal, or write 0x for hex"
+            "`{text}` is not a number here: after a 0 in front the digits go from 0 to 7 (octal). Take the 0 out, \
+             or write 0x in front for hex"
         );
     }
-    format!("invalid integer literal `{text}`")
+    format!("`{text}` is not a number the assembler can read, or it needs more than 64 bits")
 }
 
 /// The operand splitters step over a literal by the length this returns,
@@ -547,8 +522,11 @@ pub(crate) fn integer_error(text: &str) -> String {
 pub(crate) fn parse_char_literal(s: &str, line: usize) -> Result<(u32, usize), EmuError> {
     // s starts with the opening quote.
     let bytes = s.as_bytes();
+    if s.starts_with("''") && !s.starts_with("'''") {
+        return Err(lex_err(line, "there is nothing between these quotes: a character goes there, as in `'A'`"));
+    }
     if bytes.len() < 3 {
-        return Err(lex_err(line, "unterminated char literal"));
+        return Err(lex_err(line, NO_CLOSING_QUOTE));
     }
     // GAS reads one byte here, or a backslash and one byte, so `'\0'` is
     // the digit 0 (48) on the servers, and `'\x41'` is an x plus junk.
@@ -559,10 +537,12 @@ pub(crate) fn parse_char_literal(s: &str, line: usize) -> Result<(u32, usize), E
         (u32::from(bytes[1]), 2)
     };
     if end >= bytes.len() || bytes[end] != b'\'' {
-        let message = if escaped {
-            CHAR_ESCAPE_TOO_LONG
-        } else {
-            "expected closing single-quote in char literal"
+        let message = match s[1..].lines().next().and_then(|line| line.find('\'')) {
+            Some(_) if s[1..].starts_with(|c: char| c.is_alphanumeric()) => {
+                "single quotes hold one character: text goes in double quotes, as in `\"hi\"`"
+            }
+            _ if escaped => CHAR_ESCAPE_TOO_LONG,
+            _ => NO_CLOSING_QUOTE,
         };
         return Err(lex_err(line, message));
     }
@@ -570,8 +550,10 @@ pub(crate) fn parse_char_literal(s: &str, line: usize) -> Result<(u32, usize), E
 }
 
 /// Shared with the instruction encoder, which reads char operands itself.
-pub(crate) const CHAR_ESCAPE_TOO_LONG: &str = "expected closing single-quote in char literal: \
-     an escape here is one letter, like '\\n'; write any other code as a number (0x41)";
+pub(crate) const CHAR_ESCAPE_TOO_LONG: &str = "after a `\\` in single quotes goes one letter, \
+     as in `'\\n'`: write any other character by its number, as in `0x41`";
+
+const NO_CLOSING_QUOTE: &str = "a character goes between two single quotes, as in `'A'`: the second one is missing";
 
 /// The escapes a string and a char literal share; any other letter stands
 /// for itself, as on the servers (`\w` is `w`, `\e` is `e`).
@@ -614,13 +596,14 @@ fn parse_string_literal(s: &str, line: usize) -> Result<(Vec<u8>, usize), EmuErr
 }
 
 const UNTERMINATED_STRING: &str =
-    "unterminated string literal: no closing \" before the end of the line (write \\n for a newline)";
+    "Warning: unterminated string; newline inserted\nthis text has no closing quote: put a `\"` at its end, on the \
+     same line (`\\n` stands for a new line in it)";
 
 /// One string escape; `bytes[0]` is the backslash. Returns the byte and
 /// how many source bytes it used.
 fn decode_string_escape(bytes: &[u8], line: usize) -> Result<(u8, usize), EmuError> {
     if bytes.len() < 2 {
-        return Err(lex_err(line, "dangling backslash in literal"));
+        return Err(lex_err(line, UNTERMINATED_STRING));
     }
     match bytes[1] {
         b'0'..=b'9' => {
@@ -908,7 +891,7 @@ mod tests {
     #[test]
     fn unterminated_string_errors() {
         let err = lex("\"not closed", 1).unwrap_err();
-        assert!(err.to_string().contains("unterminated string literal"));
+        assert!(err.to_string().contains("no closing quote"));
     }
 
     #[test]
@@ -919,8 +902,8 @@ mod tests {
         match err {
             crate::errors::EmuError::ParseError { line, message } => {
                 assert_eq!(line, 5);
-                assert!(message.contains("unterminated string literal"));
-                assert!(message.contains("end of the line"));
+                assert!(message.contains("no closing quote"));
+                assert!(message.contains("on the same line"));
             }
             other => panic!("expected ParseError, got {other:?}"),
         }
@@ -930,13 +913,13 @@ mod tests {
     fn a_char_literal_escape_is_one_letter() {
         // GAS turns `'\x41'` into an x plus junk (0x8e after a truncation
         // warning); refusing it here names the fix instead.
-        rejects(lex("'\\x41'", 1), "write any other code as a number");
-        rejects(lex("'\\101'", 1), "an escape here is one letter");
+        rejects(lex("'\\x41'", 1), "write any other character by its number");
+        rejects(lex("'\\101'", 1), "in single quotes goes one letter");
     }
 
     #[test]
     fn a_backslash_before_a_line_break_still_ends_the_string() {
-        rejects(lex("\"abc\\\n\"", 1), "unterminated string literal");
+        rejects(lex("\"abc\\\n\"", 1), "no closing quote");
     }
 
     #[test]
@@ -1048,17 +1031,15 @@ mod tests {
 
     #[test]
     fn unknown_char_errors() {
-        rejects(lex("$", 1), "unexpected character `$`");
+        rejects(lex("$", 1), "`$` has no meaning here");
     }
 
     #[test]
     fn non_ascii_char_is_named_with_its_code_point() {
-        // A pasted NBSP is invisible in the editor; the error must name it
-        // rather than echoing an unprintable byte.
+        // `mistake` names it from the source, where it can also mark it.
         let err = lex("mov x0,\u{a0}1", 3).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("U+00A0"), "message was: {msg}");
-        assert!(msg.contains("non-breaking space"), "message was: {msg}");
+        assert!(msg.contains("a character the assembler does not read"), "message was: {msg}");
         assert!(msg.contains("line 3"), "message was: {msg}");
     }
 
@@ -1066,13 +1047,13 @@ mod tests {
     fn curly_quote_is_named_with_its_code_point() {
         let err = lex("mov x0, \u{2019}a\u{2019}", 1).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("U+2019"), "message was: {msg}");
-        assert!(msg.contains("curly single quote"), "message was: {msg}");
+        assert!(msg.contains("a character the assembler does not read"), "message was: {msg}");
     }
 
     #[test]
-    fn single_lt_without_match_errors() {
-        rejects(lex("<", 1), "did you mean '<<'?");
+    fn an_angle_bracket_is_a_comparison_and_two_are_a_shift() {
+        let t = lex("< << > >>", 1).unwrap();
+        assert_eq!(kinds(&t), [TokenKind::Less, TokenKind::LShift, TokenKind::Greater, TokenKind::RShift]);
     }
 
     #[test]

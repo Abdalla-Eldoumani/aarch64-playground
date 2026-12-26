@@ -44,11 +44,12 @@ export interface Card {
 }
 
 /** What sent a ret astray: a store over the saved lr, or a call made
- *  before lr was saved whose return address the ret went to. */
-export type ReturnCause = "overwritten" | "unsaved";
+ *  before lr was saved whose return address the ret went to. Or what made a
+ *  fault's address: a register a library call wiped (clobber-note.ts). */
+export type ReturnCause = "overwritten" | "unsaved" | "wiped";
 
-/** The bad return's card; the explainer picks its fix from `cause`, null
- *  when the frame shows none. */
+/** The card for a bad return or a wiped register; the explainer picks its fix
+ *  from `cause`, null when the frame shows none. */
 export interface ReturnCard extends Card {
   cause: ReturnCause | null;
 }
@@ -214,7 +215,7 @@ export function returnCard(ctx: CardContext, lr: bigint | null): ReturnCard | nu
 /**
  * A fault or the step ceiling, reworded when the frame shows why a ret went
  * astray: a fault at the address the `ret` went to keeps its first sentence
- * and takes the card in place of the crate's guess about the base register;
+ * and takes the card in place of the crate's guess at what sent it there;
  * the step ceiling, and a run paused after its million steps, keep their
  * message and take the card under it, the first time it is said on this load.
  * The card comes back too, for the console and the explainer. Null when the

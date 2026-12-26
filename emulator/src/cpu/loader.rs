@@ -7,14 +7,16 @@ use super::*;
 impl Cpu {
     /// Load encoded instructions into memory at CODE_BASE and reset PC.
     pub fn load_program(&mut self, code: &[u32]) {
-        // A bare program's stores stay unguarded, over any hosted load's code.
-        self.mem.set_store_guard(StoreGuard::Off);
+        // The last load's stores may be held to its own sections.
+        self.mem.set_data_end(None);
         let mut addr = CODE_BASE;
         for &word in code {
             // auto-maps pages on write
             self.mem.write_u32(addr, word).expect("code write should not fail on aligned addresses");
             addr += 4;
         }
+        // A bare program has code and a stack, and no data section.
+        self.mem.set_data_end(Some(0));
         self.regs.write_pc(CODE_BASE);
         self.halted = false;
         // A freshly loaded program starts a fresh runaway budget.
@@ -90,7 +92,7 @@ impl Cpu {
         self.clobber_notes.clear();
         self.clobber_noted = 0;
         // The last load's code may sit where this image writes.
-        self.mem.set_store_guard(StoreGuard::Off);
+        self.mem.set_data_end(None);
         for (addr, bytes) in &image.writes {
             self.mem.write_bytes(*addr, bytes).map_err(map_write_fault)?;
         }
@@ -102,7 +104,7 @@ impl Cpu {
         self.regs.write_gpr(30, true, MAIN_RETURN_ADDR);
         crate::argv::setup_argv(&mut self.regs, &mut self.mem, args).map_err(map_write_fault)?;
         crate::hosted::stdio::write_stdio_globals(&mut self.mem).map_err(map_write_fault)?;
-        self.mem.set_store_guard(StoreGuard::Code { text_end: image.text_end });
+        self.mem.set_data_end(Some(crate::layout::data_end(&image.data_spans)));
         self.frames.start(image.entry_point, &self.regs.snapshot());
         self.halted = false;
         // Refresh the symbol table from the linker so debugger
@@ -174,7 +176,12 @@ impl Cpu {
                     Item::Reserve(n) => {
                         offset += *n;
                     }
-                    Item::AlignToBytes { bytes, max_skip } => {
+                    Item::Fill { unit, count } => {
+                        let bytes = unit.repeat(*count as usize);
+                        self.mem.write_bytes(base + offset, &bytes)?;
+                        offset += bytes.len() as u64;
+                    }
+                    Item::AlignToBytes { bytes, max_skip, .. } => {
                         offset += align_padding(offset, *bytes, *max_skip);
                     }
                     Item::Label { .. } => {}
@@ -190,7 +197,7 @@ impl Cpu {
                         // `assemble_hosted` + `load_linked_image`.
                         offset += (exprs.len() * width) as u64;
                     }
-                    Item::ReserveExpr { .. } => {
+                    Item::Sized { .. } => {
                         // Same story: sizing needs the symbol table this
                         // loader does not have. The linker path resolves
                         // it; here the reserve contributes no bytes.

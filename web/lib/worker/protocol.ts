@@ -4,6 +4,8 @@
  * (id -1) carry a fresh snapshot so panels update during a run.
  */
 
+import type { Mistake } from "@/lib/emulator/mistake";
+
 export type RequestKind =
   | "init"
   | "assemble"
@@ -114,9 +116,14 @@ export type WorkerMessage = Response | Heartbeat;
 
 export interface AssembleResultPayload {
   success: boolean;
+  /** The refusal as a terminal prints it, the server's words first. */
   error?: string;
   error_line?: number;
   instruction_count: number;
+  /** The lines with a text after a `;`, when there are any (semicolon-note.ts). */
+  semicolons?: number[];
+  /** The same refusal in parts, for the editor and the messages beside it. */
+  mistake?: Mistake;
 }
 
 export interface StepResultPayload {
@@ -183,6 +190,8 @@ export interface RunGoal {
   range?: [number, number];
   /** With `range`, also into a call the line makes: s. */
   into?: boolean;
+  /** Past every breakpoint and sleep, to the step count: a bookmark. */
+  through?: boolean;
 }
 
 /**

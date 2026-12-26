@@ -21,6 +21,7 @@ describe("describeLine", () => {
     expect(describeLine("   ")).toBeNull();
     expect(describeLine("main:")).toBeNull();
     expect(describeLine("// just a comment")).toBeNull();
+    expect(describeLine("# just a comment")).toBeNull();
   });
 
   it("prints code in a summary as plain text, without Markdown backticks", () => {

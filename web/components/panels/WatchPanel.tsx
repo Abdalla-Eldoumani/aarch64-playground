@@ -156,7 +156,7 @@ export function WatchPanel({
         return addr != null ? BigInt(addr) : null;
       },
       labelElementSize: (name) =>
-        current?.info.get(name)?.size ?? { error: "its label is not in the source" },
+        current?.info.get(name)?.size ?? { error: `no ${name}: line in the source` },
     }),
     [registers, sp, frameSlots, getMemory, getMemoryMapped, resolveLabel, current],
   );

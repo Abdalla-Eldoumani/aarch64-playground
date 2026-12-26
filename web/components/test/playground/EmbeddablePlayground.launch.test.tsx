@@ -240,6 +240,16 @@ describe("the run-mode control's presence", () => {
     expect(runModeGroup()).toBeNull();
   });
 
+  it("hands a stopped program back to the terminal when it already reads its keys there", async () => {
+    const hub: Hub = makeHub({ activity: "stopped", programLoaded: true, wantsTerminal: true });
+    useEmulatorMock.mockReturnValue(hub);
+    mount(createRef<EmbeddablePlaygroundHandle>());
+    fireEvent.click(screen.getByRole("button", { name: "run" }));
+    // The terminal's session runs it, once the pane is there.
+    expect(hub.run).not.toHaveBeenCalled();
+    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("is disabled while a program is running in the terminal pane", async () => {
     const hub: Hub = makeHub({ blocked: true });
     useEmulatorMock.mockReturnValue(hub);

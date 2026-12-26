@@ -250,7 +250,7 @@ fn main_not_global_marks_the_main_label() {
     let (line, message) = assemble_error(assemble_hosted(&source, &Cpu::new().host).unwrap_err());
     let main_line = source.lines().position(|l| l.starts_with("main:")).unwrap() + 1;
     assert_eq!(line, main_line, "{message}");
-    assert!(message.contains("add `.global main`"), "{message}");
+    assert!(message.contains("`.global main` goes on the line above `main:`"), "{message}");
 }
 
 #[test]
@@ -275,7 +275,7 @@ _start: mov     x0, 3
 #[test]
 fn no_main_in_a_source_with_no_directive() {
     let message = run_bare_case("no-main", "        mov     x0, 5\n        add     x0, x0, 1\n");
-    assert!(message.contains("no line defines `main:`"), "{message}");
+    assert!(message.contains("every program starts at `main`, and no line here is called that"), "{message}");
 }
 
 #[test]
@@ -283,7 +283,7 @@ fn main_not_global_in_a_source_with_no_directive() {
     // `.global` is a directive, so a `main:` here is always a local label.
     let source = "main:   mov     x0, 5\n        add     x0, x0, 1\n        ret\n";
     let message = run_bare_case("main-not-global", source);
-    assert!(message.contains("add `.global main`"), "{message}");
+    assert!(message.contains("`.global main` goes on the line above `main:`"), "{message}");
 }
 
 #[test]
@@ -296,7 +296,7 @@ fn main_and_start_are_matched_case_and_all() {
         "_START: mov     x0, 3\n        mov     x8, 93\n        svc     0\n",
     ] {
         let message = run_bare_case("no-main", source);
-        assert!(message.contains("no line defines `main:`"), "{message}");
+        assert!(message.contains("every program starts at `main`, and no line here is called that"), "{message}");
     }
 }
 

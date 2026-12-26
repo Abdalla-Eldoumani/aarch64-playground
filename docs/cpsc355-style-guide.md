@@ -33,7 +33,8 @@ msg_len = . - msg - 1
   length of string `msg` minus its null terminator, wherever `msg_len` is
   used later.
 
-Comments strip before substitution: `//` to end of line.
+Comments strip before substitution: `//` to end of line. A `;` starts no
+comment on the servers, so never write one with it.
 
 These rules reject `ifdef`, `ifelse`, `forloop`, and `dnl` with a clear
 error rather than silently ignoring them, and a backtick outside a `define`
@@ -57,7 +58,7 @@ comments come out of what it writes. In that order:
   `//` the comment start instead.
 - A quoted string (`` `text' ``) is written without its quotes and never
   expanded, and may run over several lines, as may a macro's arguments.
-- m4 expands names inside `//`, `;`, and `/* */` comments, and a backtick
+- m4 expands names inside `//` and `/* */` comments, and a backtick
   there opens a quote, so keep backticks out of comments.
 - The other GNU m4 builtins, such as `undivert`, `include`, `changequote`,
   and `eval`, are rejected by name. `forloop` is a macro course files define for
@@ -98,8 +99,8 @@ servers, in m4 and elsewhere.
 ## section directives
 
 ```
-.text / .data / .rodata / .bss           // section switchers
-.section .rodata                         // named form also accepted
+.text / .data / .bss                     // section switchers
+.section .rodata                         // read-only data; `.rodata` alone is refused
 .global name / .globl name               // mark for linker visibility
 .balign 4 / .align 4                     // byte count vs 2^N
 .skip 40 / .zero 40                      // reserve zero bytes
@@ -142,6 +143,10 @@ authoring guide) stays inside that set. A content test
 | `.space`           | `.skip`                               |
 | `.p2align`         | `.balign` (bytes) or `.align` (2^N)   |
 | `.equ` / `.set`    | m4 `define(...)` or `name = expr`     |
+| `.long` / `.int`   | `.word`                               |
+| `.fill`            | `.skip`, or the values written out    |
+| `.comm` / `.lcomm` | a label and `.skip` in `.bss`         |
+| `.extern` / `.end` | nothing                               |
 
 The playground accepts the wider set so that most of what gcc `-S` writes
 assembles as it is. A whole `-S` file still needs a few edits, listed under
@@ -207,7 +212,7 @@ malloc, free, calloc, realloc,
 fflush, fopen, fprintf, fgets, fputs, fclose
 ```
 
-`putc`, `fputc`, `getc`, `fwrite`, `qsort`, and `bsearch` are registered
+`putc`, `fputc`, `getc`, `fgetc`, `fwrite`, `qsort`, and `bsearch` are registered
 too; [instruction-reference.md](instruction-reference.md) has the full table.
 
 The `stdin`, `stdout`, and `stderr` symbols resolve to loader-written

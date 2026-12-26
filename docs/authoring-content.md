@@ -234,7 +234,7 @@ frame drawing counts on neither side.
 
 `/practice` sends the browser one short row per exercise: the title, slug,
 order, topic, difficulty, variant, and that summary. `npm run size` fails
-once those rows pass 16 kB. With 139 exercises they measure about 15.7 kB:
+once those rows pass 16 kB. With 139 exercises they measure about 15.9 kB:
 the payload carries the build's random id, which moves the compressed size
 a little from one build to the next. So keep a prompt's first line short. If
 a new exercise still pushes the rows over the limit, say so in the pull
@@ -265,6 +265,15 @@ broken program the reader fixes) add:
   never in the exercise file) against every case. A hidden run also fails
   when `main` returns with `sp` somewhere other than where it started, or
   when the program writes above `main`'s frame, into its caller's stack.
+  It fails too when a call to one of the program's own functions breaks a
+  rule of the stack or the registers: `sp` off a multiple of 16 at the call,
+  a write over a saved `fp` or `lr`, or `fp` or one of `x19` to `x28` not
+  put back. A change to one of `x19` to `x28` is only told as a note when
+  the whole program uses that register as one shared variable: the function
+  reads the value another function left there, or the program reads the new
+  value after the call, before anything sets it. The output is compared
+  first, so a function that destroys a value its caller still needs fails
+  on what the program prints.
   A failing case shows the reader its input and their own output, never
   the expected text.
 

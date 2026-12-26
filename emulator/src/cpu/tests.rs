@@ -204,13 +204,15 @@ fn load_sections_places_rodata_at_rodata_base() {
 fn load_sections_reserve_leaves_zeros_in_bss() {
     use crate::frontend::parser::parse;
     let mut cpu = Cpu::new();
-    // .skip 40 plus a .byte after so we verify the reserve's length.
-    let prog = parse(".bss\n.skip 40\n.byte 0xff\n").unwrap();
+    // The .byte after the .skip shows how far the reserve goes. It is in
+    // .data, since .bss takes no value.
+    let prog = parse(".bss\n.skip 40\n.data\n.skip 40\n.byte 0xff\n").unwrap();
     cpu.load_sections(&prog).unwrap();
-    // First 40 bytes should still be zero; byte 40 should be 0xff.
-    let head = cpu.mem.read_bytes(BSS_BASE, 40).unwrap();
-    assert!(head.iter().all(|&b| b == 0));
-    let marker = cpu.mem.read_bytes(BSS_BASE + 40, 1).unwrap();
+    for base in [BSS_BASE, DATA_BASE] {
+        let head = cpu.mem.read_bytes(base, 40).unwrap();
+        assert!(head.iter().all(|&b| b == 0));
+    }
+    let marker = cpu.mem.read_bytes(DATA_BASE + 40, 1).unwrap();
     assert_eq!(marker, vec![0xff]);
 }
 
@@ -512,8 +514,7 @@ fn reset_clears_hosted_state() {
     cpu.exit_code = Some(7);
     cpu.vfs.insert("a.txt".into(), b"data".to_vec());
     cpu.open_files
-        .insert(3, OpenFile { path: "a.txt".into(), offset: 0, writable: false });
-    cpu.next_fd = 42;
+        .insert(3, OpenFile { path: "a.txt".into(), offset: 0, readable: true, writable: false, append: false });
     cpu.reset();
     assert!(cpu.stdout.is_empty());
     assert!(cpu.stderr.is_empty());
@@ -522,7 +523,6 @@ fn reset_clears_hosted_state() {
     assert!(cpu.exit_code.is_none());
     assert!(cpu.vfs.is_empty());
     assert!(cpu.open_files.is_empty());
-    assert_eq!(cpu.next_fd, 3);
 }
 
 #[test]
@@ -848,7 +848,7 @@ fn bulk_stub_work_is_charged_against_the_step_budget() {
     // its own workload per step and the runaway wall never sees it.
     fn fills_a_page(ctx: &mut HostContext<'_>) -> Result<HostOutcome, crate::errors::EmuError> {
         for i in 0..4096u64 {
-            ctx.mem.write_u8(0x1000_0000 + i, 0xAB)?;
+            ctx.mem.write_u8(DATA_BASE + i, 0xAB)?;
         }
         Ok(HostOutcome::Continue)
     }
@@ -998,9 +998,7 @@ fn the_memory_cap_message_reads_in_full_and_quotes_the_layout_sizes() {
     assert_eq!(
         MEMORY_CAP_MESSAGE,
         "stopped: the program asked for more memory than the playground gives it (8 MiB of \
-         stack and 16 MiB of heap). Check for a loop that stores past the end of an array, a \
-         malloc inside a loop with no free, or a frame size computed from a value that was \
-         never initialized"
+         stack and 16 MiB of heap)"
     );
     // The text spells the sizes out rather than formatting them, so this keeps it true.
     use crate::hosted::heap::{HEAP_BASE, HEAP_LIMIT};
@@ -1026,7 +1024,7 @@ fn syscall_write_past_page_cap_aborts_calmly() {
     }
     cpu.regs.write_gpr(8, true, 63); // SYS_READ
     cpu.regs.write_gpr(0, true, 0); // fd 0 (stdin)
-    cpu.regs.write_gpr(1, true, 0x2000_0000); // unmapped buffer at the cap
+    cpu.regs.write_gpr(1, true, crate::layout::HEAP_BASE); // unmapped buffer at the cap
     cpu.regs.write_gpr(2, true, 4); // count
     let r = cpu.step().unwrap();
     assert!(r.halted, "a cap hit in a syscall must halt");
@@ -1380,6 +1378,33 @@ fn a_run_hands_back_once_its_library_calls_have_done_a_run_of_work() {
         if r.halted || rounds * per_round > LIMIT + per_round {
             over.push(format!("malloc and free over {holes} holes: {rounds} rounds, halted {}", r.halted));
         }
+    }
+    // fopen compares its path with the name of every file.
+    let folders = "../".repeat(1364);
+    let per_round = 16 * (folders.len() as u64 + 1);
+    let mut cpu = load_hosted(&library_loop("", 16, 4 * LIMIT / per_round, "", "ldr x0, =path\n ldr x1, =mode\n bl fopen"));
+    cpu.snapshots_paused = true;
+    for name in 'a'..='p' {
+        cpu.vfs.insert(format!("{folders}{name}"), Vec::new());
+    }
+    let r = cpu.run_until_break(u32::MAX).unwrap();
+    let rounds = cpu.regs.read_gpr(20, true);
+    if r.halted || rounds * per_round > LIMIT + per_round {
+        over.push(format!("fopen beside 16 long names: {rounds} calls, halted {}", r.halted));
+    }
+    // And each part of its path, one folder deeper at a time.
+    let folders = "a/".repeat(256);
+    let per_round = 128 * 16 * (folders.len() as u64 + 1);
+    let deep = format!("deep: .asciz \"{}\"", &folders[..255]);
+    let mut cpu = load_hosted(&library_loop(&deep, 16, 4 * LIMIT / per_round, "", "ldr x0, =deep\n ldr x1, =mode\n bl fopen"));
+    cpu.snapshots_paused = true;
+    for name in 'a'..='p' {
+        cpu.vfs.insert(format!("{folders}{name}"), Vec::new());
+    }
+    let r = cpu.run_until_break(u32::MAX).unwrap();
+    let rounds = cpu.regs.read_gpr(20, true);
+    if r.halted || rounds * per_round > LIMIT + per_round {
+        over.push(format!("fopen of a deep path beside 16 deep names: {rounds} calls, halted {}", r.halted));
     }
     assert!(over.is_empty(), "one run did over {LIMIT} units of library work: {over:#?}");
 }

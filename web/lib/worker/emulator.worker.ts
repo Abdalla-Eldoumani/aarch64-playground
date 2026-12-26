@@ -10,6 +10,7 @@ import { readFrameLayout, readFrames, type FrameExports } from "@/lib/emulator/f
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
+import { untilItComes } from "@/lib/until-it-comes";
 import { isDeadInstance } from "@/lib/worker/dead-instance";
 import {
   emptyStateSnapshot,
@@ -44,7 +45,7 @@ let wasmReady: Promise<void> | null = null;
 // (or imports a program through any other path that mutates state).
 function ensureWasm(): Promise<void> {
   if (wasmReady) return wasmReady;
-  const p = init()
+  const p = untilItComes(fetchWasm)
     .then(() => {
       emulator = new Emulator();
     })
@@ -58,6 +59,13 @@ function ensureWasm(): Promise<void> {
   wasmReady = p;
   return p;
 }
+
+/** The file `init` fetches by itself. A fetch that got no answer is a TypeError; what does not compile is not. */
+const WASM = new URL("../wasm/aarch64_emulator_bg.wasm", import.meta.url).href;
+const fetchWasm = () =>
+  init().catch((error: unknown) => {
+    throw error instanceof TypeError ? Object.assign(error, { request: WASM }) : error;
+  });
 
 const ctx: DedicatedWorkerGlobalScope = self as unknown as DedicatedWorkerGlobalScope;
 
@@ -160,7 +168,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
             onHeartbeat: postHeartbeat,
           },
           msg.maxSteps,
-          { heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS },
+          { heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS, through: msg.until?.through },
         );
         post({
           id: msg.id,

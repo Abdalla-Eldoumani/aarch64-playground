@@ -667,7 +667,7 @@ describe("external-call context", () => {
   const TWO_PRINTF = `define(fp, x29)
 define(lr, x30)
 
-        .rodata
+        .section .rodata
 first_m:
         .string "first\\n"
 second_m:
@@ -693,7 +693,7 @@ main:
   const BLOCKING_SCANF = `define(fp, x29)
 define(lr, x30)
 
-        .rodata
+        .section .rodata
 fmt_m:
         .string "%d"
 

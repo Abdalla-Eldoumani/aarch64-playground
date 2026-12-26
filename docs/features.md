@@ -19,7 +19,7 @@ repository root.
 | A lesson's practice links and its previous and next buttons | `web/components/learn/LessonNav.tsx` |
 | Exercises (`/practice`): coding exercises, theory sets and frame drawings, each under its own heading | `web/app/(site)/practice/`, `web/components/practice/ExerciseIndex.tsx`, `ExerciseView.tsx`, `web/lib/content/exercises.ts`, `exercise-schema.ts`, `practice-topics.ts` |
 | Quizzes, fill-in-the-blank sets, and prediction sets | `web/components/practice/InteractiveExerciseView.tsx`, `QuizBlock.tsx`, `BlanksBlock.tsx`, `PredictionBlock.tsx`, `FeedbackAlert.tsx`, `web/lib/content/theory-answers.ts` |
-| Exercise checker (runs the program on the visible and hidden cases; no stored answer) | `web/lib/content/exercise-checker.ts` |
+| Exercise checker (runs the program on the visible and hidden cases, and checks each call to the program's own functions for its frame and registers; no stored answer) | `web/lib/content/exercise-checker.ts`, `hidden-checker.ts`, `web/lib/emulator/headless-run.ts`, `shared-registers.ts` |
 | Draw the frame: a program paused in one function, its frame drawn as the stack tab draws it with a number field for the size, each named slot's offset from fp, and the saved fp and lr; Check runs the program to the pause and marks each field right or wrong, a wrong one with its hint | `web/components/practice/FrameExerciseView.tsx`, `web/lib/content/frame-checker.ts`, `runToPause` in `web/lib/emulator/headless-run.ts` |
 | Saved answers, solved marks, and the progress file | `web/lib/playground/exercise-answers.ts`, `solved-state.ts` |
 | Reference (`/reference`) | `web/app/(site)/reference/`, `web/components/reference/`, `web/lib/content/reference-data.ts`, `pitfall-data.ts`, `pitfalls/` (one file of pitfall cards per group) |
@@ -45,7 +45,9 @@ repository root.
 | The playground's stack tab: the frames view first, the raw bytes from `sp` one switch away, the choice kept in this browser | `web/components/playground/StackTab.tsx`, `PaneSwitch.tsx` |
 | Editor (Monaco), loaded on demand | `web/components/playground/Editor.tsx`, `monaco-setup.ts`, `lazy-editor.tsx` |
 | Editor on touch screens | `web/components/playground/TouchEditor.tsx` |
-| Hover cards and error explanations | `web/lib/asm/instruction-docs.ts`, `error-explain.ts` |
+| Suggestion list in the editor (`Ctrl+Space`): mnemonics, registers, directives, C library functions, and the program's own labels and names | `web/lib/asm/asm-completion.ts`, `web/components/playground/monaco-setup.ts` |
+| Hover cards | `web/lib/asm/instruction-docs.ts` |
+| Error messages: the word at fault marked, the name that was meant, what goes there, and the server's words | `emulator/src/mistake.rs`, `web/lib/emulator/mistake.ts`, `web/lib/asm/error-explain.ts` |
 | The list of mnemonics behind the reference, hover cards, and highlighting | `web/lib/asm/mnemonics.ts`, `highlight-arm64.ts` |
 | Source formatter (`Ctrl+Shift+F`) | `web/lib/asm/asm-formatter.ts` |
 | Assemble, run, step, back, and reset | `web/components/playground/Controls.tsx`, `web/lib/emulator/use-emulator.ts` |
@@ -64,7 +66,7 @@ repository root.
 | Example menu | `web/components/playground/ExampleLoader.tsx`, `web/public/examples/cpsc355/` |
 | Loading a program from a link, an example, or the last session | `web/lib/playground/playground-handoff.ts`, `web/lib/hooks/use-deep-link.ts` |
 | Console or terminal choice for the interactive examples (`?run=`) | `web/components/playground/RunModeControl.tsx`, `web/lib/playground/playground-handoff.ts` |
-| Recent programs | `web/components/playground/RecentPrograms.tsx`, `web/lib/playground/auto-save.ts` |
+| Recent programs, each with its files and args | `web/components/playground/RecentPrograms.tsx`, `web/components/playground/use-workspace-import.ts`, `web/lib/playground/recent-programs.ts`, `web/lib/playground/saved-work.ts`, `web/lib/playground/auto-save.ts` |
 | Checks: a program's own test cases (stdin, args, expected output and exit code), run on the headless machine the exercise checker also uses, not the one being debugged | `web/components/playground/ChecksPanel.tsx`, `web/lib/playground/program-checks.ts`, `check-runner.ts`, `web/lib/emulator/headless-run.ts` |
 
 ## Panels
@@ -80,6 +82,7 @@ repository root.
 | The stack explanations under the frames, naming the line and the step: a write over a caller's saved `fp` or `lr`, a `ret` that went to no caller or skipped its caller (ending that call too), and a caller reading `x19` to `x28` after a call left one changed. When a fault follows such a `ret`, or step over, step out, or run to cursor stops at one, the error line says the same | `web/lib/emulator/frame-cards.ts`, `web/components/panels/FramesView.tsx`, `surfaceRuntimeError` in `web/lib/emulator/use-emulator.ts` |
 | Pointer chips: an `x` register that points into a drawn frame names the slot and whose frame it is (`a_s · main`); pressing the chip opens the stack and brings the slot into view | `web/components/panels/PointerChips.tsx`, `slot-pointer.ts`, `web/lib/emulator/frame-boxes.ts` |
 | The frame check before a run, as warnings in the editor: in a function on the course's frame pattern, named slots that overlap, a store outside the frame, a slot on the saved `fp` or `lr`, an 8-byte slot off a multiple of 8, and a frame size that leaves `sp` off a multiple of 16 | `emulator/src/frames/check.rs`, `web/lib/emulator/frame-check.ts`, `web/components/playground/Editor.tsx` |
+| The warning for a text after a `;`, a comment here and code to the course server: an assemble marks each one in the editor, and says it once in the console, to a screen reader, and under the messages of `gcc` in the terminal | `emulator/src/frontend/semicolons.rs`, `web/lib/emulator/semicolon-note.ts`, `web/components/playground/Editor.tsx`, `web/lib/terminal/dispatch.ts` |
 | The calls made so far, above the frames in the playground's stack tab: main first with each call's own calls under it, the current call marked (past 12 levels no row is marked, and the words that count the rest name the current call), a returned call dimmed with the value it returned (read as w0 when the last write to x0 before the `ret` was a 32-bit one, as x0 when it was a 64-bit one, and in hex when that is an address), `fact(4)` when the list can tell from the function's opening instructions that it reads its argument from w0 or x0, and the name alone when it can't, a run of one function folded after its first four calls with a count of every call in it, however deep the recursion goes (`rec × 7,940`), past 12 levels the rest counted in words, and past 200 rows the latest calls kept, the current one among them, with about 100 of the oldest returned calls dropped at once and counted as earlier calls | `emulator/src/frames/tree.rs`, `web/lib/emulator/call-tree.ts`, `web/components/panels/CallTree.tsx` |
 | Console, with input for `scanf` and `read` | `web/components/panels/ConsolePanel.tsx` |
 | Terminal, with gdb-lite (`ni`, `si`, `finish`, `bt`, `info frame`, `x/Ngx`) | `web/components/panels/TerminalPane.tsx`, `web/lib/terminal/`, `web/lib/playground/terminal-context.ts` ([terminal.md](terminal.md)) |

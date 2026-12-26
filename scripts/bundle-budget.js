@@ -42,7 +42,24 @@ const ROUTES = [
     // request, the largest growth measured: +96 to +125 B by checkout path
     // (212,000 -> 212,125 B at one), 212.05 -> 212.16 kB in CI. Raised 223 B
     // (2026-11-22) for gdb's n and s in the hub: 211,999 -> 212,222 B locally.
-    limit: 212_410,
+    // Raised 1,087 B (2026-12-22) for next 16.5.3, 1,065 of it in Next's own
+    // router, React and link chunks: 212,222 -> 213,309 B locally. Raised 856 B
+    // (2026-12-23) for the presses kept before React answers, the words for a
+    // register a library call wiped, the save on leaving and a list's focus:
+    // 213,309 -> 214,165 B locally. Raised 500 B (2026-12-24) for asking again
+    // for a part, a style sheet or the emulator that did not load: 214,691 B
+    // locally with it. Raised 371 B (2026-12-23) for recent programs that hold
+    // every file and the rule for a full store, and 1,717 B (2026-12-24) for
+    // long files stored once, room worked out before the write, and the other
+    // tab's program: 216,730 B locally with all of it. Raised 150 B
+    // (2026-12-24) for the seams that let the playground put two tabs' writes
+    // together and tell when an example is all gone: 216,893 B locally.
+    // Raised 870 B (2026-12-25) for the table of what the machine is doing,
+    // input that comes while a program runs and a bookmark restored in one run:
+    // 216,982 -> 217,852 B locally. Raised 50 B more for the same (2026-12-25):
+    // CI's build grew by more, 217.05 -> 217.97 kB. Raised 249 B (2026-12-25)
+    // for the warning about a text after a `;`: 217,852 -> 218,101 B locally.
+    limit: 218_260,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -52,8 +69,22 @@ const ROUTES = [
     // window-size request, the largest growth measured: +96 to +125 B by
     // checkout path (225,939 -> 226,064 B at one), 225.99 -> 226.10 kB in CI.
     // Raised 223 B (2026-11-22) for gdb's n and s in the hub: 226,028 ->
-    // 226,251 B locally.
-    limit: 226_348,
+    // 226,251 B locally. Raised 1,087 B (2026-12-22) for next 16.5.3, as above:
+    // 226,256 -> 227,343 B locally. Raised 850 B (2026-12-23) for the same
+    // four as above: 227,343 -> 228,193 B locally. Raised 500 B (2026-12-24)
+    // for asking again, as above: 228,695 B locally with it. Raised 533 B
+    // (2026-12-23) and 1,728 B (2026-12-24) for the same recent programs as
+    // above: 230,902 B locally with all of it. Raised 160 B (2026-12-24) for
+    // the same seams as above: 231,065 B locally. Raised 80 B (2026-12-24) for
+    // the one place that ends a line at its comment and a watch's size after
+    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 1,424 B (2026-12-24) for the
+    // code that puts two tabs' writes together, which now comes with the page
+    // and not after it (1,204 B less then), to name its first write too:
+    // 231,075 -> 232,499 B locally, and 232,527 B with both. Raised 870 B
+    // (2026-12-25) for the same three as above: 232,527 -> 233,397 B locally.
+    // Raised 261 B (2026-12-25) for the same warning as above: 233,397 ->
+    // 233,658 B locally.
+    limit: 233_841,
   },
 ];
 

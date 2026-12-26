@@ -56,9 +56,11 @@ const EDGE = 8;
 const MIN_ROOM = 200;
 
 // On a touch screen the fixed coordinates give way to a full-width sheet at
-// the bottom; `!` so the sheet wins over the inline placement.
+// the bottom; `!` so the sheet wins over the inline placement. It has no
+// shadow: over the backdrop nobody can tell, and blurring one took WebKit
+// seconds the first time, on a computer without a graphics card.
 const SHEET =
-  "[@media(pointer:coarse)]:!inset-x-0 [@media(pointer:coarse)]:!top-auto [@media(pointer:coarse)]:!bottom-0 [@media(pointer:coarse)]:!max-h-[70dvh] [@media(pointer:coarse)]:rounded-b-none [@media(pointer:coarse)]:border-x-0 [@media(pointer:coarse)]:border-b-0 [@media(pointer:coarse)]:pb-[calc(0.5rem+var(--safe-bottom))]";
+  "[@media(pointer:coarse)]:[box-shadow:none] [@media(pointer:coarse)]:!inset-x-0 [@media(pointer:coarse)]:!top-auto [@media(pointer:coarse)]:!bottom-0 [@media(pointer:coarse)]:!max-h-[70dvh] [@media(pointer:coarse)]:rounded-b-none [@media(pointer:coarse)]:border-x-0 [@media(pointer:coarse)]:border-b-0 [@media(pointer:coarse)]:pb-[calc(0.5rem+var(--safe-bottom))]";
 
 /**
  * Replaces the native `<select>` so the open list follows the site's theme,
@@ -84,6 +86,9 @@ export function Select({
   const typeahead = useRef<{ buffer: string; at: number }>({ buffer: "", at: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  // A button that turns disabled under the focus drops it to the top of the
+  // page, as a cleared list's does. It keeps the focus until that moves on.
+  const [focused, setFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [placement, setPlacement] = useState<Placement | null>(null);
 
@@ -103,6 +108,8 @@ export function Select({
     );
     setActiveIndex(start);
     setOpen(true);
+    // Safari does not focus a pressed button, and the open list's keys are read here.
+    triggerRef.current?.focus({ preventScroll: true });
   }, [disabled, flat, value]);
 
   const close = useCallback(() => setOpen(false), []);
@@ -251,10 +258,13 @@ export function Select({
         aria-controls={open ? `${baseId}-listbox` : undefined}
         aria-activedescendant={open ? optionId(activeIndex) : undefined}
         aria-label={ariaLabel}
-        disabled={disabled}
+        disabled={disabled && !focused}
+        aria-disabled={disabled || undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onClick={() => (open ? close() : openList())}
         onKeyDown={handleKeyDown}
-        className={`inline-flex w-full max-w-[14rem] items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] font-mono text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] focus:outline-none focus-visible:[box-shadow:var(--ring)] disabled:pointer-events-none disabled:text-[var(--text-tertiary)] [@media(pointer:coarse)]:min-h-[44px] ${sizing}`}
+        className={`inline-flex w-full max-w-[14rem] items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] font-mono text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] focus:outline-none focus-visible:[box-shadow:var(--ring)] aria-disabled:pointer-events-none aria-disabled:text-[var(--text-tertiary)] [@media(pointer:coarse)]:min-h-[44px] ${sizing}`}
       >
         <span className="truncate">
           {triggerLabel ?? (selected ? selected.label : placeholder)}

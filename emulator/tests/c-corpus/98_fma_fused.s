@@ -244,6 +244,10 @@ fv:
 	.word	1266679807
 	.word	1266679807
 	.word	-679477250
+	.local	xs
+	.comm	xs,64,8
+	.local	ys
+	.comm	ys,64,8
 	.text
 	.align	2
 dot:
@@ -275,6 +279,12 @@ dot:
 	fmov	d0, d31
 	add	sp, sp, 16
 	ret
+	.local	la
+	.comm	la,32,8
+	.local	lb
+	.comm	lb,32,8
+	.local	lc
+	.comm	lc,32,8
 	.align	2
 fma_lanes:
 	sub	sp, sp, #16
@@ -779,20 +789,3 @@ coef.0:
 	.word	1072693248
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-xs:
-	.skip 64
-	.balign 8
-ys:
-	.skip 64
-	.balign 8
-la:
-	.skip 32
-	.balign 8
-lb:
-	.skip 32
-	.balign 8
-lc:
-	.skip 32

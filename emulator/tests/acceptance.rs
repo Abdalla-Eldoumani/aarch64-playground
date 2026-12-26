@@ -140,7 +140,7 @@ fn sections_and_base_addresses() {
 scratch:    .skip 8
 counter:    .skip 4
 
-.rodata
+.section .rodata
 ro_val:     .word 100
 
 .data
@@ -615,7 +615,8 @@ fn every_conditional_branch() {
         };
         for cc in std::iter::once(primary).chain(aliases.iter()) {
             let cc = cc.to_ascii_lowercase();
-            for spelling in [format!("b.{cc}"), format!("b{cc}")] {
+            // GNU as has no `bal`.
+            for spelling in [format!("b.{cc}"), format!("b{cc}")].into_iter().filter(|b| b != "bal") {
                 assert!(bcond_taken(taken, &spelling), "{spelling} taken");
                 if let Some(fall) = fall {
                     assert!(!bcond_taken(fall, &spelling), "{spelling} fall-through");

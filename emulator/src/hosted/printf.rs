@@ -4,7 +4,7 @@
 //! through x7, doubles from d0 through d7, then from the stack, where int
 //! and double arguments share one cursor in the order they appear.
 
-use crate::errors::EmuError;
+use crate::errors::{EmuError, why_unmapped};
 use crate::hosted::{
     ARG_NONE, CALL_OK, CALL_STOPPED, Conversion, HostContext, HostOutcome, VarargWalker,
 };
@@ -102,7 +102,7 @@ pub(crate) fn format_into(
         let text_start = out.len();
         // Pushed first, so a %s can tell its row what it read.
         if let Some(call) = ctx.call.as_deref_mut() {
-            call.push(Conversion { fmt_start, fmt_end: i, text_start, ..Conversion::default() });
+            call.push(&fmt, Conversion { fmt_start, fmt_end: i, text_start, ..Conversion::default() });
         }
         let done = format_conversion(&spec, conv, ctx, &mut walker, &mut out);
         if let Some(call) = ctx.call.as_deref_mut() {
@@ -383,11 +383,13 @@ fn format_conversion(
                 None => read_c_string(ctx.mem, ptr, "printf %s"),
             }
             .map_err(|e| match e {
-                EmuError::MemoryFault { .. } => EmuError::RuntimeError {
+                EmuError::MemoryFault { address, .. } => EmuError::RuntimeError {
                     message: format!(
-                        "printf %s was handed the pointer 0x{ptr:x}, which does not \
-                         point at readable memory. Check that the argument register \
-                         holds a string address (ldr xN, =label)"
+                        "printf %s was handed the pointer 0x{ptr:x}, {}",
+                        why_unmapped(ptr).filter(|_| address == ptr).unwrap_or(
+                            "which does not point at readable memory. Check that the argument register \
+                             holds a string address (ldr xN, =label)"
+                        )
                     ),
                 },
                 other => other,

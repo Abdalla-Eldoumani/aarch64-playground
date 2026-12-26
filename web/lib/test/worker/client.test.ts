@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import { WorkerClient, spawnEmulatorWorker } from "@/lib/worker/client";
 import type { Request, Response, StateSnapshot } from "@/lib/worker/protocol";
@@ -56,7 +56,11 @@ function makeMockWorker() {
     listeners.message?.forEach((fn) => fn(ev));
   }
 
-  return { w, posted, fire };
+  function fail(error: { message?: string }) {
+    listeners.error?.forEach((fn) => fn(error));
+  }
+
+  return { w, posted, fire, fail };
 }
 
 describe("WorkerClient", () => {
@@ -295,6 +299,89 @@ describe("WorkerClient", () => {
     listeners.error?.forEach((fn) => fn({ message: "wasm crash" }));
     await expect(a).rejects.toThrow("wasm crash");
     await expect(b).rejects.toThrow("wasm crash");
+  });
+});
+
+// The page is left, or the connection drops: the worker's script does not come.
+describe("WorkerClient whose worker does not come", () => {
+  const serverSays = vi.fn<() => Promise<{ status: number }>>();
+
+  /** A worker that can be lost, and the ones made after it. */
+  function makeClient() {
+    const workers: ReturnType<typeof makeMockWorker>[] = [];
+    const again = () => {
+      const made = makeMockWorker();
+      workers.push(made);
+      return made.w;
+    };
+    return { client: new WorkerClient(again(), again), workers };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", serverSays.mockReset().mockResolvedValue({ status: 404 }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test("asks for another after a second and gives it what waits for an answer", async () => {
+    const { client, workers } = makeClient();
+    const started = client.init();
+    workers[0].fail({});
+    await vi.advanceTimersByTimeAsync(999);
+    expect(workers).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(workers).toHaveLength(2);
+    expect(workers[1].posted).toEqual(workers[0].posted);
+    workers[1].fire({ id: workers[1].posted[0].id, kind: "ok", value: makeSnapshot() });
+    await expect(started).resolves.toMatchObject({ frame: 1 });
+    void client.step();
+    expect(workers[1].posted).toHaveLength(2);
+  });
+
+  test("fails with the same words after ten seconds and four workers, though the script is gone from the server", async () => {
+    const { client, workers } = makeClient();
+    const heard = vi.fn();
+    client.init().catch(heard);
+    workers[0].fail({});
+    for (const [n, pause] of [1_000, 3_000, 6_000].entries()) {
+      await vi.advanceTimersByTimeAsync(pause);
+      expect(heard).not.toHaveBeenCalled();
+      workers[n + 1].fail({});
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(heard.mock.calls.map(([error]) => (error as Error).message)).toEqual(["worker error"]);
+    expect(workers).toHaveLength(4);
+    // A browser tells nobody where the script comes from, so nobody asks for it.
+    expect(serverSays).not.toHaveBeenCalled();
+  });
+
+  test("does not start a worker again that throws, before its first answer or after it", async () => {
+    for (const answers of [false, true]) {
+      const { client, workers } = makeClient();
+      if (answers) {
+        const started = client.init();
+        workers[0].fire({ id: workers[0].posted[0].id, kind: "ok", value: makeSnapshot() });
+        await started;
+      }
+      const stepped = expect(client.step()).rejects.toThrow("wasm trap");
+      workers[0].fail({ message: "wasm trap" });
+      await vi.advanceTimersByTimeAsync(20_000);
+      await stepped;
+      expect(workers).toHaveLength(1);
+      expect(serverSays).not.toHaveBeenCalled();
+    }
+  });
+
+  test("starts no other once its owner is gone", async () => {
+    const { client, workers } = makeClient();
+    void client.init();
+    workers[0].fail({});
+    client.dispose();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(workers).toHaveLength(1);
   });
 });
 

@@ -9,6 +9,8 @@ vinf:
 vnan:
 	.word	0
 	.word	2146959360
+	.local	vzero
+	.comm	vzero,8,8
 	.align	3
 vone:
 	.word	0
@@ -897,8 +899,3 @@ main:
 	.word	-1060943291
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-vzero:
-	.skip 8

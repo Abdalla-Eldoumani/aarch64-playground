@@ -10,6 +10,14 @@ export interface SourceFile {
   body: string;
 }
 
+/** The shape alone, for a list read back from storage. */
+export function isSourceFiles(v: unknown): v is SourceFile[] {
+  return (
+    Array.isArray(v) &&
+    v.every((f) => f != null && typeof f.name === "string" && typeof f.body === "string")
+  );
+}
+
 /** `file` value meaning the implicit main.asm buffer. */
 export const MAIN_FILE = -1;
 
@@ -29,12 +37,14 @@ export interface FileLocation {
   line: number;
 }
 
+/** cpp's line for the start of a file, which the assembler reads as one: a
+ *  file starts in `.text`, on its own alignment, and ends at its `.end`. */
 function boundaryComment(name: string): string {
-  return `// ---- ${name} ----`;
+  return `# 1 "${name}"`;
 }
 
 /**
- * The marker comment goes before each extra file, never above main.asm: the
+ * The marker line goes before each extra file, never above main.asm: the
  * editor shows main.asm as it is, so a line above it would shift every error
  * line and breakpoint by one.
  */
@@ -72,7 +82,7 @@ const MAX_FILE_NAME_CHARS = 64;
 /**
  * Letters, digits, dot, dash, and underscore, starting with a letter or digit.
  * A newline in a name would write its own lines into the program through the
- * `// ---- name ----` marker, and a slash would allow `../` in a fetch path.
+ * `# 1 "name"` marker, and a slash would allow `../` in a fetch path.
  */
 const FILE_NAME_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -273,8 +283,7 @@ export function definesMain(body: string): boolean {
  * Controls shows: "line N" in a one-file program, "<file> line N" once helper
  * files are open, with combined lines turned back into the file's own. Only
  * the error `first` belongs to is located: an assemble error is its message,
- * and a run stop arrives as "line N: message" with N combined. A label
- * defined twice also names where it "first appears".
+ * and a run stop arrives as "line N: message" with N combined.
  */
 export function errorWithLocation(
   error: string | null,
@@ -282,17 +291,19 @@ export function errorWithLocation(
   main: string,
   extras: SourceFile[],
 ): string | null {
-  if (!error || !first || first.line <= 0) return error;
-  const stopPrefix = `line ${first.line}: `;
-  const owned = error === first.message || error === stopPrefix + first.message;
-  if (!owned) return error;
-  const where = (line: number) => {
-    const loc = resolveLine(line, main, extras);
-    return extras.length === 0 ? `line ${loc.line}` : `${loc.name} line ${loc.line}`;
-  };
-  const body = first.message.replace(
-    /first appears on line (\d+)/,
-    (_, line: string) => `first appears on ${where(Number(line))}`,
-  );
-  return `${where(first.line)}: ${body}`;
+  if (!first || first.line <= 0) return error;
+  if (error !== first.message && error !== `line ${first.line}: ${first.message}`) return error;
+  return `${lineName(first.line, main, extras)}: ${first.message}`;
+}
+
+/** "line 4", or "data.asm line 4" once a program has helper files. */
+function lineName(line: number, main: string, extras: SourceFile[]): string {
+  const loc = resolveLine(line, main, extras);
+  return extras.length === 0 ? `line ${loc.line}` : `${loc.name} line ${loc.line}`;
+}
+
+/** The other lines a refusal names ("`loop`, on line 19"), each in its own file. */
+export function placeLines(text: string, workspace?: Workspace): string {
+  if (!workspace?.extras.length) return text;
+  return text.replace(/\bon line (\d+)/g, (_, line) => `on ${lineName(+line, workspace.main, workspace.extras)}`);
 }

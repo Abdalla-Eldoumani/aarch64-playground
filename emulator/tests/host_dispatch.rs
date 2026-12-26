@@ -14,6 +14,7 @@ use aarch64_emulator::cpu::{
 use aarch64_emulator::frames::layout::frame_layout;
 use aarch64_emulator::frames::{frame_view, view_numbers};
 use aarch64_emulator::frontend::pipeline::{assemble_hosted, LinkedImage};
+use aarch64_emulator::memory::MAX_MAPPED_PAGES;
 use aarch64_emulator::registers::CLOBBER_PATTERN;
 use aarch64_emulator::{call_card, host_call_context};
 
@@ -65,6 +66,14 @@ impl Prog {
         panic!("never halted");
     }
 
+    /// Leave `free` pages of the budget. All a program may store to fits
+    /// under the cap, so the pages in use come from outside it.
+    fn leave_pages(&mut self, free: usize) {
+        for i in 0..MAX_MAPPED_PAGES - self.cpu.mem.mapped_page_count() - free {
+            self.cpu.mem.map_page(0x1000_0000 + i as u64 * 4096);
+        }
+    }
+
     fn line_map(&self) -> Vec<u32> {
         self.image.line_map.iter().flat_map(|(a, l)| [*a as u32, *l]).collect()
     }
@@ -81,16 +90,16 @@ fn halted_with(r: &StepResult, pc: u64, message: &str) {
 fn read_fault(address: u64) -> String {
     format!(
         "memory fault: the program tried to read 0x{address:016x}, which no section covers. \
-         The base register (the first one inside the brackets, or a pointer passed to a call) \
-         does not hold an address, usually because `ldr xN, label` lost its `=` (it loads the \
-         value stored at the label) or a `mov` was written where `ldr xN, =label` was meant"
+         The first register inside the brackets, or a pointer given to the call, holds no \
+         address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the \
+         label), or a `mov` was written where `ldr xN, =label` was meant"
     )
 }
 
 /// Five printf calls of a million characters each: the fifth crosses the
 /// 4 MiB output wall.
 const PRINTF_FLOOD: &str = r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%1000000d"
         .text
         .global main
@@ -172,15 +181,15 @@ fn a_system_call_that_crosses_the_output_wall_halts_on_the_svc() {
     assert!(p.cpu.changed_registers().is_empty());
 }
 
-/// memset or getrandom of 1 KiB into a fresh page each time round, until
-/// the page cap stops one of them part-way.
+/// memset or getrandom of 1 KiB into a fresh page of the heap each time
+/// round, until the page cap stops one of them part-way.
 const MEMSET_PAGES: &str = r#"
         .text
         .global main
 main:   stp     x29, x30, [sp, -16]!
         mov     x29, sp
         stp     x19, x20, [sp, -16]!
-        movz    x19, 1, lsl 32
+        movz    x19, 0x90, lsl 16
         mov     x20, 4096
 loop:   mov     x0, x19
         mov     w1, 0
@@ -196,7 +205,7 @@ const GETRANDOM_PAGES: &str = r#"
 main:   stp     x29, x30, [sp, -16]!
         mov     x29, sp
         stp     x19, x20, [sp, -16]!
-        movz    x19, 1, lsl 32
+        movz    x19, 0x90, lsl 16
         mov     x20, 4096
 loop:   mov     x0, x19
         mov     x1, 1024
@@ -210,22 +219,24 @@ draw:   svc     0
 #[test]
 fn a_library_call_that_meets_the_page_cap_halts_inside_the_call() {
     let mut p = load(MEMSET_PAGES);
+    p.leave_pages(100);
     let r = p.halt();
     halted_with(&r, p.stub("memset"), MEMORY_CAP_MESSAGE);
-    // 8,178 calls fill a page each; the next one meets the cap at its first byte.
-    assert_eq!(p.cpu.steps_taken(), 5 + 8_178 * 9 + 7);
-    assert_eq!(p.cpu.steps_total(), 5 + 8_178 * 9 + 7 + 8_178 * 64);
-    assert_eq!(p.cpu.regs.read_gpr(19, true), (1u64 << 32) + 8_178 * 4096);
+    // 100 calls fill a page each; the next one meets the cap at its first byte.
+    assert_eq!(p.cpu.steps_taken(), 5 + 100 * 9 + 7);
+    assert_eq!(p.cpu.steps_total(), 5 + 100 * 9 + 7 + 100 * 64);
+    assert_eq!(p.cpu.regs.read_gpr(19, true), 0x90_0000 + 100 * 4096);
 }
 
 #[test]
 fn a_system_call_that_meets_the_page_cap_halts_on_the_svc() {
     let mut p = load(GETRANDOM_PAGES);
+    p.leave_pages(100);
     let r = p.halt();
     halted_with(&r, p.label("draw"), MEMORY_CAP_MESSAGE);
-    assert_eq!(p.cpu.steps_taken(), 5 + 8_178 * 7 + 5);
-    assert_eq!(p.cpu.steps_total(), 5 + 8_178 * 7 + 5 + 8_178 * 64);
-    assert_eq!(p.cpu.regs.read_gpr(19, true), (1u64 << 32) + 8_178 * 4096);
+    assert_eq!(p.cpu.steps_taken(), 5 + 100 * 7 + 5);
+    assert_eq!(p.cpu.steps_total(), 5 + 100 * 7 + 5 + 100 * 64);
+    assert_eq!(p.cpu.regs.read_gpr(19, true), 0x90_0000 + 100 * 4096);
 }
 
 #[test]
@@ -257,7 +268,7 @@ main:   stp     x29, x30, [sp, -16]!
 fn a_printf_percent_s_through_a_bad_pointer_says_which_pointer() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%s"
         .text
         .global main
@@ -281,6 +292,40 @@ main:   stp     x29, x30, [sp, -16]!
     let card = call_card(&p.cpu);
     assert_eq!(card[0], 1.0);
     assert_eq!(card[4], 1.0);
+}
+
+#[test]
+fn a_library_call_reading_a_local_array_nobody_filled_says_so() {
+    // The address in x0 is a good one, so no `ldr x0, =fmt` is missing.
+    let nothing_there = "a part of the stack nothing has been written to. Fill the local array or variable before \
+                         this line reads it, and check its size and its offset";
+    for (call, register) in [("puts", "x0"), ("strlen", "x0"), ("atoi", "x0"), ("printf", "x1")] {
+        let mut p = load(&format!(
+            r#"
+        .section .rodata
+fmt:    .string "%s"
+        .text
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        sub     sp, sp, 32, lsl 12
+        ldr     x0, =fmt
+        add     {register}, sp, 16
+        bl      {call}
+        mov     sp, x29
+        ldp     x29, x30, [sp], 16
+        ret
+"#
+        ));
+        // 16 bytes above the new sp, which are the 16 that fp and lr take.
+        let address = p.cpu.regs.read_sp() - (32 << 12);
+        let opening = match call {
+            "printf" => format!("printf %s was handed the pointer 0x{address:x}"),
+            _ => format!("memory fault: the program tried to read 0x{address:016x}"),
+        };
+        let r = p.halt();
+        halted_with(&r, p.stub(call), &format!("{opening}, {nothing_there}"));
+    }
 }
 
 #[test]
@@ -331,24 +376,17 @@ write:  svc     0
     assert!(p.cpu.stdout.is_empty());
 }
 
-/// A program that writes `svc 0` over printf's trampoline, then calls
-/// printf with x8 = `number` and x0 = x1 = 0x2000, an address no section
-/// covers. The `svc` runs at a trampoline pc, so only the dispatch tells a
-/// syscall from a library call there.
-fn svc_over_the_trampoline(number: u32) -> String {
-    format!(
+/// A program that calls printf with x8 = `number` and x0 = x1 = 0x2000, an
+/// address no section covers, loaded with `svc 0` over printf's trampoline.
+/// The `svc` runs at a trampoline pc, so only the dispatch tells a syscall
+/// from a library call there.
+fn svc_over_the_trampoline(number: u32) -> Prog {
+    let mut p = load(&format!(
         r#"
         .text
         .global main
 main:   stp     x29, x30, [sp, -16]!
         mov     x29, sp
-        adr     x9, call
-        ldr     w10, [x9]
-        sbfx    x10, x10, 0, 26
-        add     x9, x9, x10, lsl 2
-        movz    w11, 0x0001
-        movk    w11, 0xD400, lsl 16
-        str     w11, [x9]
         mov     x0, 0x2000
         mov     x1, 0x2000
         mov     x2, 4
@@ -357,7 +395,11 @@ call:   bl      printf
         ldp     x29, x30, [sp], 16
         ret
 "#
-    )
+    ));
+    // A program's own store there is a segmentation fault.
+    p.cpu.mem.set_data_end(None);
+    p.cpu.mem.write_u32(p.cpu.trampoline_base, 0xD400_0001).expect("the page is mapped");
+    p
 }
 
 #[test]
@@ -366,12 +408,12 @@ fn a_system_call_at_a_trampoline_pc_keeps_the_plain_fault() {
     // fault on 0x2000 with x0 holding it, and only a library call earns
     // the `ldr x0, =fmt` hint.
     for number in [64, 101] {
-        let mut p = load(&svc_over_the_trampoline(number));
+        let mut p = svc_over_the_trampoline(number);
         let r = p.halt();
         let pc = p.cpu.trampoline_base;
         assert_eq!(p.cpu.host_call_name(pc), Some("printf"));
         halted_with(&r, pc, &read_fault(0x2000));
-        assert_eq!(p.cpu.steps_taken(), 15);
+        assert_eq!(p.cpu.steps_taken(), 8);
         assert!(p.cpu.take_clobber_notes().is_empty());
     }
 }
@@ -402,39 +444,26 @@ call:   svc     0
 
 #[test]
 fn a_call_that_crosses_the_output_wall_and_fails_reports_the_wall() {
-    // 8,178 memsets fill the page budget. fgets then takes a typed line of
-    // 4,200,001 bytes, whose echo crosses the output wall, and meets the
-    // page cap storing it: one call, both stops, and the wall is reported.
+    // With the page budget spent, fgets takes a typed line of 4,200,001
+    // bytes, whose echo crosses the output wall, and meets the page cap
+    // storing it: one call, both stops, and the wall is reported.
     let mut p = load(
         r#"
         .text
         .global main
 main:   stp     x29, x30, [sp, -16]!
         mov     x29, sp
-        stp     x19, x20, [sp, -16]!
-        stp     x21, x22, [sp, -16]!
-        movz    x19, 1, lsl 32
-        mov     x20, 4096
-        movz    w21, 8178
-fill:   mov     x0, x19
-        mov     w1, 0
-        mov     x2, 1024
-        bl      memset
-        add     x19, x19, x20
-        subs    w21, w21, 1
-        b.ne    fill
-        mov     x0, x19
+        movz    x0, 0x90, lsl 16
         movz    w1, 0x4B40
         movk    w1, 0x4C, lsl 16
         ldr     x2, =stdin
         ldr     x2, [x2]
         bl      fgets
-        ldp     x21, x22, [sp], 16
-        ldp     x19, x20, [sp], 16
         ldp     x29, x30, [sp], 16
         ret
 "#,
     );
+    p.leave_pages(0);
     let mut line = vec![b'x'; 4_200_000];
     line.push(b'\n');
     p.cpu.push_stdin_interactive(&line);
@@ -448,7 +477,7 @@ fill:   mov     x0, x19
 fn a_library_call_with_sp_off_16_halts_with_the_bus_error() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "hi\n"
         .text
         .global main
@@ -483,7 +512,7 @@ fn a_forty_byte_frames_bus_error_names_no_other_frames_size() {
     // points at a frame it does not have.
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "hi\n"
         .text
         .global main
@@ -505,7 +534,7 @@ main:   stp     x29, x30, [sp, -40]!
 fn falling_off_main_after_a_library_call_halts_at_the_end_of_the_text() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "hi\n"
         .text
         .global main
@@ -633,7 +662,7 @@ fn a_two_second_sleep_raises_the_output_wall_by_its_refund() {
     // flood after it stops at 4,400,000 bytes instead of 4,200,000.
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%100000d"
         .text
         .global main
@@ -695,7 +724,7 @@ nap:    svc     0
 fn a_scanf_with_no_input_waits_on_the_stub_and_resumes_when_input_comes() {
     let mut p = load(
         r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%d"
         .bss
 n:      .skip   4
@@ -798,7 +827,7 @@ quit:   svc     0
 
 /// A printf whose leftovers the program then uses: x9 after the call.
 const PRINTF_THEN_X9: &str = r#"
-        .rodata
+        .section .rodata
 fmt:    .string "%d\n"
         .text
         .global main

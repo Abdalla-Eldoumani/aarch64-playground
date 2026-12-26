@@ -48,11 +48,12 @@ rather than resolve anything their lockfile does not name. The build command is
    `web/next.config.mjs` can read.
 6. Runs `next build --webpack` a second time. Vercel collects `web/public/`
    during the build, so the worker the first build wrote after it finished
-   would never ship. The second build has the same id, so it produces the same
+   would never ship. The second build has the same id, and
+   `web/next.config.mjs` puts the pages in one order, so it produces the same
    files and ships that worker.
 7. Runs `node ../scripts/write-precache-list.js --check`, which fails the
    deploy if the worker's file list does not match the files the second build
-   made.
+   made, and names the files that only one of the two has.
 
 Every file the script downloads must match a sha256 written in the script
 before anything runs it; on a mismatch `sha256sum` prints `FAILED` and the
@@ -111,6 +112,10 @@ deployment, which matters for rollback (see [Releasing](#releasing)).
   A failed download usually works on a redeploy. A hash that keeps failing
   means the file changed upstream; check it against the publisher's checksum
   before changing the pin.
+- **`public/sw.js does not list the files of build`**: the script's second
+  build made other files than its first, and the lines after it name them. The
+  site keeps its last deployment. The same commit should build the same files
+  every time, so look for what differs between two runs of `npm run build`.
 - **The playground says "failed to load emulator"**: open the browser's
   network tab and find the `.wasm` request. A 404 means the build ran before
   `web/lib/wasm/` existed; run `npm run build` in `web/` locally and look for a
@@ -133,6 +138,46 @@ node scripts/audit-deps.js --omit=dev
 It fails on any advisory of moderate severity or higher; CI runs the same
 check on every pull request. Check the release before it goes live (below),
 then tag the merged commit `v<version>` and publish the GitHub release.
+
+### Read the programs on the course server
+
+CI fails a pull request into `main` when a program the site ships has not been
+read on the course server in its current text, or differs there in a way the
+README does not list. So once the release's programs are final, and again after
+any later change to a lesson, an exercise, an example, or the reference, also
+one that takes a program out, build the emulator for Node from that tree and
+write the record:
+
+```bash
+wasm-pack build emulator --target nodejs --out-dir ../web/lib/wasm-node
+PARITY_HOST=<user@host> node scripts/parity-sweep.js --record
+```
+
+It needs `npm ci` in `web/` and a login on the course server that takes an ssh
+key without asking. It takes about six minutes. Commit
+`scripts/server-record.json` with the release. The command ends with an error
+and names the program when one differs in a way the README does not list. That
+program needs a fix, or an entry in the README's list and in the script's
+`LISTED`, and then the command again.
+
+When the server does not answer, the command says so and still writes the
+record: programs that have not changed keep their line, the lines of programs
+that are gone are dropped, and the others are marked `not yet read`. CI accepts
+that only while the root `package.json` names a pre-release, such as
+`2.11.0-rc.1`, so the final version waits until the command has reached the
+server. A record that is broken, such as one with the marks of a merge in it,
+is not written over: restore the last good one from git, then run the command.
+[TESTING.md](TESTING.md#the-server-record) says what the record holds.
+
+### During a term
+
+While a course is using the site, the live site gets fixes only, so a program
+behaves in the last week as it did in the first. A fix is for a wrong answer, a
+crash, lost work, or a security hole. New work stays on the `integration`
+branch until the term is over. Vercel builds a preview of that branch after
+each push, and the preview is the place to try the new work: open it from the
+branch's newest deployment in the project's **Deployments** list, in a browser
+signed in to Vercel.
 
 ### Check a release before it goes live
 

@@ -85,8 +85,11 @@ the call, with a plain message instead of a crash:
 
 - At most 10,000,000 instructions (`cpu::MAX_TOTAL_STEPS`), counted until the
   next assemble or reset.
-- At most 8192 mapped 4 KiB pages, 32 MiB (`memory::MAX_MAPPED_PAGES`): enough
-  to fill the 8 MiB stack and the 16 MiB heap together.
+- An 8 MiB stack (`layout::STACK_FLOOR`) and a 16 MiB heap
+  (`layout::HEAP_LIMIT`), past which `malloc` returns NULL. A store outside
+  these and the sections stops the program, so the memory a program can take
+  stays under the cap behind them, 8192 mapped 4 KiB pages or 32 MiB
+  (`memory::MAX_MAPPED_PAGES`), which no program meets.
 - At most 4 MiB of output (`cpu::MAX_OUTPUT_BYTES`), and a cap on the field
   width and precision `printf` will pad to.
 - A program that sleeps (`nanosleep`, `usleep`) earns back one instruction per
@@ -102,11 +105,11 @@ the call, with a plain message instead of a crash:
 - In the virtual filesystem: 4 MiB per file, 4 MiB in total, and 16 files. A
   call past a limit fails as on a full Linux disk: a system call returns a
   negative error number, a library call -1 or NULL.
-- A load or store in the first page, a store into the program's own code, a
-  library call's store into the host stub window just under 4 GiB, or a memory
-  access through `sp` or a library call while `sp` is not a multiple of 16,
-  stops the program, as a segmentation fault or bus error would on the course
-  server.
+- A load or store in the first page, a store into `.text`, `.rodata` or well
+  outside its memory (`layout::writable`), a jump to where no code is, or
+  a memory access through `sp` or a library call while `sp` is not a multiple
+  of 16, stops the program, as a segmentation fault or bus error would on the
+  course server.
 - While assembling: m4 stops at the line where the text its rounds have
   built, counting every round of every line, passes 32 MiB
   (`frontend::m4::MAX_EXPANSION_WORK_BYTES`). In GNU m4's order the same
@@ -133,9 +136,9 @@ that counts them. None of the three caps stops the program.
 Three more caps keep the tab answering, and none of them stops the program
 either:
 
-- The check that runs when a program loads keeps at most 1,000 macro warnings
-  and 256 KiB of their text (`frontend::lint::MAX_HYGIENE_WARNINGS` and
-  `MAX_HYGIENE_BYTES`), and one closing line counts the rest.
+- The check that runs when a program loads keeps at most 1,000 warnings and
+  256 KiB of their text (`frontend::lint::MAX_WARNINGS` and
+  `MAX_WARNING_BYTES`), and one closing line counts the rest.
 - A run hands control back to the page once its library calls have done
   16 MiB of work, the bytes they walk, read or format and the free-list
   entries they scan (`cpu::MAX_HOST_WORK_PER_RUN`), so Pause and Reset land
@@ -199,12 +202,9 @@ node scripts/audit-deps.js --omit=dev
 node scripts/audit-deps.js
 ```
 
-`overrides` in `web/package.json` holds three packages at patched versions:
-`dompurify`, which arrives through monaco-editor, `postcss`, which arrives
-through Next.js, and `minimatch`, for the copy
-`@typescript-eslint/typescript-estree` uses in the lint tools. ESLint and its
-plugins keep minimatch 3, whose API differs, so that override applies
-to that one package. The root `package.json` holds the same `postcss`
+`overrides` in `web/package.json` holds two packages at patched versions:
+`dompurify`, which arrives through monaco-editor, and `postcss`, which
+arrives through Next.js. The root `package.json` holds the same `postcss`
 override for the copy of Next.js that Vercel installs there, from the root
 `package-lock.json` with `npm ci`. Dependabot watches the root and `web/`.
 

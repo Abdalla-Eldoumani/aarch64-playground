@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { runs, type Activity } from "@/lib/emulator/activity";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { validateStdin } from "@/lib/playground/upload-guard";
@@ -8,10 +9,8 @@ import { validateStdin } from "@/lib/playground/upload-guard";
 /** The slice of the emulator hub a foreground session drives. */
 export type TerminalDriveMachine = {
   stdout: string;
-  isRunning: boolean;
+  activity: Activity;
   isHalted: boolean;
-  blocked: boolean;
-  programLoaded: boolean;
   wantsTerminal: boolean;
   error: string | null;
   exitCode: number | null;
@@ -20,6 +19,7 @@ export type TerminalDriveMachine = {
   reset: () => void;
   clearConsole: () => void;
   pushStdin: (text: string) => void;
+  resumeAfterInput: () => void;
   setOutputTap: (tap: ((text: string) => void) | null) => void;
   setSnapshotsPaused: (paused: boolean) => void;
   setRealTime: (on: boolean) => void;
@@ -78,6 +78,8 @@ export function useTerminalDrive(opts: {
   /** Render-time hub facts the two rising edges key on. */
   wantsTerminal: boolean;
   blocked: boolean;
+  /** A bookmark is on its way to its step, which is no run to take over. */
+  restoring: boolean;
   stdout: string;
   /** The launch mode as a ref: the blocked jump must not re-subscribe. */
   launchModeRef: RefObject<LaunchMode>;
@@ -90,6 +92,7 @@ export function useTerminalDrive(opts: {
     machine,
     wantsTerminal,
     blocked,
+    restoring,
     stdout,
     launchModeRef,
     terminalTabActive,
@@ -186,6 +189,11 @@ export function useTerminalDrive(opts: {
   // drops as much off its head as a chunk adds, so its length stops moving.
   const notRawStdoutRef = useRef("");
   const replayAfterRef = useRef<string | null>(null);
+  const takeReplay = useCallback(() => {
+    const replayAfter = replayAfterRef.current ?? undefined;
+    replayAfterRef.current = null;
+    return replayAfter;
+  }, []);
 
   // A program that switches the terminal to raw mode is a terminal
   // program: hand it the terminal pane on the false->true edge, the same
@@ -300,11 +308,10 @@ export function useTerminalDrive(opts: {
       try {
         {
           const e = machine.current;
-          if (!e.isRunning && !e.isHalted) e.run();
+          if (!runs(e.activity) && !e.isHalted) e.run();
         }
-        let resumeArmed = false;
-        // The hub's isRunning/blocked arrive through React state, so the
-        // first polls after run() can still read the pre-run snapshot.
+        // The hub's activity arrives through React state, so the first
+        // polls after run() can still read the one from before the run.
         // Ending the session there printed "[program stopped]" over a
         // program that was only just starting, and handed its blocked
         // read to the console. Wait for real evidence it began.
@@ -320,6 +327,11 @@ export function useTerminalDrive(opts: {
           // spins forever on a blocked program, holding the console's stdin
           // disabled and the snapshot ring paused with no way back.
           if (!mountedRef.current) break;
+          const e = machine.current;
+          // The pane has answered the read the program stood at, so it goes
+          // on, also when the pane went away right after. The hub looks again:
+          // a pause since then holds.
+          if (e.activity === "answered") e.resumeAfterInput();
           // A pane that unmounts deregisters by writing null, so "not this io"
           // has to include null. The earlier `!== null` clause let through the
           // one case this guard exists for. It stays tolerant only until the
@@ -327,23 +339,11 @@ export function useTerminalDrive(opts: {
           // lands.
           if (termIORef.current === io) sawPane = true;
           else if (sawPane || termIORef.current !== null) break;
-          const e = machine.current;
           if (cancelled || e.isHalted || e.error) break;
-          // An assemble or a reset mid-session drops the loaded flag: the
-          // program this drive was running no longer exists, and the resume
-          // latch below would otherwise start whatever took its place: pressing
-          // Assemble while a session waited for input could set the freshly
-          // assembled program running on its own.
-          if (started && !e.programLoaded) break;
-          if (e.isRunning || e.blocked) started = true;
-          if (e.isRunning) continue;
-          if (e.blocked) {
-            resumeArmed = true;
-            continue;
-          }
-          if (resumeArmed) {
-            resumeArmed = false;
-            machine.current.run();
+          // Anything else is no run of this session: the student paused it, it
+          // stopped, or an assemble, a reset or a bookmark took its place.
+          if (e.activity === "running" || e.activity === "waiting" || e.activity === "answered") {
+            started = true;
             continue;
           }
           // Nothing observed yet: give the machine a moment to commit
@@ -382,29 +382,30 @@ export function useTerminalDrive(opts: {
     if (foregroundActiveRef.current) return;
     setTermRunRequest(null);
     const io = termIO;
-    void driveForeground(io, { clearAtStart: true }).then((exitCode) => {
+    void driveForeground(io, { clearAtStart: true, replayAfter: takeReplay() }).then((exitCode) => {
       io.sessionEnded?.(exitCode);
     });
     // foregroundLive is a dependency so that a request held back above
     // gets another chance the moment the running session stands down.
     // Without it the request was preserved and then never honoured.
-  }, [termRunRequest, termIO, driveForeground, foregroundLive]);
+  }, [termRunRequest, termIO, driveForeground, foregroundLive, takeReplay]);
 
   // Self-attach: a raw-mode program started from the run button (not `./name`)
   // still needs live terminal I/O. When the flag rises and no session owns the
   // pane, the pane takes the program over and prints the exit line itself when
   // the session ends.
   useEffect(() => {
-    if (!wantsTerminal) return;
+    if (!wantsTerminal || restoring) return;
     if (!termIO || foregroundActiveRef.current) return;
+    // One that was paused or stopped stays so until the student runs it.
+    const { activity } = machine.current;
+    if (activity === "paused" || activity === "stopped") return;
     const io = termIO;
     // The first attach takes the replay; a remount later in the run finds none.
-    const replayAfter = replayAfterRef.current ?? undefined;
-    replayAfterRef.current = null;
-    void driveForeground(io, { replayAfter }).then((exitCode) => {
+    void driveForeground(io, { replayAfter: takeReplay() }).then((exitCode) => {
       io.sessionEnded?.(exitCode);
     });
-  }, [wantsTerminal, termIO, driveForeground]);
+  }, [wantsTerminal, restoring, termIO, driveForeground, takeReplay, machine]);
 
   return {
     terminalOwnedFrom,

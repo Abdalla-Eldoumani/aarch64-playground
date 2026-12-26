@@ -1,5 +1,7 @@
 	.arch armv8-a
 	.text
+	.local	sieve
+	.comm	sieve,150001,8
 	.global	wide
 	.bss
 	.align	3
@@ -731,13 +733,7 @@ main:
 	ldp	x19, x20, [sp, 16]
 	ldp	x29, x30, [sp], 128
 	ret
+	.local	counts.0
+	.comm	counts.0,2000,8
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-sieve:
-	.skip 150001
-	.balign 8
-counts.0:
-	.skip 2000

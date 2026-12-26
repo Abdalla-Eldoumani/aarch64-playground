@@ -118,6 +118,37 @@ describe("decodeFields", () => {
     expect(option?.meaning).toBe("lsl");
   });
 
+  it("names the register a load from a label fills", () => {
+    // Words from GNU as: ldr w9, ldr x9, ldr s1, ldr d1 and ldrsw x9.
+    const loads: [string, number][] = [
+      ["w9", 0x18000049], ["x9", 0x58000049], ["s1", 0x1c000041], ["d1", 0x5c000041], ["x9", 0x98000049],
+    ];
+    for (const [name, word] of loads) {
+      const decoded = decodeFields(word);
+      expect(decoded.fields[decoded.destIndex!].meaning).toBe(name);
+    }
+  });
+
+  it("names the register a load or a store uses, whichever width it widens to", () => {
+    const lines: [string, string, boolean][] = [
+      ["ldrsw x6, [sp, 8]", "x6", true], ["ldrsw x6, [sp, x1]", "x6", true], ["ldursw x6, [sp, 1]", "x6", true],
+      ["ldursb x6, [sp, 1]", "x6", true], ["ldursb w6, [sp, 1]", "w6", true], ["ldrsh x6, [sp], 2", "x6", true],
+      ["ldrsb w6, [sp]", "w6", true], ["ldrb w6, [sp]", "w6", true], ["ldur x6, [sp, 1]", "x6", true],
+      ["ldr b6, [sp]", "b6", true], ["ldr h6, [sp]", "h6", true], ["ldr s6, [sp, x1]", "s6", true],
+      ["ldr d6, [sp], 8", "d6", true], ["ldr q6, [sp]", "q6", true],
+      ["str q6, [sp]", "q6", false], ["str d6, [sp]", "d6", false], ["sturh w6, [sp, 1]", "w6", false],
+    ];
+    const words = assembleWords(
+      `.text\n.global main\nmain:\n${lines.map(([line]) => `        ${line}\n`).join("")}        ret\n`,
+    );
+    lines.forEach(([line, name, writes], index) => {
+      const decoded = decodeFields(words[index]);
+      const rt = decoded.fields.findIndex((field) => field.label === "Rt");
+      expect(decoded.fields[rt].meaning, line).toBe(name);
+      expect(decoded.destIndex, line).toBe(writes ? rt : null);
+    });
+  });
+
   it("marks loads but not stores as register writes", () => {
     const [strWord, ldrWord] = assembleWords(
       ".text\n.global main\nmain:\n        str x1, [sp, 8]\n        ldr x2, [sp, 8]\n        mov x0, 0\n        mov x8, 93\n        svc 0\n",
@@ -135,6 +166,25 @@ describe("decodeFields", () => {
     const cond = decodeFields(words[1]);
     const condField = cond.fields.find((field) => field.label === "cond");
     expect(condField?.meaning).toBe("ne");
+  });
+
+  it("names the second register of an extended add by the width its extend reads", () => {
+    // uxtx and sxtx read all 64 bits; every other extend reads part of a w register.
+    const names = {
+      "add     x0, sp, w1": ["w1", "uxtw"],
+      "sub     x0, sp, w1, lsl 2": ["w1", "uxtw"],
+      "cmp     sp, w2": ["w2", "uxtw"],
+      "add     x0, sp, x1": ["x1", "uxtx"],
+      "add     x0, x2, w1, sxtw 3": ["w1", "sxtw"],
+      "add     x0, x2, x1, sxtx": ["x1", "sxtx"],
+      "add     w0, w2, w1, uxtb": ["w1", "uxtb"],
+    };
+    for (const [line, [register, extend]] of Object.entries(names)) {
+      const [word] = assembleWords(`        .text\n        .global main\nmain:\n        ${line}\n        ret\n`);
+      const { fields } = decodeFields(word);
+      const meaning = (label: string) => fields.find((field) => field.label === label)?.meaning;
+      expect([meaning("Rm"), meaning("option")], line).toEqual([register, extend]);
+    }
   });
 
   it("slices adc into the with-carry layout with Rd as the destination", () => {

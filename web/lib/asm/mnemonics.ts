@@ -3,14 +3,14 @@
  * order. The names live apart from the hover-card prose so the landing page's
  * highlighter does not pull that table into its bundle; mnemonics.test.ts
  * keeps the two lists equal. The `b.<cond>` branches are left out because the
- * table folds them into one `B.COND` entry and both highlighters match them.
+ * table folds them into one `B.COND` entry and the highlighter matches them.
  */
 export const ARM64_MNEMONIC_NAMES: readonly string[] = [
   "mov", "movz", "movk", "movn", "add", "adds", "sub", "subs", "ccmp",
   "ccmn", "smaddl", "smsubl", "umaddl", "umsubl", "smnegl", "umnegl", "clz",
-  "cls", "rbit", "rev", "rev16", "rev32", "adc", "adcs", "sbc", "sbcs",
-  "and", "ands", "orr", "eor", "bic", "lsl", "lsr", "asr", "ror", "extr", "sbfx",
-  "ubfx", "bfi", "bfxil", "ubfiz", "sbfiz", "sxtb", "sxth", "sxtw", "uxtb",
+  "cls", "rbit", "rev", "rev16", "rev32", "adc", "adcs", "sbc", "sbcs", "ngc", "ngcs",
+  "and", "ands", "orr", "eor", "bic", "bics", "lsl", "lsr", "asr", "ror", "lslv",
+  "lsrv", "asrv", "rorv", "extr", "sbfx", "ubfx", "bfi", "bfc", "bfxil", "ubfiz", "sbfiz", "sxtb", "sxth", "sxtw", "uxtb",
   "uxth", "uxtw", "mul", "madd", "msub", "mneg", "smull", "umull", "smulh",
   "umulh", "udiv", "sdiv", "neg", "negs", "mvn", "orn", "eon", "cmp", "cmn",
   "tst", "csel", "csinc", "csinv", "csneg", "cset", "csetm", "cinc", "cinv",
@@ -20,8 +20,8 @@ export const ARM64_MNEMONIC_NAMES: readonly string[] = [
   "fdiv", "fnmul", "fmadd", "fmsub", "fnmadd", "fnmsub", "fmax", "fmin",
   "fmaxnm", "fminnm", "fneg", "fabs", "fsqrt", "fcsel", "fcmp", "fcmpe", "fccmp", "fccmpe",
   "fcvt", "scvtf", "ucvtf", "fcvtzs", "fcvtns", "fcvtnu", "fcvtzu", "fcvtas",
-  "fcvtau", "fcvtms", "fcvtmu", "fcvtps", "fcvtpu", "ldur", "stur", "ldnp",
-  "stnp", "movi", "mvni", "dup", "ins", "umov", "smov", "mla", "mls", "pmul",
+  "fcvtau", "fcvtms", "fcvtmu", "fcvtps", "fcvtpu", "ldur", "stur", "ldurb",
+  "sturb", "ldurh", "sturh", "ldursb", "ldursh", "ldursw", "ldnp", "stnp", "movi", "mvni", "dup", "ins", "umov", "smov", "mla", "mls", "pmul",
   "bsl", "bit", "bif", "not", "cmeq", "cmgt", "cmge", "cmhi", "cmhs", "cmle",
   "cmlt", "cmtst", "sqadd", "uqadd", "sqsub", "uqsub", "suqadd", "usqadd",
   "sqabs", "sqneg", "shadd", "uhadd", "srhadd", "urhadd", "shsub", "uhsub",

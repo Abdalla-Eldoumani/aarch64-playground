@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { EmulatorInstance } from "@/lib/emulator/emulator";
+import { runHeadless } from "@/lib/emulator/headless-run";
 import { runChecks } from "@/lib/playground/check-runner";
 import { gradeCheck, type ProgramCheck } from "@/lib/playground/program-checks";
 
@@ -140,6 +142,13 @@ describe("runChecks", () => {
     expect(verdicts[2].difference).toEqual({ line: 1, column: 1, expected: "11", actual: "10" });
   });
 
+  it("collects no note on a call that breaks a stack rule: these checks count what a program prints", async () => {
+    const source = readFileSync(path.join(process.cwd(), "lib/test/emulator/fixtures/x20-left-changed.s"), "utf8");
+    expect((await runHeadless(machine, source, [], undefined, {}, true)).frameNotes).toHaveLength(1);
+    const result = await runChecks({ main: source, extras: [] }, [check({ stdout: "42\n" })], {});
+    expect(result).toMatchObject({ kind: "ran", outcomes: [{ stdout: "42\n", frameNotes: [] }] });
+  });
+
   it("reports an assemble error with its file and line, and runs nothing", async () => {
     const main = "        .text\n        .global main\nmain:\n        bl helper\n        ret\n";
     const extras = [{ name: "helper.asm", body: "helper:\n        movv x0, 1\n        ret\n" }];
@@ -172,6 +181,18 @@ describe("runChecks", () => {
     const result = await runChecks({ main, extras }, [check({})], {});
     if (result.kind !== "ran") throw new Error(result.message);
     expect(result.outcomes[0].error).toMatch(/^helper\.asm line 3: .*segmentation fault/i);
+  });
+
+  it("blames a crash through a register printf wiped on that call, in the helper's own lines", async () => {
+    const main = "        .text\n        .global main\nmain:\n        stp x29, x30, [sp, -16]!\n        bl helper\n        ldp x29, x30, [sp], 16\n        ret\n";
+    const body =
+      "        .text\nhello:  .string \"hello\\n\"\n        .balign 4\n        .global helper\nhelper: stp x29, x30, [sp, -16]!\n" +
+      "        ldr x9, =hello\n        mov x0, x9\n        bl printf\n        ldrb w1, [x9]\n        ldp x29, x30, [sp], 16\n        ret\n";
+    const result = await runChecks({ main, extras: [{ name: "helper.asm", body }] }, [check({})], {});
+    if (result.kind !== "ran") throw new Error(result.message);
+    expect(result.outcomes[0].error).toMatch(
+      /^helper\.asm line 9: memory fault: .* helper\.asm line 9 reads x9, but the printf call on helper\.asm line 8 overwrote it/,
+    );
   });
 
   it("sees end of input on a read past the check's stdin", async () => {

@@ -54,10 +54,13 @@ main:
 .L2:
 	ldr	w1, [x24, w22, sxtw 2]
 	add	w22, w22, 1
+#APP
 // 10 "programs/87_shift_width.c" 1
 	lsl w2, w20, w1
 // 0 "" 2
+#NO_APP
 	uxtw	x0, w1
+#APP
 // 52 "programs/87_shift_width.c" 1
 	asr x8, x21, x0
 // 0 "" 2
@@ -70,8 +73,10 @@ main:
 // 59 "programs/87_shift_width.c" 1
 	ror x0, x21, x0
 // 0 "" 2
+#NO_APP
 	stp	x8, x0, [sp]
 	mov	x0, x23
+#APP
 // 17 "programs/87_shift_width.c" 1
 	lsr w3, w20, w1
 // 0 "" 2
@@ -81,6 +86,7 @@ main:
 // 31 "programs/87_shift_width.c" 1
 	ror w5, w20, w1
 // 0 "" 2
+#NO_APP
 	bl	printf
 	cmp	w22, 11
 	bne	.L2
@@ -91,51 +97,67 @@ main:
 .L6:
 	lsl	x3, x1, 5
 	sub	x1, x3, x1
+#APP
 // 10 "programs/87_shift_width.c" 1
 	lsl w4, w20, w0
 // 0 "" 2
+#NO_APP
 	add	x1, x1, w4, uxtw
+#APP
 // 31 "programs/87_shift_width.c" 1
 	ror w6, w20, w0
 // 0 "" 2
+#NO_APP
 	lsl	x3, x1, 5
 	sub	x3, x3, x1
+#APP
 // 17 "programs/87_shift_width.c" 1
 	lsr w1, w20, w0
 // 0 "" 2
+#NO_APP
 	add	x1, x3, w1, uxtw
+#APP
 // 45 "programs/87_shift_width.c" 1
 	lsr x5, x21, x0
 // 0 "" 2
+#NO_APP
 	lsl	x3, x1, 5
 	sub	x1, x3, x1
+#APP
 // 24 "programs/87_shift_width.c" 1
 	asr w3, w20, w0
 // 0 "" 2
+#NO_APP
 	add	x3, x1, w3, uxtw
 	lsl	x1, x3, 5
 	sub	x1, x1, x3
 	add	x1, x1, w6, uxtw
 	lsl	x3, x1, 5
 	sub	x3, x3, x1
+#APP
 // 38 "programs/87_shift_width.c" 1
 	lsl x1, x21, x0
 // 0 "" 2
+#NO_APP
 	add	x3, x3, x1
 	lsl	x1, x3, 5
 	sub	x1, x1, x3
 	add	x1, x1, x5
 	lsl	x3, x1, 5
 	sub	x1, x3, x1
+#APP
 // 52 "programs/87_shift_width.c" 1
 	asr x3, x21, x0
 // 0 "" 2
+#NO_APP
 	add	x3, x3, x1
 	lsl	x1, x3, 5
 	sub	x1, x1, x3
+#APP
 // 59 "programs/87_shift_width.c" 1
 	ror x3, x21, x0
 // 0 "" 2
+#NO_APP
 	add	x1, x1, x3
 	and	w3, w0, 31
 	lsl	w7, w20, w3

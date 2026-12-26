@@ -1,5 +1,9 @@
 use std::fmt;
 
+use crate::layout::{
+    BSS_BASE, CODE_BASE, HEAP_BASE, HEAP_LIMIT, RODATA_BASE, SECTION_WINDOW, STACK_BASE, STACK_FLOOR,
+};
+
 /// How a faulting memory access was attempted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemAccess {
@@ -17,12 +21,9 @@ pub enum EmuError {
         address: u64,
         access: MemAccess,
     },
-    /// An instruction fetch from a pc that is not a multiple of `required`
-    /// (4), which the course servers kill with a bus error.
-    UnalignedAccess {
-        address: u64,
-        required: u8,
-    },
+    /// An instruction fetch the course servers kill: with a bus error from a
+    /// pc that is not a multiple of 4, else a segmentation fault.
+    JumpFault { address: u64 },
     /// SP moved below the stack floor (`cpu::STACK_FLOOR`).
     StackOverflow,
     /// The assembler could not parse the source.
@@ -60,11 +61,12 @@ pub enum EmuError {
         access: MemAccess,
     },
     /// A store the course servers kill with a segmentation fault: into the
-    /// program's own code (`code`), or by the library call `call` into page
-    /// 0 or the host stub window. `call` is None for an instruction.
+    /// program's own code or .rodata (`read_only`), or where it has no
+    /// memory (`layout::writable`). `call` is the library call that made
+    /// it, None for an instruction.
     StoreFault {
         address: u64,
-        code: bool,
+        read_only: bool,
         call: Option<&'static str>,
     },
     /// An SP-based load or store ran while SP was off the 16-byte
@@ -82,7 +84,25 @@ pub enum EmuError {
     RuntimeError { message: String },
 }
 
+/// The editor's line of a line of m4's output, which has more lines where a
+/// macro's body spans several. `line_map` has one entry for each of them.
+pub fn editor_line(line_map: &[usize], line: usize) -> usize {
+    line_map.get(line.wrapping_sub(1)).copied().unwrap_or(line)
+}
+
 impl EmuError {
+    /// The error at the editor's line, from the line of m4's output it has.
+    pub fn in_the_editor(mut self, line_map: &[usize]) -> Self {
+        if let Self::AssemblyError { line, .. }
+        | Self::PreprocError { line, .. }
+        | Self::ParseError { line, .. }
+        | Self::LinkError { line, .. } = &mut self
+        {
+            *line = editor_line(line_map, *line);
+        }
+        self
+    }
+
     /// The editor line and message an assemble result shows. The line
     /// already names where, so the four variants with one hand back their
     /// bare message; any other error is its whole text, with no line.
@@ -96,6 +116,34 @@ impl EmuError {
         }
     }
 }
+
+/// What a read of an address with no memory behind it usually comes from: a
+/// pointer that ran on from where it was good stays near there. `None` for an
+/// address that is near nothing, which no pointer ever held.
+pub(crate) fn why_unmapped(address: u64) -> Option<&'static str> {
+    // A section fills its window from the start, so its end is just below the next one.
+    let below = address % SECTION_WINDOW >= SECTION_WINDOW / 2;
+    Some(if (CODE_BASE..BSS_BASE).contains(&address) && below {
+        "before the start of the program's data. An index below 0 gets there, or a pointer that moved back past the \
+         first element: check the first index the loop uses, and the last one if it counts down"
+    } else if (RODATA_BASE..BSS_BASE + SECTION_WINDOW).contains(&address) {
+        "past the end of the program's data. A loop that runs too long gets there: check its count, and the first \
+         and the last index it uses"
+    } else if (HEAP_BASE..HEAP_LIMIT).contains(&address) {
+        "past what malloc has given out. Check the count of the loop, and that the pointer is the one malloc gave back"
+    } else if (STACK_FLOOR..STACK_BASE).contains(&address) {
+        "a part of the stack nothing has been written to. Fill the local array or variable before this line reads \
+         it, and check its size and its offset"
+    } else if (STACK_BASE..STACK_BASE + SECTION_WINDOW).contains(&address) {
+        "above the whole stack. Check the offset against the size of the frame, and that sp was not moved back twice"
+    } else {
+        return None;
+    })
+}
+
+const NO_ADDRESS: &str = "which no section covers. The first register inside the brackets, or a pointer given to the \
+     call, holds no address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a \
+     `mov` was written where `ldr xN, =label` was meant";
 
 impl fmt::Display for EmuError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -113,21 +161,18 @@ impl fmt::Display for EmuError {
                     MemAccess::Read => "read",
                     MemAccess::Write => "write",
                 };
-                write!(
-                    f,
-                    "memory fault: the program tried to {kind} 0x{address:016x}, which \
-                     no section covers. The base register (the first one inside the \
-                     brackets, or a pointer passed to a call) does not hold an address, \
-                     usually because `ldr xN, label` lost its `=` (it loads the value \
-                     stored at the label) or a `mov` was written where `ldr xN, =label` \
-                     was meant"
-                )
+                let why = why_unmapped(*address).unwrap_or(NO_ADDRESS);
+                write!(f, "memory fault: the program tried to {kind} 0x{address:016x}, {why}")
             }
-            Self::UnalignedAccess { address, required } => {
+            Self::JumpFault { address } => {
+                let (signal, why) = if address.is_multiple_of(4) {
+                    ("Segmentation fault", "where there is no code")
+                } else {
+                    ("Bus error", "which is not a multiple of 4, so no instruction starts there")
+                };
                 write!(
                     f,
-                    "Bus error\nthe program jumped to 0x{address:x}, which is not a \
-                     multiple of {required}, so no instruction starts there. Usually a \
+                    "{signal}\nthe program jumped to 0x{address:x}, {why}. Usually a \
                      `ret` read a return address that a store overwrote on the stack, or \
                      a `br`/`blr` went through a register holding a number instead of a \
                      code address: keep each store inside its own variable, and load a \
@@ -170,24 +215,36 @@ impl fmt::Display for EmuError {
                     f,
                     "stopped: tried to {kind} address 0x{address:x}, which is not part of \
                      any program section (the servers kill this with a segmentation fault). \
-                     A base register is holding a small number instead of an address: check \
-                     for a `mov`, or an `ldr xN, label` missing its `=`, where you meant \
-                     `ldr xN, =label`, or an m4 alias that \
-                     reuses a register a pointer is already living in (`define(i_r, w19)` \
-                     after `ldr x19, =arr` overwrites the pointer)"
+                     The first register inside the brackets holds a small number, not an address: \
+                     look for an `ldr xN, label` missing its `=`, a `mov` where `ldr xN, =label` \
+                     was meant, or a `define` that names a register already in use"
                 )
             }
-            Self::StoreFault { address, code, call } => write!(
+            Self::StoreFault { address, read_only, call } => write!(
                 f,
                 "Segmentation fault\n{} tried to write to 0x{address:x}, {}",
                 call.unwrap_or("this store"),
-                if *code {
-                    "the program's own code: its label is in .text, or is the wrong one. \
-                     Put each variable the program changes under .data or .bss"
-                } else {
-                    "memory the program never set up: it was given a value, not an \
-                     address. Load the address with `ldr x1, =var`, or `add x1, x29, \
-                     offset` for a local"
+                match (read_only, call) {
+                    (true, _) if *address < RODATA_BASE => {
+                        "the program's own code: its label is in .text, or is the wrong one. \
+                         Put each variable the program changes under .data or .bss"
+                    }
+                    (true, _) => {
+                        "read-only data: its label is in .rodata, or is the wrong one. \
+                         Put each string or variable the program changes under .data"
+                    }
+                    (_, None) => {
+                        "which no section, heap or stack covers: a loop ran outside its \
+                         array, or a register held a value where an address goes. Check the \
+                         first and last index, or load the address with `ldr x1, =var` \
+                         (`add x1, x29, offset` for a local)"
+                    }
+                    _ => {
+                        "which no section, heap or stack covers: a register held a value where \
+                         an address goes, or the call wrote more than the array holds. Load the \
+                         address with `ldr x1, =var` (`add x1, x29, offset` for a local), or \
+                         check the count or the string's length"
+                    }
                 }
             ),
             // "Bus error" is what the servers' shell prints for SIGBUS, the

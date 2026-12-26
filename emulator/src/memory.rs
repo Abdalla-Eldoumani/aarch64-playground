@@ -3,15 +3,16 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::errors::{EmuError, MemAccess};
-use crate::layout::{CODE_BASE, HOST_STUB_BASE, HOST_STUB_WINDOW};
+use crate::layout::{writable, DATA_BASE};
 
 pub(crate) const PAGE_SIZE: usize = 4096;
 const PAGE_MASK: u64 = !(PAGE_SIZE as u64 - 1);
 
 /// Most 4 KiB pages a program may have mapped at once. A write that would
-/// map one more faults with `MemoryFault { access: Write }`, so a runaway
-/// allocation or recursion stops calmly rather than growing the wasm heap
-/// until the tab dies. `map_page`, which maps the fixed baseline, is exempt.
+/// map one more faults with `MemoryFault { access: Write }` rather than grow
+/// the wasm heap until the tab dies. A loaded program never meets it: all it
+/// may store to (`layout::writable`) fits under it. `map_page`, which maps
+/// the fixed baseline and `malloc`'s blocks, is exempt.
 ///
 /// 8192 pages is 32 MiB: the full 8 MiB stack (the course servers'
 /// `ulimit -s`) and the 16 MiB heap together, plus the sections. The stack
@@ -26,12 +27,12 @@ pub const MAX_MAPPED_PAGES: usize = 8192;
 /// cap, new ranges widen the last entry instead of appending.
 const MAX_DIRTY_RANGES: usize = 4096;
 
-/// Sparse memory in 4 KiB pages, mapped on first write unless the store
-/// guard refuses the store (`StoreGuard`). Reads of unmapped
-/// addresses fault. Accesses are little-endian, and unaligned ones succeed
-/// byte by byte, as in Linux user space (SCTLR.A = 0). The stack-pointer
-/// alignment check (SA0) belongs to the executor, since it checks SP, not
-/// the address.
+/// Sparse memory in 4 KiB pages, mapped on first write unless the store is
+/// outside the program's memory (`set_data_end`). Reads of unmapped
+/// addresses fault, but for the data sections' own pages (`zero_fill`).
+/// Accesses are little-endian, and unaligned ones succeed byte by byte, as
+/// in Linux user space (SCTLR.A = 0). The stack-pointer alignment check
+/// (SA0) belongs to the executor, since it checks SP, not the address.
 ///
 /// Every write is logged as an `(addr, len)` range that `take_dirty()`
 /// drains, so the UI can tint the bytes a step changed.
@@ -51,8 +52,9 @@ pub struct Memory {
     /// add to it only read.
     host_work: Cell<u64>,
     /// `[start, end)` spans that read as zeros before their first write:
-    /// the data sections the loader placed. Linux maps a whole `.bss`, so a
-    /// read of an untouched page there answers 0 rather than faulting.
+    /// the data sections the loader placed, each to the end of its last
+    /// page. Linux maps whole pages, so a read of an untouched page there
+    /// answers 0 rather than faulting.
     zero_fill: Vec<(u64, u64)>,
     /// While `recording`, what the running step's writes replaced, so its
     /// step-back frame can put them back; between steps a spare buffer
@@ -60,19 +62,8 @@ pub struct Memory {
     /// `step_writes`.
     undo: MemUndo,
     recording: bool,
-    guard: StoreGuard,
-}
-
-/// Stores the servers kill with a segmentation fault; any other write maps its page.
-#[derive(Clone, Copy, Default)]
-pub enum StoreGuard {
-    /// None: nothing is loaded, the program is bare, or a system call is writing.
-    #[default]
-    Off,
-    /// The program's own stores: its code, `[CODE_BASE, text_end)`.
-    Code { text_end: u64 },
-    /// A library call's: the code, page 0 and the stub window (past 4 GiB the servers differ).
-    Library { text_end: u64 },
+    /// See `set_data_end`.
+    data_end: Option<u64>,
 }
 
 /// What a step's writes replaced: each run of written bytes with the bytes
@@ -169,7 +160,7 @@ impl Clone for Memory {
             zero_fill: self.zero_fill.clone(),
             undo: MemUndo::default(),
             recording: false,
-            guard: self.guard,
+            data_end: self.data_end,
         }
     }
 }
@@ -190,17 +181,16 @@ impl Memory {
             zero_fill: Vec::new(),
             undo: MemUndo::default(),
             recording: false,
-            guard: StoreGuard::Off,
+            data_end: None,
         }
     }
 
-    /// Which stores fault from now on (see `StoreGuard`).
-    pub fn set_store_guard(&mut self, guard: StoreGuard) {
-        self.guard = guard;
-    }
-
-    pub fn store_guard(&self) -> StoreGuard {
-        self.guard
+    /// From now on fault a store the program may not make
+    /// (`layout::writable`), for a program whose data ends at `end`
+    /// (`layout::data_end`). With None, while one loads, any store maps its
+    /// page.
+    pub fn set_data_end(&mut self, end: Option<u64>) {
+        self.data_end = end;
     }
 
     /// Start logging what writes replace. The log fills `slot`'s buffers
@@ -238,8 +228,6 @@ impl Memory {
     /// the pages they mapped. The changed-byte log empties too: the memory
     /// is back where it was before anything changed.
     pub fn undo(&mut self, log: MemUndo) {
-        // A system call may have written into the code; putting it back must not fault.
-        let guard = std::mem::take(&mut self.guard);
         let mut end = log.old.len();
         for &(addr, len) in log.runs.iter().rev() {
             let start = end - len;
@@ -250,7 +238,6 @@ impl Memory {
             }
             end = start;
         }
-        self.guard = guard;
         for base in log.mapped {
             if let Some(page) = self.pages.remove(&base) {
                 // Recycled rather than dropped, as in `clear()`.
@@ -276,14 +263,14 @@ impl Memory {
         &self.undo.runs
     }
 
-    /// Name the spans that read as zeros until written (the loaded data
-    /// sections), replacing any earlier ones.
+    /// Name the spans that read as zeros until written, each on to the end
+    /// of its last page, replacing any earlier ones.
     pub fn set_zero_fill(&mut self, spans: Vec<(u64, u64)>) {
         self.zero_fill = spans;
     }
 
     fn in_zero_fill(&self, addr: u64) -> bool {
-        self.zero_fill.iter().any(|&(start, end)| addr >= start && addr < end)
+        self.zero_fill.iter().any(|&(start, end)| addr >= start && (addr & PAGE_MASK) < end)
     }
 
     /// Drain the dirty-write buffer accumulated since the last call.
@@ -355,7 +342,8 @@ impl Memory {
         self.dirty.push((addr, len));
     }
 
-    /// Explicitly map a page so it can be read before being written.
+    /// Map a page so it can be read before being written: the baseline's,
+    /// and those of a block `malloc` hands out.
     pub fn map_page(&mut self, addr: u64) {
         self.page_or_map(addr & PAGE_MASK);
     }
@@ -372,7 +360,9 @@ impl Memory {
         })
     }
 
-    /// Check whether the page containing `addr` is mapped.
+    /// Whether a load of the byte at `addr` goes through: its page is mapped
+    /// or holds part of a data section. The watch panel asks this, so it
+    /// must stay the test `get_page` makes.
     pub fn is_mapped(&self, addr: u64) -> bool {
         self.pages.contains_key(&(addr & PAGE_MASK)) || self.in_zero_fill(addr)
     }
@@ -389,7 +379,7 @@ impl Memory {
     /// blamed.
     pub fn clear(&mut self) {
         self.zero_fill.clear();
-        self.guard = StoreGuard::Off;
+        self.data_end = None;
         let Self { pages, free, .. } = self;
         for (_, page) in pages.drain() {
             // A page a named save still shares cannot be recycled:
@@ -424,21 +414,18 @@ impl Memory {
     /// page on first write and logging what they replace when an undo log
     /// is open.
     fn write_in_page(&mut self, addr: u64, bytes: &[u8]) -> Result<(), EmuError> {
-        let (text_end, library) = match self.guard {
-            StoreGuard::Off => (CODE_BASE, false),
-            StoreGuard::Code { text_end } => (text_end, false),
-            StoreGuard::Library { text_end } => (text_end, true),
-        };
-        let code = (CODE_BASE..text_end).contains(&addr);
-        let stubs = (HOST_STUB_BASE..HOST_STUB_BASE + HOST_STUB_WINDOW).contains(&addr);
-        if code || library && (addr < PAGE_SIZE as u64 || stubs) {
-            return Err(EmuError::StoreFault { address: addr, code, call: None });
-        }
         let base = addr & PAGE_MASK;
+        let mapped = self.pages.contains_key(&base);
+        // .text and .rodata are mapped, but read-only on the servers.
+        // shortcut: not the last page below .data, where the linker's bytes take
+        // a store; split that page if a .rodata ever fills its 1 MiB.
+        if self.data_end.is_some_and(|end| addr < DATA_BASE - PAGE_SIZE as u64 || !mapped && !writable(addr, end)) {
+            return Err(EmuError::StoreFault { address: addr, read_only: self.is_mapped(addr), call: None });
+        }
         // A write to an already-mapped page always succeeds. A write that
         // would map a NEW page is refused once the cap is reached, so a
         // runaway allocation aborts instead of growing the heap unbounded.
-        if !self.pages.contains_key(&base) && self.pages.len() >= MAX_MAPPED_PAGES {
+        if !mapped && self.pages.len() >= MAX_MAPPED_PAGES {
             return Err(EmuError::MemoryFault {
                 address: addr,
                 access: MemAccess::Write,
