@@ -33,6 +33,8 @@ class SlowMachine {
   read: string[] = [];
   /** It has put the terminal in raw mode, as a game does. */
   isRaw = false;
+  /** The save it loads was made at a read. */
+  savedAtRead = false;
   private lines: string[] = [];
   private closed = false;
   private blocked = false;
@@ -100,6 +102,7 @@ class SlowMachine {
       else [this.lines, this.undone] = [[], []];
       this.blocked = this.halted = false;
       if (kind !== "stepBack") this.closed = false;
+      if (kind === "loadState") this.blocked = this.savedAtRead;
     }
     if (kind === "assemble") show({ result: { success: arg !== BROKEN, error: "no such instruction", instruction_count: 2 } });
     else if (kind === "loadState") show({ ok: true });
@@ -686,10 +689,27 @@ describe("the terminal and a game that stands", () => {
     await passAll();
     expect([hub().activity, ...machine.read]).toEqual(["waiting"]);
     act(() => setForeground.mock.calls[0][0]!.pushInput("k"));
-    for (let i = 0; i < 4; i++) {
-      await passAll();
-      await act(() => vi.advanceTimersByTimeAsync(32));
-    }
+    const time = async () => {
+      for (let i = 0; i < 4; i++) {
+        await passAll();
+        await act(() => vi.advanceTimersByTimeAsync(32));
+      }
+    };
+    await time();
     expect(machine.read).toEqual(["k"]);
+
+    // A save made at a read takes its place while it waits for the next one.
+    machine.savedAtRead = true;
+    act(() => hub().loadState("a"));
+    await time();
+    expect([hub().activity, drive().foregroundLive]).toEqual(["waiting", true]);
+    act(() => setForeground.mock.calls.at(-1)![0]!.pushInput("s"));
+    await time();
+    expect(machine.read).toEqual(["k", "s"]);
+
+    // Ctrl+C at a read is the student's, so it holds.
+    act(() => setForeground.mock.calls.at(-1)![0]!.cancel());
+    await time();
+    expect([hub().activity, drive().foregroundLive]).toEqual(["asking", false]);
   });
 });
