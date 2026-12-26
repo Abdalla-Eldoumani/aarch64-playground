@@ -62,7 +62,7 @@ export default (check) => {
   check("a program of two files is built in the terminal, in one line and file by file", { ...NEW, at: ["wide", "tablet", "phone"] }, async (at) => {
     await upload(at, { "main.s": MAIN, "twice.s": TWICE });
     for (const lines of [["gcc -c main.s", "as twice.s -o twice.o", "gcc main.o twice.o -o prog"], ["gcc *.s -o ./prog"]]) {
-      for (const line of lines) await has(async () => (await said(at, line)).replace(/\s/g, ""), new RegExp(`^\\$${line.replace(/\s/g, "").replace(/[.*]/g, "\\$&")}$`), `${line} says nothing`);
+      for (const line of lines) await has(async () => (await said(at, line)).replace(/\s/g, ""), new RegExp(`^\\$${line.replace(/\s/g, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), `${line} says nothing`);
       await has(() => said(at, "./prog"), "twice 21 is 42", "the program");
       await has(() => said(at, "ls"), /main\.o\s*main\.s\s*prog\s*twice\.o\s*twice\.s/, "ls");
       await said(at, "rm prog");
