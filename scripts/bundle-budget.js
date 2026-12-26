@@ -59,7 +59,9 @@ const ROUTES = [
     // 216,982 -> 217,852 B locally. Raised 50 B more for the same (2026-12-25):
     // CI's build grew by more, 217.05 -> 217.97 kB. Raised 249 B (2026-12-25)
     // for the warning about a text after a `;`: 217,852 -> 218,101 B locally.
-    limit: 218_260,
+    // Raised 253 B (2026-12-25) for a check that ends when its program changes:
+    // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI.
+    limit: 218_513,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -83,8 +85,9 @@ const ROUTES = [
     // 231,075 -> 232,499 B locally, and 232,527 B with both. Raised 870 B
     // (2026-12-25) for the same three as above: 232,527 -> 233,397 B locally.
     // Raised 261 B (2026-12-25) for the same warning as above: 233,397 ->
-    // 233,658 B locally.
-    limit: 233_841,
+    // 233,658 B locally. Raised 240 B (2026-12-25) for the end of a check, as
+    // above: 233,658 -> 233,898 B locally, 233.63 -> 233.87 kB in CI.
+    limit: 234_081,
   },
 ];
 

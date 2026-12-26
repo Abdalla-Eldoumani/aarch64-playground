@@ -24,7 +24,7 @@
     "structural": [
       {
         "kind": "uses-instruction",
-        "mnemonic": "sub"
+        "mnemonic": "sub or subs"
       }
     ]
   },

@@ -368,6 +368,11 @@ Then come one row per drawn frame (`main` and the innermost 63), the
 callee-saved registers a returning call left changed, and the call tree. The
 backend puts these numbers in the `StateSnapshot`'s `frames` field.
 `frame_layout()` and `frame_names()` cross once per assemble.
+The exercise checker's runs ask at every call and return with `frames(true)`,
+which sends only a few of the drawn frames' rows: `main`, its own call (not
+drawn past 64 calls, so not sent there), the innermost one, and any other with
+`sp` off 16 or a saved word written over. It leaves out the chain and the call
+tree.
 
 `web/lib/emulator/frame-data.ts` reads these exports and passes the numbers
 on raw. `stack-frames.ts` decodes them, together with the stack's bytes read
