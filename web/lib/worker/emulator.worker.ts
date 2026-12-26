@@ -389,6 +389,11 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         post({ id: msg.id, kind: "ok", value });
         return;
       }
+      case "tryBuild": {
+        await ensureWasm();
+        post({ id: msg.id, kind: "ok", value: require_emulator().try_build(msg.source, msg.object) });
+        return;
+      }
       case "resolveLabel": {
         await ensureWasm();
         const emu = require_emulator();
