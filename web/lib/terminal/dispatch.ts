@@ -306,10 +306,15 @@ const BT_SHOWN = 20;
 // building megabytes of hex lines.
 const MAX_EXAMINE_COUNT = 1024;
 
+// The gcc or as at work in each pane. It takes several assembles of the one
+// machine, so a command typed meanwhile waits for it, as in a shell.
+const building = new WeakMap<DispatchContext["built"], Promise<unknown>>();
+
 export async function dispatchCommand(
   line: string,
   ctx: DispatchContext,
 ): Promise<DispatchResult> {
+  while (building.has(ctx.built)) await building.get(ctx.built);
   const parsed = parseCommandLine(line);
   if (!parsed.cmd) return { status: "ok", lines: [] };
 
@@ -424,7 +429,10 @@ export async function dispatchCommand(
 
   if (cmd === "gcc" || cmd === "as") {
     // The words as a shell hands them over: ./-o is a file, and -o is not.
-    return build(cmd, parseCommandLine(line, [...files, ...ctx.built.keys()]).args, named, ctx);
+    const work = build(cmd, parseCommandLine(line, [...files, ...ctx.built.keys()]).args, named, ctx);
+    const over = () => void building.delete(ctx.built);
+    building.set(ctx.built, work.then(over, over));
+    return work;
   }
 
   if (cmd === "./program" || cmd === "program" || cmd.startsWith("./")) {
