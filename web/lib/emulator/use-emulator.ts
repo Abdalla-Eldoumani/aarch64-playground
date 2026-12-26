@@ -25,6 +25,7 @@ import {
 } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import { serverLast } from "@/lib/emulator/mistake";
+import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import { hasAssemblableContent, pcToSourceLine } from "@/lib/emulator/source-lines";
 import { useBackendPassthroughs } from "@/lib/emulator/use-backend-passthroughs";
 import { useBreakpoints } from "@/lib/emulator/use-breakpoints";
@@ -58,6 +59,12 @@ const loadFrameCards = () =>
   import(/* webpackChunkName: "frame-cards" */ "@/lib/emulator/frame-cards").then(
     (m) => (frameCards = m),
     () => null,
+  );
+
+const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
+  import("@/lib/emulator/semicolon-note").then(
+    (m) => m.semicolonWarning(found, source, workspace),
+    () => undefined,
   );
 
 // One frozen empty list, so an assemble that dropped nothing hands the shell
@@ -200,6 +207,10 @@ export function useEmulator(start = true): EmulatorState {
   // the next stop can tell it repeats them.
   const [stop, setStop] = useState<string | null>(null);
   const [stopAt, setStopAt] = useState(-1);
+  const [semicolons, setSemicolons] = useState<FileMarks[]>([]);
+  // Gone at a stop too: the one place that says both would say it again after
+  // the stop's words.
+  const [assembleSaid, setAssembleSaid] = useState<string | null>(null);
   const programLines = useMemo<ProgramLines>(
     () => ({
       linePlace: (addr) => {
@@ -514,6 +525,8 @@ export function useEmulator(start = true): EmulatorState {
         // the terminal reports its own program's output as a delta instead.
         setStepCount(0);
         clearScrollback();
+        setSemicolons([]);
+        setAssembleSaid(null);
       } else {
         // The build still resets the machine's display counters to zero,
         // and a zeroed counter would unprint that reading. Reclassifying
@@ -559,7 +572,15 @@ export function useEmulator(start = true): EmulatorState {
       const isReplaced = watchMachine();
       return replaceMachine(backend, () => backend.assemble(source, args))
         .then(async ({ result }): Promise<AssembleOutcome> => {
+          // Few programs have a text after a `;`, so the words load with the first.
+          const warning = result.semicolons && (await semicolonWarning(result.semicolons, source, workspace));
           if (isReplaced()) return REPLACED;
+          const note = warning?.note;
+          if (surfaceErrors && warning) {
+            appendNotes([warning.note]);
+            setAssembleSaid(warning.note);
+            setSemicolons(warning.files);
+          }
           if (!result.success) {
             // Line 0 means "no line available" (a few linker errors); Monaco
             // clamps a 0 range to line 1, which paints the error onto an
@@ -573,7 +594,7 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine });
+            return fail({ success: false, error, errorLine, note });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
@@ -620,7 +641,7 @@ export function useEmulator(start = true): EmulatorState {
           if (isReplaced()) return REPLACED;
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
-          return { success: true, error: null, errorLine: null };
+          return { success: true, error: null, errorLine: null, note };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
           if (isReplaced()) return REPLACED;
@@ -633,6 +654,7 @@ export function useEmulator(start = true): EmulatorState {
         });
     },
     [
+      appendNotes,
       clearScrollback,
       preserveScrollback,
       latestSnapRef,
@@ -931,6 +953,7 @@ export function useEmulator(start = true): EmulatorState {
         else if (said) {
           setStop(saying(said.text));
           setStopAt(at);
+          setAssembleSaid(null);
         }
         return said?.text ?? null;
       }
@@ -958,6 +981,7 @@ export function useEmulator(start = true): EmulatorState {
           if (pc != null) return run({ until: { pc }, target });
           setStop(saying(`line ${target} has no instruction to stop at`));
           setStopAt(stepCountRef.current);
+          setAssembleSaid(null);
           return null;
         }
         if (!snap?.frames) return null;
@@ -996,6 +1020,8 @@ export function useEmulator(start = true): EmulatorState {
     // until the next assemble re-derives both.
     setCurrentLine(null);
     clearScrollback();
+    setSemicolons([]);
+    setAssembleSaid(null);
     setStepCount(0);
     markProgramLoaded(false);
     resetReplayHistory();
@@ -1140,6 +1166,8 @@ export function useEmulator(start = true): EmulatorState {
       run,
       runUntil,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
+      semicolons,
+      assembleSaid,
       pause,
       reset,
       toggleBreakpoint,
@@ -1179,7 +1207,7 @@ export function useEmulator(start = true): EmulatorState {
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
-      deleteState, run, runUntil, stop, stopAt, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      deleteState, run, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,

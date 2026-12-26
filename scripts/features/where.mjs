@@ -153,9 +153,12 @@ export const badLines = (page) => marked(page, ".error-line-highlight");
 /** The word underlined as the one that is wrong, or null. */
 export async function wrongWord(page) {
   if (await touch(page)) return page.evaluate(() => document.querySelector("pre[aria-hidden] .squiggly-error")?.textContent ?? null);
-  return page.evaluate(() => {
-    const mark = document.querySelector(".monaco-editor .squiggly-error")?.getBoundingClientRect();
-    if (!mark) return null;
+  return (await under(page, "error"))[0] ?? null;
+}
+/** The texts with a warning's wavy line under them, from the top. */
+export const warned = (page) => under(page, "warning");
+async function under(page, kind) {
+  return page.evaluate((kind) => [...document.querySelectorAll(`.monaco-editor .squiggly-${kind}`)].map((line) => line.getBoundingClientRect()).sort((a, b) => a.top - b.top).map((mark) => {
     // The mark is a box of its own over the code: the letters inside it are the word.
     const row = [...document.querySelectorAll(".monaco-editor .view-line")].find((l) => Math.abs(l.getBoundingClientRect().top - mark.top) < 6);
     const letters = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -170,8 +173,8 @@ export async function wrongWord(page) {
         if (middle > mark.left && middle < mark.right) word += node.data[i];
       }
     }
-    return word;
-  });
+    return word.replace(/\u00a0/g, " ");
+  }), kind);
 }
 /** The words of the note that opens over a word on a line. */
 export async function hoverText(page, line, word) {
@@ -814,6 +817,11 @@ export async function frameOutput(box) {
   const tab = box.getByRole("group", named("view")).getByRole("button", named("console"));
   if (await tab.isVisible()) await tab.click();
   return box.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first().evaluate((el) => (el.firstElementChild?.tagName === "SPAN" ? el.firstElementChild.textContent : ""));
+}
+/** Everything a frame's console says, the site's own words included. */
+export async function frameConsole(box) {
+  await frameOutput(box);
+  return box.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first().innerText();
 }
 /** Runs an instruction's example, or one of a pitfall's two programs ("broken" or "fixed"), on the
  *  page it is written on, and returns its frame. */

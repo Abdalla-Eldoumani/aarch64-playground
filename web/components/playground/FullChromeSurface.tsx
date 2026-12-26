@@ -397,6 +397,7 @@ export function FullChromeSurface({
     decodeSource,
     activeErrors,
     activeLint,
+    activeSemicolons,
     activeCurrentLine,
     executing,
     activeBreakpoints,
@@ -506,6 +507,7 @@ export function FullChromeSurface({
           onToggleBreakpoint={toggleBreakpointInActive}
           assemblyErrors={activeErrors}
           lintWarnings={activeLint}
+          semicolons={activeSemicolons}
           onCursorChange={isMain ? setCursor : undefined}
           focusRequest={errorFocus}
           followCurrentLine={executing}
@@ -630,17 +632,18 @@ export function FullChromeSurface({
     toast,
   });
 
-  // Output that lands while another tab is up (a run's printf behind the
-  // memory view) marks the console tab until the student opens it. The
+  // Output or a note that lands while another tab is up (a run's printf behind
+  // the memory view) marks the console tab until the student opens it. The
   // length seen is adjusted during render, not in an effect, so the mark
   // never paints a frame after the console is already showing; a cleared
   // console resets it.
   const outputLength = emu.stdout.length + emu.stderr.length;
-  const [seenOutput, setSeenOutput] = useState(0);
-  if (seenOutput !== outputLength && (shownPane === "console" || outputLength < seenOutput)) {
-    setSeenOutput(outputLength);
+  const consoleLength = outputLength + emu.notes.length;
+  const [seenLength, setSeenLength] = useState(0);
+  if (seenLength !== consoleLength && (shownPane === "console" || consoleLength < seenLength)) {
+    setSeenLength(consoleLength);
   }
-  const consoleUnread = shownPane !== "console" && outputLength > seenOutput;
+  const consoleUnread = shownPane !== "console" && consoleLength > seenLength;
 
   // A run that stops because the program finished brings the console
   // forward on a phone, where the code view gave no sign the run was over. A
@@ -707,6 +710,7 @@ export function FullChromeSurface({
       canStepBack={emu.canStepBack}
       onRunUntil={onRunUntil}
       stopReason={emu.stopReason}
+      assembleSaid={emu.assembleSaid}
       onRun={handleRun}
       onPause={emu.pause}
       onReset={restartProgram}

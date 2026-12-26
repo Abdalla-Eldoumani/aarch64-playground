@@ -70,7 +70,10 @@ gcc lab5.s -o lab5        # assemble
 like the real toolchain would choke on unexpanded macros. A failed
 assemble prints the assembler's own error with its line number in the
 terminal, and leaves the editor's error markers alone: the build belongs
-to the terminal's file, not whatever the editor happens to show. Other gcc
+to the terminal's file, not whatever the editor happens to show. Under its
+own errors, or alone when the file builds, `gcc` warns about the lines with a
+text after a `;`, which is a comment here and code to the server's assembler;
+`m4` keeps those texts in what it writes, and leaves the comments out. Other gcc
 flags are accepted and ignored, except that gdb-lite notes whether the last
 build had `-g` (see `gdb n` below); there is no C compiler here, only the
 assembler. Executables live for the session and are re-assembled on each

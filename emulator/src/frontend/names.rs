@@ -62,7 +62,7 @@ struct Stretch {
 }
 
 /// A place in a section: the section's address, how far in, and the stretch.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Place {
     pub section: i64,
     pub offset: i64,
