@@ -104,6 +104,22 @@ describe("an address's name", () => {
     expect(await said(program(body, { data }), "// one")).toEqual(["x12 = big = 9"]);
   });
 
+  it("leaves a record's part the name the student gave it", async () => {
+    const head = "PAGES = 4\nSIZE = 8\n";
+    const body = `        ldr x9, =books
+        mov x10, 1
+        mov x11, SIZE
+        madd x12, x10, x11, x9 // which
+        ldr w13, [x12, PAGES] // pages
+        ldr w14, [x12] // year
+        stp w13, w14, [x9, PAGES] // two`;
+    const source = program(body, { head, data: "books:  .word 2019, 412, 2020, 250" });
+    expect(await said(source, "// which")).toEqual(["x12 = the address of books + 1 \u00d7 8"]);
+    expect(await said(source, "// pages")).toEqual(["w13 = [x12, PAGES] = 250"]);
+    expect(await said(source, "// year")).toEqual(["w14 = books[2] = 2020"]);
+    expect(await said(source, "// two")).toEqual(["[x9, PAGES] = 250 and [x9, PAGES + 4] = 2020"]);
+  });
+
   it("comes back with a pointer that was put away in the frame", async () => {
     const body = "        ldr x9, =nums\n        str x9, [fp, p_s] // away\n        mov x9, 0\n        ldr x10, [fp, p_s] // back\n        ldr w11, [x10, 8] // through";
     const source = program(body, { data, head: "p_s = 16\n" });
