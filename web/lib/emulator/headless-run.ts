@@ -247,6 +247,8 @@ const TELLTALES = KEPT.filter((register) => register < 29).map((register) => [re
  * run that goes the same way makes the same ones. A program that reads one it
  * never set goes another way on that second run: then the first run's notes
  * stand. The outcome is always the first run's, as the student saw it.
+ *
+ * An aborted `signal` ends the run at its next turn, and the promise rejects.
  */
 export async function runHeadless(
   machine: HeadlessMachine,
@@ -256,10 +258,11 @@ export async function runHeadless(
   files: Record<string, string> = {},
   notes = false,
   ws: Workspace = { main: source, extras: [] },
+  signal?: AbortSignal,
 ): Promise<HiddenRunOutcome> {
-  const { outcome, last } = await runOnce(machine, source, args, stdin, files, notes, ws);
+  const { outcome, last } = await runOnce(machine, source, args, stdin, files, notes, ws, signal);
   if (!last || !outcome.finished || outcome.error !== null || outcome.frameNotes.some((note) => !note.shared)) return outcome;
-  const again = await runOnce(machine, source, args, stdin, files, notes, ws, { registers: TELLTALES, steps: last.steps });
+  const again = await runOnce(machine, source, args, stdin, files, notes, ws, signal, { registers: TELLTALES, steps: last.steps });
   const sameWay = again.last?.steps === last.steps && again.last.pc === last.pc && outcome.stdout.startsWith(again.outcome.stdout);
   return sameWay ? { ...outcome, frameNotes: again.outcome.frameNotes } : outcome;
 }
@@ -272,6 +275,7 @@ async function runOnce(
   files: Record<string, string>,
   notes: boolean,
   ws: Workspace,
+  signal: AbortSignal | undefined,
   start: { registers: readonly (readonly [number, bigint])[]; steps: number } = { registers: [], steps: HEADLESS_STEP_BUDGET },
 ): Promise<{ outcome: HiddenRunOutcome; last: { steps: number; pc: number } | null }> {
   const loaded = machine.assembleAndLoadWithArgs(source, args);
@@ -314,6 +318,7 @@ async function runOnce(
         await yieldToEventLoop();
         lastTurn = performance.now();
       }
+      signal?.throwIfAborted();
       const length = Math.min(CHUNK_STEPS, start.steps - steps);
       const chunk = machine.runUntilBreak(length, watch?.goal());
       error = chunk.error;
