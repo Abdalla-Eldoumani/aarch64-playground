@@ -767,9 +767,14 @@ impl Names {
     /// The first line that sets a name to something with no value, of the
     /// names as they stand in the end. An older one counts where it is read.
     pub fn first_fault(&self) -> Option<&(usize, Fault)> {
+        self.last_faults().min_by_key(|(line, _)| *line)
+    }
+
+    /// Each of those lines.
+    pub fn last_faults(&self) -> impl Iterator<Item = &(usize, Fault)> {
         let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty());
         let faults = set.filter_map(|slot| self.objects[slot.current].fault).chain(self.refused);
-        faults.map(|fault| &self.faults[fault]).min_by_key(|(line, _)| *line)
+        faults.map(|fault| &self.faults[fault])
     }
 
     /// What a value that `read` gave for `line` comes to in the end.

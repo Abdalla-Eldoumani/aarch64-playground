@@ -37,6 +37,11 @@ follows the terminal modes a real tty would apply:
   no echo: it draws its own screen.
 - Ctrl+C stops the program and returns the prompt.
 
+One command runs at a time. What you type while `gcc` or another command works
+waits, as in a shell: a program that starts next reads those lines when it asks
+for input, and the ones it leaves are the next commands. Ctrl+C ends the command
+at work and takes the waiting lines back.
+
 Seven examples (snake, the data structures visualizer, calc, temp-convert,
 two-sum, deadzone, and flappy) can run in the terminal: set the `console | terminal`
 switch in the header to terminal, and **run** opens the term tab, clears it,
@@ -55,31 +60,66 @@ The course workflow from the lab machines, replayed against the VFS:
 ```
 upload                    # add lab5.asm to the VFS
 m4 lab5.asm > lab5.s      # expand the m4 macros
-gcc lab5.s -o lab5        # assemble
+gcc lab5.s -o lab5        # assemble and link
 ./lab5 12 34              # run
+```
+
+A program in several files is built in one line, or file by file:
+
+```
+gcc main.s clamp.s -o sensors      # assemble both and link them
+
+gcc -c main.s                      # makes main.o
+gcc -c clamp.s                     # makes clamp.o
+gcc main.o clamp.o -o sensors      # link them
 ```
 
 | Command | Effect |
 | --- | --- |
 | `m4 <file>` | Run the m4 pass over a VFS file and print the expansion. |
 | `m4 <file> > out` | Same, captured into a VFS file. |
-| `gcc <file.s> -o name` | Assemble a VFS source into an executable named `name` (default `a.out`). |
-| `as <file.s> -o name` | Alias for `gcc`. |
+| `gcc <files> -o name` | Assemble the `.s` files, link them with the `.o` files, and make an executable named `name` (default `a.out`). The files can stand in any order. |
+| `gcc -c <file.s>` | Assemble only, into an object file named `file.o`, or the name after `-o`. Several files make one object file each. |
+| `as <file.s> -o name.o` | The same with `as`. Without `-o` the object file is named `a.out`; several files make one object file together. |
 
-`gcc` rejects `.asm` inputs and points you at the `m4` pass first, exactly
-like the real toolchain would choke on unexpanded macros. A failed
-assemble prints the assembler's own error with its line number in the
-terminal, and leaves the editor's error markers alone: the build belongs
-to the terminal's file, not whatever the editor happens to show. Under its
-own errors, or alone when the file builds, `gcc` warns about the lines with a
-text after a `;`, which is a comment here and code to the server's assembler;
-`m4` keeps those texts in what it writes, and leaves the comments out. Other gcc
-flags are accepted and ignored, except that gdb-lite notes whether the last
-build had `-g` (see `gdb n` below); there is no C compiler here, only the
-assembler. Executables live for the session and are re-assembled on each
-run. Builds and runs reset the machine like any assemble, and the home
+`gcc` and `as` take a `*` in a file name (`gcc *.o -o prog`). They reject
+`.asm` inputs and point you at the `m4` pass first, exactly like the real
+toolchain would choke on unexpanded macros. A line holds one command, so `gcc`
+refuses a `&&` or a `;` and what comes after it. A program can go in a folder,
+as in `-o bin/prod`, once a file is in that folder.
+
+An error is told by the command that finds it on the server. A mistake in a
+line stops `gcc -c` and `as`. A name that no file defines, a file that uses a
+name another one does not mark `.global`, a missing `main`, and a symbol that
+two files define pass them and stop the link. Each error names its file and
+line, and leaves the editor's error markers alone: the build belongs to the
+terminal's files, not whatever the editor happens to show. As on the server, a
+link that fails takes the old program of that name with it, and a file that
+does not assemble its old object file.
+
+Under its own errors, or alone when the file builds, the command that reads a
+`.s` file warns about the lines with a text after a `;`, which is a comment
+here and code to the server's assembler; `m4` keeps those texts in what it
+writes, and leaves the comments out.
+
+An object file holds its source as it read when you made it. Edit `clamp.s`,
+and `clamp.o` stays as it was until the next `gcc -c clamp.s`. Object files and
+executables live as long as the page: `ls` lists them, `ls -l` with their kind
+in place of a size, and `cp`, `mv` and `rm` take them. A visit to another page
+of the site keeps them, a reload clears them, and they are in no saved program,
+export or share link. An executable is
+assembled again on each run. `gcc`, `as`, `cp` and `mv` never put one in place
+of a text file: they say so, and you pick another name.
+
+Other gcc flags are accepted and ignored, except that gdb-lite notes whether
+the program was built with `-g` (see `gdb n` below); there is no C compiler
+here. A link and a run reset the machine like any assemble, and the home
 directory is re-seeded right after, so `ls` keeps showing your files and a
-program run with `./name` can read them.
+program run with `./name` can read them. `gcc -c` and `as` leave the machine as
+it is. So does a link while the page runs its own program: that one goes on, the
+new program is ready for `./name`, and `gcc` says that gdb-lite is still on the
+page's. **Run** in the page runs the program in the editor, whatever the terminal
+last built or ran.
 
 ### Filesystem
 
@@ -91,8 +131,8 @@ good. Embedded lesson and exercise players stay session-only sandboxes.
 
 | Command | Effect |
 | --- | --- |
-| `ls` | List the VFS file names. |
-| `ls -l` | List with byte counts. |
+| `ls` | List the VFS file names, and what `gcc` and `as` made. |
+| `ls -l` | List with byte counts, or `object` and `executable`. |
 | `cat <file>` | Print a VFS file's contents. |
 | `cp <src> <dst>` | Copy a VFS file. |
 | `rm <file>` | Remove a VFS file. |
@@ -138,7 +178,7 @@ nothing. A program stopped by a fault has not finished: its stack stays.
 ## Input handling
 
 - History: ArrowUp and ArrowDown walk previously-submitted lines; repeated identical commands collapse.
-- Tab completion: completes against the VFS file list. A unique prefix expands; an ambiguous one lists candidates.
+- Tab completion: completes against the names `ls` lists. A unique prefix expands; an ambiguous one lists candidates.
 - Paste: multi-line clipboard pastes split on any line-break style (`\r\n`, `\r`, or `\n`), and each line submits as a separate command.
 
 Quoting works as it does in the **args** box: `"two words"` is one argument.
@@ -147,7 +187,8 @@ ordinary argument.
 
 ## Where the code lives
 
-`web/lib/terminal/dispatch.ts` reads each command line and runs it.
+`web/lib/terminal/dispatch.ts` reads each command line and runs it, and
+`web/lib/terminal/build.ts` is its `gcc` and `as`.
 `web/lib/terminal/input-state.ts` holds the line being typed, the history, and
 tab completion. `web/components/panels/TerminalPane.tsx` draws the terminal
 with xterm.js, which loads only when the tab is first opened.

@@ -1,0 +1,193 @@
+import { combineSources, resolveLine, type SourceFile, type Workspace } from "@/lib/playground/file-map";
+import type { DispatchContext, DispatchResult } from "@/lib/terminal/dispatch";
+
+/** What gcc or as made under a name: its sources as they read then, so a
+ *  later edit does not reach it. */
+export interface Built {
+  files: SourceFile[];
+  /** Of an object file alone: each name it leaves to the linker, with the
+   *  line that asks for it, and the global names it has for other files. */
+  object?: { needs: [name: string, line: number][]; offers: string[] };
+  /** The command that made it, spelled with -g, when it left -g out. */
+  plain: string | null;
+}
+
+/** The files as one program. Of several none is main.asm, so that buffer is
+ *  empty and every line is told under its own file's name. */
+export function asWorkspace(files: SourceFile[]): Workspace {
+  return files.length === 1 ? { main: files[0].body, extras: [] } : { main: "", extras: files };
+}
+
+/** What the assembler is given for the files. */
+const joined = (files: SourceFile[]) => {
+  const ws = asWorkspace(files);
+  return [combineSources(ws.main, ws.extras), ws] as const;
+};
+
+/** A line of the joined files, as the student's own file and line. */
+function place(files: SourceFile[], line: number): string {
+  const ws = asWorkspace(files);
+  const at = resolveLine(line, ws.main, ws.extras);
+  return `${files.length === 1 ? files[0].name : at.name}: line ${at.line}`;
+}
+
+/** A verdict's error, with where it is. */
+function worded(files: SourceFile[], [said = "assembly failed"]: string[]): string {
+  const [, line, error] = /^(?:line (\d+): )?([^]*)$/.exec(said) ?? [];
+  return `${line ? place(files, Number(line)) : files.map((file) => file.name).join(" ")}: ${error}`;
+}
+
+/** The first name an object needs and no other offers. The joined files hide
+ *  it: there a label is visible everywhere, marked `.global` or not. */
+function unexported(parts: Built[]): string | null {
+  const offered = new Set(parts.flatMap((part) => part.object?.offers ?? []));
+  for (const { files, object } of parts) {
+    const [name, line] = object?.needs.find(([need]) => !offered.has(need)) ?? [];
+    if (name === undefined || line === undefined) continue;
+    const advice = `The file that defines \`${name}\` needs the line \`.global ${name}\`: without it no other file sees the name.`;
+    return `${place(files, line)}: undefined reference to \`${name}'\n${advice}`;
+  }
+  return null;
+}
+
+/** Why nothing can be made under `name`, or null. gcc on the server writes over
+ *  a text file, which may be the student's only copy, so here it stays. */
+export async function refuseName(name: string, ctx: DispatchContext): Promise<string | null> {
+  if (/(^|\/)\.{0,2}$/.test(name)) return `cannot open output file '${name}': it names no file`;
+  const folder = name.slice(0, name.lastIndexOf("/") + 1);
+  if (folder && !ctx.listVfs().some((file) => file.startsWith(folder))) {
+    return `cannot open output file '${name}': there is no folder ${folder.slice(0, -1)}`;
+  }
+  const text = ctx.listVfs().includes(name) ? await ctx.readVfs(name) : undefined;
+  if (text) return `${name} is a text file, which this would write over: rm or rename it first, or pick another name`;
+  if (text === "") await ctx.deleteVfs(name);
+  return null;
+}
+
+/** `gcc` and `as`. `named` gives the file a word such as ./x.s stands for. */
+export async function build(
+  cmd: "gcc" | "as",
+  words: string[],
+  named: (path: string) => string,
+  ctx: DispatchContext,
+): Promise<DispatchResult> {
+  const lines: string[] = [];
+  // The warnings for texts after a `;`, once for each file this command reads.
+  const notes: string[] = [];
+  const say = (line: string) => void lines.push(`${cmd}: ${line}`);
+  const done = (): DispatchResult => ({ status: lines.length > 0 ? "err" : "ok", lines: [...lines, ...notes] });
+
+  // Other flags are accepted and ignored, but -g is kept for gdb-lite's note.
+  const inputs: string[] = [];
+  let out: string | undefined;
+  let link = cmd === "gcc";
+  let debug = false;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word.startsWith("-o")) {
+      const name = word === "-o" ? words[++i] : word.slice(2);
+      if (name === undefined) return { status: "err", lines: [`${cmd}: missing filename after '-o'`] };
+      out = named(name);
+    } else if (word === "-c") link = false;
+    // -g, -g3, -ggdb and the like ask for line numbers; -g0 turns them off.
+    else if (word.startsWith("-g")) debug = word !== "-g0";
+    else if (!word.startsWith("-")) inputs.push(named(word));
+  }
+  if (inputs.length === 0) say("no input files");
+  else if (out !== undefined && inputs.includes(out)) say(`input file '${out}' is the same as output file`);
+  else if (out !== undefined && cmd === "gcc" && !link && inputs.length > 1) {
+    say("cannot specify '-o' with '-c' and several files");
+  }
+  if (lines.length > 0) return done();
+  const plain = debug ? null : [cmd, "-g", ...words.filter((w) => !w.startsWith("-g")).map(named)].join(" ");
+
+  /** A source file, or null once `lines` says why there is none. */
+  const source = async (name: string): Promise<SourceFile | null> => {
+    if (name.endsWith(".asm")) {
+      say(`${name}: run the m4 pass first, the way the course toolchain does:`);
+      lines.push(`  m4 ${name} > ${name.replace(/\.asm$/, ".s")}`);
+      return null;
+    }
+    const body = await ctx.readVfs(name);
+    if (body !== undefined) return { name, body };
+    say(ctx.built.has(name) ? `${name}: is machine code already, not a source file` : `${name}: no such file in vfs`);
+    return null;
+  };
+  /** The object file of some sources, or null once `lines` says why not. */
+  const object = async (names: string[]): Promise<Built | null> => {
+    const files = [];
+    for (const name of names) {
+      const file = await source(name);
+      if (file) files.push(file);
+    }
+    if (files.length < names.length) return null;
+    const made = await ctx.compileSource(...joined(files));
+    if (made.note) notes.push(files.length === 1 ? `${files[0].name}: l${made.note.slice(1)}` : made.note);
+    if (made.success) return { files, object: { needs: made.needs, offers: made.offers }, plain };
+    lines.push(worded(files, made.errors));
+    return null;
+  };
+  const stopped: DispatchResult = { status: "err", lines: [] };
+
+  if (!link) {
+    // as reads its files as one source; gcc -c makes an object file of each.
+    for (const names of cmd === "as" ? [inputs] : inputs.map((name) => [name])) {
+      if (cmd === "gcc" && (ctx.built.has(names[0]) || names[0].endsWith(".o"))) {
+        say(`${names[0]}: linker input file unused because linking not done`);
+        continue;
+      }
+      const name = out ?? (cmd === "as" ? "a.out" : `${names[0].replace(/^.*\//, "").replace(/\.[^.]*$/, "")}.o`);
+      const refusal = await refuseName(name, ctx);
+      if (refusal) {
+        say(refusal);
+        continue;
+      }
+      const made = await object(names);
+      if (ctx.isStopped?.()) return stopped;
+      if (made) ctx.built.set(name, made);
+      else ctx.built.delete(name);
+    }
+    return done();
+  }
+
+  const name = out ?? "a.out";
+  const refusal = await refuseName(name, ctx);
+  if (refusal) say(refusal);
+  const parts: Built[] = [];
+  for (const input of refusal ? [] : inputs) {
+    const made = ctx.built.get(input);
+    if (made?.object) parts.push(made);
+    else if (made) say(`cannot use executable file '${input}' as input to a link`);
+    else if (input.endsWith(".o") && (await ctx.readVfs(input)) !== undefined) {
+      say(`${input}: is a text file, not an object file, which gcc -c makes from a .s file`);
+    } else {
+      const part = await object([input]);
+      if (part) parts.push(part);
+    }
+    if (ctx.isStopped?.()) return stopped;
+  }
+  if (lines.length > 0) return done();
+
+  const files = parts.flatMap((part) => part.files);
+  const linked = await ctx.assembleSource(...joined(files));
+  if (ctx.isStopped?.()) return stopped;
+  const refused = linked.success ? unexported(parts) : worded(files, linked.errors);
+  if (refused) {
+    lines.push(refused);
+    // An empty text leaves the machine without the program it cannot be.
+    if (linked.success) await ctx.assembleSource("");
+    // As on the server, a link that fails takes the old program with it, and a
+    // mistake in a line does not.
+    ctx.built.delete(name);
+    return done();
+  }
+  const program = { files, plain: parts.find((part) => part.plain)?.plain ?? null };
+  ctx.built.set(name, program);
+  if (linked.busy) {
+    notes.push(`${cmd}: ${name} is ready. The page's own program has the machine now, so gdb is still on that one`);
+    return done();
+  }
+  const note = ctx.gdbBuild?.();
+  if (note) note.plain = program.plain;
+  return done();
+}

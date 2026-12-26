@@ -17,6 +17,7 @@ import { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import type { WorkingSet } from "@/lib/playground/use-working-set";
 import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
+import type { Built } from "@/lib/terminal/build";
 import { getImportTarget } from "@/lib/hooks/use-import-target";
 import { Editor } from "@/components/playground/lazy-editor";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
@@ -134,6 +135,10 @@ export interface FullChromeSurfaceProps {
   /** The shell's step over, step out and run to cursor (it knows the caret). */
   onRunUntil: (goal: StepGoal) => void;
 }
+
+// What gcc and as made in the terminal. The student's files outlast a visit to
+// another page of the site, and so does this.
+const terminalBuilt = new Map<string, Built>();
 
 /**
  * The playground's own half of the shared shell. Its own module, loaded
@@ -301,6 +306,7 @@ export function FullChromeSurface({
     assembleAndRun,
     loadedRef,
     noteAssembled,
+    noteTerminalProgram,
     handleRun,
     handleRunRef,
     restartProgram,
@@ -427,9 +433,6 @@ export function FullChromeSurface({
 
   // Hidden file picker the terminal's `upload` command triggers.
   const terminalUploadRef = useRef<HTMLInputElement>(null);
-  // `gcc -o name` registers compiled source here; `./name` runs it. A ref,
-  // so the registry survives every per-snapshot context rebuild.
-  const terminalExecutablesRef = useRef<Map<string, string>>(new Map());
 
   // The context hands the shell refs, never the render's hub object, and the
   // deps are all stable, so this callback's identity holds and the terminal
@@ -439,13 +442,17 @@ export function FullChromeSurface({
       createTerminalContext({
         machine: emuRef,
         workspace: () => ({ main: sourceRef.current, extras: extraFilesRef.current }),
-        applySeeds,
+        applySeeds: () => {
+          applySeeds();
+          noteTerminalProgram();
+        },
+        workingFiles,
         stageVfsFile,
         removeVfsFile,
         driveForeground,
-        executables: terminalExecutablesRef.current,
+        built: terminalBuilt,
       }),
-    [stageVfsFile, removeVfsFile, applySeeds, driveForeground, emuRef, sourceRef, extraFilesRef],
+    [stageVfsFile, removeVfsFile, applySeeds, noteTerminalProgram, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef],
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----

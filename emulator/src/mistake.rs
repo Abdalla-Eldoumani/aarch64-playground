@@ -163,13 +163,30 @@ const M4_WORDS: &str = "eval incr decr len index substr translit regexp patsubst
 /// The functions gcc links only when its line ends in `-lm`.
 const IN_LIBM: &str = "sqrt pow sin cos tan log log10 exp floor fabs fmod sincos";
 
+/// What builds the source an error is from.
+type Builds = fn(&str, &HostTable) -> Result<(), EmuError>;
+
 /// The record for the error that stopped the build of `source`.
 pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
+    let builds: Builds = if crate::detect_hosted_mode(source) {
+        |text, host| pipeline::assemble_hosted(text, host).map(drop)
+    } else {
+        |text, _| assembler::assemble_bare(text).map(drop)
+    };
+    explain(source, host, error, builds)
+}
+
+/// The record for the error that stopped `source` from becoming an object file.
+pub fn read_object(source: &str, host: &HostTable, error: EmuError) -> Mistake {
+    explain(source, host, error, |text, host| pipeline::compile(text, host).map(drop))
+}
+
+fn explain(source: &str, host: &HostTable, error: EmuError, builds: Builds) -> Mistake {
     let blanked = m4::strip_block_comments(source, true).unwrap_or_else(|_| source.to_string());
     let mut desk = Desk {
         lines: blanked.lines().collect(),
         in_order: !m4::uses_gnu_order_forms(source),
-        hosted: crate::detect_hosted_mode(source),
+        builds,
         host,
         left: BUDGET,
     };
@@ -233,7 +250,7 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
 /// again.
 struct Desk<'a> {
     host: &'a HostTable,
-    hosted: bool,
+    builds: Builds,
     /// Whether a line can go on its own: not when m4 quotes may span lines.
     in_order: bool,
     lines: Vec<&'a str>,
@@ -317,11 +334,7 @@ impl<'a> Desk<'a> {
             text.push('\n');
         }
         self.left = self.left.checked_sub(text.len())?;
-        Some(if self.hosted {
-            pipeline::assemble_hosted(&text, self.host).map(drop)
-        } else {
-            assembler::assemble_bare(&text).map(drop)
-        })
+        Some((self.builds)(&text, self.host))
     }
 }
 

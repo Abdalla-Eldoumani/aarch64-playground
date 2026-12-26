@@ -59,13 +59,19 @@ export function useFullChromeRun({
     loadedRef.current = { workspace: { main: source, extras: extraFiles }, args: argsText };
   };
 
+  // Whether the program the terminal last put in the machine has left it.
+  const isTerminalsGoneRef = useRef<() => boolean>(() => true);
+  const noteTerminalProgram = useCallback(() => {
+    isTerminalsGoneRef.current = emuRef.current.watchMachine();
+  }, [emuRef]);
+
   // Run starts the program on screen from the top, as a lesson's run does,
-  // when nothing is loaded, the program finished, or the code, files or args
-  // changed since the last assemble; only an unchanged program that paused
-  // carries on. Assemble alone loads without running. In terminal mode, or
-  // once it reads its keys there, a loaded program is handed the pane: the tab
-  // switches, and the attach effect starts the drive once the pane's io
-  // registration lands.
+  // when nothing is loaded, the program finished, the terminal's gcc or
+  // ./program has the machine, or the code, files or args changed since the
+  // last assemble; only an unchanged program that paused carries on. Assemble
+  // alone loads without running. In terminal mode, or once it reads its keys
+  // there, a loaded program is handed the pane: the tab switches, and the
+  // attach effect starts the drive once the pane's io registration lands.
   const handleRun = useCallback(() => {
     if (emu.isAssembling || emu.isRunning) return;
     const loaded = loadedRef.current;
@@ -73,7 +79,7 @@ export function useFullChromeRun({
       loaded !== null &&
       (loaded.args !== argsText ||
         !sameWorkspace(loaded.workspace, { main: source, extras: extraFiles }));
-    if (!emu.programLoaded || emu.isHalted || edited) {
+    if (!emu.programLoaded || emu.isHalted || edited || !isTerminalsGoneRef.current()) {
       void assembleAndRun();
       return;
     }
@@ -112,6 +118,7 @@ export function useFullChromeRun({
     assembleAndRun,
     loadedRef,
     noteAssembled,
+    noteTerminalProgram,
     handleRun,
     handleRunRef,
     restartProgram,

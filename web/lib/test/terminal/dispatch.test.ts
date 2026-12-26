@@ -56,9 +56,10 @@ afterEach(() => vi.restoreAllMocks());
 function makeCtx(over: Partial<DispatchContext> = {}): DispatchContext {
   return {
     m4Expand: async (source: string) => ({ success: true, text: source }),
+    compileSource: async () => ({ success: true, errors: [], needs: [], offers: [] }),
     assembleSource: async () => ({ success: true, errors: [] }),
     runSource: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
-    executables: new Map<string, string>(),
+    built: new Map(),
     vfs: new Map<string, string>(),
     listVfs: () => [],
     readVfs: (_p: string) => undefined,
@@ -349,11 +350,11 @@ describe("the course toolchain", () => {
 
   it("gcc assembles a .s file into a named executable that ./name runs", async () => {
     const files = new Map([["calc.s", "mov x0, 7\nsvc 0\n"]]);
-    const executables = new Map<string, string>();
+    const built: DispatchContext["built"] = new Map();
     const ran: string[] = [];
     const ctx = makeCtx({
       readVfs: (p) => files.get(p),
-      executables,
+      built,
       assembleSource: async () => ({ success: true, errors: [] }),
       runSource: async (source, args) => {
         ran.push(`${args.join(" ")}::${source}`);
@@ -363,7 +364,7 @@ describe("the course toolchain", () => {
     const build = await dispatchCommand("gcc calc.s -o calc", ctx);
     expect(build.status).toBe("ok");
     expect(build.lines).toEqual([]);
-    expect(executables.get("calc")).toBe("mov x0, 7\nsvc 0\n");
+    expect(built.get("calc")?.files).toEqual([{ name: "calc.s", body: "mov x0, 7\nsvc 0\n" }]);
 
     const run = await dispatchCommand("./calc 1 2", ctx);
     expect(run.status).toBe("ok");
@@ -379,16 +380,16 @@ describe("the course toolchain", () => {
   });
 
   it("gcc surfaces assembler errors gcc-style and registers nothing", async () => {
-    const executables = new Map<string, string>();
+    const built: DispatchContext["built"] = new Map();
     const ctx = makeCtx({
       readVfs: () => "movq x0, 7\n",
-      executables,
+      built,
       assembleSource: async () => ({ success: false, errors: ["line 1: unknown mnemonic `MOVQ`: check the spelling, or look it up in the instruction reference to see whether the playground implements it"] }),
     });
     const r = await dispatchCommand("gcc bad.s -o bad", ctx);
     expect(r.status).toBe("err");
     expect(r.lines[0]).toBe("bad.s: line 1: unknown mnemonic `MOVQ`: check the spelling, or look it up in the instruction reference to see whether the playground implements it");
-    expect(executables.size).toBe(0);
+    expect(built.size).toBe(0);
   });
 
   it("gcc prints the warning for a text after a `;` under its own messages", async () => {
@@ -397,21 +398,33 @@ describe("the course toolchain", () => {
     for (const [errors, status, lines] of [[[], "ok", [said]], [["line 2: no"], "err", ["p.s: line 2: no", said]]] as const) {
       const ctx = makeCtx({
         readVfs: () => "nop ; one\n",
-        assembleSource: async () => ({ success: errors.length === 0, errors: [...errors], note }),
+        compileSource: async () => ({ success: errors.length === 0, errors: [...errors], note, needs: [], offers: [] }),
       });
       expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
     }
   });
 
+  it.each(["&&", "||", "|", ";", "&"])("gcc says that a line holds one command when it meets a `%s`", async (joint) => {
+    const built: DispatchContext["built"] = new Map();
+    const ctx = makeCtx({ readVfs: () => "mov x0, 7\n", built });
+    const said = `gcc: one command goes on a line here, without \`${joint}\`: type what comes after it on the next line`;
+    expect(await dispatchCommand(`gcc a.s -o prod ${joint} ./prod`, ctx)).toEqual({ status: "err", lines: [said] });
+    if (joint === ";") expect((await dispatchCommand("gcc a.s -o prod; ./prod", ctx)).lines).toEqual([said]);
+    expect(built.size).toBe(0);
+    // Quoted it is a name.
+    await dispatchCommand(`gcc a.s -o "${joint}"`, ctx);
+    expect([...built.keys()]).toEqual([joint]);
+  });
+
   it("gcc defaults the output name to a.out", async () => {
-    const executables = new Map<string, string>();
+    const built: DispatchContext["built"] = new Map();
     const ctx = makeCtx({
       readVfs: () => "mov x0, 0\n",
-      executables,
+      built,
       assembleSource: async () => ({ success: true, errors: [] }),
     });
     await dispatchCommand("gcc prog.s", ctx);
-    expect(executables.has("a.out")).toBe(true);
+    expect(built.has("a.out")).toBe(true);
   });
 
   it("running an unbuilt executable explains the gcc step", async () => {
@@ -843,13 +856,6 @@ describe("toolchain edges", () => {
     const r = await dispatchCommand("as", makeCtx());
     expect(r.status).toBe("err");
     expect(r.lines[0]).toBe("as: no input files");
-  });
-
-  it("gcc rejects more than one input file", async () => {
-    const { ctx } = vfsCtx({ "a.s": "ret\n", "b.s": "ret\n" });
-    const r = await dispatchCommand("gcc a.s b.s -o both", ctx);
-    expect(r.status).toBe("err");
-    expect(r.lines[0]).toBe("gcc: one input file at a time in the playground");
   });
 
   it("m4 without an operand and with a missing file both fail clearly", async () => {

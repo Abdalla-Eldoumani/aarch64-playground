@@ -435,6 +435,11 @@ struct AssembleResultJs {
     /// when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     semicolons: Vec<u32>,
+    /// Of an object file (`frontend::pipeline::Object`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    needs: Vec<(String, usize)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    offers: Vec<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -499,6 +504,28 @@ impl Emulator {
     ) -> JsValue {
         let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         self.load(source, &arg_refs)
+    }
+
+    /// Whether `source` builds, with the machine left as it is: as a program,
+    /// in the words of `assemble_and_load`, or as an `object` file, which leaves
+    /// the names it lacks to the linker and hands them over.
+    pub fn try_build(&self, source: &str, object: bool) -> JsValue {
+        let host = &self.cpu.host;
+        let mut result = if object {
+            match frontend::pipeline::compile(source, host) {
+                Ok(object) => AssembleResultJs { needs: object.needs, offers: object.offers, ..assembled(0) },
+                Err(e) => refused(mistake::read_object(source, host, e)),
+            }
+        } else {
+            let built = if detect_hosted_mode(source) {
+                frontend::pipeline::assemble_hosted(source, host).map(|image| image.instruction_count)
+            } else {
+                assembler::assemble_bare(source).map(|code| code.len())
+            };
+            built.map_or_else(|e| refused(mistake::read(source, host, e)), assembled)
+        };
+        result.semicolons = frontend::semicolons::semicolons(source);
+        serde_wasm_bindgen::to_value(&result).unwrap()
     }
 
     /// Both load exports' one body, so a hosted change lands once.

@@ -1,7 +1,9 @@
 import { formatWord32, formatWord64 } from "@/lib/emulator/format-hex";
 import { parseAddress } from "@/lib/emulator/parse-address";
-import { plural, type DrawnStack, type FramesSnapshot, type StackBytes } from "@/lib/emulator/stack-frames";
+import type { DrawnStack, FramesSnapshot, StackBytes } from "@/lib/emulator/stack-frames";
 import { parseArgsDetailed } from "@/lib/playground/args";
+import { combineSources, type Workspace } from "@/lib/playground/file-map";
+import { asWorkspace, build, refuseName, type Built } from "@/lib/terminal/build";
 
 /**
  * Result of running a single command line. `lines` is the printable
@@ -53,6 +55,7 @@ export interface ParsedCommandLine {
   args: string[];
   stdinFrom?: string;
   stdoutTo?: string;
+  joint?: string;
 }
 
 /**
@@ -61,13 +64,18 @@ export interface ParsedCommandLine {
  * quoting so the terminal honors the same rules as the args input above
  * the editor. Like a real shell, only a BARE `<` or `>` redirects: a
  * quoted `">"` or escaped `\>` stays a literal argument.
+ *
+ * With `files`, a bare word with a `*` becomes the names it fits, a bare `#`
+ * ends the line, and a `&&`, `|` or `;` that would join two commands is
+ * `joint`. A program's own arguments are left as typed.
  */
-export function parseCommandLine(line: string): ParsedCommandLine {
+export function parseCommandLine(line: string, files?: string[]): ParsedCommandLine {
   const trimmed = line.trim();
   if (!trimmed) return { cmd: "", args: [] };
   const tokens = parseArgsDetailed(trimmed);
   let stdinFrom: string | undefined;
   let stdoutTo: string | undefined;
+  let joint: string | undefined;
   const remaining: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
@@ -81,10 +89,41 @@ export function parseCommandLine(line: string): ParsedCommandLine {
       i += 1;
       continue;
     }
+    if (files && !t.quoted) {
+      if (t.text.startsWith("#")) break;
+      joint ??= /^(?:&&?|\|\|?)$|;$/.exec(t.text)?.[0];
+      const fitting = t.text.includes("*") ? files.filter((name) => fits(name, plainName(t.text))).sort() : [];
+      if (fitting.length > 0) {
+        // Behind a ./ a name that starts with a dash is no option.
+        remaining.push(...fitting.map((name) => `./${name}`));
+        continue;
+      }
+    }
     remaining.push(t.text);
   }
   const [cmd = "", ...args] = remaining;
-  return { cmd, args, stdinFrom, stdoutTo };
+  return { cmd, args, stdinFrom, stdoutTo, joint };
+}
+
+/** Whether a command is a program of the student's, and none of the terminal's. */
+export const isProgram = (cmd: string) => cmd === "program" || cmd.startsWith("./");
+
+/** ./x.s is x.s: every file is in the one folder. */
+const plainName = (path: string) => path.replace(/^(\.\/+)+/, "");
+
+/** Whether a file's name fits a pattern, whose `*` stands for any text. As in
+ *  a shell, a name that starts with a dot has to be asked for with one. */
+function fits(name: string, pattern: string): boolean {
+  if (name.startsWith(".") && !pattern.startsWith(".")) return false;
+  const [first, ...rest] = pattern.split("*");
+  const last = rest.pop() ?? "";
+  let at = first.length;
+  for (const part of rest) {
+    const found = name.indexOf(part, at);
+    if (found === -1) return false;
+    at = found + part.length;
+  }
+  return name.startsWith(first) && name.endsWith(last) && name.length - last.length >= at;
 }
 
 /** A running foreground program's input surface: the pane forwards raw
@@ -92,6 +131,8 @@ export function parseCommandLine(line: string): ParsedCommandLine {
  *  arrives as the program takes the pane over and on every resize. */
 export interface TerminalForegroundProgram {
   pushInput(data: string): void;
+  /** Whether it stands at a read, or takes keys as they come (raw mode). */
+  isAsking(): boolean;
   cancel(): void;
   resize(cols: number, rows: number): void;
 }
@@ -113,6 +154,9 @@ export interface TerminalProgramIO {
   /** Put the keyboard back on the pane (returning to the terminal tab
    *  mid-session; hiding the pane blurs its textarea). */
   focus?(): void;
+  /** The next line typed before the program asked for one, with its Enter. The
+   *  pane has shown it; "" when there is none. */
+  typedAhead?(): string;
   /** Whether a program left the pane on its alternate screen, which the
    *  session's end leaves only then: leaving it moves the cursor. */
   altScreen?(): boolean;
@@ -171,19 +215,36 @@ export interface DispatchContext {
   m4Expand(
     source: string,
   ): Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
-  /** Assemble source text into the machine (the `gcc` step). Resolves with
-   *  the assembler's verdict; errors carry the student-facing message. */
-  assembleSource(source: string): Promise<{ success: boolean; errors: string[]; note?: string }>;
+  /** What `gcc -c` makes of source text, with the machine left as it is: the
+   *  assembler's verdict, the warning for the texts after a `;`, each name the
+   *  linker has to find with the line that asks for it, and the global names it
+   *  has for other files. `workspace` is the files `source` joins. */
+  compileSource(source: string, workspace: Workspace): Promise<{
+    success: boolean;
+    errors: string[];
+    note?: string;
+    needs: [string, number][];
+    offers: string[];
+  }>;
+  /** Assemble source text into the machine (gcc's link). Resolves with
+   *  the assembler's verdict; errors carry the student-facing message, after
+   *  its `line N: ` when it has one. `busy` when the page runs a program, which
+   *  then keeps the machine. */
+  assembleSource(
+    source: string,
+    workspace?: Workspace,
+  ): Promise<{ success: boolean; errors: string[]; busy?: boolean }>;
   /** Run previously-compiled source (a `gcc` output) with argv and stdin. */
   runSource(
     source: string,
     args: string[],
     stdin?: string,
     io?: TerminalProgramIO,
+    workspace?: Workspace,
   ): Promise<{ stdout: string; stderr: string; exitCode: number | null }>;
-  /** The terminal's executable registry: `gcc -o name` writes it, `./name`
-   *  reads it. Survives across commands within the pane's lifetime. */
-  executables: Map<string, string>;
+  /** The programs and object files gcc and as made, by name, for the pane's
+   *  life. They are no files of the VFS, so nothing saves or shares them. */
+  built: Map<string, Built>;
   /** Read a single register by name (`x0`..`x30`, `sp`, `pc`). */
   readRegister(name: string): bigint | null;
   /** Read every register the gdb `info registers` block should print. */
@@ -197,6 +258,8 @@ export interface DispatchContext {
   /** Present when the pane can host interactive programs; dispatch hands
    *  it to runProgram/runSource for `./name` runs without a `>` capture. */
   terminalIO?: TerminalProgramIO;
+  /** Whether Ctrl+C has ended this command. */
+  isStopped?(): boolean;
 }
 
 /** What the terminal keeps for the -g note: on the course server, n and s
@@ -220,6 +283,8 @@ const HELP_LINES = [
   "available commands:",
   "  m4 prog.asm > prog.s              expand m4 macros, exactly like the course toolchain",
   "  gcc prog.s -o prog                assemble a .s file into an executable",
+  "  gcc -c prog.s                     assemble it into an object file, prog.o",
+  "  gcc a.s b.o -o prog               link .s and .o files into one executable",
   "  ./prog [args]                     run an executable built with gcc",
   "  ./program [args]                  run the program in the editor",
   "  ./program < file                  read stdin from a file",
@@ -270,6 +335,9 @@ const BT_SHOWN = 20;
 // building megabytes of hex lines.
 const MAX_EXAMINE_COUNT = 1024;
 
+// As in stack-frames.ts, whose import would load what draws the frames with the terminal.
+const plural = (count: number, word: string) => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
+
 export async function dispatchCommand(
   line: string,
   ctx: DispatchContext,
@@ -280,9 +348,13 @@ export async function dispatchCommand(
   const { cmd } = parsed;
   // ./out.txt is out.txt, the name a program's ./out.txt is kept under, unless a file saved earlier is ./out.txt.
   const files = ctx.listVfs();
-  const named = (path: string) => (files.includes(path) ? path : path.replace(/^(\.\/+)+/, ""));
+  const named = (path: string) => (files.includes(path) ? path : plainName(path));
+  // A file that an upload or a program wrote under a built one's name took its place.
+  for (const name of files) ctx.built.delete(name);
+  const unreadable = (name: string) =>
+    `${name}: ${ctx.built.has(name) ? "is machine code, not text" : "no such file in vfs"}`;
   // A program gets its arguments as typed.
-  const args = cmd === "program" || cmd.startsWith("./") ? parsed.args : parsed.args.map(named);
+  const args = isProgram(cmd) ? parsed.args : parsed.args.map(named);
   const stdinFrom = parsed.stdinFrom && named(parsed.stdinFrom);
   const stdoutTo = parsed.stdoutTo && named(parsed.stdoutTo);
 
@@ -290,11 +362,16 @@ export async function dispatchCommand(
   if (cmd === "help") return { status: "ok", lines: HELP_LINES, table: true };
   if (cmd === "ls") {
     const long = args[0] === "-l";
-    const names = ctx.listVfs().slice().sort();
+    const names = [...files, ...ctx.built.keys()].sort();
     if (!long) return { status: "ok", lines: names };
     const lines: string[] = [];
     const enc = new TextEncoder();
     for (const n of names) {
+      const made = ctx.built.get(n);
+      if (made) {
+        lines.push(`${(made.object ? "object" : "executable").padStart(12)}  ${n}`);
+        continue;
+      }
       const body = (await ctx.readVfs(n)) ?? "";
       // Byte count, not string.length: a multi-byte UTF-8 file would
       // otherwise report its UTF-16 code-unit count.
@@ -306,12 +383,14 @@ export async function dispatchCommand(
     const target = args[0];
     if (!target) return { status: "err", lines: ["cat: missing operand"] };
     const body = await ctx.readVfs(target);
-    if (body === undefined) return { status: "err", lines: [`cat: ${target}: no such file in vfs`] };
+    if (body === undefined) return { status: "err", lines: [`cat: ${unreadable(target)}`] };
     return { status: "ok", lines: body.split("\n") };
   }
   if (cmd === "cp") {
     const [src, dst] = args;
     if (!src || !dst) return { status: "err", lines: ["cp: usage: cp <src> <dst>"] };
+    const made = ctx.built.get(src);
+    if (made) return keepBuilt("cp", dst, made, ctx);
     const body = await ctx.readVfs(src);
     if (body === undefined) return { status: "err", lines: [`cp: ${src}: no such file in vfs`] };
     ctx.writeVfs(dst, body);
@@ -320,6 +399,7 @@ export async function dispatchCommand(
   if (cmd === "rm") {
     const target = args[0];
     if (!target) return { status: "err", lines: ["rm: missing operand"] };
+    if (ctx.built.delete(target)) return { status: "ok", lines: [] };
     const ok = await ctx.deleteVfs(target);
     if (!ok) return { status: "err", lines: [`rm: ${target}: no such file in vfs`] };
     return { status: "ok", lines: [] };
@@ -330,6 +410,12 @@ export async function dispatchCommand(
     if (src === dst) {
       // Real mv refuses a self-move; copy-then-delete would delete the file.
       return { status: "err", lines: [`mv: '${src}' and '${dst}' are the same file`] };
+    }
+    const made = ctx.built.get(src);
+    if (made) {
+      const moved = await keepBuilt("mv", dst, made, ctx);
+      if (moved.status === "ok") ctx.built.delete(src);
+      return moved;
     }
     const body = await ctx.readVfs(src);
     if (body === undefined) return { status: "err", lines: [`mv: ${src}: no such file in vfs`] };
@@ -348,7 +434,7 @@ export async function dispatchCommand(
     const target = args[0];
     if (!target) return { status: "err", lines: ["m4: usage: m4 <file> [> out.s]"] };
     const body = await ctx.readVfs(target);
-    if (body === undefined) return { status: "err", lines: [`m4: ${target}: no such file in vfs`] };
+    if (body === undefined) return { status: "err", lines: [`m4: ${unreadable(target)}`] };
     const result = await ctx.m4Expand(body);
     if (result === null) {
       return {
@@ -369,62 +455,26 @@ export async function dispatchCommand(
   }
 
   if (cmd === "gcc" || cmd === "as") {
-    // Course shape: gcc prog.s -o prog. Other flags are accepted and
-    // ignored, but -g is kept for gdb-lite's note; the output name defaults
-    // to a.out like the real driver.
-    const positional: string[] = [];
-    let outName = "a.out";
-    let debug = false;
-    for (let i = 0; i < args.length; i++) {
-      const a = args[i];
-      if (a === "-o" && i + 1 < args.length) {
-        outName = args[i + 1];
-        i += 1;
-      } else if (a.startsWith("-")) {
-        // -g, -g3, -ggdb and the like ask for line numbers; -g0 turns them off.
-        if (a.startsWith("-g")) debug = a !== "-g0";
-      } else {
-        positional.push(a);
-      }
+    // The words as a shell hands them over: ./-o is a file, and -o is not.
+    const { args: words, joint } = parseCommandLine(line, [...files, ...ctx.built.keys()]);
+    if (joint) {
+      const advice = `one command goes on a line here, without \`${joint}\`: type what comes after it on the next line`;
+      return { status: "err", lines: [`${cmd}: ${advice}`] };
     }
-    const src = positional[0];
-    if (!src) return { status: "err", lines: [`${cmd}: no input files`] };
-    if (positional.length > 1) {
-      return { status: "err", lines: [`${cmd}: one input file at a time in the playground`] };
-    }
-    if (src.endsWith(".asm")) {
-      return {
-        status: "err",
-        lines: [
-          `${cmd}: ${src}: run the m4 pass first, the way the course toolchain does:`,
-          `  m4 ${src} > ${src.replace(/\.asm$/, ".s")}`,
-        ],
-      };
-    }
-    const body = await ctx.readVfs(src);
-    if (body === undefined) return { status: "err", lines: [`${cmd}: ${src}: no such file in vfs`] };
-    const verdict = await ctx.assembleSource(body);
-    const note = verdict.note ? [`${src}: l${verdict.note.slice(1)}`] : [];
-    if (!verdict.success) {
-      const lines = verdict.errors.length
-        ? verdict.errors.map((e) => `${src}: ${e}`)
-        : [`${cmd}: ${src}: assembly failed`];
-      return { status: "err", lines: [...lines, ...note] };
-    }
-    ctx.executables.set(outName, body);
-    // The note is about gcc's -g; `as` builds no executable on the server.
-    const build = ctx.gdbBuild?.();
-    if (build && cmd === "gcc") {
-      build.plain = debug ? null : ["gcc", "-g", ...args.filter((a) => !a.startsWith("-g"))].join(" ");
-    }
-    return { status: "ok", lines: note };
+    return build(cmd, words, named, ctx);
   }
 
-  if (cmd === "./program" || cmd === "program" || cmd.startsWith("./")) {
-    const name = cmd.startsWith("./") ? cmd.slice(2) : cmd;
+  if (isProgram(cmd)) {
+    const name = plainName(cmd);
     // A compiled artifact always wins: otherwise `gcc x.s -o program` is
     // silently shadowed by the editor buffer.
-    const compiled = ctx.executables.get(name);
+    const compiled = ctx.built.get(name);
+    if (compiled?.object) {
+      return {
+        status: "err",
+        lines: [`./${name}: is an object file, not a program. Link it first: gcc ${name} -o <name>`],
+      };
+    }
     const isEditorProgram = name === "program" && compiled === undefined;
     if (!isEditorProgram && compiled === undefined) {
       return {
@@ -435,19 +485,20 @@ export async function dispatchCommand(
     let stdin: string | undefined;
     if (stdinFrom) {
       const body = await ctx.readVfs(stdinFrom);
-      if (body === undefined) return { status: "err", lines: [`./${name}: ${stdinFrom}: no such file in vfs`] };
+      if (body === undefined) return { status: "err", lines: [`./${name}: ${unreadable(stdinFrom)}`] };
       stdin = body;
     }
     // The editor's program has no gcc line, so no -g to miss.
-    const build = isEditorProgram ? ctx.gdbBuild?.() : undefined;
-    if (build) build.plain = null;
+    const note = ctx.gdbBuild?.();
+    if (note) note.plain = compiled?.plain ?? null;
     const argv = [`./${name}`, ...args];
     // A `> file` capture stays a batch run; everything else streams
     // through the pane when it offers interactive I/O.
     const io = stdoutTo ? undefined : ctx.terminalIO;
-    const result = isEditorProgram
-      ? await ctx.runProgram(argv, stdin, io)
-      : await ctx.runSource(compiled as string, argv, stdin, io);
+    const ws = compiled && asWorkspace(compiled.files);
+    const result = ws
+      ? await ctx.runSource(combineSources(ws.main, ws.extras), argv, stdin, io, ws)
+      : await ctx.runProgram(argv, stdin, io);
     if (stdoutTo) ctx.writeVfs(stdoutTo, result.stdout);
     const lines: string[] = [];
     // Strip a single trailing newline before splitting: a normal
@@ -476,6 +527,14 @@ export async function dispatchCommand(
   }
 
   return { status: "err", lines: [`${cmd}: command not found. Type 'help' for the list.`] };
+}
+
+/** cp and mv of what gcc or as made. */
+async function keepBuilt(cmd: string, dst: string, made: Built, ctx: DispatchContext): Promise<DispatchResult> {
+  const refusal = await refuseName(dst, ctx);
+  if (refusal) return { status: "err", lines: [`${cmd}: ${refusal}`] };
+  ctx.built.set(dst, made);
+  return { status: "ok", lines: [] };
 }
 
 async function runGdb(args: string[], ctx: DispatchContext): Promise<DispatchResult> {

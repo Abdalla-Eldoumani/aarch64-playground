@@ -38,9 +38,10 @@ export interface FileLocation {
 }
 
 /** cpp's line for the start of a file, which the assembler reads as one: a
- *  file starts in `.text`, on its own alignment, and ends at its `.end`. */
+ *  file starts in `.text`, on its own alignment, and ends at its `.end`. A
+ *  terminal file can have any name, and a quote or a line break ends this line. */
 function boundaryComment(name: string): string {
-  return `# 1 "${name}"`;
+  return `# 1 "${name.replace(/[^\w.-]/g, "_")}"`;
 }
 
 /**

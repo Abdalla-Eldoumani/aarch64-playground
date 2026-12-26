@@ -102,6 +102,8 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     resolveLabel: vi.fn(async () => null),
     lint: vi.fn(async () => []),
     m4Expand: vi.fn(async () => null),
+    tryBuild: vi.fn(async () => ({ success: true, instruction_count: 0 })),
+    watchMachine: vi.fn(() => () => false),
     setBreakpointAddress: vi.fn(async () => {}),
     clearBreakpointAddress: vi.fn(async () => {}),
     gdbLabels: { current: null },

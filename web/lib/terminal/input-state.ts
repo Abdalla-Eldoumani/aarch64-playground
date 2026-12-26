@@ -102,26 +102,30 @@ export class TerminalInputState {
     return matches;
   }
 
+  /** Clear the buffer and return what was in it. */
+  takeLine(): string {
+    const line = this.buffer;
+    this.buffer = "";
+    this.cursor = 0;
+    this.historyIndex = -1;
+    this.pending = "";
+    return line;
+  }
+
   /**
    * Push the current line onto history (deduping consecutive copies),
    * clear the buffer, and return what was submitted, or `null` for an empty
    * submission.
    */
   takeSubmission(): string | null {
-    const submitted = this.buffer;
-    this.buffer = "";
-    this.cursor = 0;
-    this.historyIndex = -1;
-    this.pending = "";
+    const submitted = this.takeLine();
     if (!submitted.trim()) return null;
     this.commit(submitted);
     return submitted;
   }
 
-  /**
-   * Push a line onto history without otherwise touching state. Used by
-   * tests to seed history; production callers should use takeSubmission.
-   */
+  /** Push a line onto history without otherwise touching state: one that was
+   *  typed ahead is a command only once the shell comes to it. */
   commit(line: string): void {
     if (this.history[this.history.length - 1] === line) return;
     this.history.push(line);

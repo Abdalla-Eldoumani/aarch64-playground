@@ -260,43 +260,51 @@ export function useTerminalDrive(opts: {
       // enter. Raw-mode programs (termios) get every byte untouched and
       // draw their own screens.
       let lineBuf = "";
-      io.setForeground({
-        pushInput: (d) => {
-          const e = machine.current;
-          // Keystrokes arrive one at a time, but a clipboard paste arrives
-          // whole and the pane forwards it verbatim. Bound it here, where
-          // both tty modes converge, so a pasted megabyte cannot land in
-          // the machine's stdin queue in one gesture.
-          const oversize = validateStdin(d);
-          if (oversize) {
-            io.write(`\r\n[${oversize}]\r\n`);
-            return;
-          }
-          if (e.wantsTerminal) {
-            e.pushStdin(d);
-            return;
-          }
-          for (let i = 0; i < d.length; i++) {
-            const ch = d[i];
-            if (ch === "\r" || ch === "\n") {
-              io.write("\r\n");
-              e.pushStdin(`${lineBuf}\n`);
-              lineBuf = "";
-            } else if (ch === "\x7f" || ch === "\b") {
-              if (lineBuf.length > 0) {
-                lineBuf = lineBuf.slice(0, -1);
-                io.write("\b \b");
-              }
-            } else if (ch === "\x1b") {
-              // Swallow the rest of an escape sequence (arrow keys):
-              // canonical reads have no use for it.
-              return;
-            } else if (ch >= " ") {
-              lineBuf += ch;
-              io.write(ch);
+      let isAnswered = false;
+      const isAsking = () => {
+        const e = machine.current;
+        return e.wantsTerminal || (e.activity === "waiting" && !isAnswered);
+      };
+      const take = (d: string, show: (text: string) => void) => {
+        const e = machine.current;
+        // Keystrokes arrive one at a time, but a clipboard paste arrives
+        // whole and the pane forwards it verbatim. Bound it here, where
+        // both tty modes converge, so a pasted megabyte cannot land in
+        // the machine's stdin queue in one gesture.
+        const oversize = validateStdin(d);
+        if (oversize) {
+          io.write(`\r\n[${oversize}]\r\n`);
+          return;
+        }
+        if (e.wantsTerminal) {
+          e.pushStdin(d);
+          return;
+        }
+        for (let i = 0; i < d.length; i++) {
+          const ch = d[i];
+          if (ch === "\r" || ch === "\n") {
+            show("\r\n");
+            e.pushStdin(`${lineBuf}\n`);
+            lineBuf = "";
+            isAnswered = true;
+          } else if (ch === "\x7f" || ch === "\b") {
+            if (lineBuf.length > 0) {
+              lineBuf = lineBuf.slice(0, -1);
+              show("\b \b");
             }
+          } else if (ch === "\x1b") {
+            // Swallow the rest of an escape sequence (arrow keys):
+            // canonical reads have no use for it.
+            return;
+          } else if (ch >= " ") {
+            lineBuf += ch;
+            show(ch);
           }
-        },
+        }
+      };
+      io.setForeground({
+        pushInput: (d) => take(d, io.write),
+        isAsking,
         cancel: () => {
           cancelled = true;
           machine.current.pause();
@@ -308,7 +316,7 @@ export function useTerminalDrive(opts: {
       try {
         {
           const e = machine.current;
-          if (!runs(e.activity) && !e.isHalted) e.run();
+          if (!cancelled && !runs(e.activity) && !e.isHalted) e.run();
         }
         // The hub's activity arrives through React state, so the first
         // polls after run() can still read the one from before the run.
@@ -332,6 +340,11 @@ export function useTerminalDrive(opts: {
           // on, also when the pane went away right after. The hub looks again:
           // a pause since then holds.
           if (e.activity === "answered") e.resumeAfterInput();
+          if (e.activity !== "waiting") isAnswered = false;
+          // What was typed before the program asked goes to it a line at a time,
+          // so what it leaves is still there for the shell.
+          const ahead = isAsking() ? io.typedAhead?.() : "";
+          if (ahead) take(ahead, () => {});
           // A pane that unmounts deregisters by writing null, so "not this io"
           // has to include null. The earlier `!== null` clause let through the
           // one case this guard exists for. It stays tolerant only until the
