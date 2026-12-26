@@ -36,6 +36,11 @@ score3_s = 24
     expect(slots.map((s) => s.offset)).toEqual([8, 24, 40]);
   });
 
+  it("reads each statement of a line", () => {
+    const slots = parseFrameSlots("b_s = 24 ; a_s = 16 ; the array\nnop ; c_s = 32 // last\n");
+    expect(slots.map((s) => s.name)).toEqual(["a_s", "b_s", "c_s"]);
+  });
+
   it("tolerates trailing comments and whitespace", () => {
     const slots = parseFrameSlots(`x_s = 16   // first local
 y_s = 20 ; another local
