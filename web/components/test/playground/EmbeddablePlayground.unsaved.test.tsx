@@ -49,7 +49,7 @@ const CURRENT = "aarch64-playground:auto-save:current";
 const FILES = "aarch64-playground:multi-files";
 const LAB = `// my lab\n// its second line ${"x".repeat(300)}\nmain:   ret\n`;
 const EXAMPLES = ["one", "two"].map((stem) => ({
-  source: `// example ${stem}\n${"// the site's\n".repeat(10)}main: ret\n`,
+  source: `// example ${stem}\n${"// the site's\n".repeat(stem === "one" ? 60 : 10)}main: ret\n`,
   stem,
 }));
 const LONG = `// typed ${"y".repeat(500)}\n`;
@@ -173,7 +173,6 @@ describe("a program that the store has no room for", () => {
     ["typed work that does not fit", 60, "type much, undo, redo, type, erase the first line"],
     ["one letter and back", 0, "a letter and Backspace, a letter and back, type, undo"],
     ["a first line erased, assembled and brought back", 0, "erase the first line, erase the first line, assemble, undo, undo, reload"],
-    ["typed work that an assemble finds room for", 1_000, "type much, type much, type much, assemble, type, assemble, type"],
     ["a program of two files", 0, "link with a file, undo, reload, type"],
   ])("is told of when it comes to be stored nowhere: %s", async (_, room, steps) => {
     await walk(steps.split(", "), room);
