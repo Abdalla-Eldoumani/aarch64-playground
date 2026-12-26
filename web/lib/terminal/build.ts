@@ -52,7 +52,7 @@ async function compile(files: SourceFile[], ctx: DispatchContext): Promise<Map<s
   // the missing name fit, and the ones about the label do not.
   const missing = new Map<string, string>();
   // A program with a `_start` needs no main.
-  const labels = files.some((f) => /^[ \t]*_start[ \t]*:/m.test(f.body)) ? [] : ["_start"];
+  const labels = files.some((f) => /^[ \t]*(?:[\w.$]+[ \t]*:[ \t]*)*_start[ \t]*:/m.test(f.body)) ? [] : ["_start"];
   while (needs.size < MOST_GAPS) {
     const own = labels.map((label) => `.balign 16\n.global ${label}\n${label}: ret\n`).join("");
     const refused = await assemble(files, ctx, `\n# 1 "gaps"\n${own}`);
