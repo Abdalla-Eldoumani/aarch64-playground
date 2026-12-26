@@ -61,7 +61,7 @@ const UTF8 = new TextDecoder();
 
 /** Bytes as the source writes them in a string: letters as they are, and an
  *  escape for a quote, a control byte, and a byte that is no whole letter. */
-function escaped(bytes: readonly number[]): string {
+export function escaped(bytes: readonly number[]): string {
   const letters = /[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}|[\\"\x00-\x1f\x7f-\xff]/g;
   return String.fromCharCode(...bytes).replace(letters, (c) => {
     if (c.length > 1) return UTF8.decode(Uint8Array.from(c, (byte) => byte.charCodeAt(0)));
