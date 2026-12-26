@@ -179,8 +179,10 @@ describe("Editor typing", () => {
       load = setSource;
       return <Editor {...base} value={source} onChange={setSource} />;
     }
+    fake.state.text = "";
     render(<Program />);
-    await waitFor(() => expect(fake.value).toBe("main:"));
+    // In the editor, not only on its way there: typed before that, the text would be set over the word.
+    await waitFor(() => expect(fake.state.text).toBe("main:"));
     fake.state.log = [];
     act(() => fake.type!("main: r"));
     act(() => fake.type!("main: ret"));
