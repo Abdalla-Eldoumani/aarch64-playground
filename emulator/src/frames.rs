@@ -589,8 +589,8 @@ pub fn frame_view(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
 
 /// `frame_view` for a run that looks at every call and return, without the
 /// parts that cost the most and only the drawing needs: no chain walk
-/// (`chain_ok` false), no `hidden_entry`, an empty call tree, and of the
-/// waiting calls only the outermost two and those with something to tell: sp
+/// (`chain_ok` false), no `hidden_entry`, an empty call tree, and of the waiting
+/// calls it draws only main, main's own call and those with something to tell: sp
 /// off a multiple of 16 or a saved word written over. The rest count as hidden.
 pub fn frame_rows(cpu: &Cpu, layout: &FrameLayout) -> FrameView {
     view(cpu, layout, false)
