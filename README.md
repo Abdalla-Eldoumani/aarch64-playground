@@ -206,9 +206,9 @@ m4 on each.
   because of the bytes above it. On the server, code in `.rodata` builds and
   runs. Code in `.data` builds, and the program ends with `Segmentation fault`
   when it gets there. A `main` right after `.string "hello"` builds too and
-  ends with `Illegal instruction`; only a `b` or `bl` to a label that lands so
-  is refused there as well. Put `.text` above your code, and `.balign 4`
-  between data and code.
+  ends with `Illegal instruction`; a branch to a label that lands so is refused
+  there as well. Put `.text` above your code, and `.balign 4` between data and
+  code.
 - **`adr` to a label in another section**, such as `adr x0, fmt` with `fmt` in
   `.data`. The playground places its sections too far apart for `adr`
   (`ADR/ADRP target out of +/-1MiB`), all but the first labels of `.rodata`.
@@ -236,9 +236,9 @@ m4 on each.
   as in `.word 1,,2` (the server puts 0 for both), a number of more than 64
   bits in a `.dword` or after `ldr x0, =`, a `/*` comment left open at the end
   of the file, and a string with no closing quote. On the server such a string
-  takes in the lines below it, so a `k: .word 5` there becomes text. If another
-  string follows, the program does not build there either. Write the whole
-  expression and every value, and close every `/*` and every `"`.
+  takes in the lines below it, so a `k: .word 5` there becomes text. If `main`
+  or another string is below it, the program does not build there either. Write
+  the whole expression and every value, and close every `/*` and every `"`.
 - **A label with the name of a number set above it**, such as `total:` below
   `total = 4`. On the server the lines above the label read the number, and the
   lines below it read the label. Give the two different names.
@@ -269,8 +269,8 @@ m4 on each.
   lists the functions the playground has.
 - **Some operands.** The playground refuses gcc's `:got:` operands (write
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
-  `ldr x9, =5` and move or extend it from there), a load from a bare number
-  such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
+  `ldr x9, =5` and move or extend it from there), a load from a bare multiple of
+  4 such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
   then stops the program) or from a sum with its label last, such as
   `ldr w0, 4+total` (write `ldr w0, total+4`), a branch to a place between two
   instructions, such as `b main+2`, and an `fmov` number written as its bits,
