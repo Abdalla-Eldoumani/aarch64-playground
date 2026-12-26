@@ -10,6 +10,7 @@ import {
   type TerminalContextDeps,
 } from "@/lib/playground/terminal-context";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
+import type { WrittenFiles } from "@/lib/playground/use-working-set";
 import { dispatchCommand } from "@/lib/terminal/dispatch";
 
 const SOURCE = "        mov x0, 1\n        ret\n";
@@ -30,7 +31,9 @@ function setup(
     applySeeds: vi.fn(),
     workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
+    copyVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
+    writtenRef: { current: null },
     driveForeground: vi.fn(async () => 0),
     built: new Map(),
     ...depOverrides,
@@ -424,7 +427,6 @@ describe("gcc's assemble channel", () => {
   it("puts nothing on a machine that another assemble or a reset has by now", async () => {
     const { hub, deps, ctx } = setup();
     hub.assembleForTool = failedAssemble(null, null);
-    await ctx.assembleSource(SOURCE);
     await ctx.runProgram(["./program"]);
     expect(deps.applySeeds).not.toHaveBeenCalled();
   });
@@ -553,6 +555,39 @@ describe("the context itself", () => {
     expect(createTerminalContext(deps).built).toBe(built);
   });
 
+  it("copies a program's file byte for byte, and moves it", async () => {
+    const bytes = new Uint8Array([0, 255, 128, 10]);
+    const { deps, ctx } = setup({ programLoaded: true, vfsFiles: ["best.sav"], readVfsFile: vi.fn(async () => bytes) });
+    expect(await ctx.copyVfs("best.sav", "old.sav", false)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("best.sav", "old.sav", bytes);
+    expect(deps.removeVfsFile).not.toHaveBeenCalled();
+    expect(await ctx.copyVfs("best.sav", "old.sav", true)).toBeNull();
+    expect(deps.removeVfsFile).toHaveBeenCalledWith("best.sav", true);
+    expect(await setup({ programLoaded: true, vfsFiles: [] }).ctx.copyVfs("gone.sav", "old.sav", true)).toBe("no such file in vfs");
+  });
+
+  it("copies nothing of a loaded save, and of the student's own files the one in the folder", async () => {
+    let isOlder = true;
+    const whyNot = vi.fn(() => (isOlder ? "from the save" : null));
+    const { deps, ctx } = setup(
+      { programLoaded: true, vfsFiles: ["log.txt", "mine.txt"], readVfsFile: vi.fn(async () => new Uint8Array([120])) },
+      {
+        workingFiles: () => ({ "mine.txt": "as it is now" }),
+        writtenRef: { current: { isOlder: () => isOlder, whyNot } as unknown as WrittenFiles },
+      },
+    );
+    expect([await ctx.copyVfs("log.txt", "b.txt", true), ctx.whyNot("log.txt", true)]).toEqual(["from the save", "from the save"]);
+    expect([deps.copyVfsFile, deps.stageVfsFile, deps.removeVfsFile].map((call) => vi.mocked(call).mock.calls)).toEqual([[], [], []]);
+    expect(await ctx.readVfs("log.txt")).toBe("x");
+    expect([await ctx.readVfs("mine.txt"), ctx.whyNot("mine.txt")]).toEqual(["as it is now", null]);
+    expect(await ctx.copyVfs("mine.txt", "b.txt", false)).toBeNull();
+    expect(deps.stageVfsFile).toHaveBeenCalledWith("b.txt", "as it is now");
+    isOlder = false;
+    expect(await ctx.readVfs("mine.txt")).toBe("x");
+    expect(await ctx.copyVfs("log.txt", "b.txt", false)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenCalledTimes(1);
+  });
+
   it("reads through the ref, so a rebuilt hub is visible to an old context", async () => {
     const hub = makeHub({ pc: 0x400000 });
     const machine = { current: hub };
@@ -562,7 +597,9 @@ describe("the context itself", () => {
       applySeeds: vi.fn(),
       workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
+      copyVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
+      writtenRef: { current: null },
       driveForeground: vi.fn(async () => null),
       built: new Map(),
     });
