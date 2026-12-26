@@ -24,6 +24,7 @@ import {
 } from "@/components/playground/lazy-panels";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
 import type { useFullChromeRun } from "@/components/playground/use-full-chrome-run";
+import type { useSaves } from "@/components/playground/use-saves";
 import type { useToast } from "@/components/ui/Toast";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 
@@ -53,6 +54,8 @@ export function useDebugPanes({
   buildTerminalContext,
   terminalUploadRef,
   loadedRef,
+  pinAssembledLayout,
+  saves,
   toast,
 }: Pick<
   FullChromeSurfaceProps,
@@ -62,6 +65,7 @@ export function useDebugPanes({
   | "checks"
   | "setChecks"
   | "argsText"
+  | "pinAssembledLayout"
   | "stageVfsFile"
   | "workingFiles"
 > & {
@@ -79,6 +83,7 @@ export function useDebugPanes({
   buildTerminalContext: () => ReturnType<typeof createTerminalContext>;
   terminalUploadRef: RefObject<HTMLInputElement | null>;
   loadedRef: ReturnType<typeof useFullChromeRun>["loadedRef"];
+  saves: ReturnType<typeof useSaves>;
   toast: ReturnType<typeof useToast>;
 }): DebugPanes {
   const memoryBlock = (
@@ -207,14 +212,13 @@ export function useDebugPanes({
     <ErrorBoundary label="saves">
       <SavesPanel
         savedStates={emu.savedStates}
-        onSaveState={emu.saveState}
-        onLoadState={emu.loadState}
-        onDeleteState={emu.deleteState}
+        {...saves}
         source={source}
         args={argsText}
         stepCount={emu.stepCount}
         onLoadProgram={loadProgramWithConfirm}
         onRestoreBookmark={async (params) => {
+          pinAssembledLayout(params.source, []);
           const verdict = await emu.restoreBookmark(params);
           // The restore assembled the bookmark's own program, so a run press
           // carries on from the restored step instead of starting over.

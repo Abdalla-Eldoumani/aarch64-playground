@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
 import {
   breakpointsForFile,
   combinedLineFor,
@@ -30,6 +30,7 @@ export function useActiveFile({
   lintWarnings,
   assembledLayout,
   fileBeforeUndo,
+  tabStaysRef,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
@@ -43,7 +44,11 @@ export function useActiveFile({
   | "setActiveFile"
   | "lintWarnings"
   | "assembledLayout"
-> & { fileBeforeUndo: (text: string) => boolean }) {
+> & {
+  fileBeforeUndo: (text: string) => boolean;
+  /** Up while a loaded save is on its way in with the tab it was made on. */
+  tabStaysRef: RefObject<boolean>;
+}) {
   // Editor wiring: main buffer vs an extra file tab.
   const isMain = activeFile === -1;
   const editorValue = isMain ? source : extraFiles[activeFile]?.body ?? "";
@@ -105,11 +110,14 @@ export function useActiveFile({
   // tab picked while paused stays picked.
   const executing = emu.stepCount > 0 && !emu.isRunning;
   useEffect(() => {
-    if (emu.currentLine == null || !executing) return;
+    if (!executing) return;
+    const stays = tabStaysRef.current;
+    tabStaysRef.current = false;
+    if (emu.currentLine == null || stays) return;
     const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
     if (loc.file !== MAIN_FILE && extraFilesRef.current[loc.file]?.name !== loc.name) return;
     setActiveFile(loc.file);
-  }, [emu.currentLine, executing, machineMain, machineExtras, setActiveFile, extraFilesRef]);
+  }, [emu.currentLine, executing, machineMain, machineExtras, setActiveFile, extraFilesRef, tabStaysRef]);
   const activeBreakpoints = useMemo(
     () => breakpointsForFile(emu.breakpoints, source, extraFiles, activeFile),
     [emu.breakpoints, source, extraFiles, activeFile],
