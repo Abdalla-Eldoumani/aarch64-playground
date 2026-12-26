@@ -248,7 +248,9 @@ async function gdb(view: Hub, command: string) {
     applySeeds: vi.fn(),
     workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
+    copyVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
+    writtenRef: { current: null },
     driveForeground: vi.fn(async () => 0),
     built: new Map(),
   });
@@ -949,7 +951,9 @@ describe("gdb n and s, stop for stop with gdb on a -g build", () => {
       applySeeds: vi.fn(),
       workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
+      copyVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
+      writtenRef: { current: null },
       driveForeground: vi.fn(async () => 0),
       built: new Map(),
     });
@@ -1458,11 +1462,18 @@ describe("what a program writes at an older moment", () => {
     const hub = () => view.result.current;
     const folder = new Map<string, Uint8Array>();
     const refused: string[] = [];
+    let isOlder = false;
     hub().keptFilesRef.current = {
       ready: async () => {},
-      wrote: (files, isOlder) => files.forEach(([name, data]) => (isOlder ? refused.push(name) : folder.set(name, data))),
+      wrote: (files) => files.forEach(([name, data]) => (isOlder ? refused.push(name) : folder.set(name, data))),
+      refused: () => {},
+      older: () => void (isOlder = true),
+      ended: () => {},
     };
-    const putBack = () => hub().putFilesBack([...folder]);
+    const putBack = () => {
+      isOlder = false;
+      hub().putFilesBack([...folder]);
+    };
     const run = async () => {
       await act(async () => {
         await hub().assemble(LOG);
