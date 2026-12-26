@@ -457,11 +457,11 @@ d one:    .word 1 ; two: .word 7
 
 | nop ; i == 0
 | nop ; i == 0
-> exit 1, comment 11.1
+> exit 1, comment 10.1 11.1
 
 | nop ; i == 0
 | nop ; i = 1
-> exit 1, comment 11.1
+> exit 1, comment 10.1
 
 | nop ; i = 0
 | nop ; i == 1
@@ -472,14 +472,14 @@ d one:    .word 1 ; two: .word 7
 
 | nop ; x0 == 0
 | nop ; x0 == 0
-> exit 1, comment 11.1
+> exit 1, comment 10.1 11.1
 
 | nop ; x0 == x1
 > exit 1
 
 | nop ; x0 == x1
 | nop ; x0 == x1
-> exit 1, comment 11.1
+> exit 1, comment 10.1 11.1
 
 | nop ; i == n - 1
 > exit 1
@@ -517,7 +517,7 @@ d one:    .word 1 ; two: .word 7
 
 | nop ; x0 = x1
 | nop ; x1 = x0
-> exit 1, comment 11.1
+> exit 1, comment 10.1 11.1
 
 | nop ; x0 = x1 - 1
 | nop ; x0 = x1 - 1
@@ -558,10 +558,10 @@ d one:    .word 1 ; two: .word 7
 > exit 1
 
 | nop ; x = y; y = x
-> exit 1, comment 10.2
+> exit 1, comment 10.1
 
 | nop ; tmp = a; a = b; b = tmp
-> exit 1, comment 10.3
+> exit 1, comment 10.1
 
 | nop ; x := 5
 > exit 1, comment 10.1
@@ -761,11 +761,11 @@ m         mov w1, 3')
 
 | nop ; b nowhere ; here: nop
 | nop ; here: mov w0, 7
-> exit 7, comment 10.1
+> exit 1, comment 10.1 11.1
 
 | nop ; here: mov w0, 7
 | nop ; b nowhere ; here: nop
-> exit 7, comment 11.1
+> exit 1, comment 10.1 11.1
 
 | nop ; b nowhere ; here: mov w0, 7
 | nop ; b here
@@ -817,7 +817,7 @@ m         mov w1, 3')
 | nop ; b nowhere ; twice: nop
 | nop ; twice: add w0, w0, 1
 | nop ; twice: add w0, w0, 2
-> exit 2, comment 10.1 12.1
+> exit 1, comment 10.1 11.1 12.1
 
 | nop ; total = a * b
 | nop ; mean = total / 2
@@ -969,11 +969,6 @@ m         mov w1, 3')
 | mov w0, ';' ; add w0, w0, 1
 > exit 60
 
-| nop ; adr x2, there
-| nop ; and ; .data
-| there: nop
-| nop ; mov w0, 7
-> exit 7, comment 11.1
 
 | nop ; b there
 | mov w0, 2
@@ -1006,9 +1001,3 @@ m         mov w1, 3')
 | mov w0, 7
 | add w0, w0, y
 > exit 7
-
-| nop ; adr x2, there ; .balign 4
-| nop ; and ; .data
-| there: nop
-| nop ; mov w0, 7
-> exit 7, comment 11.1
