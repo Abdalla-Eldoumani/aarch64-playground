@@ -1,7 +1,7 @@
 // Building in the terminal with gcc -c, as, several files and -o. What each line makes and says is what gcc and GNU
 // as make and say on the course server, in the terminal's own words.
 import { ADD2 } from "../programs.mjs";
-import { has, holds, until } from "../say.mjs";
+import { has, holds, is, until } from "../say.mjs";
 
 const NEW = { since: "2.11.0", open: { source: ADD2 } };
 const MAIN = `        .data
@@ -26,6 +26,17 @@ const TWICE = `        .text
 twice:  add     w0, w0, w0
         ret
 `;
+/** Reads two numbers and prints their sum. */
+const SUM = MAIN.replace("twice 21 is", "the sum is").replace("        .text\n", 'in:     .string "%d"\n        .text\n').replace("[sp, -16]!", "[sp, -32]!").replace("[sp], 16", "[sp], 32")
+  .replace("        mov     w0, 21\n        bl      twice\n        mov     w1, w0\n", [16, 20].map((at) => `        ldr     x0, =in\n        add     x1, x29, ${at}\n        bl      scanf\n`).join("") + "        ldp     w1, w2, [x29, 16]\n        add     w1, w1, w2\n");
+/** A computer so slow that gcc takes a while: the emulator hears of everything late. */
+const hearsLate = (page) =>
+  page.evaluate(() => {
+    const { postMessage } = Worker.prototype;
+    Worker.prototype.postMessage = function (...message) {
+      setTimeout(() => postMessage.apply(this, message), 150);
+    };
+  });
 
 export default (check) => {
   const upload = async ({ page, where }, files) => {
@@ -34,10 +45,14 @@ export default (check) => {
       await page.waitForTimeout(300);
     }
   };
-  /** Types a line on an empty screen and waits for its prompt: what it printed, a narrow screen's line ends taken out. */
-  const said = async ({ page, where }, line) => {
+  const clear = async ({ page, where }) => {
     await where.shell(page, "clear");
     await until(() => where.shellText(page), (t) => t.trim() === "$", "the screen", "empty");
+  };
+  /** Types a line on an empty screen and waits for its prompt: what it printed, a narrow screen's line ends taken out. */
+  const said = async (at, line) => {
+    const { page, where } = at;
+    await clear(at);
     await where.shell(page, line);
     const screen = async () => (await where.shellText(page)).replace(/\n/g, "").trim();
     await until(screen, (t) => t.length > 1 && /\$$/.test(t), line, "done");
@@ -61,6 +76,67 @@ export default (check) => {
     await has(() => said(at, "gcc main.o -o prog"), /main\.s: line 9: undefined reference to `twice'/, "it is one for the link");
     await has(() => said(at, "gcc main.o hidden.o -o prog"), /undefined reference to `twice'.*needs the line `\.global twice`/, "a label without .global");
     await has(() => said(at, "./prog"), "no such executable", "nothing was linked");
+    await upload(at, { "hidden.s": TWICE.replace(".global", "/* for main */ .GLOBAL") });
+    await said(at, "gcc main.o hidden.s -o prog");
+    await has(() => said(at, "./prog"), "twice 21 is 42", "a .global behind a comment, in capitals");
+  });
+
+  check("what is typed while gcc works waits: the next programs, and the input of one", NEW, async (at) => {
+    const { page, where } = at;
+    await upload(at, { "main.s": MAIN, "twice.s": TWICE, "sum.s": SUM });
+    await said(at, "gcc sum.s -o sum");
+    await clear(at);
+    await hearsLate(page);
+    await where.shell(page, "gcc main.s twice.s -o prog");
+    for (const line of ["./sum", "3", "4", "./prog", "ls"]) {
+      await page.keyboard.type(line);
+      await page.keyboard.press("Enter");
+    }
+    await has(async () => (await where.shellText(page)).replace(/\s+/g, " "), /\$ \.\/sum the sum is 7 \[exit 0\] \$ \.\/prog twice 21 is 42 \[exit 0\] \$ ls main\.s prog sum sum\.s twice\.s \$/, "each in its turn");
+  });
+
+  check("run pressed while gcc works runs the page's program, and gcc says only what is true", NEW, async (at) => {
+    const { page, where } = at;
+    await upload(at, { "main.s": MAIN, "twice.s": TWICE });
+    await clear(at);
+    await hearsLate(page);
+    await where.shell(page, "gcc main.s twice.s -o prog");
+    await where.press(page, "run");
+    await is(() => where.output(page), "add2(5) = 7\n", "the page's output");
+    await holds(async () => !/failed|undefined|no such/.test(await where.shellText(page)), "no untrue word");
+    await has(() => said(at, "./prog"), "twice 21 is 42", "and what gcc built");
+  });
+
+  check("run after a build runs the program on the page, and not what gcc made", NEW, async (at) => {
+    const { page, where } = at;
+    await upload(at, { "main.s": MAIN, "twice.s": TWICE });
+    await said(at, "gcc main.s twice.s -o prog");
+    await where.press(page, "run");
+    await is(() => where.output(page), "add2(5) = 7\n", "the page's output");
+  });
+
+  check("ctrl+c ends gcc, and what was typed for later is not run", NEW, async (at) => {
+    const { page, where } = at;
+    await upload(at, { "main.s": MAIN, "twice.s": TWICE });
+    await clear(at);
+    await hearsLate(page);
+    await where.shell(page, "gcc main.s twice.s -o prog");
+    await page.keyboard.type("./prog");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Control+c");
+    await has(async () => (await where.shellText(page)).trim(), /\^C\s*\$$/, "the prompt");
+    await has(() => said(at, "ls"), /ls\s*main\.s\s*twice\.s$/, "nothing was made");
+  });
+
+  check("what gcc made is still there after a visit to another page of the site", NEW, async (at) => {
+    const { page, where } = at;
+    await upload(at, { "main.s": MAIN, "twice.s": TWICE });
+    await said(at, "gcc main.s twice.s -o prog");
+    await page.getByRole("link", { name: /^learn/i }).first().click();
+    await page.waitForURL(/\/learn/);
+    await page.goBack();
+    await where.ready(page);
+    await has(() => said(at, "./prog"), "twice 21 is 42", "the program");
   });
 
   check("an object file keeps its source, and a build never takes the place of a student's file", NEW, async (at) => {
