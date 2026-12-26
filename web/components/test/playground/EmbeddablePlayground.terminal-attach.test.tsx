@@ -133,6 +133,8 @@ vi.mock("@/lib/playground/vfs-persist", () => ({
 }));
 
 import { EmbeddablePlayground } from "@/components/playground/EmbeddablePlayground";
+// The hub loads it with the first goal that ends, and the run is on until it has come.
+import "@/lib/emulator/stop-reason";
 
 // Turns raw mode on, turns mouse reporting on and draws, all in its first
 // chunk, then waits for a key.
@@ -399,6 +401,16 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     type(helper, "a");
     // Not "waiting for input", which it no longer does.
     await waitFor(() => expect(afterWipe()).toMatch(/\[program stopped\]\r\n\$ $/), { timeout: 10_000 });
+  }, 40_000);
+
+  it("does not give the program the enter of the command that set it going", async () => {
+    const helper = await atItsBreakpoint(CALLS, "reads");
+    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    type(helper, "gdb c\r");
+    await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
+    // Longer than the pane takes to hand a key on.
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(screen.queryAllByText(/waiting for input/)).not.toEqual([]);
   }, 40_000);
 
   it("runs it with no pane on the page, and gives it the one the student opens", async () => {
