@@ -776,13 +776,16 @@ describe("the terminal and a full-screen program", () => {
   });
 
   it("keeps the goal of a step over that turns raw mode on and comes to a read", async () => {
-    const { machine, hub, time, key, tabs } = await besideIt();
+    // The terminal is fetched for it, so it comes when the program waits already.
+    const { machine, hub, time, key, tabs, open } = await besideIt(false);
     act(() => void hub().runUntil("over"));
     await time();
     machine.isRaw = true;
     machine.runTo("reads");
     await time();
     expect([hub().activity, tabs()]).toEqual(["waiting", ["term"]]);
+    open();
+    await time();
     key("k");
     await time();
     expect([...machine.read, machine.goals.length]).toEqual(["k", 2]);
