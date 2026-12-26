@@ -40,6 +40,7 @@ export function useDebugPanes({
   setChecks,
   argsText,
   loadProgramWithConfirm,
+  applySeeds,
   stageVfsFile,
   workingFiles,
   notKept,
@@ -63,12 +64,13 @@ export function useDebugPanes({
   | "checks"
   | "setChecks"
   | "argsText"
+  | "applySeeds"
   | "stageVfsFile"
   | "workingFiles"
 > & {
   /** A program delivery that asks first when it would replace edits or checks. */
   loadProgramWithConfirm: (payload: HandoffPayload) => boolean;
-  /** The names of the files programs wrote that found no room. */
+  /** The files programs wrote that are not kept, and why. */
   notKept: string;
   /** Bumped on every program delivery, so the checks panel starts fresh. */
   delivery: number;
@@ -134,14 +136,7 @@ export function useDebugPanes({
       <ConsolePanel
         stdout={emu.stdout}
         stderr={emu.stderr}
-        notes={
-          notKept
-            ? [
-                ...emu.notes,
-                `not kept for the next run: ${notKept}. Of the files programs write, the last 16 stay, 1 MiB together; a larger one stays as it was.`,
-              ]
-            : emu.notes
-        }
+        notes={notKept ? [...emu.notes, notKept] : emu.notes}
         // A terminal session's calls happen in the terminal pane, which this
         // console's card would describe from the wrong place.
         call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} />}
@@ -226,7 +221,7 @@ export function useDebugPanes({
         stepCount={emu.stepCount}
         onLoadProgram={loadProgramWithConfirm}
         onRestoreBookmark={async (params) => {
-          const verdict = await emu.restoreBookmark(params);
+          const verdict = await emu.restoreBookmark(params, applySeeds);
           // The restore assembled the bookmark's own program, so a run press
           // carries on from the restored step instead of starting over.
           if (verdict.success) {
@@ -235,7 +230,7 @@ export function useDebugPanes({
               args: params.args ?? "",
             };
           }
-          return verdict;
+          return { ...verdict, hasFiles: emu.vfsFiles.length > 0 };
         }}
       />
     </ErrorBoundary>
