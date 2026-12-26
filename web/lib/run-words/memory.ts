@@ -25,9 +25,10 @@ function withMove({ base, baseName, moves, movesFirst }: Access, sentence: strin
   return movesFirst ? `${move}, and ${sentence}` : `${sentence}, and ${move}`;
 }
 
-/** The place a load or store reaches: its name, or the brackets as written. */
+/** The place a load or store reaches: its name, or the brackets as written, which also have the name of a
+ *  record's part, `[book_r, book_pages]`. */
 const placeOf = ({ run, i }: Step, access: Access, width: number) =>
-  run.accessName(i, access, width) ?? (access.moves ? `[${access.baseName}]` : access.written);
+  (access.field ? null : run.accessName(i, access, width)) ?? (access.moves ? `[${access.baseName}]` : access.written);
 
 /** A byte's value: the letter alone out of a string, or after its number from elsewhere. */
 function byteAt(step: Step, place: string, reading: Reading): Reading {
@@ -96,6 +97,7 @@ export const pair: Pattern = (step) => {
 /** Where the second register of a pair goes: `nums[1]`, `save_s + 8`, or brackets with the next offset. */
 function secondPlace({ run, i }: Step, access: Access, width: number): string {
   if (access.slot) return `${access.slot} + ${width}`;
+  if (access.field) return `[${access.baseName}, ${access.field} + ${width}]`;
   if (access.address === null) return "the next one";
   const address = access.address + width;
   const base = Number(run.held(access.base.number, access.movesFirst ? i + 1 : i));
