@@ -61,6 +61,7 @@ describe("the path filter", () => {
     expect(classify(["web/lib/emulator/call-cards.ts"]).rust).toBe(true);
     expect(classify(["web/lib/emulator/stack-frames.ts"]).rust).toBe(true);
     expect(classify(["web/lib/emulator/clobber-note.ts"]).rust).toBe(true);
+    expect(classify(["web/lib/emulator/recording.ts"]).rust).toBe(true);
     expect(classify(["web/lib/emulator/frame-cards.ts"]).rust).toBe(false);
   });
 
