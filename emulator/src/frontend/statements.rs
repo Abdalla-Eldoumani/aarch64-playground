@@ -22,9 +22,9 @@
 //! and on the other texts after a `;`. So the program is built with each of
 //! them in its place (`settle`). The texts that a build refuses are comments
 //! from there on, all of them together, and the program is built again, until
-//! a build refuses none. A program the server takes is built once. No text
-//! comes back, so there are never more of these builds than texts, and the
-//! order of the lines does not change which texts run.
+//! a build refuses none. No text comes back, so there are never more of these
+//! builds than texts, and the order of the lines does not change which texts
+//! run.
 //!
 //! That makes a comment of a text too that was refused only beside another
 //! one, such as `; j = 5 * i` below `; i = a * b`. The server refuses that
