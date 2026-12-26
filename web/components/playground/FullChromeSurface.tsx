@@ -17,6 +17,7 @@ import { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import type { WorkingSet } from "@/lib/playground/use-working-set";
 import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
+import type { Built } from "@/lib/terminal/build";
 import { getImportTarget } from "@/lib/hooks/use-import-target";
 import { Editor } from "@/components/playground/lazy-editor";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
@@ -428,7 +429,7 @@ export function FullChromeSurface({
   const terminalUploadRef = useRef<HTMLInputElement>(null);
   // `gcc -o name` registers compiled source here; `./name` runs it. A ref,
   // so the registry survives every per-snapshot context rebuild.
-  const terminalExecutablesRef = useRef<Map<string, string>>(new Map());
+  const terminalBuiltRef = useRef<Map<string, Built>>(new Map());
 
   // The context hands the shell refs, never the render's hub object, and the
   // deps are all stable, so this callback's identity holds and the terminal
@@ -442,7 +443,7 @@ export function FullChromeSurface({
         stageVfsFile,
         removeVfsFile,
         driveForeground,
-        executables: terminalExecutablesRef.current,
+        built: terminalBuiltRef.current,
       }),
     [stageVfsFile, removeVfsFile, applySeeds, driveForeground, emuRef, sourceRef, extraFilesRef],
   );
