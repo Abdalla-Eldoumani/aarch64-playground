@@ -116,6 +116,23 @@ describe("what a command makes", () => {
     expect((await type("./x"))[0][0]).toBe("I am y");
   });
 
+  it("is there for the commands typed while gcc still works", async () => {
+    const { ctx } = session(PAIR);
+    const { assembleSource } = ctx;
+    // Each assemble goes to the worker and back, and a second one meanwhile ends the first.
+    let busy = false;
+    ctx.assembleSource = async (...asked) => {
+      expect(busy).toBe(false);
+      busy = true;
+      await new Promise((done) => setTimeout(done, 1));
+      busy = false;
+      return assembleSource(...asked);
+    };
+    const typed = ["gcc -c main.s", "gcc -c twice.s", "gcc main.o twice.o -o prog", "./prog"];
+    const said = await Promise.all(typed.map((line) => dispatchCommand(line, ctx)));
+    expect(said.map((r) => r.lines)).toEqual([[], [], [], RAN]);
+  });
+
   it("is copied, moved and removed like a file", async () => {
     const { ctx, type } = session({ "x.s": X });
     await type("gcc -c x.s", "gcc x.o -o x", "mv x z", "cp z w", "mv x.o y.o");
