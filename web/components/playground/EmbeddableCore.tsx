@@ -308,6 +308,7 @@ export function EmbeddableCore({
     applySeeds,
     writtenRef,
     stageVfsFile,
+    copyVfsFile,
     removeVfsFile,
     seedFromPayload,
     workingFiles,
@@ -982,6 +983,7 @@ export function EmbeddableCore({
         withTheirs={withTheirs}
         applySeeds={applySeeds}
         stageVfsFile={stageVfsFile}
+        copyVfsFile={copyVfsFile}
         removeVfsFile={removeVfsFile}
         workingFiles={workingFiles}
         readHome={readHome}
