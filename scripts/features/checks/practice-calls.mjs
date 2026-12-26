@@ -21,7 +21,7 @@ const SHARES = withHelper(["add     sum_r, sum_r, i_r", "add     i_r, i_r, 1"]);
 const slowly = (turns) =>
   SHARES.replace(/^( *ldr +n_r, \[x9\]).*\n/m, `$1\n        cmp     n_r, 10\n        b.eq    ready\n        ldr     x9, =${turns}\nidle:   sub     x9, x9, 1\n        cbnz    x9, idle\nready:\n`);
 const LONG = slowly(1_200_000);
-const SHORT = slowly(100_000);
+const SHORT = slowly(200_000);
 const callLine = (source) => source.split("\n").findIndex((line) => line.includes("bl      add_next")) + 1;
 
 const stored = (source, solved = []) => ({
@@ -102,10 +102,12 @@ export default (check) => {
 
   check("the results of a check come into view, but not for a student who scrolled away meanwhile", { ...NEW, at: ["wide", "phone"], stored: stored(SHORT) }, async ({ page, site, where }) => {
     const top = () => page.evaluate(() => Math.round(scrollY));
+    const onScreen = (words) => page.getByText(words).evaluate((line) => line.getBoundingClientRect().bottom <= innerHeight);
     await start(page, site, where);
     await has(() => where.verdict(page), /8 of 8 checks/i, "the count");
-    await holds(() => page.getByText("all checks passed").evaluate((line) => line.getBoundingClientRect().bottom <= innerHeight), "whether the last result is on screen");
+    await holds(() => onScreen("all checks passed"), "whether the last result is on screen");
     await start(page, site, where);
+    await holds(() => onScreen("running 5 hidden inputs"), "whether the first results are on screen");
     await where.toTop(page);
     await is(top, 0, "where the student scrolled to");
     await has(() => where.verdict(page), /8 of 8 checks/i, "the count");
