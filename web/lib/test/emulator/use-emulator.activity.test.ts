@@ -179,7 +179,7 @@ async function assembled(terminalTabActive = true) {
       wantsTerminal: hub.wantsTerminal,
       activity: hub.activity,
       stdout: hub.stdout,
-      onRun: hub.onRun,
+      onMove: hub.onMove,
       launchModeRef,
       terminalTabActive,
       requestPane,
