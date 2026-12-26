@@ -11,6 +11,7 @@ pub mod hosted;
 pub mod layout;
 pub mod memory;
 pub mod mistake;
+pub mod record;
 pub mod registers;
 pub mod snapshot;
 #[cfg(test)]
@@ -172,13 +173,9 @@ pub fn host_call_context(cpu: &Cpu, line_map: &[u32]) -> Option<HostCallContext>
 
 /// Editor line of `pc` in the flat `[addr, line, ...]` map.
 fn line_at(line_map: &[u32], pc: u64) -> Option<u32> {
-    let target = pc as u32;
-    line_map
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .find(|pair| pair[0] == target)
-        .map(|pair| pair[1])
+    // The linker writes .text once, upward, so the addresses are in order.
+    let pairs = line_map.as_chunks::<2>().0;
+    pairs.binary_search_by_key(&(pc as u32), |pair| pair[0]).ok().map(|i| pairs[i][1])
 }
 
 /// Turn the two pcs of each `Cpu::take_clobber_notes` row into the editor
@@ -299,6 +296,10 @@ pub struct Emulator {
     /// frames view draws inside each activation. Empty beside an empty
     /// line map.
     frame_layout: frames::layout::FrameLayout,
+    /// The program as its load left it, and the recording being made since the
+    /// last `rewind`. Its pages are the machine's own until one is written.
+    start: Option<snapshot::SavedState>,
+    recorder: record::Recorder,
 }
 
 /// Flatten the linker's `(addr, line)` pairs into the flat `[addr, line,
@@ -476,7 +477,13 @@ impl Emulator {
     pub fn new() -> Self {
         // install panic hook so Rust panics surface as readable JS errors
         console_error_panic_hook::set_once();
-        Self { cpu: Cpu::new(), line_map: Vec::new(), frame_layout: Default::default() }
+        Self {
+            cpu: Cpu::new(),
+            line_map: Vec::new(),
+            frame_layout: Default::default(),
+            start: None,
+            recorder: Default::default(),
+        }
     }
 
     /// Assemble source text and load the resulting program. Sources that
@@ -504,6 +511,7 @@ impl Emulator {
     /// Both load exports' one body, so a hosted change lands once.
     fn load(&mut self, source: &str, args: &[&str]) -> JsValue {
         let mut result = self.build(source, args);
+        self.start = result.success.then(|| self.cpu.saved());
         result.semicolons = frontend::semicolons::semicolons(source);
         serde_wasm_bindgen::to_value(&result).unwrap()
     }
@@ -952,6 +960,45 @@ impl Emulator {
     /// The program's own names the layout refers to by index.
     pub fn frame_names(&self) -> Vec<String> {
         self.frame_layout.names.clone()
+    }
+
+    /// Hold the program `other` holds without assembling it again, which takes
+    /// a third of a second for the largest the site ships. A `rewind` comes next.
+    pub fn follow(&mut self, other: &Emulator) {
+        self.cpu.hold_program_of(&other.cpu);
+        self.line_map = other.line_map.clone();
+        self.start = other.start.clone();
+    }
+
+    /// Take the program back to its start, for a run or a recording from there.
+    pub fn rewind(&mut self) {
+        self.recorder = Default::default();
+        if let Some(start) = &self.start {
+            self.cpu.rewind(start);
+        }
+    }
+
+    /// Go on recording the run since `rewind` (`record::Recorder::record`).
+    /// Empty while the run may go on; else the recording, as the numbers
+    /// `record` describes.
+    pub fn record(&mut self, skip: u32, room: u32, budget: u32, limit: u32) -> Vec<u32> {
+        let Some(end) = self.recorder.record(&mut self.cpu, &self.line_map, (skip, room), budget, limit) else {
+            return Vec::new();
+        };
+        let pc = self.cpu.regs.read_pc();
+        let line = if self.cpu.abort_message.is_some() { self.error_line_for(pc) } else { line_at(&self.line_map, pc) };
+        self.recorder.numbers(&self.cpu, end, line.unwrap_or(0))
+    }
+
+    /// Steps of the machine since the last assemble or reset.
+    pub fn steps_taken(&self) -> f64 {
+        self.cpu.steps_taken() as f64
+    }
+
+    /// Change places with a machine that has run the same program to another
+    /// step (`Cpu::trade`).
+    pub fn trade(&mut self, other: &mut Emulator) {
+        self.cpu.trade(&mut other.cpu);
     }
 
     // -- hosted runtime --
