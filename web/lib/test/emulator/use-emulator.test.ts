@@ -1515,6 +1515,29 @@ describe("useEmulator stepping and running", () => {
     expect(stops).toEqual([words, `${words} `, words]);
   });
 
+  // The status line would say it a second time once the stop's words are gone.
+  it.each([
+    ["a run that reached its line", "reached line 11", (hub: ReturnType<typeof useEmulator>) => hub.runUntil(11)],
+    ["a line with no instruction", "line 40 has no instruction to stop at", (hub: ReturnType<typeof useEmulator>) => hub.runUntil(40)],
+    ["a reset", null, async (hub: ReturnType<typeof useEmulator>) => hub.reset()],
+  ])("says no more of the texts after a `;` after %s", async (_, stop, act_) => {
+    const { result } = await mountAssembled(
+      makeBackend({
+        semicolons: [1],
+        runResult: { pc: CODE_BASE + 8, halted: false, steps_executed: 2, hit_breakpoint: false, error: null, reached: true },
+        runSnapshot: { pc: toHex(CODE_BASE + 8) },
+      }),
+    );
+    expect(result.current.assembleSaid).toMatch(/^Line 1: the text after ;/);
+    expect(result.current.semicolons[0].marks).toHaveLength(1);
+    await act(async () => {
+      await act_(result.current);
+    });
+    expect([result.current.stopReason, result.current.assembleSaid]).toEqual([stop, null]);
+    // A stop leaves the marks, and a reset takes them too.
+    expect(result.current.semicolons).toHaveLength(stop ? 1 : 0);
+  });
+
   // Each press here lands on the count the stop was recorded at, and none of
   // them stopped on a goal, so the old words would read as this machine's.
   describe("a stop's words once the machine has moved", () => {

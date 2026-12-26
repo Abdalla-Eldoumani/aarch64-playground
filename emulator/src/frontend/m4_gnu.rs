@@ -533,7 +533,14 @@ impl<'a> Scanner<'a> {
             Macro::User(body) => self.substitute(&body, &args, line)?,
             Macro::Builtin { name, .. } => self.builtin(name, &args, line)?,
         };
-        self.push(expansion, line)
+        // A name that stands for itself leaves m4 where it was, so only the
+        // budget's end stops it: that comes now.
+        let endless = args.len() == 1 && expansion == args[0];
+        self.push(expansion, line)?;
+        if endless {
+            self.work = MAX_EXPANSION_WORK_BYTES;
+        }
+        Ok(())
     }
 
     /// One argument, macros in it expanded: whether a comma ends it (more
