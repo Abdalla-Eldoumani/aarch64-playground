@@ -2,19 +2,24 @@
 
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import { loadPersistedVfs, savePersistedVfs } from "@/lib/playground/vfs-persist";
 
 /** The slice of the emulator hub the working set drives. */
 export type WorkingSetMachine = {
   pushStdin: (text: string) => void;
   uploadVfsFile: EmulatorState["uploadVfsFile"];
+  putFilesBack: EmulatorState["putFilesBack"];
   deleteVfsFile: (path: string) => Promise<boolean>;
 };
 
 /** The files programs wrote themselves, which only the full surface keeps
  *  (written-files). */
 export type WrittenFiles = {
-  putBack: () => void;
+  /** What a run finds beside the staged files. */
+  files: () => WrittenFile[];
+  /** A run begins with them. */
+  begin: () => void;
   remove: (name: string) => void;
   /** Whether the program wrote the file since the last assemble or load. */
   isThisRuns: (name: string) => boolean;
@@ -70,23 +75,22 @@ export function useWorkingSet(opts: {
     stdin: isHome ? undefined : opts.startStdin,
   });
 
-  const uploadAll = useCallback(
-    (files: Record<string, string>) => {
-      const enc = new TextEncoder();
-      for (const [name, body] of Object.entries(files)) {
-        machine.current.uploadVfsFile(name, enc.encode(body), true);
-      }
-    },
-    [machine],
-  );
-
   const writtenRef = useRef<WrittenFiles | null>(null);
+  // In one message: the machine answers each with a whole snapshot to draw.
+  const putBack = useCallback(() => {
+    const enc = new TextEncoder();
+    const staged = Object.entries(seedsRef.current.vfs ?? {}).map(
+      ([name, body]): WrittenFile => [name, enc.encode(body)],
+    );
+    const files = [...staged, ...(writtenRef.current?.files() ?? [])];
+    if (files.length > 0) machine.current.putFilesBack(files);
+  }, [machine]);
   const applySeeds = useCallback(() => {
     const seeds = seedsRef.current;
     if (seeds.stdin) machine.current.pushStdin(seeds.stdin);
-    if (seeds.vfs) uploadAll(seeds.vfs);
-    writtenRef.current?.putBack();
-  }, [machine, uploadAll]);
+    writtenRef.current?.begin();
+    putBack();
+  }, [machine, putBack]);
 
   // The store keeps one whole set, so a write before the stored files are
   // read back would replace them with only this tab's; it waits for the read.
@@ -119,8 +123,9 @@ export function useWorkingSet(opts: {
         delete next[path];
         seedsRef.current.vfs = next;
       }
-      writtenRef.current?.remove(path);
       const removed = await machine.current.deleteVfsFile(path);
+      // Now, when all that a program wrote to it before has come.
+      writtenRef.current?.remove(path);
       persistWorkingSet();
       return removed;
     },
@@ -138,11 +143,10 @@ export function useWorkingSet(opts: {
       };
       // Seed the VFS now so the console's file list shows the program's
       // fixtures immediately; assemble re-seeds after its machine reset.
-      if (workingVfs) uploadAll(workingVfs);
-      writtenRef.current?.putBack();
+      putBack();
       persistWorkingSet();
     },
-    [isHome, persistWorkingSet, uploadAll],
+    [isHome, persistWorkingSet, putBack],
   );
 
   // Rehydrate the home directory once the hub is live: the persisted files
@@ -157,13 +161,13 @@ export function useWorkingSet(opts: {
         .then((files) => {
           if (!files || Object.keys(files).length === 0) return;
           seedsRef.current.vfs = { ...files, ...(seedsRef.current.vfs ?? {}) };
-          uploadAll(seedsRef.current.vfs);
+          putBack();
         })
         .finally(() => {
           storeReadRef.current = true;
           if (writeHeldRef.current) persistWorkingSet();
         })),
-    [uploadAll, persistWorkingSet],
+    [putBack, persistWorkingSet],
   );
   useEffect(() => {
     if (isHome && machineLoaded) void readHome();
