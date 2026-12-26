@@ -502,6 +502,22 @@ describe("gcc's assemble channel", () => {
     expect(hub.assembleForTool).toHaveBeenCalledTimes(2);
   });
 
+  it("reads the student's own files once the page's Run has emptied the machine's folder", async () => {
+    let programs = 0;
+    const watchMachine = () => {
+      const before = programs;
+      return () => programs !== before;
+    };
+    const readVfsFile = vi.fn(async () => new Uint8Array());
+    const workingFiles = () => ({ "notes.txt": "due friday\n" });
+    const { ctx } = setup({ programLoaded: true, watchMachine, readVfsFile, vfsFiles: ["notes.txt"] }, { workingFiles });
+    // A program may have emptied it.
+    expect(await ctx.readVfs("notes.txt")).toBe("");
+    // The hub shows the program before for a render more.
+    programs++;
+    expect(await ctx.readVfs("notes.txt")).toBe("due friday\n");
+  });
+
   it("returns an empty error list when the verdict carries no message", async () => {
     const { hub, ctx } = setup();
     hub.assembleForTool = failedAssemble(null, null);
