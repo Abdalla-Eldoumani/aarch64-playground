@@ -40,6 +40,11 @@ follows the terminal modes a real tty would apply:
   back once it stops, at a breakpoint or at the end of the step.
 - Ctrl+C stops the program and returns the prompt.
 
+A program that stops at a breakpoint, on **pause** or after 1,000,000 steps
+gives the prompt back too, so gdb-lite can look at it. **run**, **step over**
+or `gdb c` carries it on, and what it writes and reads then is in the pane
+again. What it writes in single steps is in the console.
+
 One command runs at a time. What you type while `gcc` or another command works
 waits, as in a shell: a program that starts next reads those lines when it asks
 for input, and the ones it leaves are the next commands. Ctrl+C ends the command
@@ -89,7 +94,8 @@ gcc main.o clamp.o -o sensors      # link them
 `.asm` inputs and point you at the `m4` pass first, exactly like the real
 toolchain would choke on unexpanded macros. A line holds one command, so `gcc`
 refuses a `&&` or a `;` and what comes after it. A program can go in a folder,
-as in `-o bin/prod`, once a file is in that folder.
+as in `-o bin/prod`, once a file is in that folder, or in the one above
+(`-o ../prod`).
 
 An error is told by the command that finds it on the server. A mistake in a
 line stops `gcc -c` and `as`. A name that no file defines, a file that uses a
@@ -110,9 +116,9 @@ and `clamp.o` stays as it was until the next `gcc -c clamp.s`. Object files and
 executables live as long as the page: `ls` lists them, `ls -l` with their kind
 in place of a size, and `cp`, `mv` and `rm` take them. A visit to another page
 of the site keeps them, a reload clears them, and they are in no saved program,
-export or share link. An executable is
-assembled again on each run. `gcc`, `as`, `cp` and `mv` never put one in place
-of a text file: they say so, and you pick another name.
+export or share link. An executable is assembled again on each run. `gcc`, `as`,
+`cp` and `mv` never put one in place of a text file: they say so, and you pick
+another name.
 
 Other gcc flags are accepted and ignored, except that gdb-lite notes whether
 the program was built with `-g` (see `gdb n` below); there is no C compiler
@@ -121,8 +127,11 @@ directory is re-seeded right after, so `ls` keeps showing your files and a
 program run with `./name` can read them. `gcc -c` and `as` leave the machine as
 it is. So does a link while the page runs its own program: that one goes on, the
 new program is ready for `./name`, and `gcc` says that gdb-lite is still on the
-page's. **Run** in the page runs the program in the editor, whatever the terminal
-last built or ran.
+page's.
+
+After a link, **run** in the page starts the program in the editor, while
+**step** and gdb-lite work on the one `gcc` built. Once that one has moved and
+stands stopped, **run** carries it on, as it does the editor's own.
 
 ### Filesystem
 
