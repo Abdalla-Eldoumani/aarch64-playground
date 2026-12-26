@@ -324,6 +324,19 @@ describe("checkExercise comment stripping and token edges", () => {
     expect(checkExercise(no7, snap(), "main: mov x0, #7\n").structural[0].pass).toBe(false);
   });
 
+  it("reads a note after a ; as a comment, and a statement after one as code", () => {
+    const uses = (source: string) => checkExercise(usesBlt, snap(), source).structural[0].pass;
+    expect(uses("    cmp x0, 9 ; then b.lt goes back\n")).toBe(false);
+    expect(uses("    cmp x0, 9 ; b.lt loop\n")).toBe(true);
+    const inFact: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "forbids-instruction", mnemonics: ["mul"], in: "fact" }],
+    };
+    const fact = (line: string) => checkExercise(inFact, snap(), `    ret ; fact: nop ; ${line}\n`).structural[0].pass;
+    expect(fact("add x0, x0, x0 ; in place of a mul")).toBe(true);
+    expect(fact("mul x0, x0, x0")).toBe(false);
+  });
+
   it("catches a forbidden number written in hex", () => {
     const acc: Acceptance = {
       results: [{ kind: "exit", equals: 0 }],
