@@ -226,8 +226,9 @@ m4 on each.
 - **The same label in two files of a program**, such as a `fmt:` in each. The
   playground reads the files as one source and refuses the second one
   (``symbol `fmt' is already defined``), and so does the terminal pane's `gcc`
-  when it links them. On the server a label is its own file's unless `.global`
-  marks it. Give the two different names.
+  when it links them, or when a label of one file is a number in another
+  (`step:` and `step = 4`). On the server a name is its own file's unless
+  `.global` marks it. Give the two different names.
 - **Some directives.** The playground refuses the assembler's own macros,
   loops and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`,
   `.org`, `.include`, and the rest that the
@@ -422,7 +423,7 @@ m4 on each.
   `O_CREAT|O_EXCL` on `./` returns -21, not -17. A program that asks
   whether its output is a terminal is told yes here, even under `> file` in the
   terminal pane. A file the program writes itself lasts here only until the
-  next build or run (Run, `gcc`, `as`, or `./program`), which starts the
+  next link or run (Run, `gcc` without `-c`, or `./program`), which starts the
   machine again with only your uploaded files, an example's own files, and the
   files you made in the terminal pane with `>`, `cp` or `mv`; on the server it
   stays.
@@ -435,14 +436,15 @@ m4 on each.
 
 - **What `gcc` and `as` make** in the terminal pane is no file like the
   others. An object file or a program is there for `ls`, `cp`, `mv`, `rm`,
-  `gcc` and `./name`, until you close or reload the page. `cat` says it is
+  `gcc` and `./name`, until you close or reload the page; a visit to another
+  page of the site and back keeps it. `cat` says it is
   machine code, and `ls -l` says what it is and not how long. When the name
   after `-o` is a text file of yours, gcc on the server writes over it, and here
   it refuses.
 - **`gcc` and `as` say less** in the pane. They name the first mistake of each
   file, where the server lists them all, and they ignore every flag but `-c`,
   `-o` and `-g`, so `-S` builds the program. A `*` in a file name works for these
-  two commands alone.
+  two commands alone, and one command goes on a line: `gcc` refuses a `&&`.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to
