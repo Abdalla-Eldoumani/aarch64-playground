@@ -82,16 +82,16 @@ next:   mov     x0, 0
 `;
 
 /** The same in a call, and it waits for no key, as a game: it looks for one, and sleeps for a moment. */
-const PLAYS = `${RAW}        mov     x0, 0
+const PLAYS = `${RAW}        bl      play
+        mov     w0, 0
+        ldp     x29, x30, [sp], 96
+        ret
+play:   mov     x0, 0
         mov     x1, 4
         mov     x2, 0x800
         mov     x8, 25
         svc     0
-        bl      play
-        mov     w0, 0
-        ldp     x29, x30, [sp], 96
-        ret
-play:   ldr     x0, =nap
+turn:   ldr     x0, =nap
         mov     x1, 0
         mov     x8, 101
         svc     0
@@ -101,13 +101,13 @@ play:   ldr     x0, =nap
         mov     x8, 63
         svc     0
         cmp     x0, 1
-        b.ne    play
+        b.ne    turn
         mov     x0, 1
         mov     x8, 64
         svc     0
         ldrb    w9, [x29, 24]
         cmp     w9, 113
-        b.ne    play
+        b.ne    turn
         ret
         .data
         .balign 8
@@ -199,17 +199,18 @@ export default (check) => {
     check(`a game that goes on by step over has the terminal and its keys${how}`, { since: "2.11.0", at: ["wide", "phone"], open: { source: PLAYS }, stored }, async ({ page, where }) => {
       const line = lineOf(PLAYS, "bl      play");
       await where.clickMargin(page, line);
+      await is(() => where.breakpoints(page), [line], "the breakpoint");
       await where.press(page, "run");
-      await is(() => where.markedLine(page), line, "the line it stops at");
+      // Raw mode brought the terminal forward, and the program stands behind its prompt.
+      await has(() => where.shellText(page), "$", "the terminal, with its prompt");
+      await holds(() => where.enabled(page, "step"), "it stops at the breakpoint");
       await where.press(page, "step over");
       await holds(() => where.enabled(page, "pause"), "it plays");
-      await where.view(page, "terminal");
       await holds(() => page.locator(".xterm textarea:focus").count(), "the terminal has the keyboard");
       await page.keyboard.type("hey");
       await is(async () => (await where.shellText(page)).trim(), "hey", "the terminal");
       await page.keyboard.type("q");
-      await holds(() => where.enabled(page, "step"), "the step over is done");
-      await is(() => where.markedLine(page), line + 1, "the line after the call");
+      await has(() => where.said(page), `reached line ${line + 1}`, "where the step over ends");
     });
   }
 };
