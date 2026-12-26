@@ -104,13 +104,13 @@ pub fn assemble_expanded(source: &str) -> Result<Vec<u32>, EmuError> {
             if name.is_empty() {
                 return asm_err(*line_num, "empty label");
             }
-            // GAS rejects a redefined label; a last-wins insert sends
-            // branches to whichever copy comes later.
-            if labels.contains_key(&name) {
+            // GAS rejects a redefined label, except at the same place; a
+            // last-wins insert sends branches to whichever copy comes later.
+            let at = instr_count * 4;
+            if labels.insert(name, at).is_some_and(|other| other != at) {
                 let first = lines.iter().find(|(_, line)| split_label(line.trim()).0 == Some(label));
-                return Err(defined_twice(*line_num, &name, first.map_or(0, |(line, _)| *line)));
+                return Err(defined_twice(*line_num, label, first.map_or(0, |(line, _)| *line)));
             }
-            labels.insert(name, instr_count * 4);
         }
         // A same-line `label: instr` still carries an instruction.
         if !rest.is_empty() {

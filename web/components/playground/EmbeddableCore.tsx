@@ -838,6 +838,7 @@ export function EmbeddableCore({
         onStepBack={handleStepBack}
         onRunUntil={pressWhenReady}
         stopReason={emu.stopReason}
+        assembleSaid={emu.assembleSaid}
         onCheck={pressCheck}
         checking={checking}
         runStatus={{
@@ -877,6 +878,7 @@ export function EmbeddableCore({
               onToggleBreakpoint={emu.toggleBreakpoint}
               assemblyErrors={emu.assemblyErrors}
               lintWarnings={lintWarnings}
+              semicolons={emu.semicolons[0]}
               onCursorChange={setCursor}
               focusRequest={errorFocus}
               followCurrentLine={!emu.isRunning && emu.stepCount > 0}
