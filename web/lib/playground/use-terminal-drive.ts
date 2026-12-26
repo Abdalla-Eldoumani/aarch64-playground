@@ -371,9 +371,13 @@ export function useTerminalDrive(opts: {
         setForegroundLive(false);
       }
       const e = machine.current;
+      // A save or a bookmark that took this program's place stands at a read
+      // of its own, and came to it while this session still held the pane. The
+      // terminal draws in a task of its own, so its exit line goes first.
+      if (!cancelled && e.wantsTerminal && e.activity === "asking") setTimeout(requestTerminalRun);
       return e.isHalted ? e.exitCode : null;
     },
-    [machine],
+    [machine, requestTerminalRun],
   );
 
   // Attach a requested terminal-pane run: clear the pane (a previous
