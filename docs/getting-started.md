@@ -150,7 +150,8 @@ that reopens the program. A file an earlier run left there is not in it.
   signed and unsigned, and as an IEEE-754 float at 32 or 64 bits. Click a bit
   to flip it.
 - The **saves** tab stores the machine under a name, and bookmarks that
-  survive a reload.
+  survive a reload. After either is loaded, the files programs wrote stay as
+  they are until the next assemble.
 - The **checks** tab holds test cases for your program. A check gives the
   program stdin and args and says what it should print, and optionally the
   exit code it should end with. The program reads that stdin as if from a
