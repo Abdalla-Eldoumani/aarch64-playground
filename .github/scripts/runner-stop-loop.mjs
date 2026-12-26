@@ -7,6 +7,7 @@
 //   gnu-in  like one, with GNU's coreutils inside the sandbox
 //   gnu-out like one, with GNU's timeout around the sandbox
 //   sudo-ws like one, with the older sudo (sudo.ws)
+//   stays   like one, and the watch lives on for 5 s after its signal
 // With bare- in front, the runner ends with the bare wait it had before.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -57,7 +58,8 @@ for i in $(for p in $want; do sudo -n ls -l /proc/$p/fd 2> /dev/null; done | gre
   sudo -n ss -xpnH | grep -E "[* ]$i " | tr -s ' ' | cut -c1-260
 done
 echo "-- the sandbox's folder"; ls -la --time-style=full-iso "$dir" "$dir/home/me" "$dir/dev" | cut -c1-120
-[ -f "$dir/dev/trace" ] && { echo "-- the end of the trace"; tail -45 "$dir/dev/trace" | cut -c1-170; }
+[ -f "$dir/dev/trace" ] && { echo "-- the end of the trace"; tail -9 "$dir/dev/trace" | cut -c1-230; }
+[ -f "$dir/dev/said" ] && { echo "-- what the shell says as it waits, $(wc -l < "$dir/dev/said") lines"; sort "$dir/dev/said" | uniq -c | sort -rn | head -4; }
 [ -f "$dir/dev/sudo" ] && { echo "-- the end of the sudo side"; cat "$dir/dev/sudo"; }
 `;
 
@@ -102,7 +104,8 @@ if (variant === "traced") {
     // What the shell takes for a running job, and what the kernel has.
     bare ? "  wait\n" : "  wait $(jobs -p) 2> /dev/null\n",
     `  : "jobs the shell has: $(jobs -l | tr -s " " | cut -c1-60 | tr "\\n" ";")"; : "children the kernel has: $(< /proc/$$/task/$$/children)"\n` +
-      (bare ? "  wait\n" : "  wait $(jobs -p) 2> /dev/null\n"),
+      // What the shell says while it waits, up to 40 kB of it.
+      (bare ? '  trap "" XFSZ; ulimit -f 40; wait 2>> /dev/said\n' : "  wait $(jobs -p) 2> /dev/null\n"),
   ]]);
   // The sudo side writes down how it ended: a killed sandbox shows there.
   test = change(test, [
@@ -110,6 +113,7 @@ if (variant === "traced") {
       `["-n", "bash", "-c", 'dir=$1; shift; "$@"; echo "$? at $EPOCHREALTIME" > "$dir/dev/sudo"', "sudo-side", root.replace(/.$/, ""), "timeout", "-s", "KILL", "60", ...inside`],
   ]);
 }
+if (variant === "stays") sweep = change(sweep, [["  kill -TERM $$\n) &\nwatch=$!", "  kill -TERM $$; sleep 5\n) &\nwatch=$!"]]);
 if (sweep !== fs.readFileSync(SWEEP, "utf8")) {
   fs.writeFileSync(SWEEP_COPY, sweep);
   test = change(test, [[`"parity-sweep.js"`, `"parity-sweep-loop.js"`]]);
@@ -155,6 +159,6 @@ const late = {};
 for (const line of out.match(/^LATE.*$/gm) ?? []) late[line] = (late[line] ?? 0) + 1;
 console.log(late);
 // Two failures in full, and whatever failed in another way.
-const shown = out.split(/^(?=STUCK)/m).slice(1, 3);
-for (const part of shown) console.log(part.split(/\n\n ?[✓×↓❯]/)[0].slice(0, 14_000));
+const shown = out.split(/^(?=STUCK)/m).slice(1, variant === "traced" ? 9 : 2);
+for (const part of shown) console.log(part.split(/\n\n ?[✓×↓❯]/)[0].slice(variant === "traced" ? -2600 : 0).slice(0, 14_000));
 if (took.length + stuck < times) console.log(`not all ran:\n${spawnSync("tail", ["-60"], { input: out, encoding: "utf8" }).stdout}`);
