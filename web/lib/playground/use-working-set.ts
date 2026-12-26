@@ -18,9 +18,20 @@ export type WorkingSetMachine = {
 export type WrittenFiles = {
   /** What a run finds beside the staged files. */
   files: () => WrittenFile[];
-  /** A run begins with them. */
-  begin: () => void;
-  remove: (name: string) => void;
+  /** The same, as a run begins with them. */
+  begin: () => WrittenFile[];
+  /** What the terminal's cp and mv make of one; false when it is too large to be kept so. */
+  put: (name: string, data: Uint8Array) => boolean;
+  /** `rm` takes whatever is there, and mv only the file that it moved. False when there is none. */
+  remove: (name: string, isMoved: boolean) => boolean;
+  /** Told the student's own files that the store hands out late: whether a run has begun without them. */
+  areLate: (names: string[]) => boolean;
+  /** Whether the machine shows a loaded save or bookmark. */
+  isOlder: () => boolean;
+  /** Why the machine's file may not be copied, or moved, in the folder, or null. */
+  whyNot: (name: string, isMoved: boolean) => string | null;
+  /** The student's own files that the browser did not store, or that are over its limit. */
+  ownUnstored: (names: string[], isOver: boolean) => void;
   /** Whether the program wrote the file since the last assemble or load. */
   isThisRuns: (name: string) => boolean;
 };
@@ -41,7 +52,11 @@ export type WorkingSet = {
   persistWorkingSet: () => void;
   /** The one write path for a user-created file (upload, redirect, fixture). */
   stageVfsFile: (name: string, data: Uint8Array | string) => void;
-  removeVfsFile: (path: string) => Promise<boolean>;
+  /** The terminal's `cp`: a copy of a program's file is a program's, byte for
+   *  byte, and one of the student's own is theirs. */
+  copyVfsFile: (from: string, to: string, data: Uint8Array) => void;
+  /** `rm`, or the end of an `mv`. */
+  removeVfsFile: (path: string, isMoved?: boolean) => Promise<boolean>;
   /** Install a program handoff's inputs as the seeds every later assemble
    *  re-applies, seeding its files onto the machine now. */
   seedFromPayload: (payload: InputSeeds) => void;
@@ -77,32 +92,55 @@ export function useWorkingSet(opts: {
 
   const writtenRef = useRef<WrittenFiles | null>(null);
   // In one message: the machine answers each with a whole snapshot to draw.
-  const putBack = useCallback(() => {
-    const enc = new TextEncoder();
-    const staged = Object.entries(seedsRef.current.vfs ?? {}).map(
-      ([name, body]): WrittenFile => [name, enc.encode(body)],
-    );
-    const files = [...staged, ...(writtenRef.current?.files() ?? [])];
-    if (files.length > 0) machine.current.putFilesBack(files);
-  }, [machine]);
+  const putBack = useCallback(
+    (written: WrittenFile[] = []) => {
+      const enc = new TextEncoder();
+      const staged = Object.entries(seedsRef.current.vfs ?? {}).map(
+        ([name, body]): WrittenFile => [name, enc.encode(body)],
+      );
+      const files = [...staged, ...written];
+      if (files.length > 0) machine.current.putFilesBack(files);
+    },
+    [machine],
+  );
   const applySeeds = useCallback(() => {
     const seeds = seedsRef.current;
     if (seeds.stdin) machine.current.pushStdin(seeds.stdin);
-    writtenRef.current?.begin();
-    putBack();
+    putBack(writtenRef.current?.begin());
   }, [machine, putBack]);
 
   // The store keeps one whole set, so a write before the stored files are
   // read back would replace them with only this tab's; it waits for the read.
   const storeReadRef = useRef(false);
   const writeHeldRef = useRef(false);
+  /** The set as the store has it, the one sent last, and the wait for a store that does not answer. */
+  const storedRef = useRef<Record<string, string>>({});
+  const sentRef = useRef<Record<string, string>>(undefined);
+  const savesRef = useRef(Promise.resolve());
+  const waitRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const persistWorkingSet = useCallback(() => {
     if (!isHome) return;
+    const tell = (isOver: boolean) => {
+      const files = seedsRef.current.vfs ?? {};
+      const names = Object.keys({ ...storedRef.current, ...files });
+      writtenRef.current?.ownUnstored(names.filter((name) => storedRef.current[name] !== files[name]), isOver);
+    };
+    clearTimeout(waitRef.current);
+    waitRef.current = setTimeout(() => tell(false), 1_000);
     if (!storeReadRef.current) {
       writeHeldRef.current = true;
       return;
     }
-    void savePersistedVfs(seedsRef.current.vfs ?? {});
+    // One at a time, each the newest set, so the last word is about that one.
+    savesRef.current = savesRef.current.then(async () => {
+      const files = seedsRef.current.vfs ?? {};
+      if (files === sentRef.current) return;
+      sentRef.current = files;
+      const outcome = await savePersistedVfs(files);
+      clearTimeout(waitRef.current);
+      if (outcome === "stored") storedRef.current = files;
+      tell(outcome === "over");
+    });
   }, [isHome]);
 
   const stageVfsFile = useCallback(
@@ -116,20 +154,38 @@ export function useWorkingSet(opts: {
     [machine, persistWorkingSet],
   );
 
-  const removeVfsFile = useCallback(
-    async (path: string) => {
-      if (seedsRef.current.vfs && path in seedsRef.current.vfs) {
-        const next = { ...seedsRef.current.vfs };
-        delete next[path];
-        seedsRef.current.vfs = next;
-      }
-      const removed = await machine.current.deleteVfsFile(path);
-      // Now, when all that a program wrote to it before has come.
-      writtenRef.current?.remove(path);
-      persistWorkingSet();
-      return removed;
+  /** Stores the set only when it was one of the student's own: the whole set
+   *  goes in, over what another tab has put there. */
+  const unstage = useCallback(
+    (path: string) => {
+      const { [path]: body, ...rest } = seedsRef.current.vfs ?? {};
+      seedsRef.current.vfs = rest;
+      if (body !== undefined) persistWorkingSet();
     },
-    [machine, persistWorkingSet],
+    [persistWorkingSet],
+  );
+
+  const copyVfsFile = useCallback(
+    (from: string, to: string, data: Uint8Array) => {
+      const isTheirs = Object.hasOwn(seedsRef.current.vfs ?? {}, from);
+      if (isTheirs || !writtenRef.current?.put(to, data)) {
+        stageVfsFile(to, data);
+        return;
+      }
+      machine.current.uploadVfsFile(to, data);
+      unstage(to);
+    },
+    [machine, stageVfsFile, unstage],
+  );
+
+  const removeVfsFile = useCallback(
+    async (path: string, isMoved = false) => {
+      unstage(path);
+      const wasThere = await machine.current.deleteVfsFile(path);
+      // Now, when all that a program wrote to it before has come.
+      return writtenRef.current?.remove(path, isMoved) || wasThere;
+    },
+    [machine, unstage],
   );
 
   const seedFromPayload = useCallback(
@@ -143,7 +199,7 @@ export function useWorkingSet(opts: {
       };
       // Seed the VFS now so the console's file list shows the program's
       // fixtures immediately; assemble re-seeds after its machine reset.
-      putBack();
+      putBack(writtenRef.current?.files());
       persistWorkingSet();
     },
     [isHome, persistWorkingSet, putBack],
@@ -160,8 +216,11 @@ export function useWorkingSet(opts: {
       (homeReadRef.current ??= loadPersistedVfs()
         .then((files) => {
           if (!files || Object.keys(files).length === 0) return;
-          seedsRef.current.vfs = { ...files, ...(seedsRef.current.vfs ?? {}) };
-          putBack();
+          storedRef.current = files;
+          const staged = seedsRef.current.vfs ?? {};
+          const added = Object.keys(files).filter((name) => !Object.hasOwn(staged, name));
+          seedsRef.current.vfs = { ...files, ...staged };
+          if (!writtenRef.current?.areLate(added)) putBack();
         })
         .finally(() => {
           storeReadRef.current = true;
@@ -180,6 +239,7 @@ export function useWorkingSet(opts: {
     writtenRef,
     persistWorkingSet,
     stageVfsFile,
+    copyVfsFile,
     removeVfsFile,
     seedFromPayload,
     workingFiles,
