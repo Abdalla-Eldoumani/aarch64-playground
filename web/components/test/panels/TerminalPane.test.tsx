@@ -425,6 +425,19 @@ describe("TerminalPane, one command at a time", () => {
     await vi.waitFor(() => expect([...built.keys()]).toEqual(["x", "a"]));
   });
 
+  it("runs the next command after a Ctrl+C on the page's own program", async () => {
+    let io: TerminalProgramIO | null = null;
+    const cancel = vi.fn();
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(given) => (io = given)} />);
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => true, cancel, resize: vi.fn() });
+    instances[0].dataCb!("\x03");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    io!.setForeground(null);
+    io!.sessionEnded!(null);
+    type("help");
+    await vi.waitFor(() => expect(shown()).toContain("available commands"));
+  });
+
   it("ends a program whose Ctrl+C came before it had the pane", async () => {
     const cancel = vi.fn();
     const runSource = vi.fn(async (_source: string, _args: string[], _stdin?: string, io?: TerminalProgramIO) => {
