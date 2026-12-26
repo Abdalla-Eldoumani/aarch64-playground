@@ -447,24 +447,30 @@ m4 on each.
     on the server.
   - A file a program writes stays for every later run in the playground, as in
     your folder on the server, until `rm` removes it in the terminal pane, but
-    only the 16 written last stay, 1 MiB together. A file over 1 MiB stays as it
-    was before the run that made it so large. The console names each file that is
-    not kept. A lesson, an exercise and **run checks** start without the files
-    programs wrote.
-  - A program works on a copy of the files, made when it is built. When programs
-    in two tabs write to one file at the same time, the copy written last stays;
-    on the server both write to the file itself, and with `O_APPEND` it holds
-    what each of them added.
+    only the 16 written last stay, 1 MiB together. A file that grows past 1 MiB
+    stays as it was when it last fit, which can be in the middle of a run. The
+    console names each file that is not kept, and why. A lesson, an exercise and
+    **run checks** start without the files programs wrote.
+  - A program works on a copy of the files, made when it is built. What it
+    writes goes into your folder only while the file there is still the one it
+    started with. When a program in another tab has written to it since, that
+    one stays, and the console says that this run's is not kept. On the server
+    both write to the file itself, and with `O_APPEND` it holds what each added.
   - A run waits at most a second for the browser to hand out the files earlier
-    runs wrote. After that it starts without them, and what it writes to one of
-    them is not kept.
+    runs wrote, and has room for 32 files, 4 MiB together, your own first. The
+    console names each file it starts without, and what the run writes under
+    such a name is not kept.
+  - When the browser's storage is full or closed to the page, files last until
+    you leave or reload the page. The console names them.
   - Once you load a save or a bookmark, nothing the program writes is kept until
-    the next build, since a later run may have written more. A bookmark runs its
+    the next build, since a later run may have written more, and `cp` and `mv`
+    leave the files programs wrote as they are. A bookmark runs its
     program again with the files as they are now, so it can take another way
     than it took when you made it.
-  - A file you uploaded, an example's own file, or one you made in the terminal
-    pane with `>`, `cp` or `mv` comes back for each run as you put it there,
-    whatever a program wrote over it; on the server that stays written over.
+  - A file you uploaded, an example's own file, one you made in the terminal
+    pane with `>`, and a copy of any of these come back for each run as you put
+    them there, whatever a program wrote over them; on the server that stays
+    written over.
   - When you `rm` or `mv` a file that a program has open, its next write makes
     the old name again here, without what was in the file; on the server the
     name stays gone.
