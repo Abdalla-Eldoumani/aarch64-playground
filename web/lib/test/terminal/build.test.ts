@@ -346,13 +346,14 @@ describe("an error is told by the command that finds it on the server", () => {
   });
 
   it("each missing file, and what is no input to a link", async () => {
-    const { type } = session({ "x.s": X, "t.o": X });
+    const { type } = session({ "x.s": X, "t.o": X, "report.c": "int main(void) { return 0; }\n" });
     await type("gcc x.s -o x");
-    expect(await type("gcc x.s a.s b.o -o p", "gcc x -o z", "gcc t.o -o t", "gcc *.c -o p", 'gcc "*.s" -o p')).toEqual([
+    expect(await type("gcc report.c -o p", "gcc x.s a.s b.o -o p", "gcc x -o z", "gcc t.o -o t", "gcc *.i -o p", 'gcc "*.s" -o p')).toEqual([
+      ["gcc: report.c: there is no C compiler here. Build a program with C files on the course server"],
       ["gcc: a.s: no such file in vfs", "gcc: b.o: no such file in vfs"],
       ["gcc: cannot use executable file 'x' as input to a link"],
       ["gcc: t.o: is a text file, not an object file, which gcc -c makes from a .s file"],
-      ["gcc: *.c: no such file in vfs"],
+      ["gcc: *.i: no such file in vfs"],
       ["gcc: *.s: no such file in vfs"],
     ]);
   });
