@@ -480,6 +480,8 @@ m4 on each.
   file, where the server lists them all, and they ignore every flag but `-c`,
   `-o` and `-g`, so `-S` builds the program. A `*` in a file name works for these
   two commands alone, and one command goes on a line: `gcc` refuses a `&&`.
+- **A program's own name.** `argv[0]` is `./program` here, whatever name `gcc`
+  gave the program. On the server it is the name you type, such as `./sensors`.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to
