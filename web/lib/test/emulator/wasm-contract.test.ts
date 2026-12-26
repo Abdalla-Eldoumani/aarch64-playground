@@ -691,6 +691,25 @@ describe("VFS roundtrip through the machine", () => {
     });
   });
 
+  it("names what it had no room for once, holds none of it in part, and keeps what was there", () => {
+    withEmulator((emu) => {
+      assemble(emu, WRITE_LOG);
+      const four = 4 * 1024 * 1024;
+      putFilesBack(emu, [["mine.txt", new Uint8Array(four - 3)], ["log.txt", new Uint8Array(4)], ["a.txt", new Uint8Array(3)]]);
+      expect([emu.list_vfs_files(), emu.take_refused_files()]).toEqual([["a.txt", "mine.txt"], ["log.txt"]]);
+      expect(emu.upload_vfs_file("a.txt", new Uint8Array(4))).toBe(false);
+      expect([emu.read_vfs_file("a.txt").length, emu.take_refused_files(), emu.take_refused_files()]).toEqual([3, ["a.txt"], []]);
+      // A run under way takes no copy, which is no lack of room.
+      emu.step();
+      putFilesBack(emu, [["late.txt", new Uint8Array(1)]]);
+      expect(emu.take_refused_files()).toEqual([]);
+
+      emu.reset();
+      putFilesBack(emu, Array.from({ length: 33 }, (_, i) => [`${i}`, new Uint8Array()]));
+      expect([emu.list_vfs_files().length, emu.take_refused_files()]).toEqual([32, ["32"]]);
+    });
+  });
+
   it("the same program exits through its error path when the file is absent", () => {
     withEmulator((emu) => {
       assemble(emu, READ_NOTES);
