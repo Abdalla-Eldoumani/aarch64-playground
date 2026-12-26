@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
+import type { Built } from "@/lib/terminal/build";
 import type { DispatchContext, GdbBuild, TerminalProgramIO } from "@/lib/terminal/dispatch";
 import { combineSources, type Workspace } from "@/lib/playground/file-map";
 import { validateStdin } from "@/lib/playground/upload-guard";
@@ -61,7 +62,7 @@ export type TerminalContextDeps = {
   driveForeground: (io: TerminalProgramIO) => Promise<number | null>;
   /** `gcc -o name` writes this registry and `./name` reads it; it outlives
    *  every per-snapshot context rebuild. */
-  executables: Map<string, string>;
+  built: Map<string, Built>;
 };
 
 /**
@@ -181,6 +182,8 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     },
     writeVfs: (path: string, body: string) => {
       deps.stageVfsFile(path, body);
+      // Here and not at the next command: the file list is a render behind.
+      deps.built.delete(path);
     },
     deleteVfs: async (path: string) => deps.removeVfsFile(path),
     // The editor's program: the same run shape as a compiled executable,
@@ -255,8 +258,8 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     },
     resolveLabel: async (name: string) => machine.current.resolveLabel(name),
     m4Expand: async (text: string) => machine.current.m4Expand(text),
-    assembleSource: async (text: string) => {
-      const verdict = await machine.current.assembleForTool(text, []);
+    assembleSource: async (text: string, workspace?: Workspace) => {
+      const verdict = await machine.current.assembleForTool(text, [], workspace);
       // The gcc assemble wiped the home directory with the rest of the
       // machine; reseed it either way so `ls` right after a build (or
       // a failed one) still shows the student's files.
@@ -272,7 +275,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       return { success: false, errors };
     },
     runSource: runText,
-    executables: deps.executables,
+    built: deps.built,
     readRegister: (name: string) => {
       const e = machine.current;
       const lower = name.toLowerCase();
