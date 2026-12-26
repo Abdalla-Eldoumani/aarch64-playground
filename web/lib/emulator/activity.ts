@@ -21,6 +21,7 @@ export type Activity =
 
 const from = (states: Activity[], to: Activity) =>
   Object.fromEntries(states.map((state) => [state, to])) as Partial<Record<Activity, Activity>>;
+const toIdle = from(["running", "restoring", "waiting", "answered", "asking", "paused", "stopped", "ended"], "idle");
 
 /**
  * What each act and message makes of a state. One that is not named stays as
@@ -35,7 +36,9 @@ const MOVES = {
   pause: { ...from(["running", "restoring", "answered"], "paused"), waiting: "asking" },
   step: { ...from(["paused", "stopped", "ended"], "idle"), waiting: "asking" },
   /** Assemble, reset, another program, a loaded save, leaving. */
-  replace: from(["running", "restoring", "waiting", "answered", "asking", "paused", "stopped", "ended"], "idle"),
+  replace: toIdle,
+  /** To another step of this run. What the machine shows there says the rest. */
+  seek: toIdle,
   restore: from(["idle"], "restoring"),
   // How the run came back.
   waits: from(["running"], "waiting"),
