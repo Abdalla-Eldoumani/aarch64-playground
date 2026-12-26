@@ -247,11 +247,12 @@ writes share 32 MiB. [security.md](security.md) lists them all.
 </picture>
 
 Each step records a frame in a ring of the last 128 steps: what the step
-changed in the registers, memory, the heap, and the call stack, and the state
-of input and files. **back** undoes the newest frame. The ring stops recording, and clears,
-while a terminal program has the keyboard in raw mode or runs live in the
-terminal pane, and once a frame's input and file state passes 4 KiB (the
-`qsort` and `bsearch` calls in flight count toward it), so step back never
+changed in the registers, memory, the heap, the call stack, and the files, and
+the state of input. **back** undoes the newest frame. The ring stops recording,
+and clears, while a terminal program has the keyboard in raw mode or runs live
+in the terminal pane, once a frame's input state passes 4 KiB (the paths of open
+files and the `qsort` and `bsearch` calls in flight count toward it), and at a
+step that writes over more than 4 KiB of a file, so step back never
 jumps over steps it did not record. A frame whose memory record passes 64 KiB,
 a step such as a `memset` over a large buffer, counts against a 32 MiB budget
 the ring's large records share. Past it the oldest frames go, so step back
