@@ -99,6 +99,7 @@ import {
   type EmbeddablePlaygroundProps,
 } from "@/components/playground/EmbeddablePlayground";
 import { parseArgs } from "@/lib/playground/args";
+import { combineSources } from "@/lib/playground/file-map";
 import { readRecents } from "@/lib/playground/recent-programs";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 
@@ -363,6 +364,26 @@ describe("a save of another program", () => {
     expect([editor().currentLine, hub().lineLabel(hub().pc)]).toEqual([lineOf(ALONE, "mov     x29"), `line ${lineOf(ALONE, "mov     x29")}`]);
     await run();
     expect(hub().stdout).toBe("A 6 4 2 ");
+  });
+
+  it("of files the terminal built together opens the one it stands in", async () => {
+    await open();
+    await assemble();
+    const built = [{ name: "a.s", body: A }, ...HELPER];
+    await act(async () => void (await hub().assembleForTool(combineSources("", built), [], { main: "", extras: built })));
+    await save("built");
+    act(() => editor().onToggleBreakpoint(1));
+    for (let n = 0; n < 2; n++) act(() => hub().step());
+    await rest();
+    await save("two steps on");
+    await assemble();
+    for (const [name, line] of [["built", "main:"], ["two steps on", "str     x19"]]) {
+      await load(name);
+      expect([page.getSource(), files()]).toEqual(["", built]);
+      expect([editor().value, editor().currentLine]).toEqual([A, lineOf(A, line)]);
+    }
+    await run();
+    expect([hub().stdout, hub().isHalted]).toEqual(["A 6 4 2 ", true]);
   });
 
   it("leaves gdb's breakpoints to be set again by their labels", async () => {
