@@ -317,6 +317,27 @@ describe("where the page stands when the results come", () => {
     expect(asked).toEqual(["instant 300", "smooth 300"]);
   });
 
+  it("stays there when the wheel was turned on the way, though that moved nothing", async () => {
+    const { asked, move } = page();
+    open();
+    await pressAndRun();
+    move(40);
+    fireEvent.wheel(window);
+    for (const y of [180, 300]) move(y);
+    await endRuns(2);
+    expect(asked).toEqual(["instant 300", "smooth 300"]);
+  });
+
+  it("follows the results past a wheel turned over the code, once it is there", async () => {
+    const { asked, move } = page();
+    open();
+    await pressAndRun();
+    for (const y of [180, 300]) move(y);
+    fireEvent.wheel(window);
+    await endRuns(2);
+    expect(asked.slice(2)).toEqual(["instant 500", "smooth 500"]);
+  });
+
   it("stays where the student scrolled to before the first results", async () => {
     const { asked, move } = page();
     const { built } = slowMachine();
