@@ -237,6 +237,13 @@ describe("page boot and handoff", () => {
     expect(handle.loadProgram).not.toHaveBeenCalled();
   });
 
+  it("boots a saved program whose main.asm is empty as it was left, without the example", () => {
+    window.localStorage.setItem("aarch64-playground:auto-save:current", "");
+    window.localStorage.setItem("aarch64-playground:multi-files", '[{"name":"main.s","body":"main: ret"}]');
+    render(<Home />);
+    expect(receivedPropsRef.current.startSource).toBe("");
+  });
+
   it.each([
     ["the saved program itself", "", "// my saved work"],
     ["a link's", buildShareHash({ source: "mov x9, 1" }), "mov x9, 1"],
