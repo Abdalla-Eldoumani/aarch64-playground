@@ -3,10 +3,11 @@
 //! what those make of it: `exit 7, comment 10.1` says that the text after the
 //! first `;` of line 10 is refused there, by itself or beside another of the
 //! program's texts, and that the program exits with 7 once every such text is
-//! a comment. The lines `m`, `d` and `|` stand in `FRAME` above everything,
-//! under `.data` and in `main`. statement-texts.txt holds
-//! single texts: formulas, and what the site's comments say. The tests below
-//! the two are for what they cannot hold.
+//! a comment. `register 10.1` is a text they take that gives the name of a
+//! register, a shift or a condition a meaning, which is a comment here. The
+//! lines `m`, `d` and `|` stand in `FRAME` above everything, under `.data` and
+//! in `main`. statement-texts.txt holds single texts: formulas, and what the
+//! site's comments say. The tests below the two are for what they cannot hold.
 
 use aarch64_emulator::assembler::build_bare;
 use aarch64_emulator::cpu::Cpu;
@@ -83,7 +84,7 @@ fn every_program_of_the_table_does_what_the_course_tools_make_of_it() {
             .replace("CODE", &under("| ").lines().map(|line| format!("        {line}\n")).collect::<String>());
         let there = under("> ");
         // Both refuse the line, and error_parity.rs holds the words.
-        let there = if there.starts_with("refused") { there.split(':').next().unwrap() } else { there.trim_end() };
+        let there = if there.starts_with("refused") { there.split(':').next().unwrap().to_string() } else { there.trim_end().replace("register", "comment") };
         let here = answer(&source);
         read += 1;
         if here != there {
@@ -95,7 +96,8 @@ fn every_program_of_the_table_does_what_the_course_tools_make_of_it() {
 }
 
 /// A `+` before a text that GNU as and ld take after a `;`, and a `-` before
-/// one that they refuse. In a formula that turns on every name in it.
+/// one that they refuse. In a formula that turns on every name in it. A `*`
+/// before one that they take and that gives a register's name a meaning.
 #[test]
 fn a_text_runs_only_when_the_course_tools_take_it() {
     let mut wrong = Vec::new();
@@ -308,6 +310,42 @@ fn a_statement_that_the_playground_does_not_have_is_a_comment_after_a_semicolon(
     }
 }
 
+/// What a program is refused for, or how it ends.
+fn outcome(source: &str) -> String {
+    let built = build(source);
+    built.image.as_ref().map_or_else(|e| e.to_string(), |_| format!("exit {:?}", exit_of(&built)))
+}
+
+/// `bl x9` goes to `helper` on the server with `x9 = helper` on another line.
+/// Here an operand reads such a word before it looks for a name, so the text is
+/// a comment, and the program is what it is with a `//` in its place.
+#[test]
+fn a_text_gives_no_second_meaning_to_a_register_a_shift_or_a_condition() {
+    let names = "x0 x9 x30 w9 X9 W30 sp SP wsp xzr WZR lr fp FP ip0 IP1 v0 v0.4s V1.16B q0 Q31 d8 s2 h3 b4 x31 w99 x09 lsl uxtw lo HI";
+    let texts = ["N = helper", "N=7", ".set N, helper", ".EQU N, 7", "N:", "here: N: nop", "N: mov w0, 7", ".comm N, 8", ".lcomm N, 8", "N .req x3", "N = 7 ; mov w0, 7"];
+    let uses = [
+        "bl N", "b N", "cbz w0, N", "cbnz w0, N", "b.ne N", "tbz w0, 1, N", "adr x2, N", "adrp x2, N", "ldr x2, =N", "ldr w2, N",
+        "mov x0, N", "cset w0, N", "add x0, x1, x2, N 1", "blr N",
+    ];
+    for name in names.split(' ') {
+        for (text, line) in texts.map(|text| (text, uses[0])).into_iter().chain(uses.map(|line| (texts[0], line))) {
+            let source = in_main(&format!("        ldr x9, =helper ; {text}\n        {line}\n").replace('N', name));
+            let written_well = source.replacen(';', "//", 1);
+            assert_eq!(outcome(&source), outcome(&written_well), "{source}");
+            assert_eq!(rows(&build(&source).semicolons), [(10, 25, false)], "{source}");
+        }
+    }
+    let refused = outcome(&in_main("        ldr x9, =helper ; x9 = helper\n        bl x9\n"));
+    assert!(refused.contains("undefined reference to `x9'"), "{refused}");
+    // One letter more is a name like any other.
+    for name in ["x9a", "w9_", "sp1", "x_9", "lr2", "Sp", "r9", "hi_"] {
+        for code in ["nop ; N = helper\n bl N", "nop ; N = 7\n mov w0, N", "b N\n nop ; N: mov w0, 7", "nop ; .set N, helper\n bl N", "nop ; N .req w0\n mov N, 7"] {
+            let source = in_main(&format!(" {code}\n").replace('N', name));
+            assert_eq!(answer(&source), "exit 7", "{source}");
+        }
+    }
+}
+
 #[test]
 fn a_text_that_moves_the_code_off_its_place_gives_way_to_the_code() {
     // Three bytes above an instruction, which as does not align in .text.
@@ -357,7 +395,7 @@ fn a_name_of_a_macro_in_a_comment_is_no_use_of_it() {
 fn a_note_in_hundreds_of_places_takes_a_few_builds() {
     let lines = "        add w1, w1, 1\n".repeat(20);
     let with = |notes: &[&str]| in_main(&notes.iter().map(|note| format!("{lines}        add w1, w1, 1 ; {note}\n")).collect::<String>().repeat(400));
-    for notes in [&["i = i + 1"][..], &["i = a * b"], &["n = n / 2"], &["sum = sum + i", "i = i + 1"], &["w19 = w19 * w20", "w20 = w20 - 1"]] {
+    for notes in [&["i = i + 1"][..], &["i = a * b"], &["n = n / 2"], &["sum = sum + i", "i = i + 1"], &["old = old * new", "new = new - 1"]] {
         let built = build(&with(notes));
         assert!(built.image.is_ok(), "{notes:?}");
         assert_eq!(built.semicolons.iter().filter(|one| !one.runs).count(), 400 * notes.len(), "{notes:?}");
@@ -365,6 +403,15 @@ fn a_note_in_hundreds_of_places_takes_a_few_builds() {
     // The value above them all stands.
     let code = "        i = 5\n".to_string() + &"        nop ; i = a * b\n".repeat(400) + "        mov w0, i\n";
     assert_eq!(exit_of(&build(&in_main(&code))), Some(5));
+}
+
+/// Each text needs the label that the next line gives up. It is a build for
+/// each, which a short program may have.
+#[test]
+fn a_short_program_is_built_as_often_as_its_notes_need() {
+    let chain: String = (0..60).map(|i| format!("        nop ; l{i}: b l{}\n", i + 1)).collect();
+    let built = build(&in_main(&(chain + "        nop ; l60: the end\n")));
+    assert_eq!((built.semicolons.iter().filter(|one| !one.runs).count(), exit_of(&built)), (61, Some(1)));
 }
 
 /// Sources that would take a build for every `;` they hold, were the builds
