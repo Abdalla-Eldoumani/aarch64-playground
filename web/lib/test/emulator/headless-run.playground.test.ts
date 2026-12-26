@@ -274,14 +274,14 @@ describe("the per-call frame notes", () => {
     ["is counted when it goes as the first did", "nop", [{ kind: "callee", fn: "lose", line: 13, register: 21 }]],
     ["is not when it prints something else", "ldr x0, =fmt; mov x1, x25; bl printf", []],
     ["is not when it is somewhere else after as many steps", "nop; stay: cbnz x25, stay", []],
-    ["is not when it faults on the way, where the first run made its last call", "ldrb w0, [x9, x25]", []],
+    ["is not when it faults on the way", "ldrb w0, [x9, x25]", []],
   ])("a second run %s", async (_, between, frameNotes) => {
     const { noted, plain } = await bothRuns(callsLose(between, "ldr x9, =fmt"));
     expect(plain).toMatchObject({ error: null, finished: true, exitCode: 0 });
     expect(noted).toEqual({ ...plain, frameNotes });
   });
 
-  it("make a second run only for a call that may have lost the loader's 0, and only as far as the last one", async () => {
+  it("make a second run as far as the last stop of the first, and none when the first broke a rule", async () => {
     const stepsOfRuns = async (source: string) => {
       const steps: number[] = [];
       const counted: HeadlessMachine = Object.create(machine, {
@@ -302,13 +302,92 @@ describe("the per-call frame notes", () => {
       await runHeadless(counted, source, [], undefined, {}, true);
       return steps;
     };
-    // main takes 3 steps to its loop of 6, the third of them lose's ret, and 5 from there to the halt.
-    expect(await stepsOfRuns(callsLose("nop"))).toEqual([26, 18]);
-    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x9, 0"))).toEqual([26]);
-    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x9, 0", "mov x21, 1"))).toEqual([26]);
-    expect(await stepsOfRuns(callsLose("nop", "mov x21, 0"))).toEqual([26]);
-    // A rule that shows as broken settles the run, though x22 may be lost too.
-    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x21, 5\n        mov x22, 0"))).toEqual([29]);
+    // The halt is a stop, so a short run is made again whole, whatever it does with x19 to x28.
+    expect(await stepsOfRuns(callsLose("nop"))).toEqual([26, 26]);
+    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x9, 0"))).toEqual([26, 26]);
+    // The 2,000th stop is call 667's ret: 5 steps before the calls, 12 for each of 666 and 8 of the next.
+    expect(await stepsOfRuns(manyCalls(1001))).toEqual([12_009, 8_005]);
+    expect(await stepsOfRuns(callsLose("nop", "nop", "mov x21, 5"))).toEqual([26]);
+  });
+
+  // The output of each is right, x19 to x28 hold the loader's 0 before and
+  // after the call that breaks the rule, and only a second run shows it.
+  const wipe = (register: string) =>
+    [`wipe:   mov     ${register}, 8`, `again:  sub     ${register}, ${register}, 1`, `        cbnz    ${register}, again`, "        ret", ""].join("\n");
+  const MAIN = "        .balign 4\n        .global main\n";
+  const PROLOGUE = "        stp     fp, lr, [sp, -16]!\n        mov     fp, sp\n";
+  const EPILOGUE = "        mov     w0, 0\n        ldp     fp, lr, [sp], 16\n";
+  it.each<[string, string, string, [string, string][], object]>([
+    [
+      "main puts x19 to x21 back before its last call, which loses x19",
+      "sum-to-n", "3\n",
+      [
+        [MAIN, `        .balign 4\n        .global wipe\n${wipe("x19")}\n${MAIN}`],
+        [PROLOGUE, "        stp     fp, lr, [sp, -48]!\n        mov     fp, sp\n        stp     x19, x20, [fp, 16]\n        str     x21, [fp, 32]\n"],
+        [EPILOGUE, "        ldp     x19, x20, [fp, 16]\n        ldr     x21, [fp, 32]\n        bl      wipe\n        mov     w0, 0\n        ldp     fp, lr, [sp], 48\n"],
+      ],
+      { kind: "callee", fn: "wipe", register: 19 },
+    ],
+    [
+      "main pushes x19 and x24 around scanf, as if scanf lost them, and a later call loses x24",
+      "sum-to-n", "3\n",
+      [
+        [MAIN, `        .balign 4\n        .global wipe\n${wipe("x24")}\n${MAIN}`],
+        ["        bl      scanf\n", "        stp     x19, x24, [sp, -16]!\n        bl      scanf\n        ldp     x19, x24, [sp], 16\n"],
+        [EPILOGUE, `        bl      wipe\n${EPILOGUE}`],
+      ],
+      { kind: "callee", fn: "wipe", register: 24 },
+    ],
+    [
+      "a compare function behind main, which order reaches by blr, loses x25 and x26",
+      "bubble-up-the-order", "3\n9\n4\n7\n",
+      [
+        [
+          MAIN,
+          "        .balign 4\n        .global order\norder:\n        stp     fp, lr, [sp, -32]!\n        mov     fp, sp\n        str     x0, [fp, 16]\n        blr     x1\n" +
+            "        ldr     x9, [fp, 16]\n        cbnz    w0, or_done\n        ldp     w10, w11, [x9]\n        stp     w11, w10, [x9]\n" +
+            `or_done:\n        ldp     fp, lr, [sp], 32\n        ret\n\n${MAIN}`,
+        ],
+        [
+          "        ldr     a_r, [base_r, j_r, sxtw 2]\n        add     w9, j_r, 1\n        ldr     b_r, [base_r, w9, sxtw 2]\n        cmp     a_r, b_r\n" +
+            "        b.le    no_swap\n        str     b_r, [base_r, j_r, sxtw 2]\n        str     a_r, [base_r, w9, sxtw 2]\nno_swap:\n",
+          "        add     x0, base_r, j_r, sxtw 2\n        ldr     x1, =before\n        bl      order\n",
+        ],
+        [
+          `${EPILOGUE}        ret\n`,
+          `${EPILOGUE}        ret\nbefore:\n        ldp     w25, w26, [x0]\n        cmp     w25, w26\n        cset    w0, le\n        mov     w25, 0\n        mov     w26, 0\n        ret\n`,
+        ],
+      ],
+      { kind: "callee", fn: "order", register: 25 },
+    ],
+    [
+      "a function that ends the program stores x25 over main's saved fp, and no call comes back",
+      "sum-to-n", "3\n",
+      [
+        [MAIN, `        .balign 4\n        .global leave\nleave:\n        str     x25, [sp]\n        mov     w0, 0\n        bl      exit\n\n${MAIN}`],
+        [EPILOGUE, "        bl      leave\n"],
+      ],
+      { kind: "fp", fn: "main", by: "leave" },
+    ],
+    [
+      "the call that loses x27 comes back at the 2,000th stop, the last",
+      "sum-to-n", "3\n",
+      [
+        // once takes two stops, since its ret is its first instruction, and keep takes three a call.
+        [MAIN, `        .balign 4\n        .global once\nonce:   ret\n\n        .balign 4\n        .global keep\nkeep:   cbnz    x0, kept\n        mov     x27, 0\nkept:   ret\n\n${MAIN}`],
+        [EPILOGUE, `        bl      once\n        mov     x22, 666\nnext:   sub     x22, x22, 1\n        mov     x0, x22\n        bl      keep\n        cbnz    x22, next\n${EPILOGUE}`],
+      ],
+      { kind: "callee", fn: "keep", register: 27 },
+    ],
+  ])("note a broken rule that the loader's 0 hides: %s", async (_, slug, stdin, edits, note) => {
+    const source = edits.reduce((text, [from, to]) => {
+      expect(text).toContain(from);
+      return text.replace(from, to);
+    }, solutionFor(slug));
+    const { noted, plain } = await bothRuns(source, stdin);
+    expect(plain).toMatchObject({ error: null, finished: true, exitCode: 0, stdout: (await runHeadless(machine, solutionFor(slug), [], stdin)).stdout });
+    expect(noted.frameNotes[0]).toMatchObject(note);
+    expect({ ...noted, frameNotes: [] }).toEqual(plain);
   });
 
   it("mark a register shared that only a function further out reads", async () => {
