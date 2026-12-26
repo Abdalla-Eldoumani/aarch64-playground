@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
+import { marksNow, SEMICOLON, type FileMarks } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
@@ -33,6 +34,9 @@ interface EditorProps {
    *  rendered as Monaco WARNING markers (yellow squiggles with the remedy in
    *  the hover). */
   lintWarnings?: LintWarning[];
+  /** The texts after a `;` the last assemble found in this file, marked as
+   *  the lint's warnings are. */
+  semicolons?: FileMarks;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   /** Format-source command bound to Ctrl+Shift+F inside Monaco. The
    *  parent owns the formatter implementation so the keybinding and
@@ -94,6 +98,7 @@ export function Editor({
   onToggleBreakpoint,
   assemblyErrors,
   lintWarnings = [],
+  semicolons,
   onCursorChange,
   onFormat,
   readOnly,
@@ -136,6 +141,31 @@ export function Editor({
     lintRef.current = wordLint(lintWarnings);
     applyLint();
   }, [lintWarnings, applyLint, path]);
+  // Placed again at each edit, so a mark is gone once its line is mended.
+  const hadSemicolonsRef = useRef(false);
+  const applySemicolonsRef = useRef(() => {});
+  useEffect(() => {
+    hadSemicolonsRef.current ||= semicolons !== undefined;
+    applySemicolonsRef.current = () => {
+      const monaco = monacoRef.current;
+      const model = editorRef.current?.getModel();
+      if (!hadSemicolonsRef.current || !monaco || !model) return;
+      const marks = semicolons ? marksNow(semicolons, value) : [];
+      monaco.editor.setModelMarkers(
+        model,
+        "semicolon",
+        marks.map(({ line, column, end }) => ({
+          severity: monaco.MarkerSeverity.Warning,
+          message: SEMICOLON,
+          startLineNumber: line,
+          startColumn: column,
+          endLineNumber: line,
+          endColumn: end,
+        })),
+      );
+    };
+    applySemicolonsRef.current();
+  }, [semicolons, value, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
@@ -423,6 +453,7 @@ export function Editor({
       // editor loaded would otherwise mark and reveal nothing.
       updateDecorationsRef.current();
       applyLint();
+      applySemicolonsRef.current();
       applyFocusRequest();
     },
     [applyLint, applyFocusRequest, mount]

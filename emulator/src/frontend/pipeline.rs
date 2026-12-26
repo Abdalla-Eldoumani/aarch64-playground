@@ -337,8 +337,12 @@ impl<'a> Layout<'a> {
         Ok(sizes)
     }
 
-    /// Give a name an address. A name has one in the whole program.
+    /// Give a name an address. A name has one in the whole program, and GAS
+    /// takes it twice in one place.
     fn define(&mut self, name: &str, place: Place, line: usize) -> Result<(), EmuError> {
+        if self.labels.insert(name.to_string(), place) == Some(place) {
+            return Ok(());
+        }
         if let Some(&other) = self.label_lines.get(name) {
             let first = editor_line(self.editor_lines, line.min(other));
             return Err(assembler::defined_twice(line.max(other), name, first));
@@ -348,7 +352,6 @@ impl<'a> Layout<'a> {
         }
         self.label_lines.insert(name.to_string(), line);
         self.symbols.insert(name.to_string(), (place.section + place.offset) as u64);
-        self.labels.insert(name.to_string(), place);
         self.names.define(name, place, line);
         Ok(())
     }

@@ -44,6 +44,8 @@ export interface EmbedLayoutProps {
   onRunUntil: (goal: StepGoal) => void;
   /** Why the last of those stopped, until the machine moves again. */
   stopReason: string | null;
+  /** What an assemble noted in the console, said here for a screen reader. */
+  assembleSaid: string | null;
   onCheck: () => void;
   /** What the status line under a narrow frame's code reports. */
   runStatus: Omit<RunStatusProps, "showPeek" | "onOpenRegisters">;
@@ -110,6 +112,7 @@ export function EmbedLayout({
   onStepBack,
   onRunUntil,
   stopReason,
+  assembleSaid,
   onCheck,
   runStatus,
   hasOutput,
@@ -294,7 +297,7 @@ export function EmbedLayout({
         {/* There before its words arrive: a status that mounts with them in it
             often goes unsaid. */}
         <p role="status" className={!error && stopReason ? `min-w-[12rem] flex-1 break-words font-mono text-[12px] text-[var(--text-secondary)]${runStatus.isHalted || runStatus.blocked ? " embed-said" : ""}` : "sr-only"}>
-          {!error && stopReason}
+          {(!error && stopReason) || assembleSaid}
         </p>
       </div>
     </div>

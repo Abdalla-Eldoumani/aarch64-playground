@@ -138,6 +138,8 @@ interface BackendConfig {
   assembleError?: string;
   assembleErrorLine?: number;
   assembleThrows: boolean;
+  /** The lines an assemble finds a text after a `;` on. */
+  semicolons?: number[];
   /** What a failed assemble leaves in the machine. The bare-metal assembler
    *  clears the machine only on success, so a failure can keep the old one. */
   failedAssembleSnapshot: Partial<StateSnapshot>;
@@ -284,12 +286,13 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       calls.assemble.push([source, args]);
       if (cfg.assembleThrows) return Promise.reject(new Error("boom"));
       const result: AssembleResultPayload = cfg.assembleSuccess
-        ? { success: true, instruction_count: cfg.instructionCount }
+        ? { success: true, instruction_count: cfg.instructionCount, semicolons: cfg.semicolons }
         : {
             success: false,
             error: cfg.assembleError,
             error_line: cfg.assembleErrorLine,
             instruction_count: 0,
+            semicolons: cfg.semicolons,
           };
       const s = fire(cfg.assembleSuccess ? {} : cfg.failedAssembleSnapshot);
       return Promise.resolve({ result, snapshot: s });
@@ -552,6 +555,44 @@ describe("useEmulator load + snapshot application", () => {
     expect(result.current.notes[0]).toMatch(
       /^util\.s line 3 reads x9, but the puts call on util\.s line 2 overwrote it\./,
     );
+  });
+
+  it("warns once of the texts after a `;` when the editor's program is assembled", async () => {
+    const source = `${HOSTED_SOURCE}\n// ; none\nnop ; one\nnop ; two`;
+    const at = source.split("\n").length;
+    const fake = makeBackend({ semicolons: [at - 1, at] });
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      await result.current.assemble(source);
+    });
+    const said = `Line ${at - 1} and line ${at}: the text after ; is only a comment here, but code to the server. Write the comment with //.`;
+    expect(result.current.notes).toEqual([said]);
+    expect(result.current.assembleSaid).toBe(said);
+    expect(result.current.semicolons).toEqual([
+      { file: null, text: source, marks: [{ line: at - 1, column: 5, end: 10 }, { line: at, column: 5, end: 10 }] },
+    ]);
+
+    // The terminal's gcc gets the words, and leaves the editor's as they are.
+    let verdict;
+    await act(async () => {
+      verdict = await result.current.assembleForTool("nop ; one\n".repeat(at));
+    });
+    expect(verdict).toMatchObject({ success: true, note: said });
+    expect(result.current.notes).toEqual([said]);
+    expect(result.current.semicolons[0].text).toBe(source);
+
+    // A program that is refused has its warning too, and the next one has none.
+    Object.assign(fake.cfg, { assembleSuccess: false, assembleError: "no", assembleErrorLine: 1 });
+    await act(async () => {
+      expect(await result.current.assembleForTool(source)).toMatchObject({ success: false, note: said });
+      await result.current.assemble(source);
+    });
+    expect(result.current.notes).toEqual([said]);
+    Object.assign(fake.cfg, { assembleSuccess: true, semicolons: undefined });
+    await act(async () => {
+      await result.current.assemble(HOSTED_SOURCE);
+    });
+    expect([result.current.notes, result.current.assembleSaid, result.current.semicolons]).toEqual([[], null, []]);
   });
 
   it("unprints stdout down to a snapshot whose display counter moved back", async () => {

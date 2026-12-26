@@ -173,7 +173,7 @@ export interface DispatchContext {
   ): Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
   /** Assemble source text into the machine (the `gcc` step). Resolves with
    *  the assembler's verdict; errors carry the student-facing message. */
-  assembleSource(source: string): Promise<{ success: boolean; errors: string[] }>;
+  assembleSource(source: string): Promise<{ success: boolean; errors: string[]; note?: string }>;
   /** Run previously-compiled source (a `gcc` output) with argv and stdin. */
   runSource(
     source: string,
@@ -404,11 +404,12 @@ export async function dispatchCommand(
     const body = await ctx.readVfs(src);
     if (body === undefined) return { status: "err", lines: [`${cmd}: ${src}: no such file in vfs`] };
     const verdict = await ctx.assembleSource(body);
+    const note = verdict.note ? [`${src}: l${verdict.note.slice(1)}`] : [];
     if (!verdict.success) {
       const lines = verdict.errors.length
         ? verdict.errors.map((e) => `${src}: ${e}`)
         : [`${cmd}: ${src}: assembly failed`];
-      return { status: "err", lines };
+      return { status: "err", lines: [...lines, ...note] };
     }
     ctx.executables.set(outName, body);
     // The note is about gcc's -g; `as` builds no executable on the server.
@@ -416,7 +417,7 @@ export async function dispatchCommand(
     if (build && cmd === "gcc") {
       build.plain = debug ? null : ["gcc", "-g", ...args.filter((a) => !a.startsWith("-g"))].join(" ");
     }
-    return { status: "ok", lines: [] };
+    return { status: "ok", lines: note };
   }
 
   if (cmd === "./program" || cmd === "program" || cmd.startsWith("./")) {
