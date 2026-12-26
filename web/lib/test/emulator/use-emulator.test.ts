@@ -28,6 +28,7 @@ vi.mock("@/lib/emulator/emulator", () => ({
   detectHostedMode: () => Promise.resolve(true),
 }));
 
+import type { KeptFiles } from "@/lib/emulator/emulator-state";
 import {
   CONSOLE_TRIM_MARKER,
   MAX_CONSOLE_CHARS,
@@ -192,6 +193,16 @@ interface BackendCalls {
 // Like MainThreadBackend and WorkerClient, the fake fires each snapshot at the
 // listener BEFORE the call's promise resolves, so the hook has applied it by
 // the time the step and run callbacks read it.
+/** The full playground's half of the files, which hears nothing but what a test asks. */
+const keptFiles = (some: Partial<KeptFiles>): KeptFiles => ({
+  wrote: () => {},
+  refused: () => {},
+  older: () => {},
+  ended: () => {},
+  ready: async () => {},
+  ...some,
+});
+
 function makeBackend(config: Partial<BackendConfig> = {}) {
   const cfg: BackendConfig = {
     instructionCount: 5,
@@ -475,7 +486,7 @@ describe("useEmulator load + snapshot application", () => {
     const { result } = await mountLoaded(fake);
     const regs = Array.from({ length: 31 }, (_, i) => toHex(i));
     const told: unknown[] = [];
-    result.current.keptFilesRef.current = { wrote: (files) => told.push(files), ready: async () => {} };
+    result.current.keptFilesRef.current = keptFiles({ wrote: (files) => void told.push(files) });
 
     act(() => {
       fake.fire({
@@ -705,7 +716,7 @@ describe("useEmulator assemble", () => {
     for (const assemble of ["assemble", "assembleForTool"] as const) {
       let isReady = () => {};
       const ready = vi.fn(() => new Promise<void>((resolve) => (isReady = resolve)));
-      result.current.keptFilesRef.current = { wrote: () => {}, ready };
+      result.current.keptFilesRef.current = keptFiles({ ready });
       let done: Promise<unknown> = Promise.resolve();
       await act(async () => {
         done = result.current[assemble](HOSTED_SOURCE);
@@ -728,30 +739,31 @@ describe("useEmulator assemble", () => {
     }
   });
 
-  it("says which files an older moment wrote, from a loaded save or a bookmark until the next program is loaded", async () => {
+  it("says what becomes of the machine's files in the order it happens", async () => {
     const fake = makeBackend({ runDeferred: true });
     const { result } = await mountAssembled(fake);
-    const told: [string, boolean][] = [];
+    const told: string[] = [];
     result.current.keptFilesRef.current = {
-      wrote: (files, isOlder) => files.forEach(([name]) => told.push([name, isOlder])),
+      wrote: (files) => files.forEach(([name]) => told.push(`wrote ${name}`)),
+      refused: (names) => void told.push(`refused ${names.join()}`),
+      older: () => void told.push("older"),
+      ended: () => void told.push("ended"),
       ready: async () => {},
     };
     const writes = (name: string) => act(() => void fake.fire({ writtenFiles: [[name, new Uint8Array()]] }));
     writes("run");
+    act(() => void fake.fire({ refusedFiles: ["large"] }));
     await act(async () => result.current.loadState("early"));
     writes("save");
-    await act(async () => {
-      const done = result.current.assemble(HOSTED_SOURCE);
-      // What a run of the save wrote last comes while the next program is on its way.
-      fake.fire({ writtenFiles: [["last of the save", new Uint8Array()]] });
-      await done;
+    const applySeeds = vi.fn(() => {
+      expect(result.current.activity).not.toBe("restoring");
+      told.push("begins");
     });
-    writes("next run");
-
-    const applySeeds = vi.fn(() => expect(result.current.activity).not.toBe("restoring"));
     let restored: Promise<unknown> = Promise.resolve();
     await act(async () => {
       restored = result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }, applySeeds);
+      // What a run of the save wrote last comes while the next program is on its way.
+      fake.fire({ writtenFiles: [["last of the save", new Uint8Array()]] });
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect([applySeeds.mock.calls.length, fake.calls.run]).toEqual([1, [55]]);
@@ -760,19 +772,21 @@ describe("useEmulator assemble", () => {
       fake.triggerRun();
       await restored;
     });
-    writes("bookmark");
-    await act(async () => void (await result.current.assemble(HOSTED_SOURCE)));
+    await act(async () => result.current.reset());
+    // Nothing runs, so nothing misses it.
+    act(() => void fake.fire({ refusedFiles: ["large"] }));
     fake.cfg.loadStateOk = false;
     await act(async () => result.current.loadState("ghost"));
-    writes("no such save");
     expect(told).toEqual([
-      ["run", false],
-      ["save", true],
-      ["last of the save", true],
-      ["next run", false],
-      ["replay", true],
-      ["bookmark", true],
-      ["no such save", false],
+      "wrote run",
+      "refused large",
+      "older",
+      "wrote save",
+      "wrote last of the save",
+      "begins",
+      "older",
+      "wrote replay",
+      "ended",
     ]);
   });
 
@@ -780,7 +794,7 @@ describe("useEmulator assemble", () => {
     const { result } = await mountLoaded(makeBackend());
     let isReady = () => {};
     const ready = () => new Promise<void>((resolve) => (isReady = resolve));
-    result.current.keptFilesRef.current = { wrote: () => {}, ready };
+    result.current.keptFilesRef.current = keptFiles({ ready });
     await act(async () => {
       const done = result.current.assemble(HOSTED_SOURCE);
       await new Promise((resolve) => setTimeout(resolve, 20));
