@@ -1,0 +1,56 @@
+name: runner stop loop
+
+# Repeats the test of the parity runner that stops a run in the middle, on the
+# image and the setup the vitest shards have, and prints what is still there
+# when the runner did not end. For this branch only.
+on:
+  push:
+    branches: [test/runner-stop-loop]
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+
+jobs:
+  loop:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: the whole file
+            loops: "whole 90 3 0;whole 45 3 4"
+          - name: the one test
+            loops: "one 200 5 0;one 200 5 6"
+          - name: with a trace
+            loops: "traced 200 5 0;traced 100 5 6"
+          - name: other programs around it
+            loops: "gnu-out 120 5 0;gnu-in 120 5 0;sudo-ws 120 5 0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: what is installed here
+        run: |
+          uname -r; id; bash --version | head -1; sudo --version | head -1; timeout --version | head -1
+          for name in sudo sudo.ws timeout gnutimeout head tr mv chroot env nice stdbuf find unshare; do
+            echo "$name: $(readlink -f "$(command -v "$name")")"
+          done
+          dpkg -l bash sudo sudo-rs coreutils coreutils-from-uutils rust-coreutils gnu-coreutils findutils util-linux | tail -n +6 || true
+          nproc
+
+      - name: loop
+        working-directory: web
+        env:
+          LOOPS: ${{ matrix.loops }}
+        run: |
+          while read -r variant times at_once busy; do
+            node ../.github/scripts/runner-stop-loop.mjs "$variant" "$times" "$at_once" "$busy" || true
+          done < <(tr ';' '\n' <<< "$LOOPS")
