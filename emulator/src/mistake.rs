@@ -11,6 +11,7 @@ use std::borrow::Cow;
 use crate::assembler::{self, any_of, is_mnemonic, listed, SUPPORTED_MNEMONICS};
 use crate::errors::EmuError;
 use crate::frontend::directives::DIRECTIVES;
+use crate::frontend::statements::Semicolon;
 use crate::frontend::{m4, pipeline};
 use crate::hosted::HostTable;
 
@@ -165,16 +166,35 @@ const M4_WORDS: &str = "eval incr decr len index substr translit regexp patsubst
 /// The functions gcc links only when its line ends in `-lm`.
 const IN_LIBM: &str = "sqrt pow sin cos tan log log10 exp floor fabs fmod sincos";
 
+/// What builds the source an error is from: whether it does, and what became of
+/// the text after each `;`.
+type Builds = fn(&str, &HostTable) -> Result<(Result<(), EmuError>, Vec<Semicolon>), EmuError>;
+
 /// The record for the error that stopped the build of `source`.
 pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
+    let builds: Builds = if crate::detect_hosted_mode(source) {
+        |text, host| pipeline::build_hosted(text, host).map(|built| (built.image.map(drop), built.semicolons))
+    } else {
+        |text, _| assembler::build_bare(text).map(|built| (built.code.map(drop), built.semicolons))
+    };
+    explain(source, host, error, builds)
+}
+
+/// The record for the error that stopped `source` from becoming an object file.
+pub fn read_object(source: &str, host: &HostTable, error: EmuError) -> Mistake {
+    explain(source, host, error, |text, host| {
+        pipeline::build_object(text, host).map(|(object, semicolons)| (object.map(drop), semicolons))
+    })
+}
+
+fn explain(source: &str, host: &HostTable, error: EmuError, builds: Builds) -> Mistake {
     let blanked = m4::strip_block_comments(source, true).unwrap_or_else(|_| source.to_string());
-    let hosted = crate::detect_hosted_mode(source);
     let whole: Vec<&str> = blanked.lines().collect();
-    let (written, notes) = without_notes(source, &whole, hosted, host);
+    let (written, notes) = without_notes(source, &whole, builds, host);
     let mut desk = Desk {
         lines: written.iter().copied().map(Cow::from).collect(),
         in_order: !m4::uses_gnu_order_forms(source),
-        hosted,
+        builds,
         host,
         left: BUDGET,
     };
@@ -238,16 +258,12 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
 
 /// The lines without what turned out to be a comment after a `;`, which says
 /// nothing and would be found out again at every build, and which lines held one.
-fn without_notes<'a>(source: &str, lines: &[&'a str], hosted: bool, host: &HostTable) -> (Vec<&'a str>, Vec<usize>) {
+fn without_notes<'a>(source: &str, lines: &[&'a str], builds: Builds, host: &HostTable) -> (Vec<&'a str>, Vec<usize>) {
     let mut lines = lines.to_vec();
     if !source.contains(';') {
         return (lines, Vec::new());
     }
-    let told = if hosted {
-        pipeline::build_hosted(source, host).map(|built| built.semicolons)
-    } else {
-        assembler::build_bare(source).map(|built| built.semicolons)
-    };
+    let told = builds(source, host).map(|(_, semicolons)| semicolons);
     let source: Vec<&str> = source.lines().collect();
     let notes: Vec<_> = told.unwrap_or_default().into_iter().filter(|one| !one.runs).collect();
     for note in notes.iter().filter(|one| one.column > 0) {
@@ -261,7 +277,7 @@ fn without_notes<'a>(source: &str, lines: &[&'a str], hosted: bool, host: &HostT
 /// again.
 struct Desk<'a> {
     host: &'a HostTable,
-    hosted: bool,
+    builds: Builds,
     /// Whether a line can go on its own: not when m4 quotes may span lines.
     in_order: bool,
     lines: Vec<Cow<'a, str>>,
@@ -348,11 +364,7 @@ impl<'a> Desk<'a> {
             text.push('\n');
         }
         self.left = self.left.checked_sub(text.len())?;
-        Some(if self.hosted {
-            pipeline::assemble_hosted(&text, self.host).map(drop)
-        } else {
-            assembler::assemble_bare(&text).map(drop)
-        })
+        Some((self.builds)(&text, self.host).and_then(|(built, _)| built))
     }
 }
 

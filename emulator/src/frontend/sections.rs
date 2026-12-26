@@ -128,6 +128,8 @@ pub struct Common {
     /// The size, then for `.comm` the alignment.
     pub operands: Vec<Vec<Token>>,
     pub local: bool,
+    /// A `.local` above it keeps the name to its own file.
+    pub hidden: bool,
     pub original_line: usize,
 }
 
@@ -182,6 +184,8 @@ pub struct Program {
     pub symbols: HashMap<String, SymbolValue>,
     pub aliases: HashMap<String, String>,
     pub globals: HashSet<String>,
+    /// The names `.local` has kept to their file so far.
+    pub locals: HashSet<String>,
     /// Post-m4-expansion source text, kept so the linker can reconstruct
     /// each instruction's original line for the legacy encoder.
     pub expanded_source: String,
@@ -206,6 +210,7 @@ impl Program {
             symbols: HashMap::new(),
             aliases: HashMap::new(),
             globals: HashSet::new(),
+            locals: HashSet::new(),
             expanded_source: String::new(),
             written_source: String::new(),
             editor_lines: Vec::new(),

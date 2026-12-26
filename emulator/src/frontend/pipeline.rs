@@ -7,8 +7,9 @@
 //! knows keeps working. `ldr xN, =expr` is handled here because that
 //! encoder does not accept `=` in an operand.
 
-use std::cell::OnceCell;
-use std::collections::{hash_map::Entry, HashMap};
+use std::borrow::Cow;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::ops::Range;
 
 use crate::assembler::{self, Named};
@@ -114,10 +115,153 @@ pub fn build_hosted(source: &str, host: &HostTable) -> Result<Built, EmuError> {
     Ok(Built { image, semicolons, program })
 }
 
+/// What `gcc -c` makes of a source.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Object {
+    /// Each name it leaves to the linker, with the first line that asks for it:
+    /// the ones instructions and data ask for in their sections' order, and then
+    /// the ones its own names are made of.
+    pub needs: Vec<(String, usize)>,
+    /// The names it has for other files: the ones it marks global.
+    pub offers: Vec<String>,
+}
+
+/// The names nothing in an object file defines, as `(name, line)`.
+#[derive(Default)]
+struct Left {
+    /// The ones that stand as labels at the end of `.text` for now, `LENT` bytes
+    /// apart.
+    lent: Vec<String>,
+    /// What its instructions and its data ask for.
+    asked: RefCell<Vec<(String, usize)>>,
+    /// What the names it sets with `=` are made of.
+    made_of: RefCell<Vec<(String, usize)>>,
+}
+
+const LENT: usize = 16;
+
+/// Assemble one file and link nothing: every name it leaves to the linker, or
+/// the assembler's own error.
+pub fn compile(source: &str, host: &HostTable) -> Result<Object, EmuError> {
+    build_object(source, host)?.0
+}
+
+/// `compile`, and what became of the text after each `;`. One that lacks a name
+/// is a statement as far as this file goes.
+pub fn build_object(source: &str, host: &HostTable) -> Result<(Result<Object, EmuError>, Vec<Semicolon>), EmuError> {
+    let mut object = Object::default();
+    let settled = settle(m4::expand(source)?, source, &mut |program| {
+        object = make_object(program, host)?;
+        Ok(())
+    });
+    for (_, line) in &mut object.needs {
+        *line = editor_line(&settled.program.line_map, *line);
+    }
+    Ok((settled.refusal.map_or(Ok(object), Err), settled.semicolons))
+}
+
+fn make_object(program: &Expanded, host: &HostTable) -> Result<Object, Refusals> {
+    let mut program = Cow::Borrowed(program);
+    let mut made_of: Vec<(String, usize)> = Vec::new();
+    // The names in `made_of`, and then in `needs`, to list each once.
+    let mut names: HashSet<String> = HashSet::new();
+    let mut lent = Vec::new();
+    loop {
+        let prog = parse_program(&program)?;
+        let left = Left { lent: std::mem::take(&mut lent), ..Left::default() };
+        let compiled = lay_out(&prog, host, Some(&left)).and_then(|mut layout| {
+            emit(&prog, &mut layout)?;
+            Ok(offers(&prog, &layout))
+        });
+        // `SIZE = ROWS * 8` needs to know what `ROWS` is. The second time round it
+        // is a label in a file of its own, as it may be one in another file.
+        let found = left.made_of.take();
+        if made_of.is_empty() && !found.is_empty() {
+            let program = program.to_mut();
+            program.file_starts.push(program.text.split('\n').count() + 1);
+            for (name, _) in &found {
+                if names.insert(name.clone()) {
+                    program.text.push_str(&format!("\n{name}: .skip {LENT}"));
+                    lent.push(name.clone());
+                }
+            }
+            made_of = found;
+            continue;
+        }
+        // What is wrong with the label is not what is wrong with the line.
+        let of_the_line = |e: EmuError| {
+            let missing = made_of.iter().find(|(_, at)| Some(*at) == e.line());
+            missing.map_or(e, |(name, at)| no_value((*at, Fault::Undefined(name.clone()))))
+        };
+        let mut offers = compiled.map_err(|Refusals(refusals)| Refusals(refusals.into_iter().map(of_the_line).collect()))?;
+        offers.retain(|name| !names.contains(name));
+        names.clear();
+        let mut needs = left.asked.take();
+        needs.append(&mut made_of);
+        needs.retain(|(name, _)| names.insert(name.clone()));
+        return Ok(Object { needs, offers });
+    }
+}
+
+/// The global names a file defines.
+fn offers(prog: &Program, layout: &Layout) -> Vec<String> {
+    let common = prog.commons.iter().filter(|common| !common.hidden).map(|common| &common.name);
+    let has_value = |name: &str| layout.names.at(name, usize::MAX).is_some_and(|value| layout.lent(value).is_none());
+    let marked = prog.globals.iter().filter(|name| layout.label_lines.contains_key(*name) || has_value(name));
+    let mut names: Vec<String> = common.chain(marked).cloned().collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// Link a parsed program. With something after a `;` in it, a pass refuses all
 /// the lines it can tell, so that they go together (`statements`), and else
 /// the first one ends it.
 fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
+    let mut layout = lay_out(prog, host, None)?;
+    let (pool, emission) = emit(prog, &mut layout)?;
+    // A program with no instructions would assemble and then die on step 1
+    // with `unknown instruction 0x00000000`; real ld rejects it.
+    if emission.instruction_count == 0 {
+        return Err(EmuError::LinkError {
+            line: 0,
+            message: "the program has no instructions. If a comment or a \
+                      missing .text swallowed your code, put it back under \
+                      `.text`"
+                .into(),
+        }
+        .into());
+    }
+    let entry_point = resolve_entry_point(prog, &layout)?;
+
+    Ok(LinkedImage {
+        writes: emission.writes,
+        entry_point,
+        instruction_count: emission.instruction_count,
+        text_base: CODE_BASE,
+        text_end: CODE_BASE + layout.sizes[SectionKind::Text as usize],
+        symbols: layout.symbols,
+        line_map: emission.line_map,
+        // `tramp_base` is a real address even with nothing to put there;
+        // report 0 so a caller can tell "no host calls" from "trampolines
+        // start here" without consulting the name list.
+        trampoline_base: if pool.trampolines.is_empty() { 0 } else { pool.tramp_base },
+        trampoline_names: pool.trampolines,
+        data_spans: emission.data_spans,
+        on_the_line: Vec::new(),
+        functions: Vec::new(),
+    })
+}
+
+fn emit(prog: &Program, layout: &mut Layout) -> Result<(Pool, Emission), Refusals> {
+    let pool = size_literal_pool(prog, layout)?;
+    let emission = emit_image(prog, layout, &pool)?;
+    Ok((pool, emission))
+}
+
+/// Give every label its place and every name its value. An object file being
+/// made notes what it leaves to the linker in `left`.
+fn lay_out<'a>(prog: &'a Program, host: &HostTable, left: Option<&'a Left>) -> Result<Layout<'a>, Refusals> {
     check_meanings(prog)?;
     // A `.skip N` with `N = 8` further down has no size until the walk is
     // over, so the next walk takes the sizes this one ended with, as GAS goes
@@ -126,6 +270,7 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
     let mut walks = 0;
     let mut layout = loop {
         let mut layout = collect_and_place(prog, &sizes)?;
+        layout.left = left;
         seed_host_names(&mut layout, host);
         layout.finish_names();
         let settled = layout.settle().or_else(|e| layout.check_names(prog).and(Err(e.into())))?;
@@ -147,27 +292,7 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
     };
     layout.check_names(prog)?;
     layout.finish_fills()?;
-    let pool = size_literal_pool(prog, &mut layout)?;
-    let emission = emit_image(prog, &layout, &pool)?;
-    let entry_point = resolve_entry_point(prog, &layout)?;
-
-    Ok(LinkedImage {
-        writes: emission.writes,
-        entry_point,
-        instruction_count: emission.instruction_count,
-        text_base: CODE_BASE,
-        text_end: CODE_BASE + layout.sizes[SectionKind::Text as usize],
-        symbols: layout.symbols,
-        line_map: emission.line_map,
-        // `tramp_base` is a real address even with nothing to put there;
-        // report 0 so a caller can tell "no host calls" from "trampolines
-        // start here" without consulting the name list.
-        trampoline_base: if pool.trampolines.is_empty() { 0 } else { pool.tramp_base },
-        trampoline_names: pool.trampolines,
-        data_spans: emission.data_spans,
-        on_the_line: Vec::new(),
-        functions: Vec::new(),
-    })
+    Ok(layout)
 }
 
 /// Refuse the texts after a `;` that give a name another meaning than another
@@ -283,9 +408,33 @@ struct Layout<'a> {
     tails: &'a [bool],
     /// What the pass under way has refused so far.
     refused: Vec<EmuError>,
+    /// Where an object file being made notes the names it lacks.
+    left: Option<&'a Left>,
 }
 
 impl<'a> Layout<'a> {
+    /// A name that nothing in an object file defines is no error yet: it is
+    /// noted, and a 0 goes in its place.
+    fn or_left(&self, e: EmuError) -> Result<i64, EmuError> {
+        if let (Some(left), EmuError::AssemblyError { line, message }) = (self.left, &e) {
+            let asked = message.strip_prefix("undefined reference to `").and_then(|rest| rest.split_once('\''));
+            if let Some((name, _)) = asked {
+                left.asked.borrow_mut().push((name.to_string(), *line));
+                return Ok(0);
+            }
+        }
+        Err(e)
+    }
+
+    /// The missing name whose label for now a value is counted from: GAS has no
+    /// number for it.
+    fn lent(&self, (value, base): Placed) -> Option<&String> {
+        let lent = &self.left?.lent;
+        let first = self.labels.get(lent.first()?)?;
+        let into = usize::try_from(value - first.section - first.offset).ok()?;
+        lent.get(into / LENT).filter(|_| base == first.section)
+    }
+
     /// What a name stands for in an instruction on `line`: a number, or an
     /// address with the start of its section.
     fn place(&self, name: &str, line: usize) -> Option<Placed> {
@@ -375,6 +524,9 @@ impl<'a> Layout<'a> {
     /// Refuse the program for the names with no value. A size that is not
     /// settled yet can make a divisor 0, so this comes after them all.
     fn check_names(&self, prog: &Program) -> Result<(), Refusals> {
+        if let Some(left) = self.left {
+            left.made_of.borrow_mut().extend(self.names.undefined().map(|(name, line)| (name.clone(), *line)));
+        }
         // A name for one that nothing defines is most often a typo (`SIZE =
         // CUONT`), but not in the note `max = a`.
         let mut faults = self.names.faults(|line| self.is_tail(line));
@@ -961,7 +1113,7 @@ fn pool_load(
             return Err(no_literal(prog, tokens, line));
         }
         layout.no_zero_below(tokens, line).map_err(|_| no_literal(prog, tokens, line))?;
-        let value = evaluate_linked(operand, layout, pc, line)? as u64;
+        let value = evaluate_linked(operand, layout, pc, line).or_else(|e| layout.or_left(e))? as u64;
         return Ok(Some((stringify_tokens(operand), value, None)));
     }
     let Some((_, _, text)) = extract_ldr_label_load(tokens, prog) else { return Ok(None) };
@@ -969,7 +1121,8 @@ fn pool_load(
     // The label's address goes into the pool like an `ldr xN, =label`
     // constant would; the two forms share a slot when both appear.
     if let Some(name) = layout.unknown(&tokens[3..], line) {
-        return Err(assembler::undefined_label(line, &name));
+        layout.or_left(assembler::undefined_label(line, &name))?;
+        return Ok(Some((text, 0, None)));
     }
     // For its refusals: no linker can double an address.
     let placed = try_evaluate_operand(&text, pc, layout, line)?;
@@ -1065,7 +1218,17 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                     let mut bytes = Vec::with_capacity(exprs.len() * width);
                     for (i, read) in data.by_ref().take(exprs.len()).enumerate() {
                         let here = base + offset + (i * width) as u64;
-                        let value = match layout.slot_value(*read, (here as i64, base as i64), *width, *original_line) {
+                        let here = (here as i64, base as i64);
+                        let value = match layout.slot_value(*read, here, *width, *original_line) {
+                            // No linker puts an address in one byte.
+                            Err(e) if *width > 1 => layout.or_left(e).and_then(|zero| {
+                                if layout.names.can_link(*read, here, *original_line) {
+                                    return Ok(zero);
+                                }
+                                let what = crate::frontend::parser::stringify_tokens_space(&exprs[i]);
+                                let advice = "the linker adds a number to a name of another file, or takes a label of the line's own section away";
+                                Err(err(*original_line, &format!("can't resolve {what}\n{advice}")))
+                            }),
                             Ok(value) if section.kind == SectionKind::Bss && value != 0 => Err(not_in_bss(NON_ZERO_IN_BSS, *original_line)),
                             value => value,
                         };
@@ -1084,7 +1247,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                 Item::Instruction { tokens, original_line } => {
                     let pc = base + offset;
                     let encoded = encode(prog, layout, pool, section.kind, (&expanded_lines, &written_lines), &mut slots, (tokens, *original_line, pc));
-                    let (word, second) = match encoded {
+                    let (word, second) = match encoded.or_else(|e| layout.or_left(e).map(|zero| (zero as u32, None))) {
                         Err(refusal) if !prog.tails.is_empty() => {
                             refusals.push((section.kind != SectionKind::Text, refusal));
                             (0, extract_ldr_label_load(tokens, prog).map(|_| 0))
@@ -1135,19 +1298,6 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
     for (i, value) in pool_values.iter().enumerate() {
         let addr = pool_base + (i as u64) * 8;
         writes.push((addr, value.to_le_bytes().to_vec()));
-    }
-
-    // A program with no instructions would assemble and then die on step 1
-    // with `unknown instruction 0x00000000`; real ld rejects it.
-    if instruction_count == 0 {
-        return Err(EmuError::LinkError {
-            line: 0,
-            message: "the program has no instructions. If a comment or a \
-                      missing .text swallowed your code, put it back under \
-                      `.text`"
-                .into(),
-        }
-        .into());
     }
 
     Ok(Emission {
@@ -1670,6 +1820,9 @@ fn named_operand(operand: &str, prog: &Program, layout: &Layout, pc: u64, line: 
     if value.is_some_and(|(_, base)| base == 0) {
         return (!layout.knows(&tokens, line)).then_some(Named::Later);
     }
+    if let Some(name) = value.and_then(|value| layout.lent(value)) {
+        return Some(Named::Unknown(name.clone()));
+    }
     // Where a global label is, only ld says.
     let is_global = matches!(addresses[..], [label] if name_of(label).is_some_and(|name| prog.globals.contains(name)));
     Some(Named::Address(value.map(|value| if is_global { 0 } else { in_place(value, pc) as u64 })))
@@ -1898,6 +2051,9 @@ fn rewrite_operand(
         let unknown = lex(body, ln).ok().and_then(|tokens| layout.unknown(&tokens, ln));
         unknown.map_or(e, |name| assembler::undefined_symbol(ln, &name, body))
     })?;
+    if let Some(name) = value.and_then(|value| layout.lent(value)) {
+        return Err(assembler::undefined_symbol(ln, name, body));
+    }
     Ok(value.map_or(trimmed.to_string(), |value| in_place(value, pc).to_string()))
 }
 

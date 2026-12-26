@@ -37,6 +37,7 @@ export type RequestKind =
   | "deleteVfsFile"
   | "resolveLabel"
   | "m4Expand"
+  | "tryBuild"
   | "lint"
   | "clearConsole"
   | "codeBase"
@@ -80,6 +81,7 @@ export type Request =
   | (BaseRequest<"deleteVfsFile"> & { path: string })
   | (BaseRequest<"resolveLabel"> & { name: string })
   | (BaseRequest<"m4Expand"> & { source: string })
+  | (BaseRequest<"tryBuild"> & { source: string; object: boolean })
   | (BaseRequest<"lint"> & { source: string })
   | BaseRequest<"clearConsole">
   | BaseRequest<"codeBase">
@@ -124,6 +126,10 @@ export interface AssembleResultPayload {
   semicolons?: number[];
   /** Where each instruction of a line with a `;` stands (line-map.ts reads it). */
   statements?: number[];
+  /** Of an object file (`tryBuild`): each name it leaves to the linker with the
+   *  first line that asks for it, and the global names it defines. */
+  needs?: [string, number][];
+  offers?: string[];
   /** The same refusal in parts, for the editor and the messages beside it. */
   mistake?: Mistake;
 }

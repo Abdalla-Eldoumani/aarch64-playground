@@ -444,6 +444,19 @@ struct AssembleResultJs {
     /// columns its text is on, from 1 in UTF-16 units, the end left out.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     statements: Vec<u32>,
+    /// Of an object file (`frontend::pipeline::Object`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    needs: Vec<(String, usize)>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    offers: Vec<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl AssembleResultJs {
+    fn refuse(&mut self, mistake: mistake::Mistake) {
+        (self.error, self.error_line) = (Some(mistake.printed()), Some(mistake.line));
+        self.mistake = Some(mistake);
+    }
 }
 
 /// `Semicolon`s as the flat numbers the web reads.
@@ -524,6 +537,40 @@ impl Emulator {
         self.load(source, &arg_refs)
     }
 
+    /// Whether `source` builds, with the machine left as it is: as a program,
+    /// in the words of `assemble_and_load`, or as an `object` file, which leaves
+    /// the names it lacks to the linker and hands them over.
+    pub fn try_build(&self, source: &str, object: bool) -> JsValue {
+        let host = &self.cpu.host;
+        let mut result = AssembleResultJs::default();
+        let mut told = |semicolons: &[Semicolon]| result.semicolons = semicolon_numbers(semicolons);
+        let built = if object {
+            frontend::pipeline::build_object(source, host).and_then(|(object, semicolons)| {
+                told(&semicolons);
+                object.map(|object| (0, object))
+            })
+        } else if detect_hosted_mode(source) {
+            frontend::pipeline::build_hosted(source, host).and_then(|built| {
+                told(&built.semicolons);
+                built.image.map(|image| (image.instruction_count, Default::default()))
+            })
+        } else {
+            assembler::build_bare(source).and_then(|built| {
+                told(&built.semicolons);
+                built.code.map(|code| (code.len(), Default::default()))
+            })
+        };
+        match built {
+            Ok((count, object)) => {
+                (result.success, result.instruction_count) = (true, count);
+                (result.needs, result.offers) = (object.needs, object.offers);
+            }
+            Err(e) if object => result.refuse(mistake::read_object(source, host, e)),
+            Err(e) => result.refuse(mistake::read(source, host, e)),
+        }
+        serde_wasm_bindgen::to_value(&result).unwrap()
+    }
+
     /// Both load exports' one body, so a hosted change lands once.
     fn load(&mut self, source: &str, args: &[&str]) -> JsValue {
         // Each assemble replaces the line map; clear it up front so a
@@ -539,9 +586,7 @@ impl Emulator {
             self.load_bare(source, &mut result)
         };
         if let Err(e) = built {
-            let mistake = mistake::read(source, &self.cpu.host, e);
-            (result.error, result.error_line) = (Some(mistake.printed()), Some(mistake.line));
-            result.mistake = Some(mistake);
+            result.refuse(mistake::read(source, &self.cpu.host, e));
         }
         serde_wasm_bindgen::to_value(&result).unwrap()
     }

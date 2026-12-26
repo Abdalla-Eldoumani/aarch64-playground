@@ -113,6 +113,9 @@ function makeIO() {
 
 type IO = ReturnType<typeof makeIO>;
 
+/** A pane with lines that were typed before the program ran. */
+const ioWith = (...lines: string[]) => ({ ...makeIO(), typedAhead: vi.fn(() => lines.shift() ?? "") });
+
 /** The foreground surface the drive registered with the pane. */
 function foregroundOf(io: IO) {
   const fg = vi.mocked(io.setForeground).mock.calls.at(-1)?.[0];
@@ -197,6 +200,69 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.useRealTimers();
+});
+
+describe("what was typed before the program ran", () => {
+  it("is read a line at a time, each when the program asks", async () => {
+    const h = setup();
+    const { machine } = h;
+    const io = ioWith("3\r", "4\r", "ls\r");
+    machine.pushStdin = vi.fn((text: string) => {
+      machine.blocked = false;
+      // It works on the first line for a while, and ends with the second.
+      if (text === "4\n") machine.isHalted = true;
+    });
+    const session = h.drive().driveForeground(io);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(io.typedAhead).not.toHaveBeenCalled();
+    machine.blocked = true;
+    await vi.waitFor(() => expect(machine.pushStdin).toHaveBeenCalledWith("3\n"));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(machine.pushStdin).toHaveBeenCalledTimes(1);
+    machine.blocked = true;
+    await act(async () => await session);
+    expect(vi.mocked(machine.pushStdin).mock.calls).toEqual([["3\n"], ["4\n"]]);
+    // The pane showed them as they were typed, and the last one is the shell's.
+    expect(io.write.mock.calls.flat().join("")).not.toMatch(/[34]\r\n/);
+    expect(io.typedAhead()).toBe("ls\r");
+  });
+
+  it("says when the program asks, and not again for the line it has", async () => {
+    const h = setup();
+    const { machine } = h;
+    machine.pushStdin = vi.fn();
+    const io = makeIO();
+    const session = h.drive().driveForeground(io);
+    const fg = foregroundOf(io);
+    expect(fg.isAsking()).toBe(false);
+    machine.blocked = true;
+    expect(fg.isAsking()).toBe(true);
+    fg.pushInput("3");
+    expect(fg.isAsking()).toBe(true);
+    fg.pushInput("\r");
+    expect(fg.isAsking()).toBe(false);
+    machine.blocked = false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    machine.blocked = true;
+    expect(fg.isAsking()).toBe(true);
+    await halt(machine, session);
+  });
+
+  it("is a raw-mode program's keys at once, asked for or not", async () => {
+    const machine = makeMachine({ wantsTerminal: true });
+    const h = setup({}, machine);
+    const session = h.drive().driveForeground(ioWith("w\r", "q"));
+    await vi.waitFor(() => expect(vi.mocked(machine.pushStdin).mock.calls).toEqual([["w\r"], ["q"]]));
+    await halt(machine, session);
+  });
+
+  it("does not start a program that Ctrl+C ended before it ran", async () => {
+    const h = setup();
+    const io = makeIO();
+    io.setForeground.mockImplementation((fg) => fg?.cancel());
+    expect(await act(async () => await h.drive().driveForeground(io))).toBeNull();
+    expect(h.machine.run).not.toHaveBeenCalled();
+  });
 });
 
 describe("the blocked -> console jump", () => {
@@ -751,6 +817,32 @@ describe("the pane's size", () => {
     machine.isHalted = true;
     await waitFor(() => expect(h.drive().foregroundLive).toBe(false), { timeout: 2000 });
   });
+});
+
+it("a ./name program that goes on keeps its way back, until it reads its keys in raw mode", async () => {
+  const h = setup();
+  const { machine } = h;
+  const io = makeIO();
+  act(() => h.drive().registerTermIO(io));
+  const session = h.drive().driveForeground(io);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  machine.isRunning = false;
+  await act(async () => void (await session));
+  vi.mocked(machine.setSnapshotsPaused).mockClear();
+  vi.mocked(machine.setRealTime).mockClear();
+
+  machine.isRunning = true;
+  h.move("run");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(io.setForeground).toHaveBeenCalledTimes(3);
+  expect(machine.setSnapshotsPaused).not.toHaveBeenCalled();
+  machine.wantsTerminal = true;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(vi.mocked(machine.setSnapshotsPaused).mock.calls).toEqual([[true]]);
+  expect(vi.mocked(machine.setRealTime).mock.calls).toEqual([[true]]);
+  machine.isHalted = true;
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  expect(io.setForeground).toHaveBeenLastCalledWith(null);
 });
 
 describe("putting the pane back when a session ends", () => {
