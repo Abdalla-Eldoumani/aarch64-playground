@@ -457,11 +457,24 @@ describe("TerminalPane, one command at a time", () => {
     expect(pushInput).toHaveBeenCalledWith("q");
     done();
     await inTurn();
+    // The keys of a game that goes on hold nothing of gcc's back for good.
+    type("w", false);
     expect(shown()).not.toContain("a is ready");
     io!.setForeground(null);
     io!.sessionEnded!(0);
     await vi.waitFor(() => expect(shown().endsWith("a.txt\r\n$ ")).toBe(true));
     expect(shown()).toMatch(/\[exit 0\]\r\ngcc: a is ready\..*\r\n\$ ls\r\na\r\na\.txt\r\n\$ $/);
+  });
+
+  it("has half a typed line again behind the prompt, once a program the page ran is over", () => {
+    let io: TerminalProgramIO | null = null;
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(registered) => (io = registered)} />);
+    type("gcc x", false);
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => true, cancel: vi.fn(), resize: vi.fn() });
+    io!.write("printed\r\n");
+    io!.setForeground(null);
+    io!.sessionEnded!(0);
+    expect(shown().endsWith("[exit 0]\r\n$ gcc x")).toBe(true);
   });
 
   it("completes the names of what gcc made with Tab", () => {
