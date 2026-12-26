@@ -1,7 +1,13 @@
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
-import { putFilesBack, takeWrittenFiles, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
+import {
+  putFilesBack,
+  takeRefusedFiles,
+  takeWrittenFiles,
+  type FileExports,
+  type WrittenFile,
+} from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
@@ -239,6 +245,10 @@ export class EmulatorInstance {
 
   takeWrittenFiles(): WrittenFile[] {
     return takeWrittenFiles(this.inner);
+  }
+
+  takeRefusedFiles(): string[] {
+    return takeRefusedFiles(this.inner);
   }
 
   deleteVfsFile(path: string): boolean {
