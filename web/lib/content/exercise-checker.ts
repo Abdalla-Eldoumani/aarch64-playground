@@ -245,7 +245,7 @@ function hasInstruction(text: string, mnemonic: string): boolean {
 }
 
 /** `define(name, value)`, quoted or not, or `name .req value`. */
-const GIVEN_NAME = /\bdefine\(\s*`?(\w+)'?\s*,\s*`?(\w+)|^\s*(\w+)\s+\.req\s+(\w+)/gm;
+const GIVEN_NAME = /\bdefine\(\s*`?(\w+)'?\s*,\s*`?(\w+)|^[ \t]*(\w+)[ \t]+\.req[ \t]+(\w+)/gm;
 
 /** A `stp` to sp or the frame pointer, by any name `source` gives them: a frame's record, or registers saved in a frame. */
 function framePair(source: string): RegExp {
