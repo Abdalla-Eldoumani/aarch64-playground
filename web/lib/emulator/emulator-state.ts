@@ -67,8 +67,9 @@ export interface AssembleOutcome {
 
 /** What the full playground does with the files programs write. */
 export interface KeptFiles {
-  /** Told each file the program writes, as it is once written. */
-  wrote: (files: WrittenFile[]) => void;
+  /** Told each file the program writes, as it is once written. None of them
+   *  is kept when the machine `isOlder` than the files. */
+  wrote: (files: WrittenFile[], isOlder: boolean) => void;
   /** Resolves once the page holds the files the next run finds, or has
    *  waited long enough for the browser's store. */
   ready: () => Promise<void>;
@@ -252,10 +253,11 @@ export interface EmulatorState {
   setWindowSize: (cols: number, rows: number) => void;
   /** Signal end-of-input (ctrl-d): getchar sees EOF, scanf finishes. */
   closeStdin: () => void;
-  /** With `isCopy` the bytes are a copy the page held, and a machine whose
-   *  program has taken a step refuses them: the program may have written to
-   *  the file since. */
-  uploadVfsFile: (path: string, data: Uint8Array, isCopy?: boolean) => void;
+  uploadVfsFile: (path: string, data: Uint8Array) => void;
+  /** Puts copies the page held on the machine, all in one message. A machine
+   *  whose program has taken a step refuses them: the program may have written
+   *  to the files since. */
+  putFilesBack: (files: WrittenFile[]) => void;
   readVfsFile: (path: string) => Promise<Uint8Array>;
   deleteVfsFile: (path: string) => Promise<boolean>;
   resolveLabel: (name: string) => Promise<number | null>;
@@ -275,14 +277,18 @@ export interface EmulatorState {
    *  editor's assemble sets them again and loading a program clears them. */
   gdbLabels: RefObject<GdbLabels | null>;
   /** Rebuild a bookmark: assemble its source and args, queue its stdin, and
-   *  step to `stepCount`. `success` is false when the source no longer
+   *  step to `stepCount`. `applySeeds` puts its files on the machine first, as
+   *  after every assemble. `success` is false when the source no longer
    *  assembles; `stepped` is how far it got before a halt, fault, or read. */
-  restoreBookmark: (params: {
-    source: string;
-    args?: string;
-    stdin?: string;
-    stepCount: number;
-  }) => Promise<{ success: boolean; stepped: number }>;
+  restoreBookmark: (
+    params: {
+      source: string;
+      args?: string;
+      stdin?: string;
+      stepCount: number;
+    },
+    applySeeds?: () => void,
+  ) => Promise<{ success: boolean; stepped: number }>;
   clearConsole: () => void;
   /**
    * Most-recent snapshot's `(addr, len)` memory writes. Drives the
