@@ -11,11 +11,10 @@ import { wipedFault } from "@/lib/emulator/clobber-note";
 import type { EmulatorInstance } from "@/lib/emulator/emulator";
 import type { FrameNote, HiddenRunOutcome } from "@/lib/content/exercise-checker";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
-import { formatWord64 } from "@/lib/emulator/format-hex";
 import { parseLineMap, pcToSourceLineFromMap } from "@/lib/emulator/line-map";
 import { serverLast } from "@/lib/emulator/mistake";
 import { CHUNK_STEPS, yieldToEventLoop } from "@/lib/emulator/run-loop";
-import { registerUse, sharedRegisters } from "@/lib/emulator/shared-registers";
+import { sharedRegisters } from "@/lib/emulator/shared-registers";
 import { decodeFrameLayout, decodeFrames, hex, type FrameRow } from "@/lib/emulator/stack-frames";
 import type { Workspace } from "@/lib/playground/file-map";
 
@@ -121,9 +120,6 @@ const RET_MASK = 0xfffffc1f;
 /** x19 to x28, then fp: what a call must hand back as it found them. */
 const KEPT = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29];
 
-/** A register as the loader leaves it. */
-const ZERO = formatWord64(0n);
-
 /**
  * The per-call frame checks, read from the call stack the frames view draws.
  * The run stops at each function's first instruction and each ret in it, and
@@ -133,9 +129,6 @@ const ZERO = formatWord64(0n);
  * keeps x19 to x28 and fp; the stop where that call comes back to its call
  * site with sp where it began compares them. shared-registers.ts says which
  * changes the program shares. Null on a wasm build without the frames exports.
- *
- * `open` is the last stop that left a question: a call came back with a
- * register at the loader's 0 as it found it, and may have lost it all the same.
  */
 function watchFrames(machine: HeadlessMachine) {
   const start = machine.frameRows();
@@ -149,10 +142,6 @@ function watchFrames(machine: HeadlessMachine) {
   // By the code it is in, as the frames view's cards name a line.
   const functionAt = (pc: number) => layout.functions.find((fn) => fn.entry <= pc && pc < fn.end)?.name ?? hex(pc);
   const program = new Map<number, number>();
-  // Where the program starts, and the registers set there and in its other functions.
-  const first = decodeFrames(start)?.frames[0]?.entry ?? 0;
-  const setHere = new Set<number>();
-  const setInCalls = new Set<number>();
   for (const fn of layout.functions) {
     machine.setBreakpoint(fn.entry);
     // A ret stop also reads a call into code no function starts at, which gets no entry stop.
@@ -161,14 +150,10 @@ function watchFrames(machine: HeadlessMachine) {
     for (let at = 0; at + 4 <= code.byteLength; at += 4) {
       const word = words.getUint32(at, true);
       program.set(fn.entry + at, word);
-      for (const register of registerUse(word).sets) (fn.entry === first ? setHere : setInCalls).add(register);
       if (((word & RET_MASK) >>> 0) === RET) machine.setBreakpoint(fn.entry + at);
     }
   }
-  // A register that no instruction sets comes back from every call.
-  const watched = KEPT.filter((register) => setHere.has(register) || setInCalls.has(register));
-  const canLose = (register: number, entry: number) => register !== 29 && (setInCalls.has(register) || entry === first);
-  const { isShared, untouched } = sharedRegisters(layout.functions, (pc) => program.get(pc) ?? null, first);
+  const isShared = sharedRegisters(layout.functions, (pc) => program.get(pc) ?? null);
 
   const broken = new Map<string, FrameNote>();
   const shared = new Map<number, FrameNote>();
@@ -182,19 +167,20 @@ function watchFrames(machine: HeadlessMachine) {
     b !== undefined && a.entry === b.entry && a.callPc === b.callPc && a.spEntry === b.spEntry;
   let depth = callDepth(start);
   let stops = 0;
-  let open: { steps: number; pc: number } | null = null;
+  let last = { steps: 0, pc: 0 };
   return {
     goal: () => (stops < MAX_FRAME_STOPS ? { depth: depth - 1 } : undefined),
     read(steps: number) {
       if (stops === MAX_FRAME_STOPS) return;
       stops += 1;
+      const pc = machine.getPc();
+      last = { steps, pc };
       const numbers = machine.frameRows();
       const snapshot = numbers && decodeFrames(numbers);
       if (snapshot?.badReturn) stops = MAX_FRAME_STOPS;
       if (stops === MAX_FRAME_STOPS) machine.clearAllBreakpoints();
       if (!numbers || !snapshot || snapshot.badReturn) return;
       depth = callDepth(numbers);
-      const pc = machine.getPc();
       const sp = Number(machine.getSp());
       const inner = snapshot.frames.at(-1);
 
@@ -215,13 +201,9 @@ function watchFrames(machine: HeadlessMachine) {
           waiting ??= decodeFrames(machine.frames() ?? [])?.frames.reverse() ?? [];
           for (const { retAddr } of waiting) yield retAddr;
         };
-        // The first function's own call, which this one is or was made inside of; past the cap it is not drawn.
-        const outer = snapshot.frames[1] ?? row;
-        const mayBeLoaders = (register: number) => outer.index !== 1 || untouched(register, outer.callPc);
-        watched.forEach((register, i) => {
-          if (machine.getRegister(register) === kept[i]) {
-            if (kept[i] === ZERO && canLose(register, row.entry) && mayBeLoaders(register)) open = { steps, pc };
-          } else if (register === 29) add({ kind: "fpChanged", fn, line });
+        KEPT.forEach((register, i) => {
+          if (machine.getRegister(register) === kept[i]) return;
+          if (register === 29) add({ kind: "fpChanged", fn, line });
           else if (!isShared(register, row.entry, returns())) add({ kind: "callee", fn, line, register });
           else if (!shared.has(register)) shared.set(register, { kind: "callee", fn, line, register, shared: true });
         });
@@ -238,11 +220,11 @@ function watchFrames(machine: HeadlessMachine) {
       }
 
       if (inner && inner.index > 0 && pc === inner.entry && sp === inner.spEntry && (calls.at(-1)?.depth ?? 0) < depth) {
-        calls.push({ depth, row: inner, kept: watched.map((register) => machine.getRegister(register)) });
+        calls.push({ depth, row: inner, kept: KEPT.map((register) => machine.getRegister(register)) });
       }
     },
     notes: () => [...broken.values(), ...shared.values()],
-    open: () => open,
+    last: () => last,
   };
 }
 
@@ -259,11 +241,12 @@ const TELLTALES = KEPT.filter((register) => register < 29).map((register) => [re
  * `ws` holds the files `source` was joined from, for a fault that names a line.
  *
  * The loader leaves x19 to x28 at 0, where one that a function loses or puts
- * back from the wrong place looks kept. So when a run that kept every rule had
- * such a call, it is made again with a value in each of them, up to the last
- * of these calls, and its notes come first. A program that reads one it never
- * set goes another way on that second run: then the first run's notes stand.
- * The outcome is always the first run's, as the student saw it.
+ * back from the wrong place looks kept. So a run that kept every rule is made
+ * again with a value in each of them, and its notes are the ones that count.
+ * It ends at the first run's last stop: a note is only made at a stop, and a
+ * run that goes the same way makes the same ones. A program that reads one it
+ * never set goes another way on that second run: then the first run's notes
+ * stand. The outcome is always the first run's, as the student saw it.
  */
 export async function runHeadless(
   machine: HeadlessMachine,
@@ -274,14 +257,11 @@ export async function runHeadless(
   notes = false,
   ws: Workspace = { main: source, extras: [] },
 ): Promise<HiddenRunOutcome> {
-  const { outcome, open } = await runOnce(machine, source, args, stdin, files, notes, ws);
-  if (!open || !outcome.finished || outcome.error !== null || outcome.frameNotes.some((note) => !note.shared)) return outcome;
-  const again = await runOnce(machine, source, args, stdin, files, notes, ws, { registers: TELLTALES, steps: open.steps });
-  const sameWay = again.steps === open.steps && again.pc === open.pc && outcome.stdout.startsWith(again.outcome.stdout);
-  if (!sameWay) return outcome;
-  const { frameNotes } = again.outcome;
-  const later = outcome.frameNotes.filter(({ register }) => !frameNotes.some((note) => note.shared && note.register === register));
-  return { ...outcome, frameNotes: [...frameNotes, ...later] };
+  const { outcome, last } = await runOnce(machine, source, args, stdin, files, notes, ws);
+  if (!last || !outcome.finished || outcome.error !== null || outcome.frameNotes.some((note) => !note.shared)) return outcome;
+  const again = await runOnce(machine, source, args, stdin, files, notes, ws, { registers: TELLTALES, steps: last.steps });
+  const sameWay = again.last?.steps === last.steps && again.last.pc === last.pc && outcome.stdout.startsWith(again.outcome.stdout);
+  return sameWay ? { ...outcome, frameNotes: again.outcome.frameNotes } : outcome;
 }
 
 async function runOnce(
@@ -293,7 +273,7 @@ async function runOnce(
   notes: boolean,
   ws: Workspace,
   start: { registers: readonly (readonly [number, bigint])[]; steps: number } = { registers: [], steps: HEADLESS_STEP_BUDGET },
-): Promise<{ outcome: HiddenRunOutcome; steps: number; pc: number; open: { steps: number; pc: number } | null }> {
+): Promise<{ outcome: HiddenRunOutcome; last: { steps: number; pc: number } | null }> {
   const loaded = machine.assembleAndLoadWithArgs(source, args);
   if (!loaded.success) {
     const outcome: HiddenRunOutcome = {
@@ -307,7 +287,7 @@ async function runOnce(
       frameIntact: true,
       frameNotes: [],
     };
-    return { outcome, steps: 0, pc: 0, open: null };
+    return { outcome, last: null };
   }
   for (const [register, value] of start.registers) machine.setRegister(register, value);
   // The load emptied the file system.
@@ -341,7 +321,7 @@ async function runOnce(
       steps += chunk.steps_executed;
       sinceStop += chunk.steps_executed;
       const stopped = chunk.hit_breakpoint || chunk.reached || chunk.bad_return || chunk.halted || error !== null;
-      if (stopped || chunk.steps_executed < length || sinceStop >= STEPS_A_STOP) {
+      if (stopped || chunk.steps_executed < length || sinceStop >= STEPS_A_STOP || steps === start.steps) {
         watch?.read(steps);
         sinceStop = 0;
       }
@@ -355,8 +335,7 @@ async function runOnce(
   }
 
   const finished = machine.isHalted();
-  const pc = machine.getPc();
-  const returnedFromMain = finished && BigInt(pc) === returnAddress;
+  const returnedFromMain = finished && BigInt(machine.getPc()) === returnAddress;
   const outcome: HiddenRunOutcome = {
     assembleError: null,
     error: error && serverLast(wipedFault(error, errorLine, machine.takeClobberNotes(), ws)?.error ?? error),
@@ -368,7 +347,7 @@ async function runOnce(
     frameIntact: sameBytes(guardBefore, machine.getMemoryRange(guardAddress, FRAME_GUARD_BYTES)),
     frameNotes: watch?.notes() ?? [],
   };
-  return { outcome, steps, pc, open: watch?.open() ?? null };
+  return { outcome, last: watch?.last() ?? null };
 }
 
 /** What the frames view draws from, read at a frame exercise's pause. */

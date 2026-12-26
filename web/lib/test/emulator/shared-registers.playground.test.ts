@@ -47,8 +47,7 @@ function shares({ helper, before = "mov x19, 5", after = "nop", leave = "ret", o
   const wordAt = (pc: number) => (pc < start || pc >= end ? null : Buffer.from(emu.get_memory_range(pc, 4)).readInt32LE());
   const at = (label: string) => Number(emu.resolve_label(label));
   // The last return goes to the C runtime, outside the program.
-  const { isShared } = sharedRegisters(functions, wordAt, at(outer ? "outer" : "main"));
-  return isShared(19, at("helper"), [at("back"), ...(outer ? [at("outer_back")] : []), 0]);
+  return sharedRegisters(functions, wordAt)(19, at("helper"), [at("back"), ...(outer ? [at("outer_back")] : []), 0]);
 }
 
 const SETS = "mov x19, x0; add x19, x19, 1";
