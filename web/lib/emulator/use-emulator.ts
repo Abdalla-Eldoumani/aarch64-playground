@@ -123,19 +123,20 @@ export function useEmulator(start = true): EmulatorState {
   // Counts the acts that put another machine in place. An answer that was
   // asked for before the last of them comes too late, and changes nothing.
   const machineRef = useRef(0);
+  // `activity` reaches a component a render late, and a short run can be over
+  // by then: who has to be ready before one begins hears of the move itself.
+  const moveListenerRef = useRef<((by: Move) => void) | null>(null);
+  const onMove = useCallback((listener: ((by: Move) => void) | null) => {
+    moveListenerRef.current = listener;
+  }, []);
   const move = useCallback((by: Move) => {
     if (by === "replace") machineRef.current++;
     setActivity((activityRef.current = moved(activityRef.current, by)));
+    moveListenerRef.current?.(by);
   }, []);
   const watchMachine = useCallback(() => {
     const machine = machineRef.current;
     return () => machineRef.current !== machine;
-  }, []);
-  // `activity` reaches a component a render late, and a short run can be over
-  // by then: who has to be ready before one begins hears of it here.
-  const runListenerRef = useRef<(() => void) | null>(null);
-  const onRun = useCallback((listener: (() => void) | null) => {
-    runListenerRef.current = listener;
   }, []);
   // The number of the run or restore that has the machine, so one that comes
   // back after a newer one started moves nothing.
@@ -837,7 +838,6 @@ export function useEmulator(start = true): EmulatorState {
     // that is over; step clears it the same way.
     setError(null);
     move("run");
-    runListenerRef.current?.();
     const mine = ++driveRef.current;
     const isOn = () => activityRef.current === "running" && driveRef.current === mine;
     const drive = async (): Promise<string | null> => {
@@ -1172,7 +1172,7 @@ export function useEmulator(start = true): EmulatorState {
       deleteState,
       run,
       runUntil,
-      onRun,
+      onMove,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
       semicolons,
       assembleSaid,
@@ -1215,7 +1215,7 @@ export function useEmulator(start = true): EmulatorState {
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
-      deleteState, run, runUntil, onRun, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      deleteState, run, runUntil, onMove, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
