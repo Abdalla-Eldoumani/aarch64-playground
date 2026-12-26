@@ -950,7 +950,7 @@ describe("clobber notes", () => {
   // [register 9, read by an instruction (0), the call's pc, the read's pc],
   // drained by the first take. The second printf prints what the call
   // left, 0xdeadbeefdeadbeef, as a signed long.
-  it("drains one row naming the register, the reader, and both places", () => {
+  it("drains one row naming the register, the reader, and both lines", () => {
     withEmulator((emu) => {
       assemble(
         emu,
