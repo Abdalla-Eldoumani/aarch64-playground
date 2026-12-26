@@ -109,8 +109,9 @@ GNU m4 on AArch64 Linux).
 [Compare with the course server](docs/TESTING.md#compare-with-the-course-server)
 says how it is checked against that server and what the checks find. Where the
 two disagree, the server is right. These are the differences known today, with
-what to write instead where you can. A difference this list does not name is a
-bug, so please [report it](#reporting-a-problem).
+what to write instead where you can. The list is not complete. If your program
+does something else on the server and no entry here says why, please
+[report it](#reporting-a-problem).
 
 The m4 entries below are about programs the playground's m4 reads line by
 line, which is most of them. A program that goes through GNU m4's own order
@@ -128,55 +129,50 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
   here. The playground warns about each such line when you assemble. Write
   comments with `//`.
-- **A `:lo12:` load or store at an address that is not a multiple of its
-  size**, such as an 8-byte `ldr` from a label one byte past an 8-byte
-  boundary. The server's linker refuses it with `relocation truncated to fit`.
-  Put `.balign 8` before 8-byte data, or load the address with
-  `ldr x1, =label`.
+- **A load or store straight from a label at an unaligned address.** The server's
+  linker refuses two kinds with `relocation truncated to fit`: a `:lo12:` load
+  or store at an address that is not a multiple of its size, such as an 8-byte
+  `ldr` from a label one byte past an 8-byte boundary, and `ldr x19, n` with
+  `n` off a multiple of 4. The playground builds the first kind, and the second
+  when a line above loads the label's address (`ldr x9, =n`). Put `.balign 8`
+  above 8-byte data, or load the address with `ldr x1, =label`.
 - **A program with its own `_start`.** Here it runs from `main` when it has
   one and from `_start` when it does not. gcc on the server adds its own
   startup code, which has a `_start` and calls `main`, so a `.global _start`
   fails with ``multiple definition of `_start'`` and a program with no `main`
   fails with ``undefined reference to `main'``. In a program you build with
   gcc, write `.global main` and `main:`.
-- **Arithmetic on a label after `ldr x1, =`**, such as `ldr x1, =total*2` or
-  `ldr x1, =end-start` with `end` further down. The server's assembler refuses
-  both (`constant expression expected`), and `ldr x1, =SIZE*2` with `SIZE = 8`
-  further down too. Load each address, and do the arithmetic in registers; set
-  a number above the lines that use it.
-- **A distance with `.balign` in it as a shift amount**, such as
-  `lsl x0, x1, end-start` with a `.balign` between the two labels, or with
-  data and then code between them. The server's assembler does not know that
-  distance yet when it reads the line (`constant expression required`). Write
-  the number.
-- **A number of more than 32 bits for a `w` register, set below its `ldr`**,
-  such as `ldr w0, =big` above `big = 0x1ffffffff`. Here `w0` gets its low 32
-  bits. Load it into an `x` register.
-- **A load from a label off a multiple of 4, when a line above loads its
-  address**, such as `ldr x19, n` below `ldr x9, =n` with `n` 5 bytes into
-  `.data`. The server's linker refuses it (`relocation truncated to fit`), and
-  so does the playground without the line above. Put `.balign 8` above `n`.
-- **A mistake in a `.type` or `.size` line, and a `.comm` for a name the same
-  file already marks `.global` and defines.** The playground does not read the
-  first two and lets the third share the name. The server's assembler refuses
-  all three, and a `.lcomm` whose size is a name for a number below 0, which
-  the playground leaves out. Leave `.type` and `.size` out, and define each
-  name once.
+- **A number the server's assembler cannot work out at that line**, after
+  `ldr x1, =` or as a shift amount. It refuses `ldr x1, =SIZE*2` above
+  `SIZE = 8`, `ldr x1, =end-start` above `end:`, `ldr x1, =total*2` for any label
+  `total`, `ldr w0, =big` above a `big` of more than 32 bits, and
+  `lsl x0, x1, end-start` with a `.balign`, or data and then code, between the
+  two labels. All of them build here, and `w0` gets the low 32 bits of `big`.
+  Set each number above the lines that use it, and do arithmetic on addresses in
+  registers.
+- **A mistake in a `.type`, `.size`, `.comm` or `.lcomm` line.** The playground
+  does not read `.type` and `.size`, lets a `.comm` share a name that the same
+  file marks `.global` and defines, and leaves out a `.lcomm` whose size is a
+  name for a number below 0. The server's assembler refuses all of these. Leave
+  `.type` and `.size` out, and define each name once.
 - **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `log`, and the rest link
   here with no flag. On the server gcc needs `-lm` at the end of the line
   (`gcc calc.s -o calc -lm`), or the link fails with
   ``undefined reference to `pow'``.
-- **A label one file uses from another without `.global`.** The playground
-  joins a program's files into one source, so the label links here, and a
-  `define` in one file reaches the files after it. On the server each file is
-  assembled and passed through m4 on its own, so the link fails with
-  ``undefined reference to `name'``. Mark every label another file uses with
-  `.global`, and put the defines a file uses in that file.
+- **A name one file takes from another.** The playground joins a program's files
+  into one source. So a label links here without `.global`, a `define` reaches
+  the files after its own, and a number such as `SIZE = 8` reaches them all. On
+  the server each file goes through m4 and the assembler on its own: the label
+  fails with ``undefined reference to `name'``, and the other two are unknown in
+  the other files. Mark every label another file uses with `.global`, and put
+  the defines and numbers a file uses in that file.
 - **A name defined twice without quotes.** Line by line, a second
   `define(fp, x29)` replaces the first here. GNU m4 on the server expands `fp`
   before it defines it, so the second line defines `x29` instead, and m4 may
-  never finish once it meets `x29` again. To define a name again, quote it
-  (``define(`fp', x29)``) or remove it first with ``undefine(`fp')``.
+  never finish once it meets `x29` again. After `define(i_r, w19)` and
+  `define(i_r, w20)` the program builds there, but every `w19` in it becomes
+  `w20`. To define a name again, quote it (``define(`fp', x29)``) or remove it
+  first with ``undefine(`fp')``.
 - **A macro name, a backtick, or `dnl` in a `//` or `/* */` comment.** Line by
   line, the playground takes comments out before m4 reads the program, so these
   build here and do nothing special. GNU m4 on the server reads those comments
@@ -198,14 +194,12 @@ m4 on each.
 
 ### Refused here, builds on the server
 
-- **Code in `.data`, or code just after a string in `.text`.** The playground
-  refuses both (`instruction in the .data section`, `this instruction lands at
-  a misaligned address`). The server builds them, and the program dies when
-  it reaches that code: `Segmentation fault` for code in `.data`,
-  `Illegal instruction` for code after a string. Put `.text` above your code,
-  and `.balign 4` between data and code.
-- **Code in `.rodata`.** The playground refuses it; the server builds it and
-  runs it. Put code in `.text`.
+- **Code outside `.text`, or just after a string.** The playground refuses an
+  instruction in `.data` or `.rodata`, and one that lands off a multiple of 4
+  because of the bytes above it. The server builds all three. Code in `.rodata`
+  runs there. Code in `.data` ends the program with `Segmentation fault`, and
+  code after a string with `Illegal instruction` or `Bus error`. Put `.text`
+  above your code, and `.balign 4` between data and code.
 - **`adr` to a label in another section**, such as `adr x0, fmt` with `fmt`
   in `.data`. The playground places its sections too far apart for `adr`
   (`ADR/ADRP target out of +/-1MiB`). Write `ldr x0, =fmt`, or `adrp` with
@@ -225,39 +219,46 @@ m4 on each.
   loops and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`,
   `.org`, `.include`, and the rest that the
   [instruction reference](docs/instruction-reference.md#directives) does not
-  list. In the ones it takes, it refuses a value left out of a list, as in
-  `.word 1,,2` (write the 0), a number of more than 64 bits, a character with
-  no closing quote, as in `.byte 'a` (write `'a'`), a name with a `$` in it or
-  in quotes, a subsection number, as in `.text 1`, and a `.comm` or `.lcomm`
-  for a name that is already a number.
+  list. In the ones it takes, it refuses a character with no closing quote, as
+  in `.byte 'a` (write `'a'`), a name with a `$` in it or in quotes, a
+  subsection number, as in `.text 1`, and a `.comm` or `.lcomm` for a name that
+  is already a number.
+- **Lines the server builds with a warning.** The playground refuses an operand
+  left out of an expression, as in `mov w0, 1 *`, a value left out of a list, as
+  in `.word 1,,2` (the server puts 0 for both), a number of more than 64 bits,
+  and a `/*` comment left open at the end of the file. Write the whole
+  expression and every value, and close every `/*`.
 - **A label with the name of a number set above it**, such as `total:` below
   `total = 4`. On the server the lines below read the label. Give the two
   different names.
-- **An equate over a name nothing defines, when no line reads it**, such as a
-  `SIZE = CUONT` that is never used. The server's assembler says nothing. Here
+- **A number made from a name nothing defines, when no line reads it**, such as
+  a `SIZE = CUONT` that is never used. The server's assembler says nothing. Here
   it is refused, because it is most often a typo. Correct the name.
-- **A name taken from itself in an instruction**, such as `lsl x0, x1, end-end`
-  above `end:`, which the server takes. After `mov x0, gap-gap`, with `gap` a
-  distance to a label further down, a copy of `gap` can have another value
-  there. The server also takes `A == A` in a `.balign` when a line such as
-  `C = A` stands above the one that gives `A` its value. Take them out.
-- **An alignment or a size made from a name that is set further down**, in
-  `.balign`, `.p2align`, `.comm`, `.lcomm` or the size of a `.fill`. With
-  `A = s+N` above `N = 4`, `A-s` is refused here after a copy such as `C = A`,
-  and builds on the server. With `a = u`, `e = a-u+8` and `u = 4` last, the
-  second of `.balign e`, `c = e`, `.balign e` builds here, and the server
-  refuses it. From `d1 = s+n-s` above `n = 8` the server takes how far `s` is
-  from the last `.balign` or `.skip`, so it refuses `.balign d1` with `s` one
-  byte into `.data`. Set `N`, `u` and `n` first.
+- **A size, an alignment or a shift amount made from names set further down.**
+  Most of these come out the same in both places. The ones known not to:
+  - `lsl x0, x1, end-end` above `end:` builds only on the server.
+  - With `A = s+N`, `N = 4` and then `C = A`, `.balign A-s` builds only on the
+    server. So does a `.balign` with `A == A` in it after such a copy of `A`.
+    The size of a `.comm`, `.lcomm` or `.fill` goes the same way.
+  - With `a = u`, `e = a-u+8` and `u = 4` last, the second of `.balign e`,
+    `c = e`, `.balign e` builds only here.
+  - From `d1 = s+n-s` above `n = 8`, the server takes how far `s` is from the
+    last `.balign` or `.skip`. It refuses `.balign d1` when `s` is one byte into
+    `.data`, and a `.skip d1` with a fill byte can leave another number of bytes
+    there.
+  - After `mov x0, gap-gap`, with `gap` a distance to a label further down, a
+    copy of `gap` can have another value there.
+
+  Write the number, or set each name above the lines that use it.
 - **A library function the playground does not have**, such as `ungetc`. The
-  link fails here with ``undefined reference to `ungetc'``; gcc on the server
-  links it. The [instruction reference](docs/instruction-reference.md#c-library-functions)
+  playground refuses the call by name; gcc on the server links it. The
+  [instruction reference](docs/instruction-reference.md#c-library-functions)
   lists the functions the playground has.
 - **Some operands.** The playground refuses gcc's `:got:` operands (write
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
   `ldr x9, =5` and move or extend it from there), a load from a bare number
   such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
-  stops with a memory fault) or from a sum with its label last, such as
+  then stops the program) or from a sum with its label last, such as
   `ldr w0, 4+total` (write `ldr w0, total+4`), a branch to a place between two
   instructions, such as `b main+2`, and an `fmov` number written as its bits,
   such as `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server
@@ -265,27 +266,15 @@ m4 on each.
   `[x1, -1]` there (write `-1`). It also takes a lane number that is a name, as
   in `v0.s[LANE]` (write the number), and a lane after a whole arrangement, as
   in `v1.4s[0]` (write `v1.s[0]`).
-- **An operand left out of an expression**, such as `mov w0, 1 *`. The
-  server's assembler builds it with a warning and takes the missing operand
-  as 0. Write the whole expression.
-- **A `/*` comment left open at the end of the file.** The server's assembler
-  takes it with a warning. Close every `/*`.
-- **GNU m4 builtins the playground does not run**, such as `ifelse` and
-  `eval`. They work on the server. The m4 line under
-  [What it does not do](#what-it-does-not-do) says what the playground's m4
-  runs.
-- **A macro call whose arguments close on the next line**, such as
-  `jump_to(done` with its `)` on the line below. Line by line, the playground
-  refuses it (`a macro's arguments run past the end of the line`). GNU m4 on
-  the server reads on to the `)` and keeps the line break in the argument
-  unless it follows the `(` or a comma, so the program builds there when that
-  break can end a line, as after `b done`. Close the arguments on the line
-  that calls the macro: `jump_to(done)`.
-- **`divnum` as an operand, or `dnl` after an instruction.** Line by line, the
-  playground reads the word as part of the instruction and refuses it. On the
-  server GNU m4 writes 0 for `divnum`, and `dnl` deletes the rest of the line
-  and the line break, so the program builds there when the next line is blank
-  or a comment. Write the number, and put notes in `//` comments.
+- **m4 words and calls the playground's m4 does not run.** `ifelse`, `eval`,
+  `incr` and others work on the server. The m4 line under
+  [What it does not do](#what-it-does-not-do) says what runs here. Line by line,
+  the playground also refuses three things that can build there:
+  - A macro call whose arguments close on a later line, such as `jump_to(done`
+    with its `)` on the line below. Close them on the line that calls the macro.
+  - `divnum` as an operand, which is 0 there. Write the number.
+  - `dnl` after an instruction, which deletes the rest of the line and the line
+    break there. Put notes in `//` comments.
 
 ### Builds in both places, runs differently
 
@@ -310,27 +299,34 @@ m4 on each.
   last variable can also go through here and stop there, where the page may end
   sooner. Store a value before you load it, and stay inside each array and
   block.
+- **Printed text with no line break after it.** On the server `printf` and
+  `putchar` hold their text back until a line ends, or until the program ends
+  when its output goes to a file or a pipe. So a prompt with no `\n` shows after
+  what a `write` system call prints, and text still held back is lost when the
+  program crashes or exits through `svc`. Here all of it shows at once, in
+  order. Call `fflush` with 0 in `x0` before such a system call, and end the
+  program with `ret` from `main` or `bl exit`.
 - **What `main` starts with.** Past the null after the last argument, the
-  server's `argv` runs on into the environment, and `x2` to `x18` hold what
+  server's `argv` runs on into the environment, and `x2` to `x28` hold what
   the startup code left there. Here the words after the null are the
   arguments' own text, and those registers hold 0. A program that reads an
   argument it was not given may crash here and run on the server. Check
   `argc` (`x0` at `main`) before you read an argument, and set a register
   before you read it.
+- **An exit status below 0 or over 255.** The playground shows the number as
+  `main` returned it, such as `exit 300` or `exit -1`. On the server only its
+  low 8 bits are left, so `echo $?` prints 44 and 255. Return a number from 0
+  to 255.
 - **A branch to a number worked out from labels**, such as `b last-first` or
   `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. Branch to a label.
-- **A size or a number that hangs on itself**, such as a `.skip` by a distance
-  that the `.skip` is part of, a name that is made of itself until a later line
-  sets it again, or a size below 0 worked out from labels further down. Both
-  places try values until one holds, and they can stop at different ones, or
-  only one of them stops. Write the number.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
 - **A whole number in hex, binary or with a leading 0 after `.double` or
   `.float`**, such as `.double 0x10`. Here it is 16. The server's assembler
-  drops the `0x` and reads 10. Write the number in decimal.
+  drops the `0x` and reads 10, and it refuses `.double 0x1F`. Write the number
+  in decimal.
 - **`.section rodata` without its dot, or `.section .rodata # note`.** Here
   both are `.rodata`. The server's assembler makes a section named `rodata` or
   `.rodata#note`, which is never loaded, so the program reads other bytes or
@@ -353,12 +349,17 @@ m4 on each.
   at `0x600000`) and the stack starts just below `0x80000000`. On the server
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
-- **A few `scanf` conversions.** Here `scanf` stops at a long double (`%Lf`),
-  a binary number (`%b`), a string it allocates (`%ms`), the old names for a
-  wide character and string (`%C`, `%S`), a flag or a size in bits (`%'d`,
-  `%w16d`), or a numbered argument (`%1$d`), and returns how many fields it
-  read before that one. The server reads them. Read a number with `%d`,
-  `%ld`, `%x` or `%lf`, and text with `%s` or `%c`.
+- **Rare `printf` and `scanf` conversions.** Here `printf` stops the program at
+  `%a` and at a long double (`%Lf`), prints only the first letter of a wide
+  string (`%ls`), and writes `%b`, `%n`, `%m`, `%C`, `%S`, `%w16d` and `%1$d` out
+  as they stand. `scanf` stops at a long double, `%b`, a string it allocates
+  (`%ms`), `%C`, `%S`, `%'d`, `%w16d` or `%1$d`, and returns how many fields it
+  read before that one. The server takes them all. Use `%d`, `%ld`, `%x`, `%f`
+  (`%lf` in `scanf`), `%s` and `%c`.
+- **How often `qsort` calls your comparator.** It compares in an order of its
+  own here, so a comparator that prints or counts can show something else on the
+  server. The sorted array does not depend on it. Print the array after the
+  sort.
 - **Memory a program may not use.** Some stores just outside the program's data
   or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C
@@ -368,10 +369,11 @@ m4 on each.
   up to a page (4,096 bytes) before either. Past the last variable a store
   lands to the end of a page in both places, about two pages later here at
   most. In a program with a `.bss`, every store between the end of `.data` and
-  `.bss` lands here too, up to 1 MiB on. A store that lands there can break a
-  later library call on the server. A store far past the end of a `malloc`
+  `.bss` lands here too, up to 1 MiB on. A store far past the end of a `malloc`
   block lands here, up to the end of the 16 MiB heap, and stops on the server
-  once it passes the memory glibc took. The other way round, two stores stop
+  once it passes the memory glibc took. A store that lands on the server can
+  still break a later library call there: write past a block, and a later
+  `free` stops the program with `Aborted`. The other way round, two stores stop
   here and can land on the server: one more than a page before `argv`, which is
   on the stack there, and one more than a page before the first `malloc` block,
   once `printf` or `scanf` has used a pipe or a file. A system call (`svc`)
@@ -394,35 +396,42 @@ m4 on each.
   runs out of stack with `stack overflow`, where the server says
   `Segmentation fault` for all three. A word that is not an instruction, in
   `.text` or `.rodata`, stops with `unknown instruction`, where the server
-  says `Illegal instruction`.
-- **Files.** There is no `mkdir` here, and a folder you made on the server is
-  not here: for `out/scores.txt`, `openat` returns -2 and `fopen` returns 0
-  while no file is in `out`, even to create the file. Use a name with no
-  folder in it, or put a file in the folder first, in the terminal pane:
-  `cp a.txt out/a.txt`. The folders above yours (`../x.txt`), the ones anyone
-  can write to (`/tmp`, `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder
-  under `/home`, even one the server does not have, count as there; the
-  server's other folders do not. Opening a folder itself, such as `.`, returns
-  -2 here and a file descriptor on the server. A name over 255 letters opens
-  here, where the server returns -36. `/dev/null` and the server's other
-  devices are plain files here: one keeps what a program writes to it, and
-  opening it without `O_CREAT` returns -2 before that. When you `rm` or `mv` a
-  file that a program has open, its next write makes the old name again here,
-  without what was in the file; on the server the name stays gone.
-  `close` of 0, 1 or 2 returns -9 here and works on the server. In the flags
-  of `openat`, access mode 3 opens for writing here, where the server's writes
-  return -9; `O_PATH`, `O_DIRECTORY` and `O_TMPFILE` do nothing; and
-  `O_CREAT|O_EXCL` on `./` returns -21, not -17. A program that asks
-  whether its output is a terminal is told yes here, even under `> file` in the
-  terminal pane. A file the program writes itself lasts here only until the
-  next build or run (Run, `gcc`, `as`, or `./program`), which starts the
-  machine again with only your uploaded files, an example's own files, and the
-  files you made in the terminal pane with `>`, `cp` or `mv`; on the server it
-  stays.
+  says `Illegal instruction`. A `free` of a pointer `malloc` did not return, or
+  a second `free` of the same one, stops with `free(...)` and the reason, where
+  the server says `Aborted`.
+- **Files.** What a program finds and leaves differs in these ways:
+  - There is no `mkdir` here, and a folder you made on the server is not here:
+    for `out/scores.txt`, `openat` returns -2 and `fopen` returns 0 while no
+    file is in `out`, even to create the file. Use a name with no folder in it,
+    or put a file in the folder first, in the terminal pane:
+    `cp a.txt out/a.txt`.
+  - The folders above yours (`../x.txt`), the ones anyone can write to (`/tmp`,
+    `/var/tmp`, `/dev/shm`, `/run/lock`) and any folder under `/home`, even one
+    the server does not have, count as there; the server's other folders do not.
+    Opening a folder itself, such as `.`, returns -2 here and a file descriptor
+    on the server.
+  - A file the program writes itself lasts here only until the next build or run
+    (Run, `gcc`, `as`, or `./program`), which starts the machine again with only
+    your uploaded files, an example's own files, and the files you made in the
+    terminal pane with `>`, `cp` or `mv`; on the server it stays.
+  - When you `rm` or `mv` a file that a program has open, its next write makes
+    the old name again here, without what was in the file; on the server the
+    name stays gone.
+  - `/dev/null` and the server's other devices are plain files here: one keeps
+    what a program writes to it, and opening it without `O_CREAT` returns -2
+    before that. A name over 255 letters opens here, where the server returns
+    -36.
+  - `close` of 0, 1 or 2 returns -9 here and works on the server. In the flags
+    of `openat`, access mode 3 opens for writing here, where the server's writes
+    return -9; `O_PATH`, `O_DIRECTORY` and `O_TMPFILE` do nothing; and
+    `O_CREAT|O_EXCL` on `./` returns -21, not -17.
+  - A program that asks whether its output is a terminal is told yes here, even
+    under `> file` in the terminal pane.
 - **Limits.** A program that needs more than 10 million instructions without
-  sleeping stops here (the limits above list the rest), each section holds at
-  most 1 MiB, and `time` returns a fixed value, so a program that seeds `rand`
-  with `time` prints the same numbers on every run here.
+  sleeping stops here (the limits above list the rest), and each section holds
+  at most 1 MiB. `time` returns a fixed value and `getrandom` the same bytes on
+  every run, so a program that seeds `rand` with either prints the same numbers
+  each time here.
 
 ### Stepping and the terminal pane
 
@@ -434,9 +443,10 @@ m4 on each.
   or several source files (`gcc main.s clamp.s -o sensors`), which the
   server's `gcc` links. Both ignore flags such as `-O2` and `-lm`, and an `-o`
   with no space before the name (`-oname`), which builds `a.out` here and
-  `name` on the server. In the pane, build with `gcc file.s -o name`; for a
-  program in several files, add them with the **+** beside the editor's file
-  tab, which builds them together.
+  `name` on the server. An `-o` with no name after it builds `a.out` here too,
+  and the server's `gcc` refuses it. In the pane, build with
+  `gcc file.s -o name`; for a program in several files, add them with the
+  **+** beside the editor's file tab, which builds them together.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to
