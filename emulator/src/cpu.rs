@@ -798,7 +798,7 @@ impl Cpu {
     }
 
     /// Whether `addr` is one of the program's own instructions.
-    fn in_program(&self, addr: u64) -> bool {
+    pub(crate) fn in_program(&self, addr: u64) -> bool {
         self.text_end.is_some_and(|end| (CODE_BASE..end).contains(&addr))
     }
 
