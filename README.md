@@ -426,14 +426,17 @@ m4 on each.
 
 ### Stepping and the terminal pane
 
-- **`gcc -c` and `as`** build the file the way `gcc file.s -o name` does
-  instead of writing an object file, so `gcc -c helper.s` on a file with no
-  `main` is refused with the no-`main` error, where the server writes
-  `helper.o`. The pane's `gcc` takes one source file at a time, where the
-  server's takes several (`gcc main.s clamp.s -o sensors`), and it ignores
-  flags such as `-O2` and `-lm`. In the pane, build with
-  `gcc file.s -o name`; for a program in several files, add them with the
-  **+** beside the editor's file tab, which builds them together.
+- **`gcc -c`, `as`, object files, and several files.** The pane's `gcc` and
+  `as` take one `.s` file at a time and build a program from it, never an
+  object file. So `gcc -c helper.s` and `as helper.s -o helper.o` on a file
+  with no `main` are refused with the no-`main` error, where the server writes
+  `helper.o`, and neither takes object files (`gcc main.o clamp.o -o sensors`)
+  or several source files (`gcc main.s clamp.s -o sensors`), which the
+  server's `gcc` links. Both ignore flags such as `-O2` and `-lm`, and an `-o`
+  with no space before the name (`-oname`), which builds `a.out` here and
+  `name` on the server. In the pane, build with `gcc file.s -o name`; for a
+  program in several files, add them with the **+** beside the editor's file
+  tab, which builds them together.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to
