@@ -380,6 +380,10 @@ export class EmulatorInstance {
       | null;
   }
 
+  tryBuild(source: string, object: boolean): AssembleResultPayload {
+    return this.inner.try_build(source, object) as AssembleResultPayload;
+  }
+
   setBreakpoint(address: number): void {
     this.inner.set_breakpoint(address);
   }
@@ -468,6 +472,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExport
   get_vector_registers?(): string[];
   /** Optional: standalone m4 pass, present once the crate ships it. */
   m4_expand?(source: string): unknown;
+  try_build(source: string, object: boolean): unknown;
   /** Optional: external-call context for the current pc (js_name is
    *  camelCase on this one; its payload keys are not). */
   hostCallContext?(): unknown;

@@ -439,6 +439,7 @@ describe("WorkerClient protocol round-trips", () => {
     { name: "isRangeMapped", invoke: (c) => c.isRangeMapped(0x600000, 16), wire: { kind: "isRangeMapped", addr: 0x600000, len: 16 } },
     { name: "lint", invoke: (c) => c.lint("main:\n  ret"), wire: { kind: "lint", source: "main:\n  ret" } },
     { name: "m4Expand", invoke: (c) => c.m4Expand("define(a, x19)"), wire: { kind: "m4Expand", source: "define(a, x19)" } },
+    { name: "tryBuild", invoke: (c) => c.tryBuild("bl far", true), wire: { kind: "tryBuild", source: "bl far", object: true } },
     { name: "memoryMap", invoke: (c) => c.memoryMap(), wire: { kind: "memoryMap" } },
     { name: "frameLayout", invoke: (c) => c.frameLayout(), wire: { kind: "frameLayout" } },
     // A redirect: no echo, so the worker takes the silent queue.

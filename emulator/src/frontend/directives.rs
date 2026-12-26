@@ -255,6 +255,8 @@ pub(super) fn parse_directive(
                 }
                 if global {
                     prog.globals.insert(symbol);
+                } else {
+                    prog.locals.insert(symbol);
                 }
             }
         }
@@ -288,6 +290,7 @@ pub(super) fn parse_directive(
             prog.section_or_insert(SectionKind::Bss);
             prog.symbols.insert(symbol.clone(), SymbolValue::Address { section: SectionKind::Bss, offset: 0 });
             prog.commons.push(Common {
+                hidden: local || prog.locals.contains(&symbol),
                 name: symbol,
                 operands: operands.into_iter().map(<[Token]>::to_vec).collect(),
                 local,

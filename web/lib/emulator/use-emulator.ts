@@ -62,7 +62,7 @@ const loadFrameCards = () =>
     () => null,
   );
 
-const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
+export const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
   import("@/lib/emulator/semicolon-note").then(
     (m) => m.semicolonWarning(found, source, workspace),
     () => undefined,
@@ -285,6 +285,7 @@ export function useEmulator(start = true): EmulatorState {
     deleteVfsFile,
     resolveLabel,
     m4Expand,
+    tryBuild,
     saveState: saveStateToBackend,
     deleteState: deleteStateFromBackend,
   } = useBackendPassthroughs(backendRef);
@@ -589,10 +590,10 @@ export function useEmulator(start = true): EmulatorState {
       return replaceMachine(backend, () => backend.assemble(source, args))
         .then(async ({ result }): Promise<AssembleOutcome> => {
           // Few programs have a text after a `;`, so the words load with the first.
-          const warning = result.semicolons && (await semicolonWarning(result.semicolons, source, workspace));
+          const found = surfaceErrors && result.semicolons;
+          const warning = found && (await semicolonWarning(found, source, workspace));
           if (isReplaced()) return REPLACED;
-          const note = warning?.note;
-          if (surfaceErrors && warning) {
+          if (warning) {
             appendNotes([warning.note]);
             setAssembleSaid(warning.note);
             setSemicolons(warning.files);
@@ -610,7 +611,7 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine, note });
+            return fail({ success: false, error, errorLine });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
@@ -660,7 +661,8 @@ export function useEmulator(start = true): EmulatorState {
           // Not before: the assemble's answer brought what the older one wrote.
           isOlderRef.current = false;
           markProgramLoaded(true);
-          return { success: true, error: null, errorLine: null, note };
+          if (!surfaceErrors) move("build");
+          return { success: true, error: null, errorLine: null };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
           if (isReplaced()) return REPLACED;
@@ -723,7 +725,7 @@ export function useEmulator(start = true): EmulatorState {
     // Only the notes that came with the fault: none is kept for a later one.
     const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
     const text = serverLast(said ? said.error : message);
-    const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
+    const shown = line != null && line > 0 ? `${at(place(line, workspaceRef.current))}: ${text}` : text;
     setError(shown);
     if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);
     setErrorCard(said ? { error: shown, card: said.card } : null);
@@ -1217,6 +1219,8 @@ export function useEmulator(start = true): EmulatorState {
       deleteVfsFile,
       resolveLabel,
       m4Expand,
+      tryBuild,
+      watchMachine,
       setBreakpointAddress,
       clearBreakpointAddress,
       gdbLabels,
@@ -1237,7 +1241,7 @@ export function useEmulator(start = true): EmulatorState {
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
       deleteState, run, runUntil, onMove, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
-      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, putFilesBack, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
+      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, putFilesBack, readVfsFile, deleteVfsFile, resolveLabel, m4Expand, tryBuild, watchMachine,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
       clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
     ],
