@@ -138,7 +138,7 @@ interface BackendConfig {
   assembleError?: string;
   assembleErrorLine?: number;
   assembleThrows: boolean;
-  /** What a successful or refused assemble says of the text after each `;`. */
+  /** What an assemble tells of the texts after a `;`, whether it builds or not. */
   assembleTold?: Pick<AssembleResultPayload, "semicolons" | "statements">;
   /** What a failed assemble leaves in the machine. The bare-metal assembler
    *  clears the machine only on success, so a failure can keep the old one. */
@@ -558,7 +558,45 @@ describe("useEmulator load + snapshot application", () => {
     );
   });
 
-  it("says once in the console what became of the text after each `;`, and marks the statement that is next", async () => {
+  it("warns once of the texts after a `;` when the editor's program is assembled", async () => {
+    const source = `${HOSTED_SOURCE}\n// ; none\nnop ; one\nnop ; two`;
+    const at = source.split("\n").length;
+    const fake = makeBackend({ assembleTold: { semicolons: [at - 1, 5, 0, at, 5, 0] } });
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      await result.current.assemble(source);
+    });
+    const said = `Line ${at - 1} and line ${at}: the text after ; is only a comment here, but code to the server. Write the comment with //.`;
+    expect(result.current.notes).toEqual([said]);
+    expect(result.current.assembleSaid).toBe(said);
+    expect(result.current.semicolons).toEqual([
+      { file: null, text: source, marks: [at - 1, at].map((line) => ({ line, column: 5, end: 10, runs: false })) },
+    ]);
+
+    // The terminal's gcc gets the words, and leaves the editor's as they are.
+    let verdict;
+    await act(async () => {
+      verdict = await result.current.assembleForTool("nop ; one\n".repeat(at));
+    });
+    expect(verdict).toMatchObject({ success: true, note: said });
+    expect(result.current.notes).toEqual([said]);
+    expect(result.current.semicolons[0].text).toBe(source);
+
+    // A program that is refused has its warning too, and the next one has none.
+    Object.assign(fake.cfg, { assembleSuccess: false, assembleError: "no", assembleErrorLine: 1 });
+    await act(async () => {
+      expect(await result.current.assembleForTool(source)).toMatchObject({ success: false, note: said });
+      await result.current.assemble(source);
+    });
+    expect(result.current.notes).toEqual([said]);
+    Object.assign(fake.cfg, { assembleSuccess: true, assembleTold: undefined });
+    await act(async () => {
+      await result.current.assemble(HOSTED_SOURCE);
+    });
+    expect([result.current.notes, result.current.assembleSaid, result.current.semicolons]).toEqual([[], null, []]);
+  });
+
+  it("marks the statement that is next on a line that holds several", async () => {
     // Line 10 holds two instructions; line 12 has a comment after its `;`.
     const flat = [CODE_BASE, 9, CODE_BASE + 4, 10, CODE_BASE + 8, 10, CODE_BASE + 12, 12, CODE_BASE + 16, 13];
     const fake = makeBackend({
@@ -567,12 +605,6 @@ describe("useEmulator load + snapshot application", () => {
       stepResult: { pc: CODE_BASE + 8, halted: false, error: null, outcome: "advance", exitCode: null },
     });
     const { result } = await mountAssembled(fake);
-    expect(result.current.notes).toEqual([
-      expect.stringMatching(/^Line 10: the text after ; runs as another statement/),
-      expect.stringMatching(/^Line 12: the text after ; is only a comment here/),
-    ]);
-    // A screen reader gets the same words, once.
-    expect(result.current.assembleSaid).toBe(result.current.notes.join(" "));
     expect(result.current.currentSpan).toBeNull();
     const at = (pc: number) => act(() => void fake.fire({ pc: `0x${pc.toString(16).padStart(16, "0")}` }));
     at(CODE_BASE + 4);
@@ -584,15 +616,6 @@ describe("useEmulator load + snapshot application", () => {
     // While a call runs in the C library, the statement that made it.
     act(() => void fake.fire({ pc: "0x0000000000500000", externalCall: { name: "puts", callSitePc: CODE_BASE + 8, callSiteLine: 10 } }));
     expect(result.current.currentSpan).toEqual([21, 30]);
-
-    let verdict;
-    await act(async () => {
-      verdict = await result.current.assembleForTool(HOSTED_SOURCE);
-    });
-    expect(verdict).toMatchObject({ success: true, notes: [expect.stringMatching(/^Line 10: /), expect.stringMatching(/^Line 12: /)] });
-    expect(result.current.notes).toHaveLength(2);
-    act(() => result.current.reset());
-    expect([result.current.notes, result.current.assembleSaid]).toEqual([[], null]);
   });
 
   it("unprints stdout down to a snapshot whose display counter moved back", async () => {
@@ -1279,6 +1302,39 @@ describe("useEmulator stepping and running", () => {
     expect(fake.calls.run).toHaveLength(1);
   });
 
+  // A line can be on its way when a run stops for good: it is kept, and starts nothing.
+  const STOPS: Array<[string, Partial<RunResultPayload>, Partial<StateSnapshot>, number?]> = [
+    ["a breakpoint", { hit_breakpoint: true }, {}],
+    ["the line the cursor is on", { reached: true }, {}, PROLOGUE_LINE + 1],
+    ["the end of the function it steps out of", { bad_return: true }, {}],
+    ["an error", { error: "boom" }, {}],
+    ["the 1,000,000-step pause", { step_limit_reached: true }, {}],
+    ["the program's end", { halted: true }, { halted: true, exitCode: 0 }],
+  ];
+  it.each(STOPS)("starts nothing for input sent while a run stops at %s", async (_, stop, runSnapshot, line) => {
+    const fake = makeBackend({
+      runDeferred: true,
+      runSnapshot,
+      runResult: { pc: CODE_BASE, halted: false, steps_executed: 5, hit_breakpoint: false, error: null, ...stop },
+    });
+    const { result } = await mountAssembled(fake);
+    await act(async () => {
+      void (line ? result.current.runUntil(line) : result.current.run());
+    });
+    await act(async () => {
+      result.current.pushStdin("5\n", true);
+      result.current.resumeAfterInput();
+    });
+    await act(async () => fake.triggerRun());
+    await waitFor(() => expect(result.current.isRunning).toBe(false));
+    expect(result.current.activity).toBe(stop.halted ? "ended" : "stopped");
+    await act(async () => {
+      result.current.pushStdin("6\n", true);
+      result.current.resumeAfterInput();
+    });
+    expect(fake.calls.run).toHaveLength(1);
+  });
+
   it("run adds the executed step count and clears the running flag", async () => {
     const fake = makeBackend({
       runResult: { pc: CODE_BASE, halted: false, steps_executed: 7, hit_breakpoint: false, error: null },
@@ -1481,6 +1537,29 @@ describe("useEmulator stepping and running", () => {
     }
     const words = "line 40 has no instruction to stop at";
     expect(stops).toEqual([words, `${words} `, words]);
+  });
+
+  // The status line would say it a second time once the stop's words are gone.
+  it.each([
+    ["a run that reached its line", "reached line 11", (hub: ReturnType<typeof useEmulator>) => hub.runUntil(11)],
+    ["a line with no instruction", "line 40 has no instruction to stop at", (hub: ReturnType<typeof useEmulator>) => hub.runUntil(40)],
+    ["a reset", null, async (hub: ReturnType<typeof useEmulator>) => hub.reset()],
+  ])("says no more of the texts after a `;` after %s", async (_, stop, act_) => {
+    const { result } = await mountAssembled(
+      makeBackend({
+        assembleTold: { semicolons: [1, 0, 0] },
+        runResult: { pc: CODE_BASE + 8, halted: false, steps_executed: 2, hit_breakpoint: false, error: null, reached: true },
+        runSnapshot: { pc: toHex(CODE_BASE + 8) },
+      }),
+    );
+    expect(result.current.assembleSaid).toMatch(/^Line 1: the text after ;/);
+    expect(result.current.semicolons[0].marks).toHaveLength(1);
+    await act(async () => {
+      await act_(result.current);
+    });
+    expect([result.current.stopReason, result.current.assembleSaid]).toEqual([stop, null]);
+    // A stop leaves the marks, and a reset takes them too.
+    expect(result.current.semicolons).toHaveLength(stop ? 1 : 0);
   });
 
   // Each press here lands on the count the stop was recorded at, and none of
@@ -1887,6 +1966,24 @@ describe("useEmulator real-time sleeps", () => {
     // The run ended the usual way: its steps landed on the counter.
     expect(result.current.stepCount).toBe(5 * asked);
     expect(result.current.isRunning).toBe(false);
+  });
+
+  it("input sent inside a sleep neither cuts it short nor starts a second drive", async () => {
+    const { result, called, answered, advance } = await paced(() => SLEEP, 3, () => 1);
+    act(() => {
+      result.current.run();
+    });
+    await advance(90);
+    while (answered.length < called.length) await advance(1);
+    const asked = called.length;
+    act(() => {
+      result.current.pushStdin("w");
+      result.current.resumeAfterInput();
+    });
+    await advance(500);
+    expect(called.length - asked).toBeGreaterThanOrEqual(27);
+    expect(called.length - asked).toBeLessThanOrEqual(33);
+    expect(called[asked] - answered[asked - 1]).toBeGreaterThan(TICK - 5);
   });
 
   it("a run pressed again inside the paused run's sleep drives alone", async () => {
@@ -2685,6 +2782,89 @@ describe("useEmulator replay + bookmarks", () => {
     expect(fake.calls.pushStdin).toEqual(["in"]);
     expect(fake.calls.step).toBe(2);
     await waitFor(() => expect(result.current.stepCount).toBe(2));
+  });
+
+  // A machine that runs to the count a run is given, unless it stops before.
+  function makeRunner(stop: Partial<RunResultPayload> = {}) {
+    const fake = makeBackend();
+    fake.backend.runUntilBreak = (steps, until) => {
+      fake.calls.run.push(steps);
+      fake.calls.until.push(until);
+      const runResult = { pc: CODE_BASE, halted: false, steps_executed: steps, hit_breakpoint: false, error: null, ...stop };
+      return Promise.resolve({ runResult, snapshot: fake.fire({ halted: runResult.halted }) });
+    };
+    return fake;
+  }
+
+  it("restoreBookmark goes to its last five steps in one run, past breakpoints and sleeps", async () => {
+    const fake = makeRunner();
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      const verdict = await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 705 });
+      expect(verdict).toEqual({ success: true, stepped: 705 });
+    });
+    expect(fake.calls).toMatchObject({ run: [700], until: [{ through: true }], step: 5, stepBack: 0 });
+    expect(result.current.stepCount).toBe(705);
+    expect(result.current.replayFrames.map((stop) => stop.stepCount)).toEqual([705]);
+  });
+
+  it.each([
+    ["its end", { halted: true, steps_executed: 7 }, 7, 2],
+    // A machine that makes no progress says so without a halt.
+    ["an error", { error: "no progress", steps_executed: 1 }, 1, 1],
+  ])("restoreBookmark goes no further than %s, and takes the last steps again", async (_, stop, stepped, again) => {
+    const fake = makeRunner(stop);
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      const verdict = await result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 });
+      expect(verdict).toEqual({ success: true, stepped });
+    });
+    expect(fake.calls).toMatchObject({ run: [55], stepBack: again, step: again });
+    expect(result.current.stepCount).toBe(stepped);
+  });
+
+  it("restoreBookmark takes no step more on a machine that was replaced while it took one back", async () => {
+    for (const replace of [
+      (hub: ReturnType<typeof useEmulator>) => void hub.reset(),
+      (hub: ReturnType<typeof useEmulator>) => void hub.assemble(HOSTED_SOURCE),
+    ]) {
+      const fake = makeRunner({ halted: true, steps_executed: 7 });
+      const { result, unmount } = await mountLoaded(fake);
+      const settled = vi.fn();
+      const { stepBack } = fake.backend;
+      fake.backend.stepBack = () => {
+        queueMicrotask(() => replace(result.current));
+        return stepBack();
+      };
+      await act(async () => {
+        void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }).then(settled);
+      });
+      expect(fake.calls).toMatchObject({ run: [55], step: 0, stepBack: 1 });
+      expect(result.current).toMatchObject({ stepCount: 0, activity: "idle", replayFrames: [] });
+      expect(settled).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it("restoreBookmark says how far it came when Pause stops it", async () => {
+    const fake = makeRunner();
+    const { result } = await mountLoaded(fake);
+    let comeBack = () => {};
+    fake.backend.runUntilBreak = () =>
+      new Promise((resolve) => {
+        const runResult = { pc: CODE_BASE, halted: false, steps_executed: 400, hit_breakpoint: false, error: null };
+        comeBack = () => resolve({ runResult, snapshot: fake.fire() });
+      });
+    let verdict: unknown;
+    await act(async () => {
+      void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 1_000 }).then((v) => (verdict = v));
+    });
+    expect(result.current).toMatchObject({ activity: "restoring", isRunning: true });
+    act(() => result.current.pause());
+    await act(async () => comeBack());
+    expect(verdict).toEqual({ success: true, stepped: 400 });
+    expect(result.current).toMatchObject({ activity: "paused", isRunning: false, stepCount: 400 });
+    expect(fake.calls).toMatchObject({ step: 0, stepBack: 0, pause: 1 });
   });
 
   it("restoreBookmark stops early when a failed assemble blocks stepping", async () => {

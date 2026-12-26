@@ -193,6 +193,48 @@ describe("runChunked", () => {
     expect(bad.state.calls).toBe(1);
   });
 
+  it("goes through breakpoints and sleeps to the step count, and stops for the rest", async () => {
+    let clock = 0;
+    const slow = () => (clock += 20);
+    const through = { ...options(), through: true, now: slow };
+    const all = fakeHost({
+      chunk: (call) => ({ steps_executed: 7, ...(call % 2 ? { hit_breakpoint: true } : { sleep_ms: 40 }) }),
+    });
+    expect((await runChunked(all.host, 70, through)).steps_executed).toBe(70);
+    expect(all.state.calls).toBe(10);
+
+    for (const stop of [{ halted: true }, { error: "bus error" }]) {
+      const { host, state } = fakeHost({ chunk: (call) => (call === 3 ? { sleep_ms: 40, ...stop } : { sleep_ms: 40 }) });
+      expect(await runChunked(host, 1_000_000, through)).toMatchObject(stop);
+      expect(state.calls).toBe(3);
+    }
+    const waits = fakeHost({ chunk: () => ({ hit_breakpoint: true }) });
+    waits.state.blocked = true;
+    await runChunked(waits.host, 1_000_000, through);
+    expect(waits.state.calls).toBe(1);
+    const paused = fakeHost({ chunk: () => ({ sleep_ms: 40 }) });
+    await runChunked(paused.host, 1_000_000, { ...options(() => void (paused.state.paused = true)), through: true, now: slow });
+    expect(paused.state.calls).toBe(1);
+  });
+
+  it("takes one turn for every ten milliseconds on the way through sleeps", async () => {
+    // A millisecond for each chunk; a turn costs the page thirty.
+    let clock = 0;
+    let turns = 0;
+    const { host, state } = fakeHost({ chunk: () => ({ steps_executed: 1, sleep_ms: 40 }) });
+    await runChunked(host, 100, {
+      ...options(() => {
+        turns++;
+        clock += 30;
+      }),
+      through: true,
+      now: () => clock++,
+    });
+    expect(state.calls).toBe(100);
+    expect(turns).toBeGreaterThanOrEqual(8);
+    expect(turns).toBeLessThanOrEqual(12);
+  });
+
   it("paces heartbeats without pacing the chunks", async () => {
     // A worker's heartbeat is a postMessage, worth sending less often; the
     // chunks themselves must not slow down with it.

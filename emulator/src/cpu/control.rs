@@ -19,7 +19,7 @@ impl Cpu {
         let astray = self.frames.bad_return().step;
         let work_start = self.mem.host_work();
         let mut steps: u32 = 0;
-        let (mut reached, mut bad_return, mut worked) = (false, false, false);
+        let (mut reached, mut bad_return, mut handed_back) = (false, false, false);
 
         while steps < max_steps && !self.halted && !self.blocked {
             let pc = self.regs.read_pc();
@@ -56,14 +56,12 @@ impl Cpu {
             // `take_pending_sleep_ns`). Breaking on the OUTCOME rather
             // than on the pending flag means a runner that ignores the
             // pause still makes progress on the next call.
-            if matches!(result.outcome, StepOutcome::Sleeping(_)) {
-                break;
-            }
+            handed_back = matches!(result.outcome, StepOutcome::Sleeping(_));
             // One library call can walk megabytes in a single step, so a
             // step count alone does not bound how long this call holds the
             // host from reading Pause and Reset.
-            worked = self.mem.host_work().saturating_sub(work_start) >= MAX_HOST_WORK_PER_RUN;
-            if worked {
+            handed_back |= self.mem.host_work().saturating_sub(work_start) >= MAX_HOST_WORK_PER_RUN;
+            if handed_back {
                 break;
             }
         }
@@ -74,10 +72,11 @@ impl Cpu {
         let landed = reached && until.range.is_some() && self.breakpoints.contains(&pc);
         // Both backends drive a run as a series of max_steps chunks, and the
         // first-step resume exemption above would silently skip a breakpoint
-        // sitting exactly on a chunk boundary. If the budget (not a halt or
-        // a stall) ended this call while PC rests on a breakpoint, report the
-        // hit now, before the next chunk's first step would step past it.
-        let at_cap = (steps >= max_steps || worked) && !self.halted && !self.blocked && !reached && !bad_return;
+        // sitting exactly on a chunk boundary. If the budget or a sleep (not
+        // a halt or a stall) ended this call while PC rests on a breakpoint,
+        // report the hit now, before the next chunk's first step would step
+        // past it.
+        let at_cap = (steps >= max_steps || handed_back) && !self.halted && !self.blocked && !reached && !bad_return;
         Ok(RunResult {
             pc,
             halted: self.halted,

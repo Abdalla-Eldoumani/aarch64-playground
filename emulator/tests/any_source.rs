@@ -17,6 +17,7 @@ use aarch64_emulator::frames::layout::frame_layout;
 use aarch64_emulator::frontend::lint::lint;
 use aarch64_emulator::frontend::directives::DIRECTIVES;
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
+
 use aarch64_emulator::hosted::STUBS;
 
 const SEED: u64 = 0x0A64_D0DE_5EED_0002;
@@ -212,6 +213,7 @@ fn check_mistake(text: &str, mistake: &Mistake) {
 fn one_source(text: &str) {
     let mut cpu = Cpu::new();
     lint(text);
+
     check_source(text, &cpu.host);
     match assemble_hosted(text, &cpu.host) {
         Ok(image) => {

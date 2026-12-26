@@ -3,9 +3,9 @@
  * (emulator/src/frontend/statements.rs): what follows one is another
  * statement when it assembles, and a comment to the end of the line when it
  * does not. Only the assembler can say which, since `; b done` turns on
- * whether the program has a `done:`. So the editor goes by its answer, which
- * comes with the lint (`commentStarts`), and everything that reads a line
- * without one goes by the text's shape, which is wrong only where a name is.
+ * whether the program has a `done:`. The editor goes by its answer once there
+ * is one (lib/emulator/semicolon-note.ts). Until then, and for every other
+ * reader of a line, the text's shape says, which is wrong only where a name is.
  */
 
 import { ARM64_MNEMONIC_NAMES } from "@/lib/asm/mnemonics";
@@ -58,23 +58,3 @@ function splitOperands(text: string): string[] {
   return operands.map((operand) => operand.trim());
 }
 
-/** What the assembler found after a `;` (a row of the lint, or of an assemble). */
-export interface Semicolon {
-  line: number;
-  /** The `;`'s column, from 1, or 0 when a macro wrote it. */
-  column: number;
-  /** Whether more statements follow it, or a comment does. */
-  runs: boolean;
-}
-
-/** For each line the assembler has read a `;` on, the column of the one that
- *  opens a comment, or Infinity for none. A row whose `;` has moved since is
- *  left out: `lines` are as they stand, and the rows as they were a moment ago. */
-export function commentStarts(rows: readonly object[], lines: readonly string[]): Map<number, number> {
-  const starts = new Map<number, number>();
-  for (const { line, column, runs } of rows.filter((row): row is Semicolon => "runs" in row)) {
-    if (lines[line - 1]?.[column - 1] !== ";") continue;
-    starts.set(line, Math.min(starts.get(line) ?? Infinity, runs ? Infinity : column));
-  }
-  return starts;
-}

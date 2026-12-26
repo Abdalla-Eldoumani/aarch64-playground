@@ -56,9 +56,9 @@ function classifyWord(word: string, statement: string): TokenKind {
 /** Tokenize one line of A64 source. `commentIn` is set where a line starts, or
  *  ends, inside a block comment: to the first word of the statement the comment
  *  is in, or to "" when it comes before one. `commentStart` is the column of the
- *  `;` that opens a comment as the assembler has it (`commentStarts`); without
- *  one the shape of the text after each `;` says. A non-arm64 caller renders
- *  plain text instead. */
+ *  `;` that opens a comment as the assembler has it, or Infinity for none;
+ *  without it the shape of the text after each `;` says. A non-arm64 caller
+ *  renders plain text instead. */
 export function tokenizeLine(
   line: string,
   commentIn?: string,
@@ -101,32 +101,15 @@ export function tokenizeLine(
   return { tokens, commentIn: open && statement };
 }
 
-/** Tokenize consecutive lines, a block comment carried from one to the next.
- *  `starts` is `commentStarts` of the program, and `first` the first line's
- *  number in it. */
-export function tokenizeLines(
-  lines: readonly string[],
-  commentIn?: string,
-  starts?: ReadonlyMap<number, number>,
-  first = 1,
-): Token[][] {
-  return lines.map((line, i) => {
-    const result = tokenizeLine(line, commentIn, starts?.get(first + i));
+/** Tokenize consecutive lines, a block comment carried from one to the next. */
+export function tokenizeLines(lines: readonly string[], commentIn?: string): Token[][] {
+  return lines.map((line) => {
+    const result = tokenizeLine(line, commentIn);
     commentIn = result.commentIn;
     return result.tokens;
   });
 }
 
-/** The lines the assembler's answer (`commentStarts`) colours another way than
- *  their shape does, for an editor that has coloured each by its shape. */
-export function recoloured(lines: readonly string[], starts: ReadonlyMap<number, number>): [line: number, tokens: Token[]][] {
-  if (starts.size === 0) return [];
-  const [told, guessed] = [starts, undefined].map((by) => tokenizeLines(lines, undefined, by));
-  return told.flatMap((tokens, i): [number, Token[]][] => {
-    const same = tokens.length === guessed[i].length && tokens.every(({ kind }, j) => kind === guessed[i][j].kind);
-    return same ? [] : [[i + 1, tokens]];
-  });
-}
 
 /** Per-kind Tailwind classes; colors read the per-theme `--syntax-*` tokens. */
 export const KIND_CLASS: Record<TokenKind, string> = {

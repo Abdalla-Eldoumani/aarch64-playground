@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { Semicolon } from "@/lib/asm/statements";
+import type { Activity, Move } from "@/lib/emulator/activity";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
@@ -7,6 +7,7 @@ import type { StatementSpan } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import type { Mistake } from "@/lib/emulator/mistake";
 import type { ReplayFrame } from "@/lib/emulator/replay";
+import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import type { Workspace } from "@/lib/playground/file-map";
 import type { ExternalCall } from "@/lib/worker/protocol";
@@ -49,9 +50,8 @@ export interface FrameCheckRow {
   names: string[];
 }
 
-/** One advisory lint row: a worded warning, a frame check finding, or what
- *  came of the text after a `;`. */
-export type LintWarning = AssemblyError | FrameCheckRow | Semicolon;
+/** One advisory lint row: a worded warning, or a frame check finding. */
+export type LintWarning = AssemblyError | FrameCheckRow;
 
 /** The direct verdict of one assemble attempt, returned to tool callers
  *  (the terminal's gcc) so they never read error state that has not
@@ -61,8 +61,8 @@ export interface AssembleOutcome {
   /** The refusal as a terminal prints it, the server's words first. */
   error: string | null;
   errorLine: number | null;
-  /** What became of the text after each `;`, in words. */
-  notes?: string[];
+  /** The warning for the texts after a `;`, whether it builds or not. */
+  note?: string;
 }
 
 export interface EmulatorState {
@@ -80,6 +80,8 @@ export interface EmulatorState {
   nzcv: number;
   changedRegs: Set<number>;
   changedFpRegs: Set<number>;
+  /** What the machine is doing. `isRunning` and `blocked` are read off it. */
+  activity: Activity;
   isRunning: boolean;
   /** True while an assemble is in flight. The FIRST assemble also fetches
    *  and compiles the wasm inside the worker, which can take visible time
@@ -147,6 +149,7 @@ export interface EmulatorState {
   /** Plain-language notes about the run, shown under the output: today, a
    *  caller-saved register read after a library call overwrote it. */
   notes: string[];
+  /** The program stands at a read, whether or not its input lets it go on. */
   blocked: boolean;
   /** True once the running program put the terminal in raw mode; the
    *  terminal pane takes over I/O and the console stays quiet. */
@@ -187,10 +190,14 @@ export interface EmulatorState {
    *  when there is nothing to say; a stop that is the program's own bug lands
    *  in `error`. */
   runUntil: (target: StepTarget, lines?: number) => Promise<string | null>;
+  /** The listener hears of each move of `activity` at once: of a run before the machine does. */
+  onMove: (listener: ((by: Move) => void) | null) => void;
   /** Why the last step over, step out or run to cursor stopped, until the
    *  machine moves again. */
   stopReason: string | null;
-  /** What the last assemble said in the console, for a screen reader. */
+  /** The texts after a `;` in each file of the last assemble. */
+  semicolons: FileMarks[];
+  /** What the last assemble noted in the console, for a screen reader. */
   assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
@@ -220,9 +227,9 @@ export interface EmulatorState {
    *  100 KiB): the machine drops input once a read consumes it, and a bug
    *  report needs what the program was given. */
   stdinGiven: () => string;
-  /** Continue a run that stopped at a read once the console answers it. A
-   *  step that reached a read waits for the next step instead, and the
-   *  terminal resumes its own sessions. */
+  /** Go on with a run whose read has its input: whoever answers a waiting
+   *  program asks for it. A step that reached a read waits for the next step
+   *  instead, and input sent while a run is on needs no asking. */
   resumeAfterInput: () => void;
   /** Pause/resume the step-back snapshot ring (terminal sessions). */
   setSnapshotsPaused: (paused: boolean) => void;

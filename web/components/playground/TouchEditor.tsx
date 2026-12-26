@@ -1,25 +1,24 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
-import type { LintWarning } from "@/lib/emulator/emulator-state";
 import type { StatementSpan } from "@/lib/emulator/line-map";
+import { marksNow, type FileMarks } from "@/lib/emulator/semicolon-note";
 import { KIND_CLASS, tokenizeLine, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
 import { toggleLineComment } from "@/lib/asm/line-comment";
-import { commentStarts } from "@/lib/asm/statements";
 
 export interface TouchEditorProps {
   value: string;
   onChange: (value: string) => void;
   currentLine: number | null;
+  currentLineInCall?: boolean;
   /** As Editor's prop of the same name. */
   currentSpan?: StatementSpan | null;
-  currentLineInCall?: boolean;
   breakpoints: Set<number>;
   onToggleBreakpoint: (line: number) => void;
   assemblyErrors: AssemblyError[];
-  /** Read for what the assembler made of the text after each `;`. */
-  lintWarnings?: LintWarning[];
+  /** As Editor's prop of the same name, for the colours of a line. */
+  semicolons?: FileMarks;
   onDrop: (e: React.DragEvent) => void;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   readOnly?: boolean;
@@ -100,12 +99,12 @@ export function TouchEditor({
   value,
   onChange,
   currentLine,
-  currentSpan = null,
   currentLineInCall = false,
+  currentSpan = null,
   breakpoints,
   onToggleBreakpoint,
   assemblyErrors,
-  lintWarnings = [],
+  semicolons,
   onDrop,
   onCursorChange,
   readOnly = false,
@@ -139,6 +138,12 @@ export function TouchEditor({
   const lines = value.split("\n");
   const lineCount = Math.max(1, lines.length);
   const errorLines = new Set(assemblyErrors.map((e) => e.line));
+  // The lines the assembler read another way than their shape says.
+  const readAs = useMemo(() => {
+    const marks = semicolons?.marks.filter((mark) => mark.tokens) ?? [];
+    if (!semicolons || marks.length === 0) return undefined;
+    return new Map(marksNow({ ...semicolons, marks }, value).map(({ line, tokens }) => [line, tokens]));
+  }, [semicolons, value]);
   const first = Math.max(0, Math.floor(scrollTop / LINE_H) - OVERSCAN);
   const rows = Math.max(0, Math.min(WINDOW_ROWS, lineCount - first));
 
@@ -317,14 +322,12 @@ export function TouchEditor({
             paddingTop: `${first * LINE_H}px`,
           }}
         >
-          {tokenizeLines(
-            lines.slice(first, first + rows),
-            commentAfter(lines.slice(0, first)),
-            commentStarts(lintWarnings, lines),
-            first + 1,
-          ).map((tokens, row) => (
+          {tokenizeLines(lines.slice(first, first + rows), commentAfter(lines.slice(0, first))).map((tokens, row) => (
             <div key={first + row} className="h-6">
-              {cutAt(tokens, (first + row + 1 === currentLine && currentSpan) || [0, 0]).map((token, i) => (
+              {cutAt(
+                readAs?.get(first + row + 1) ?? tokens,
+                (first + row + 1 === currentLine && currentSpan) || [0, 0],
+              ).map((token, i) => (
                 <span key={i} className={`${KIND_CLASS[token.kind]}${token.next ? NEXT_STATEMENT : ""}`}>
                   {token.text}
                 </span>

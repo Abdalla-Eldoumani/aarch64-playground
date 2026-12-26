@@ -138,11 +138,11 @@ fn encode_lines(source: &str, all: bool) -> Result<Vec<(usize, u32)>, Refusals> 
             }
             // GAS rejects a redefined label, except at the same place; a
             // last-wins insert sends branches to whichever copy comes later.
-            if labels.get(&name).is_some_and(|at| *at != instr_count * 4) {
+            let at = instr_count * 4;
+            if labels.insert(name, at).is_some_and(|other| other != at) {
                 let first = lines.iter().position(|line| split_label(line).0 == Some(label));
-                return Err(defined_twice(index + 1, &name, first.map_or(0, |at| at + 1)).into());
+                return Err(defined_twice(index + 1, label, first.map_or(0, |at| at + 1)).into());
             }
-            labels.insert(name, instr_count * 4);
         }
         // A same-line `label: instr` still carries an instruction.
         if !rest.is_empty() {

@@ -929,10 +929,10 @@ describe("the text after a `;`", () => {
     });
   });
 
-  it("comes with the lint, and from a program that is refused for another line", () => {
+  it("comes from a program that is refused for another line too", () => {
     withEmulator((emu) => {
-      const rows = emu.lint_source(`${SOURCE}\nad x0, x0, 1`) as object[];
-      expect(rows).toEqual(TOLD.map(([line, column, runs]) => ({ line, column, runs })));
+      const result = emu.assemble_and_load(`${SOURCE}\nad x0, x0, 1`) as { success: boolean; semicolons: number[] };
+      expect([result.success, result.semicolons]).toEqual([false, TOLD.flat().map(Number)]);
     });
   });
 

@@ -41,7 +41,9 @@ const fake = vi.hoisted(() => {
     createContextKey: () => ({ set: vi.fn() }),
     onMouseDown: vi.fn(),
     onDidDispose: vi.fn(),
-    deltaDecorations: vi.fn((_old: string[], next: { range: object; options: { className?: string; inlineClassName?: string } }[]) => next.map((_, i) => `d${i}`)),
+    deltaDecorations: vi.fn(
+      (_old: string[], _next: { range: { args: number[] }; options: { className?: string; inlineClassName?: string } }[]) => [] as string[],
+    ),
     layout: vi.fn(),
     revealLine: vi.fn(),
     revealLineInCenter: vi.fn(),
@@ -192,41 +194,50 @@ describe("Editor lint markers", () => {
     );
   });
 
-  it("marks the text after a `;`, and colours it as the assembler read it", async () => {
+  it("marks a text after a `;` as a warning, and no longer once its line is mended", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
-    const value = "main: nop ; ret // it ends\n  nop ; b done\n  nop ; ret ; the end";
-    const rows = [{ line: 1, column: 11, runs: true }, { line: 2, column: 7, runs: false }];
-    const both = [{ line: 3, column: 7, runs: true }, { line: 3, column: 13, runs: false }];
-    const { rerender } = render(<Editor {...base} value={value} lintWarnings={rows} />);
-    await waitFor(() =>
-      expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(fake.model, "lint", [
-        expect.objectContaining({ severity: 2, startLineNumber: 1, startColumn: 11, endColumn: 16, message: expect.stringMatching(/runs as another statement/) }),
-        expect.objectContaining({ severity: 4, startLineNumber: 2, startColumn: 7, message: expect.stringMatching(/only a comment here/) }),
-      ]),
-    );
-    const colours = () =>
-      fake.editor.deltaDecorations.mock.calls.at(-1)![1].filter(({ options }) => options.inlineClassName?.startsWith("read-as-"));
-    // Only the second line's shape says something else than the assembler.
-    expect(colours().map(({ options }) => options.inlineClassName)).toEqual(["read-as-text", "read-as-keyword", "read-as-text", "read-as-comment"]);
-    expect(colours().at(-1)!.range).toMatchObject({ args: [2, 7, 2, 15] });
-
-    // Each mark ends where its text does, so no place on the line has two.
-    rerender(<Editor {...base} value={value} lintWarnings={[rows[0], ...both]} />);
-    expect(colours()).toEqual([]);
-    expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(fake.model, "lint", [
-      expect.objectContaining({ startLineNumber: 1 }),
-      expect.objectContaining({ severity: 2, startLineNumber: 3, startColumn: 7, endColumn: 12 }),
-      expect.objectContaining({ severity: 4, startLineNumber: 3, startColumn: 13 }),
-    ]);
+    const value = "main: nop ; one // two\n  nop ; three";
+    const marks = [{ line: 1, column: 11, end: 16, runs: false }, { line: 2, column: 7, end: 14, runs: false }];
+    const props = { ...base, lintWarnings: [], semicolons: { file: null, text: value, marks } };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const mark = (startLineNumber: number, startColumn: number, endColumn: number) => ({
+      severity: 4,
+      message: "The text after `;` is only a comment here, but code to the server. Write the comment with `//`.",
+      startLineNumber,
+      startColumn,
+      endLineNumber: startLineNumber,
+      endColumn,
+    });
+    const shown = () => expect(fake.monaco.editor.setModelMarkers);
+    // The marks are there once Monaco is.
+    await waitFor(() => shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(1, 11, 16), mark(2, 7, 14)]));
+    rerender(<Editor {...props} value={"new:\nmain: nop // one // two\n  nop ; three"} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(3, 7, 14)]);
+    // The next assemble found none.
+    rerender(<Editor {...props} value={value} semicolons={undefined} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", []);
   });
 
-  it("hands a phone's editor the answer and the next statement too", () => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 375 });
+  it("marks what runs for the student to know, and colours a line as the assembler read it", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
     const value = "main: nop ; ret\n  nop ; b done";
-    const { container } = render(<Editor {...base} value={value} lintWarnings={[{ line: 2, column: 7, runs: false }]} currentLine={1} currentSpan={[13, 16]} />);
-    const spans = (row: number) => [...container.querySelectorAll("pre > div")[row].querySelectorAll("span")];
-    expect(spans(1).at(-1)!.textContent).toBe("; b done");
-    expect(spans(0).filter((span) => span.className.includes("--amber")).map((span) => span.textContent)).toEqual(["ret"]);
+    const tokens = [{ text: "  nop ", kind: "text" as const }, { text: "; b done", kind: "comment" as const }];
+    const marks = [{ line: 1, column: 11, end: 16, runs: true }, { line: 2, column: 7, end: 15, runs: false, tokens }];
+    const props = { ...base, lintWarnings: [], semicolons: { file: null, text: value, marks } };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    await waitFor(() =>
+      expect(fake.monaco.editor.setModelMarkers).toHaveBeenLastCalledWith(fake.model, "semicolon", [
+        expect.objectContaining({ severity: 2, startLineNumber: 1, endColumn: 16, message: expect.stringMatching(/^The text after `;` runs as another statement/) }),
+        expect.objectContaining({ severity: 4, startLineNumber: 2, message: expect.stringMatching(/only a comment here/) }),
+      ]),
+    );
+    const drawn = () => fake.editor.deltaDecorations.mock.calls.at(-1)![1].map(({ range, options }) => [options.inlineClassName, ...range.args]);
+    expect(drawn()).toEqual([["read-as-text", 2, 1, 2, 7], ["read-as-comment", 2, 7, 2, 15]]);
+    // It goes with its line, and is gone once that is edited.
+    rerender(<Editor {...props} value={`\n${value}`} />);
+    expect(drawn()).toEqual([["read-as-text", 3, 1, 3, 7], ["read-as-comment", 3, 7, 3, 15]]);
+    rerender(<Editor {...props} value={value.replace("b done", "nop")} />);
+    expect(drawn()).toEqual([]);
   });
 
   it("marks the statement that is next on a line that holds several", async () => {
@@ -240,6 +251,45 @@ describe("Editor lint markers", () => {
     expect(next()).toMatchObject({ args: [1, 13, 1, 16] });
     rerender(<Editor {...props} />);
     expect(next()).toBeUndefined();
+  });
+
+  it("hands a phone's editor what the assembler read and the next statement too", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 375 });
+    const value = "main: nop ; ret\n  nop ; b done";
+    const tokens = [{ text: "  nop ", kind: "text" as const }, { text: "; b done", kind: "comment" as const }];
+    const semicolons = { file: null, text: value, marks: [{ line: 2, column: 7, end: 15, runs: false, tokens }] };
+    const { container } = render(<Editor {...base} value={value} semicolons={semicolons} currentLine={1} currentSpan={[13, 16]} />);
+    const spans = (row: number) => [...container.querySelectorAll("pre > div")[row].querySelectorAll("span")];
+    expect(spans(1).at(-1)!.textContent).toBe("; b done");
+    expect(spans(0).filter((span) => span.className.includes("--amber")).map((span) => span.textContent)).toEqual(["ret"]);
+  });
+
+  it("puts the error first where the `;` is the word at fault", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "add w0, w0; w2\nnop ; one";
+    const marks = [{ line: 1, column: 11, end: 15, runs: false }, { line: 2, column: 5, end: 10, runs: false }];
+    // The mistake counts its line in all files, the error in this one.
+    const mistake = { line: 7, column: 11, length: 1, what: "A `;` ends the statement: a comma goes there." };
+    const props = { ...base, semicolons: { file: "sum.s", text: value, marks }, assemblyErrors: [{ line: 1, message: mistake.what, mistake }] };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const markers = () =>
+      fake.monaco.editor.setModelMarkers.mock.calls
+        .findLast(([, owner]) => owner === "semicolon")?.[2]
+        .map((mark: { startLineNumber: number; startColumn: number }) => [mark.startLineNumber, mark.startColumn]);
+    // Monaco shows a marker's card above the error's, so the text after this `;` has none.
+    await waitFor(() => expect(markers()).toEqual([[2, 5]]));
+    const drawn = () =>
+      (fake.editor.deltaDecorations.mock.calls.at(-1)![1] as unknown as {
+        range: { args: number[] };
+        options: { className: string; hoverMessage: { value: string } };
+      }[]).map(({ range, options }) => [options.className, ...range.args, options.hoverMessage.value.slice(0, 18)]);
+    // The `;` itself is left to the error.
+    expect(drawn()).toEqual([["squiggly-warning", 1, 12, 1, 15, "The text after `;`"]]);
+    // It moves with its line, as the markers do, and is gone once that is mended.
+    rerender(<Editor {...props} value={`ret\n${value}`} />);
+    expect([markers(), drawn()]).toEqual([[[3, 5]], [["squiggly-warning", 2, 12, 2, 15, "The text after `;`"]]]);
+    rerender(<Editor {...props} value={value.replace("; w2", ", w2")} />);
+    expect([markers(), drawn()]).toEqual([[[2, 5]], []]);
   });
 
   it("words a frame check finding into a warning on its line", async () => {

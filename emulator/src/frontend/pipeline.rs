@@ -408,10 +408,10 @@ impl<'a> Layout<'a> {
         self.tails.get(line.wrapping_sub(1)) == Some(&true)
     }
 
-    /// Give a name an address. A name has one in the whole program, which GAS
-    /// takes twice in one place.
+    /// Give a name an address. A name has one in the whole program, and GAS
+    /// takes it twice in one place.
     fn define(&mut self, name: &str, place: Place, line: usize) -> Result<(), EmuError> {
-        if self.labels.get(name) == Some(&place) {
+        if self.labels.insert(name.to_string(), place) == Some(place) {
             return Ok(());
         }
         if let Some(&other) = self.label_lines.get(name) {
@@ -423,7 +423,6 @@ impl<'a> Layout<'a> {
         }
         self.label_lines.insert(name.to_string(), line);
         self.symbols.insert(name.to_string(), (place.section + place.offset) as u64);
-        self.labels.insert(name.to_string(), place);
         self.names.define(name, place, line);
         Ok(())
     }

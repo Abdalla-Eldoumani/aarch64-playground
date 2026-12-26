@@ -3,7 +3,7 @@
 // Monaco runs (components/test/playground/monaco-setup.colours.test.tsx).
 
 import { describe, expect, it } from "vitest";
-import { KIND_CLASS, recoloured, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
+import { KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
 import { REFERENCE_INSTRUCTIONS } from "@/lib/content/reference-data";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
 
@@ -190,15 +190,9 @@ describe("what the assembler answered for a line", () => {
     expect(tokenizeLine("nop ; seven", undefined, Infinity).tokens.map((t) => t.kind)).not.toContain("comment");
   });
 
-  it("changes the colours of the lines where the two differ, and of no other", () => {
-    const lines = ["nop ; the count", LINE, "nop ; ret", "two */ nop ; b done"];
-    const starts = new Map([[1, 5], [2, 5], [3, Infinity], [4, 12]]);
-    expect(recoloured(lines, starts).map(([line, tokens]) => [line, tokens.at(-1)])).toEqual([
-      [2, { text: "; b done ; mov w0, 7", kind: "comment" }],
-      [4, { text: "; b done", kind: "comment" }],
-    ]);
-    expect(recoloured(["/* one", ...lines.slice(3)], new Map([[2, 12]]))[0][1][0]).toEqual({ text: "two */", kind: "comment" });
-    expect(recoloured(lines, new Map())).toEqual([]);
+  it("counts its column past a comment that opened on a line above", () => {
+    const { tokens } = tokenizeLine("two */ nop ; b done", "", 12);
+    expect(tokens.map(({ text, kind }) => [text, kind])).toEqual([["two */", "comment"], [" ", "text"], ["nop", "keyword"], [" ", "text"], ["; b done", "comment"]]);
   });
 });
 

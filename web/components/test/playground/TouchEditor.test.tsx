@@ -6,7 +6,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { cloneElement } from "react";
 import { TouchEditor, type TouchEditorProps } from "@/components/playground/TouchEditor";
 import { KIND_CLASS } from "@/lib/asm/highlight-arm64";
-import type { AssemblyError, LintWarning } from "@/lib/emulator/emulator-state";
+import type { AssemblyError } from "@/lib/emulator/emulator-state";
+import type { FileMarks } from "@/lib/emulator/semicolon-note";
 
 afterEach(cleanup);
 
@@ -22,8 +23,15 @@ const editorOf = (lines: string[], currentLine: number | null = null, errors: As
   />
 );
 
-function drawnAt(lines: string[], line: number, lintWarnings: LintWarning[] = []): { text: string; classes: string[] } {
-  const { container } = render(cloneElement(editorOf(lines), { lintWarnings }));
+/** What the assembler told of a file whose `line` ends in a comment of that `text`. */
+const readAsComment = (lines: string[], line: number, text: string): FileMarks => {
+  const column = lines[line - 1].length - text.length + 1;
+  const tokens = [{ text: lines[line - 1].slice(0, column - 1), kind: "text" as const }, { text, kind: "comment" as const }];
+  return { file: null, text: lines.join("\n"), marks: [{ line, column, end: column + text.length, runs: false, tokens }] };
+};
+
+function drawnAt(lines: string[], line: number, semicolons?: FileMarks): { text: string; classes: string[] } {
+  const { container } = render(cloneElement(editorOf(lines), { semicolons }));
   const box = screen.getByLabelText("assembly source");
   box.scrollTop = line * 24;
   fireEvent.scroll(box);
@@ -89,9 +97,13 @@ it("colours the text after a `;` as the assembler read it, and marks the stateme
   const comment = (row: number) => spans(row).filter((span) => span.className === KIND_CLASS.comment).map((span) => span.textContent);
   expect(comment(1)).toEqual([]);
 
-  rerender(editor({ lintWarnings: [{ line: 1, column: 16, runs: true }, { line: 2, column: 13, runs: false }] }));
+  const semicolons = readAsComment(lines, 2, "; b done");
+  rerender(editor({ semicolons }));
   expect(comment(0)).toEqual([]);
   expect(comment(1)).toEqual(["; b done"]);
+  // An edited line is read by its shape again.
+  rerender(editor({ semicolons, value: `${lines.join("\n")}s` }));
+  expect(comment(1)).toEqual([]);
 
   rerender(editor({ currentLine: 1, currentSpan: [18, 27] }));
   const next = spans(0).filter((span) => span.className.includes("--amber"));
@@ -101,7 +113,7 @@ it("colours the text after a `;` as the assembler read it, and marks the stateme
 
 it("colours that text far down a program too", () => {
   const lines = FILE.with(499, "        nop ; b done");
-  const { text, classes } = drawnAt(lines, 500, [{ line: 500, column: 13, runs: false }]);
+  const { text, classes } = drawnAt(lines, 500, readAsComment(lines, 500, "; b done"));
   expect(text).toBe(lines[499]);
   expect(classes.at(-1)).toBe(KIND_CLASS.comment);
 });

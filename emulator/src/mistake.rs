@@ -416,6 +416,8 @@ fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
                     // m4 leaves what follows a second comma alone, unless quotes hold it.
                     let quoted = body.trim_start().starts_with('`');
                     let body = if quoted { unquoted(body) } else { m4::split_args(body)[0].trim_end() };
+                    // With a blank before the comma m4 has another name.
+                    let body = if name.ends_with([' ', '\t']) { "" } else { body };
                     let kind = if assembler::is_register(body) { Kind::Register } else { Kind::Macro };
                     add(unquoted(name), kind, body);
                 }
@@ -780,7 +782,8 @@ impl<'a> Reader<'a> {
     fn cut_off(&mut self) -> Option<String> {
         let rest = from(self.raw, self.code.len()).trim_start().strip_prefix(';')?;
         let end = (self.code.len(), self.code.len());
-        if self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
+        // m4 reads on in a `define`, whose own words say what is wrong.
+        if self.statement().starts_with("define(") || self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
             return None;
         }
         let at = self.raw.len() - rest.len();
@@ -788,14 +791,20 @@ impl<'a> Reader<'a> {
         Some("A `;` ends the statement: a comma goes there".to_string())
     }
 
-    /// A name whose `define` puts nothing in its place: `define(i_r,, w19)`.
+    /// A name whose `define` puts nothing in its place: `define(i_r,, w19)` or
+    /// `define(i_r , w19)`.
     fn empty_name(&mut self) -> Option<String> {
         let nothing = |name: &&Name| {
             name.kind == Kind::Macro && name.body.is_empty() && name.line < self.line && self.find(name.text).is_some()
         };
         let &Name { text, line, .. } = self.names.iter().find(nothing)?;
         self.mark = self.find(text);
-        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes as in `define({text}, w19)`"))
+        // What follows the comma, up to the `)`, when that is one text.
+        let (_, value) = m4::strip_comment(self.written[line - 1]).split_once(',')?;
+        let value = value.trim_end().trim_start_matches(any_of(" \t,"));
+        let one = !value.contains(',') && value.bytes().any(|c| c.is_ascii_alphanumeric());
+        let example = if one { format!(" as in `define({text}, {value}`,") } else { String::new() };
+        Some(format!("`{text}` stands for nothing: look at its `define` on line {line}, which goes{example} with one comma and no blank before it"))
     }
 
     /// `mov x0, eval(16 + 8)`: a word of m4 that the server's m4 knows.

@@ -91,6 +91,8 @@ export function useActiveFile({
     () => diagnosticsForFile(lintWarnings, source, extraFiles, activeFile),
     [lintWarnings, source, extraFiles, activeFile],
   );
+  const activeName = isMain ? null : extraFiles[activeFile]?.name;
+  const activeSemicolons = emu.semicolons.find(({ file }) => file === activeName);
   const activeCurrentLine = useMemo(() => {
     if (emu.currentLine == null) return null;
     const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
@@ -165,6 +167,7 @@ export function useActiveFile({
     decodeSource,
     activeErrors,
     activeLint,
+    activeSemicolons,
     activeCurrentLine,
     executing,
     activeBreakpoints,

@@ -220,7 +220,7 @@ pub fn expand(source: &str) -> Result<Expanded, EmuError> {
 
 /// `# 1 "helper.s"`, which cpp writes where a file starts. The site joins a
 /// program's files with one above each file after the first.
-fn starts_file(line: &str) -> bool {
+pub(super) fn starts_file(line: &str) -> bool {
     line.strip_prefix("# 1 \"").and_then(|name| name.strip_suffix('"')).is_some_and(|name| !name.contains('"'))
 }
 
@@ -1019,9 +1019,7 @@ fn diagnose_define(trimmed: &str, raw: &str) -> String {
         // Reporting a missing `)` there names a character that is sitting
         // right there in the editor.
         if comment_inside_define_body(raw) {
-            return "the `//` opens a comment inside the `define`, so the line ends before the `)`: put the comment \
-                    after the `)`"
-                .to_string();
+            return "the line ends at the `//` here, before the `)` of the `define`: put the comment after the `)`".to_string();
         }
         return NOT_CLOSED.to_string();
     };
@@ -1069,9 +1067,11 @@ fn parse_define(trimmed: &str) -> Option<(String, String, &str)> {
     let (name, body) = split_top_level_comma(inside)?;
     // GNU m4 ignores arguments past the body, with a warning.
     let body = split_top_level_comma(body).map_or(body, |(body, _)| body);
-    let name = name.trim().to_string();
+    // m4 leaves out only the blanks before an argument, so `define(i_r , w19)`
+    // names an `i_r ` that no line can use.
+    let name = name.trim_start().to_string();
     let body = body.trim().to_string();
-    if name.is_empty() || !is_valid_ident(&name) {
+    if !is_valid_ident(name.trim_end()) {
         return None;
     }
     Some((name, body, after))
@@ -1137,7 +1137,7 @@ fn parse_quoted_define<'a>(lines: &[&'a str], line_num: usize) -> Result<(String
                         }
                         kept.push_str(strip_comment(part));
                     }
-                    return Ok((name.trim_end().to_string(), kept, used + 1, after));
+                    return Ok((name.clone(), kept, used + 1, after));
                 }
                 ',' if parens == 0 => {
                     args.push(String::new());
@@ -1468,7 +1468,7 @@ mod tests {
         // the parens cuts the line off and the error would claim the
         // closing `)` is missing while it sits right there in the editor.
         let err = expand("define(NL, 10 // newline)\n").unwrap_err().to_string();
-        assert!(err.contains("the `//` opens a comment inside the `define`"), "message was: {err}");
+        assert!(err.contains("the line ends at the `//` here, before the `)` of the `define`"), "message was: {err}");
         assert!(!err.contains("is not closed"), "message was: {err}");
         // A genuinely unbalanced define still gets the structural message.
         let err = expand("define(NL, 10\n").unwrap_err().to_string();
@@ -2121,6 +2121,18 @@ mod tests {
     fn two_aliases_substitute_on_the_same_line() {
         let r = exp("define(fp, x29)\ndefine(lr, x30)\nstp fp, lr, [sp, -16]!\n");
         assert_eq!(r.text, "\n\nstp x29, x30, [sp, -16]!");
+    }
+
+    #[test]
+    fn a_blank_before_the_comma_makes_another_name() {
+        // GNU m4 1.4.19: no line can use `i_r `, and an `i_r` beside it stays.
+        for define in ["define(i_r , w19)", "define(i_r\t, w19)", "define(`i_r' , w19)", "define(i_r , `w19')"] {
+            assert_eq!(exp(&format!("{define}\nmov i_r, 1\n")).text, "\nmov i_r, 1", "{define}");
+            assert_eq!(exp(&format!("define(i_r, w20)\n{define}\nmov i_r, 1\n")).text, "\n\nmov w20, 1", "{define}");
+        }
+        for define in ["define( i_r, w19)", "define(i_r,w19 )", "define(i_r,  w19)"] {
+            assert_eq!(exp(&format!("{define}\nmov i_r, 1\n")).text, "\nmov w19, 1", "{define}");
+        }
     }
 
     #[test]

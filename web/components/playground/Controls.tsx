@@ -33,7 +33,7 @@ interface ControlsProps {
   onRunUntil?: (goal: StepGoal) => void;
   /** Why the last of those stopped, until the machine moves again. */
   stopReason?: string | null;
-  /** What the console says of an assemble, said here for a screen reader. */
+  /** What an assemble noted in the console, said here for a screen reader. */
   assembleSaid?: string | null;
   onRun: () => void;
   onPause: () => void;

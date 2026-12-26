@@ -35,6 +35,9 @@ follows the terminal modes a real tty would apply:
 - A program that puts the terminal in raw mode (termios, like the snake
   game, the calculator, or deadzone) receives every byte as typed, with
   no echo: it draws its own screen.
+- While you debug such a program, the pane has it whenever it runs or waits
+  for a key, after **step over** or `gdb ni` as after **run**. The prompt is
+  back once it stops, at a breakpoint or at the end of the step.
 - Ctrl+C stops the program and returns the prompt.
 
 Seven examples (snake, the data structures visualizer, calc, temp-convert,
@@ -63,14 +66,17 @@ gcc lab5.s -o lab5        # assemble
 | --- | --- |
 | `m4 <file>` | Run the m4 pass over a VFS file and print the expansion. |
 | `m4 <file> > out` | Same, captured into a VFS file. |
-| `gcc <file.s> -o name` | Assemble a VFS source into an executable named `name` (default `a.out`). |
+| `gcc <file.s> -o name` | Assemble a VFS source into an executable named `name` (default `a.out`). `-o ./name` builds the same one. |
 | `as <file.s> -o name` | Alias for `gcc`. |
 
 `gcc` rejects `.asm` inputs and points you at the `m4` pass first, exactly
 like the real toolchain would choke on unexpanded macros. A failed
 assemble prints the assembler's own error with its line number in the
 terminal, and leaves the editor's error markers alone: the build belongs
-to the terminal's file, not whatever the editor happens to show. Other gcc
+to the terminal's file, not whatever the editor happens to show. Under its
+own errors, or alone when the file builds, `gcc` warns about the lines with a
+text after a `;`, which is a comment here and code to the server's assembler;
+`m4` keeps those texts in what it writes, and leaves the comments out. Other gcc
 flags are accepted and ignored, except that gdb-lite notes whether the last
 build had `-g` (see `gdb n` below); there is no C compiler here, only the
 assembler. Executables live for the session and are re-assembled on each

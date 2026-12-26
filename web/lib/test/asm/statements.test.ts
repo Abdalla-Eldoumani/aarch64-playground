@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { tokenizeLines } from "@/lib/asm/highlight-arm64";
-import { commentStarts, readsAsStatement } from "@/lib/asm/statements";
+import { tokenizeLine, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
+import { readsAsStatement } from "@/lib/asm/statements";
 
 describe("readsAsStatement", () => {
   it.each([
@@ -24,24 +24,30 @@ describe("readsAsStatement", () => {
   });
 
   // The programs the assembler is held to, each with what the course tools
-  // make of it (emulator/tests/semicolons.rs says how to read them).
+  // make of it (emulator/tests/statements.rs says how to read them).
   it("draws no text that runs as a comment, but for a line m4 changes", () => {
     const { Emulator } = createRequire(import.meta.url)(
       path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
     ) as typeof import("@/lib/wasm-node/aarch64_emulator");
     const emu = new Emulator();
-    const table = readFileSync(path.join(process.cwd(), "../emulator/tests/semicolons.txt"), "utf8");
-    const comments = (lines: string[], starts?: ReadonlyMap<number, number>) =>
-      tokenizeLines(lines, undefined, starts).map((tokens) => tokens.filter(({ kind }) => kind === "comment").map(({ text }) => text).join(""));
+    const table = readFileSync(path.join(process.cwd(), "../emulator/tests/statements.txt"), "utf8");
+    const comment = (tokens: Token[]) => tokens.filter(({ kind }) => kind === "comment").map(({ text }) => text).join("");
     const hidden: string[] = [];
     let asked = 0;
     for (const program of table.replace(/\r\n/g, "\n").split("\n\n")) {
       const under = (mark: string) => program.split("\n").filter((l) => l.startsWith(mark)).map((l) => l.slice(2));
       const lines = [...under("m "), ".data", ...under("d "), ".text", ".global main", "main:", ...under("| "), "ret", "helper: ret"];
-      const starts = commentStarts(emu.lint_source(lines.join("\n")) as object[], lines);
-      asked += starts.size;
-      const [told, guessed] = [comments(lines, starts), comments(lines)];
-      hidden.push(...guessed.filter((comment, i) => comment.length > told[i].length));
+      const { semicolons: rows = [] } = emu.assemble_and_load(lines.join("\n")) as { semicolons?: number[] };
+      const guesses = tokenizeLines(lines).map(comment);
+      for (let i = 0; i < rows.length; i += 3) {
+        const [line, column, runs] = rows.slice(i, i + 3);
+        // A line's comment has a row of its own, behind the one of what runs.
+        if (column === 0 || (runs && rows[i + 3] === line)) continue;
+        asked++;
+        const inside = tokenizeLines(lines.slice(0, line - 1)).at(-1)?.at(-1)?.text.startsWith("/*") ? "" : undefined;
+        const told = comment(tokenizeLine(lines[line - 1], inside, runs ? Infinity : column).tokens);
+        if (guesses[line - 1].length > told.length) hidden.push(guesses[line - 1]);
+      }
     }
     emu.free();
     expect(asked).toBeGreaterThan(200);
@@ -50,25 +56,3 @@ describe("readsAsStatement", () => {
   });
 });
 
-describe("commentStarts", () => {
-  const LINES = ["nop ; mov x0, 1 ; the count", "nop ; ret", "nop ; twice(w0) // a macro with a `;` in it"];
-
-  it("gives a line's comment the column of its `;`, and Infinity to one with none", () => {
-    const rows = [
-      { line: 1, column: 5, runs: true },
-      { line: 1, column: 17, runs: false },
-      { line: 2, column: 5, runs: true },
-      { line: 3, column: 0, runs: false },
-      { line: 1, message: "a warning of the lint" },
-    ];
-    expect([...commentStarts(rows, LINES)]).toEqual([
-      [1, 17],
-      [2, Infinity],
-    ]);
-  });
-
-  it("leaves out a row whose line has changed since", () => {
-    expect(commentStarts([{ line: 2, column: 5, runs: false }], ["", ...LINES]).get(2)).toBe(5);
-    expect(commentStarts([{ line: 1, column: 5, runs: false }, { line: 9, column: 5, runs: true }], ["", ...LINES]).size).toBe(0);
-  });
-});

@@ -232,6 +232,28 @@ describe("the emulator worker", () => {
     }
   });
 
+  it.each([
+    ["stops at the first breakpoint or sleep", { depth: 0 }, 1],
+    ["goes through both to its count for a bookmark", { through: true }, 6],
+  ])("a run %s", async (_name, until, chunks) => {
+    const proto = wasm.FakeEmulator.prototype as unknown as Record<string, unknown>;
+    let calls = 0;
+    proto.run_to = () => ({
+      pc: 0x400010n,
+      halted: false,
+      steps_executed: 7,
+      ...(++calls % 2 ? { hit_breakpoint: true } : { sleep_ms: 40 }),
+    });
+    try {
+      await send({ id: 1, kind: "assemble", source: "ret", args: [] });
+      const reply = await send({ id: 2, kind: "runUntilBreak", maxSteps: 42, until });
+      const { runResult } = reply.value as { runResult: { steps_executed: number } };
+      expect([calls, runResult.steps_executed]).toEqual([chunks, 7 * chunks]);
+    } finally {
+      delete proto.run_to;
+    }
+  });
+
   it("sets real time on a wasm build that has it, and answers ok on one that predates it", async () => {
     await send({ id: 1, kind: "assemble", source: "ret", args: [] });
     expect(await send({ id: 2, kind: "setRealTime", on: true })).toMatchObject({ kind: "ok", value: null });

@@ -33,7 +33,8 @@ msg_len = . - msg - 1
   length of string `msg` minus its null terminator, wherever `msg_len` is
   used later.
 
-Comments strip before substitution: `//` to end of line.
+Comments strip before substitution: `//` to end of line. A `;` starts no
+comment on the servers, so never write one with it.
 
 These rules reject `ifdef`, `ifelse`, `forloop`, and `dnl` with a clear
 error rather than silently ignoring them, and a backtick outside a `define`

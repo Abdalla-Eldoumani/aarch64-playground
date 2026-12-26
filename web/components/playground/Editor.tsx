@@ -5,11 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
-import { wordLint, type LintMark } from "@/lib/emulator/frame-check";
+import { wordLint } from "@/lib/emulator/frame-check";
 import type { StatementSpan } from "@/lib/emulator/line-map";
+import { marksNow, RUNS, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
-import { recoloured, tokenizeLine } from "@/lib/asm/highlight-arm64";
-import { commentStarts } from "@/lib/asm/statements";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
 import { MAX_SOURCE_BYTES, checkUploadSize, validateSource } from "@/lib/playground/upload-guard";
@@ -25,13 +24,13 @@ interface EditorProps {
    *  `undone` says it was an undo, which can reach back past a load. */
   onChange: (value: string, typed?: boolean, undone?: boolean) => void;
   currentLine: number | null;
-  /** Where the next instruction stands on that line, when the line holds
-   *  several: it gets a mark of its own. */
-  currentSpan?: StatementSpan | null;
   /** The pc is inside a libc call and `currentLine` is the call site, so the
    *  marker goes quieter: three steps inside printf should not read as three
    *  steps on the `bl`. */
   currentLineInCall?: boolean;
+  /** Where the next instruction stands on that line, when the line holds
+   *  several: it gets a mark of its own. */
+  currentSpan?: StatementSpan | null;
   breakpoints: Set<number>;
   onToggleBreakpoint: (line: number) => void;
   assemblyErrors: AssemblyError[];
@@ -39,6 +38,9 @@ interface EditorProps {
    *  rendered as Monaco WARNING markers (yellow squiggles with the remedy in
    *  the hover). */
   lintWarnings?: LintWarning[];
+  /** The texts after a `;` the last assemble found in this file: a warning's
+   *  mark for a comment, an info's for what runs. */
+  semicolons?: FileMarks;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   /** Format-source command bound to Ctrl+Shift+F inside Monaco. The
    *  parent owns the formatter implementation so the keybinding and
@@ -89,28 +91,19 @@ function wantsTouchEditor(): boolean {
   return isCoarsePointer() || window.innerWidth < 480;
 }
 
-/** The column after the last statement on a line, from 1. */
-function codeEnd(line: string, commentStart?: number): number {
-  let [column, end] = [1, 1];
-  for (const { text, kind } of tokenizeLine(line, undefined, commentStart).tokens) {
-    column += text.length;
-    if (kind !== "comment" && text.trim() !== "") end = column;
-  }
-  return end;
-}
-
 export function Editor({
   value,
   path,
   onChange,
   onDropFile,
   currentLine,
-  currentSpan = null,
   currentLineInCall = false,
+  currentSpan = null,
   breakpoints,
   onToggleBreakpoint,
   assemblyErrors,
   lintWarnings = [],
+  semicolons,
   onCursorChange,
   onFormat,
   readOnly,
@@ -125,58 +118,80 @@ export function Editor({
   // outlives the page, and must not meet the next visit's file of that name.
   const [mount] = useState(() => `editor-${Date.now()}`);
   const decorationsRef = useRef<string[]>([]);
-  const valueRef = useRef(value);
-  useEffect(() => {
-    valueRef.current = value;
-  }, [value]);
   // Lint markers live in Monaco's marker system (owner "lint"), separate
   // from the decoration pipeline: markers give the yellow squiggle, the
   // hover message, and the problems affordance for free. The first lint of a
   // page load often lands while Monaco is still loading, so the mount applies
   // the latest warnings too, not only a change to them.
-  const lintRef = useRef<LintMark[]>([]);
-  const lintRowsRef = useRef<LintWarning[]>(lintWarnings);
-  const coloursRef = useRef<string[]>([]);
+  const lintRef = useRef<AssemblyError[]>([]);
   const applyLint = useCallback(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
     const model = editor?.getModel();
     if (!editor || !monaco || !model) return;
-    const lines = valueRef.current.split(/\r?\n/);
-    const starts = commentStarts(lintRowsRef.current, lines);
     monaco.editor.setModelMarkers(
       model,
       "lint",
       lintRef.current.map((w) => ({
-        severity: w.info ? monaco.MarkerSeverity.Info : monaco.MarkerSeverity.Warning,
+        severity: monaco.MarkerSeverity.Warning,
         message: w.message,
         startLineNumber: w.line,
-        startColumn: w.column ?? 1,
+        startColumn: 1,
         endLineNumber: w.line,
-        // The mark of what runs stops where a comment starts, which has another.
-        endColumn: w.info
-          ? codeEnd(lines[w.line - 1] ?? "", starts.get(w.line))
-          : model.getLineMaxColumn(Math.min(w.line, model.getLineCount())),
+        endColumn: model.getLineMaxColumn(Math.min(w.line, model.getLineCount())),
       })),
     );
-    // The highlighter colours a line as it is typed, by the shape of the text
-    // after a `;`. Where the assembler read it another way, its answer shows.
-    const colours = recoloured(lines, starts).flatMap(([line, tokens]) => {
-      let column = 1;
-      return tokens.map(({ text, kind }) => ({
-        range: new monaco.Range(line, column, line, (column += text.length)),
-        options: { inlineClassName: `read-as-${kind}` },
-      }));
-    });
-    if (coloursRef.current.length + colours.length > 0) {
-      coloursRef.current = editor.deltaDecorations(coloursRef.current, colours);
-    }
   }, []);
   useEffect(() => {
     lintRef.current = wordLint(lintWarnings);
-    lintRowsRef.current = lintWarnings;
     applyLint();
   }, [lintWarnings, applyLint, path]);
+  // Placed again at each edit, so a mark is gone once its line is mended.
+  const hadSemicolonsRef = useRef(false);
+  const applySemicolonsRef = useRef(() => {});
+  const drawnRef = useRef<string[]>([]);
+  useEffect(() => {
+    hadSemicolonsRef.current ||= semicolons !== undefined;
+    applySemicolonsRef.current = () => {
+      const monaco = monacoRef.current;
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!hadSemicolonsRef.current || !monaco || !editor || !model) return;
+      const place = (marks: Mark[] = []) =>
+        semicolons && marks.length > 0 ? marksNow({ ...semicolons, marks }, value) : [];
+      const isError = (mark: Mark) =>
+        assemblyErrors.some((err) => err.line === mark.line && err.mistake?.column === mark.column);
+      monaco.editor.setModelMarkers(
+        model,
+        "semicolon",
+        place(semicolons?.marks.filter((mark) => !isError(mark))).map(({ line, column, end, runs }) => ({
+          severity: runs ? monaco.MarkerSeverity.Info : monaco.MarkerSeverity.Warning,
+          message: runs ? RUNS : SEMICOLON,
+          startLineNumber: line,
+          startColumn: column,
+          endLineNumber: line,
+          endColumn: end,
+        })),
+      );
+      // Monaco shows a marker's card above the error's. So where the `;` is the
+      // word at fault, the text behind it is drawn as a warning and is no marker.
+      const underError = place(semicolons?.marks.filter(isError)).map(({ line, column, end }) => ({
+        range: new monaco.Range(line, column + 1, line, end),
+        options: { className: "squiggly-warning", hoverMessage: { value: SEMICOLON } },
+      }));
+      // The highlighter colours a line by its shape as it is typed. Where the
+      // assembler read it another way, its answer shows.
+      const colours = place(semicolons?.marks.filter((mark) => mark.tokens)).flatMap(({ line, tokens = [] }) => {
+        let column = 1;
+        return tokens.map(({ text, kind }) => ({
+          range: new monaco.Range(line, column, line, (column += text.length)),
+          options: { inlineClassName: `read-as-${kind}` },
+        }));
+      });
+      drawnRef.current = editor.deltaDecorations(drawnRef.current, [...underError, ...colours]);
+    };
+    applySemicolonsRef.current();
+  }, [semicolons, assemblyErrors, value, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
@@ -319,7 +334,7 @@ export function Editor({
       decorationsRef.current,
       decorations
     );
-  }, [currentLine, currentSpan, currentLineInCall, breakpoints, assemblyErrors]);
+  }, [currentLine, currentLineInCall, currentSpan, breakpoints, assemblyErrors]);
   const updateDecorationsRef = useRef(updateDecorations);
   useEffect(() => {
     updateDecorationsRef.current = updateDecorations;
@@ -328,6 +343,10 @@ export function Editor({
   // A file that was changed while another one was open: the wrapper hands its
   // text over only when `value` changes, which two files with the same text
   // never do, and then the old text would stay on screen.
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
   useEffect(() => {
     const model = editorRef.current?.getModel();
     if (!model) return;
@@ -467,6 +486,7 @@ export function Editor({
       // editor loaded would otherwise mark and reveal nothing.
       updateDecorationsRef.current();
       applyLint();
+      applySemicolonsRef.current();
       applyFocusRequest();
     },
     [applyLint, applyFocusRequest, mount]
@@ -512,12 +532,12 @@ export function Editor({
         value={value}
         onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
-        currentSpan={currentSpan}
         currentLineInCall={currentLineInCall}
+        currentSpan={currentSpan}
         breakpoints={breakpoints}
         onToggleBreakpoint={onToggleBreakpoint}
         assemblyErrors={assemblyErrors}
-        lintWarnings={lintWarnings}
+        semicolons={semicolons}
         onDrop={onDrop}
         onCursorChange={onCursorChange}
         readOnly={readOnly}

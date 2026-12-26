@@ -1,4 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -48,7 +50,8 @@ const sweep = nodeRequire(
 ) as {
   check: (programs: Program[], read: (file: string) => string) => void;
   compare: (p: { id: string }, playground: Here, server: There | null) => { verdict: string; entry?: string; note: string };
-  enumerate: (mods: unknown) => (Program & { source: string })[];
+  droppedPrograms: (previous: ServerRecord, next: ServerRecord) => string[];
+  enumerate: (mods: unknown) => (Program & { source: string; note: string })[];
   listOf: (groups: [string, Program[]][]) => Program[];
   loadWebModules: () => unknown;
   markdownCell: (text: string) => string;
@@ -58,10 +61,22 @@ const sweep = nodeRequire(
     rows: { p: Program; verdict: string; entry?: string }[] | null,
     machine?: string,
   ) => ServerRecord;
+  readServerResults: (programs: { id: string }[], root: string) => Record<string, There | null>;
   readmeEntries: (readme: string) => string[];
+  recordBefore: (read: (file: string) => string) => ServerRecord | null;
   recordProblems: (programs: Program[], record: ServerRecord, entries: string[], version: string) => string[];
 };
-const { check, compare, listOf, markdownCell, nextRecord, readmeEntries, recordProblems } = sweep;
+const {
+  check, compare, droppedPrograms, listOf, markdownCell, nextRecord, readServerResults, readmeEntries, recordBefore, recordProblems,
+} = sweep;
+
+/** The programs of the tree, without the count the script prints of them. */
+function site() {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const programs = sweep.enumerate(sweep.loadWebModules());
+  log.mockRestore();
+  return programs;
+}
 
 describe("the parity report's table cells", () => {
   it("keeps a pipe from splitting the row", () => {
@@ -83,7 +98,7 @@ describe("the parity report's table cells", () => {
 
 const program = (id: string, change: Partial<Program> = {}): Program => ({
   id,
-  program: "main: ret\n",
+  program: `main: ret // ${id}\n`,
   args: ["7"],
   stdin: "1\n",
   vfs: { "in.txt": "a" },
@@ -127,6 +142,48 @@ describe("the server record", () => {
   it("drops a program that is gone, with or without the server, and keeps the other lines", () => {
     const next = nextRecord(record, [shipped[1]], null);
     expect(next.programs).toEqual({ "a-listed": record.programs["a-listed"] });
+    expect(droppedPrograms(record, next)).toEqual(["b-same"]);
+  });
+
+  it("without an answer from the server keeps the line of every unchanged program when one is taken out or put in", () => {
+    const programs = site();
+    const all = nextRecord({ programs: {} }, programs, programs.map((p) => ({ p, verdict: "same" })), MACHINE);
+    // The ids of the reference programs and the pitfalls, and of a lesson's
+    // second program, are places in a list.
+    for (const [kind, id] of [["reference", /^ref-100-/], ["pitfalls", /^pitfall-8-/], ["lessons", /^lesson-floating-point$/]] as const) {
+      const list = programs.filter((p) => p.source === kind);
+      const out = list.filter((p) => id.test(p.id));
+      expect(out, `the ${kind} taken out`).not.toEqual([]);
+      // Those after it move up a place.
+      const stay = list.filter((p) => !out.includes(p));
+      const moved = programs.filter((p) => p.source !== kind).concat(stay.map((p, i) => ({ ...p, id: list[i].id })));
+      const without = nextRecord(all, moved, null);
+      expect(Object.values(without.programs).filter((read) => read.verdict !== "same"), `${kind}, one out`).toEqual([]);
+      expect(droppedPrograms(all, without), `the ${kind} that left`).toEqual(out.map((p) => p.id).sort());
+      const back = nextRecord(without, programs, null);
+      const unread = Object.keys(back.programs).filter((name) => back.programs[name].verdict === "not yet read");
+      expect(unread, `${kind}, one put in`).toEqual(out.map((p) => p.id).sort());
+    }
+  });
+
+  it("does not call a program gone because its text changed", () => {
+    expect(droppedPrograms(record, nextRecord(record, [program("b-same", { args: [] }), shipped[1]], null))).toEqual([]);
+  });
+
+  it("starts from the record there is, or from none", () => {
+    expect(recordBefore(() => JSON.stringify(record))).toEqual(record);
+    const missing = () => { throw Object.assign(new Error("no such file"), { code: "ENOENT" }); };
+    expect(recordBefore(missing)).toBeNull();
+  });
+
+  it.each([
+    ["holds the marks of a merge", `<<<<<<< HEAD\n${JSON.stringify(record)}\n=======\n${JSON.stringify(record)}\n>>>>>>> main\n`],
+    ["is empty", ""],
+    ["is without programs", '{ "programs": {} }'],
+    ["has a line without a text", '{ "programs": { "a": { "verdict": "same" } } }'],
+    ["has a line that is null", '{ "programs": { "a": null } }'],
+  ])("is not written over when it %s", (_what, text) => {
+    expect(() => recordBefore(() => text)).toThrow(/^scripts\/server-record\.json is broken or empty, .*restore the last good one from git/);
   });
 });
 
@@ -247,9 +304,7 @@ describe("the check's exit code", () => {
 
 describe("the list of programs", () => {
   it("holds every kind the site ships", () => {
-    vi.spyOn(console, "log").mockImplementation(() => {});
-    const sources = new Set(sweep.enumerate(sweep.loadWebModules()).map((p) => p.source));
-    vi.restoreAllMocks();
+    const sources = new Set(site().map((p) => p.source));
     expect([...sources].sort()).toEqual(
       ["answers", "docs", "examples", "exercises", "guide", "hero", "lessons", "pitfalls", "reference"],
     );
@@ -269,7 +324,7 @@ const here = (change: Partial<Here> = {}): Here => ({
 const there = (change: Partial<There> = {}): There => ({
   built: true, compile: "", m4err: "", stdout: "14\n", exit: 0, files: {}, ...change,
 });
-const verdictOf = (a: Here, b: There | null, id = "example-hello") => compare({ id }, a, b).verdict;
+const verdictOf = (a: Here, b: There | null, p = { id: "example-hello" }) => compare(p, a, b).verdict;
 
 describe("the comparison", () => {
   it("is the same for the same output, exit code and files", () => {
@@ -303,7 +358,42 @@ describe("the comparison", () => {
   });
 });
 
+describe("the files a run leaves on the server", () => {
+  /** The result of a program whose folder holds these files. */
+  const left = (files: Record<string, string>) => {
+    const root = mkdtempSync(path.join(tmpdir(), "parity-results-"));
+    try {
+      mkdirSync(path.join(root, "a"));
+      for (const [name, text] of Object.entries(files)) writeFileSync(path.join(root, "a", name), text);
+      return readServerResults([{ id: "a" }], root).a;
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  };
+  const ran = { "m4.exit": "0\n", "compile.exit": "0\n", compile: "", exit: "0\n", stdout: "14\n" };
+
+  it("are a result when every step wrote its exit code", () => {
+    expect(verdictOf(here(), left(ran))).toBe("same");
+    expect(left({ ...ran, exit: "139\n" })).toMatchObject({ built: true, exit: 139 });
+    expect(left({ "m4.exit": "0\n", "compile.exit": "1\n", compile: "ld: no" })).toMatchObject({ built: false, compile: "ld: no", exit: null });
+    expect(left({ "m4.exit": "124\n" })).toMatchObject({ built: false, m4err: expect.stringMatching(/^m4 never terminated/) });
+  });
+
+  // What a full disk leaves: the file is made, and nothing fits in it.
+  it.each(["m4.exit", "compile.exit", "exit"])("are no result when %s is empty", (name) => {
+    expect(left({ ...ran, [name]: "" })).toBeNull();
+    expect(verdictOf(here(), left({ ...ran, [name]: "" }))).toBe("not yet read");
+  });
+
+  it("are no result when they stop short", () => {
+    expect(left({})).toBeNull();
+    expect(left({ "m4.exit": "0\n" })).toBeNull();
+    expect(verdictOf(here(), left({ "m4.exit": "0\n", "compile.exit": "0\n" }))).toBe("not yet read");
+  });
+});
+
 describe("two runs that both end badly", () => {
+  const endless = site().find((p) => p.note === "A function that calls another must save lr first (broken)")!;
   const fault = (words: string) => here({ fault: words, exit: null });
   const ENDLESS = "stopped after 10 million steps, which is the playground's ceiling";
 
@@ -331,14 +421,15 @@ describe("two runs that both end badly", () => {
     ["a stop the server has no signal for", fault("stopped: the program printed more than 4 MiB of output"), 153],
   ])("differ for %s", (_what, a, exit) => {
     expect(verdictOf(a, there({ exit }))).toBe("differs");
-    expect(verdictOf(a, there({ exit }), "pitfall-20-broken"), "the endless program too").toBe("differs");
+    expect(verdictOf(a, there({ exit }), endless), "the endless program too").toBe("differs");
   });
 
-  it("never end, here or there, only for the program that is endless by design", () => {
+  it("never end, here or there, only for the text that is endless by design, under any id", () => {
     for (const a of [fault(ENDLESS), here({ capped: true, exit: null })]) {
-      const row = compare({ id: "pitfall-20-broken" }, a, there({ exit: 124 }));
+      const row = compare({ ...endless, id: "pitfall-19-broken" }, a, there({ exit: 124 }));
       expect([row.verdict, row.note]).toEqual(["same", expect.stringMatching(/^never ends, here or there/)]);
       expect(verdictOf(a, there({ exit: 124 }))).toBe("differs");
+      expect(verdictOf(a, there({ exit: 124 }), program(endless.id)), "another text under its id").toBe("differs");
     }
   });
 });

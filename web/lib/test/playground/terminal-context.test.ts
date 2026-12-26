@@ -396,13 +396,13 @@ describe("gcc's assemble channel", () => {
     expect(deps.applySeeds).toHaveBeenCalledTimes(1);
   });
 
-  it("hands on what became of the text after a `;`, whether it builds or not", async () => {
+  it("hands on the warning for a text after a `;`, whether it builds or not", async () => {
     const { hub, ctx } = setup();
-    const notes = ["Line 3: the text after ; is only a comment here"];
-    hub.assembleForTool = vi.fn(async () => ({ success: true, error: null, errorLine: null, notes }));
-    expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [], notes });
-    hub.assembleForTool = vi.fn(async () => ({ success: false, error: "expected register", errorLine: 7, notes }));
-    expect(await ctx.assembleSource("bad")).toEqual({ success: false, errors: ["line 7: expected register"], notes });
+    const note = "Line 3: the text after ; is only a comment here";
+    hub.assembleForTool = vi.fn(async () => ({ success: true, error: null, errorLine: null, note }));
+    expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [], note });
+    hub.assembleForTool = vi.fn(async () => ({ success: false, error: "expected register", errorLine: 7, note }));
+    expect(await ctx.assembleSource("bad")).toEqual({ success: false, errors: ["line 7: expected register"], note });
   });
 
   it("returns an empty error list when the verdict carries no message", async () => {
