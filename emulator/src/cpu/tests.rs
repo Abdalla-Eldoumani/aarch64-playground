@@ -790,6 +790,89 @@ fn restoring_a_save_drops_the_step_back_history() {
     assert_eq!(cpu.regs.read_gpr(3, true), 0, "no future write survives");
 }
 
+/// Prints 6, 4 and 2 through a function of its own and a library call, and
+/// exits with 7.
+const DOUBLES: &str = r#"
+fmt:    .string "%d "
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -32]!
+        mov     x29, sp
+        str     x19, [sp, 16]
+        mov     w19, 3
+next:   mov     w0, w19
+        bl      twice
+        mov     w1, w0
+        ldr     x0, =fmt
+        bl      printf
+        sub     w19, w19, 1
+        cbnz    w19, next
+        mov     w0, 7
+        ldr     x19, [sp, 16]
+        ldp     x29, x30, [sp], 32
+        ret
+twice:  add     w0, w0, w0
+        ret
+"#;
+
+/// A program with no `ret`.
+const NO_RET: &str = "
+        .text
+        .balign 4
+        .global main
+main:   mov     w0, 1
+        mov     w1, 2
+        mov     w2, 3
+";
+
+#[test]
+fn a_save_runs_on_as_its_own_program_after_another_was_loaded() {
+    /// Every step to the end: where it stood, the library call it was in, how
+    /// deep the calls were, and what it said.
+    fn to_the_end(cpu: &mut Cpu) -> Vec<(u64, Option<String>, u64, Option<String>)> {
+        let mut steps = Vec::new();
+        while !cpu.halted {
+            let pc = cpu.regs.read_pc();
+            let call = cpu.host_call_name(pc).map(str::to_string);
+            let said = cpu.step().unwrap().error;
+            steps.push((pc, call, cpu.frames.depth(), said));
+        }
+        steps
+    }
+    let facts = |cpu: &Cpu| (cpu.text_end, ["main", "twice", "far"].map(|name| cpu.resolve_label(name)));
+    // Longer than DOUBLES, with other calls and `twice` in another place.
+    let long = format!(
+        "        .text\n        .balign 4\n        .global main\ntwice:  ret\nmain:   {}\n        bl      rand\n        bl      printf\nfar:    ret\n",
+        "nop\n".repeat(40),
+    );
+    let short = "        .text\n        .balign 4\n        .global main\nmain:   mov     w0, 1\n        ret\n";
+    for (source, end) in [(DOUBLES, None), (NO_RET, Some("execution ran past the last instruction"))] {
+        for other in [Some(short), Some(long.as_str()), None] {
+            let mut cpu = load_hosted(source);
+            cpu.step().unwrap();
+            cpu.save_state("one step in");
+            let known = facts(&cpu);
+            let steps = to_the_end(&mut cpu);
+            let said = steps.last().and_then(|step| step.3.as_deref());
+            assert_eq!(said.map(|said| said.split(" of the program").next().unwrap()), end);
+
+            cpu.reset();
+            match other {
+                Some(other) => {
+                    let image = crate::frontend::pipeline::assemble_hosted(other, &cpu.host).expect("assembles");
+                    cpu.load_linked_image(&image).expect("loads");
+                }
+                None => cpu.load_program(&[encode_movz(0, 1, 0), encode_svc(0)]),
+            }
+            cpu.step().unwrap();
+            assert!(cpu.load_state("one step in"));
+            assert_eq!(facts(&cpu), known, "after {other:?}");
+            assert_eq!(to_the_end(&mut cpu), steps, "after {other:?}");
+        }
+    }
+}
+
 #[test]
 fn an_ignored_sleep_never_stalls_the_machine() {
     use crate::hosted::{HostContext, HostOutcome};
