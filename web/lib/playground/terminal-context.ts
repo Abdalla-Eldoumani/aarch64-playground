@@ -6,6 +6,7 @@ import type { Built } from "@/lib/terminal/build";
 import type { DispatchContext, GdbBuild, TerminalProgramIO } from "@/lib/terminal/dispatch";
 import { combineSources, placeLines, type Workspace } from "@/lib/playground/file-map";
 import { validateStdin } from "@/lib/playground/upload-guard";
+import type { WrittenFiles } from "@/lib/playground/use-working-set";
 import type { AssembleResultPayload } from "@/lib/worker/protocol";
 
 /**
@@ -61,7 +62,10 @@ export type TerminalContextDeps = {
   /** The playground's working-set write paths, so a terminal redirect or an
    *  `rm` lands in the same persisted map an upload does. */
   stageVfsFile: (path: string, body: string) => void;
-  removeVfsFile: (path: string) => Promise<boolean>;
+  copyVfsFile: (from: string, to: string, data: Uint8Array) => void;
+  removeVfsFile: (path: string, isMoved?: boolean) => Promise<boolean>;
+  /** The files programs wrote, and the rule for them. */
+  writtenRef: RefObject<WrittenFiles | null>;
   /** The shared foreground drive, for an interactive `./name` run. */
   driveForeground: (io: TerminalProgramIO) => Promise<number | null>;
   /** `gcc -o name` writes this registry and `./name` reads it; it outlives
@@ -99,8 +103,16 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
   const dec = new TextDecoder();
   // An assemble of the page's and a reset empty the machine's folder, before the
   // hub says so. While no program is in it, or another than the one this command
-  // found, the files are the kept ones: a student's must not read as empty.
-  const kept = () => (machine.current.programLoaded && !isTaken() ? {} : deps.workingFiles());
+  // found, the files are the kept ones: a student's must not read as empty. Nor
+  // as they were at a loaded save.
+  const whyNot = (path: string, isMoved = false) => deps.writtenRef.current?.whyNot(path, isMoved) ?? null;
+  const kept = () =>
+    machine.current.programLoaded && !isTaken() && !deps.writtenRef.current?.isOlder() ? {} : deps.workingFiles();
+  const read = async (path: string) => {
+    const bytes = await machine.current.readVfsFile(path);
+    // An empty file is there, and one that is not reads as empty.
+    return bytes.length === 0 && !machine.current.vfsFiles.includes(path) ? undefined : bytes;
+  };
   // The hub is a render behind the machine, and further behind on a slow
   // computer, so what a run printed is in the first hub made after its end.
   const runToHalt = async () => {
@@ -202,11 +214,24 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     readVfs: async (path: string) => {
       const files = kept();
       if (Object.hasOwn(files, path)) return files[path];
-      const bytes = await machine.current.readVfsFile(path);
-      if (bytes.length === 0 && !machine.current.vfsFiles.includes(path)) {
-        return undefined; // distinguish missing from empty
+      const bytes = await read(path);
+      return bytes && dec.decode(bytes);
+    },
+    whyNot: (path, isMoved) => (Object.hasOwn(kept(), path) ? null : whyNot(path, isMoved)),
+    copyVfs: async (from, to, isMoved) => {
+      const files = kept();
+      if (Object.hasOwn(files, from)) deps.stageVfsFile(to, files[from]);
+      else {
+        const bytes = await read(from);
+        if (!bytes) return "no such file in vfs";
+        // Asked with the bytes at hand: a save may have been loaded meanwhile.
+        const why = whyNot(from, isMoved);
+        if (why) return why;
+        deps.copyVfsFile(from, to, bytes);
       }
-      return dec.decode(bytes);
+      deps.built.delete(to);
+      if (isMoved) await deps.removeVfsFile(from, true);
+      return null;
     },
     writeVfs: (path: string, body: string) => {
       deps.stageVfsFile(path, body);
