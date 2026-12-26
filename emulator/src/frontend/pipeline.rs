@@ -376,7 +376,7 @@ impl<'a> Layout<'a> {
     /// settled yet can make a divisor 0, so this comes after them all.
     fn check_names(&self, prog: &Program) -> Result<(), Refusals> {
         // A name for one that nothing defines is most often a typo (`SIZE =
-        // CUONT`), but not in the note `x0 = x1`.
+        // CUONT`), but not in the note `max = a`.
         let mut faults = self.names.faults(|line| self.is_tail(line));
         // An older definition with no value counts where a line reads it.
         if faults.is_empty() && self.names.has_faults() {
@@ -1956,7 +1956,7 @@ fn is_plain_ident(s: &str) -> bool {
     it.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
 }
 
-fn is_register_or_shift_keyword(s: &str) -> bool {
+pub(super) fn is_register_or_shift_keyword(s: &str) -> bool {
     if assembler::plain_register(s).is_some() {
         return true;
     }

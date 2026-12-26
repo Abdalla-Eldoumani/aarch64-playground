@@ -16,6 +16,9 @@
 //! - Any other text after a `;` is a comment, and so is the rest of its
 //!   line. The server refuses the line, unless the text is one that the
 //!   playground does not have, such as `dmb ish` or the question `n == 0`.
+//! - Nor does it have a second meaning for the name of a register, a shift or
+//!   a condition (`is_operand_word`), so `; x0 = x1` is a comment too. GAS has
+//!   one: with `x9 = total` a `bl x9` goes to `total`.
 //! - The text before the first `;` is never a comment.
 //!
 //! Whether a text is taken turns on the whole program: on the names in it,
@@ -40,7 +43,10 @@ use std::ops::Range;
 
 use super::m4::{self, Expanded};
 use super::parser;
+use super::pipeline::is_register_or_shift_keyword;
+use crate::assembler;
 use crate::errors::{editor_line, EmuError};
+use crate::registers::one_case_eq;
 
 /// What came of the text after a `;`, for the page: from `column` of the
 /// editor's `line` on, the line holds more statements (`runs`) or a comment.
@@ -286,26 +292,42 @@ fn has_tails(text: &str) -> bool {
 }
 
 /// Whether a text could be a statement by its first word and its marks. Most
-/// notes could not, and this spares the program a build for each of them.
+/// notes could not, and this spares the program a build for each of them. One
+/// that gives a register's name a meaning is none, whatever else it holds.
 pub(crate) fn may_start(text: &str) -> bool {
     let is_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$');
     let mut rest = m4::trim_blanks(text);
+    let mut is_taken = false;
     let (word, after) = loop {
         let (word, after) = rest.split_at(rest.find(|c| !is_word(c)).unwrap_or(rest.len()));
         let after = after.trim_start();
         match after.strip_prefix(':') {
             // A label, `1:` too.
-            Some(next) if !word.is_empty() => rest = next.trim_start(),
+            Some(next) if !word.is_empty() => {
+                is_taken |= is_operand_word(word);
+                rest = next.trim_start();
+            }
             _ => break (word, after),
         }
     };
     let sets = !word.is_empty() && (after.starts_with('=') || after.to_ascii_lowercase().starts_with(".req"));
-    let opens = rest.is_empty() || word.starts_with('.') || crate::assembler::is_mnemonic(word) || sets;
+    let gives = [".set", ".equ", ".comm", ".lcomm"].iter().any(|directive| word.eq_ignore_ascii_case(directive));
+    let given = if gives { after.split(|c| !is_word(c)).next().unwrap_or("") } else { word };
+    if is_taken || (sets || gives) && is_operand_word(given) {
+        return false;
+    }
+    let opens = rest.is_empty() || word.starts_with('.') || assembler::is_mnemonic(word) || sets;
     // Only the program around it can give a `1b` a meaning.
     let is_near_label = |word: &str| {
         word.strip_suffix(['b', 'f']).is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()))
     };
     opens && (parser::reads(rest) || rest.split(|c| !is_word(c)).any(is_near_label))
+}
+
+/// Whether an operand may read a name as a register, a shift or a condition,
+/// whatever a line makes of it. `ip0` and `ip1` are registers to GAS alone.
+fn is_operand_word(name: &str) -> bool {
+    is_register_or_shift_keyword(name) || assembler::is_condition(name) || ["IP0", "IP1"].iter().any(|ip| one_case_eq(name, ip))
 }
 
 /// What the page is told: of each of the editor's lines the first `;` that
