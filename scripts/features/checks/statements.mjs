@@ -1,5 +1,6 @@
-// What a `;` does. The course server's assembler reads what follows one as another statement, and refuses a line
-// where it is a note. Here the statement runs, the note is a comment, and the page says which it was.
+// A text after a `;` that is a statement. The course server's assembler runs it, and so does the playground, with a
+// note that a comment starts with `//`. What is no statement stays a comment (semicolons.mjs).
+import { readFileSync } from "node:fs";
 import { has, holds, is } from "../say.mjs";
 
 const NEW = { since: "2.11.0" };
@@ -22,6 +23,11 @@ const SECOND = program("mov w1, 3 ; add w1, w1, 4");
 const NOTE = program("mov w1, 3 ; the count");
 const BRANCH = program("mov w1, 3 ; b done", "mov w1, 5", "done:");
 const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+const { starter } = JSON.parse(readFileSync(new URL("../../../web/content/exercises/sum-to-n.json", import.meta.url), "utf8"));
+/** An answer to that exercise with a `;` before every note, and one that writes the banned 55 in a note and nowhere else. */
+const ANSWER = starter
+  .replace(/ {8}\/\/ TODO: loop.*\n/, "        b       test\nloop:   add     sum_r, sum_r, i_r ; add     i_r, i_r, 1\ntest:   cmp     i_r, n_r // 55 when n is 10\n        b.le    loop\n")
+  .replaceAll("//", ";");
 
 export default (check) => {
   check("a statement after a ; runs, with a note that a comment starts with //", { ...NEW, at: EVERY, open: { source: SECOND } }, async ({ page, where }) => {
@@ -31,6 +37,7 @@ export default (check) => {
     await has(() => where.consoleText(page), "Line 6", "the line it names");
     await has(() => where.said(page), RUNS, "the same words for a screen reader");
     await is(() => where.commentsDrawn(page), "", "nothing drawn as a comment");
+    await is(() => where.problem(page), "", "no problem");
   });
 
   check("a note after a ; is drawn as a comment, with a warning that it is code to the server", { ...NEW, at: EVERY, open: { source: NOTE } }, async ({ page, where }) => {
@@ -41,7 +48,9 @@ export default (check) => {
   });
 
   check("the editor marks the text after a ; and says on hover what it is", { ...NEW, open: { source: program("mov w1, 3 ; nop", "nop ; the count", "nop ; nop ; the end") } }, async ({ page, where }) => {
-    await holds(async () => (await where.noted(page)) > 0 && (await where.underlined(page)).warnings > 0, "one mark of each kind");
+    await where.press(page, "assemble");
+    await is(() => where.noted(page), ["; nop", "; nop"], "the statements marked");
+    await is(() => where.warned(page), ["; the count", "; the end"], "the notes marked");
     await has(() => where.hoverText(page, 6, "nop"), /runs as another statement/, "the words over the statement");
     await has(() => where.hoverText(page, 7, "count"), /only a comment here, but code to the server/, "the words over the note");
     const both = await has(() => where.hoverText(page, 8, "end"), /only a comment here/, "the words over a note behind a statement");
@@ -61,10 +70,33 @@ export default (check) => {
   });
 
   check("; b done is a comment, and drawn as one, when the program has no done:", { ...NEW, at: ["wide", "phone"], open: { source: BRANCH.replace("done:", "end:") } }, async ({ page, where }) => {
-    await is(() => where.commentsDrawn(page), "; b done", "what is drawn as a comment");
     await where.press(page, "run");
+    await is(() => where.commentsDrawn(page), "; b done", "what is drawn as a comment");
     await has(() => where.output(page), "5", "no branch");
     await has(() => where.consoleText(page), COMMENT, "the console's warning");
+  });
+
+  check("which texts run does not turn on the order of the lines", { ...NEW, at: ["wide", "phone"], open: { source: program("nop ; j = i + 1", "nop ; i == a * b", "nop ; i = 6", "mov w1, j") } }, async ({ page, where }) => {
+    await where.press(page, "run");
+    await is(() => where.output(page), "7\n", "the output");
+    await has(() => where.consoleText(page), /Line 7: the text after ; is only a comment.* Line 6 and line 8: the text after ; runs as another/, "one note for both kinds");
+  });
+
+  check("a statement after a ; in another file runs, and is told with that file's name", { ...NEW, open: { source: program("bl seven"), files: [{ name: "seven.s", body: "        .global seven\nseven:  mov w1, 3 ; add w1, w1, 4\n        ret\n" }] } }, async ({ page, where }) => {
+    await where.press(page, "run");
+    await is(() => where.output(page), "7\n", "the output");
+    await has(() => where.consoleText(page), "seven.s line 2: the text after ; runs as another statement", "the note");
+    await is(() => where.noted(page), [], "nothing marked in main.asm");
+    await where.openFile(page, "seven.s");
+    await is(() => where.noted(page), ["; add w1, w1, 4"], "what is marked in seven.s");
+  });
+
+  check("a frame runs the statement after a ; and says so", { ...NEW, at: ["wide", "phone"] }, async ({ page, link, where }) => {
+    await page.goto(link({ source: SECOND }, "?embed=1"));
+    const box = await where.frame(page);
+    await where.framePress(box, "run");
+    await is(() => where.frameOutput(box), "7\n", "the output");
+    await has(() => where.frameConsole(box), RUNS, "the note");
   });
 
   check("a step marks which statement of its line is next", { ...NEW, at: EVERY, open: { source: SECOND } }, async ({ page, where }) => {
@@ -82,6 +114,31 @@ export default (check) => {
     await is(() => where.nextStatement(page), "", "past the line");
     await where.view(page, "registers");
     await is(() => where.register(page, "x1"), 7n, "x1");
+    await where.press(page, "back");
+    await is(() => where.nextStatement(page), "add w1, w1, 4", "after a step back");
+    await is(() => where.register(page, "x1"), 3n, "x1 then");
+  });
+
+  check("the machine code lists each statement of a line by itself", { ...NEW, open: { source: SECOND } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    const list = await where.view(page, "disassembly");
+    await has(() => list.innerText(), /\w{8}\s+mov\s+w1, 3\s+\w+\s+\w+\s+add\s+w1, w1, 4\s/, "two rows");
+  });
+
+  check("a line edited after an assemble loses its marks, and undo brings them back", { ...NEW, open: { source: SECOND } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await is(() => where.noted(page), ["; add w1, w1, 4"], "what is marked");
+    await where.caretOn(page, 6);
+    await page.keyboard.type("0");
+    await is(() => where.noted(page), [], "what is marked after a key");
+    await page.keyboard.press(`${await where.cmd(page)}+z`);
+    await is(() => where.noted(page), ["; add w1, w1, 4"], "what is marked after an undo");
+  });
+
+  check("an exercise is solved by an answer with a statement and its notes after a ;", { ...NEW, at: ["wide", "phone"], stored: { "aarch64-playground:practice:answer:sum-to-n": JSON.stringify({ kind: "write", source: ANSWER, version: 1, updatedAt: 1766000000000 }) } }, async ({ page, site, where }) => {
+    await page.goto(`${site}/practice/sum-to-n`);
+    await where.framePress(await where.frame(page), "check");
+    await has(() => where.verdict(page), /8 of 8 checks/i, "the count");
   });
 
   check("a breakpoint on a line that holds several statements stops at the first", { ...NEW, open: { source: SECOND } }, async ({ page, where }) => {
@@ -105,11 +162,11 @@ export default (check) => {
     await is(() => where.wrongWord(page), "mvo", "the word under the wavy line");
   });
 
-  check("gcc in the terminal says what became of the text after a ;", { ...NEW, open: { source: SECOND } }, async ({ page, where }) => {
-    await where.uploadFile(page, { name: "count.s", mimeType: "text/plain", buffer: Buffer.from(NOTE) });
+  check("gcc in the terminal builds the statement after a ;, and says so", { ...NEW, open: { source: NOTE } }, async ({ page, where }) => {
+    await where.uploadFile(page, { name: "count.s", mimeType: "text/plain", buffer: Buffer.from(SECOND) });
     await where.shell(page, "gcc count.s -o count");
-    await has(async () => lines(await where.shellText(page)).join(" "), /count\.s: Line 6: the text after ; is only a comment here/, "the note");
+    await has(async () => lines(await where.shellText(page)).join(" "), /count\.s: line 6: the text after ; runs as another statement/, "the note");
     await where.shell(page, "./count");
-    await has(() => where.shellText(page), /\n3\s/, "what it prints");
+    await has(() => where.shellText(page), /\n7\s/, "what it prints");
   });
 };
