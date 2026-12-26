@@ -74,7 +74,7 @@ export async function refuseName(name: string, ctx: DispatchContext): Promise<st
     return `cannot open output file '${name}': there is no folder ${folder.slice(0, -1)}`;
   }
   const text = ctx.listVfs().includes(name) ? await ctx.readVfs(name) : undefined;
-  if (text) return `${name} is a text file, which this would write over: rm or rename it first, or pick another name`;
+  if (text || (text === "" && ctx.whyNot(name, true))) return `${name} is a text file, which this would write over: rm or rename it first, or pick another name`;
   if (text === "") await ctx.deleteVfs(name);
   return null;
 }
