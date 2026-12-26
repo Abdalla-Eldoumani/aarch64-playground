@@ -433,7 +433,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
         shell.lines = [];
         stateRef.current.takeLine();
         shell.isTyped = false;
-        shell.isStopped = true;
+        shell.isStopped = shell.running !== null;
         fg?.cancel();
         return;
       }
