@@ -682,7 +682,7 @@ export function useEmulator(start = true): EmulatorState {
     // Only the notes that came with the fault: none is kept for a later one.
     const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
     const text = serverLast(said ? said.error : message);
-    const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
+    const shown = line != null && line > 0 ? `${at(place(line, workspaceRef.current))}: ${text}` : text;
     setError(shown);
     if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);
     setErrorCard(said ? { error: shown, card: said.card } : null);
