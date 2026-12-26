@@ -3,7 +3,7 @@ import { parseAddress } from "@/lib/emulator/parse-address";
 import type { DrawnStack, FramesSnapshot, StackBytes } from "@/lib/emulator/stack-frames";
 import { parseArgsDetailed } from "@/lib/playground/args";
 import { combineSources, type Workspace } from "@/lib/playground/file-map";
-import { asWorkspace, build, refuseName, type Built } from "@/lib/terminal/build";
+import { asWorkspace, bare, build, refuseName, type Built } from "@/lib/terminal/build";
 
 /**
  * Result of running a single command line. `lines` is the printable
@@ -92,7 +92,7 @@ export function parseCommandLine(line: string, files?: string[]): ParsedCommandL
     if (files && !t.quoted) {
       if (t.text.startsWith("#")) break;
       joint ??= /^(?:&&?|\|\|?)$|;$/.exec(t.text)?.[0];
-      const fitting = t.text.includes("*") ? files.filter((name) => fits(name, plainName(t.text))).sort() : [];
+      const fitting = t.text.includes("*") ? files.filter((name) => fits(name, bare(t.text))).sort() : [];
       if (fitting.length > 0) {
         // Behind a ./ a name that starts with a dash is no option.
         remaining.push(...fitting.map((name) => `./${name}`));
@@ -107,9 +107,6 @@ export function parseCommandLine(line: string, files?: string[]): ParsedCommandL
 
 /** Whether a command is a program of the student's, and none of the terminal's. */
 export const isProgram = (cmd: string) => cmd === "program" || cmd.startsWith("./");
-
-/** ./x.s is x.s: every file is in the one folder. */
-const plainName = (path: string) => path.replace(/^(\.\/+)+/, "");
 
 /** Whether a file's name fits a pattern, whose `*` stands for any text. As in
  *  a shell, a name that starts with a dot has to be asked for with one. */
@@ -348,7 +345,7 @@ export async function dispatchCommand(
   const { cmd } = parsed;
   // ./out.txt is out.txt, the name a program's ./out.txt is kept under, unless a file saved earlier is ./out.txt.
   const files = ctx.listVfs();
-  const named = (path: string) => (files.includes(path) ? path : plainName(path));
+  const named = (path: string) => (files.includes(path) ? path : bare(path));
   // A file that an upload or a program wrote under a built one's name took its place.
   for (const name of files) ctx.built.delete(name);
   const unreadable = (name: string) =>
@@ -465,7 +462,7 @@ export async function dispatchCommand(
   }
 
   if (isProgram(cmd)) {
-    const name = plainName(cmd);
+    const name = bare(cmd);
     // A compiled artifact always wins: otherwise `gcc x.s -o program` is
     // silently shadowed by the editor buffer.
     const compiled = ctx.built.get(name);

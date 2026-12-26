@@ -658,6 +658,25 @@ A comma goes between the name of a `define` and what it stands for, as in `defin
 `sum_r` stands for nothing: look at its `define` on line 3, which goes as in `define(sum_r, w19)`, with one comma and no blank before it.
 server: expected a register or register list at operand 1 -- `mov sum_r,0'
 
+# a number's define with a blank before its comma
+- define(sum_r, w19)
++ define(sum_r, w19)
++ define(MAX , (8 * 2))
+- loop:   cmp     w20, SIZE
++ loop:   cmp     w20, MAX
+20:22 `MAX`
+`MAX` stands for nothing: look at its `define` on line 4, which goes as in `define(MAX, (8 * 2))`, with one comma and no blank before it.
+server: undefined symbol MAX used as an immediate value
+
+# a define with nothing after its comma
+- define(sum_r, w19)
++ define(sum_r, w19)
++ define(MAX,)
+- loop:   cmp     w20, SIZE
++ loop:   cmp     w20, MAX
+20:22 `MAX`
+`MAX` stands for nothing: look at its `define` on line 4, which goes with one comma and no blank before it.
+
 # #define as in C
 - define(sum_r, w19)
 + #define sum_r w19

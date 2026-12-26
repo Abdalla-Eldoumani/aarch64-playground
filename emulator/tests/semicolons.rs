@@ -61,10 +61,23 @@ fn the_terminals_m4_leaves_the_text_for_gcc_to_warn_of() {
         ("define(two, `nop ; b')\ntwo\nnop\n", "\nnop ; b\nnop"),
         ("define(lines, `nop\nnop ; b\nnop')\nlines\nnop ; c\n", "\nnop\nnop ; b\nnop\nnop ; c"),
         (".string \"a;b\" // c\n", ".string \"a;b\" "),
+        ("nop ; a ; b // c\n", "nop ; a ; b"),
     ] {
         assert_eq!(m4_text(source).as_deref(), Ok(text), "{source:?}");
         assert_eq!(semicolons(text).is_empty(), semicolons(source).is_empty(), "{source:?}");
     }
+}
+
+/// `define(fp, x29)` in two files makes x29 stand for itself, which m4 never
+/// finishes. The program is read as it is written, and at once.
+#[test]
+fn a_name_that_two_files_define_takes_no_time() {
+    let source = "define(fp, x29)\n# 1 \"b.s\"\ndefine(fp, x29)\nadd fp, fp, 0 ; a\nnop // b ; c\n";
+    let started = Instant::now();
+    for _ in 0..2000 {
+        assert_eq!(semicolons(source), [4]);
+    }
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
 }
 
 /// A program of half a megabyte, half of what the page takes, is read in time that

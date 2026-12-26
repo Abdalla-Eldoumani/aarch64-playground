@@ -12,6 +12,9 @@ export interface Built {
   plain: string | null;
 }
 
+/** ./x3 and ././x3 are x3. */
+export const bare = (path: string) => path.replace(/^(\.\/+)+/, "");
+
 /** The files as one program. Of several none is main.asm, so that buffer is
  *  empty and every line is told under its own file's name. */
 export function asWorkspace(files: SourceFile[]): Workspace {
@@ -87,7 +90,7 @@ export async function build(
     if (word.startsWith("-o")) {
       const name = word === "-o" ? words[++i] : word.slice(2);
       if (name === undefined) return { status: "err", lines: [`${cmd}: missing filename after '-o'`] };
-      out = named(name);
+      out = bare(name);
     } else if (word === "-c") link = false;
     // -g, -g3, -ggdb and the like ask for line numbers; -g0 turns them off.
     else if (word.startsWith("-g")) debug = word !== "-g0";

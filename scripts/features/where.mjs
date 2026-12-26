@@ -229,6 +229,12 @@ export async function view(page, name) {
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
 }
+/** The name of the part in front, beside the code or on a phone's screen. */
+export async function inFront(page) {
+  if (!(await isPhone(page))) return low((await page.getByRole("tablist", named("debug view")).getByRole("tab", { selected: true }).innerText()).split(",")[0]);
+  const list = page.locator("#phone-panel").getByRole("combobox", named("choose a view"));
+  return (await list.isVisible()) ? low(await list.innerText()) : phoneView(page);
+}
 /** An x register's value as the register list shows it, whatever base it is written in. */
 export async function register(page, name) {
   if (!(await registerRow(page, name.toUpperCase()).count())) await integerRegisters(page);
@@ -871,6 +877,17 @@ export async function frameType(box, line, text) {
 /** What the page says about the last check of an exercise. */
 export async function verdict(page) {
   return (await page.locator("main [role=status]").allInnerTexts()).join(" ").replace(/\s+/g, " ");
+}
+/** Waits until a frame has its editor, which comes a while after the frame answers to a press. */
+export const frameEditor = (box) => box.locator(".monaco-editor .view-line, textarea[aria-label='assembly source' i]").first().waitFor({ state: "attached", timeout: 20000 });
+/** Whether a frame's check button says that a check is under way. */
+export async function frameChecking(box) {
+  return (await box.getByRole("button", named("check")).getAttribute("aria-busy")) === "true";
+}
+/** Scrolls a page to its top: with the key, or on a phone by a script, since Safari's engine takes no finger here. */
+export async function toTop(page) {
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) await page.evaluate(() => scrollTo(0, 0));
+  else await page.keyboard.press("Home");
 }
 /** Whether the list of exercises marks one as solved. */
 export async function solved(page, slug) {

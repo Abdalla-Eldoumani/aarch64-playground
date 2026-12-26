@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
-import { marksNow, SEMICOLON, type FileMarks } from "@/lib/emulator/semicolon-note";
+import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
@@ -144,17 +144,22 @@ export function Editor({
   // Placed again at each edit, so a mark is gone once its line is mended.
   const hadSemicolonsRef = useRef(false);
   const applySemicolonsRef = useRef(() => {});
+  const underErrorRef = useRef<string[]>([]);
   useEffect(() => {
     hadSemicolonsRef.current ||= semicolons !== undefined;
     applySemicolonsRef.current = () => {
       const monaco = monacoRef.current;
-      const model = editorRef.current?.getModel();
-      if (!hadSemicolonsRef.current || !monaco || !model) return;
-      const marks = semicolons ? marksNow(semicolons, value) : [];
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!hadSemicolonsRef.current || !monaco || !editor || !model) return;
+      const place = (marks: Mark[] = []) =>
+        semicolons && marks.length > 0 ? marksNow({ ...semicolons, marks }, value) : [];
+      const isError = (mark: Mark) =>
+        assemblyErrors.some((err) => err.line === mark.line && err.mistake?.column === mark.column);
       monaco.editor.setModelMarkers(
         model,
         "semicolon",
-        marks.map(({ line, column, end }) => ({
+        place(semicolons?.marks.filter((mark) => !isError(mark))).map(({ line, column, end }) => ({
           severity: monaco.MarkerSeverity.Warning,
           message: SEMICOLON,
           startLineNumber: line,
@@ -163,9 +168,18 @@ export function Editor({
           endColumn: end,
         })),
       );
+      // Monaco shows a marker's card above the error's. So where the `;` is the
+      // word at fault, the text behind it is drawn as a warning and is no marker.
+      underErrorRef.current = editor.deltaDecorations(
+        underErrorRef.current,
+        place(semicolons?.marks.filter(isError)).map(({ line, column, end }) => ({
+          range: new monaco.Range(line, column + 1, line, end),
+          options: { className: "squiggly-warning", hoverMessage: { value: SEMICOLON } },
+        })),
+      );
     };
     applySemicolonsRef.current();
-  }, [semicolons, value, path]);
+  }, [semicolons, assemblyErrors, value, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).

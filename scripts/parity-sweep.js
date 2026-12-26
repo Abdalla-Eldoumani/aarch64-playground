@@ -590,7 +590,9 @@ leave() {
   # The job is a process group of its own: the program and all it was run by.
   [ -n "$job" ] && kill -KILL -- "-$job" 2> /dev/null
   [ -n "$watch" ] && kill -KILL -- "-$watch" 2> /dev/null
-  wait
+  # By number. The watch ends as it sends its signal, and bash can then lose
+  # its end: a bare wait goes on for ever in bash 5.3 before its patch 10.
+  wait $(jobs -p) 2> /dev/null
   for i in 1 2 3; do
     find "$ROOT" ! -type d -delete
     find "$ROOT" -depth -type d -exec rmdir {} \\;

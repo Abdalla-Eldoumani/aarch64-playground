@@ -65,10 +65,10 @@ jobs:
           wasm-pack build emulator --release --target web --out-dir ../web/lib/wasm
           wasm-pack build emulator --release --target nodejs --out-dir ../web/lib/wasm-node
 
-      # The browsers that match web/'s pinned playwright.
       - name: install chromium and firefox
-        working-directory: web
-        run: npx playwright install --with-deps chromium firefox
+        uses: ./.github/actions/install-browsers
+        with:
+          browsers: chromium firefox
 
       - name: build
         working-directory: web

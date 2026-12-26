@@ -35,6 +35,9 @@ follows the terminal modes a real tty would apply:
 - A program that puts the terminal in raw mode (termios, like the snake
   game, the calculator, or deadzone) receives every byte as typed, with
   no echo: it draws its own screen.
+- While you debug such a program, the pane has it whenever it runs or waits
+  for a key, after **step over** or `gdb ni` as after **run**. The prompt is
+  back once it stops, at a breakpoint or at the end of the step.
 - Ctrl+C stops the program and returns the prompt.
 
 One command runs at a time. What you type while `gcc` or another command works
@@ -78,7 +81,7 @@ gcc main.o clamp.o -o sensors      # link them
 | --- | --- |
 | `m4 <file>` | Run the m4 pass over a VFS file and print the expansion. |
 | `m4 <file> > out` | Same, captured into a VFS file. |
-| `gcc <files> -o name` | Assemble the `.s` files, link them with the `.o` files, and make an executable named `name` (default `a.out`). The files can stand in any order. |
+| `gcc <files> -o name` | Assemble the `.s` files, link them with the `.o` files, and make an executable named `name` (default `a.out`). The files can stand in any order. `-o ./name` builds the same one. |
 | `gcc -c <file.s>` | Assemble only, into an object file named `file.o`, or the name after `-o`. Several files make one object file each. |
 | `as <file.s> -o name.o` | The same with `as`. Without `-o` the object file is named `a.out`; several files make one object file together. |
 

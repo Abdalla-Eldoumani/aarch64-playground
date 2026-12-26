@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,10 +10,9 @@ import { afterEach, describe, expect, it } from "vitest";
 // worker: its two lists, then the worker's code. It is CommonJS one level
 // above web/ (vitest's cwd), so it is loaded by path and run against a small
 // build laid out on disk.
+const SCRIPT = path.join(process.cwd(), "..", "scripts", "write-precache-list.js");
 const nodeRequire = createRequire(import.meta.url);
-const { collectPrecache, renderWorker, workerList, sameFiles, differences } = nodeRequire(
-  path.join(process.cwd(), "..", "scripts", "write-precache-list.js"),
-) as {
+const { collectPrecache, renderWorker, workerList, sameFiles, differences } = nodeRequire(SCRIPT) as {
   collectPrecache: (webDir: string) => Record<string, unknown> & {
     corePages: string[];
     files: string[];
@@ -199,5 +199,33 @@ describe("the deploy's second-build check", () => {
       "only in the worker's otherPages:",
       "  /learn/loops",
     ]);
+  });
+
+  it("names a page only one of them saves on install", () => {
+    const list = collectPrecache(fakeBuild());
+    const written = { ...list, corePages: ["/playground"] };
+    expect(sameFiles(list, written)).toBe(false);
+    expect(differences(list, written)).toEqual(["only in this build's corePages:", "  /offline"]);
+  });
+
+  it("is what the script prints, with an exit code that stops the deploy", () => {
+    // The script reads the web/ beside its own folder, so a copy runs on the small build.
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "precache-"));
+    made.push(root);
+    fs.cpSync(fakeBuild(), path.join(root, "web"), { recursive: true });
+    write(root, "web/lib/playground/sw.js", WORKER_SOURCE);
+    const copy = path.join(root, "scripts", "write-precache-list.js");
+    write(root, "scripts/write-precache-list.js", fs.readFileSync(SCRIPT, "utf8"));
+    const run = (...args: string[]) => spawnSync(process.execPath, [copy, ...args], { encoding: "utf8" });
+    expect(run()).toMatchObject({ status: 0, stderr: "" });
+    expect(run("--check")).toMatchObject({ status: 0, stdout: "public/sw.js lists the files of build abc123\n" });
+    write(root, "web/.next/static/chunks/main-2.js", "console.log(3)");
+    expect(run("--check")).toMatchObject({
+      status: 1,
+      stdout: "",
+      stderr:
+        "public/sw.js does not list the files of build abc123\n" +
+        "only in this build's files:\n  /_next/static/chunks/main-2.js\n",
+    });
   });
 });

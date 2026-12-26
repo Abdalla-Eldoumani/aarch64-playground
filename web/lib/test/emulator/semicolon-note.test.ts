@@ -43,6 +43,8 @@ describe("the mark", () => {
     // The line's own text comes first, and a comment after a define is one of its own.
     expect(marked(warn(`${two}\ntwo ; three`, [2]))).toEqual(["; three"]);
     expect(marked(warn("define(i_r, w19) ; the index (i)", [1]))).toEqual(["; the index (i)"]);
+    // A `;` with nothing for the server after it is not the text that was found.
+    expect(marked(warn(`${two}\ntwo ; // three`, [2]))).toEqual(["; one"]);
   });
 
   it("is kept for the first thousand of a file, and the note counts them all", () => {

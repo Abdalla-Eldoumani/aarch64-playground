@@ -858,6 +858,36 @@ describe("toolchain edges", () => {
     expect(r.lines[0]).toBe("as: no input files");
   });
 
+  it.each([
+    ["gcc x.s -o ./x3", "x3", "./x3"],
+    ["gcc x.s -o ././x3", "x3", "./x3"],
+    ["gcc x.s -o ./x3", "x3", "././x3"],
+    ["gcc x.s -o x3", "x3", ".//x3"],
+    ["gcc -o ./x3 ./x.s", "x3", "./x3"],
+    ["gcc x.s -o x3", "x3", "./x3"],
+    ["gcc x.s -ox3", "x3", "./x3"],
+    ["gcc x.s", "a.out", "./a.out"],
+  ])("%s builds %s, which %s runs", async (line, name, run) => {
+    const { ctx, files } = vfsCtx({ "x.s": "ret\n" }, { runSource: async (source) => ({ stdout: source, stderr: "", exitCode: 0 }) });
+    expect(await dispatchCommand(line, ctx)).toEqual({ status: "ok", lines: [] });
+    expect([...ctx.built.keys()]).toEqual([name]);
+    expect((await dispatchCommand(run, ctx)).lines).toEqual(["ret", "[exit 0]"]);
+    expect([...files]).toEqual([["x.s", "ret\n"]]);
+  });
+
+  it("gcc -o ./x3 builds x3 beside a file saved earlier as ./x3", async () => {
+    const { ctx, files } = vfsCtx({ "x.s": "ret\n", "./x3": "kept" });
+    await dispatchCommand("gcc x.s -o ./x3", ctx);
+    expect((await dispatchCommand("./x3", ctx)).lines).toEqual(["[exit 0]"]);
+    expect(files.get("./x3")).toBe("kept");
+  });
+
+  it("././program is ./program, the editor's program", async () => {
+    const runProgram = vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+    expect((await dispatchCommand("././program 5", makeCtx({ runProgram }))).status).toBe("ok");
+    expect(runProgram).toHaveBeenCalledWith(["./program", "5"], undefined, undefined);
+  });
+
   it("m4 without an operand and with a missing file both fail clearly", async () => {
     const noOperand = await dispatchCommand("m4", makeCtx());
     expect(noOperand.status).toBe("err");

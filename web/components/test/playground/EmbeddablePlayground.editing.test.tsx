@@ -297,6 +297,17 @@ describe("the texts after a `;`", () => {
     });
     expect(editorProps.current!.semicolons).toBe(semicolons[0]);
   });
+
+  it("are said for a screen reader, on the playground and in a frame", async () => {
+    const hub = makeHub({ assembleSaid: "Line 2: the text after ;" });
+    const said = () => screen.getAllByRole("status").map((status) => status.textContent);
+    await mountFull(hub);
+    expect(said()).toContain("Line 2: the text after ;");
+    cleanup();
+
+    render(<EmbeddablePlayground chrome="embed" startSource={SOURCE} />);
+    expect(said()).toContain("Line 2: the text after ;");
+  });
 });
 
 describe("a breakpoint the assemble dropped", () => {

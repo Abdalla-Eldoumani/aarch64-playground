@@ -86,8 +86,10 @@ fn texts(source: &str) -> Vec<Text> {
 
 /// A program that holds a `;` as m4 writes it, and the editor line of each of
 /// its lines.
-/// shortcut: one that uses a part of m4 the playground does not have is read
-/// as it is written; revisit when `m4_gnu` runs more of m4.
+/// shortcut: one that `m4_gnu` refuses is read as it is written; revisit when it
+/// runs more of m4. It refuses a part of m4 the playground does not have, macros
+/// that never end or pass a limit (`define(fp, x29)` in two files makes x29 stand
+/// for itself), an open quote, comment or call, and a NUL.
 fn after_m4(source: &str) -> (String, Vec<usize>) {
     if !source.contains(';') {
         return Default::default();

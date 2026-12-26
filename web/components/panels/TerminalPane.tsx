@@ -119,14 +119,14 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
   // One command runs at a time, as in a shell. What is typed meanwhile waits in
   // `lines`: the program that `running` started reads from there when it asks for
   // input, and the shell takes the rest as its next commands. `isTyped` is
-  // whether half such a line is on the cursor's row, and `over` hears the end of
-  // a session the page's Run gave the pane to meanwhile.
+  // whether half such a line is on the cursor's row, and `isKeyed` whether a
+  // program was given a key since the last command came back.
   const shellRef = useRef({
     lines: [] as string[],
     running: null as string | null,
     isStopped: false,
     isTyped: false,
-    over: null as (() => void) | null,
+    isKeyed: false,
   });
   /** Whether the foreground program is one typed here, and not the page's Run. */
   const isOwn = () => isProgram(parseCommandLine(shellRef.current.running ?? "").cmd);
@@ -167,9 +167,11 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       return line === undefined ? stateRef.current.takeLine() : `${line}\r`;
     },
     clear: () => {
-      // reset() wipes scrollback and terminal state (SGR included),
-      // which is exactly what a raw-mode takeover wants.
-      termRef.current?.reset();
+      // RIS wipes scrollback and terminal state (SGR included), which is
+      // exactly what a raw-mode takeover wants. Written, and not xterm's
+      // reset(), which overtakes what is written but not drawn yet: the last
+      // program's exit line and prompt then stood on the clean screen.
+      termRef.current?.write("\x1bc");
     },
     focus: () => termRef.current?.focus(),
     altScreen: () => termRef.current?.buffer.active.type === "alternate",
@@ -181,9 +183,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           ? `\r\n[exit ${exitCode}]\r\n`
           : "\r\n[program stopped]\r\n",
       );
-      const { running, over } = shellRef.current;
-      if (running === null) t.write(PROMPT);
-      over?.();
+      if (shellRef.current.running === null) t.write(PROMPT);
     },
   });
 
@@ -227,8 +227,8 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       const shell = shellRef.current;
       /** Waits until the row the cursor is on is free for this command's words. */
       const freeRow = async () => {
-        if (foregroundRef.current) await new Promise<void>((over) => (shell.over = over));
-        shell.over = null;
+        shell.isKeyed = false;
+        while (foregroundRef.current) await new Promise((r) => setTimeout(r, 16));
         if (shell.isTyped) termRef.current?.write("\r\n");
         shell.isTyped = false;
       };
@@ -237,6 +237,9 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // gets a line and their prompt back; the raw detail (often internal
       // wording) goes to the console only.
       try {
+        // xterm sends the enter of this line as data too, once this task is
+        // done with the key: a program set going now would read it.
+        await null;
         const ctx = {
           ...buildContextRef.current(),
           terminalIO: terminalIORef.current,
@@ -244,6 +247,9 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
         };
         const result = await dispatchCommand(line, ctx);
         await freeRow();
+        // With a key, a full-screen program that gdb set going goes on from
+        // where gdb's words left it.
+        if (shell.isKeyed && parseCommandLine(line).cmd === "gdb") return;
         if (result.control === "clear") {
           // Written, so it comes after the line's own end, which the terminal
           // may still have to draw: cursor home, screen and scrollback empty.
@@ -435,6 +441,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // sequences included (a game reads the arrow keys as raw CSI).
       const program = reader();
       if (program) {
+        shell.isKeyed = true;
         program.pushInput(data);
         return;
       }

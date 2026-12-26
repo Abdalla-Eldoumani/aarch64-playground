@@ -115,6 +115,42 @@ describe("checkExercise structural assertions", () => {
     expect(checkExercise(acc, snap(), "    subs x0, x0, 1\n").structural[0].pass).toBe(false);
   });
 
+  const uses = (mnemonic: string, source: string) =>
+    checkExercise({ results: [{ kind: "exit", equals: 0 }], structural: [{ kind: "uses-instruction", mnemonic }] }, snap(), source)
+      .structural[0].pass;
+
+  it("takes any one of the instructions a rule names", () => {
+    expect(uses("sub or subs", "    sub x0, x0, 1\n")).toBe(true);
+    expect(uses("sub or subs", "    subs x0, x0, 1\n")).toBe(true);
+    expect(uses("sub or subs", "    add x0, x0, 1\n")).toBe(false);
+  });
+
+  it.each([
+    ["two values through a pointer", "stp     w11, w10, [x9]", true],
+    ["two through a name for one", "stp b_r, a_r, [base_r], 8", true],
+    ["the frame's record", "stp     fp, lr, [sp, -16]!", false],
+    ["registers saved in the frame", "stp x19, x20, [ fp, 16]", false],
+    ["... by its number", "stp\tx19, x20, [x29, 16]", false],
+    ["... by another name", "define(frame, x29)\n    stp x19, x20, [frame, 16]", false],
+    ["... by a name for that name", "define(`frame', `fp')\ndefine(mine, frame)\n    stp x19, x20, [mine, 16]", false],
+    ["... by a name the assembler knows", "frame .req x29\n    stp x19, x20, [frame, 16]", false],
+    ["two through a pointer beside another name for fp", "define(frame, x29)\ndefine(base_r, x19)\n    stp w9, w10, [base_r]", true],
+  ])("counts a stp beside str when it stores %s: %s", (_, line, expected) => {
+    expect(uses("str or stp", `    ${line}\n    ret\n`)).toBe(expected);
+    // Asked for alone, any stp will do: that is how an exercise asks for a frame.
+    expect(uses("stp", `    ${line}\n    ret\n`)).toBe(true);
+  });
+
+  it("knows a name given above the function a rule looks in", () => {
+    const acceptance: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "uses-instruction", mnemonic: "str or stp", in: "fill" }],
+    };
+    const fill = (base: string) => `define(frame, x29)\nfill:\n    stp x19, x20, [${base}, 16]\n    ret\n`;
+    expect(checkExercise(acceptance, snap(), fill("frame")).structural[0].pass).toBe(false);
+    expect(checkExercise(acceptance, snap(), fill("x9")).structural[0].pass).toBe(true);
+  });
+
   it("fails forbids-literal when the number is used in real code", () => {
     const acc: Acceptance = {
       results: [{ kind: "exit", equals: 0 }],

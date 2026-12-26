@@ -410,11 +410,11 @@ jobs:
       # checks opened from a share link report a pass and a fail, and the
       # stack tab shows the locals example's frame. These steps test, so the
       # warm-up push skips them; browser.yml runs the same smoke nightly.
-      # The browser that matches web/'s pinned playwright.
       - name: install chromium
         if: steps.paths.outputs.build == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
-        working-directory: web
-        run: npx playwright install --with-deps chromium
+        uses: ./.github/actions/install-browsers
+        with:
+          browsers: chromium
 
       - name: start the production server
         if: steps.paths.outputs.build == 'true' && (github.event_name != 'push' || github.ref_name != 'integration')
@@ -466,7 +466,7 @@ jobs:
           - browser: webkit
             areas: editing editor-worker frames input-output keeps long-files machine no-worker
           - browser: webkit
-            areas: practice-calls program recents running two-windows typing-ahead
+            areas: debugging-games practice-calls program recents running two-windows typing-ahead
           - browser: webkit
             areas: building directives errors leaving semicolons site sizes spellings tools
     steps:
@@ -482,10 +482,10 @@ jobs:
           name: next-build
           path: web
 
-      # The browser that matches web/'s pinned playwright.
       - name: install ${{ matrix.browser }}
-        working-directory: web
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        uses: ./.github/actions/install-browsers
+        with:
+          browsers: ${{ matrix.browser }}
 
       - name: start the production server
         uses: ./.github/actions/next-start

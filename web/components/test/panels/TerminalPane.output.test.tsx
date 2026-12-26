@@ -55,8 +55,7 @@ async function takenOverPane(): Promise<{ io: TerminalProgramIO; term: Terminal 
   open.mockRestore();
   const io = surfaces[0];
   if (!io) throw new Error("the pane registered no I/O surface");
-  // The banner is still queued; wiping before it is parsed would keep it.
-  await parsed(term);
+  // The banner is still queued, and goes with the rest.
   io.clear?.();
   return { io, term };
 }
