@@ -61,7 +61,7 @@ const loadFrameCards = () =>
     () => null,
   );
 
-const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
+export const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
   import("@/lib/emulator/semicolon-note").then(
     (m) => m.semicolonWarning(found, source, workspace),
     () => undefined,
@@ -271,6 +271,7 @@ export function useEmulator(start = true): EmulatorState {
     deleteVfsFile,
     resolveLabel,
     m4Expand,
+    tryBuild,
     saveState: saveStateToBackend,
     deleteState: deleteStateFromBackend,
   } = useBackendPassthroughs(backendRef);
@@ -573,10 +574,10 @@ export function useEmulator(start = true): EmulatorState {
       return replaceMachine(backend, () => backend.assemble(source, args))
         .then(async ({ result }): Promise<AssembleOutcome> => {
           // Few programs have a text after a `;`, so the words load with the first.
-          const warning = result.semicolons && (await semicolonWarning(result.semicolons, source, workspace));
+          const found = surfaceErrors && result.semicolons;
+          const warning = found && (await semicolonWarning(found, source, workspace));
           if (isReplaced()) return REPLACED;
-          const note = warning?.note;
-          if (surfaceErrors && warning) {
+          if (warning) {
             appendNotes([warning.note]);
             setAssembleSaid(warning.note);
             setSemicolons(warning.files);
@@ -594,7 +595,7 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine, note });
+            return fail({ success: false, error, errorLine });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
@@ -641,7 +642,7 @@ export function useEmulator(start = true): EmulatorState {
           if (isReplaced()) return REPLACED;
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
-          return { success: true, error: null, errorLine: null, note };
+          return { success: true, error: null, errorLine: null };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
           if (isReplaced()) return REPLACED;
@@ -1187,6 +1188,8 @@ export function useEmulator(start = true): EmulatorState {
       deleteVfsFile,
       resolveLabel,
       m4Expand,
+      tryBuild,
+      watchMachine,
       setBreakpointAddress,
       clearBreakpointAddress,
       gdbLabels,
@@ -1207,7 +1210,7 @@ export function useEmulator(start = true): EmulatorState {
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
       deleteState, run, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
-      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
+      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand, tryBuild, watchMachine,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
       clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
     ],
