@@ -245,10 +245,6 @@ export function useEmulator(start = true): EmulatorState {
   const [hostedMode, setHostedMode] = useState(false);
   const [vfsFiles, setVfsFiles] = useState<string[]>([]);
   const keptFilesRef = useRef<KeptFiles | null>(null);
-  // From the first step on the way to a bookmark, or from a loaded save, until
-  // the next assemble: the machine shows an older moment, and what it writes
-  // must not take the place of what later runs wrote.
-  const isOlderRef = useRef(false);
   const [savedStates, setSavedStates] = useState<string[]>([]);
   // Most-recent snapshot's `(addr, len)` writes. Drives memory-cell
   // diff highlighting in the replay scrubber and MemoryPanel. Cleared
@@ -383,7 +379,8 @@ export function useEmulator(start = true): EmulatorState {
     setExitCode(snap.exitCode);
     setCanStepBack(snap.canStepBack);
     setVfsFiles(snap.vfsFiles);
-    if (snap.writtenFiles) keptFilesRef.current?.wrote(snap.writtenFiles, isOlderRef.current);
+    if (snap.writtenFiles) keptFilesRef.current?.wrote(snap.writtenFiles);
+    if (snap.refusedFiles && programLoadedRef.current) keptFilesRef.current?.refused(snap.refusedFiles);
     setSavedStates(snap.savedStates);
     if (snap.stdoutDelta) appendStdout(snap.stdoutDelta);
     if (snap.stderrDelta) appendStderr(snap.stderrDelta);
@@ -658,8 +655,6 @@ export function useEmulator(start = true): EmulatorState {
           await filesReady;
           if (isReplaced()) return REPLACED;
           setFrameLayout((frameLayoutRef.current = layout));
-          // Not before: the assemble's answer brought what the older one wrote.
-          isOlderRef.current = false;
           markProgramLoaded(true);
           if (!surfaceErrors) move("build");
           return { success: true, error: null, errorLine: null };
@@ -813,7 +808,7 @@ export function useEmulator(start = true): EmulatorState {
     // Any error banner describes a run the restored state never took.
     void replaceMachine(backend, () => backend.loadState(name)).then(({ ok }) => {
       if (ok && !isReplaced()) {
-        isOlderRef.current = true;
+        keptFilesRef.current?.older();
         setError(null);
         markProgramLoaded(true);
         // The counter goes back to the save's own count, and the replay
@@ -1047,7 +1042,8 @@ export function useEmulator(start = true): EmulatorState {
     setStepCount(0);
     markProgramLoaded(false);
     resetReplayHistory();
-    void replaceMachine(backend, () => backend.reset());
+    // Not before: the answer brings what the program wrote last.
+    void replaceMachine(backend, () => backend.reset()).then(() => keptFilesRef.current?.ended());
   }, [clearScrollback, setCurrentLine, resetReplayHistory, markProgramLoaded, move, replaceMachine]);
 
   const restoreBookmark = useCallback(
@@ -1077,8 +1073,8 @@ export function useEmulator(start = true): EmulatorState {
       // or leaving the page ended, as when a worker is gone.
       if (outcome === REPLACED) return new Promise(() => {});
       if (!outcome.success) return { success: false, stepped: 0 };
-      isOlderRef.current = true;
       applySeeds?.();
+      keptFilesRef.current?.older();
       // The persisted count is untrusted (an imported bundle passes a
       // bare typeof check); clamp it to the same ceiling run() uses.
       const target = Math.min(Math.max(0, Math.floor(params.stepCount)), 1_000_000);
