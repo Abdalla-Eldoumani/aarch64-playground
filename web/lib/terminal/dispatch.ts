@@ -1,6 +1,6 @@
 import { formatWord32, formatWord64 } from "@/lib/emulator/format-hex";
 import { parseAddress } from "@/lib/emulator/parse-address";
-import { plural, type DrawnStack, type FramesSnapshot, type StackBytes } from "@/lib/emulator/stack-frames";
+import type { DrawnStack, FramesSnapshot, StackBytes } from "@/lib/emulator/stack-frames";
 import { parseArgsDetailed } from "@/lib/playground/args";
 import { combineSources, type Workspace } from "@/lib/playground/file-map";
 import { asWorkspace, build, refuseName, type Built } from "@/lib/terminal/build";
@@ -305,6 +305,9 @@ const BT_SHOWN = 20;
 // The count is untrusted free text; an absurd one freezes the worker
 // building megabytes of hex lines.
 const MAX_EXAMINE_COUNT = 1024;
+
+// As in stack-frames.ts, whose import would load what draws the frames with the terminal.
+const plural = (count: number, word: string) => `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
 
 // The gcc or as at work in each pane. It takes several assembles of the one
 // machine, so a command typed meanwhile waits for it, as in a shell.
