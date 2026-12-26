@@ -7,7 +7,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
 const persistMock = vi.hoisted(() => ({
   loadPersistedVfs: vi.fn(async (): Promise<Record<string, string> | null> => null),
-  savePersistedVfs: vi.fn(async () => {}),
+  savePersistedVfs: vi.fn(async (): Promise<"stored" | "refused" | "over"> => "stored"),
 }));
 vi.mock("@/lib/playground/vfs-persist", () => persistMock);
 
@@ -15,6 +15,7 @@ import {
   useWorkingSet,
   type WorkingSet,
   type WorkingSetMachine,
+  type WrittenFiles,
 } from "@/lib/playground/use-working-set";
 
 function makeMachine(): WorkingSetMachine {
@@ -25,6 +26,20 @@ function makeMachine(): WorkingSetMachine {
     deleteVfsFile: vi.fn(async () => true),
   };
 }
+
+/** What programs wrote, with nothing in it but what a test puts there. */
+const written = (some: Partial<WrittenFiles>): WrittenFiles => ({
+  files: () => [],
+  begin: () => [],
+  put: () => true,
+  remove: () => false,
+  areLate: () => false,
+  isOlder: () => false,
+  whyNot: () => null,
+  ownUnstored: () => {},
+  isThisRuns: () => false,
+  ...some,
+});
 
 /** Names and bodies delivered to the machine: what went back on it, then what the student put there. */
 function uploads(machine: WorkingSetMachine): Array<[string, string]> {
@@ -108,8 +123,8 @@ describe("the files programs wrote", () => {
   it("go back beside the student's at every assemble and load, all in one message", () => {
     const { machine, set } = setup({ isHome: true });
     const files = (): [string, Uint8Array][] => [["best.sav", new Uint8Array([7])], ["log.txt", new Uint8Array()]];
-    const begin = vi.fn();
-    set().writtenRef.current = { files, begin, remove: vi.fn(), isThisRuns: () => false };
+    const begin = vi.fn(files);
+    set().writtenRef.current = written({ files, begin });
     act(() => set().stageVfsFile("mine.txt", "1"));
     act(() => set().applySeeds());
     // A load begins no run: what the one before it wrote last is still on its way.
@@ -123,16 +138,80 @@ describe("the files programs wrote", () => {
     const { machine, set } = setup({ isHome: true });
     let answer = (_: boolean) => {};
     vi.mocked(machine.deleteVfsFile).mockReturnValue(new Promise((resolve) => (answer = resolve)));
-    const remove = vi.fn();
-    set().writtenRef.current = { files: () => [], begin: vi.fn(), remove, isThisRuns: () => false };
+    const remove = vi.fn(() => true);
+    set().writtenRef.current = written({ remove });
     const removed = set().removeVfsFile("best.sav");
     await Promise.resolve();
     expect(remove).not.toHaveBeenCalled();
-    answer(true);
+    answer(false);
+    // The machine of a run that missed the file has none, and the folder does.
     expect(await removed).toBe(true);
-    expect(remove).toHaveBeenCalledWith("best.sav");
+    expect(remove).toHaveBeenCalledWith("best.sav", false);
     // The checks run on what the student put there.
     expect(set().workingFiles()).toEqual({});
+    // Another tab's upload stays: the student's own set was not touched, so it is not stored again.
+    expect(persistMock.savePersistedVfs).not.toHaveBeenCalled();
+  });
+
+  it("are copied byte for byte and stay a program's, and a copy of the student's own is theirs", async () => {
+    const { machine, set } = setup({ isHome: true });
+    const put = vi.fn((_: string, data: Uint8Array) => data.length < 4);
+    set().writtenRef.current = written({ put });
+    const bytes = new Uint8Array([0, 255, 128]);
+    act(() => set().stageVfsFile("mine.txt", "1"));
+    act(() => set().copyVfsFile("best.sav", "mine.txt", bytes));
+    expect(put).toHaveBeenCalledWith("mine.txt", bytes);
+    expect(vi.mocked(machine.uploadVfsFile).mock.lastCall).toEqual(["mine.txt", bytes]);
+    expect(set().workingFiles()).toEqual({});
+    act(() => set().copyVfsFile("best.sav", "too large.txt", new TextEncoder().encode("12345")));
+    act(() => set().stageVfsFile("mine.txt", "1"));
+    act(() => set().copyVfsFile("mine.txt", "copy.txt", new TextEncoder().encode("1")));
+    expect(set().workingFiles()).toEqual({ "too large.txt": "12345", "mine.txt": "1", "copy.txt": "1" });
+  });
+});
+
+describe("a store that does not take the student's own files", () => {
+  it("has each one named that is not in it, over the limit or not, until it is", async () => {
+    const { set } = setup({ isHome: true });
+    const told: [string[], boolean][] = [];
+    set().writtenRef.current = written({ ownUnstored: (names, isOver) => void told.push([names, isOver]) });
+    act(() => set().stageVfsFile("a.txt", "1"));
+    await waitFor(() => expect(told.at(-1)).toEqual([[], false]));
+    persistMock.savePersistedVfs.mockResolvedValue("refused");
+    act(() => set().stageVfsFile("b.txt", "2"));
+    await waitFor(() => expect(told.at(-1)).toEqual([["b.txt"], false]));
+    persistMock.savePersistedVfs.mockResolvedValue("over");
+    await act(async () => void (await set().removeVfsFile("a.txt")));
+    await waitFor(() => expect(told.at(-1)).toEqual([["a.txt", "b.txt"], true]));
+    persistMock.savePersistedVfs.mockResolvedValue("stored");
+    act(() => set().stageVfsFile("c.txt", "3"));
+    await waitFor(() => expect(told.at(-1)).toEqual([[], false]));
+  });
+
+  it("has them named after a second without an answer", async () => {
+    vi.useFakeTimers();
+    deferRead();
+    const { set } = setup({ isHome: true });
+    const ownUnstored = vi.fn();
+    set().writtenRef.current = written({ ownUnstored });
+    act(() => set().stageVfsFile("a.txt", "1"));
+    vi.advanceTimersByTime(999);
+    expect(ownUnstored).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(ownUnstored).toHaveBeenCalledWith(["a.txt"], false);
+    vi.useRealTimers();
+  });
+
+  it("puts nothing on a machine whose run has begun without them", async () => {
+    const answer = deferRead();
+    const { machine, set } = setup({ isHome: true });
+    const areLate = vi.fn(() => true);
+    set().writtenRef.current = written({ areLate });
+    await act(async () => answer({ "input.txt": "1" }));
+    expect(areLate).toHaveBeenCalledWith(["input.txt"]);
+    expect(machine.putFilesBack).not.toHaveBeenCalled();
+    act(() => set().applySeeds());
+    expect(uploads(machine)).toEqual([["input.txt", "1"]]);
   });
 });
 
