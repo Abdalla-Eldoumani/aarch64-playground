@@ -117,6 +117,15 @@ impl Cpu {
         Ok(())
     }
 
+    /// Hold the program `other` was loaded with: what a load leaves beside the
+    /// state a `rewind` to its start brings.
+    pub fn hold_program_of(&mut self, other: &Cpu) {
+        self.symbols = other.symbols.clone();
+        self.text_end = other.text_end;
+        self.trampoline_base = other.trampoline_base;
+        self.trampoline_names = other.trampoline_names.clone();
+    }
+
     /// Name of the host function the pc is currently inside, or `None` when
     /// the pc is an instruction the student wrote. Two ranges answer: the
     /// synthetic stub address (the runtime is executing printf itself) and
