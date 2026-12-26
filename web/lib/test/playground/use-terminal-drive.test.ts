@@ -8,7 +8,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
-import { moved, reads, runs, type Activity } from "@/lib/emulator/activity";
+import { moved, reads, runs, type Activity, type Move } from "@/lib/emulator/activity";
 import { appendBounded } from "@/lib/emulator/use-emulator";
 import {
   useTerminalDrive,
@@ -135,13 +135,14 @@ function setup(
   const machineRef = { current: machine };
   const launchModeRef = { current: launchMode };
   const requestPane = vi.fn();
+  let hear: ((by: Move) => void) | null = null;
   const rendered = renderHook(
     ({ blocked, ...props }: Props) =>
       useTerminalDrive({
         machine: machineRef,
         ...props,
         activity: blocked ? "waiting" : machine.activity,
-        onRun: () => {},
+        onMove: (listener) => void (hear = listener),
         launchModeRef,
         requestPane,
       }),
@@ -177,6 +178,10 @@ function setup(
     requestPane,
     rendered,
     update,
+    /** The hub's activity moves by an act of the student. */
+    move: (by: Move) => {
+      act(() => hear?.(by));
+    },
     drive: () => rendered.result.current,
   };
 }
@@ -1049,6 +1054,53 @@ describe("what a raw-mode program wrote before the pane took it", () => {
       machine.isHalted = true;
       await waitFor(() => expect(io.sessionEnded).toHaveBeenCalled());
     });
+  });
+
+  /** A raw-mode program that drew in the pane and stands now, as at a breakpoint. */
+  async function drew(...texts: string[]) {
+    vi.useFakeTimers();
+    const machine = makeMachine({ wantsTerminal: true, stdout: "\x1b[?1000hA" });
+    const h = setup({ wantsTerminal: true, stdout: machine.stdout }, machine);
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io as TerminalProgramIO));
+    for (const text of texts) vi.mocked(machine.setOutputTap).mock.calls[0][0]!(text);
+    machine.isRunning = false;
+    await act(() => vi.advanceTimersByTimeAsync(64));
+    expect(io.sessionEnded).toHaveBeenCalledTimes(1);
+    /** Goes on by run, and gives what the clean pane is written first. */
+    const goOn = async () => {
+      io.write.mockClear();
+      machine.isRunning = true;
+      h.move("run");
+      await act(() => vi.advanceTimersByTimeAsync(320));
+      return io.write.mock.calls.map(([text]) => text);
+    };
+    return { machine, h, io, goOn };
+  }
+
+  it("shows the whole picture again when the program goes on, and asks the terminal nothing twice", async () => {
+    const { machine, io, goOn } = await drew("B\x1b[6n", "\x1b[2;1HC\x1b[>0c");
+    // Single steps write to the console, which hides it.
+    machine.stdout += "D";
+    expect(await goOn()).toEqual(["\x1b[?1000hAB\x1b[2;1HCD"]);
+    expect(io.clear).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows no picture of another moment once a save took its place", async () => {
+    const { machine, h, io, goOn } = await drew("B");
+    h.move("replace");
+    machine.stdout = "\x1b[?1000h";
+    expect(await goOn()).toEqual([]);
+    expect(io.clear).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last screens of a long game, from the start of a control sequence", async () => {
+    const frame = `\x1b[H${"#".repeat(1_000)}`;
+    const { goOn } = await drew(...Array.from({ length: 1_000 }, () => frame));
+    const [picture] = await goOn();
+    expect(picture.length).toBeGreaterThan(200 * 1_024);
+    expect(picture.length).toBeLessThan(600 * 1_024);
+    expect(picture.startsWith(frame)).toBe(true);
   });
 
   it("leaves a ./name program's screen alone when it turns raw mid-run", async () => {
