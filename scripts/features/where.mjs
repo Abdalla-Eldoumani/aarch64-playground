@@ -146,8 +146,8 @@ export async function breakpoints(page) {
 export async function underlined(page) {
   return page.evaluate(() => ({ errors: document.querySelectorAll(".monaco-editor .squiggly-error").length, warnings: document.querySelectorAll(".monaco-editor .squiggly-warning").length }));
 }
-/** How many stretches of the open file are marked for the student to know, with nothing wrong. */
-export const noted = (page) => page.locator(".monaco-editor .squiggly-info").count();
+/** The texts marked for the student to know, with nothing wrong, from the top. */
+export const noted = (page) => under(page, "info");
 /** The text drawn in the colour of a comment, a line each. */
 export async function commentsDrawn(page) {
   return page.evaluate(() => {
