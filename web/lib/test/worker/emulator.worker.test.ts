@@ -38,6 +38,7 @@ const wasm = vi.hoisted(() => {
       return { pc: 0x400004n, halted: false };
     }
     step_back() {
+      state.written = [];
       return { pc: 0x400000n, halted: false };
     }
     // Never halts, so only a pause or a new epoch ends a run.
@@ -60,6 +61,7 @@ const wasm = vi.hoisted(() => {
       state.put.push(`put back ${name}`);
     }
     load_state() {
+      state.written = [];
       return true;
     }
     is_blocked() {
@@ -146,7 +148,7 @@ afterEach(() => {
 });
 
 describe("the emulator worker", () => {
-  it("sends what a program wrote once, also with the assemble or reset that ends its run", async () => {
+  it("sends what a program wrote once, also with whatever ends its run", async () => {
     const files = (reply: Reply) => {
       const value = reply.value as { snapshot?: StateSnapshot } & StateSnapshot;
       return (value.snapshot ?? value).writtenFiles?.map(([name, data]) => [name, new TextDecoder().decode(data)]);
@@ -160,13 +162,18 @@ describe("the emulator worker", () => {
     wasm.state.written = ["best.sav"];
     expect(files(await send({ id: 5, kind: "reset" }))).toHaveLength(1);
     expect(files(await send({ id: 6, kind: "step" }))).toBeUndefined();
+    // Neither may send the file as the older moment has it.
+    wasm.state.written = ["best.sav"];
+    expect(files(await send({ id: 7, kind: "loadState", name: "early" }))).toHaveLength(1);
+    wasm.state.written = ["best.sav"];
+    expect(files(await send({ id: 8, kind: "stepBack" }))).toHaveLength(1);
   });
 
   it("leaves it to the machine whether a copy the page held may still go on it", async () => {
     const data = new Uint8Array([1]);
-    await send({ id: 1, kind: "uploadVfsFile", path: "copy.txt", data, isCopy: true });
+    await send({ id: 1, kind: "putFilesBack", files: [["copy.txt", data], ["other.txt", data]] });
     await send({ id: 2, kind: "uploadVfsFile", path: "mine.txt", data });
-    expect(wasm.state.put).toEqual(["put back copy.txt", "upload mine.txt"]);
+    expect(wasm.state.put).toEqual(["put back copy.txt", "put back other.txt", "upload mine.txt"]);
   });
 
   it("answers init without downloading the wasm", async () => {
