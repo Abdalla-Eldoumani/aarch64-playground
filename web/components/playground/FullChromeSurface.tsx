@@ -125,6 +125,7 @@ export interface FullChromeSurfaceProps {
   withTheirs: WithTheirs;
   applySeeds: WorkingSet["applySeeds"];
   stageVfsFile: WorkingSet["stageVfsFile"];
+  copyVfsFile: WorkingSet["copyVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
   workingFiles: WorkingSet["workingFiles"];
   readHome: WorkingSet["readHome"];
@@ -177,6 +178,7 @@ export function FullChromeSurface({
   withTheirs,
   applySeeds,
   stageVfsFile,
+  copyVfsFile,
   removeVfsFile,
   workingFiles,
   readHome,
@@ -288,6 +290,7 @@ export function FullChromeSurface({
   useUnsavedNotice(
     source,
     extraFiles,
+    assembledLayout,
     openProgram,
     useCallback(
       () =>
@@ -472,11 +475,13 @@ export function FullChromeSurface({
         applySeeds,
         workingFiles,
         stageVfsFile,
+        copyVfsFile,
         removeVfsFile,
+        writtenRef,
         driveForeground,
         built: terminalBuilt,
       }),
-    [stageVfsFile, removeVfsFile, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef],
+    [stageVfsFile, copyVfsFile, removeVfsFile, writtenRef, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef],
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----
