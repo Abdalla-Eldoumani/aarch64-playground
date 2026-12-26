@@ -2,9 +2,11 @@
 // and leaves was read off gcc 13 and GNU as 2.42 for AArch64 on the same files.
 import { createRequire } from "node:module";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { semicolonWarning } from "@/lib/emulator/semicolon-note";
 import { placeLines, type Workspace } from "@/lib/playground/file-map";
 import { dispatchCommand, parseCommandLine, type DispatchContext, type GdbBuild } from "@/lib/terminal/dispatch";
+import type { AssembleResultPayload } from "@/lib/worker/protocol";
 
 const { Emulator } = createRequire(import.meta.url)(
   path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
@@ -18,13 +20,25 @@ function session(seed: Record<string, string>) {
   const note: GdbBuild = { plain: null, noted: false };
   /** What was assembled last, or null when the machine holds no program. */
   let loaded: string | null = null;
-  const assembleSource = async (source: string, workspace?: Workspace) => {
-    loaded = null;
-    if (!source.trim()) return { success: false, errors: ["no instructions to assemble"] };
-    const { success, error, error_line } = machine.assemble_and_load(source);
-    if (success) loaded = source;
+  /** How often a source went through the assembler. */
+  let looks = 0;
+  const verdict = ({ success, error, error_line }: AssembleResultPayload, workspace?: Workspace) => {
+    looks++;
     const said = placeLines(error ?? "", workspace);
     return { success, errors: success ? [] : [error_line ? `line ${error_line}: ${said}` : said] };
+  };
+  const compileSource = async (source: string, workspace: Workspace) => {
+    const result: AssembleResultPayload = machine.try_build(source, true);
+    const { needs = [], offers = [], semicolons } = result;
+    const note = semicolons && semicolonWarning(semicolons, source, workspace).note;
+    return { ...verdict(result, workspace), needs, offers, note };
+  };
+  const assembleSource = async (source: string, workspace?: Workspace): ReturnType<DispatchContext["assembleSource"]> => {
+    loaded = null;
+    if (!source.trim()) return { success: false, errors: ["no instructions to assemble"] };
+    const result = verdict(machine.assemble_and_load(source), workspace);
+    if (result.success) loaded = source;
+    return result;
   };
   const ctx = {
     listVfs: () => [...vfs.keys()],
@@ -36,6 +50,7 @@ function session(seed: Record<string, string>) {
     deleteVfs: (name: string) => vfs.delete(name),
     built: new Map(),
     gdbBuild: () => note,
+    compileSource,
     assembleSource,
     runSource: async (source: string, _args: string[], _stdin?: string, _io?: unknown, workspace?: Workspace) => {
       await assembleSource(source, workspace);
@@ -49,7 +64,7 @@ function session(seed: Record<string, string>) {
     for (const line of lines) said.push((await dispatchCommand(line, ctx)).lines);
     return said;
   };
-  return { ctx, vfs, note, type, loaded: () => loaded };
+  return { ctx, vfs, note, type, loaded: () => loaded, looks: () => looks };
 }
 
 const fn = (name: string, body: string) => `        .text\n        .balign 4\n        .global ${name}\n${name}:\n${body}`;
@@ -89,6 +104,14 @@ describe("the ways to build a program of two files", () => {
   });
 });
 
+it("a program runs with its files beside it, so a fault can name one", async () => {
+  const { ctx, type } = session(PAIR);
+  const run = vi.spyOn(ctx, "runSource");
+  await type("gcc main.s twice.s -o prog", "./prog", "gcc -c main.s", "as main.s twice.s -o one.o", "gcc one.o -o one", "./one");
+  const extras = [{ name: "main.s", body: MAIN }, { name: "twice.s", body: TWICE }];
+  expect(run.mock.calls.map((call) => call[4])).toEqual([{ main: "", extras }, { main: "", extras }]);
+});
+
 describe("what a command makes", () => {
   it("is listed, by its kind, beside the files", async () => {
     const { type } = session({ "x.s": X });
@@ -116,23 +139,6 @@ describe("what a command makes", () => {
     expect((await type("./x"))[0][0]).toBe("I am y");
   });
 
-  it("is there for the commands typed while gcc still works", async () => {
-    const { ctx } = session(PAIR);
-    const { assembleSource } = ctx;
-    // Each assemble goes to the worker and back, and a second one meanwhile ends the first.
-    let busy = false;
-    ctx.assembleSource = async (...asked) => {
-      expect(busy).toBe(false);
-      busy = true;
-      await new Promise((done) => setTimeout(done, 1));
-      busy = false;
-      return assembleSource(...asked);
-    };
-    const typed = ["gcc -c main.s", "gcc -c twice.s", "gcc main.o twice.o -o prog", "./prog"];
-    const said = await Promise.all(typed.map((line) => dispatchCommand(line, ctx)));
-    expect(said.map((r) => r.lines)).toEqual([[], [], [], RAN]);
-  });
-
   it("is copied, moved and removed like a file", async () => {
     const { ctx, type } = session({ "x.s": X });
     await type("gcc -c x.s", "gcc x.o -o x", "mv x z", "cp z w", "mv x.o y.o");
@@ -146,13 +152,56 @@ describe("what a command makes", () => {
     expect([...ctx.built.keys()].sort()).toEqual(["v", "w", "z"]);
   });
 
-  it("leaves no program in the machine after gcc -c, and the linked one after a link", async () => {
-    const { type, loaded } = session(PAIR);
-    await type("gcc -c main.s twice.s");
-    expect(loaded()).toBeNull();
+  it("leaves the machine as it is after gcc -c and as, and the program in it after a link", async () => {
+    const { ctx, type, loaded } = session(PAIR);
+    await ctx.assembleSource(X);
+    await type("gcc -c main.s twice.s", "as twice.s -o t.o", "gcc -c nothing.s");
+    expect(loaded()).toBe(X);
     await type("gcc main.o twice.o -o prog");
     expect(loaded()).toContain("bl      twice");
-    expect(loaded()).not.toContain("gaps");
+  });
+
+  it("is built with one look at each file and one at the program, right or wrong", async () => {
+    const calls = Array.from({ length: 40 }, (_, i) => `        bl      far${i}\n`).join("");
+    const { type, looks } = session({
+      ...PAIR,
+      "calls.s": fn("main", `${calls}        ret\n`),
+      "far.s": Array.from({ length: 39 }, (_, i) => fn(`far${i}`, "        ret\n")).join(""),
+    });
+    await type("gcc main.s twice.s -o prog");
+    expect(looks()).toBe(3);
+    const [[said]] = await type("gcc calls.s far.s -o all");
+    expect(said).toMatch(/^calls\.s: line 44: There is no `far39` in this program/);
+    expect(looks()).toBe(6);
+  });
+
+  it("is ready though the page's own program keeps the machine, and says what gdb is on", async () => {
+    const { ctx, note, type } = session(PAIR);
+    const { assembleSource } = ctx;
+    ctx.assembleSource = async (...asked) => ({ ...(await assembleSource(...asked)), busy: true });
+    expect(await type("gcc main.s twice.s -o prog")).toEqual([
+      ["gcc: prog is ready. The page's own program has the machine now, so gdb is still on that one"],
+    ]);
+    expect(note.plain).toBeNull();
+    expect(await type("./prog")).toEqual([RAN]);
+  });
+
+  it("is not made once Ctrl+C has ended the command, which then says nothing", async () => {
+    for (const line of ["gcc -c main.s bad.s", "gcc bad.s main.s -o prog", "gcc twice.o -o prog"]) {
+      const { ctx, type } = session({ ...PAIR, "bad.s": BAD });
+      await type("gcc -c twice.s");
+      let asked = 0;
+      const count = <T extends unknown[], R>(ask: (...args: T) => R) => (...args: T) => {
+        asked++;
+        return ask(...args);
+      };
+      ctx.compileSource = count(ctx.compileSource);
+      ctx.assembleSource = count(ctx.assembleSource);
+      ctx.isStopped = () => asked > 0;
+      expect(await type(line)).toEqual([[]]);
+      expect(asked).toBe(1);
+      expect([...ctx.built.keys()]).toEqual(["twice.o"]);
+    }
   });
 
   it("is no text and no program to run while it is an object file", async () => {
@@ -181,6 +230,9 @@ describe("an error is told by the command that finds it on the server", () => {
     }
     // The good file of the first line still got its object file.
     expect([...ctx.built.keys()]).toEqual(["twice.o"]);
+    // The first mistake of a file is told, and no other.
+    ctx.writeVfs("a.s", BAD.replace("ret", "rte"));
+    expect((await type("gcc -c a.s"))[0]).toHaveLength(1);
   });
 
   it("a mistake below more missing names than the assembler looks past", async () => {
@@ -193,10 +245,26 @@ describe("an error is told by the command that finds it on the server", () => {
     for (const note of ["; adds", "// `w0` doubles"]) {
       const call = MAIN.replace("bl      twice", `bl      twice ${note}`);
       const { type } = session({ "x.s": call, "y.s": call.replace("w0, 21", "w0, SIZE") });
-      expect(await type("gcc -c x.s")).toEqual([[]]);
+      expect((await type("gcc -c x.s"))[0].filter((said) => !said.includes("the text after ;"))).toEqual([]);
       expect((await type("gcc x.o -o x"))[0][0]).toMatch(/^x\.s: line 8: .*`twice/);
       expect((await type("gcc -c y.s"))[0][0]).toMatch(/^y\.s: line 7: .*`?SIZE/);
     }
+  });
+
+  it("a line that needs a number, in the words for the name it lacks", async () => {
+    const { ctx, type } = session({ "x.s": `SIZE = ROWS * 8\n${MAIN.replace("w0, 21", "w0, SIZE")}`, "y.s": "ROWS = 2\n" });
+    const [[said]] = await type("gcc -c x.s");
+    expect(said).toMatch(/^x\.s: line 1: There is no `ROWS` in this program\. Check the spelling/);
+    // No other file has it for the assembler either.
+    expect((await type("gcc x.s y.s -o x"))[0]).toEqual([said]);
+    expect([...ctx.built.keys()]).toEqual([]);
+  });
+
+  it("a C function the playground lacks, by the link", async () => {
+    const { type } = session({ "x.s": MAIN.replace("twice", "getpid") });
+    const [compiled, linked] = await type("gcc -c x.s", "gcc x.o -o x");
+    expect(compiled).toEqual([]);
+    expect(linked[0]).toBe("x.s: line 8: `getpid` is a function of the C library that the playground does not have.");
   });
 
   it("a name nothing defines, by the link alone", async () => {
@@ -212,7 +280,7 @@ describe("an error is told by the command that finds it on the server", () => {
     const { ctx, type, loaded } = session({ "main.s": MAIN, "twice.s": TWICE.replace(".global", "// .global") });
     const refusal = [
       "main.s: line 8: undefined reference to `twice'\n" +
-        "The file that has `twice:` needs the line `.global twice`: without it no other file sees the label.",
+        "The file that defines `twice` needs the line `.global twice`: without it no other file sees the name.",
     ];
     expect(await type("gcc main.s twice.s -o prog", "gcc -c main.s twice.s", "gcc main.o twice.o -o prog")).toEqual([
       refusal,
@@ -229,9 +297,21 @@ describe("an error is told by the command that finds it on the server", () => {
     [".globl twice, other", TWICE.replace(".global twice", ".globl other, twice\nother:")],
     [".global on the label's own line", TWICE.replace("        .global twice\ntwice:", "twice:  .global twice")],
     [".comm, which is global by itself", "        .comm   twice, 8, 8\n"],
+    ["a comment in front of it", TWICE.replace(".global", "/* export */ .global")],
+    [".GLOBAL", TWICE.replace(".global", ".GLOBAL")],
+    [".global below the label", `${TWICE.replace(".global twice", "")}        .global twice\n`],
   ])("takes a name offered with %s", async (_, body) => {
     const { type } = session({ "main.s": MAIN, "b.s": body });
     expect(await type("gcc main.s b.s -o prog")).toEqual([[]]);
+  });
+
+  it.each([
+    ["a block comment", TWICE.replace(".global twice", "/* .global twice */")],
+    ["a block comment of its own lines", TWICE.replace(".global twice", "/*\n        .global twice\n*/")],
+    ["a text", `${TWICE.replace(".global twice", "")}        .data\ns:      .string ".global twice"\n`],
+  ])("takes no name from %s", async (_, body) => {
+    const { type } = session({ "main.s": MAIN, "b.s": body });
+    expect((await type("gcc main.s b.s -o prog"))[0][0]).toMatch(/^main\.s: line 8: undefined reference to `twice'\nThe file that defines/);
   });
 
   it("no main, by the link alone, and a helper on its own is an object file", async () => {
@@ -304,6 +384,7 @@ describe("what a command that fails leaves", () => {
         "gcc main.s twice.s -o ./main.s",
         'gcc main.s -o ""',
         "gcc main.s -o .",
+        "gcc main.s twice.s -o bin/prod",
         "gcc -c main.o",
       ),
     ).toEqual([
@@ -314,6 +395,7 @@ describe("what a command that fails leaves", () => {
       ["gcc: input file 'main.s' is the same as output file"],
       ["gcc: cannot open output file '': it names no file"],
       ["gcc: cannot open output file '.': it names no file"],
+      ["gcc: cannot open output file 'bin/prod': there is no folder bin"],
       ["gcc: main.o: linker input file unused because linking not done"],
     ]);
     expect(ctx.built.size).toBe(0);
@@ -360,6 +442,48 @@ describe("the student's own files", () => {
     ]);
     expect(ctx.built.has("-x.o")).toBe(true);
     expect(await type(`gcc a* ${long} -o 'my prog'`, "'./my prog'")).toEqual([[], RAN]);
+  });
+});
+
+it("a program can go in a folder that is there", async () => {
+  const { type } = session({ ...PAIR, "bin/notes.txt": "mine\n" });
+  expect(await type("gcc main.s twice.s -o bin/prod", "./bin/prod")).toEqual([[], RAN]);
+});
+
+describe("a text after a `;`", () => {
+  const SAID = "the text after ; is only a comment here, but code to the server. Write the comment with //.";
+  const files = {
+    "main.s": MAIN.replace("w0, 21", "w0, 21 ; the number"),
+    "twice.s": TWICE.replace("w0, w0, w0", "w0, w0, w0 ; twice"),
+    "bad.s": BAD.replace("ret", "ret ; done"),
+  };
+  const [MAIN_NOTE, TWICE_NOTE] = [`main.s: line 7: ${SAID}`, `twice.s: line 5: ${SAID}`];
+
+  it("is told by the command that reads the file, once for each, and not at the link of an object", async () => {
+    const { type } = session(files);
+    expect(await type("gcc -c main.s", "as twice.s -o twice.o", "gcc main.o twice.o -o prog", "./prog")).toEqual([
+      [MAIN_NOTE],
+      [TWICE_NOTE],
+      [],
+      RAN,
+    ]);
+    expect(await type("gcc main.s twice.s -o prog", "gcc main.s twice.o -o prog", "gcc -c main.s twice.s")).toEqual([
+      [MAIN_NOTE, TWICE_NOTE],
+      [MAIN_NOTE],
+      [MAIN_NOTE, TWICE_NOTE],
+    ]);
+    // One object file of both is one source with one warning.
+    expect(await type("as main.s twice.s -o both.o", "gcc both.o -o prog")).toEqual([
+      [`main.s line 7 and twice.s line 5: ${SAID}`],
+      [],
+    ]);
+  });
+
+  it("is told under the command's own messages, the assembler's and the linker's", async () => {
+    const { type } = session(files);
+    const [bad, alone] = await type("gcc bad.s main.s -o prog", "gcc main.s -o prog");
+    expect(bad).toEqual([expect.stringMatching(/^bad\.s: line 5: unknown mnemonic/), `bad.s: line 6: ${SAID}`, MAIN_NOTE]);
+    expect(alone).toEqual([expect.stringMatching(/^main\.s: line 8: .*`twice`/), MAIN_NOTE]);
   });
 });
 
