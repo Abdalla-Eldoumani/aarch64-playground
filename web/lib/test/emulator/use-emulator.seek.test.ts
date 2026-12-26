@@ -29,8 +29,13 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
   };
 });
 
-// While `held` is a list, a seek and a recording are sent once a test lets them go.
-const sent = vi.hoisted(() => ({ held: null as Array<() => void> | null, kinds: [] as string[] }));
+// While `held` is a list, a seek and a recording are sent once a test lets them
+// go; while `answers` is one, a step's answer comes once a test lets it.
+const sent = vi.hoisted(() => ({
+  held: null as Array<() => void> | null,
+  answers: null as Array<() => void> | null,
+  kinds: [] as string[],
+}));
 vi.mock("@/lib/emulator/backend", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/emulator/backend")>();
   return {
@@ -42,7 +47,9 @@ vi.mock("@/lib/emulator/backend", async (importOriginal) => {
         const late = async (...args: unknown[]) => {
           if (sent.held && (kind === "seek" || kind === "record")) await new Promise<void>((go) => sent.held!.push(go));
           sent.kinds.push(kind);
-          return send(...args);
+          const answer = await send(...args);
+          if (sent.answers && kind === "step") await new Promise<void>((go) => sent.answers!.push(go));
+          return answer;
         };
         Object.assign(backend, { [kind]: late });
       }
@@ -52,7 +59,7 @@ vi.mock("@/lib/emulator/backend", async (importOriginal) => {
 });
 
 beforeEach(() => {
-  Object.assign(sent, { held: null, kinds: [] });
+  Object.assign(sent, { held: null, answers: null, kinds: [] });
   window.localStorage.setItem("aarch64-playground:backend", "main");
 });
 afterEach(() => {
@@ -194,6 +201,15 @@ describe("the hub's seek", () => {
     await act(async () => void (await run));
     expect(landed).toBe(5);
     expect(hub()).toMatchObject({ stepCount: 5, activity: "idle", isRunning: false, error: null, currentLine: 5 });
+  });
+
+  it("is not overtaken by the answer of a step from before it", async () => {
+    const { hub, seek } = await mount();
+    sent.answers = [];
+    act(() => hub().step());
+    await seek(2 + PASS);
+    await act(async () => sent.answers!.forEach((go) => go()));
+    expect(hub()).toMatchObject({ stepCount: 2 + PASS, currentLine: 12 });
   });
 
   it("makes the newest of several, and none once another program is there", async () => {
