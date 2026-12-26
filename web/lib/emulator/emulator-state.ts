@@ -187,6 +187,8 @@ export interface EmulatorState {
    *  when there is nothing to say; a stop that is the program's own bug lands
    *  in `error`. */
   runUntil: (target: StepTarget, lines?: number) => Promise<string | null>;
+  /** The listener is called as a run begins, whoever asked for it, before the machine hears of it. */
+  onRun: (listener: (() => void) | null) => void;
   /** Why the last step over, step out or run to cursor stopped, until the
    *  machine moves again. */
   stopReason: string | null;

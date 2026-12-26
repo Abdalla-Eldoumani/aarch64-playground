@@ -131,6 +131,12 @@ export function useEmulator(start = true): EmulatorState {
     const machine = machineRef.current;
     return () => machineRef.current !== machine;
   }, []);
+  // `activity` reaches a component a render late, and a short run can be over
+  // by then: who has to be ready before one begins hears of it here.
+  const runListenerRef = useRef<(() => void) | null>(null);
+  const onRun = useCallback((listener: (() => void) | null) => {
+    runListenerRef.current = listener;
+  }, []);
   // The number of the run or restore that has the machine, so one that comes
   // back after a newer one started moves nothing.
   const driveRef = useRef(0);
@@ -831,6 +837,7 @@ export function useEmulator(start = true): EmulatorState {
     // that is over; step clears it the same way.
     setError(null);
     move("run");
+    runListenerRef.current?.();
     const mine = ++driveRef.current;
     const isOn = () => activityRef.current === "running" && driveRef.current === mine;
     const drive = async (): Promise<string | null> => {
@@ -1165,6 +1172,7 @@ export function useEmulator(start = true): EmulatorState {
       deleteState,
       run,
       runUntil,
+      onRun,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
       semicolons,
       assembleSaid,
@@ -1207,7 +1215,7 @@ export function useEmulator(start = true): EmulatorState {
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
-      deleteState, run, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      deleteState, run, runUntil, onRun, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
