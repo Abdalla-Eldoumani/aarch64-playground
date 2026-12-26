@@ -443,9 +443,17 @@ m4 on each.
     was before the run that made it so large. The console names each file that is
     not kept. A lesson, an exercise and **run checks** start without the files
     programs wrote.
-  - Two programs that run at the same time in two tabs each write to a copy of
-    their own, and the copy written last stays; on the server both write to one
-    file, and with `O_APPEND` it holds what each of them added.
+  - A program works on a copy of the files, made when it is built. When programs
+    in two tabs write to one file at the same time, the copy written last stays;
+    on the server both write to the file itself, and with `O_APPEND` it holds
+    what each of them added.
+  - A run waits at most a second for the browser to hand out the files earlier
+    runs wrote. After that it starts without them, and what it writes to one of
+    them is not kept.
+  - Once you load a save or a bookmark, nothing the program writes is kept until
+    the next build, since a later run may have written more. A bookmark runs its
+    program again with the files as they are now, so it can take another way
+    than it took when you made it.
   - A file you uploaded, an example's own file, or one you made in the terminal
     pane with `>`, `cp` or `mv` comes back for each run as you put it there,
     whatever a program wrote over it; on the server that stays written over.
@@ -550,8 +558,9 @@ start with [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). Every doc is listed in
 
 The site has no accounts and asks for no personal data. Vercel Web Analytics
 and Speed Insights count page views in aggregate; they set no cookies. Your
-programs, uploaded files, and arguments stay in your browser's localStorage and
-IndexedDB, and clearing the site's data deletes them.
+programs, uploaded files, the files your programs write, and arguments stay in
+your browser's localStorage and IndexedDB, and clearing the site's data deletes
+them.
 
 ## Reporting a problem
 
