@@ -228,6 +228,9 @@ m4 on each.
   playground reads the files as one source and refuses the second one
   (``symbol `fmt' is already defined``). On the server a label is its own
   file's unless `.global` marks it. Give the two different names.
+- **`SIZE == 8`.** To the server's assembler `==` is another way to give a name
+  a value, worked out again on each line that reads the name. The playground
+  refuses it, because it is most often a slip. Write one `=`.
 - **Some directives.** The playground refuses the assembler's own macros, loops
   and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`, `.org`,
   `.include`, a `.section` with a name of your own, and the rest that the
