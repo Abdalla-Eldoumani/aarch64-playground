@@ -1,0 +1,531 @@
+// The rule for the files programs write, walked at random over the real hub,
+// folder, terminal and machine, in the worker's code and without it, with two
+// tabs over one store that answers, answers late, or takes nothing. The model
+// only knows what each run had on its machine, and asks after every step:
+//  - a stored file changed only for a run that had it, for what the student
+//    did to it in the terminal, or because the sixteen are full;
+//  - nothing changed for a machine that shows a save or a bookmark;
+//  - what a run wrote, and what the student put there, is stored or named;
+//  - what is stored is whole on the machine when a run begins, or named.
+// WALKS=1000 FROM=5000 runs more of them, STORE=answers with a store that is well.
+import { createRequire } from "node:module";
+import path from "node:path";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEmulator } from "@/lib/emulator/use-emulator";
+import { createTerminalContext, type TerminalContextDeps } from "@/lib/playground/terminal-context";
+import { useWorkingSet } from "@/lib/playground/use-working-set";
+import { keepWrittenFiles } from "@/lib/playground/written-files";
+import { dispatchCommand } from "@/lib/terminal/dispatch";
+import { installIdbStub, removeIdbStub } from "@/lib/test/playground/helpers/idb-stub";
+import { WorkerClient } from "@/lib/worker/client";
+
+vi.mock("@/lib/wasm/aarch64_emulator", () => {
+  const wasm = createRequire(import.meta.url)(path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"));
+  return { ...wasm, default: async () => {} };
+});
+
+/** Moves with every message, transaction and render: a step has ended after a few turns without it, and with no timer left. */
+let stirred = 0;
+const timers = new Set<unknown>();
+
+const thread = vi.hoisted(() => ({ worker: null as null | (() => Worker) }));
+vi.mock("@/lib/emulator/backend", async (original) => {
+  const real = await original<typeof import("@/lib/emulator/backend")>();
+  return { ...real, pickBackend: () => (thread.worker ? new WorkerClient(thread.worker()) : real.pickBackend()) };
+});
+
+/** The worker's own code in this thread, behind copies that arrive in turn. */
+function workerHere(): Worker {
+  type Hear = (event: { data: unknown }) => void;
+  const pass = (to: () => Hear[], data: unknown) => {
+    const copy = structuredClone(data);
+    stirred++;
+    setImmediate(() => {
+      stirred++;
+      for (const hear of to()) hear({ data: copy });
+    });
+  };
+  const page: Hear[] = [];
+  const inside: Hear[] = [];
+  const early: unknown[] = [];
+  vi.stubGlobal("self", {
+    location: window.location,
+    addEventListener: (_: string, hear: Hear) => inside.push(hear),
+    postMessage: (data: unknown) => pass(() => page, data),
+  });
+  vi.resetModules();
+  void import("@/lib/worker/emulator.worker").then(() => {
+    vi.stubGlobal("self", globalThis);
+    for (const data of early.splice(0)) pass(() => inside, data);
+  });
+  return {
+    addEventListener: (kind: string, hear: Hear) => void (kind === "message" && page.push(hear)),
+    postMessage: (data: unknown) => (inside.length ? pass(() => inside, data) : void early.push(data)),
+    terminate: () => void inside.splice(0, inside.length, () => {}),
+  } as unknown as Worker;
+}
+
+/** The full playground's wiring of the files, without its page. */
+function useTab() {
+  const emu = useEmulator();
+  const emuRef = useRef(emu);
+  useLayoutEffect(() => {
+    emuRef.current = emu;
+    stirred++;
+  });
+  const set = useWorkingSet({ isHome: true, startStdin: undefined, machine: emuRef, machineLoaded: emu.isLoaded });
+  const { workingFiles, readHome, writtenRef } = set;
+  const { keptFilesRef } = emu;
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    writtenRef.current = keptFilesRef.current = keepWrittenFiles(emuRef, workingFiles, readHome, setNote);
+  }, [workingFiles, readHome, writtenRef, keptFilesRef]);
+  return { emu, emuRef, set, note };
+}
+
+const enc = new TextEncoder();
+const MIB = 1024 * 1024;
+type Contents = Map<string, string>;
+
+/** Adds `mark` to each file, prints it, and for a `large` one adds more than a kept file may hold. */
+const program = (names: string[], mark: string, { large = false, anew = false } = {}) => `// ${mark}
+        .bss
+much:   .skip   600000
+        .text
+mark:   .string "${mark}"
+${names.map((name, i) => `name${i}:  .string "${name}"`).join("\n")}
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -32]!
+        mov     x29, sp
+        str     x19, [x29, 16]
+${names
+  .map(
+    (_, i) => `        mov     w0, -100
+        ldr     x1, =name${i}
+        mov     w2, ${anew ? "01102" : "02102"}
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        mov     w19, w0
+        ldr     x1, =mark
+        mov     x2, ${mark.length}
+        mov     x8, 64
+        svc     0
+${`        mov     w0, w19
+        ldr     x1, =much
+        ldr     x2, =600000
+        mov     x8, 64
+        svc     0
+`.repeat(large ? 2 : 0)}        mov     w0, w19
+        mov     x8, 57
+        svc     0`,
+  )
+  .join("\n")}
+        mov     w0, 1
+        ldr     x1, =mark
+        mov     x2, ${mark.length}
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ldr     x19, [x29, 16]
+        ldp     x29, x30, [sp], 32
+        ret
+`;
+
+type Store = "answers" | "waits" | "refuses";
+
+class Walk {
+  disk = new Map<string, unknown>();
+  store: Store = "answers";
+  held: Array<() => void> = [];
+  tabs: Array<Awaited<ReturnType<Walk["open"]>>> = [];
+  log: string[] = [];
+  random: () => number;
+
+  constructor(seed: number) {
+    this.random = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    installIdbStub(
+      this.disk,
+      () => {
+        stirred++;
+        return this.store === "waits" ? new Promise<void>((go) => this.held.push(go)) : Promise.resolve();
+      },
+      () => this.store === "refuses",
+    );
+  }
+
+  one = <T,>(of: readonly T[]): T => of[Math.floor(this.random() * of.length)];
+
+  async open() {
+    const hook = renderHook(() => useTab());
+    const tab = {
+      hook,
+      now: () => hook.result.current,
+      /** For each file, every content that this run had, and the runs of this tab whose file it began with. */
+      had: new Map<string, Set<string | undefined>>(),
+      source: "",
+      names: [] as string[],
+      wrote: [] as string[],
+      isOlder: false,
+      isLoaded: false,
+      saves: 0,
+      built: new Map(),
+      /** What the student did that may not be stored yet. */
+      touched: new Set<string>(),
+      /** What a run lacked or wrote while the store did not answer. */
+      waits: new Set<string>(),
+    };
+    for (let i = 0; i < 200 && !tab.now().emu.isLoaded; i++) await this.settle();
+    await this.settle();
+    return tab;
+  }
+
+  /** What the page does, with the renders that it waits for coming between, and to its end. */
+  async does<T>(work: () => T | Promise<T>): Promise<T> {
+    let end: { value: T } | null = null;
+    let failure: unknown;
+    await act(async () => {
+      void Promise.resolve(work()).then(
+        (value) => (end = { value }),
+        (error: unknown) => (failure = error ?? new Error("it failed")),
+      );
+    });
+    const from = Date.now();
+    while (!end && !failure) {
+      if (Date.now() - from > 5_000) throw new Error(`it never ended\n  ${this.log.join("\n  ")}`);
+      await act(() => new Promise<void>((done) => setImmediate(done)));
+    }
+    if (failure) throw failure;
+    await this.settle();
+    return (end as unknown as { value: T }).value;
+  }
+
+  async settle() {
+    const from = Date.now();
+    for (let quiet = 0, seen = -1; quiet < 4; seen = stirred) {
+      if (Date.now() - from > 5_000) throw new Error(`it never came to rest\n  ${this.log.join("\n  ")}`);
+      await act(() => new Promise<void>((done) => setImmediate(done)));
+      quiet = seen === stirred && timers.size === 0 ? quiet + 1 : 0;
+    }
+  }
+
+  stored(): { own: Contents; kept: Contents } {
+    const dec = new TextDecoder();
+    const kept = [...((this.disk.get("written-files") as Map<string, Uint8Array> | undefined) ?? [])];
+    return {
+      own: new Map(Object.entries((this.disk.get("working-set") as Record<string, string> | undefined) ?? {})),
+      kept: new Map(kept.map(([name, data]) => [name, dec.decode(data)])),
+    };
+  }
+
+  async machine(tab: Walk["tabs"][number]): Promise<Contents> {
+    const files: Contents = new Map();
+    await this.settle();
+    const { emu } = tab.now();
+    for (const name of emu.vfsFiles) files.set(name, new TextDecoder().decode(await emu.readVfsFile(name)));
+    return files;
+  }
+}
+
+type Tab = Walk["tabs"][number];
+const KEPT = ["log.dat", "best.dat", "old.dat", "new.dat"];
+const OWN = ["mine.txt", "words.txt", "out.txt"];
+const short = (text: string | undefined) => (text === undefined ? "nothing" : `${text.slice(0, 40)}${text.length > 40 ? `... ${text.length}` : ""}`);
+
+async function step(walk: Walk, tab: Tab, n: number) {
+  const { random, one } = walk;
+  const before = walk.stored();
+  let machineBefore = await walk.machine(tab);
+  const own = () => tab.now().set.workingFiles();
+  const wasOwn = { ...own() };
+  const touched = new Set<string>();
+  const noted = (name: string) => tab.now().note.includes(name);
+  const isMissed = (name: string) => tab.now().note.split("not there for this run: ")[1]?.split(". ")[0].includes(name);
+  const wrong = (what: string) => {
+    throw new Error(`${what}\n  note: ${tab.now().note}\n  ${walk.log.join("\n  ")}`);
+  };
+  const say = (what: string) => walk.log.push(`${walk.tabs.indexOf(tab) ? "B" : "A"} ${walk.store}${tab.isOlder ? " older" : ""}: ${what}`);
+
+  const assemble = async (source: string, wrote: string[]) => {
+    await walk.does(async () => {
+      if (await tab.now().emu.assemble(source, [], { main: source, extras: [] })) tab.now().set.applySeeds();
+    });
+    Object.assign(tab, { source, names: wrote, wrote, isOlder: false, isLoaded: true });
+    await begun();
+  };
+  /** What a run has as it begins, which has to be what is in the folder, or named. */
+  const begun = async (hasRun = false) => {
+    const files = await walk.machine(tab);
+    const now = walk.stored();
+    const had = new Map<string, Set<string | undefined>>();
+    for (const name of new Set([...files.keys(), ...now.kept.keys(), ...tab.had.keys()])) {
+      const has = files.get(name);
+      const was = tab.had.get(name);
+      had.set(name, was?.has(has) && has !== undefined ? was : new Set([has]));
+      // Too late to look: it has written there since.
+      if (hasRun && tab.wrote.includes(name) && !isMissed(name)) had.get(name)?.add(before.kept.get(name));
+      if (Object.hasOwn(own(), name)) {
+        if (has !== own()[name] && !noted(name)) wrong(`${name} is the student's own, and the machine has ${short(has)}`);
+      } else if (walk.store !== "waits" && now.kept.has(name)) {
+        const isChain = had.get(name)?.has(now.kept.get(name));
+        if (has !== now.kept.get(name) && !isChain && !noted(name) && !tab.touched.has(name)) {
+          wrong(`${name} is stored as ${short(now.kept.get(name))}, and the machine has ${short(has)}`);
+        }
+      }
+    }
+    tab.had = had;
+    tab.waits = new Set(walk.store === "waits" ? now.kept.keys() : []);
+  };
+  const run = () => walk.does(() => tab.now().emu.run());
+  /** What this tab's run wrote is stored, or named. */
+  const told = async (its: Tab) => {
+    const files = await walk.machine(its);
+    const { kept } = walk.stored();
+    for (const name of its.wrote) {
+      const has = files.get(name);
+      if (has === undefined || its.touched.has(name) || touched.has(name)) continue;
+      if (walk.store === "waits" && !its.isOlder) its.waits.add(name);
+      const isNoted = its.now().note.includes(name);
+      if (Object.hasOwn(its.now().set.workingFiles(), name) || its.isOlder || has !== kept.get(name)) {
+        if (!isNoted && has !== machineBefore.get(name)) wrong(`${name} is ${short(has)}, stored as ${short(kept.get(name))}, and nothing says so`);
+      }
+      if (!its.isOlder) its.had.get(name)?.add(has) ?? its.had.set(name, new Set([has]));
+    }
+  };
+  const command = async (line: string) => {
+    const { emuRef, set } = tab.now();
+    const deps = {
+      ...set,
+      machine: emuRef,
+      workspace: () => ({ main: tab.source, extras: [] }),
+      driveForeground: async () => null,
+      built: tab.built,
+      executables: tab.built,
+    };
+    const { lines } = await walk.does(() => dispatchCommand(line, createTerminalContext(deps as TerminalContextDeps)));
+    return lines.join("\n");
+  };
+
+  const mark = `r${n}${one(["", "é"])},`;
+  const kind = random();
+  if (kind < 0.36) {
+    const names = random() < 0.12 ? Array.from({ length: 17 }, (_, i) => `n${String(i + 10)}.dat`) : [one([...KEPT, ...KEPT, ...OWN])];
+    const how = { large: random() < 0.06, anew: random() < 0.15 };
+    const isRun = random() < 0.85;
+    say(`assemble ${names.length > 1 ? "seventeen" : names[0]} ${mark} ${JSON.stringify(how)}${isRun ? " and run" : ""}`);
+    await assemble(program(names, mark, how), names);
+    if (isRun) await run();
+    await told(tab);
+  } else if (kind < 0.48) {
+    if (!tab.isLoaded) return;
+    say("run");
+    await run();
+    await told(tab);
+  } else if (kind < 0.55) {
+    if (!tab.isLoaded || tab.isOlder) return;
+    say("save");
+    await walk.does(() => tab.now().emu.saveState("early"));
+    tab.saves = 1;
+  } else if (kind < 0.64) {
+    if (!tab.saves) return;
+    say("load the save, and run on");
+    await walk.does(() => tab.now().emu.loadState("early"));
+    tab.isOlder = tab.isLoaded = true;
+    machineBefore = await walk.machine(tab);
+    if (random() < 0.7) await run();
+    await told(tab);
+  } else if (kind < 0.69) {
+    if (!tab.source) return;
+    say("a bookmark of the program");
+    const { emu, set } = tab.now();
+    const stepCount = one([3, 200]);
+    await walk.does(() => emu.restoreBookmark({ source: tab.source, stepCount }, set.applySeeds));
+    tab.isOlder = tab.isLoaded = true;
+    if (random() < 0.5) await run();
+    await told(tab);
+  } else if (kind < 0.77) {
+    const from = one([...KEPT, ...KEPT, ...OWN]);
+    const to = one([...KEPT, ...KEPT, ...OWN].filter((name) => name !== from));
+    const isMoved = random() < 0.6;
+    const line = `${isMoved ? "mv" : "cp"} ${from} ${to}`;
+    const isTheirs = Object.hasOwn(wasOwn, from);
+    const wasThere = before.kept.get(from);
+    const said = await command(line);
+    say(`${line}: ${said || "done"}`);
+    if (said) return check();
+    touched.add(to);
+    if (isMoved) touched.add(from);
+    if (tab.isOlder && !isTheirs) wrong(`${line} copies a file of the save`);
+    const moved = isTheirs && (tab.isOlder || !tab.isLoaded) ? wasOwn[from] : machineBefore.get(from);
+    const now = walk.stored();
+    const has = Object.hasOwn(own(), to) ? now.own.get(to) : now.kept.get(to);
+    if (has !== moved && !noted(to)) wrong(`${to} is stored as ${short(has)}, not as ${short(moved)}`);
+    if (isMoved && !isTheirs && wasThere !== undefined && !now.kept.has(from) && tab.isLoaded && !tab.had.get(from)?.has(wasThere)) {
+      wrong(`${line} took ${short(wasThere)} away, which this run never had`);
+    }
+    if (!isTheirs) tab.had.set(to, new Set([moved]));
+  } else if (kind < 0.81) {
+    const name = one([...KEPT, ...OWN]);
+    const said = await command(`rm ${name}`);
+    say(`rm ${name}: ${said || "done"}`);
+    if (said) return check();
+    touched.add(name);
+    tab.had.delete(name);
+    const now = walk.stored();
+    if ((now.kept.has(name) || now.own.has(name)) && !noted(name)) wrong(`${name} is still stored`);
+  } else if (kind < 0.84) {
+    if (!tab.source) return;
+    const said = await command("./program > out.txt");
+    say(`./program > out.txt: ${said}`);
+    Object.assign(tab, { wrote: tab.names, isOlder: false, isLoaded: true });
+    touched.add("out.txt");
+    await begun(true);
+    await told(tab);
+  } else if (kind < 0.86) {
+    const from = one([...KEPT, ...OWN]);
+    const said = await command(`m4 ${from} > out.txt`);
+    say(`m4 ${from} > out.txt: ${said || "done"}`);
+    if (said) return check();
+    touched.add("out.txt");
+    if (tab.isOlder && !Object.hasOwn(wasOwn, from)) wrong("m4 copies a file of the save");
+  } else if (kind < 0.93) {
+    const count = random() < 0.12 ? 17 : 1;
+    const size = count > 1 ? 0 : one([0, 0, 0, 1.2 * MIB, 3.4 * MIB, 4 * MIB - 40]);
+    const names = count > 1 ? Array.from({ length: 17 }, (_, i) => `u${String(i + 10)}.txt`) : [one([...OWN, ...OWN, ...KEPT])];
+    say(`upload ${count > 1 ? "seventeen" : names[0]} of ${size + 5} bytes`);
+    const body = `u${n},`.padEnd(size, "x");
+    await walk.does(() => names.forEach((name) => tab.now().set.stageVfsFile(name, enc.encode(body))));
+    const now = walk.stored();
+    for (const name of names) {
+      touched.add(name);
+      if (now.own.get(name) !== body && !noted(name)) wrong(`${name} is not stored, and nothing says so`);
+    }
+  } else if (kind < 0.955) {
+    say("reset");
+    await walk.does(() => tab.now().emu.reset());
+    Object.assign(tab, { isLoaded: false, isOlder: false, wrote: [] });
+  } else {
+    say("reload");
+    tab.hook.unmount();
+    const at = walk.tabs.indexOf(tab);
+    walk.tabs[at] = await walk.open();
+    const { own: ownNow, kept } = walk.stored();
+    if (walk.store !== "waits") {
+      const files = { ...walk.tabs[at].now().set.workingFiles() };
+      for (const [name, body] of ownNow) if (files[name] !== body) wrong(`${name} did not come back`);
+      void kept;
+    }
+  }
+  return check();
+
+  /** The rule itself. */
+  function check() {
+    const now = walk.stored();
+    for (const [name, was] of before.kept) {
+      const is = now.kept.get(name);
+      if (is === was || touched.has(name) || walk.tabs.some((other) => other.touched.has(name))) continue;
+      if (tab.isOlder) wrong(`${name} was ${short(was)}, is ${short(is)}, and the machine shows an older moment`);
+      if (is === undefined && noted(name)) continue;
+      if (!tab.had.get(name)?.has(was)) wrong(`${name} was ${short(was)}, is ${short(is)}, and this run never had the first`);
+    }
+    for (const [name, was] of before.own) {
+      const is = now.own.get(name);
+      // shortcut: a tab stores the student's own files as one set, over what another tab has put there; ask that here too once they go in one by one
+      if (is !== was && !touched.has(name) && wasOwn[name] === was && !walk.tabs.some((other) => other.touched.has(name))) wrong(`${name}, the student's own, was ${short(was)} and is ${short(is)}`);
+    }
+    for (const name of touched) tab.touched.add(name);
+    if (walk.store === "answers") tab.touched.clear();
+  }
+}
+
+async function walkAtRandom(seed: number, steps = 14) {
+  const walk = new Walk(seed);
+  walk.tabs.push(await walk.open(), await walk.open());
+  for (let n = 1; n <= steps; n++) {
+    if (walk.random() < 0.18) {
+      const store = (process.env.STORE as Store) ?? walk.one(["answers", "answers", "waits", "refuses"] as const);
+      const isReleased = walk.store === "waits" && store !== "waits";
+      walk.store = store;
+      walk.log.push(`the store ${store}`);
+      if (isReleased) {
+        const before = walk.stored();
+        for (const go of walk.held.splice(0)) go();
+        await walk.settle();
+        await afterWait(walk, before);
+      }
+    }
+    await step(walk, walk.tabs[walk.random() < 0.7 ? 0 : 1], n);
+  }
+}
+
+/** What waited for the store is in it, or named, and took the place of nothing it had not seen. */
+async function afterWait(walk: Walk, before: ReturnType<Walk["stored"]>) {
+  const now = walk.stored();
+  // The tab whose files fill the sixteen says which went, not the one that wrote them.
+  const note = walk.tabs.map((tab) => tab.now().note).join(" | ");
+  for (const tab of walk.tabs) {
+    const files = await walk.machine(tab);
+    const { set } = tab.now();
+    for (const name of tab.isLoaded ? tab.waits : []) {
+      if (Object.hasOwn(set.workingFiles(), name) || walk.tabs.some((other) => other.touched.has(name))) continue;
+      const has = files.get(name);
+      if (has !== now.kept.get(name) && !note.includes(name) && !tab.isOlder) {
+        const isSeen = tab.had.get(name)?.has(now.kept.get(name));
+        if (!isSeen) throw new Error(`after the wait ${name} is stored as ${short(now.kept.get(name))}, the machine has ${short(has)}, and nothing says so\n  note: ${note}\n  ${walk.log.join("\n  ")}`);
+      }
+    }
+  }
+  for (const tab of walk.tabs) tab.waits.clear();
+  for (const [name, was] of before.kept) {
+    const is = now.kept.get(name);
+    if (is === was || walk.tabs.some((tab) => tab.touched.has(name) || tab.had.get(name)?.has(was) || (is === undefined && tab.now().note.includes(name)))) continue;
+    throw new Error(`after the wait ${name} was ${short(was)}, is ${short(is)}, and no run had the first\n  ${walk.log.join("\n  ")}`);
+  }
+}
+
+beforeEach(() => {
+  // jsdom has byte arrays of its own, which what comes out of a clone is none of.
+  vi.stubGlobal("Uint8Array", structuredClone(new Uint8Array()).constructor);
+  const { setTimeout: later, clearTimeout: never } = globalThis;
+  // The page's second of patience is a moment here.
+  vi.stubGlobal("setTimeout", (fn: () => void, ms = 0) => {
+    const timer = later(() => (timers.delete(timer), fn()), ms >= 500 ? 6 : ms);
+    timers.add(timer);
+    return timer;
+  });
+  vi.stubGlobal("clearTimeout", (timer: ReturnType<typeof setTimeout>) => (timers.delete(timer), never(timer)));
+  window.localStorage.setItem("aarch64-playground:backend", "main");
+});
+
+afterEach(() => {
+  cleanup();
+  removeIdbStub();
+  timers.clear();
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
+
+const WALKS = Number(process.env.WALKS ?? 25);
+const FROM = Number(process.env.FROM ?? 1);
+
+describe("the files programs write, in walks at random", () => {
+  for (const kind of ["the worker", "the page's own thread"]) {
+    it(`change, are missed and are lost as the rule says, on ${kind}`, { timeout: 5000 + 2000 * WALKS }, async () => {
+      thread.worker = kind === "the worker" ? workerHere : null;
+      const failed: string[] = [];
+      for (let seed = FROM; seed < FROM + WALKS; seed++) {
+        await walkAtRandom(seed).catch((error: Error) => void failed.push(`walk ${seed}: ${error.message}`));
+        cleanup();
+      }
+      expect(failed.join("\n\n"), `${failed.length} of ${WALKS} walks`).toBe("");
+    });
+  }
+});
