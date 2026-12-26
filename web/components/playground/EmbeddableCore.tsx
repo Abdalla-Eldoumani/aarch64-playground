@@ -622,7 +622,6 @@ export function EmbeddableCore({
       do {
         await new Promise<void>((resolve) => setTimeout(resolve, 16));
       } while (
-        !signal.aborted &&
         (emuRef.current.isRunning || (emuRef.current.stepCount === 0 && emuRef.current.error == null)) &&
         Date.now() - startedAt < 10_000
       );
