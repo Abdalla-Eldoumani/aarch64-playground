@@ -356,10 +356,10 @@ export function ExerciseView({
 
   const handleCheckStart = (signal: AbortSignal): void => {
     viewRef.current = { goal: window.scrollY, near: 0, moved: false };
-    // Ended before its verdict: the page is as it was before any check.
+    // Ended before its verdict: the page is as it was before any check. The
+    // hidden inputs show only below a result.
     signal.addEventListener("abort", () => {
       setResult(null);
-      setHidden({ status: "idle" });
       setSharedNow(NOTHING_SHARED);
     });
   };
