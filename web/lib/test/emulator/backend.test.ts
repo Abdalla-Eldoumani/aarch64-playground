@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   callCard: null as number[] | null,
   // The files the fake program wrote since the wrapper was last asked.
   written: [] as [string, Uint8Array][],
+  refused: [] as string[],
 }));
 
 vi.mock("@/lib/worker/client", () => ({
@@ -54,6 +55,7 @@ function fakeEmu() {
     callCard: () => h.callCard,
     listVfsFiles: () => [],
     takeWrittenFiles: () => h.written.splice(0),
+    takeRefusedFiles: () => h.refused.splice(0),
     assembleAndLoad: () => {
       h.written = [];
       return { success: true, instruction_count: 1 };
@@ -145,6 +147,9 @@ describe("pickBackend", () => {
     expect((await backend.loadState("early")).snapshot.writtenFiles).toEqual([file]);
     h.written = [file];
     expect((await backend.stepBack()).snapshot.writtenFiles).toEqual([file]);
+    expect(await backend.init()).not.toHaveProperty("refusedFiles");
+    h.refused = ["large.bin"];
+    expect((await backend.init()).refusedFiles).toEqual(["large.bin"]);
   });
 
   test("force 'worker' uses the worker when one is available", () => {
