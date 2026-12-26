@@ -417,7 +417,7 @@ export function useTerminalDrive(opts: {
         // the theme's palette (OSC 104).
         if (isTaken) io.write(`${io.altScreen?.() ? "\x1b[?1049l" : ""}\x1b[!p\x1b[?1000l\x1b[?1006l\x1b]104\x07`);
         io.setForeground(null);
-        if (pictureRef.current != null) replayAfterRef.current = machine.current.stdout;
+        if (isTaken && pictureRef.current != null) replayAfterRef.current = machine.current.stdout;
         foregroundActiveRef.current = false;
         setForegroundLive(false);
       }
