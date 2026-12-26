@@ -87,7 +87,8 @@ export function useSaves({
       workspace,
       open: openProgram(workspace.extras, workspace.main),
       args: isTyped ? argsText : formatArgs(program.args),
-      tab: activeFile,
+      // By name: the tabs can have changed since the assemble. Not found is main.asm's -1.
+      tab: workspace.extras.findIndex((file) => file.name === extraFiles[activeFile]?.name),
       isAtStart: emu.stepCount === 0,
       breakpoints: [...emu.breakpoints].flatMap((line) => (moved ? (moved.get(line) ?? []) : line)),
       checks,
