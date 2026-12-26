@@ -451,21 +451,27 @@ describe("the per-call frame notes", () => {
     expect(asked).toEqual({ frames: 0, frameRows: 24 });
   });
 
-  it("end at once when the signal aborts, and leave the machine to the next run", async () => {
+  it.each([["first", 1], ["second", 2]])("end at once when the signal aborts in the %s run, and leave the machine to the next", async (_, last) => {
     const left = new AbortController();
-    let chunks = 0;
+    let [runs, chunksAfter] = [0, 0];
     const counted: HeadlessMachine = Object.create(machine, {
+      assembleAndLoadWithArgs: {
+        value: (...args: Parameters<HeadlessMachine["assembleAndLoadWithArgs"]>) => {
+          runs += 1;
+          return machine.assembleAndLoadWithArgs(...args);
+        },
+      },
       runUntilBreak: {
         value: (...args: Parameters<HeadlessMachine["runUntilBreak"]>) => {
-          chunks += 1;
-          if (chunks === 3) left.abort();
+          if (left.signal.aborted) chunksAfter += 1;
+          if (runs === last) left.abort();
           return machine.runUntilBreak(...args);
         },
       },
     });
     const run = runHeadless(counted, manyCalls(1001), [], undefined, {}, true, undefined, left.signal);
     await expect(run).rejects.toMatchObject({ name: "AbortError" });
-    expect(chunks).toBe(3);
+    expect([runs, chunksAfter]).toEqual([last, 0]);
     machine.assembleAndLoadWithArgs(manyCalls(1001), []);
     expect(machine.runUntilBreak(1_000_000)).toMatchObject({ hit_breakpoint: false, halted: true });
   });
