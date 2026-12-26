@@ -195,6 +195,21 @@ describe("a seek", () => {
     expect(readRecording((await runs.record())!)).toMatchObject({ end: "input", ran: machine.steps_taken() });
   });
 
+  it("gives input again that Back took out of a run after a seek", async () => {
+    const page = answered("3\n", "4\n");
+    const { machine, runs } = page;
+    const [end, whole] = [machine.steps_taken(), await runs.record()];
+    const second = runs["run"]!.given[1].at;
+    await page.seek(second);
+    const there = shown(machine);
+    for (let i = 0; i < 3; i++) machine.step_back();
+    page.step(3);
+    expect(shown(machine)).toEqual(there);
+    page.run();
+    expect(machine.steps_taken()).toBe(end);
+    expect(await runs.record()).toEqual(whole);
+  });
+
   it("takes a file it was given, at its step", async () => {
     const page = answered("3\n");
     const at = page.machine.steps_taken();
