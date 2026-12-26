@@ -3,6 +3,7 @@
 import { useCallback, type RefObject } from "react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import type { AssembleResultPayload } from "@/lib/worker/protocol";
 
 export interface BackendPassthroughs {
   /** Both resolve once the machine has the input. */
@@ -20,6 +21,7 @@ export interface BackendPassthroughs {
   m4Expand: (
     source: string,
   ) => Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
+  tryBuild: (source: string, object: boolean) => Promise<AssembleResultPayload>;
   saveState: (name: string) => void;
   deleteState: (name: string) => void;
 }
@@ -146,6 +148,13 @@ export function useBackendPassthroughs(
     [backendRef],
   );
 
+  const tryBuild = useCallback(
+    async (source: string, object: boolean): Promise<AssembleResultPayload> =>
+      (await backendRef.current?.tryBuild(source, object)) ??
+      { success: false, error: "emulator not loaded", instruction_count: 0 },
+    [backendRef],
+  );
+
   const saveState = useCallback(
     (name: string) => {
       const backend = backendRef.current;
@@ -177,6 +186,7 @@ export function useBackendPassthroughs(
     deleteVfsFile,
     resolveLabel,
     m4Expand,
+    tryBuild,
     saveState,
     deleteState,
   };
