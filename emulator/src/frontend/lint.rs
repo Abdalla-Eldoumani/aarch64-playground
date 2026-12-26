@@ -49,9 +49,9 @@ pub struct LintWarning {
 /// the assemble that follows will surface that error properly.
 pub fn lint(source: &str) -> Vec<LintWarning> {
     let read = if crate::detect_hosted_mode(source) {
-        build_hosted(source, &HostTable::new(), true).map(|built| (built.program, built.semicolons))
+        build_hosted(source, &HostTable::new()).map(|built| (built.program, built.semicolons))
     } else {
-        build_bare(source, true).map(|built| (built.program, built.semicolons))
+        build_bare(source).map(|built| (built.program, built.semicolons))
     };
     read.map_or(Vec::new(), |(program, semicolons)| lint_program(source, &program, &semicolons))
 }
@@ -69,7 +69,7 @@ pub fn lint_program(source: &str, program: &m4::Expanded, semicolons: &[Semicolo
 /// Caps on the warnings one lint keeps: real programs stay far below them,
 /// but a short program's macros can ask for a million, one for each division
 /// or each use of a name, and the page draws every one.
-pub const MAX_WARNINGS: usize = 1000;
+const MAX_WARNINGS: usize = 1000;
 const MAX_WARNING_BYTES: usize = 256 * 1024;
 
 /// The warnings kept under the caps, and how many were left out.

@@ -149,6 +149,9 @@ pub struct Names {
     current: Vec<(i64, usize)>,
     /// With the line each is on.
     faults: Vec<(usize, Fault)>,
+    /// Those of an operator over a copy of a name that nothing defines, each
+    /// with the copy's own, which GAS says nothing of.
+    over_copies: Vec<(usize, usize)>,
     /// Numbers GAS had by a line of an object that was not one when it was
     /// set, by the line, with the object.
     early: Vec<(usize, Id, i64)>,
@@ -157,8 +160,8 @@ pub struct Names {
     /// Changes when something an object reads does.
     stamp: usize,
     work: usize,
-    /// The fault of a line that GAS refuses as it reads it.
-    refused: Option<usize>,
+    /// The faults of the lines that GAS refuses as it reads them.
+    refused: Vec<usize>,
     done: bool,
     line: usize,
 }
@@ -226,12 +229,7 @@ impl Names {
 
     /// Whether a `=` that has been read sets the name.
     pub fn sets(&self, name: &str) -> bool {
-        self.last_set(name).is_some()
-    }
-
-    /// The last line read that sets the name.
-    pub fn last_set(&self, name: &str) -> Option<usize> {
-        self.by_name.get(name)?.iter().filter_map(|&slot| self.slots[slot].set_at.last()).map(|(line, _)| *line).max()
+        self.by_name.get(name).is_some_and(|slots| slots.iter().any(|&slot| !self.slots[slot].set_at.is_empty()))
     }
 
     // -- the bytes --
@@ -363,8 +361,8 @@ impl Names {
     }
 
     fn refuse_line(&mut self, fault: Fault) {
-        if self.refused.is_none() {
-            self.refused = Some(self.faults.len());
+        if self.refused.last().is_none_or(|&last| self.faults[last].0 != self.line) {
+            self.refused.push(self.faults.len());
             self.faults.push((self.line, fault));
         }
     }
@@ -610,17 +608,19 @@ impl Names {
 
     /// Only what is still wrong at the end is a fault, the first of them.
     fn fail(&mut self, id: Id, fault: impl Fn(&Self) -> Fault) {
-        if self.done && self.objects[id].fault.is_none() {
-            let fault = (self.objects[id].line, fault(self));
+        let Object { line, fault: had, silent, .. } = self.objects[id];
+        if self.done && (had.is_none() || silent) {
+            self.over_copies.extend(had.map(|copy| (self.faults.len(), copy)));
             self.objects[id].fault = Some(self.faults.len());
-            self.faults.push(fault);
+            self.faults.push((line, fault(self)));
         }
         self.objects[id].silent = false;
     }
 
     /// Work one object out from its parts, which have been.
     fn work_out(&mut self, id: Id) {
-        let Object { section: was, what, add, stretch, replaced, .. } = self.objects[id];
+        let Object { section: was, what, add, stretch, replaced, fault, .. } = self.objects[id];
+        self.objects[id].silent |= fault.is_none();
         for part in parts(what).into_iter().flatten() {
             let Object { fault, silent, .. } = self.objects[part];
             // These two take anything, a name that nothing defines too.
@@ -782,16 +782,39 @@ impl Names {
     }
 
     /// The lines that set a name to something with no value, of the names as
-    /// they stand in the end. An older one counts where it is read. `silent`
-    /// says for which lines a second name for an undefined one is left out:
-    /// GAS says nothing of it while no line reads it.
-    pub fn faults(&self, silent: impl Fn(usize) -> bool) -> impl Iterator<Item = &(usize, Fault)> {
-        let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty()).map(|slot| &self.objects[slot.current]);
-        let told = set.filter(move |object| {
-            let undefined = object.fault.is_some_and(|fault| matches!(self.faults[fault].1, Fault::Undefined(_)));
-            !(undefined && object.silent && silent(object.line))
-        });
-        told.filter_map(|object| object.fault).chain(self.refused).map(|fault| &self.faults[fault])
+    /// they stand in the end. An older one counts where it is read. After a
+    /// `;` each line that a circle goes through is told, and not only the one
+    /// that closes it, and a second name for an undefined one is left out: GAS
+    /// says nothing of it while no line reads it. The lines above that would
+    /// be next, once the ones told are out, are told too: a program can have
+    /// `; i = i + 1` in hundreds of places.
+    pub fn faults(&self, is_tail: impl Fn(usize) -> bool) -> Vec<(usize, Fault)> {
+        let mut told: Vec<_> = self.refused.iter().map(|&fault| self.faults[fault].clone()).collect();
+        for Slot { set_at, .. } in &self.slots {
+            let fault_of = |&(at, id): &(usize, Id)| {
+                let its = self.objects[id].fault?;
+                let (line, fault) = &self.faults[its];
+                if is_tail(at) {
+                    let silent = self.objects[id].silent && matches!(fault, Fault::Undefined(_));
+                    return (!silent).then_some((*line, fault));
+                }
+                let Ok(copy) = self.over_copies.binary_search_by_key(&its, |(over, _)| *over) else { return Some((*line, fault)) };
+                let (copy, fault) = &self.faults[self.over_copies[copy].1];
+                Some((if is_tail(*copy) { *line } else { *copy }, fault))
+            };
+            // Whether it comes after a `;`, and what is wrong is a line of this very name.
+            let is_own = |set: &(usize, Id)| {
+                let found = |(line, _)| set_at.binary_search_by_key(&line, |(at, _)| *at).is_ok();
+                is_tail(set.0) && fault_of(set).is_some_and(found)
+            };
+            let has_no_value = set_at.iter().all(is_own);
+            for (nth, set) in set_at.iter().rev().enumerate() {
+                let Some((line, fault)) = fault_of(set).filter(|_| nth == 0 || is_own(set)) else { break };
+                let itself = is_tail(set.0) && (has_no_value || matches!(fault, Fault::Circle(_)));
+                told.push((if itself { set.0 } else { line }, fault.clone()));
+            }
+        }
+        told
     }
 
     /// What a value that `read` gave for `line` comes to in the end.

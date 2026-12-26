@@ -62,7 +62,7 @@ pub fn detect_hosted_mode(source: &str) -> bool {
     if anywhere.iter().any(|directive| lower.contains(directive))
         || lower.contains("define(")
         || lower.lines().any(|line| as_statement.iter().any(|directive| opens_with(line, directive)))
-        || source.contains(';') && source.lines().any(|line| m4::statements_on(line).skip(1).any(is_hosted_statement))
+        || source.contains(';') && source.lines().any(|line| m4::statements_on(line)[1..].iter().any(|text| is_hosted_statement(text)))
     {
         return true;
     }
@@ -394,7 +394,6 @@ struct FrameCheckJs<'a> {
 enum LintJs<'a> {
     Lint(LintWarningJs),
     Frame(FrameCheckJs<'a>),
-    Semicolon { line: usize, column: usize, runs: bool },
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -550,7 +549,7 @@ impl Emulator {
     /// Build and load a hosted program. What the build refuses is for
     /// `mistake` to word.
     fn load_hosted(&mut self, source: &str, args: &[&str], result: &mut AssembleResultJs) -> Result<(), errors::EmuError> {
-        let built = frontend::pipeline::build_hosted(source, &self.cpu.host, false)?;
+        let built = frontend::pipeline::build_hosted(source, &self.cpu.host)?;
         result.semicolons = semicolon_numbers(&built.semicolons);
         let image = built.image?;
         self.line_map = flatten_line_map(&image.line_map);
@@ -567,7 +566,7 @@ impl Emulator {
 
     /// The same for a bare-metal program.
     fn load_bare(&mut self, source: &str, result: &mut AssembleResultJs) -> Result<(), errors::EmuError> {
-        let built = assembler::build_bare(source, false)?;
+        let built = assembler::build_bare(source)?;
         result.semicolons = semicolon_numbers(&built.semicolons);
         let code = built.code?;
         self.line_map = flatten_line_map(&built.line_map);
@@ -862,15 +861,14 @@ impl Emulator {
     /// Pre-assembly structural lint: advisory warnings, each with a line
     /// and a one-line remedy, as `{ line, message }`, then the playground's
     /// own frame check (`frames::check`, on a copy assembled aside) as
-    /// `FrameCheckJs` rows for the web to word, and what became of the text
-    /// after each `;` as `{ line, column, runs }`, as many as there may be
-    /// warnings. Never blocks assembling and touches no machine state.
+    /// `FrameCheckJs` rows for the web to word. Never blocks assembling and
+    /// touches no machine state.
     pub fn lint_source(&self, source: &str) -> JsValue {
         let read = if detect_hosted_mode(source) {
-            frontend::pipeline::build_hosted(source, &self.cpu.host, true)
+            frontend::pipeline::build_hosted(source, &self.cpu.host)
                 .map(|built| (built.program, built.semicolons, built.image.ok()))
         } else {
-            assembler::build_bare(source, true).map(|built| (built.program, built.semicolons, None))
+            assembler::build_bare(source).map(|built| (built.program, built.semicolons, None))
         };
         // The assemble that follows reports what m4 refuses.
         let Ok((program, semicolons, image)) = read else {
@@ -882,7 +880,6 @@ impl Emulator {
         let rows: Vec<LintJs> = frontend::lint::lint_program(source, &program, &semicolons)
             .into_iter()
             .map(|w| LintJs::Lint(LintWarningJs { line: w.line, message: w.message }))
-            .chain(semicolons.iter().take(frontend::lint::MAX_WARNINGS).map(|&Semicolon { line, column, runs }| LintJs::Semicolon { line, column, runs }))
             .chain(check.findings.into_iter().map(|f| {
                 let ([a, b], [c, d]) = (slot(f.first), slot(f.second));
                 LintJs::Frame(FrameCheckJs {

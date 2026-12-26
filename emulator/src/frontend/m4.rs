@@ -220,7 +220,7 @@ pub fn expand(source: &str) -> Result<Expanded, EmuError> {
 
 /// `# 1 "helper.s"`, which cpp writes where a file starts. The site joins a
 /// program's files with one above each file after the first.
-pub(super) fn starts_file(line: &str) -> bool {
+fn starts_file(line: &str) -> bool {
     line.strip_prefix("# 1 \"").and_then(|name| name.strip_suffix('"')).is_some_and(|name| !name.contains('"'))
 }
 
@@ -451,8 +451,8 @@ fn expand_by_line(source: &str, work: &mut usize, tail_unread: &mut bool) -> Res
             // No statement starts with a backtick, so this one stays a note.
             Ok(expand_recursively(code, &current, line_num, work)? + ";`" + &tail[1..])
         })?;
-        // A name after a `;` can stand for `dnl` too.
-        *tail_unread |= super::m4_gnu::does_more_than_names(before_tail(&expanded).1);
+        // A name after a `;` can stand for `dnl` too, and one before it takes the text away.
+        *tail_unread |= !before_tail(&expanded).1.is_empty() && super::m4_gnu::does_more_than_names(&expanded);
         total = total.saturating_add(expanded.len());
         if total > MAX_EXPANDED_TOTAL_BYTES {
             return Err(EmuError::PreprocError {
@@ -813,6 +813,10 @@ pub(crate) fn strip_block_comments(source: &str, in_place: bool) -> Result<Strin
     let mut in_block = false;
     let mut line = 1usize;
     let mut block_open_line = 0usize;
+    // Whether the open block started inside a statement, which goes on behind
+    // it: on a line of its own a `#` there is still the `#` of a number, and a
+    // form feed, which is a blank too, says so.
+    let mut in_statement = false;
     while i < bytes.len() {
         let b = bytes[i];
         if b == b'\n' {
@@ -829,8 +833,12 @@ pub(crate) fn strip_block_comments(source: &str, in_place: bool) -> Result<Strin
                 i += 2;
                 // GAS reads a comment as a blank, which parts the two words of `.word/**/4`.
                 let text = |byte: Option<&u8>| byte.is_some_and(|b| !b.is_ascii_whitespace());
+                let next = bytes[i..].iter().find(|b| !matches!(b, b' ' | b'\t'));
+                let goes_on = in_statement && line > block_open_line && next == Some(&b'#');
                 if in_place {
-                    out.extend(b"  ");
+                    out.extend(if goes_on { b" \x0c" } else { b"  " });
+                } else if goes_on {
+                    out.push(b'\x0c');
                 } else if text(out.last()) && text(bytes.get(i)) {
                     out.push(b' ');
                 }
@@ -866,6 +874,7 @@ pub(crate) fn strip_block_comments(source: &str, in_place: bool) -> Result<Strin
             b'/' if !in_string && !in_char && i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
                 in_block = true;
                 block_open_line = line;
+                in_statement = !hash_opens_comment(&out);
                 if in_place {
                     out.extend(b"  ");
                 }
@@ -909,95 +918,73 @@ pub(super) fn up_to_hash(line: &str) -> &str {
 /// `hash_opens` says from the text before a `#` whether the line ends there.
 fn up_to_comment(line: &str, hash_opens: fn(&[u8]) -> bool) -> &str {
     let bytes = line.as_bytes();
-    let mut in_string = false;
-    let mut in_char = false;
-    let mut escape = false;
     let mut i = 0;
     while i < bytes.len() {
-        let b = bytes[i];
-        if escape {
-            escape = false;
-            i += 1;
-            continue;
-        }
-        if b == b'\\' && (in_string || in_char) {
-            escape = true;
-            i += 1;
-            continue;
-        }
-        if in_string {
-            if b == b'"' {
-                in_string = false;
-            }
-            i += 1;
-            continue;
-        }
-        if in_char {
-            if b == b'\'' {
-                in_char = false;
-            }
-            i += 1;
-            continue;
-        }
-        match b {
-            b'"' => in_string = true,
-            b'\'' => in_char = true,
-            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
-                return &line[..i];
-            }
+        match bytes[i] {
+            b'/' if bytes.get(i + 1) == Some(&b'/') => return &line[..i],
             b'#' if hash_opens(&bytes[..i]) => return &line[..i],
-            _ => {}
+            _ => i = after_literal(bytes, i),
         }
-        i += 1;
     }
     line
 }
 
-/// The byte range of each statement on a line. A `;` ends one, unless it is
-/// in a string or a character, and GAS needs no closing quote after a
-/// character (`'a;` is one and then a `;`).
-pub(super) fn statements(line: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
-    let bytes = line.as_bytes();
-    let mut next = Some(0);
-    std::iter::from_fn(move || {
-        let start = next?;
-        let mut i = start;
-        while i < bytes.len() && bytes[i] != b';' {
-            match bytes[i] {
-                b'"' => {
-                    i += 1;
-                    while i < bytes.len() && bytes[i] != b'"' {
-                        i += if bytes[i] == b'\\' { 2 } else { 1 };
-                    }
-                    i += 1;
-                }
-                b'\'' => {
-                    i += if bytes.get(i + 1) == Some(&b'\\') { 3 } else { 2 };
-                    i += usize::from(bytes.get(i) == Some(&b'\''));
-                }
-                _ => i += 1,
+/// Where the string or the character that opens at `i` ends, or else the next
+/// byte. GAS needs no closing quote after a character: `'a;` is one and then a
+/// `;`.
+fn after_literal(bytes: &[u8], mut i: usize) -> usize {
+    match bytes[i] {
+        b'"' => {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b'"' {
+                i += if bytes[i] == b'\\' { 2 } else { 1 };
             }
+            i + 1
         }
-        let end = i.min(bytes.len());
-        next = (end < bytes.len()).then_some(end + 1);
-        Some(start..end)
-    })
+        b'\'' => {
+            i += if bytes.get(i + 1) == Some(&b'\\') { 3 } else { 2 };
+            i + usize::from(bytes.get(i) == Some(&b'\''))
+        }
+        _ => i + 1,
+    }
+}
+
+/// A text without the blanks around it, which to GAS are these four.
+pub(super) fn trim_blanks(text: &str) -> &str {
+    text.trim_matches([' ', '\t', '\r', '\x0c'])
+}
+
+/// The byte range of each statement on a line. A `;` ends one, unless it is
+/// in a string or a character.
+pub(super) fn statements(line: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = line.as_bytes();
+    let mut all = Vec::new();
+    let (mut start, mut i) = (0, 0);
+    while i < bytes.len() {
+        if bytes[i] == b';' {
+            all.push(start..i);
+            start = i + 1;
+        }
+        i = after_literal(bytes, i);
+    }
+    all.push(start..bytes.len());
+    all
 }
 
 /// The statements of a line as it is written, a comment left out. A `;` among
 /// a define's arguments is a part of them.
-pub(crate) fn statements_on(line: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn statements_on(line: &str) -> Vec<&str> {
     let line = strip_comment(line);
-    let whole = is_attempted_define(line.trim());
-    let mut cut = statements(line);
-    std::iter::from_fn(move || cut.next().map(|range| if whole { cut.by_ref().last(); line } else { &line[range] }))
+    if is_attempted_define(line.trim()) {
+        return vec![line];
+    }
+    statements(line).into_iter().map(|range| &line[range]).collect()
 }
 
 /// A line's first statement, and the rest of the line from its `;` on.
 pub(super) fn before_tail(line: &str) -> (&str, &str) {
     // Nearly every line has none, which the search alone settles.
-    let first = if line.contains(';') { statements(line).next() } else { None };
-    line.split_at(first.map_or(line.len(), |first| first.end))
+    line.split_at(if line.contains(';') { statements(line)[0].end } else { line.len() })
 }
 
 /// The gate `parse_define` opens with. A line that passes it is an attempted

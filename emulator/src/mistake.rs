@@ -192,7 +192,7 @@ pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
     let raw = line.checked_sub(1).and_then(|i| whole.get(i)).copied().unwrap_or("");
     // Only the first statement of a line is ever refused: any other is a
     // comment then.
-    let code = m4::statements_on(raw).next().unwrap_or("").trim_end();
+    let code = m4::statements_on(raw)[0].trim_end();
     let mut reader = Reader {
         source,
         names: names(&written),
@@ -244,9 +244,9 @@ fn without_notes<'a>(source: &str, lines: &[&'a str], hosted: bool, host: &HostT
         return (lines, Vec::new());
     }
     let told = if hosted {
-        pipeline::build_hosted(source, host, false).map(|built| built.semicolons)
+        pipeline::build_hosted(source, host).map(|built| built.semicolons)
     } else {
-        assembler::build_bare(source, false).map(|built| built.semicolons)
+        assembler::build_bare(source).map(|built| built.semicolons)
     };
     let source: Vec<&str> = source.lines().collect();
     let notes: Vec<_> = told.unwrap_or_default().into_iter().filter(|one| !one.runs).collect();
@@ -310,7 +310,7 @@ impl<'a> Desk<'a> {
     /// need.
     fn clear(&mut self, line: usize) -> bool {
         let Some(text) = line.checked_sub(1).and_then(|i| self.lines.get(i)) else { return false };
-        let code = m4::statements_on(text).next().unwrap_or("");
+        let code = m4::statements_on(text)[0];
         let rest = m4::after_labels(code);
         if gives_value(rest) {
             return false;
@@ -332,7 +332,7 @@ impl<'a> Desk<'a> {
             code[..code.len() - if stays { 0 } else { rest.len() }].to_string()
         };
         for text in &mut self.lines[line..] {
-            *text = Cow::from(m4::statements_on(text).map(kept).collect::<Vec<_>>().join(";"));
+            *text = Cow::from(m4::statements_on(text).into_iter().map(kept).collect::<Vec<_>>().join(";"));
         }
     }
 
@@ -393,7 +393,7 @@ struct Name<'a> {
 fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
     let mut names = Vec::new();
     let mut code = true;
-    let statements = lines.iter().enumerate().flat_map(|(i, text)| m4::statements_on(text).map(move |statement| (i, statement)));
+    let statements = lines.iter().enumerate().flat_map(|(i, text)| m4::statements_on(text).into_iter().map(move |statement| (i, statement)));
     for (i, statement) in statements {
         let mut rest = statement.trim();
         let mut add = |text, kind, body| names.push(Name { text, line: i + 1, kind, body });
@@ -792,13 +792,22 @@ impl<'a> Reader<'a> {
     }
 
     /// A name whose `define` puts nothing in its place: `define(i_r,, w19)` or
-    /// `define(i_r , w19)`.
+    /// `define(i_r , w19)`. Or one that ends the line there, with a note in it:
+    /// `define(i_r, w19 ; the index)`.
     fn empty_name(&mut self) -> Option<String> {
-        let nothing = |name: &&Name| {
-            name.kind == Kind::Macro && name.body.is_empty() && name.line < self.line && self.find(name.text).is_some()
+        let cuts = |name: &Name, rest: &str| m4::statements_on(name.body).len() > 1 && !rest.is_empty() && !rest.starts_with('(');
+        let wrong = |name: &&Name| {
+            let used = self.find(name.text).filter(|_| name.kind == Kind::Macro && name.line < self.line);
+            used.is_some_and(|(_, end)| name.body.is_empty() || cuts(name, from(self.code, end).trim_start()))
         };
-        let &Name { text, line, .. } = self.names.iter().find(nothing)?;
+        let &Name { text, line, body, .. } = self.names.iter().find(wrong)?;
         self.mark = self.find(text);
+        if !body.is_empty() {
+            return Some(format!(
+                "`{text}` puts a `;` in this line, which ends the statement: a comment goes after the `)` of a `define`, \
+                 with `//`"
+            ));
+        }
         // What follows the comma, up to the `)`, when that is one text.
         let (_, value) = m4::strip_comment(self.written[line - 1]).split_once(',')?;
         let value = value.trim_end().trim_start_matches(any_of(" \t,"));

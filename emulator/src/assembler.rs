@@ -21,7 +21,7 @@ use crate::decoder::{
 };
 use crate::errors::{editor_line, EmuError};
 use crate::frontend::m4::{expand, Expanded};
-use crate::frontend::statements::{settle, Refusals, Semicolon, Settled};
+use crate::frontend::statements::{contradictions, settle, Given, Meaning, Refusals, Semicolon, Settled};
 use crate::registers::{reg_alias, Condition, CONDITIONS};
 
 mod operands;
@@ -58,7 +58,7 @@ use branch::*;
 /// pipeline's job; `frontend::pipeline::lower_operands` folds them before
 /// this encoder sees the line.
 pub fn assemble(source: &str) -> Result<Vec<u32>, EmuError> {
-    build(source, false, false)?.code
+    build(source, false)?.code
 }
 
 /// A bare-metal program read and built.
@@ -80,19 +80,19 @@ pub struct Bare {
 /// program with no global `main`. ld tells names apart by case, so labels
 /// are read as m4 writes them, not lowercased as the encoder keys them.
 pub fn assemble_bare(source: &str) -> Result<Vec<u32>, EmuError> {
-    build_bare(source, false)?.code
+    build_bare(source)?.code
 }
 
 /// `assemble_bare`, and what became of the text after each `;`.
-pub fn build_bare(source: &str, to_the_end: bool) -> Result<Bare, EmuError> {
-    build(source, true, to_the_end)
+pub fn build_bare(source: &str) -> Result<Bare, EmuError> {
+    build(source, true)
 }
 
-fn build(source: &str, link: bool, to_the_end: bool) -> Result<Bare, EmuError> {
+fn build(source: &str, link: bool) -> Result<Bare, EmuError> {
     let mut words = Vec::new();
-    let Settled { program, places, semicolons, refusal } = settle(expand(source)?, source, to_the_end, &mut |program| {
+    let Settled { program, places, semicolons, refusal } = settle(expand(source)?, source, &mut |program| {
         let text = crate::frontend::parser::name_local_labels(&program.text)?;
-        words = encode_lines(&text, !program.tails.is_empty())?;
+        words = encode_lines(&text, &program.tails)?;
         let defines = |name: &str| program.text.lines().any(|line| split_label(line.trim()).0 == Some(name));
         if !link || defines("_start") {
             return Ok(());
@@ -115,16 +115,26 @@ fn build(source: &str, link: bool, to_the_end: bool) -> Result<Bare, EmuError> {
 /// Pre-m4 entry point used by tests that want to exercise the raw encoder
 /// without feeding the source through expansion.
 pub fn assemble_expanded(source: &str) -> Result<Vec<u32>, EmuError> {
-    match encode_lines(source, false) {
+    match encode_lines(source, &[]) {
         Ok(words) => Ok(words.into_iter().map(|(_, word)| word).collect()),
         Err(Refusals(refusals)) => Err(refusals.into_iter().next().expect("a refusal is of a line")),
     }
 }
 
-/// The word of each instruction, with its line. `all` tells every line that
-/// is refused, and not only the first.
-fn encode_lines(source: &str, all: bool) -> Result<Vec<(usize, u32)>, Refusals> {
+/// The word of each instruction, with its line. With `tails` (`Expanded`)
+/// every line that is refused is told, and not only the first.
+fn encode_lines(source: &str, tails: &[bool]) -> Result<Vec<(usize, u32)>, Refusals> {
     let lines: Vec<&str> = source.lines().map(str::trim).collect();
+    if !tails.is_empty() {
+        let mut at = 0;
+        let mut given = Vec::new();
+        for (index, line) in lines.iter().enumerate() {
+            let (label, rest) = split_label(line);
+            given.extend(label.map(|name| Given { name, meaning: Meaning::Label(at), line: index + 1 }));
+            at += u64::from(!rest.is_empty());
+        }
+        contradictions(tails, &given)?;
+    }
 
     // pass 1: collect labels
     let mut labels: HashMap<String, u64> = HashMap::new();
@@ -160,7 +170,7 @@ fn encode_lines(source: &str, all: bool) -> Result<Vec<(usize, u32)>, Refusals> 
             continue;
         }
         match encode_line(rest, pc, &labels, index + 1) {
-            Err(refusal) if all => refusals.push(refusal),
+            Err(refusal) if !tails.is_empty() => refusals.push(refusal),
             encoded => words.push((index + 1, encoded?)),
         }
         pc += 4;

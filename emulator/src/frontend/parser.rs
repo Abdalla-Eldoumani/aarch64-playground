@@ -18,7 +18,7 @@ use crate::errors::EmuError;
 /// `Program`.
 pub fn parse(source: &str) -> Result<Program, EmuError> {
     let mut prog = Program::new();
-    let settled = statements::settle(expand(source)?, source, false, &mut |program| {
+    let settled = statements::settle(expand(source)?, source, &mut |program| {
         prog = parse_program(program)?;
         Ok(())
     });

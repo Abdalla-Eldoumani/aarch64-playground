@@ -8,7 +8,7 @@
 //! encoder does not accept `=` in an operand.
 
 use std::cell::OnceCell;
-use std::collections::{hash_map::Entry, HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap};
 use std::ops::Range;
 
 use crate::assembler::{self, Named};
@@ -23,7 +23,7 @@ use crate::frontend::m4::{self, Expanded};
 use crate::frontend::names::{name_of, Fault, Names, Place};
 use crate::frontend::parser::parse_program;
 use crate::frontend::sections::{align_padding, Common, Item, Program, SectionKind, SymbolValue};
-use crate::frontend::statements::{settle, Refusals, Semicolon, Settled};
+use crate::frontend::statements::{contradictions, settle, Given, Meaning, Refusals, Semicolon, Settled};
 use crate::hosted::HostTable;
 use crate::layout::HOST_STUB_WINDOW;
 
@@ -87,14 +87,14 @@ pub struct Built {
 }
 
 pub fn assemble_hosted(source: &str, host: &HostTable) -> Result<LinkedImage, EmuError> {
-    build_hosted(source, host, false)?.image
+    build_hosted(source, host)?.image
 }
 
 /// `assemble_hosted`, and what became of the text after each `;`. m4's refusal
-/// leaves nothing to tell. `to_the_end` is `statements::settle`'s.
-pub fn build_hosted(source: &str, host: &HostTable, to_the_end: bool) -> Result<Built, EmuError> {
+/// leaves nothing to tell.
+pub fn build_hosted(source: &str, host: &HostTable) -> Result<Built, EmuError> {
     let mut image = None;
-    let settled = settle(m4::expand(source)?, source, to_the_end, &mut |program| {
+    let settled = settle(m4::expand(source)?, source, &mut |program| {
         image = Some(link(&parse_program(program)?, host)?);
         Ok(())
     });
@@ -114,7 +114,11 @@ pub fn build_hosted(source: &str, host: &HostTable, to_the_end: bool) -> Result<
     Ok(Built { image, semicolons, program })
 }
 
+/// Link a parsed program. With something after a `;` in it, a pass refuses all
+/// the lines it can tell, so that they go together (`statements`), and else
+/// the first one ends it.
 fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
+    check_meanings(prog)?;
     // A `.skip N` with `N = 8` further down has no size until the walk is
     // over, so the next walk takes the sizes this one ended with, as GAS goes
     // round until no address moves.
@@ -130,12 +134,14 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
         }
         walks += 1;
         if walks == MAX_WALKS {
-            return Err(err(
-                layout.waiting.first().map_or(0, |waiting| waiting.line),
-                "Infinite loop encountered whilst attempting to compute the addresses of symbols\n\
-                 this size counts bytes that the line itself moves: write the number",
-            )
-            .into());
+            let moves = |waiting: &&Waiting| prog.tails.is_empty() || settled.get(&waiting.at) != sizes.get(&waiting.at);
+            let mut lines: Vec<usize> = layout.waiting.iter().filter(moves).map(|waiting| waiting.line).collect();
+            if lines.is_empty() {
+                lines.push(0);
+            }
+            let words = "Infinite loop encountered whilst attempting to compute the addresses of symbols\n\
+                         this size counts bytes that the line itself moves: write the number";
+            return Err(Refusals(lines.into_iter().map(|line| err(line, words)).collect()));
         }
         sizes = settled;
     };
@@ -162,6 +168,36 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
         on_the_line: Vec::new(),
         functions: Vec::new(),
     })
+}
+
+/// Refuse the lines that give a name another meaning than another line does,
+/// as `statements` has the rule. The walk refuses two labels, and a label and
+/// a number, of lines that came after no `;`.
+fn check_meanings(prog: &Program) -> Result<(), Refusals> {
+    let for_good = |item: &Item| matches!(item, Item::SymbolAssignment { for_good: true, .. });
+    if prog.tails.is_empty() && !prog.sections.iter().any(|section| section.items.iter().any(for_good)) {
+        return Ok(());
+    }
+    let mut given = Vec::new();
+    for section in &prog.sections {
+        // How many lines that take room stand above tells two places apart.
+        let mut above = (section.kind as u64) << 32;
+        for item in &section.items {
+            let (name, meaning, line) = match item {
+                Item::Label { name, original_line } => (name, Meaning::Label(above), *original_line),
+                Item::SymbolAssignment { name, for_good, original_line, .. } => {
+                    let file = prog.file_starts.partition_point(|start| start <= original_line);
+                    (name, if *for_good { Meaning::ForGood(file) } else { Meaning::Number(file) }, *original_line)
+                }
+                _ => {
+                    above += 1;
+                    continue;
+                }
+            };
+            given.push(Given { name, meaning, line });
+        }
+    }
+    contradictions(&prog.tails, &given)
 }
 
 /// How often the layout is walked for sizes that wait on names from further
@@ -250,8 +286,8 @@ struct Layout<'a> {
     /// For a message that names a second line.
     editor_lines: &'a [usize],
     tails: &'a [bool],
-    /// The names a `==` has set, which it does for good.
-    for_good: HashSet<String>,
+    /// What the pass under way has refused so far.
+    refused: Vec<EmuError>,
 }
 
 impl<'a> Layout<'a> {
@@ -304,7 +340,9 @@ impl<'a> Layout<'a> {
 
     /// The value of a slot of `width` bytes at `here`, from what the line read.
     fn slot_value(&self, read: Placed, here: Placed, width: usize, line: usize) -> Result<i64, EmuError> {
-        let (value, start) = self.names.in_data(read, here, line).map_err(no_linked_value)?;
+        // The fault can be of an older line, which only this one reads.
+        let own = |(set, fault)| no_linked_value((if self.is_tail(line) { line } else { set }, fault));
+        let (value, start) = self.names.in_data(read, here, line).map_err(own)?;
         if start > 0 && width < 4 || start != 0 && width == 1 {
             return Err(address_too_wide(width, line));
         }
@@ -344,24 +382,35 @@ impl<'a> Layout<'a> {
     fn check_names(&self, prog: &Program) -> Result<(), Refusals> {
         // A name for one that nothing defines is most often a typo (`SIZE =
         // CUONT`), but not in the note `x0 = x1`.
-        let mut faults: Vec<_> = self.names.faults(|line| self.is_tail(line)).collect();
-        if !faults.is_empty() {
-            faults.sort_by_key(|(line, _)| *line);
-            return Err(Refusals(faults.into_iter().map(|fault| no_value(fault.clone())).collect()));
-        }
+        let mut faults = self.names.faults(|line| self.is_tail(line));
         // An older definition with no value counts where a line reads it.
-        if self.names.has_faults() {
+        if faults.is_empty() && self.names.has_faults() {
             for item in prog.sections.iter().flat_map(|section| &section.items) {
                 let Item::Instruction { tokens, original_line } = item else { continue };
                 // The `x0` of an instruction is the register, whatever `x0 = x1` says.
                 let mut names = tokens.iter().skip(1).filter_map(name_of).filter(|name| !is_register_or_shift_keyword(name));
                 if let Some((set, fault)) = names.find_map(|name| self.names.fault_at(name, *original_line)) {
-                    let line = if self.is_tail(*original_line) { *original_line } else { *set };
-                    return Err(no_value((line, fault.clone())).into());
+                    faults.push((if self.is_tail(*original_line) { *original_line } else { *set }, fault.clone()));
+                    if self.tails.is_empty() {
+                        break;
+                    }
                 }
             }
         }
-        Ok(())
+        let Some(first) = (0..faults.len()).min_by_key(|&at| faults[at].0) else { return Ok(()) };
+        faults.swap(0, first);
+        Err(Refusals(faults.into_iter().map(no_value).collect()))
+    }
+
+    /// Refuse a line, which ends a program with nothing after a `;`. In any
+    /// other the pass goes on to tell the rest of them.
+    fn refuse(&mut self, refusal: EmuError) -> Result<(), Refusals> {
+        self.refused.push(refusal);
+        if self.tails.is_empty() { self.end_pass() } else { Ok(()) }
+    }
+
+    fn end_pass(&mut self) -> Result<(), Refusals> {
+        if self.refused.is_empty() { Ok(()) } else { Err(Refusals(std::mem::take(&mut self.refused))) }
     }
 
     /// The bytes that wait for their value: GAS writes each as `.byte` would.
@@ -418,8 +467,8 @@ impl<'a> Layout<'a> {
             let first = editor_line(self.editor_lines, line.min(other));
             return Err(assembler::defined_twice(self.one_too_many(line, other), name, first));
         }
-        if let Some(set) = self.names.last_set(name) {
-            return Err(label_and_equate(name, self.one_too_many(line, set)));
+        if self.names.sets(name) {
+            return Err(label_and_equate(name, line));
         }
         self.label_lines.insert(name.to_string(), line);
         self.symbols.insert(name.to_string(), (place.section + place.offset) as u64);
@@ -603,7 +652,7 @@ struct Emission {
 /// expr` with the address it sits at, so `. - msg - 1` means that spot. What
 /// a sized line comes to is kept so pass 2 walks the same layout. `sizes` has
 /// the operands that an earlier walk could not read yet.
-fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>, EmuError> {
+fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>, Refusals> {
     let items = SectionKind::ALL.map(|kind| prog.section(kind).map_or(&[][..], |section| &section.items));
     let mut each = items.map(|items| items.iter());
     let sets = prog.order.iter().filter_map(|&(section, line)| match each[section as usize].next()? {
@@ -613,6 +662,8 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
     let names = Names::new(sets, &prog.file_starts);
     let mut layout = Layout { names, editor_lines: &prog.editor_lines, tails: &prog.tails, ..Layout::default() };
     let mut next = [0; 4];
+    // The line that took .text off a multiple of 4.
+    let mut off_four = 0;
     let mut commons = prog.commons.iter().peekable();
     // Whether the last thing in .text is data, for which GAS has code start
     // on a stretch of its own.
@@ -656,7 +707,8 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                                 line,
                                 "unsupported variable size or fill value\nthe size or the byte to fill with has to be \
                                  a number the lines above give: set its name above, as in `SIZE = 8`",
-                            ))
+                            )
+                            .into())
                         }
                         size => size.flatten(),
                     };
@@ -703,22 +755,9 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
             Item::Reserve(n) => *n,
             Item::Fill { unit, count } => count.saturating_mul(unit.len() as u64),
             Item::AlignToBytes { bytes, max_skip, .. } => align_padding(offset, *bytes, *max_skip),
-            Item::SymbolAssignment { name, body, for_good, .. } => {
-                if let Some(&label) = layout.label_lines.get(name) {
-                    return Err(label_and_equate(name, layout.one_too_many(line, label)));
-                }
-                let set = layout.names.last_set(name).filter(|_| *for_good || layout.for_good.contains(name));
-                if let Some(set) = set {
-                    return Err(err(
-                        layout.one_too_many(line, set),
-                        &format!(
-                            "symbol `{name}' is already defined\n`==` gives a name its one value: write `=` to give \
-                             it another further down"
-                        ),
-                    ));
-                }
-                if *for_good {
-                    layout.for_good.insert(name.clone());
+            Item::SymbolAssignment { name, body, .. } => {
+                if layout.label_lines.contains_key(name) {
+                    return Err(label_and_equate(name, line).into());
                 }
                 let tokens = lex(body, line)?;
                 let Layout { names, labels, .. } = &mut layout;
@@ -738,15 +777,16 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 // it here, where the line is known, instead of letting
                 // the linker blame an internal literal-pool offset.
                 if section == SectionKind::Text && !offset.is_multiple_of(4) {
-                    return Err(err(
-                        line,
+                    // A text after a `;` that did this gives way to the instruction.
+                    layout.refuse(err(
+                        if layout.is_tail(off_four) { off_four } else { line },
                         &format!(
                             "this instruction lands at a misaligned address: {} byte(s) of \
                              data sit in .text above it. Move the data under `.data` or \
                              `.section .rodata`, or add `.balign 4` between the data and the code",
                             offset % 4
                         ),
-                    ));
+                    ))?;
                 }
                 // The `ldr reg, label` literal load lowers to two
                 // words (pass 2); every walk must agree on the size
@@ -766,6 +806,9 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
         };
         let end = offset.saturating_add(bytes);
         layout.sizes[at] = end;
+        if section == SectionKind::Text && offset.is_multiple_of(4) {
+            off_four = line;
+        }
         layout.check_window(section, line)?;
         match item {
             _ if prog.parts[at].contains(&key.1) => layout.names.start_part(base as i64, end as i64),
@@ -787,6 +830,7 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
         layout.size_common(common)?;
     }
     layout.place_commons(prog)?;
+    layout.end_pass()?;
     Ok(layout)
 }
 
@@ -803,7 +847,7 @@ fn widened(item: &Item, sizes: &Sizes, at: &(SectionKind, usize)) -> Option<u64>
 /// cannot reach the 0xFFFF_0000 host-stub range. Loads with one text and one
 /// value share a slot. The text alone would not do: `. + 8` differs from line
 /// to line, and so does a name that is set again.
-fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuError> {
+fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, Refusals> {
     let mut shared: HashMap<(String, u64), u64> = HashMap::new();
     let mut slots: Vec<u64> = Vec::new();
     let mut pool_values: Vec<u64> = Vec::new();
@@ -817,46 +861,29 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
     };
     let mut host_trampolines: Vec<String> = Vec::new();
     let mut host_trampoline_set: HashMap<String, ()> = HashMap::new();
-    let mut text_pcs = layout.text_instr_pcs.iter();
+    let mut text_pcs = std::mem::take(&mut layout.text_instr_pcs).into_iter();
     for section in &prog.sections {
         if section.kind != SectionKind::Text {
             continue;
         }
         for item in &section.items {
             if let Item::Instruction { tokens, original_line } = item {
-                let pc = *text_pcs
+                let pc = text_pcs
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
-                if let Some((operand, dest)) = extract_ldr_eq_operand(tokens) {
-                    if dest.fp && !is_literal(operand, pc, layout, *original_line) {
-                        return Err(no_literal(prog, tokens, *original_line));
+                match pool_load(prog, layout, tokens, pc, *original_line) {
+                    Err(refusal) => layout.refuse(refusal)?,
+                    Ok(Some((text, value, label))) => {
+                        let (slot, first) = slot_of(text, value);
+                        slots.push(slot);
+                        // shortcut: a load whose label an `ldr xN, =label` above names is looked at only after a `;`,
+                        // and ld refuses it too; look at each one when the programs that do this have a `.balign`.
+                        let looked_at = first || layout.is_tail(*original_line);
+                        if let Err(refusal) = off_a_word(label.filter(|_| looked_at), *original_line) {
+                            layout.refuse(refusal)?;
+                        }
                     }
-                    layout
-                        .no_zero_below(tokens, *original_line)
-                        .map_err(|_| no_literal(prog, tokens, *original_line))?;
-                    let value = evaluate_linked(operand, layout, pc, *original_line)? as u64;
-                    slots.push(slot_of(stringify_tokens(operand), value).0);
-                    continue;
-                }
-                if let Some((_, _, text)) = extract_ldr_label_load(tokens, prog) {
-                    layout.no_zero_below(tokens, *original_line)?;
-                    // The label's address goes into the pool like an
-                    // `ldr xN, =label` constant would; the two forms
-                    // share a slot when both appear.
-                    if let Some(name) = layout.unknown(&tokens[3..], *original_line) {
-                        return Err(assembler::undefined_label(*original_line, &name));
-                    }
-                    // For its refusals: no linker can double an address.
-                    let placed = try_evaluate_operand(&text, pc, layout, *original_line)?;
-                    let value = evaluate_linked(&tokens[3..], layout, pc, *original_line)? as u64;
-                    let (slot, first) = slot_of(text, value);
-                    // shortcut: a load whose label an `ldr xN, =label` above names is not looked at, and ld
-                    // refuses it too; look at each one when the programs that do this have a `.balign`.
-                    if first {
-                        off_a_word(placed, *original_line)?;
-                    }
-                    slots.push(slot);
-                    continue;
+                    Ok(None) => {}
                 }
                 if let Some(target) = extract_call_target(tokens, true) {
                     if let Some(addr) = layout.symbols.get(&target) {
@@ -871,6 +898,8 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
             }
         }
     }
+
+    layout.end_pass()?;
 
     // Each trampoline is `LDR X16, <pool slot>; BR X16`, 8 bytes, placed
     // between .text and the pool so both the BL and the LDR reach. `+ 8`
@@ -908,7 +937,8 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                  constants and libc calls",
                 image_end - CODE_BASE
             ),
-        });
+        }
+        .into());
     }
 
     Ok(Pool {
@@ -920,6 +950,36 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
         tramp_base,
         base: pool_base,
     })
+}
+
+/// What an instruction loads from the pool, if it does: the text and the value
+/// its slot goes by, and for `ldr xN, label` where the label is.
+fn pool_load(
+    prog: &Program,
+    layout: &Layout,
+    tokens: &[Token],
+    pc: u64,
+    line: usize,
+) -> Result<Option<(String, u64, Option<Placed>)>, EmuError> {
+    if let Some((operand, dest)) = extract_ldr_eq_operand(tokens) {
+        if dest.fp && !is_literal(operand, pc, layout, line) {
+            return Err(no_literal(prog, tokens, line));
+        }
+        layout.no_zero_below(tokens, line).map_err(|_| no_literal(prog, tokens, line))?;
+        let value = evaluate_linked(operand, layout, pc, line)? as u64;
+        return Ok(Some((stringify_tokens(operand), value, None)));
+    }
+    let Some((_, _, text)) = extract_ldr_label_load(tokens, prog) else { return Ok(None) };
+    layout.no_zero_below(tokens, line)?;
+    // The label's address goes into the pool like an `ldr xN, =label`
+    // constant would; the two forms share a slot when both appear.
+    if let Some(name) = layout.unknown(&tokens[3..], line) {
+        return Err(assembler::undefined_label(line, &name));
+    }
+    // For its refusals: no linker can double an address.
+    let placed = try_evaluate_operand(&text, pc, layout, line)?;
+    let value = evaluate_linked(&tokens[3..], layout, pc, line)? as u64;
+    Ok(Some((text, value, placed)))
 }
 
 /// An address needs more room than a `.byte` or a `.hword` has.
@@ -946,8 +1006,6 @@ fn too_large(value: i64, width: usize, line: usize) -> EmuError {
 }
 
 /// Pass 2: emit bytes for every section, then the literal pool.
-/// With something after a `;` in the program, every line that is refused is
-/// told, and else the first one ends it.
 fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, Refusals> {
     // Name the pieces this pass reads, so the emission below says
     // `pool_base` the way the pass that produced it does.
@@ -962,6 +1020,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
     let mut data_spans: Vec<(u64, u64)> = Vec::new();
     let expanded_lines: Vec<&str> = prog.expanded_source.lines().collect();
     let written_lines = OnceCell::new();
+    // Each with whether it is only for code outside of .text.
     let mut refusals = Vec::new();
 
     for section in &prog.sections {
@@ -1011,10 +1070,17 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                     let mut bytes = Vec::with_capacity(exprs.len() * width);
                     for (i, read) in data.by_ref().take(exprs.len()).enumerate() {
                         let here = base + offset + (i * width) as u64;
-                        let value = layout.slot_value(*read, (here as i64, base as i64), *width, *original_line)?;
-                        if section.kind == SectionKind::Bss && value != 0 {
-                            return Err(not_in_bss(NON_ZERO_IN_BSS, *original_line).into());
-                        }
+                        let value = match layout.slot_value(*read, (here as i64, base as i64), *width, *original_line) {
+                            Ok(value) if section.kind == SectionKind::Bss && value != 0 => Err(not_in_bss(NON_ZERO_IN_BSS, *original_line)),
+                            value => value,
+                        };
+                        let value = match value {
+                            Err(refusal) if !prog.tails.is_empty() => {
+                                refusals.push((false, refusal));
+                                0
+                            }
+                            value => value?,
+                        };
                         bytes.extend_from_slice(&value.to_le_bytes()[..*width]);
                     }
                     writes.push((base + offset, bytes));
@@ -1025,7 +1091,7 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                     let encoded = encode(prog, layout, pool, section.kind, (&expanded_lines, &written_lines), &mut slots, (tokens, *original_line, pc));
                     let (word, second) = match encoded {
                         Err(refusal) if !prog.tails.is_empty() => {
-                            refusals.push(refusal);
+                            refusals.push((section.kind != SectionKind::Text, refusal));
                             (0, extract_ldr_label_load(tokens, prog).map(|_| 0))
                         }
                         encoded => encoded?,
@@ -1049,7 +1115,11 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
     }
 
     if !refusals.is_empty() {
-        return Err(Refusals(refusals));
+        // GAS takes that code, and a text that is refused here may have brought the `.data` above it.
+        if refusals.iter().any(|(outside, refusal)| !outside && refusal.line().is_some_and(|line| layout.is_tail(line))) {
+            refusals.retain(|(outside, _)| !outside);
+        }
+        return Err(Refusals(refusals.into_iter().map(|(_, refusal)| refusal).collect()));
     }
 
     // Emit host-call trampolines. Each is `LDR X16, <pool slot>; BR X16`
