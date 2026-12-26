@@ -31,15 +31,17 @@ pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo>;
 pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack>;
 
 /// What the machine knows of its program beside the words in memory: the `Cpu`
-/// fields of these names. Only a load changes them, so a step-back frame leaves
-/// them out. A named save holds them, since another program may be loaded
-/// before it is restored.
+/// fields of these names. Only a load changes the first four, so a step-back
+/// frame leaves them out. A named save holds them, since another program may be
+/// loaded before it is restored. `clobber_noted` goes with the console's notes,
+/// which a step back keeps and a save brings back.
 #[derive(Clone, Default)]
 pub struct ProgramFacts {
     pub text_end: Option<u64>,
     pub symbols: HashMap<String, u64>,
     pub trampoline_base: u64,
     pub trampoline_names: Vec<String>,
+    pub clobber_noted: u64,
 }
 
 /// Everything `Cpu::step_back` or a named save needs to restore, with

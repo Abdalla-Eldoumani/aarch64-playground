@@ -273,6 +273,7 @@ impl Cpu {
             symbols: self.symbols.clone(),
             trampoline_base: self.trampoline_base,
             trampoline_names: self.trampoline_names.clone(),
+            clobber_noted: self.clobber_noted,
         };
         self.snapshots.save_named(name, snap, program);
     }
@@ -334,6 +335,7 @@ impl Cpu {
             symbols: self.symbols,
             trampoline_base: self.trampoline_base,
             trampoline_names: self.trampoline_names,
+            clobber_noted: self.clobber_noted,
         } = program;
         true
     }
