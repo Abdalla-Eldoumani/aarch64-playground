@@ -76,7 +76,8 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       startArgs?: string;
       startStdin?: string;
       showArgs?: boolean;
-      onCheck?: (snapshot: unknown) => void;
+      onCheckStart?: (signal: AbortSignal) => void;
+      onCheck?: (snapshot: unknown, signal: AbortSignal) => void;
       onSourceChange?: (source: string, typed: boolean) => void;
       sharedRegisters?: readonly number[];
     },
@@ -95,6 +96,12 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       }),
       [echo],
     );
+    // What ends a check early is ExerciseView.during.test's, on the real embed.
+    const check = () => {
+      const { signal } = new AbortController();
+      props.onCheckStart?.(signal);
+      props.onCheck?.(ANSWER.snapshot, signal);
+    };
     const start = props.startSource ?? "";
     useEffect(() => {
       echo?.(start, false);
@@ -109,7 +116,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
         data-showargs={props.showArgs ? "1" : undefined}
         data-shared={props.sharedRegisters?.join(" ")}
       >
-        <button type="button" onClick={() => props.onCheck?.(ANSWER.snapshot)}>
+        <button type="button" onClick={check}>
           check
         </button>
         <button type="button" onClick={() => props.onSourceChange?.(TYPED_SOURCE, true)}>
@@ -499,8 +506,8 @@ describe("ExerciseView hidden inputs", () => {
     await screen.findByText(/hidden input 3/);
     expect(runHeadlessMock).toHaveBeenCalledTimes(3);
     // The live source and each case's own input reach the runner, which is asked for the frame notes.
-    expect(runHeadlessMock.mock.calls[0].slice(1)).toEqual([PASSING.source, [], "3\n", {}, true]);
-    expect(runHeadlessMock.mock.calls[2].slice(1)).toEqual([PASSING.source, ["7"], undefined, {}, true]);
+    expect(runHeadlessMock.mock.calls[0].slice(1, 6)).toEqual([PASSING.source, [], "3\n", {}, true]);
+    expect(runHeadlessMock.mock.calls[2].slice(1, 6)).toEqual([PASSING.source, ["7"], undefined, {}, true]);
     const status = screen.getByRole("status").textContent ?? "";
     expect(status).toContain('input "0\\n"');
     expect(status).toContain('it prints something else: got "sum = 1\\n"');
@@ -612,17 +619,6 @@ describe("ExerciseView hidden inputs", () => {
       expect(screen.getByRole("status").textContent).toContain("note: tick, called on line 49");
     },
   );
-
-  it("shares nothing for a source that changed while the hidden inputs ran", async () => {
-    answerWith(PASSING);
-    notesOnCalls([SHARED]);
-    render(<ExerciseView exercise={hiddenExercise} />);
-    fireEvent.click(screen.getByRole("button", { name: /check/i }));
-    answerWith({ ...PASSING, source: "// another program" });
-
-    await screen.findByText("all checks passed");
-    expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("");
-  });
 
   it("keeps an exercise solved when its old answer fails a check today", async () => {
     markSolved("another");
