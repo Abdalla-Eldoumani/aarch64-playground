@@ -74,6 +74,9 @@ export interface EmulatorBackend {
   resolveLabel(name: string): Promise<number | null>;
   /** Standalone m4 pass; null when the WASM predates the export. */
   m4Expand(source: string): Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
+  /** Whether a source builds, as a program or as an `object` file, with the
+   *  machine left as it is. */
+  tryBuild(source: string, object: boolean): Promise<AssembleResultPayload>;
   clearConsole(): Promise<StateSnapshot>;
   codeBase(): Promise<number>;
   /** Flat `[addr, line, addr, line, ...]` editor-line map from the most
@@ -295,6 +298,10 @@ class MainThreadBackend implements EmulatorBackend {
 
   async m4Expand(source: string) {
     return this.requireEmu().m4Expand(source);
+  }
+
+  async tryBuild(source: string, object: boolean): Promise<AssembleResultPayload> {
+    return this.requireEmu().tryBuild(source, object);
   }
 
   async clearConsole(): Promise<StateSnapshot> {
