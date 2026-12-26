@@ -57,8 +57,10 @@ function unexported(parts: Built[]): string | null {
  *  a text file, which may be the student's only copy, so here it stays. */
 export async function refuseName(name: string, ctx: DispatchContext): Promise<string | null> {
   if (/(^|\/)\.{0,2}$/.test(name)) return `cannot open output file '${name}': it names no file`;
+  if (name.startsWith("/")) return `cannot open output file '${name}': what gcc and as make stays in the terminal's own folder here`;
   const folder = name.slice(0, name.lastIndexOf("/") + 1);
-  if (folder && !ctx.listVfs().some((file) => file.startsWith(folder))) {
+  // The folders above are there, as they are for a program that writes a file.
+  if (folder && !/^(\.\.\/)+$/.test(folder) && !ctx.listVfs().some((file) => file.startsWith(folder))) {
     return `cannot open output file '${name}': there is no folder ${folder.slice(0, -1)}`;
   }
   const text = ctx.listVfs().includes(name) ? await ctx.readVfs(name) : undefined;
@@ -89,17 +91,23 @@ export async function build(
     const word = words[i];
     if (word.startsWith("-o")) {
       const name = word === "-o" ? words[++i] : word.slice(2);
-      if (name === undefined) return { status: "err", lines: [`${cmd}: missing filename after '-o'`] };
+      if (name === undefined) {
+        say(cmd === "gcc" ? "missing filename after '-o'" : "option requires an argument -- 'o'");
+        return done();
+      }
       out = bare(name);
     } else if (word === "-c") link = false;
     // -g, -g3, -ggdb and the like ask for line numbers; -g0 turns them off.
     else if (word.startsWith("-g")) debug = word !== "-g0";
+    // The word after one of these is the option's: a library, a folder, a name.
+    else if (/^-[ILlDUxeuT]$/.test(word) && (cmd === "gcc" || word === "-I")) i++;
     else if (!word.startsWith("-")) inputs.push(named(word));
   }
   if (inputs.length === 0) say("no input files");
-  else if (out !== undefined && inputs.includes(out)) say(`input file '${out}' is the same as output file`);
-  else if (out !== undefined && cmd === "gcc" && !link && inputs.length > 1) {
-    say("cannot specify '-o' with '-c' and several files");
+  else if (out !== undefined && inputs.includes(out)) {
+    say(cmd === "gcc" ? `input file '${out}' is the same as output file` : `The input '${out}' and output '${out}' files are the same`);
+  } else if (out !== undefined && cmd === "gcc" && !link && inputs.length > 1) {
+    say("cannot specify '-o' with '-c', '-S' or '-E' with multiple files");
   }
   if (lines.length > 0) return done();
   const plain = debug ? null : [cmd, "-g", ...words.filter((w) => !w.startsWith("-g")).map(named)].join(" ");
@@ -157,6 +165,8 @@ export async function build(
   const refusal = await refuseName(name, ctx);
   if (refusal) say(refusal);
   const parts: Built[] = [];
+  // Whether every source is one the assembler takes, so that gcc comes to its link.
+  let isLinking = !refusal;
   for (const input of refusal ? [] : inputs) {
     const made = ctx.built.get(input);
     if (made?.object) parts.push(made);
@@ -166,10 +176,16 @@ export async function build(
     } else {
       const part = await object([input]);
       if (part) parts.push(part);
+      else if (!input.endsWith(".o")) isLinking = false;
     }
     if (ctx.isStopped?.()) return stopped;
   }
-  if (lines.length > 0) return done();
+  // As on the server, a link that fails takes the old program with it, and a
+  // mistake in a line does not.
+  if (lines.length > 0) {
+    if (isLinking) ctx.built.delete(name);
+    return done();
+  }
 
   const files = parts.flatMap((part) => part.files);
   const linked = await ctx.assembleSource(...joined(files));
@@ -179,8 +195,6 @@ export async function build(
     lines.push(refused);
     // An empty text leaves the machine without the program it cannot be.
     if (linked.success) await ctx.assembleSource("");
-    // As on the server, a link that fails takes the old program with it, and a
-    // mistake in a line does not.
     ctx.built.delete(name);
     return done();
   }
