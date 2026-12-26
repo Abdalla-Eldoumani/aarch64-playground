@@ -123,8 +123,12 @@ export function useEmulator(start = true): EmulatorState {
   // Counts the acts that put another machine in place. An answer that was
   // asked for before the last of them comes too late, and changes nothing.
   const machineRef = useRef(0);
+  // Counts those of them that brought another program, or its start again: an
+  // answer about the program outlives a seek.
+  const programRef = useRef(0);
   const move = useCallback((by: Move) => {
-    if (by === "replace") machineRef.current++;
+    if (by === "replace") programRef.current++;
+    if (by === "replace" || by === "seek") machineRef.current++;
     setActivity((activityRef.current = moved(activityRef.current, by)));
   }, []);
   const watchMachine = useCallback(() => {
@@ -176,6 +180,9 @@ export function useEmulator(start = true): EmulatorState {
   // The step or Back still in flight. A goal waits for it, or it would aim
   // from the snapshot before that step (the worker answers a task later).
   const movingRef = useRef<Promise<unknown>>(Promise.resolve());
+  // The seek on its way: what the student does meanwhile waits for it, so that
+  // it happens at the step they went to.
+  const seekingRef = useRef<Promise<unknown> | null>(null);
 
   const [isLoaded, setIsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -805,6 +812,46 @@ export function useEmulator(start = true): EmulatorState {
     });
   }, [markProgramLoaded, move, replaceMachine, resetReplayHistory, watchMachine]);
 
+  const seek = useCallback((step: number): Promise<number | null> => {
+    const backend = backendRef.current;
+    if (!backend || !programLoadedRef.current) return Promise.resolve(null);
+    move("seek");
+    setStopAt(-1);
+    pausedAtRef.current = -1;
+    const isReplaced = watchMachine();
+    const sent = replaceMachine(backend, () => backend.seek(step))
+      .then(async (answer) => {
+        const fault = answer?.seekResult.error;
+        if (fault && answer.snapshot.frames?.[5] && !frameCards) await loadFrameCards();
+        if (!answer || isReplaced()) return null;
+        const at = answer.seekResult.step;
+        setError(null);
+        setAssemblyErrors([]);
+        if (fault) surfaceRuntimeError(fault, answer.seekResult.error_line, false);
+        stepCountRef.current = at;
+        setStepCount(at);
+        resetReplayHistory();
+        pushReplayFrame(at);
+        return at;
+      })
+      .catch((e: unknown) => {
+        setError(e instanceof Error ? e.message : String(e));
+        return null;
+      })
+      .finally(() => {
+        if (seekingRef.current === sent) seekingRef.current = null;
+      });
+    movingRef.current = seekingRef.current = sent;
+    return sent;
+  }, [move, pushReplayFrame, replaceMachine, resetReplayHistory, surfaceRuntimeError, watchMachine]);
+
+  const record = useCallback(async (around?: number): Promise<Uint32Array | null> => {
+    if (!programLoadedRef.current) return null;
+    const program = programRef.current;
+    const numbers = await backendRef.current?.record(around).catch(() => null);
+    return (program === programRef.current && numbers) || null;
+  }, []);
+
   // A run's last snapshot hid any library call, since the run was still on. A
   // stop inside printf, or at a scanf's read, marks the `bl` line.
   const showCall = useCallback(() => {
@@ -1103,6 +1150,19 @@ export function useEmulator(start = true): EmulatorState {
     [assembleWith, move, pushReplayFrame, replaceMachine, resetReplayHistory, settle, showCall, watchMachine],
   );
 
+  const afterSeek = useMemo(() => {
+    const wait = <A extends unknown[]>(act: (...args: A) => void) => (...args: A): void =>
+      void (seekingRef.current ? seekingRef.current.then(() => act(...args)) : act(...args));
+    return {
+      step: wait(step),
+      stepBack: wait(stepBack),
+      pushStdin: wait(pushStdin),
+      closeStdin: wait(closeStdin),
+      saveState: wait(saveState),
+      run: () => seekingRef.current?.then(() => run()) ?? run(),
+    };
+  }, [step, stepBack, pushStdin, closeStdin, saveState, run]);
+
   const isRunning = runs(activity);
   const blocked = reads(activity);
 
@@ -1153,15 +1213,14 @@ export function useEmulator(start = true): EmulatorState {
       vfsFiles,
       assemble,
       assembleForTool,
-      step,
-      stepBack,
+      ...afterSeek,
+      seek,
+      record,
       canStepBack,
       stepCount,
       savedStates,
-      saveState,
       loadState,
       deleteState,
-      run,
       runUntil,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
       semicolons,
@@ -1174,10 +1233,8 @@ export function useEmulator(start = true): EmulatorState {
       getMemory,
       getMemoryMapped,
       readMemory,
-      pushStdin,
       stdinGiven,
       resumeAfterInput,
-      closeStdin,
       setSnapshotsPaused,
       setRealTime,
       setWindowSize,
@@ -1204,10 +1261,10 @@ export function useEmulator(start = true): EmulatorState {
       stdout, stderr, notes, blocked,
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
-      savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
-      deleteState, run, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      savedStates, assemble, assembleForTool, afterSeek, seek, record, loadState,
+      deleteState, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
-      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
+      stdinGiven, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
       clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
     ],
