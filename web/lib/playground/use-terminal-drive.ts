@@ -217,7 +217,8 @@ export function useTerminalDrive(opts: {
   // the keyboard handed over again, or the student types into nothing while the
   // console says "type in the terminal".
   useEffect(() => {
-    if (!terminalTabActive || !foregroundLive) return;
+    // A step over can be done before the render that says it is on.
+    if (!terminalTabActive || !foregroundLive || !foregroundActiveRef.current) return;
     termIORef.current?.focus?.();
   }, [terminalTabActive, foregroundLive]);
 
