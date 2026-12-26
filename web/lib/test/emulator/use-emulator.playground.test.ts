@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pickBackend } from "@/lib/emulator/backend";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { StepTarget } from "@/lib/emulator/emulator-state";
@@ -36,7 +37,29 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
   };
 });
 
+// Above 0, a run and its input reach the machine this many ms after they are
+// sent, in their order, as they reach a worker on a slow computer.
+const slow = vi.hoisted(() => ({ ms: 0 }));
+vi.mock("@/lib/emulator/backend", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/backend")>();
+  const late = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
+    if (slow.ms) await new Promise((done) => setTimeout(done, slow.ms));
+    return call(...args);
+  };
+  return {
+    ...real,
+    pickBackend: () => {
+      const backend = real.pickBackend();
+      backend.runUntilBreak = late(backend.runUntilBreak.bind(backend));
+      backend.pushStdin = late(backend.pushStdin.bind(backend));
+      backend.closeStdin = late(backend.closeStdin.bind(backend));
+      return backend;
+    },
+  };
+});
+
 beforeEach(() => {
+  slow.ms = 0;
   window.localStorage.setItem("aarch64-playground:backend", "main");
 });
 
@@ -190,8 +213,12 @@ const paused = (goal: string) =>
   "or check for a loop whose exit condition never becomes true";
 
 /** A hub with `source` assembled and run to `line`, the bl the tests step over. */
-async function stoppedAt(source: string, line: number) {
-  const view = renderHook(() => useEmulator());
+async function stoppedAt(source: string, line: number, eachRender?: (hub: ReturnType<typeof useEmulator>) => void) {
+  const view = renderHook(() => {
+    const hub = useEmulator();
+    eachRender?.(hub);
+    return hub;
+  });
   await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
   await act(async () => {
     await expect(view.result.current.assemble(source)).resolves.toBe(true);
@@ -725,6 +752,33 @@ loop:   add     sum_r, sum_r, i_r
 const ADD2 = 0x400000;
 const MAIN = 0x400014;
 
+// main reads an int with scanf (bl scanf on line 19), then adds one to it.
+const READ_ADD = `// Reads an int with scanf, then adds one to it.
+define(fp, x29)
+define(lr, x30)
+
+n_s = 16
+alloc = -(16 + 16) & -16
+dealloc = -alloc
+
+        .data
+fmt_in: .string "%d"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, alloc]!
+        mov     fp, sp
+        ldr     x0, =fmt_in
+        add     x1, fp, n_s
+        bl      scanf
+        ldr     w19, [fp, n_s]
+        add     w19, w19, 1
+        mov     w0, 0
+        ldp     fp, lr, [sp], dealloc
+        ret
+`;
+
 describe("gdb n and s, stop for stop with gdb on a -g build", () => {
   /** Each command's words, then where it left the pc. */
   async function stops(view: Hub, commands: string[]) {
@@ -1019,33 +1073,6 @@ main:   stp     fp, lr, [sp, -16]!
     expect(await gdb(into, "s")).toEqual(["reached line 13"]);
   });
 
-  // main reads an int with scanf (bl scanf on line 19), then adds one to it.
-  const READ_ADD = `// Reads an int with scanf, then adds one to it.
-define(fp, x29)
-define(lr, x30)
-
-n_s = 16
-alloc = -(16 + 16) & -16
-dealloc = -alloc
-
-        .data
-fmt_in: .string "%d"
-
-        .text
-        .balign 4
-        .global main
-main:   stp     fp, lr, [sp, alloc]!
-        mov     fp, sp
-        ldr     x0, =fmt_in
-        add     x1, fp, n_s
-        bl      scanf
-        ldr     w19, [fp, n_s]
-        add     w19, w19, 1
-        mov     w0, 0
-        ldp     fp, lr, [sp], dealloc
-        ret
-`;
-
   it("stops a count at a read that waits for input, and the answer finishes its lines", async () => {
     const view = await stoppedAt(READ_ADD, 18);
     expect(await gdb(view, "n 3")).toEqual(["waiting for input"]);
@@ -1057,4 +1084,292 @@ main:   stp     fp, lr, [sp, alloc]!
     await waitFor(() => expect(view.result.current.stopReason).toBe("reached line 21"));
     expect(BigInt(view.result.current.registers[19])).toBe(41n);
   });
+});
+
+// Adds up the numbers it reads until the input ends: w19 holds the sum, w20
+// how many there were.
+const ADD_UP = `// Adds up the numbers it reads.
+define(fp, x29)
+define(lr, x30)
+
+n_s = 16
+alloc = -(16 + 16) & -16
+dealloc = -alloc
+
+        .data
+fmt_in: .string "%d"
+fmt_out: .string "sum = %d\\n"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, alloc]!
+        mov     fp, sp
+        mov     w19, 0
+        mov     w20, 0
+next:   ldr     x0, =fmt_in
+        add     x1, fp, n_s
+        bl      scanf
+        cmp     w0, 1
+        b.ne    done
+        ldr     w9, [fp, n_s]
+        add     w19, w19, w9
+        add     w20, w20, 1
+        b       next
+done:   ldr     x0, =fmt_out
+        mov     w1, w19
+        bl      printf
+        mov     w0, 0
+        ldp     fp, lr, [sp], dealloc
+        ret
+`;
+
+describe("input typed faster than a slow computer runs the program", () => {
+  async function waiting(eachRender?: Parameters<typeof stoppedAt>[2]) {
+    const view = await stoppedAt(ADD_UP, 19, eachRender);
+    act(() => void view.result.current.run());
+    await waitFor(() => expect(view.result.current.isRunning).toBe(false));
+    expect(view.result.current.blocked).toBe(true);
+    slow.ms = 20;
+    return view;
+  }
+  const send = (view: Hub, line: string) => {
+    view.result.current.pushStdin(line, true);
+    view.result.current.resumeAfterInput();
+  };
+
+  it("reads every line, and the end of the input behind them", async () => {
+    const view = await waiting();
+    for (const line of ["20\n", "7\n", "15\n"]) {
+      act(() => send(view, line));
+      await act(() => new Promise((done) => setTimeout(done, 5)));
+    }
+    act(() => {
+      view.result.current.closeStdin();
+      view.result.current.resumeAfterInput();
+    });
+    await waitFor(() => expect(view.result.current.isHalted).toBe(true));
+    expect(view.result.current.stdout).toContain("sum = 42\n");
+  });
+
+  it("waits or runs at every moment, on the page's own thread too", async () => {
+    const seen: string[] = [];
+    const view = await waiting((hub) => seen.push(hub.isRunning ? "runs" : hub.blocked ? "waits" : "neither"));
+    slow.ms = 0;
+    seen.length = 0;
+    for (const line of ["20\n", "7\n", "15\n"]) {
+      act(() => send(view, line));
+      await act(() => new Promise((done) => setTimeout(done, 5)));
+      expect(view.result.current.blocked).toBe(true);
+    }
+    expect(BigInt(view.result.current.registers[19])).toBe(42n);
+    expect(new Set(seen)).toEqual(new Set(["runs", "waits"]));
+  });
+
+  it("steps back after it, and leaves a step that reaches the read there", async () => {
+    const view = await waiting();
+    act(() => {
+      send(view, "20\n");
+    });
+    await act(() => new Promise((done) => setTimeout(done, 5)));
+    act(() => {
+      send(view, "22\n");
+    });
+    const read = () => BigInt(view.result.current.registers[20]);
+    await waitFor(() => expect(read()).toBe(2n));
+    await waitFor(() => expect(view.result.current.isRunning).toBe(false));
+    expect(view.result.current.blocked).toBe(true);
+    const steps = view.result.current.stepCount;
+
+    act(() => view.result.current.stepBack());
+    await waitFor(() => expect(view.result.current.stepCount).toBe(steps - 1));
+    act(() => view.result.current.step());
+    await waitFor(() => expect(view.result.current.stepCount).toBe(steps));
+    act(() => send(view, "1\n"));
+    await act(() => new Promise((done) => setTimeout(done, 60)));
+    expect(view.result.current.isRunning).toBe(false);
+    expect(view.result.current.stepCount).toBe(steps);
+    expect(read()).toBe(2n);
+  });
+});
+
+// Prints the clock, then sleeps 40 ms, for ever.
+const DRAWS = `// Draws a frame every 40 ms.
+define(fp, x29)
+define(lr, x30)
+
+        .data
+fmt:    .string "frame at %ld.%09ld\\n"
+        .balign 8
+nap:    .dword  0, 40000000
+now:    .dword  0, 0
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+frame:  mov     x0, 1
+        ldr     x1, =now
+        mov     x8, 113                     // clock_gettime
+        svc     0
+        ldr     x0, =fmt
+        ldr     x9, =now
+        ldp     x1, x2, [x9]
+        bl      printf
+        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101                     // nanosleep
+        svc     0
+        b       frame
+`;
+
+// Asks for two numbers with one scanf.
+const TWO = `// Reads two numbers at once.
+define(fp, x29)
+define(lr, x30)
+
+        .data
+fmt:    .string "%d %d"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -32]!
+        mov     fp, sp
+        ldr     x0, =fmt
+        add     x1, fp, 16
+        add     x2, fp, 20
+        bl      scanf
+        mov     w0, 0
+        ldp     fp, lr, [sp], 32
+        ret
+`;
+
+// Wipes a megabyte from a buffer of 64 bytes: memset dies at the end of its page.
+const WIPE_PAST = `// Wipes more than its buffer holds.
+define(fp, x29)
+define(lr, x30)
+
+        .bss
+buf:    .skip   64
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x0, =buf
+        mov     w1, 65
+        mov     x2, 0x100000
+        bl      memset
+        ldp     fp, lr, [sp], 16
+        ret
+`;
+
+// wipe changes x19 and does not save it; main then loads through it.
+const LOSES_X19 = `// Loses a pointer to a call.
+        .text
+        .balign 4
+        .global main
+main:   mov     x19, sp
+        bl      wipe
+        ldr     x0, [x19]
+        ret
+wipe:   mov     x19, 0
+        ret
+`;
+
+const LATER = LOSES_X19.replace("ldr     x0, [x19]", "add     x9, x19, 8\n        mov     x0, 0\n        ldr     x0, [x0]");
+
+describe("a restored bookmark", () => {
+  async function loaded() {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    return { view, machine: machines[machines.length - 1] };
+  }
+  const seen = ({ view, machine }: Awaited<ReturnType<typeof loaded>>) => {
+    const hub = view.result.current;
+    const state = {
+      steps: hub.stepCount,
+      pc: hub.pc,
+      sp: hub.sp,
+      nzcv: hub.nzcv,
+      registers: hub.registers,
+      changed: [...hub.changedRegs],
+      written: hub.dirtyAddrs,
+      notes: hub.notes,
+      noted: hub.noteRows,
+      line: hub.currentLine,
+      call: hub.externalCall,
+      stdout: hub.stdout,
+      blocked: hub.blocked,
+      halted: hub.isHalted,
+      exitCode: hub.exitCode,
+      running: hub.isRunning,
+    };
+    let back = 0;
+    for (; machine.can_step_back(); back++) machine.step_back();
+    return { ...state, back };
+  };
+
+  it("tells the page how it goes at a pace, not at each of a thousand sleeps", async () => {
+    const backend = pickBackend();
+    await backend.init();
+    await backend.assemble(DRAWS, []);
+    let told = 0;
+    backend.onSnapshot(() => told++);
+    const { runResult } = await backend.runUntilBreak(20_000, { through: true });
+    expect(runResult.steps_executed).toBe(20_000);
+    expect(told).toBeLessThan(200);
+  });
+
+  it("leaves an ordinary run to tell the page of every chunk", async () => {
+    const backend = pickBackend();
+    await backend.init();
+    await backend.assemble("        .text\n        .global main\nmain:   b       main\n", []);
+    let told = 0;
+    backend.onSnapshot(() => told++);
+    await backend.runUntilBreak(100_000);
+    // Ten chunks of 10,000 steps, and the end.
+    expect(told).toBe(11);
+  });
+
+  // Each count is past the program's stop, or on the way there: 25 steps pass
+  // the breakpoint on STEPS' loop three times, READ_ADD waits at its scanf,
+  // which TWO is given one of its two numbers for, NULL_READ and WIPE_PAST die,
+  // the second after it has written, and DRAWS sleeps on the way.
+  it.each([
+    ["a program to its end", STEPS, [1, 2, 25, 1_000]],
+    ["one that waits for input", READ_ADD, [4, 7, 8, 1_000]],
+    ["one that is past its input", READ_ADD, [7, 8, 9, 10, 11, 1_000], "7 4\n"],
+    ["one that waits for half its input", TWO, [6, 9, 1_000], "7\n"],
+    ["one that dies", NULL_READ, [1, 2, 1_000]],
+    ["one that dies halfway through a write", WIPE_PAST, [8, 9, 1_000]],
+    ["one that dies by a register a call changed", LOSES_X19, [5, 6, 1_000]],
+    ["one that dies later than it read one", LATER, [5, 6, 1_000]],
+    ["one that sleeps and draws", DRAWS, [200, 1_500]],
+  ])("leaves of %s what as many single steps leave", async (_, source, counts, stdin = "") => {
+    for (const count of counts) {
+      const stepped = await loaded();
+      const hub = () => stepped.view.result.current;
+      await act(async () => {
+        await hub().assemble(source);
+        hub().pushStdin(stdin);
+      });
+      for (let i = 0; i < count && !hub().isHalted && !hub().blocked; i++) {
+        await act(async () => hub().step());
+      }
+
+      const restored = await loaded();
+      const loop = source.split("\n").findIndex((line) => line.startsWith("loop:")) + 1;
+      if (loop) act(() => restored.view.result.current.toggleBreakpoint(loop));
+      await act(async () => {
+        const verdict = await restored.view.result.current.restoreBookmark({ source, stdin, stepCount: count });
+        expect(verdict).toEqual({ success: true, stepped: hub().stepCount });
+      });
+      expect(restored.view.result.current.replayFrames.map((stop) => stop.stepCount)).toEqual([hub().stepCount]);
+      expect(seen(restored), `${count} steps`).toEqual(seen(stepped));
+    }
+  }, 60_000);
 });

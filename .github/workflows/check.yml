@@ -425,6 +425,25 @@ jobs:
         timeout-minutes: 5
         run: node scripts/browser-smoke.mjs
 
+  # Holds scripts/server-record.json, what the course server answered for every
+  # program the site ships, to the programs in the tree. It needs no server. It
+  # runs on every pull request into main, whatever that changes: an edit to the
+  # README's list alone can leave a recorded difference unlisted.
+  server-record:
+    name: course server record
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/node-setup
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: every program has a current reading
+        run: node scripts/parity-sweep.js --check
+
   # Everything a student does on the site, done in a browser against the
   # build above (scripts/features). It runs on every pull request into main,
   # whatever the pull request changes, so the build job builds for all of
@@ -445,9 +464,9 @@ jobs:
           - browser: chromium
           - browser: firefox
           - browser: webkit
-            areas: editing editor-worker frames input-output keeps long-files machine
+            areas: editing editor-worker frames input-output keeps long-files machine no-worker
           - browser: webkit
-            areas: program recents running two-windows
+            areas: practice-calls program recents running two-windows typing-ahead
           - browser: webkit
             areas: directives errors leaving site sizes spellings tools
     steps:
@@ -575,13 +594,13 @@ jobs:
         run: npm test -- --merge-reports --coverage
 
   # The one required status check. It waits for every job above and fails
-  # if any of them failed or was cancelled; a skipped job passes (coverage
-  # and features on a pull request into integration). A push to integration
-  # names it apart: that run skips the tests, so its pass must never stand in
-  # for the pull request's ci on the same commit.
+  # if any of them failed or was cancelled; a skipped job passes (coverage,
+  # server-record and features on a pull request into integration). A push to
+  # integration names it apart: that run skips the tests, so its pass must never
+  # stand in for the pull request's ci on the same commit.
   ci:
     name: ${{ github.event_name == 'push' && github.ref_name == 'integration' && 'ci (cache warm-up)' || 'ci' }}
-    needs: [wasm, rust, corpus, web-static, web-build, features, web-test, coverage]
+    needs: [wasm, rust, corpus, web-static, web-build, server-record, features, web-test, coverage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

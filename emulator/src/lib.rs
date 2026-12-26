@@ -740,6 +740,13 @@ impl Emulator {
         self.cpu.regs.read_gpr(index, true)
     }
 
+    /// Set a general-purpose register (0-30) before a run. The loader leaves
+    /// x19 to x28 at 0, where a register put back from the wrong place looks
+    /// kept: the practice checker runs once more with a value in each.
+    pub fn set_register(&mut self, index: u8, value: u64) {
+        self.cpu.regs.write_gpr(index, true, value);
+    }
+
     /// Read the stack pointer.
     pub fn get_sp(&self) -> u64 {
         self.cpu.regs.read_sp()

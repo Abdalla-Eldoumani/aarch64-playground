@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import type { Activity } from "@/lib/emulator/activity";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
@@ -75,6 +76,8 @@ export interface EmulatorState {
   nzcv: number;
   changedRegs: Set<number>;
   changedFpRegs: Set<number>;
+  /** What the machine is doing. `isRunning` and `blocked` are read off it. */
+  activity: Activity;
   isRunning: boolean;
   /** True while an assemble is in flight. The FIRST assemble also fetches
    *  and compiles the wasm inside the worker, which can take visible time
@@ -140,6 +143,7 @@ export interface EmulatorState {
   /** Plain-language notes about the run, shown under the output: today, a
    *  caller-saved register read after a library call overwrote it. */
   notes: string[];
+  /** The program stands at a read, whether or not its input lets it go on. */
   blocked: boolean;
   /** True once the running program put the terminal in raw mode; the
    *  terminal pane takes over I/O and the console stays quiet. */
@@ -211,9 +215,9 @@ export interface EmulatorState {
    *  100 KiB): the machine drops input once a read consumes it, and a bug
    *  report needs what the program was given. */
   stdinGiven: () => string;
-  /** Continue a run that stopped at a read once the console answers it. A
-   *  step that reached a read waits for the next step instead, and the
-   *  terminal resumes its own sessions. */
+  /** Go on with a run whose read has its input: whoever answers a waiting
+   *  program asks for it. A step that reached a read waits for the next step
+   *  instead, and input sent while a run is on needs no asking. */
   resumeAfterInput: () => void;
   /** Pause/resume the step-back snapshot ring (terminal sessions). */
   setSnapshotsPaused: (paused: boolean) => void;

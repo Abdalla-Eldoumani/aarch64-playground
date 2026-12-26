@@ -65,6 +65,8 @@ const cameFrom = (source: string, { stem, files }: Pick<OpenProgram, "stem" | "f
   marks: stem === undefined ? undefined : marksOf({ body: source, files }),
 });
 
+const NOTHING_SHARED: readonly number[] = [];
+
 type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
   registerHandle: (handle: EmbeddablePlaygroundHandle | null) => void;
   /** The outer wrapper, which the autoplay walk watches to hold off screen. */
@@ -99,6 +101,7 @@ export function EmbeddableCore({
   onStateChange,
   onSourceChange,
   onCheck,
+  sharedRegisters = NOTHING_SHARED,
   onOpenCommandPalette,
   onOpenShortcutsHelp,
   onOpenShareDialog,
@@ -713,6 +716,17 @@ export function EmbeddableCore({
     return () => window.clearTimeout(handle);
   }, [engaged, source, extraFiles]);
 
+  // What the machine says of a call that did not put a register back, less
+  // the registers the host found the program sharing: in words for the
+  // console, and in rows of four, the register first, for the stack view.
+  const notes = useMemo(
+    () => emu.notes.filter((note) => !sharedRegisters.some((register) => note.includes(` reads x${register}, but `))),
+    [emu.notes, sharedRegisters],
+  );
+  const noteRows = useMemo(
+    () => emu.noteRows.filter((_, i, rows) => !sharedRegisters.includes(rows[i - (i % 4)])),
+    [emu.noteRows, sharedRegisters],
+  );
 
   if (emu.loadError) {
     return (
@@ -855,7 +869,7 @@ export function EmbeddableCore({
             memoryRegions={emu.memoryRegions}
             lineLabel={emu.lineLabel}
             programLines={emu.programLines}
-            noteRows={emu.noteRows}
+            noteRows={noteRows}
             errorCard={emu.errorCard}
             programLoaded={emu.programLoaded}
             running={emu.isRunning}
@@ -865,7 +879,7 @@ export function EmbeddableCore({
           <ConsolePanel
             stdout={emu.stdout}
             stderr={emu.stderr}
-            notes={emu.notes}
+            notes={notes}
             call={emu.hostedMode && <CallCard {...emu} />}
             blocked={emu.blocked}
             exitCode={emu.exitCode}
