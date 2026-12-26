@@ -136,8 +136,15 @@ function setup(
   const launchModeRef = { current: launchMode };
   const requestPane = vi.fn();
   const rendered = renderHook(
-    (props: Props) =>
-      useTerminalDrive({ machine: machineRef, ...props, launchModeRef, requestPane }),
+    ({ blocked, ...props }: Props) =>
+      useTerminalDrive({
+        machine: machineRef,
+        ...props,
+        activity: blocked ? "waiting" : machine.activity,
+        onRun: () => {},
+        launchModeRef,
+        requestPane,
+      }),
     {
       initialProps: {
         wantsTerminal: false,
