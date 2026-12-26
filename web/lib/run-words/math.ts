@@ -75,7 +75,10 @@ export const multiplyAdd: Pattern = (step) => {
   if (step.op.startsWith("f")) return made(step, sum, roundedLike(step.after(), a, b, c));
   if (typeof a.value !== "bigint" || typeof b.value !== "bigint" || typeof c.value !== "bigint") return null;
   const product = a.value * b.value;
-  return madeBy(step, sum, isSum ? c.value + product : c.value - product);
+  const exact = isSum ? c.value + product : c.value - product;
+  // An address and what it moves by are the whole story: `elem_r = the address of roster + 3 × 12`.
+  if (c.isAddress && isAnswer(step, exact)) return { sentence: `${step.name(0)} = ${sum}`, label: step.after().label };
+  return madeBy(step, sum, exact);
 };
 
 export const highHalf: Pattern = (step) => {
