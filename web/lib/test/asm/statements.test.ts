@@ -10,13 +10,13 @@ describe("readsAsStatement", () => {
     "mov w0, 7", "ret", "nop", "b done", "bl printf", "b.eq done", "beq done", "B DONE", "add x0, x0, x1, lsl 3",
     "ldr x0, [x1, x2, lsl 3]", "stp x29, x30, [sp, -16]!", "ld1 {v0.4s, v1.4s}, [x0]", "mov w0, ' '", "cmp w0, 'a",
     "done:", "1: nop", "a: b: mov w0, 7", ".balign 4", '.string "the count, is it?"', ".global main", "count = 0",
-    "count == 0", "i .req x19", "x0 = x1 + 1", "/* seven */ mov w0, 7", ".end of loop", "done: # the end",
+    "i .req x19", "x0 = x1 + 1", "/* seven */ mov w0, 7", ".end of loop", "done: # the end",
   ])("takes %j for a statement", (text) => {
     expect(readsAsStatement(text)).toBe(true);
   });
 
   it.each([
-    "", "  ", "the count", "add the two", "add one to the count", "add x0, x0, 1 to the count", "ret to caller",
+    "", "  ", "the count", "count == 0", "add the two", "add one to the count", "add x0, x0, 1 to the count", "ret to caller",
     "b to the loop", "mov", "mov w0", "x0 = x1 plus one", "x0 is the count", "if (a == b)", "i++", "* * *", "-----",
     "note: this is it", "adds one", "loop until done", "branch, link", "a, b, c", "= the sum", "42",
   ])("takes %j for a note", (text) => {
