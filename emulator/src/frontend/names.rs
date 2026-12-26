@@ -826,6 +826,18 @@ impl Names {
             _ => Err((line, Fault::Operands("-", left.map(|_| from), by))),
         }
     }
+
+    /// Whether the linker can finish a data line's value that lacks a name: it
+    /// adds a number, and takes away a number or a place in the line's section.
+    pub fn can_link(&self, value: Placed, here: Placed, line: usize) -> bool {
+        let base = |id: Id| self.at_last((0, OBJECT + id as i64), line).ok().map(|(_, base)| base);
+        match self.object(value).filter(|(_, is_part)| *is_part).map(|(id, _)| self.objects[id].what) {
+            Some(What::Two("-", _, taken) | What::One("-", taken)) => base(taken).is_some_and(|by| by == 0 || by == here.1),
+            Some(What::Two("+", a, b)) => [a, b].into_iter().any(|id| base(id) == Some(0)),
+            Some(What::Two(..) | What::One(..)) => false,
+            _ => true,
+        }
+    }
 }
 
 fn parts(what: What) -> [Option<Id>; 2] {
