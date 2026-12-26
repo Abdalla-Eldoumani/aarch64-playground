@@ -774,6 +774,32 @@ describe("the terminal and a full-screen program", () => {
     });
   });
 
+  it("keeps the goal of a step over that turns raw mode on and comes to a read", async () => {
+    const { machine, hub, time, key, tabs } = await besideIt();
+    act(() => void hub().runUntil("over"));
+    await time();
+    machine.isRaw = true;
+    machine.runTo("reads");
+    await time();
+    expect([hub().activity, tabs()]).toEqual(["waiting", ["term"]]);
+    key("k");
+    await time();
+    expect([...machine.read, machine.goals.length]).toEqual(["k", 2]);
+    expect(machine.goals[1]).toEqual(machine.goals[0]);
+  });
+
+  it("gives the prompt back when Ctrl+C comes right after it goes on", async () => {
+    const { machine, hub, drive, time, cancel, io } = await besideIt();
+    machine.isRaw = true;
+    act(() => hub().step());
+    await time();
+    act(() => void hub().run());
+    cancel();
+    await time();
+    expect([hub().activity, drive().foregroundLive]).toEqual(["paused", false]);
+    expect(io.sessionEnded).toHaveBeenCalledTimes(1);
+  });
+
   it.each<[string, (hub: EmulatorState) => unknown]>([
     ["a step", (hub) => hub.step()],
     ["its bookmark", (hub) => hub.restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
