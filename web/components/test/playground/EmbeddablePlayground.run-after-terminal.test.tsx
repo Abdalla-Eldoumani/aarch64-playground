@@ -250,8 +250,8 @@ describe("a program of the terminal's that goes on", () => {
     expect([inConsole(), ...inTerminal()]).toEqual(["terminal 77\n", STOPPED, ...T_RAN, STOPPED]);
   }, 40_000);
 
-  it("shows the next one's in the console once gcc has put it there", async () => {
-    await does(GCC, "./t", GCC, "step", "run");
+  it.each([["step", "run"], ["gdb c"]])("shows the next one's in the console once gcc has put it there: %s", async (...acts) => {
+    await does(GCC, "./t", GCC, ...acts);
     expect([inConsole(), ...inTerminal()]).toEqual(["terminal 77\n", ...T_RAN]);
   }, 40_000);
 
@@ -263,6 +263,10 @@ describe("a program of the terminal's that goes on", () => {
     expect(steps()).toBe("8 instructions executed");
     await does("back", "back", "run", "run");
     expect(steps()).toBe("11 instructions executed");
+    expect(document.activeElement).toBe(button("run"));
+    // Its end is the terminal's to tell, and the button is still in hand.
+    await does("run");
+    expect(inTerminal().at(-1)).toBe("[exit 0]");
     expect(document.activeElement).toBe(button("run"));
   }, 40_000);
 });
