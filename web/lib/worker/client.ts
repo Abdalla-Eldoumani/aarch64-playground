@@ -248,6 +248,10 @@ export class WorkerClient implements EmulatorBackend {
     return this.send({ id: 0, kind: "m4Expand", source });
   }
 
+  tryBuild(source: string, object: boolean): Promise<AssembleResultPayload> {
+    return this.send({ id: 0, kind: "tryBuild", source, object });
+  }
+
   clearConsole(): Promise<StateSnapshot> {
     return this.send<StateSnapshot>({ id: 0, kind: "clearConsole" });
   }

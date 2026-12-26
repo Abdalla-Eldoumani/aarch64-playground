@@ -7,6 +7,8 @@ import "@xterm/xterm/css/xterm.css";
 import {
   dispatchCommand,
   fitTable,
+  isProgram,
+  parseCommandLine,
   type DispatchContext,
   type TerminalForegroundProgram,
   type TerminalProgramIO,
@@ -114,10 +116,28 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
   // While set, keystrokes bypass the shell's line editing and stream to
   // the program's stdin verbatim (arrow-key CSI sequences included).
   const foregroundRef = useRef<TerminalForegroundProgram | null>(null);
-  // A command that is not done yet writes the next prompt itself.
-  const isBusyRef = useRef(false);
-  // The program was given a key since the last command came back.
-  const isKeyedRef = useRef(false);
+  // One command runs at a time, as in a shell. What is typed meanwhile waits in
+  // `lines`: the program that `running` started reads from there when it asks for
+  // input, and the shell takes the rest as its next commands. `isTyped` is
+  // whether half such a line is on the cursor's row, and `isKeyed` whether a
+  // program was given a key since the last command came back.
+  const shellRef = useRef({
+    lines: [] as string[],
+    running: null as string | null,
+    isStopped: false,
+    isTyped: false,
+    isKeyed: false,
+  });
+  /** Whether the foreground program is one typed here, and not the page's Run. */
+  const isOwn = () => isProgram(parseCommandLine(shellRef.current.running ?? "").cmd);
+  /** The program that reads what is typed now. One typed here has to ask, and
+   *  reads first what was typed before: it may end without reading any more. */
+  const reader = useCallback(() => {
+    const fg = foregroundRef.current;
+    if (!fg || !isOwn()) return fg;
+    const isNext = shellRef.current.lines.length === 0 && stateRef.current.buffer === "";
+    return isNext && fg.isAsking() ? fg : null;
+  }, []);
   // Full screen, read by the key handlers the terminal was built with, and
   // where the focus goes back when it ends.
   const fullRef = useRef(false);
@@ -139,6 +159,12 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       t.focus();
       // And it learns the pane's size now; onResize below sends each change.
       fg.resize(t.cols, t.rows);
+      if (shellRef.current.isStopped && isOwn()) fg.cancel();
+    },
+    typedAhead: () => {
+      if (!isOwn()) return "";
+      const line = shellRef.current.lines.shift();
+      return line === undefined ? stateRef.current.takeLine() : `${line}\r`;
     },
     clear: () => {
       // RIS wipes scrollback and terminal state (SGR included), which is
@@ -157,7 +183,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           ? `\r\n[exit ${exitCode}]\r\n`
           : "\r\n[program stopped]\r\n",
       );
-      if (!isBusyRef.current) t.write(PROMPT);
+      if (shellRef.current.running === null) t.write(PROMPT + stateRef.current.buffer);
     },
   });
 
@@ -172,10 +198,6 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     onUploadRequestRef.current = onUploadRequest;
     onRegisterIORef.current = onRegisterIO;
   });
-
-  const writePrompt = useCallback(() => {
-    termRef.current?.write(PROMPT);
-  }, []);
 
   const repaintInput = useCallback(() => {
     const t = termRef.current;
@@ -196,45 +218,81 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       const t = termRef.current;
       if (!t) return;
       t.write("\r\n");
+      if (!line.trim()) return;
       if (line === "upload") {
         onUploadRequestRef.current?.();
         t.write("upload: choose a file in the window that opened\r\n");
-        writePrompt();
         return;
       }
+      const shell = shellRef.current;
+      /** Waits until the row the cursor is on is free for this command's words. */
+      const freeRow = async () => {
+        shell.isKeyed = false;
+        while (foregroundRef.current) await new Promise((r) => setTimeout(r, 16));
+        if (shell.isTyped) termRef.current?.write("\r\n");
+        shell.isTyped = false;
+      };
       // An unhandled rejection would leave the command echoed and nothing
       // else: no output, no error, no prompt. Whatever happens, the student
       // gets a line and their prompt back; the raw detail (often internal
       // wording) goes to the console only.
-      isBusyRef.current = true;
       try {
         // xterm sends the enter of this line as data too, once this task is
         // done with the key: a program set going now would read it.
         await null;
-        const ctx = { ...buildContextRef.current(), terminalIO: terminalIORef.current };
+        const ctx = {
+          ...buildContextRef.current(),
+          terminalIO: terminalIORef.current,
+          isStopped: () => shell.isStopped,
+        };
         const result = await dispatchCommand(line, ctx);
-        // A full-screen program that gdb set going has the pane until it stops,
-        // and with a key it goes on from where gdb's words left it.
-        isKeyedRef.current = false;
-        while (foregroundRef.current) await new Promise((r) => setTimeout(r, 16));
-        if (isKeyedRef.current) return;
+        await freeRow();
+        // With a key, a full-screen program that gdb set going goes on from
+        // where gdb's words left it.
+        if (shell.isKeyed && parseCommandLine(line).cmd === "gdb") return;
         if (result.control === "clear") {
-          t.clear();
+          // Written, so it comes after the line's own end, which the terminal
+          // may still have to draw: cursor home, screen and scrollback empty.
+          t.write("\x1b[H\x1b[2J\x1b[3J");
           return;
         }
         writeLines(result.table ? fitTable(result.lines, t.cols) : result.lines);
       } catch (err) {
         console.warn("terminal command failed:", err);
         const name = line.split(/\s+/)[0] ?? line;
+        await freeRow();
         writeLines([
           `${name}: the command failed. run it again, or press reset to start over`,
         ]);
-      } finally {
-        isBusyRef.current = false;
-        writePrompt();
       }
     },
-    [writePrompt, writeLines],
+    [writeLines],
+  );
+
+  /** Runs a line, now or once the ones before it are done. */
+  const submit = useCallback(
+    async (typed: string) => {
+      const shell = shellRef.current;
+      if (shell.running !== null) {
+        shell.lines.push(typed);
+        return;
+      }
+      shell.running = typed;
+      while (shell.running !== null) {
+        if (!shell.isStopped) {
+          if (shell.running.trim()) stateRef.current.commit(shell.running);
+          await runLine(shell.running);
+        }
+        shell.isStopped = false;
+        const next = shell.lines.shift();
+        termRef.current?.write(PROMPT + (next ?? stateRef.current.buffer));
+        shell.isTyped = false;
+        shell.running = next ?? null;
+        // A turn for the page, so the next command finds the files this one left.
+        if (next !== undefined) await new Promise((r) => setTimeout(r, 16));
+      }
+    },
+    [runLine],
   );
 
   useEffect(() => {
@@ -302,15 +360,28 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     // Keep the cursor's visible position in sync with the input state.
     const handleKey = ({ key, domEvent }: { key: string; domEvent: KeyboardEvent }) => {
       // A foreground program owns input; onData forwards it raw.
-      if (foregroundRef.current) return;
+      if (reader()) return;
       const s = stateRef.current;
-      if (domEvent.key === "Enter") {
-        const submission = s.takeSubmission();
-        if (submission) void runLine(submission);
-        else {
+      const isPrintable = key.length === 1 && key.charCodeAt(0) >= 0x20 && key.charCodeAt(0) < 0x7f;
+      const shell = shellRef.current;
+      if (shell.running !== null) {
+        // No prompt to edit at: a line for later shows as it is typed.
+        if (domEvent.key === "Enter") {
+          void submit(s.takeLine());
           term.write("\r\n");
-          writePrompt();
+          shell.isTyped = false;
+        } else if (domEvent.key === "Backspace" && s.buffer) {
+          s.handleBackspace();
+          term.write("\b \b");
+        } else if (isPrintable) {
+          s.handlePrintable(key);
+          term.write(key);
+          shell.isTyped = true;
         }
+        return;
+      }
+      if (domEvent.key === "Enter") {
+        void submit(s.takeSubmission() ?? "");
         return;
       }
       if (domEvent.key === "Backspace") {
@@ -331,20 +402,19 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       if (domEvent.key === "Tab") {
         domEvent.preventDefault();
         const ctx = buildContextRef.current();
-        const matches = s.handleTab(ctx.listVfs());
+        const matches = s.handleTab([...ctx.listVfs(), ...ctx.built.keys()]);
         if (matches.length === 1) {
           repaintInput();
         } else if (matches.length > 1) {
           term.write("\r\n");
           writeLines(matches);
-          writePrompt();
-          term.write(s.buffer);
+          term.write(PROMPT + s.buffer);
         }
         return;
       }
       // Printable character. xterm sends multi-byte sequences for some
       // keys (e.g. F1); ignore anything that isn't a single visible char.
-      if (key.length === 1 && key.charCodeAt(0) >= 0x20 && key.charCodeAt(0) < 0x7f) {
+      if (isPrintable) {
         s.handlePrintable(key);
         repaintInput();
       }
@@ -354,18 +424,25 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
 
     // Paste support (mobile keyboards, clipboard).
     const pasteSub = term.onData((data) => {
+      const fg = foregroundRef.current;
+      const shell = shellRef.current;
+      // Ctrl+C ends the program or the command at work, and as in a terminal
+      // what was typed for later goes with it.
+      if (data === "\x03" && (fg || shell.running !== null)) {
+        term.write("^C\r\n");
+        shell.lines = [];
+        stateRef.current.takeLine();
+        shell.isTyped = false;
+        shell.isStopped = shell.running !== null;
+        fg?.cancel();
+        return;
+      }
       // Foreground program: every byte belongs to the program, escape
       // sequences included (a game reads the arrow keys as raw CSI).
-      // Ctrl+C stays with the pane and cancels the run.
-      const fg = foregroundRef.current;
-      if (fg) {
-        if (data === "") {
-          term.write("^C\r\n");
-          fg.cancel();
-          return;
-        }
-        isKeyedRef.current = true;
-        fg.pushInput(data);
+      const program = reader();
+      if (program) {
+        shell.isKeyed = true;
+        program.pushInput(data);
         return;
       }
       // xterm fires both onKey and onData for the same keypress with the same
@@ -383,23 +460,20 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // as one joined command line.
       const lines = splitPasteLines(data);
       // First chunk extends the current line; subsequent chunks each
-      // submit a separate command.
+      // submit a separate command, which waits for the one before it: the
+      // course toolchain paste (m4 > prog.s, gcc prog.s, ./prog) needs that.
+      const isBusy = shell.running !== null;
+      if (shell.isTyped && lines.length > 1) term.write("\r\n");
+      const before = s.buffer.length;
       s.handlePrintable(lines[0]);
-      repaintInput();
-      if (lines.length === 1) return;
-      // Serialize the pasted commands: each must finish before the next
-      // dispatches. Fire-and-forget ran them concurrently, so the course
-      // toolchain paste (m4 > prog.s, gcc prog.s, ./prog) failed
-      // deterministically: gcc read prog.s before m4 wrote it, with
-      // the errors printing in reverse causal order.
-      void (async () => {
-        for (let i = 1; i < lines.length; i++) {
-          const submitted = s.takeSubmission();
-          if (submitted) await runLine(submitted);
-          if (lines[i]) s.handlePrintable(lines[i]);
-          repaintInput();
-        }
-      })();
+      if (!isBusy) repaintInput();
+      else if (lines.length === 1) term.write(s.buffer.slice(before));
+      for (const line of lines.slice(1)) {
+        void submit(s.takeLine());
+        s.handlePrintable(line);
+      }
+      if (lines.length > 1) term.write(s.buffer);
+      shell.isTyped = shell.running !== null && s.buffer !== "";
     });
 
     // Refit on container resize, which the parent panel does when it
@@ -433,7 +507,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     };
     // Every dependency here is a stable useCallback, so the terminal is
     // allocated exactly once per mount and survives machine re-renders.
-  }, [repaintInput, runLine, writeLines, writePrompt, leaveHintId]);
+  }, [repaintInput, submit, reader, writeLines, leaveHintId]);
 
   const [zoom, saveZoom] = useStoredSetting(ZOOM_KEY, parseZoom);
   const stepZoom = (by: number) =>

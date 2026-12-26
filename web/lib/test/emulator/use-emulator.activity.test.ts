@@ -229,6 +229,10 @@ const ACTS: Record<string, (hub: EmulatorState) => unknown> = {
 /** Brings the hub to a state, by what a student does. */
 const REACH: Record<Activity, (setup: Setup) => Promise<unknown>> = {
   idle: async () => {},
+  built: async ({ hub, passAll }) => {
+    act(() => void hub().assembleForTool(SOURCE));
+    await passAll();
+  },
   running: async ({ hub, passAll }) => {
     act(() => void hub().run());
     await passAll();
@@ -272,6 +276,7 @@ const REACH: Record<Activity, (setup: Setup) => Promise<unknown>> = {
 // the page has not heard of it yet.
 const WALK: Record<string, Record<keyof typeof ACTS, string>> = {
   idle: { run: "running running +", input: ". .", pause: ". .", step: ". .", back: ". ." },
+  built: { run: "running running +", input: ". .", pause: ". .", step: "idle idle", back: "idle idle" },
   running: { run: ". .", input: ". .", pause: "paused paused", step: ". .", back: ". ." },
   "running, reads": { run: ". waiting", input: ". running +", pause: "paused asking", step: ". waiting", back: ". waiting" },
   "running, breaks": { run: ". stopped", input: ". stopped", pause: "paused paused", step: ". stopped", back: ". stopped" },
@@ -646,6 +651,7 @@ describe.each([
 // stands anywhere else.
 const HAS_IT: Record<Activity, boolean> = {
   idle: false,
+  built: false,
   running: true,
   restoring: false,
   waiting: true,

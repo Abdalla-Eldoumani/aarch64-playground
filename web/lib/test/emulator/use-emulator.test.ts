@@ -409,6 +409,9 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
     async m4Expand() {
       return null;
     },
+    async tryBuild(source, object) {
+      return { success: true, instruction_count: 0, needs: [[`${source} ${object}`, 1]] };
+    },
     clearConsole() {
       calls.clearConsole++;
       return Promise.resolve(fire());
@@ -572,19 +575,16 @@ describe("useEmulator load + snapshot application", () => {
       { file: null, text: source, marks: [{ line: at - 1, column: 5, end: 10 }, { line: at, column: 5, end: 10 }] },
     ]);
 
-    // The terminal's gcc gets the words, and leaves the editor's as they are.
-    let verdict;
+    // The terminal's builds leave the editor's words as they are.
     await act(async () => {
-      verdict = await result.current.assembleForTool("nop ; one\n".repeat(at));
+      await result.current.assembleForTool("nop ; one\n".repeat(at));
     });
-    expect(verdict).toMatchObject({ success: true, note: said });
     expect(result.current.notes).toEqual([said]);
     expect(result.current.semicolons[0].text).toBe(source);
 
     // A program that is refused has its warning too, and the next one has none.
     Object.assign(fake.cfg, { assembleSuccess: false, assembleError: "no", assembleErrorLine: 1 });
     await act(async () => {
-      expect(await result.current.assembleForTool(source)).toMatchObject({ success: false, note: said });
       await result.current.assemble(source);
     });
     expect(result.current.notes).toEqual([said]);
@@ -722,6 +722,15 @@ describe("useEmulator assemble", () => {
     expect(result.current.assemblyErrors).toEqual([{ line: 3, message: "bad instruction" }]);
     expect(result.current.error).toBe("bad instruction");
     expect(result.current.instructions).toEqual([]);
+  });
+
+  it("tryBuild asks the machine about a source and leaves the program in it", async () => {
+    const { result } = await mountAssembled(makeBackend());
+    const isReplaced = result.current.watchMachine();
+    expect((await result.current.tryBuild("bl far", true)).needs).toEqual([["bl far true", 1]]);
+    expect([result.current.programLoaded, isReplaced()]).toEqual([true, false]);
+    act(() => result.current.reset());
+    expect(isReplaced()).toBe(true);
   });
 
   it("assembleForTool returns the precise verdict and never touches error state", async () => {

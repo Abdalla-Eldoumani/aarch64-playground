@@ -276,6 +276,9 @@ export function useTerminalDrive(opts: {
       // after its first chunk and took what it drew and the mouse reporting it
       // had turned on, which it sends only once.
       const isWiped = driveOpts?.clearAtStart || machine.current.wantsTerminal;
+      // A program of the terminal's that stood stopped and goes on. The page
+      // may be debugging it, so it keeps its way back and the student's focus.
+      const isOnward = driveOpts?.takes !== undefined && !isWiped;
       let isTaken = false;
       const take = () => {
         if (isTaken) return;
@@ -288,19 +291,27 @@ export function useTerminalDrive(opts: {
         const missed = mark == null ? "" : heldAfter(machine.current.stdout, mark);
         const picture = pictureRef.current ?? "";
         pictureRef.current = picture + missed;
+        // Over the prompt that the stop left.
+        if (isOnward) io.write("\r\x1b[2K");
         if (!isWiped) return;
         io.clear?.();
         const replay = picture.replace(QUESTIONS, "") + missed;
         if (replay && machine.current.wantsTerminal) io.write(replay);
       };
       if (driveOpts?.takes !== "begins") take();
-      // Live sessions skip the step-back ring: stepping back mid-session
-      // has no meaning.
-      machine.current.setSnapshotsPaused(true);
-      // The pane waits out every sleep in real time, so a paced program gets
-      // four hours of refunds. Only inside the paused ring: Back never
-      // crosses a sleep credited under it.
-      machine.current.setRealTime(true);
+      let isHeld = false;
+      const hold = () => {
+        if (isHeld || (isOnward && !machine.current.wantsTerminal)) return;
+        isHeld = true;
+        // Live sessions skip the step-back ring: stepping back mid-session
+        // has no meaning.
+        machine.current.setSnapshotsPaused(true);
+        // The pane waits out every sleep in real time, so a paced program gets
+        // four hours of refunds. Only inside the paused ring: Back never
+        // crosses a sleep credited under it.
+        machine.current.setRealTime(true);
+      };
+      hold();
       machine.current.setOutputTap((t) => {
         take();
         if (pictureRef.current != null) pictureRef.current = kept(pictureRef.current + t);
@@ -312,44 +323,52 @@ export function useTerminalDrive(opts: {
       // enter. Raw-mode programs (termios) get every byte untouched and
       // draw their own screens.
       let lineBuf = "";
+      let isAnswered = false;
+      const isAsking = () => {
+        const e = machine.current;
+        return e.wantsTerminal || (e.activity === "waiting" && !isAnswered);
+      };
+      const give = (d: string, show: (text: string) => void) => {
+        const e = machine.current;
+        // Keystrokes arrive one at a time, but a clipboard paste arrives
+        // whole and the pane forwards it verbatim. Bound it here, where
+        // both tty modes converge, so a pasted megabyte cannot land in
+        // the machine's stdin queue in one gesture.
+        const oversize = validateStdin(d);
+        if (oversize) {
+          io.write(`\r\n[${oversize}]\r\n`);
+          return;
+        }
+        if (e.wantsTerminal) {
+          e.pushStdin(d);
+          return;
+        }
+        for (let i = 0; i < d.length; i++) {
+          const ch = d[i];
+          if (ch === "\r" || ch === "\n") {
+            show("\r\n");
+            e.pushStdin(`${lineBuf}\n`);
+            lineBuf = "";
+            isAnswered = true;
+          } else if (ch === "\x7f" || ch === "\b") {
+            if (lineBuf.length > 0) {
+              lineBuf = lineBuf.slice(0, -1);
+              show("\b \b");
+            }
+          } else if (ch === "\x1b") {
+            // Swallow the rest of an escape sequence (arrow keys):
+            // canonical reads have no use for it.
+            return;
+          } else if (ch >= " ") {
+            lineBuf += ch;
+            show(ch);
+          }
+        }
+      };
       const focusBefore = document.activeElement;
       io.setForeground({
-        pushInput: (d) => {
-          const e = machine.current;
-          // Keystrokes arrive one at a time, but a clipboard paste arrives
-          // whole and the pane forwards it verbatim. Bound it here, where
-          // both tty modes converge, so a pasted megabyte cannot land in
-          // the machine's stdin queue in one gesture.
-          const oversize = validateStdin(d);
-          if (oversize) {
-            io.write(`\r\n[${oversize}]\r\n`);
-            return;
-          }
-          if (e.wantsTerminal) {
-            e.pushStdin(d);
-            return;
-          }
-          for (let i = 0; i < d.length; i++) {
-            const ch = d[i];
-            if (ch === "\r" || ch === "\n") {
-              io.write("\r\n");
-              e.pushStdin(`${lineBuf}\n`);
-              lineBuf = "";
-            } else if (ch === "\x7f" || ch === "\b") {
-              if (lineBuf.length > 0) {
-                lineBuf = lineBuf.slice(0, -1);
-                io.write("\b \b");
-              }
-            } else if (ch === "\x1b") {
-              // Swallow the rest of an escape sequence (arrow keys):
-              // canonical reads have no use for it.
-              return;
-            } else if (ch >= " ") {
-              lineBuf += ch;
-              io.write(ch);
-            }
-          }
-        },
+        pushInput: (d) => give(d, io.write),
+        isAsking,
         cancel: () => {
           cancelled = true;
           leftReadRef.current = true;
@@ -364,7 +383,7 @@ export function useTerminalDrive(opts: {
         const { activity, stepCount, isHalted, run } = machine.current;
         // A read that a step came to belongs to no run yet: that one starts here.
         const isTheirs = driveOpts?.takes === "begins" || (driveOpts?.takes === "on" && isRun(activity));
-        if (!isTheirs && !runs(activity) && !isHalted) run();
+        if (!isTheirs && !cancelled && !runs(activity) && !isHalted) run();
         // The hub's activity arrives through React state, so the first
         // polls after run() can still read the one from before the run.
         // Ending the session there printed "[program stopped]" over a
@@ -373,6 +392,7 @@ export function useTerminalDrive(opts: {
         // under way, or its steps on the counter, since one that comes to a
         // breakpoint at once is over before the first poll.
         let started = isRun(activity);
+        let isCalled = false;
         const openedAt = Date.now();
         for (;;) {
           // 32ms: two frames, slow enough not to starve the machine and fast
@@ -389,6 +409,11 @@ export function useTerminalDrive(opts: {
           // on, also when the pane went away right after. The hub looks again:
           // a pause since then holds.
           if (e.activity === "answered") e.resumeAfterInput();
+          if (e.activity !== "waiting") isAnswered = false;
+          // What was typed before the program asked goes to it a line at a time,
+          // so what it leaves is still there for the shell.
+          const ahead = isAsking() ? io.typedAhead?.() : "";
+          if (ahead) give(ahead, () => {});
           // A pane that unmounts deregisters by writing null, so "not this io"
           // has to include null. The earlier `!== null` clause let through the
           // one case this guard exists for. It stays tolerant only until the
@@ -401,7 +426,13 @@ export function useTerminalDrive(opts: {
           // stopped, or an assemble, a reset or a bookmark took its place.
           if (isRun(e.activity)) {
             started = true;
+            hold();
             if (reads(e.activity) || Date.now() - openedAt >= STAYS_MS) take();
+            // It is answered here, whichever tab the page went on from.
+            if (isOnward && !isCalled && reads(e.activity)) {
+              isCalled = true;
+              requestPane("term");
+            }
             continue;
           }
           // Nothing observed yet: give the machine a moment to commit
@@ -427,15 +458,15 @@ export function useTerminalDrive(opts: {
       }
       const { isHalted, exitCode } = machine.current;
       const code = isHalted ? exitCode : null;
-      if (isTaken || isHalted || cancelled) {
-        if (driveOpts) io.sessionEnded?.(code);
-      } else if (document.activeElement === focusHeld && focusBefore instanceof HTMLElement) {
+      const isShown = isTaken || isHalted || cancelled;
+      if (isShown && driveOpts) io.sessionEnded?.(code);
+      if ((!isShown || isOnward) && document.activeElement === focusHeld && focusBefore instanceof HTMLElement) {
         // The pane shows nothing of this run, so the keyboard goes back too.
         focusBefore.focus({ preventScroll: true });
       }
       return code;
     },
-    [machine],
+    [machine, requestPane],
   );
 
   // Attach a requested terminal-pane run: clear the pane (a previous
@@ -457,11 +488,13 @@ export function useTerminalDrive(opts: {
   // at a read, since the key it waits for is typed there. The hub's activity
   // says so and no button does, so a new way to go on needs no word here. A
   // program that stands anywhere else, where a step, a breakpoint, a save or a
-  // bookmark left it, stays there until the student has it go on.
+  // bookmark left it, stays there until the student has it go on. One of the
+  // terminal's own that has stopped goes on here in the same way, since the
+  // console shows nothing of it; a read that a step came to is the console's.
   const takeOver = useCallback(
     (takes: SessionOptions["takes"]) => {
       const io = termIORef.current;
-      if (io && machine.current.wantsTerminal) void driveForeground(io, { takes });
+      if (io && (machine.current.wantsTerminal || pictureRef.current != null)) void driveForeground(io, { takes });
     },
     [machine, driveForeground],
   );
@@ -469,15 +502,18 @@ export function useTerminalDrive(opts: {
     onMove((by) => {
       if (by === "run") takeOver("begins");
       if (by === "replace" && pictureRef.current != null) pictureRef.current = replayAfterRef.current = null;
+      // What is written now, and not here, is the console's to show.
+      const isConsoles = !foregroundActiveRef.current && !machine.current.wantsTerminal;
+      if (isConsoles && (by === "run" || by === "step")) setTerminalOwnedFrom(null);
     });
     return () => onMove(null);
-  }, [onMove, takeOver]);
+  }, [machine, onMove, takeOver]);
   // And where no run begins: raw mode or the pane came while one was on, or a
   // step, a save or a bookmark came to a read, maybe while the session before
   // still held the pane.
   useEffect(() => {
     if (!reads(activity)) leftReadRef.current = false;
-    if (isRun(activity) || (activity === "asking" && !leftReadRef.current)) takeOver("on");
+    if (isRun(activity) || (activity === "asking" && wantsTerminal && !leftReadRef.current)) takeOver("on");
   }, [wantsTerminal, activity, termIO, foregroundLive, takeOver]);
 
   return {

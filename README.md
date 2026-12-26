@@ -83,7 +83,8 @@ steps in [Run it locally](#run-it-locally).
 - Output from `gcc -S` needs a few edits before it assembles, such as deleting
   the `.cfi_` lines. The [instruction reference](docs/instruction-reference.md#gcc-output-compatibility)
   lists them.
-- The terminal's `gcc` only assembles. There is no C compiler in the browser.
+- The terminal's `gcc` only assembles and links. There is no C compiler in the
+  browser.
 - It counts instructions, not clock cycles, so it cannot tell you how fast code
   runs on a real chip.
 - Limits stop a runaway program instead of freezing the tab: 10 million
@@ -165,13 +166,18 @@ m4 on each.
   server gcc needs `-lm` at the end of the line (`gcc calc.s -o calc -lm`), or
   the link fails with ``undefined reference to `pow'``. The playground does not
   have the others, such as `ceil` and `round`.
-- **A name one file takes from another.** The playground joins a program's files
-  into one source. So a label links here without `.global`, a `define` reaches
-  the files after its own, and a number such as `SIZE = 8` reaches them all. On
-  the server each file goes through m4 and the assembler on its own: the label
-  fails with ``undefined reference to `name'``, and the other two are unknown in
-  the other files. Mark every label another file uses with `.global`, and put
-  the defines and numbers a file uses in that file.
+- **A name one file takes from another.** Run and `./program` join a program's
+  files into one source. So a label links here without `.global`, a `define`
+  reaches the files after its own, and a number such as `SIZE = 8` reaches them
+  all. On the server each file goes through m4 and the assembler on its own: the
+  label fails with ``undefined reference to `name'``, and the other two are
+  unknown in the other files. The terminal pane's `gcc` assembles each file on
+  its own too, and says the same. Mark every label another file uses with
+  `.global`, and put the defines and numbers a file uses in that file.
+- **m4 text in a `.s` file.** The terminal pane's `gcc` and `as` read `define`
+  lines themselves. On the server they do not, and stop with
+  ``unknown mnemonic `define'``. Run `m4 prog.asm > prog.s` first, and build
+  `prog.s`.
 - **A name defined twice without quotes.** Line by line, a second `define`
   replaces the first here. GNU m4 on the server expands the name before it
   defines it again, and says nothing. After `define(SIZE, 4)` and
@@ -221,8 +227,10 @@ m4 on each.
   the data, or load its address with `ldr x1, =total`.
 - **The same label in two files of a program**, such as a `fmt:` in each. The
   playground reads the files as one source and refuses the second one
-  (``symbol `fmt' is already defined``). On the server a label is its own
-  file's unless `.global` marks it. Give the two different names.
+  (``symbol `fmt' is already defined``), and so does the terminal pane's `gcc`
+  when it links them, or when a label of one file is a number in another
+  (`step:` and `step = 4`). On the server a name is its own file's unless
+  `.global` marks it. Give the two different names.
 - **Some directives.** The playground refuses the assembler's own macros, loops
   and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`, `.org`,
   `.include`, a `.section` with a name of your own, and the rest that the
@@ -437,10 +445,10 @@ m4 on each.
     the server does not have, count as there; the server's other folders do not.
     Opening a folder itself, such as `.`, returns -2 here and a file descriptor
     on the server.
-  - A file the program writes itself lasts here only until the next build or run
-    (Run, `gcc`, `as`, or `./program`), which starts the machine again with only
-    your uploaded files, an example's own files, and the files you made in the
-    terminal pane with `>`, `cp` or `mv`; on the server it stays.
+  - A file the program writes itself lasts here only until the next link or run
+    (Run, `gcc` without `-c`, or `./program`), which starts the machine again
+    with only your uploaded files, an example's own files, and the files you
+    made in the terminal pane with `>`, `cp` or `mv`; on the server it stays.
   - When you `rm` or `mv` a file that a program has open, its next write makes
     the old name again here, without what was in the file; on the server the
     name stays gone.
@@ -462,18 +470,18 @@ m4 on each.
 
 ### Stepping and the terminal pane
 
-- **`gcc -c`, `as`, object files, and several files.** The pane's `gcc` and
-  `as` take one `.s` file at a time and build a program from it, never an
-  object file. So `gcc -c helper.s` and `as helper.s -o helper.o` on a file
-  with no `main` are refused with the no-`main` error, where the server writes
-  `helper.o`, and neither takes object files (`gcc main.o clamp.o -o sensors`)
-  or several source files (`gcc main.s clamp.s -o sensors`), which the
-  server's `gcc` links. Both ignore flags such as `-O2` and `-lm`, and an `-o`
-  with no space before the name (`-oname`), which builds `a.out` here and
-  `name` on the server. An `-o` with no name after it builds `a.out` here too,
-  and the server's `gcc` refuses it. In the pane, build with
-  `gcc file.s -o name`; for a program in several files, add them with the
-  **+** beside the editor's file tab, which builds them together.
+- **What `gcc` and `as` make** in the terminal pane is no file like the others.
+  An object file or a program is there for `ls`, `cp`, `mv`, `rm`, `gcc` and
+  `./name` until you close or reload the page; a visit to another page of the
+  site and back keeps it. `cat` says it is machine code, and `ls -l` says what it
+  is and not how long. When the name after `-o` is a text file of yours, gcc and
+  as on the server write over it, and here they refuse.
+- **`gcc` and `as` say less** in the pane. They name the first mistake of each
+  file, where the server lists them all, and they ignore every flag but `-c`,
+  `-o` and `-g`, so `-S` builds the program. A `*` in a file name works for these
+  two commands alone, and one command goes on a line: `gcc` refuses a `&&`.
+- **A program's own name.** `argv[0]` is `./program` here, whatever name `gcc`
+  gave the program. On the server it is the name you type, such as `./sensors`.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to

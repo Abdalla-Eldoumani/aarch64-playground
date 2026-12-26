@@ -767,9 +767,14 @@ impl Names {
     /// The first line that sets a name to something with no value, of the
     /// names as they stand in the end. An older one counts where it is read.
     pub fn first_fault(&self) -> Option<&(usize, Fault)> {
+        self.last_faults().min_by_key(|(line, _)| *line)
+    }
+
+    /// Each of those lines.
+    pub fn last_faults(&self) -> impl Iterator<Item = &(usize, Fault)> {
         let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty());
         let faults = set.filter_map(|slot| self.objects[slot.current].fault).chain(self.refused);
-        faults.map(|fault| &self.faults[fault]).min_by_key(|(line, _)| *line)
+        faults.map(|fault| &self.faults[fault])
     }
 
     /// What a value that `read` gave for `line` comes to in the end.
@@ -819,6 +824,18 @@ impl Names {
             _ if by == from => Ok((distance, 0)),
             _ if by == here.1 => Ok((if from == 0 { distance.wrapping_add(here.0) } else { distance }, from - by)),
             _ => Err((line, Fault::Operands("-", left.map(|_| from), by))),
+        }
+    }
+
+    /// Whether the linker can finish a data line's value that lacks a name: it
+    /// adds a number, and takes away a number or a place in the line's section.
+    pub fn can_link(&self, value: Placed, here: Placed, line: usize) -> bool {
+        let base = |id: Id| self.at_last((0, OBJECT + id as i64), line).ok().map(|(_, base)| base);
+        match self.object(value).filter(|(_, is_part)| *is_part).map(|(id, _)| self.objects[id].what) {
+            Some(What::Two("-", _, taken) | What::One("-", taken)) => base(taken).is_some_and(|by| by == 0 || by == here.1),
+            Some(What::Two("+", a, b)) => [a, b].into_iter().any(|id| base(id) == Some(0)),
+            Some(What::Two(..) | What::One(..)) => false,
+            _ => true,
         }
     }
 }

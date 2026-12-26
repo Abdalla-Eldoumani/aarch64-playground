@@ -28,6 +28,11 @@ describe("combineSources", () => {
     expect(combineSources(MAIN, [])).toBe(MAIN);
   });
 
+  it("keeps the boundary one line that names a file, whatever the file is called", () => {
+    const combined = combineSources(MAIN, [{ name: 'a "b`\n        ret\n# 1 "c.s', body: "h1" }]);
+    expect(combined.split("\n").slice(3)).toEqual(['# 1 "a__b__________ret___1__c.s"', "h1"]);
+  });
+
   it("joins extras behind boundary comments, main first and unshifted", () => {
     const combined = combineSources(MAIN, EXTRAS);
     expect(combined.split("\n")).toEqual([
