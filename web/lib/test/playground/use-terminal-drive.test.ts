@@ -1070,8 +1070,9 @@ describe("what a raw-mode program wrote before the pane took it", () => {
     /** Goes on by run, and gives what the clean pane is written first. */
     const goOn = async () => {
       io.write.mockClear();
-      machine.isRunning = true;
+      // The page hears of the run a render after the listener does.
       h.move("run");
+      machine.isRunning = true;
       await act(() => vi.advanceTimersByTimeAsync(320));
       return io.write.mock.calls.map(([text]) => text);
     };
@@ -1083,15 +1084,15 @@ describe("what a raw-mode program wrote before the pane took it", () => {
     // Single steps write to the console, which hides it.
     machine.stdout += "D";
     // Nor does a step over that shows nothing take them.
-    machine.isRunning = true;
     h.move("run");
-    machine.isRunning = false;
     machine.stepCount = 4;
     io.write.mockClear();
     await act(() => vi.advanceTimersByTimeAsync(64));
     expect([io.write.mock.calls, h.drive().foregroundLive]).toEqual([[], false]);
     expect(await goOn()).toEqual(["\x1b[?1000hAB\x1b[2;1HCD"]);
     expect(io.clear).toHaveBeenCalledTimes(2);
+    // The hub starts the runs that it tells of.
+    expect(machine.run).not.toHaveBeenCalled();
   });
 
   it("shows no picture of another moment once a save took its place", async () => {
