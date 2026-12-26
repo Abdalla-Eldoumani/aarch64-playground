@@ -115,9 +115,19 @@ interface Fate {
   passed: boolean;
 }
 
-/** br, blr and ret: bits 21 and 22 tell them apart, bits 5 to 9 name the register. */
-const BY_REGISTER = 0xd61f0000;
-const BY_REGISTER_MASK = 0xff9ffc1f;
+/** 0 for a br, 1 for a blr, 2 for a ret, and null for anything else; bits 5 to 9 name the register. */
+const byRegister = (word: number) => ((word & 0xff9ffc1f) >>> 0 === 0xd61f0000 ? (word >>> 21) & 3 : null);
+
+/** Where the branch at `pc` goes, null for one by a register and for any other instruction. */
+const branchTarget = (word: number, pc: number): number | null => {
+  const top = word >>> 24;
+  // Its signed word offset is in bits `hi` down to `lo`.
+  const jump = (hi: number, lo: number) => pc + ((word << (31 - hi)) >> (31 - hi + lo)) * 4;
+  if ((top & 0x7c) === 0x14) return jump(25, 0); // b, bl
+  if (top === 0x54 || (top & 0x7e) === 0x34) return jump(23, 5); // b.cond, cbz, cbnz
+  if ((top & 0x7e) === 0x36) return jump(18, 5); // tbz, tbnz
+  return null;
+};
 
 /** Whether the instruction is `mov xto, xfrom`, or the same of their w halves. */
 const isMov = (word: number, to: number, from: number) => (word & 0x7fffffff) === (0x2a0003e0 | (from << 16) | to);
@@ -138,20 +148,19 @@ function memo<T>(work: (key: number) => T): (key: number) => T {
  * program.
  */
 export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (pc: number) => number | null) {
-  /** Where a jump at `pc` goes: its signed word offset is in bits `hi` down to `lo`. */
-  const jump = (word: number, pc: number, hi: number, lo: number) =>
-    pc + ((word << (31 - hi)) >> (31 - hi + lo)) * 4;
-
   // Every function a call can enter, with the places other functions' bl's
   // to it come back to: the layout's functions, and any other place in the
   // program a bl goes to.
   const sites = new Map<number, number[]>(functions.map((fn) => [fn.entry, []]));
+  // Every place that one of them, called by a bl or a blr, can come back to.
+  const comeBacks: number[] = [];
   for (const fn of functions) {
     for (let pc = fn.entry; pc < fn.end; pc += 4) {
       const word = wordAt(pc) ?? 0;
-      const target = jump(word, pc, 25, 0);
-      if (word >>> 26 !== 0b100101 || target === fn.entry || wordAt(target) === null) continue;
-      sites.set(target, [...(sites.get(target) ?? []), pc + 4]);
+      const target = word >>> 26 === 0b100101 ? branchTarget(word, pc) : null;
+      const isCall = target !== null && wordAt(target) !== null;
+      if (isCall || byRegister(word) === 1) comeBacks.push(pc + 4);
+      if (isCall && target !== fn.entry) sites.set(target, [...(sites.get(target) ?? []), pc + 4]);
     }
   }
   // What no other function's bl goes to is reached through a pointer, as qsort's compare function is.
@@ -167,22 +176,21 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
     /**
      * Whether `word` in `fn` keeps the register in one of x9 to x15 the way
      * others save it on the stack. Only a function that goes nowhere else can,
-     * and nothing may read the copy but a mov back, in it or after it.
+     * and nothing in it may read the copy but a mov back. Nor may any code read
+     * what a call left in that register, since the call may be to this one.
      */
     const keepsAside = (fn: FunctionLayout, word: number): boolean => {
       const copy = word & 31;
       if (register < 19 || copy < 9 || copy > 15 || !isMov(word, copy, register)) return false;
       for (let pc = fn.entry; pc < fn.end; pc += 4) {
         const at = wordAt(pc) ?? 0;
-        const target = jump(at, pc, 25, 0);
-        if ((at >>> 26 & 0b11111) === 0b00101 && (target < fn.entry || target >= fn.end)) return false; // b, bl
-        if ((at & BY_REGISTER_MASK) >>> 0 === BY_REGISTER && (at >>> 21 & 3) !== 2) return false; // br, blr
+        const target = branchTarget(at, pc) ?? pc;
+        if (target < fn.entry || target >= fn.end || (byRegister(at) ?? 2) !== 2) return false;
         const { reads, sets } = registerUse(at);
         const moves = isMov(at, copy, register) || isMov(at, register, copy);
         if (!moves && (reads.includes(copy) || sets.includes(copy))) return false;
       }
-      const from = sites.get(fn.entry) ?? [];
-      return from.length > 0 && from.every((at) => !uses(copy).after(at).read);
+      return ![fn.end, ...comeBacks].some((at) => uses(copy).after(at).read);
     };
 
     /**
@@ -211,29 +219,25 @@ export function sharedRegisters(functions: readonly FunctionLayout[], wordAt: (p
         else if (reads.includes(register)) return READ;
         if (sets.includes(register)) continue;
 
-        const top = word >>> 24;
+        const kind = byRegister(word);
+        const target = branchTarget(word, pc);
         let goesOn = true;
         // The program's functions a bl or blr here can enter; none for a library's.
         let entered: Fate[] = [];
-        if ((word & BY_REGISTER_MASK) >>> 0 === BY_REGISTER) {
-          const kind = (word >>> 21) & 3;
+        if (kind !== null) {
           goesOn = kind === 1;
           if (kind === 1) entered = [...fates.values()]; // blr
           else passed = true; // ret, or a br to where one goes
           // A br also picks its place while the program runs, as a switch does: anywhere in its own function.
           const fn = kind === 0 && functions.find(isIn);
           if (fn) for (let to = fn.entry; to < fn.end; to += 4) open.push(to);
-        } else if ((top & 0xfc) === 0x94) {
-          const fate = fates.get(jump(word, pc, 25, 0)); // bl
+        } else if (target !== null && word >>> 26 === 0b100101) {
+          const fate = fates.get(target); // bl
           if (fate) entered = [fate];
           else if (callbacks.some((entry) => fates.get(entry)?.read)) return READ;
-        } else if ((top & 0xfc) === 0x14) {
-          goesOn = false;
-          open.push(jump(word, pc, 25, 0)); // b
-        } else if (top === 0x54 || (top & 0x7e) === 0x34) {
-          open.push(jump(word, pc, 23, 5)); // b.cond, cbz, cbnz
-        } else if ((top & 0x7e) === 0x36) {
-          open.push(jump(word, pc, 18, 5)); // tbz, tbnz
+        } else if (target !== null) {
+          goesOn = word >>> 26 !== 0b000101; // b
+          open.push(target);
         }
 
         if (entered.some((fate) => fate.read)) return READ;
