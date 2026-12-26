@@ -245,6 +245,31 @@ describe("the terminal's gcc and run commands and the saved files", () => {
     expect(uploads(hub)).toContainEqual(["notes.txt", "keep me\n"]);
   });
 
+  it("run starts the page's own program after a gcc, and carries on with it from there", async () => {
+    let programs = 0;
+    const load = vi.fn(async () => Boolean(++programs));
+    const watchMachine = () => {
+      const before = programs;
+      return () => programs !== before;
+    };
+    const hub: Hub = makeHub({ programLoaded: true, assemble: load, watchMachine });
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    const { container } = render(<EmbeddablePlayground chrome="full" startSource="mov x0, 1" />);
+    engage(container);
+    const terminal = await openTerminal();
+    await act(async () => {
+      await terminal.buildContext().assembleSource("mov x0, 0\nsvc 0\n");
+    });
+    const run = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "run" })));
+    await run();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(hub.run).toHaveBeenCalledTimes(1);
+    await run();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(hub.run).toHaveBeenCalledTimes(2);
+  });
+
   it("a failing gcc reports the exact line and message from the assembler", async () => {
     const hub: Hub = makeHub({
       assembleForTool: vi.fn().mockResolvedValue({
