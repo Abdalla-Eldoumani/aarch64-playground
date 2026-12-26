@@ -194,7 +194,8 @@ export function EmbeddableCore({
   // Jump to the first error in the file that owns it. The nonce re-fires the
   // jump when the student re-assembles unchanged code.
   const [errorFocus, setErrorFocus] = useState<{ line: number; nonce: number } | null>(null);
-  // An error that comes back with a save was jumped to when it was new.
+  // An error that comes back with a save of the program on screen was jumped
+  // to when it was new, and leaves the caret alone.
   const jumpedRef = useRef(new WeakSet<object>());
   // Read through a ref, not the layout state, so the jump keeps its single
   // dependency on the errors themselves.
@@ -326,6 +327,7 @@ export function EmbeddableCore({
       if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, payload);
       siteProgramRef.current = isSites(payload) ? payload : null;
       cameRef.current = cameFrom(payload.source, payload);
+      jumpedRef.current = new WeakSet();
       // A new program starts on a clean machine, breakpoints included: reset
       // keeps them for the same program, but a shorter new one could inherit
       // dots no click can reach. A save brings the dots it had, and gdb's
