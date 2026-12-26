@@ -63,7 +63,7 @@ gcc lab5.s -o lab5        # assemble
 | --- | --- |
 | `m4 <file>` | Run the m4 pass over a VFS file and print the expansion. |
 | `m4 <file> > out` | Same, captured into a VFS file. |
-| `gcc <file.s> -o name` | Assemble a VFS source into an executable named `name` (default `a.out`). |
+| `gcc <file.s> -o name` | Assemble a VFS source into an executable named `name` (default `a.out`). `-o ./name` builds the same one. |
 | `as <file.s> -o name` | Alias for `gcc`. |
 
 `gcc` rejects `.asm` inputs and points you at the `m4` pass first, exactly
