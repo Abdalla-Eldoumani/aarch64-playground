@@ -61,6 +61,14 @@ function fakeEmu() {
     reset: () => {
       h.written = [];
     },
+    loadState: () => {
+      h.written = [];
+      return true;
+    },
+    stepBack: () => {
+      h.written = [];
+      return { pc: 0, halted: false };
+    },
     listStates: () => [],
     takeDirtyAddrs: () => [],
     wantsTerminal: () => false,
@@ -122,7 +130,7 @@ describe("pickBackend", () => {
     expect(snap.stderrSeen).toBe(3);
   });
 
-  test("the main-thread backend sends what a program wrote with the assemble or reset that ends its run", async () => {
+  test("the main-thread backend sends what a program wrote with whatever ends its run", async () => {
     setPref(null);
     const backend = pickBackend();
     const file: [string, Uint8Array] = ["best.sav", new Uint8Array([7])];
@@ -132,6 +140,11 @@ describe("pickBackend", () => {
     h.written = [file];
     expect((await backend.reset()).writtenFiles).toEqual([file]);
     expect(await backend.reset()).not.toHaveProperty("writtenFiles");
+    // Neither may send the file as the older moment has it.
+    h.written = [file];
+    expect((await backend.loadState("early")).snapshot.writtenFiles).toEqual([file]);
+    h.written = [file];
+    expect((await backend.stepBack()).snapshot.writtenFiles).toEqual([file]);
   });
 
   test("force 'worker' uses the worker when one is available", () => {
