@@ -872,6 +872,17 @@ export async function frameType(box, line, text) {
 export async function verdict(page) {
   return (await page.locator("main [role=status]").allInnerTexts()).join(" ").replace(/\s+/g, " ");
 }
+/** Waits until a frame has its editor, which comes a while after the frame answers to a press. */
+export const frameEditor = (box) => box.locator(".monaco-editor .view-line, textarea[aria-label='assembly source' i]").first().waitFor({ state: "attached", timeout: 20000 });
+/** Whether a frame's check button says that a check is under way. */
+export async function frameChecking(box) {
+  return (await box.getByRole("button", named("check")).getAttribute("aria-busy")) === "true";
+}
+/** Scrolls a page to its top: with the key, or on a phone by a script, since Safari's engine takes no finger here. */
+export async function toTop(page) {
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) await page.evaluate(() => scrollTo(0, 0));
+  else await page.keyboard.press("Home");
+}
 /** Whether the list of exercises marks one as solved. */
 export async function solved(page, slug) {
   return /solved/i.test(await page.locator(`a[href="/practice/${slug}"]`).first().evaluate((a) => (a.closest("li") ?? a).textContent + (a.getAttribute("aria-label") ?? "")));

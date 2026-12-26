@@ -74,7 +74,7 @@ A few suites are worth knowing by name:
   in `emulator/tests/error-parity/` has the program and what the course server
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
-- `common_mistakes`: 121 slips, one at a time, in one small program that works:
+- `common_mistakes`: 126 slips, one at a time, in one small program that works:
   a misspelled name, a missing comma, a number that does not fit.
   `emulator/tests/common-mistakes.txt` has what a student reads for each: the
   word that is marked, what is wrong, the fix when it is certain, and the
@@ -117,7 +117,7 @@ A few suites are worth knowing by name:
   m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
   refusal. A script wrote both, and the file is never edited by hand.
 - `semicolons`: which lines the page warns of for a text after a `;`.
-  `emulator/tests/semicolons.txt` has 191 short programs with whether GNU `as`
+  `emulator/tests/semicolons.txt` has 193 short programs with whether GNU `as`
   finds something other than blanks, a comment or another `;` after a `;` of
   what GNU m4 writes. A script wrote it from the tools' answers, and the file
   is never edited by hand. The suite also bounds the time a source of half a
@@ -215,9 +215,13 @@ lost network. The script then looks once whether the folder is gone, and
 when it cannot see that, its last line names the folder to remove. Only a
 runner that is killed outright or a server that restarts can leave it behind.
 `web/lib/test/content/parity-runner.test.ts` holds the runner to this with a
-stand-in for ssh. It gives each run a home with nothing to lose and shuts it off
-from the rest of the machine, which takes Linux and root, so CI runs it and a
-test run on your machine skips it.
+stand-in for ssh, for a run stopped with Ctrl+C, a connection that closes, and
+a runner that is killed. No test covers a network that goes silent while the
+connection stays open; that was tried by hand. The test gives each run a home
+with nothing to lose and shuts it off from the rest of the machine, which takes
+Linux and root, so CI runs it and a test run on your machine skips it.
+`parity-sweep.test.ts` beside it holds that what a full disk leaves on the
+server, an empty file, never counts as a result.
 
 Two runs are the same when they print the same, end the same way, and write the
 same files. What a program writes to its error output is not compared.
@@ -268,7 +272,8 @@ in the root `package.json` is a pre-release, such as `2.11.0-rc.1`.
 
 ### What the comparisons found
 
-The first item is from 2026-12-25, and the others are from 2026-11-23:
+The site's programs were read on the server on 2026-12-25. The other counts are
+from 2026-12-26, against answers recorded earlier:
 
 - **The site's programs.** The sweep covers 714: 30 examples, 78 lesson
   programs, 71 exercise programs (68 starters and the programs of 3 frame
@@ -286,18 +291,19 @@ The first item is from 2026-12-25, and the others are from 2026-11-23:
   with its code at every level; the other 3 crash on purpose and must stop
   with the playground's own fault message.
 - **Error messages.** `error_parity` holds 15 common mistakes with the
-  server's own error on record, and `common_mistakes` 76 with GNU `m4`, `as`
+  server's own error on record, and `common_mistakes` 78 with GNU `m4`, `as`
   and `ld`'s.
 - **Vector instructions.** Each of the 2,208 Advanced SIMD forms in
   `emulator/tests/simd-inventory.txt` assembles to the word GNU `as` gives on
-  the server, and the results match the server's in all 6,618 recorded cases
+  the server, and the results match the server's in all 6,615 recorded cases
   in `simd-behaviour.txt`.
 - **Recorded runs.** 2,224 server runs of programs written for course-style
   exercises, picked because an earlier version of the playground and the
-  server disagreed on them, kept outside the repository. 919 now agree: the
+  server disagreed on them, kept outside the repository. 1,169 now agree: the
   same kind of result (refused when building, refused when linking, crashed,
   ran out of time, or finished) and, for a run that finished, the same output
-  and exit code. Most of the rest come from the differences the README lists.
+  and exit code. Most of the others come from the differences the README lists.
+  The largest group, 559 runs, is code in `.data`.
 
 The README's [Known differences from the course server](../README.md#known-differences-from-the-course-server)
 lists those differences, each with what to write instead.
