@@ -57,7 +57,7 @@
 | b 1f ; mov w0, 2 ; 1: nop
 > exit 1
 
-| nop ; a1: b1: mov w0, 7
+| nop ; one: two: mov w0, 7
 > exit 7
 
 | nop ; main:
@@ -319,13 +319,13 @@ m define(i_r, w0)
 > exit 9
 
 | nop ; x0 = 5
-> exit 1
+> exit 1, register 10.1
 
 | nop ; x0 = x1 + x2
 > exit 1, comment 10.1
 
 | nop ; x0 = x1 + 1
-> exit 1
+> exit 1, register 10.1
 
 | nop ; w0 = w0 + 1
 > exit 1, comment 10.1
@@ -487,14 +487,14 @@ d one:    .word 1 ; two: .word 7
 | mov x0, 3
 | mov x1, x0
 | mov x0, x1
-> exit 3
+> exit 3, register 10.1
 
 | nop ; x0 = x1
-> exit 1
+> exit 1, register 10.1
 
 | nop ; x0 = x1
 | nop ; x0 = x1
-> exit 1
+> exit 1, register 10.1 11.1
 
 | nop ; x0 = x1
 | nop ; x1 = x0
@@ -503,10 +503,10 @@ d one:    .word 1 ; two: .word 7
 | nop ; x0 = x1 - 1
 | nop ; x0 = x1 - 1
 | nop ; x0 = x1 - 1
-> exit 1
+> exit 1, register 10.1 11.1 12.1
 
 | nop ; x0 = val
-> exit 1
+> exit 1, register 10.1
 
 | nop ; val = 5
 > exit 1, comment 10.1
@@ -515,7 +515,7 @@ d one:    .word 1 ; two: .word 7
 > exit 1, comment 10.1
 
 | nop ; fp = sp
-> exit 1
+> exit 1, register 10.1
 
 | nop ; main = 5
 > exit 1, comment 10.1
@@ -901,7 +901,7 @@ m         mov w1, 3')
 
 | nop ; x0 = x1
 | add x0, x0, 6
-> exit 7
+> exit 7, register 10.1
 
 | nop ; i = j
 | nop ; mov w1, i
@@ -982,3 +982,14 @@ m         mov w1, 3')
 | mov w0, 7
 | add w0, w0, y
 > exit 7
+
+| spot = 4
+| nop ; spot: nop
+| nop ; spot = 7
+| mov w0, spot
+> exit 7, comment 11.1
+
+| nop ; i = j
+| nop ; j = k + k
+| nop ; k = i - 1
+> exit 1, comment 11.1
