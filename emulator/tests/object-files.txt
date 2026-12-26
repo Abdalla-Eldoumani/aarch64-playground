@@ -1,0 +1,93 @@
+bl far | far | 
+b far | far | 
+b.eq far | far | 
+beq far | far | 
+cbz x0, far | far | 
+cbnz w0, far | far | 
+tbz x0, 3, far | far | 
+tbnz w0, 31, far | far | 
+adr x0, far | far | 
+adrp x0, far ~ add x0, x0, :lo12:far | far | 
+adrp x0, far ~ ldr x0, [x0, :lo12:far] | far | 
+adrp x0, far ~ add x0, x0, :lo12:far+8 | far | 
+ldr x0, =far | far | 
+ldr x0, =far+8 | far | 
+ldr x0, far | far | 
+ldr w0, far | far | 
+ldrsw x0, far | far | 
+ldr d0, far | far | 
+ldr q0, far | far | 
+bl far+4 | far | 
+ldr x0, x1 | x1 | 
+.data ~ .dword far | far | 
+.data ~ .quad far+4 | far | 
+.data ~ .xword far | far | 
+.data ~ a: .dword a, far, near | far near | 
+.data ~ .word far | far | 
+.data ~ .hword far | far | 
+.data ~ .byte far | refused at 2
+.data ~ .dword far ~ .text ~ bl near | far near | 
+bl far ~ far: ret |  | 
+.global far ~ bl far ~ far: ret |  | far
+.global far ~ bl far | far | 
+bl far ~ .global far | far | 
+.globl far, near ~ far: nop ~ near: ret |  | far near
+.GLOBAL far ~ far: ret |  | far
+/* it */ .global far ~ far: ret |  | far
+/* .global far */ ~ far: ret |  | 
+/* one ~ .global far ~ */ far: ret |  | 
+// .global far ~ far: ret |  | 
+far: .global far ~ ret |  | far
+.text ~ .global far // the helper ~ far: ret |  | far
+far: ret ~ .global far |  | far
+.data ~ .string ".global far" ~ far: .word 1 |  | 
+.global SIZE ~ SIZE = 8 |  | SIZE
+.global SIZE ~ .equ SIZE, 8 |  | SIZE
+.equ SIZE, 8 ~ mov x0, SIZE |  | 
+.set times, far ~ .global times ~ far: ret |  | times
+.comm far, 8, 8 |  | far
+.comm far, 8 ~ ldr x0, =far |  | far
+.lcomm far, 8 ~ ldr x0, =far |  | 
+.lcomm far, 8 ~ .global far |  | far
+.global far ~ .bss ~ far: .skip 8 |  | far
+ROWS = 4 ~ .global ROWS ~ .global COLS ~ COLS = ROWS * 2 |  | COLS ROWS
+AT = far ~ nop | far | 
+AT = far + 4 ~ .data ~ .dword AT | far | 
+AT = far ~ bl AT | far | 
+AT = far ~ ldr x0, =AT | far | 
+SIZE = ROWS * 8 ~ mov x0, 1 | refused at 0
+SIZE = ROWS * 8 ~ mov x0, SIZE | refused at 0
+mov x0, 1 ~ SIZE = ROWS * 8 ~ TWICE = COLS * 2 | refused at 0
+AT = far ~ SIZE = ROWS * 8 | refused at 0
+AT = far ~ mov x0, far | refused at 2
+AT = far ~ mov x0, AT | refused at 2
+AT = far ~ add x0, x0, AT | refused at 2
+AT = far + 4 ~ cmp x0, AT | refused at 2
+AT = far ~ ldr x0, [sp, AT] | refused at 2
+AT = far ~ ldr x0, AT | far | 
+AT = far ~ NEXT = AT + 4 ~ ldr x0, =NEXT | far | 
+AT = far ~ NEXT = AT + 4 ~ mov x0, NEXT | refused at 3
+AT = far ~ .data ~ .skip AT | refused at 3
+AT = far ~ .global AT | far | 
+AT = far ~ .global far | far | 
+mov x0, far | refused at 1
+mov x0, 1 ~ add x0, x0, far | refused at 2
+cmp x0, far | refused at 1
+ldr x0, [sp, far] | refused at 1
+sub sp, sp, far | refused at 1
+bl near ~ mov x0, far | refused at 2
+mov x0, far ~ bl near | refused at 1
+.data ~ .skip far | refused at 2
+.data ~ .skip far * 4 | refused at 2
+bl printf | printf | 
+ldr x0, =stdout ~ bl fflush | fflush stdout | 
+bl far ~ bl far ~ b far | far | 
+bl b2 ~ bl a1 ~ bl b2 | a1 b2 | 
+bl far ~ movq x0, 1 | refused at 2
+bl f0 ~ bl f1 ~ bl f2 ~ bl f3 ~ bl f4 ~ bl f5 ~ bl f6 ~ bl f7 ~ bl f8 ~ bl f9 ~ bl f10 ~ bl f11 ~ bl f12 ~ bl f13 ~ bl f14 ~ bl f15 ~ bl f16 ~ bl f17 ~ bl f18 ~ bl f19 ~ bl f20 ~ bl f21 ~ bl f22 ~ bl f23 ~ bl f24 ~ bl f25 ~ bl f26 ~ bl f27 ~ bl f28 ~ bl f29 | f0 f1 f10 f11 f12 f13 f14 f15 f16 f17 f18 f19 f2 f20 f21 f22 f23 f24 f25 f26 f27 f28 f29 f3 f4 f5 f6 f7 f8 f9 | 
+bl f0 ~ bl f1 ~ bl f2 ~ bl f3 ~ bl f4 ~ bl f5 ~ bl f6 ~ bl f7 ~ bl f8 ~ bl f9 ~ bl f10 ~ bl f11 ~ bl f12 ~ bl f13 ~ bl f14 ~ bl f15 ~ bl f16 ~ bl f17 ~ bl f18 ~ bl f19 ~ bl f20 ~ bl f21 ~ bl f22 ~ bl f23 ~ bl f24 ~ bl f25 ~ bl f26 ~ bl f27 ~ bl f28 ~ bl f29 ~ movq x0, 1 | refused at 31
+.data ~ n: .word 7 |  | 
+ |  | 
+.text |  | 
+_start: mov x8, 93 ~ svc 0 |  | 
+.global _start ~ _start: bl far | far | _start
