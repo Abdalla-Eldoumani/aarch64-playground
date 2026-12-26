@@ -1,3 +1,5 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   checkExercise,
@@ -7,7 +9,7 @@ import {
 import type { Acceptance, HiddenCase } from "@/lib/content/exercise-schema";
 import { checkHiddenCase, frameNoteText } from "@/lib/content/hidden-checker";
 
-// Plain mock snapshots: no wasm, no React. Every register defaults to zero and
+// Plain mock snapshots: no React, and no wasm but where a test says so. Every register defaults to zero and
 // each case overrides only what it exercises.
 const ZERO = `0x${"0".repeat(16)}`;
 
@@ -335,6 +337,31 @@ describe("checkExercise comment stripping and token edges", () => {
     const fact = (line: string) => checkExercise(inFact, snap(), `    ret ; fact: nop ; ${line}\n`).structural[0].pass;
     expect(fact("add x0, x0, x0 ; in place of a mul")).toBe(true);
     expect(fact("mul x0, x0, x0")).toBe(false);
+  });
+
+  it.each([
+    ["nop ; `mul w0, w1, w2'"],
+    ["k = 1 ; define(m, mul)", "m w0, w1, w2"],
+    ["k = 1 ; define(sq, `mul w0, w1, w2')", "sq"],
+    ["define(first, nop)", "nop ; first ; mul w0, w1, w2"],
+    ["define(first, `here:')", "nop ; first mul w0, w1, w2"],
+    ["define(pass, `$1, $2, $3')", "nop ; pass(mul w0, w1, w2)"],
+    ["nop ; changecom mul w0, w1, w2"],
+  ])("finds what m4 writes after a ;: %s", (...lines) => {
+    const noMul: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "forbids-instruction", mnemonics: ["mul"] }],
+    };
+    const source = [".text", ".global main", "main: mov w1, 6", "mov w2, 7", ...lines, "ret", ""].join("\n");
+    const { Emulator } = createRequire(import.meta.url)(
+      path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
+    ) as typeof import("@/lib/wasm-node/aarch64_emulator");
+    const machine = new Emulator();
+    machine.assemble_and_load(source);
+    machine.run_until_break(100);
+    expect(Number(machine.get_register(0))).toBe(42);
+    machine.free();
+    expect(checkExercise(noMul, snap(), source).structural[0]).toMatchObject({ pass: false, found: "mul" });
   });
 
   it("catches a forbidden number written in hex", () => {
