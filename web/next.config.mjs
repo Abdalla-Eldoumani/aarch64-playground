@@ -64,6 +64,13 @@ const nextConfig = {
   // to opt back in until Turbopack's async-wasm support is stable for us.
   webpack: (config, { webpack }) => {
     config.experiments = { ...config.experiments, asyncWebAssembly: true };
+    // Next parses the pages side by side and lists each as it finishes, so two
+    // builds of one commit can list them differently. webpack's hashes follow
+    // that order, and through them a short name in the runtime chunk, which
+    // renames that file: scripts/vercel-build.sh then refuses its second build.
+    const pages = config.entry;
+    config.entry = async () =>
+      Object.fromEntries(Object.entries(await pages()).sort(([a], [b]) => (a < b ? -1 : 1)));
     // monaco vendors DOMPurify (./dompurify/dompurify.js) out of the override's
     // reach; both default-export one createDOMPurify() instance, so this hands
     // it the pinned copy. scripts/bundle-budget.js fails on an older one.

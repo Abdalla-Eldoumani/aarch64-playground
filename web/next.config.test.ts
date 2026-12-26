@@ -53,6 +53,21 @@ describe("image optimizer", () => {
   });
 });
 
+describe("webpack's entries", () => {
+  it("come in one order, whichever page Next listed first", async () => {
+    const order = async (pages: string[]) => {
+      const config = nextConfig.webpack!(
+        { plugins: [], module: { rules: [] }, entry: async () => Object.fromEntries(pages.map((page) => [page, page])) },
+        { webpack: { NormalModuleReplacementPlugin: class {} } } as never,
+      );
+      return Object.entries(await config.entry());
+    };
+    const sorted = [["app/learn/page", "app/learn/page"], ["app/page", "app/page"], ["app/playground/page", "app/playground/page"]];
+    expect(await order(["app/playground/page", "app/page", "app/learn/page"])).toEqual(sorted);
+    expect(await order(["app/page", "app/learn/page", "app/playground/page"])).toEqual(sorted);
+  });
+});
+
 describe("build id", () => {
   afterEach(() => vi.unstubAllEnvs());
 
