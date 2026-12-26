@@ -259,7 +259,9 @@ reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
 the restored frame had printed. Input sent after a step goes into that step's
 frame too, so **back** never drops a line that was typed. Named save states live
-beside the ring, so stepping never pushes one out.
+beside the ring, so stepping never pushes one out. Each also holds where its
+program ends, its labels, and the library calls it links, so it runs on as that
+program after another one was assembled.
 
 ## Keeping the page in step
 
