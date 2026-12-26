@@ -141,6 +141,16 @@ describe("checkExercise structural assertions", () => {
     expect(uses("stp", `    ${line}\n    ret\n`)).toBe(true);
   });
 
+  it("knows a name given above the function a rule looks in", () => {
+    const acceptance: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "uses-instruction", mnemonic: "str or stp", in: "fill" }],
+    };
+    const fill = (base: string) => `define(frame, x29)\nfill:\n    stp x19, x20, [${base}, 16]\n    ret\n`;
+    expect(checkExercise(acceptance, snap(), fill("frame")).structural[0].pass).toBe(false);
+    expect(checkExercise(acceptance, snap(), fill("x9")).structural[0].pass).toBe(true);
+  });
+
   it("fails forbids-literal when the number is used in real code", () => {
     const acc: Acceptance = {
       results: [{ kind: "exit", equals: 0 }],
