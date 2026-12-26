@@ -123,9 +123,16 @@ export function useEmulator(start = true): EmulatorState {
   // Counts the acts that put another machine in place. An answer that was
   // asked for before the last of them comes too late, and changes nothing.
   const machineRef = useRef(0);
+  // `activity` reaches a component a render late, and a short run can be over
+  // by then: who has to be ready before one begins hears of the move itself.
+  const moveListenerRef = useRef<((by: Move) => void) | null>(null);
+  const onMove = useCallback((listener: ((by: Move) => void) | null) => {
+    moveListenerRef.current = listener;
+  }, []);
   const move = useCallback((by: Move) => {
     if (by === "replace") machineRef.current++;
     setActivity((activityRef.current = moved(activityRef.current, by)));
+    moveListenerRef.current?.(by);
   }, []);
   const watchMachine = useCallback(() => {
     const machine = machineRef.current;
@@ -968,10 +975,11 @@ export function useEmulator(start = true): EmulatorState {
   // Step over and step out aim at a call depth, run to cursor at the
   // instruction the line stands for, and gdb's n and s off the line.
   const runUntil = useCallback(
-    (target: StepTarget, lines = 1): Promise<string | null> =>
-      movingRef.current.then(() => {
+    (target: StepTarget, lines = 1): Promise<string | null> => {
+      const isReplaced = watchMachine();
+      return movingRef.current.then(() => {
         // With nothing loaded every line reads as having no instruction.
-        if (!programLoadedRef.current) return null;
+        if (isReplaced() || !programLoadedRef.current) return null;
         const paused = goalRef.current;
         if (paused?.target === target && pausedAtRef.current === stepCountRef.current) return run(paused);
         const snap = snapRef.current;
@@ -990,8 +998,9 @@ export function useEmulator(start = true): EmulatorState {
         const depth = callDepth(snap.frames);
         // Inside a library call, both finish the call.
         return run({ until: { depth: target === "out" && !snap.externalCall ? depth - 1 : depth }, target });
-      }),
-    [run, resolveBreakpointAddr],
+      });
+    },
+    [run, resolveBreakpointAddr, watchMachine],
   );
 
   const resumeAfterInput = useCallback(() => {
@@ -1163,6 +1172,7 @@ export function useEmulator(start = true): EmulatorState {
       deleteState,
       run,
       runUntil,
+      onMove,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
       semicolons,
       assembleSaid,
@@ -1205,7 +1215,7 @@ export function useEmulator(start = true): EmulatorState {
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
-      deleteState, run, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      deleteState, run, runUntil, onMove, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
       setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,

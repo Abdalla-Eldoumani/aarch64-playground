@@ -35,6 +35,9 @@ follows the terminal modes a real tty would apply:
 - A program that puts the terminal in raw mode (termios, like the snake
   game, the calculator, or deadzone) receives every byte as typed, with
   no echo: it draws its own screen.
+- While you debug such a program, the pane has it whenever it runs or waits
+  for a key, after **step over** or `gdb ni` as after **run**. The prompt is
+  back once it stops, at a breakpoint or at the end of the step.
 - Ctrl+C stops the program and returns the prompt.
 
 Seven examples (snake, the data structures visualizer, calc, temp-convert,

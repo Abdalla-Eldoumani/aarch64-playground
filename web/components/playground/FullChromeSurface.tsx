@@ -289,9 +289,9 @@ export function FullChromeSurface({
   } = useTerminalDrive({
     machine: emuRef,
     wantsTerminal: emu.wantsTerminal,
-    blocked: emu.blocked,
-    restoring: emu.activity === "restoring",
+    activity: emu.activity,
     stdout: emu.stdout,
+    onMove: emu.onMove,
     launchModeRef,
     terminalTabActive: shownPane === "term",
     requestPane,

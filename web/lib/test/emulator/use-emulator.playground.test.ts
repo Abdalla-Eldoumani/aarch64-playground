@@ -1387,4 +1387,24 @@ describe("a restored bookmark", () => {
       expect(seen(restored), `${count} steps`).toEqual(seen(stepped));
     }
   }, 60_000);
+
+  // READ_ADD waits before the bookmark's last steps, so the restore takes two
+  // steps back and makes them again. The line comes right before each of the four.
+  it.each([0, 1, 2, 3])("loses no line sent while its last steps are made again, at moment %i", async (at) => {
+    const { view, machine } = await loaded();
+    const hub = () => view.result.current;
+    let made = 0;
+    for (const name of ["step_back", "step"] as const) {
+      const take = machine[name].bind(machine);
+      machine[name] = () => {
+        if (made++ === at) hub().pushStdin("7\n");
+        return take();
+      };
+    }
+    await act(async () => void (await hub().restoreBookmark({ source: READ_ADD, stepCount: 1_000 })));
+    expect(made).toBe(4);
+    await act(async () => void (await hub().run()));
+    expect(hub()).toMatchObject({ isHalted: true, blocked: false });
+    expect(BigInt(hub().registers[19])).toBe(8n);
+  });
 });

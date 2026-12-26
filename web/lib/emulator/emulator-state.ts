@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { Activity } from "@/lib/emulator/activity";
+import type { Activity, Move } from "@/lib/emulator/activity";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
@@ -187,6 +187,8 @@ export interface EmulatorState {
    *  when there is nothing to say; a stop that is the program's own bug lands
    *  in `error`. */
   runUntil: (target: StepTarget, lines?: number) => Promise<string | null>;
+  /** The listener hears of each move of `activity` at once: of a run before the machine does. */
+  onMove: (listener: ((by: Move) => void) | null) => void;
   /** Why the last step over, step out or run to cursor stopped, until the
    *  machine moves again. */
   stopReason: string | null;

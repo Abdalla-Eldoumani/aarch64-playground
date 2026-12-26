@@ -229,6 +229,12 @@ export async function view(page, name) {
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
 }
+/** The name of the part in front, beside the code or on a phone's screen. */
+export async function inFront(page) {
+  if (!(await isPhone(page))) return low((await page.getByRole("tablist", named("debug view")).getByRole("tab", { selected: true }).innerText()).split(",")[0]);
+  const list = page.locator("#phone-panel").getByRole("combobox", named("choose a view"));
+  return (await list.isVisible()) ? low(await list.innerText()) : phoneView(page);
+}
 /** An x register's value as the register list shows it, whatever base it is written in. */
 export async function register(page, name) {
   if (!(await registerRow(page, name.toUpperCase()).count())) await integerRegisters(page);

@@ -181,6 +181,11 @@ impl SnapshotRing {
         self.frames.back_mut().map(|frame| &mut **frame)
     }
 
+    /// Every frame, for input that comes after its step (`Cpu::push_stdin`).
+    pub fn frames_mut(&mut self) -> impl Iterator<Item = &mut StepFrame> {
+        self.frames.iter_mut().map(|frame| &mut **frame)
+    }
+
     pub fn len(&self) -> usize {
         self.frames.len()
     }
