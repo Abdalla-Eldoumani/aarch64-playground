@@ -1,7 +1,7 @@
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
-import { takeWrittenFiles, uploadFile, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
+import { putFilesBack, takeWrittenFiles, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
@@ -221,8 +221,12 @@ export class EmulatorInstance {
     return code == null ? null : Number(code);
   }
 
-  uploadVfsFile(path: string, data: Uint8Array, isCopy?: boolean): void {
-    uploadFile(this.inner, path, data, isCopy);
+  uploadVfsFile(path: string, data: Uint8Array): void {
+    this.inner.upload_vfs_file(path, data);
+  }
+
+  putFilesBack(files: WrittenFile[]): void {
+    putFilesBack(this.inner, files);
   }
 
   listVfsFiles(): string[] {
