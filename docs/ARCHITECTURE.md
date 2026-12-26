@@ -144,11 +144,13 @@ one from a note. It gives each statement a line of its own and builds the
 program with all of them. The texts after a `;` that the build refuses become
 comments, all of them together and each with the rest of its line, and the
 program is built again until none is refused. No text comes back, so there are
-never more of these builds than texts, and the order of the lines does not
-change which texts run. When two lines give one name meanings that do not go
-together, one rule says which of them goes, whichever stands first: a text
-after a `;` gives way to a line's first statement, `==` gives way to `=` and to
-a label, and of texts that are alike all go. A program whose texts all
+never more of these builds than texts. When two lines give one name meanings
+that do not go together, a label at two places or a label and a number, one
+rule says which goes, whichever stands first: a text after a `;` gives way to a
+line's first statement, and of two texts after a `;` both go. So which texts
+run does not turn on the order of the lines, but where GAS itself reads it: a
+later `=` replaces an earlier one, and `.data` holds up to the next section's
+name. A program whose texts all
 assemble is built once. One that takes more than 16 builds and 8 MiB of built
 text is refused, so that a made-up one cannot hold the page up.
 
