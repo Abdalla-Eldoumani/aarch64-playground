@@ -1297,12 +1297,13 @@ wipe:   mov     x19, 0
 
 const LATER = LOSES_X19.replace("ldr     x0, [x19]", "add     x9, x19, 8\n        mov     x0, 0\n        ldr     x0, [x0]");
 
+async function loaded() {
+  const view = renderHook(() => useEmulator());
+  await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+  return { view, machine: machines[machines.length - 1] };
+}
+
 describe("a restored bookmark", () => {
-  async function loaded() {
-    const view = renderHook(() => useEmulator());
-    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
-    return { view, machine: machines[machines.length - 1] };
-  }
   const seen = ({ view, machine }: Awaited<ReturnType<typeof loaded>>) => {
     const hub = view.result.current;
     const state = {
@@ -1406,5 +1407,96 @@ describe("a restored bookmark", () => {
     await act(async () => void (await hub().run()));
     expect(hub()).toMatchObject({ isHalted: true, blocked: false });
     expect(BigInt(hub().registers[19])).toBe(8n);
+  });
+});
+
+// Adds an x to log.txt, made if there is none: 13 steps to main's ret.
+const LOG = `        .text
+path:   .string "log.txt"
+mark:   .string "x"
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =path
+        mov     w2, 02101
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =mark
+        mov     x2, 1
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ret
+`;
+
+describe("what a program writes at an older moment", () => {
+  /** Five runs of LOG on a page that keeps files as the full playground does, with `first` done after one step of the first. */
+  async function fiveRuns(first: (hub: ReturnType<typeof useEmulator>) => void = () => {}) {
+    const { view } = await loaded();
+    const hub = () => view.result.current;
+    const folder = new Map<string, Uint8Array>();
+    const refused: string[] = [];
+    hub().keptFilesRef.current = {
+      ready: async () => {},
+      wrote: (files, isOlder) => files.forEach(([name, data]) => (isOlder ? refused.push(name) : folder.set(name, data))),
+    };
+    const putBack = () => hub().putFilesBack([...folder]);
+    const run = async () => {
+      await act(async () => {
+        await hub().assemble(LOG);
+        putBack();
+      });
+      if (folder.size === 0) {
+        await act(async () => hub().step());
+        await act(async () => first(hub()));
+      }
+      await act(async () => void (await hub().run()));
+    };
+    const text = (data?: Uint8Array) => new TextDecoder().decode(data);
+    for (let n = 0; n < 5; n++) await run();
+    const kept = () => text(folder.get("log.txt"));
+    expect(kept()).toBe("xxxxx");
+    return { hub, putBack, run, kept, refused, onMachine: async () => text(await hub().readVfsFile("log.txt")) };
+  }
+
+  it.each([0, 1, 9, 11, 1_000])("is not kept on the way to a bookmark %i steps in, nor after it until the next assemble", async (stepCount) => {
+    const { hub, putBack, run, kept, refused, onMachine } = await fiveRuns();
+    await act(async () => void (await hub().restoreBookmark({ source: LOG, stepCount }, putBack)));
+    // The replay finds the files a run finds.
+    expect(await onMachine()).toBe(stepCount > 10 ? "xxxxxx" : "xxxxx");
+    expect(kept()).toBe("xxxxx");
+    await act(async () => hub().step());
+    await act(async () => void (await hub().run()));
+    expect(await onMachine()).toBe("xxxxxx");
+    expect([kept(), new Set(refused)]).toEqual(["xxxxx", new Set(["log.txt"])]);
+    await run();
+    expect(kept()).toBe("xxxxxx");
+  });
+
+  it("is not kept after a save of an earlier run is loaded, until the next assemble", async () => {
+    const { hub, run, kept, refused, onMachine } = await fiveRuns((first) => first.saveState("early"));
+    await act(async () => hub().loadState("early"));
+    for (let n = 0; n < 9; n++) await act(async () => hub().step());
+    expect(await onMachine()).toBe("x");
+    // Made, then written to.
+    expect([kept(), refused]).toEqual(["xxxxx", ["log.txt", "log.txt"]]);
+    await act(async () => void (await hub().run()));
+    await run();
+    expect(kept()).toBe("xxxxxx");
+  });
+
+  it("cannot be written over by a copy the page held once the program has taken a step", async () => {
+    const { hub, onMachine } = await fiveRuns();
+    await act(async () => hub().putFilesBack([["log.txt", new Uint8Array()], ["other.txt", new Uint8Array()]]));
+    expect([await onMachine(), hub().vfsFiles]).toEqual(["xxxxx", ["log.txt"]]);
+  });
+
+  it("is kept after Back, which stays within the run", async () => {
+    const { hub, kept, refused } = await fiveRuns();
+    for (let n = 0; n < 4; n++) await act(async () => hub().stepBack());
+    expect(kept()).toBe("xxxxx");
+    await act(async () => void (await hub().run()));
+    expect([kept(), refused]).toEqual(["xxxxx", []]);
   });
 });
