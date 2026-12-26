@@ -50,32 +50,29 @@ export async function loadPersistedVfs(): Promise<Record<string, string> | null>
   });
 }
 
-/** Persist the working set. An over-cap set is skipped (the previous
- *  persisted copy stays) rather than truncated: silently dropping some of
- *  a student's files would be worse than keeping yesterday's whole set. */
-export async function savePersistedVfs(files: Record<string, string>): Promise<void> {
-  if (workingSetBytes(files) > MAX_VFS_BYTES) return;
+/** Persist the working set, and say what became of it. An over-cap set is
+ *  skipped (the previous persisted copy stays) rather than truncated:
+ *  dropping some of a student's files would be worse than keeping
+ *  yesterday's whole set. */
+export async function savePersistedVfs(files: Record<string, string>): Promise<"stored" | "refused" | "over"> {
+  if (workingSetBytes(files) > MAX_VFS_BYTES) return "over";
   const db = await openDb();
-  if (!db) return;
+  if (!db) return "refused";
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE, "readwrite");
       tx.objectStore(STORE).put(files, KEY);
       tx.oncomplete = () => {
         db.close();
-        resolve();
+        resolve("stored");
       };
-      tx.onerror = () => {
+      tx.onerror = tx.onabort = () => {
         db.close();
-        resolve();
-      };
-      tx.onabort = () => {
-        db.close();
-        resolve();
+        resolve("refused");
       };
     } catch {
       db.close();
-      resolve();
+      resolve("refused");
     }
   });
 }
