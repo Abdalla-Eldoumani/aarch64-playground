@@ -867,6 +867,7 @@ describe("toolchain edges", () => {
     ["gcc x.s -o x3", "x3", "./x3"],
     ["gcc x.s -ox3", "x3", "./x3"],
     ["gcc x.s", "a.out", "./a.out"],
+    ["gcc x.s -o ../x3", "../x3", "./../x3"],
   ])("%s builds %s, which %s runs", async (line, name, run) => {
     const { ctx, files } = vfsCtx({ "x.s": "ret\n" }, { runSource: async (source) => ({ stdout: source, stderr: "", exitCode: 0 }) });
     expect(await dispatchCommand(line, ctx)).toEqual({ status: "ok", lines: [] });
