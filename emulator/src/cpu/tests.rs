@@ -874,6 +874,46 @@ fn a_save_runs_on_as_its_own_program_after_another_was_loaded() {
 }
 
 #[test]
+fn a_restored_run_is_told_again_of_a_register_it_lost_since_the_save() {
+    let lose = |n: u32| format!(
+        "        .data\nfmt:    .string \"%d \"\n        .text\n        .balign 4\n        .global main\n\
+         main:   stp     x29, x30, [sp, -16]!\n        mov     x9, {n}\n        ldr     x0, =fmt\n        mov     w1, 1\n        bl      printf\n        \
+         add     x9, x9, 1\n        mov     w0, 0\n        ldp     x29, x30, [sp], 16\n        ret\n"
+    );
+    let noted = |cpu: &mut Cpu| {
+        cpu.run_until_break(1_000).unwrap();
+        cpu.take_clobber_notes().first().copied()
+    };
+    let mut cpu = load_hosted(&lose(1));
+    cpu.save_state("before");
+    assert_eq!(noted(&mut cpu), Some(9));
+    cpu.save_state("after");
+    // The console's notes go back with the save, so the run brings them again.
+    assert!(cpu.load_state("before"));
+    assert_eq!(noted(&mut cpu), Some(9), "in the same program");
+    // Another program that lost x9 too.
+    cpu.reset();
+    let image = crate::frontend::pipeline::assemble_hosted(&lose(2), &cpu.host).expect("assembles");
+    cpu.load_linked_image(&image).expect("loads");
+    assert_eq!(noted(&mut cpu), Some(9));
+    assert!(cpu.load_state("before"));
+    assert_eq!(noted(&mut cpu), Some(9), "after another program");
+    // One saved with its note is not told twice.
+    cpu.reset();
+    assert!(cpu.load_state("after"));
+    assert_eq!(noted(&mut cpu), None);
+}
+
+#[test]
+fn a_bare_program_has_no_labels_of_the_program_before_it() {
+    let mut cpu = load_hosted(DOUBLES);
+    assert!(cpu.resolve_label("twice").is_some());
+    cpu.reset();
+    cpu.load_program(&[encode_movz(0, 1, 0), encode_svc(0)]);
+    assert_eq!(cpu.resolve_label("twice"), None);
+}
+
+#[test]
 fn an_ignored_sleep_never_stalls_the_machine() {
     use crate::hosted::{HostContext, HostOutcome};
     fn sleeper(_ctx: &mut HostContext<'_>) -> Result<HostOutcome, crate::errors::EmuError> {
