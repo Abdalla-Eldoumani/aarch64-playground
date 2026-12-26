@@ -191,10 +191,11 @@ export class EmulatorInstance {
     return readFrames(this.inner);
   }
 
-  /** `frames` as a run needs it that asks at every call and return: main, the
-   *  call it made, the innermost one, and any other with sp off 16 or a saved
-   *  word written over. The rest count as folded, and there is no chain mark
-   *  and no call tree. An older wasm build sends the whole. */
+  /** `frames` for a run that asks at every call and return. Of the rows it
+   *  draws only main, the call it made, the innermost one, and any other with
+   *  sp off 16 or a saved word written over. The rest count as folded, and
+   *  there is no chain mark and no call tree. An older wasm build sends the
+   *  whole. */
   frameRows(): ArrayLike<number> | null {
     return this.inner.frames?.(true) ?? null;
   }
