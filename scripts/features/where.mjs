@@ -872,6 +872,8 @@ export async function frameType(box, line, text) {
 export async function verdict(page) {
   return (await page.locator("main [role=status]").allInnerTexts()).join(" ").replace(/\s+/g, " ");
 }
+/** Waits until a frame has its editor, which comes a while after the frame answers to a press. */
+export const frameEditor = (box) => box.locator(".monaco-editor .view-line, textarea[aria-label='assembly source' i]").first().waitFor({ state: "attached", timeout: 20000 });
 /** Whether a frame's check button says that a check is under way. */
 export async function frameChecking(box) {
   return (await box.getByRole("button", named("check")).getAttribute("aria-busy")) === "true";
