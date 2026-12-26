@@ -173,6 +173,11 @@ export interface DispatchContext {
   readVfs(path: string): Promise<string | undefined> | string | undefined;
   writeVfs(path: string, body: string): void;
   deleteVfs(path: string): Promise<boolean> | boolean;
+  /** `cp`, and `mv` when `isMoved`, byte for byte. Resolves to why not, or null. */
+  copyVfs(from: string, to: string, isMoved: boolean): Promise<string | null>;
+  /** Why nothing made of the machine's file may go into the folder, or null;
+   *  with `isMoved`, why the folder's own may not be taken away. */
+  whyNot(path: string, isMoved?: boolean): string | null;
   /** Run the currently-loaded program with argv and optional stdin.
    *  With `io`, the run is interactive: output streams to the pane and
    *  keystrokes reach stdin while the program lives. */
@@ -388,10 +393,8 @@ export async function dispatchCommand(
     if (!src || !dst) return { status: "err", lines: ["cp: usage: cp <src> <dst>"] };
     const made = ctx.built.get(src);
     if (made) return keepBuilt("cp", dst, made, ctx);
-    const body = await ctx.readVfs(src);
-    if (body === undefined) return { status: "err", lines: [`cp: ${src}: no such file in vfs`] };
-    ctx.writeVfs(dst, body);
-    return { status: "ok", lines: [] };
+    const why = await ctx.copyVfs(src, dst, false);
+    return why ? { status: "err", lines: [`cp: ${src}: ${why}`] } : { status: "ok", lines: [] };
   }
   if (cmd === "rm") {
     const target = args[0];
@@ -414,11 +417,8 @@ export async function dispatchCommand(
       if (moved.status === "ok") ctx.built.delete(src);
       return moved;
     }
-    const body = await ctx.readVfs(src);
-    if (body === undefined) return { status: "err", lines: [`mv: ${src}: no such file in vfs`] };
-    ctx.writeVfs(dst, body);
-    await ctx.deleteVfs(src);
-    return { status: "ok", lines: [] };
+    const why = await ctx.copyVfs(src, dst, true);
+    return why ? { status: "err", lines: [`mv: ${src}: ${why}`] } : { status: "ok", lines: [] };
   }
   if (cmd === "reset") {
     await ctx.reset();
@@ -432,6 +432,8 @@ export async function dispatchCommand(
     if (!target) return { status: "err", lines: ["m4: usage: m4 <file> [> out.s]"] };
     const body = await ctx.readVfs(target);
     if (body === undefined) return { status: "err", lines: [`m4: ${unreadable(target)}`] };
+    const why = stdoutTo && ctx.whyNot(target);
+    if (why) return { status: "err", lines: [`m4: ${target}: ${why}`] };
     const result = await ctx.m4Expand(body);
     if (result === null) {
       return {
@@ -483,6 +485,8 @@ export async function dispatchCommand(
     if (stdinFrom) {
       const body = await ctx.readVfs(stdinFrom);
       if (body === undefined) return { status: "err", lines: [`./${name}: ${unreadable(stdinFrom)}`] };
+      const why = stdoutTo && ctx.whyNot(stdinFrom);
+      if (why) return { status: "err", lines: [`./${name}: ${stdinFrom}: ${why}`] };
       stdin = body;
     }
     // The editor's program has no gcc line, so no -g to miss.
