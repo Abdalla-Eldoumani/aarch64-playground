@@ -208,6 +208,13 @@ describe("a seek", () => {
     page.run();
     expect(machine.steps_taken()).toBe(end);
     expect(await runs.record()).toEqual(whole);
+    // What is typed after the seek is the student's to take back.
+    await page.seek(5);
+    machine.push_stdin_interactive("9\n");
+    machine.step_back();
+    page.run();
+    expect(page.console).toBe("n? ");
+    expect(readRecording((await runs.record())!)).toMatchObject({ end: "input", ran: machine.steps_taken() });
   });
 
   it("takes a file it was given, at its step", async () => {
