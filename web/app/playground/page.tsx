@@ -124,11 +124,13 @@ function initialBoot(): PlaygroundBoot & { saved?: SavedProgram } {
     };
   }
   const saved = loadSavedProgram();
-  const boot = resolveBoot(window.location.search, window.location.hash, saved.body, DEFAULT_SOURCE);
+  // Files beside an empty main.asm are a program too, and the example has a main of its own.
+  const fresh = saved.files.length > 0 ? "" : DEFAULT_SOURCE;
+  const boot = resolveBoot(window.location.search, window.location.hash, saved.body, fresh);
   // No room to keep the saved program: it opens itself, and the pass after
   // mount brings the link's in as it would to an open page, which asks first.
   const opensLater = boot.fromShare && !isEmbedAddress() && !canReplaceSaved(boot);
-  return { ...(opensLater ? resolveBoot("", "", saved.body, DEFAULT_SOURCE) : boot), saved };
+  return { ...(opensLater ? resolveBoot("", "", saved.body, fresh) : boot), saved };
 }
 
 /** Stands before the playground in the page, so that its layout effect comes first: the playground's own already
