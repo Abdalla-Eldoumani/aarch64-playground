@@ -208,6 +208,9 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // wording) goes to the console only.
       isBusyRef.current = true;
       try {
+        // xterm sends the enter of this line as data too, once this task is
+        // done with the key: a program set going now would read it.
+        await null;
         const ctx = { ...buildContextRef.current(), terminalIO: terminalIORef.current };
         const result = await dispatchCommand(line, ctx);
         // A full-screen program that gdb set going has the pane until it stops,
