@@ -649,6 +649,7 @@ export function useEmulator(start = true): EmulatorState {
           if (isReplaced()) return REPLACED;
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
+          if (!surfaceErrors) move("build");
           return { success: true, error: null, errorLine: null };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
