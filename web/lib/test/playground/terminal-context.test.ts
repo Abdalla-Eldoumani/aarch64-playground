@@ -396,6 +396,14 @@ describe("gcc's assemble channel", () => {
     expect(deps.applySeeds).toHaveBeenCalledTimes(1);
   });
 
+  it("puts nothing on a machine that another assemble or a reset has by now", async () => {
+    const { hub, deps, ctx } = setup();
+    hub.assembleForTool = failedAssemble(null, null);
+    await ctx.assembleSource(SOURCE);
+    await ctx.runProgram(["./program"]);
+    expect(deps.applySeeds).not.toHaveBeenCalled();
+  });
+
   it("hands on the warning for a text after a `;`, whether it builds or not", async () => {
     const { hub, ctx } = setup();
     const note = "Line 3: the text after ; is only a comment here";
