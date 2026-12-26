@@ -63,11 +63,18 @@ export interface AssembleOutcome {
   errorLine: number | null;
 }
 
-/** What the full playground does with the files programs write. */
+/** What the full playground does with the files programs write. It is told
+ *  what becomes of the machine's files, in the order it happens. */
 export interface KeptFiles {
-  /** Told each file the program writes, as it is once written. None of them
-   *  is kept when the machine `isOlder` than the files. */
-  wrote: (files: WrittenFile[], isOlder: boolean) => void;
+  /** The program wrote them; each is as it is now. */
+  wrote: (files: WrittenFile[]) => void;
+  /** The machine had no room for them. */
+  refused: (names: string[]) => void;
+  /** The machine shows an older moment than the files kept: a loaded save, or
+   *  a bookmark from its first step on. */
+  older: () => void;
+  /** A reset took the program and its files away. */
+  ended: () => void;
   /** Resolves once the page holds the files the next run finds, or has
    *  waited long enough for the browser's store. */
   ready: () => Promise<void>;
