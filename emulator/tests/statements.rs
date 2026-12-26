@@ -1,9 +1,10 @@
 //! What a `;` is (`frontend::statements`), against GNU m4, as, ld and
 //! qemu-aarch64. statements.txt holds a few hundred short programs, each with
 //! what those make of it: `exit 7, comment 10.1` says that the text after the
-//! first `;` of line 10 is refused there, and that the program exits with 7
-//! once that text is a comment. The lines `m`, `d` and `|` stand in `FRAME`
-//! above everything, under `.data` and in `main`. statement-texts.txt holds
+//! first `;` of line 10 is refused there, by itself or beside another of the
+//! program's texts, and that the program exits with 7 once every such text is
+//! a comment. The lines `m`, `d` and `|` stand in `FRAME` above everything,
+//! under `.data` and in `main`. statement-texts.txt holds
 //! single texts: formulas, and what the site's comments say. The tests below
 //! the two are for what they cannot hold.
 
@@ -36,7 +37,7 @@ fn in_main(code: &str) -> String {
 }
 
 fn build(source: &str) -> Built {
-    build_hosted(source, &Cpu::new().host, false).unwrap_or_else(|e| panic!("{e}\n{source}"))
+    build_hosted(source, &Cpu::new().host).unwrap_or_else(|e| panic!("{e}\n{source}"))
 }
 
 /// Run a built program to its end.
@@ -159,17 +160,17 @@ fn a_semicolon_that_a_macro_wrote_is_told_without_a_column() {
 
 #[test]
 fn a_program_without_directives_reads_its_lines_the_same_way() {
-    let built = build_bare("_start: mov x0, 7 ; mov x8, 93 ; the exit call\n        svc 0 ; b nowhere\n", false).unwrap();
+    let built = build_bare("_start: mov x0, 7 ; mov x8, 93 ; the exit call\n        svc 0 ; b nowhere\n").unwrap();
     assert_eq!(built.code.unwrap().len(), 3);
     assert_eq!(rows(&built.semicolons), [(1, 19, true), (1, 32, false), (2, 15, false)]);
     assert_eq!(built.line_map.iter().map(|(_, line)| *line).collect::<Vec<_>>(), [1, 1, 2]);
     assert_eq!(built.on_the_line.len(), 3);
     // A name twice at one place is one label, and twice at two is refused.
-    let twice = |between: &str| build_bare(&format!("_start: {between}\n_start: svc 0\n"), false).unwrap().code;
+    let twice = |between: &str| build_bare(&format!("_start: {between}\n_start: svc 0\n")).unwrap().code;
     assert_eq!(twice("").unwrap().len(), 1);
     assert_eq!(twice("nop").unwrap_err().line(), Some(2));
     // As before for a program with none: the page counts its lines itself.
-    let built = build_bare("_start: mov x0, 7 ; // seven\n        svc 0\n", false).unwrap();
+    let built = build_bare("_start: mov x0, 7 ; // seven\n        svc 0\n").unwrap();
     assert!(built.semicolons.is_empty() && built.line_map.is_empty());
 }
 
@@ -189,7 +190,7 @@ fn a_function_may_start_and_end_on_a_shared_line() {
 fn a_program_refused_for_another_line_still_tells_its_notes_as_it_is_typed() {
     // A branch is looked at only when every line reads, and it goes to the refused line's label.
     let source = in_main("        nop ; one\nhere:   mov w1, 'a\n        nop ; mov w0, 7\n        nop ; b nowhere\n        nop ; b here\n");
-    let typed = build_hosted(&source, &Cpu::new().host, true).unwrap();
+    let typed = build_hosted(&source, &Cpu::new().host).unwrap();
     assert_eq!(typed.image.as_ref().err().and_then(|e| e.line()), Some(11));
     assert_eq!(rows(&typed.semicolons), [(10, 13, false), (12, 13, true), (13, 13, false), (14, 13, true)]);
     // To GAS a character needs no closing quote, so this `;` is none.
@@ -221,16 +222,108 @@ fn many_notes_that_read_as_statements_cost_no_other_line_its_statement() {
     assert_eq!((built.semicolons.iter().filter(|one| !one.runs).count(), exit_of(&built)), (80, Some(7)));
 }
 
+/// Some texts in every order.
+fn orders<'a>(texts: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let [first, rest @ ..] = texts else { return vec![Vec::new()] };
+    let put_in = |order: Vec<&'a str>| {
+        (0..=order.len()).map(move |at| {
+            let mut order = order.clone();
+            order.insert(at, *first);
+            order
+        })
+    };
+    orders(rest).into_iter().flat_map(put_in).collect()
+}
+
+#[test]
+fn the_order_of_the_lines_does_not_change_which_texts_run() {
+    let sets: [(&[&str], &[&str]); 8] = [
+        // What asks a question gives way to what sets the name.
+        (&["i == a * b", "i = 0", "j = i + 1", "mov w0, j"], &["i = 0", "j = i + 1", "mov w0, j"]),
+        (&["n == 1", "n == 2", "n = 3", "mov w0, n"], &["mov w0, n", "n = 3"]),
+        (&["spot == 1", "spot: nop", "b spot"], &["b spot", "spot: nop"]),
+        // Of two that are alike none runs, nor what needs them.
+        (&["spot: nop", "spot: mov w0, 7", "b spot", "k = 1"], &["k = 1"]),
+        (&["k == 1", "k == 2", "mov w0, k"], &[]),
+        (&["k = 1", "k: nop", "mov w0, k", "b k"], &[]),
+        // Names that need each other.
+        (&["i = j + 1", "j = i + 1", "k = i", "m = 2"], &["m = 2"]),
+        // A second name for one that nothing defines is no mistake to GAS, and a sum with it is.
+        (&["f = g", "h = g + f", "t = f - g", "k = h"], &["f = g", "k = h"]),
+    ];
+    for (texts, runs) in sets {
+        for order in orders(texts) {
+            let source = in_main(&order.iter().map(|text| format!("        nop ; {text}\n")).collect::<String>());
+            let built = build(&source);
+            assert!(built.image.is_ok(), "{order:?}");
+            let line = |one: &Semicolon| order[one.line - 10];
+            let mut here: Vec<&str> = built.semicolons.iter().filter(|one| one.runs).map(line).collect();
+            here.sort_unstable();
+            assert_eq!(here, runs, "{order:?}");
+        }
+    }
+}
+
+#[test]
+fn a_note_costs_no_line_its_statement_in_any_order_of_the_notes() {
+    let halve = "        .global main\nmain:   mov w19, 40 ; mov w20, 10\nloop:   add w20, w20, 1 ; A\n        lsr w19, w19, 1 ; B\n        cmp w19, 0 ; C\n        b.ne loop\n        mov w0, w20\n        ret ; D\n";
+    for order in orders(&["loop:", "n = n / 2", "n == 0", "main:"]) {
+        let source = ["A", "B", "C", "D"].iter().zip(&order).fold(halve.to_string(), |source, (at, text)| source.replace(&format!("; {at}"), &format!("; {text}")));
+        assert_eq!(answer(&source), "exit 16, comment 3.1 4.1 5.1 8.1", "{source}");
+    }
+    let sum = "        .global main\nmain:   mov w0, 1\n        cmp w0, 9 ; A\n        mov w1, 0 ; B\n        add w2, w1, 1 ; C\n        mov w0, j\n        ret\n";
+    for order in orders(&["i == a * b", "i = 0", "j = i + 1"]) {
+        let source = ["A", "B", "C"].iter().zip(&order).fold(sum.to_string(), |source, (at, text)| source.replace(&format!("; {at}"), &format!("; {text}")));
+        let asks = order.iter().position(|text| text.contains("==")).unwrap() + 3;
+        assert_eq!(answer(&source), format!("exit 1, comment {asks}.1"), "{source}");
+    }
+}
+
+/// A text gives way to a line's first statement, whichever stands first, and
+/// takes nothing from it.
+#[test]
+fn a_text_after_a_semicolon_gives_way_to_the_first_statement_of_a_line() {
+    for (first, text) in [
+        ("spot: nop", "spot: mov w0, 7"),
+        ("spot = 4", "spot: mov w0, 7"),
+        ("spot == 4", "spot = 7"),
+        ("spot: nop", "spot = 7"),
+        ("spot = 4", "spot == 7"),
+    ] {
+        for (above, below, at) in [("", "\n", 10), ("\n", "", 11)] {
+            let first = format!("        {first}\n");
+            let line = format!("        nop ; {text}\n");
+            let code = if at == 10 { line + below + &first } else { first + above.trim() + &line };
+            assert_eq!(answer(&in_main(&code)), format!("exit 1, comment {at}.1"), "{code}");
+        }
+    }
+    // Of two first statements the later one is refused, as in GAS.
+    assert_eq!(answer(&in_main("        k == 1\n        nop ; nop\n        k == 2\n")), "refused 12");
+    // Each file counts its own names.
+    let source = in_main("        nop ; k == 1\n        bl other\n") + "# 1 \"other.s\"\n        .global other\nother:  mov w0, k\n        ret ; k == 7\n";
+    assert_eq!(answer(&source), "exit 7");
+}
+
+#[test]
+fn a_text_that_moves_the_code_off_its_place_gives_way_to_the_code() {
+    // Three bytes above an instruction, which as does not align in .text.
+    assert_eq!(answer(&in_main("        b 1f ; .byte 1, 2, 3\n1:      mov w0, 7\n")), "exit 7, comment 10.1");
+    // The text that a value is refused for is the one that gave it.
+    assert_eq!(answer(&in_main("        nop ; k = 9\n        nop ; .byte 1, k - nowhere\n        mov w0, 7\n")), "exit 7, comment 11.1");
+}
+
+#[test]
+fn a_form_feed_is_a_blank_to_a_semicolon_too() {
+    assert_eq!(answer(&in_main("        nop ;\u{c}mov w0, 7\u{c};\u{c}\n        nop\u{c}; the end\n")), "exit 7, comment 11.1");
+}
+
 #[test]
 fn a_line_is_refused_for_no_text_that_is_a_comment() {
-    // The `main` that is left starts the program.
-    let source = "        .text\n        .balign 4\n        .global main\nfirst:  nop ; b nowhere ; main: nop\n        nop ; main: mov w0, 7 ; ret\n";
-    assert_eq!(answer(source), "exit 7, comment 4.1");
     // as refuses a 5 under .bss, and never comes to ld, which refuses the branch.
     let source = in_main("        nop ; b nowhere ; .bss\n        b 1f\n        .word 5\n1:      mov w0, 7\n");
     assert_eq!(answer(&source), "exit 7, comment 10.1");
     // With a name that nothing defines beside the 5, that is what is wrong.
-    let source = in_main("        nop ; k = 3\n        nop ; b nowhere ; .bss\n        b 1f\n        .byte 5, other\n1:      mov w0, 7\n");
+    let source = in_main("        nop ; k = 3\n        nop ; b nowhere ; .bss\n        b 1f\n        .word 5, other\n1:      mov w0, 7\n");
     let refusal = build(&source).image.unwrap_err();
     assert_eq!(refusal.line(), Some(13));
     assert!(refusal.to_string().contains("other") && !refusal.to_string().contains(".bss"), "{refusal}");
@@ -240,13 +333,9 @@ fn a_line_is_refused_for_no_text_that_is_a_comment() {
 #[test]
 fn a_refused_line_is_the_one_told_whatever_stood_above_it() {
     let source = in_main("        nop ; b nowhere ; .data\n        add w0, w0, 1\n        ad w0, w0, 1\n        nop ; mov w0, 7\n");
-    for to_the_end in [false, true] {
-        let built = build_hosted(&source, &Cpu::new().host, to_the_end).unwrap();
-        assert_eq!(built.image.err().and_then(|e| e.line()), Some(12), "{to_the_end}");
-        if to_the_end {
-            assert_eq!(rows(&built.semicolons), [(10, 13, false), (13, 13, true)]);
-        }
-    }
+    let built = build(&source);
+    assert_eq!(rows(&built.semicolons), [(10, 13, false), (13, 13, true)]);
+    assert_eq!(built.image.err().and_then(|e| e.line()), Some(12));
 }
 
 #[test]
@@ -257,7 +346,24 @@ fn a_name_of_a_macro_in_a_comment_is_no_use_of_it() {
     assert_eq!(warnings("prints \"i_r \""), 0);
 }
 
-/// Sources that would take a build for every `;` they hold, were the rounds
+/// Each of these is refused for the last place that sets the name, and then
+/// for the one above it. A long program with hundreds of them has no build to
+/// spare for each.
+#[test]
+fn a_note_in_hundreds_of_places_takes_a_few_builds() {
+    let lines = "        add w1, w1, 1\n".repeat(20);
+    let with = |notes: &[&str]| in_main(&notes.iter().map(|note| format!("{lines}        add w1, w1, 1 ; {note}\n")).collect::<String>().repeat(400));
+    for notes in [&["i = i + 1"][..], &["i = a * b"], &["n = n / 2"], &["sum = sum + i", "i = i + 1"], &["w19 = w19 * w20", "w20 = w20 - 1"]] {
+        let built = build(&with(notes));
+        assert!(built.image.is_ok(), "{notes:?}");
+        assert_eq!(built.semicolons.iter().filter(|one| !one.runs).count(), 400 * notes.len(), "{notes:?}");
+    }
+    // The value above them all stands.
+    let code = "        i = 5\n".to_string() + &"        nop ; i = a * b\n".repeat(400) + "        mov w0, i\n";
+    assert_eq!(exit_of(&build(&in_main(&code))), Some(5));
+}
+
+/// Sources that would take a build for every `;` they hold, were the builds
 /// not counted.
 #[test]
 fn a_source_of_many_semicolons_is_told_in_the_time_of_a_few_builds() {
@@ -279,14 +385,18 @@ fn a_source_of_many_semicolons_is_told_in_the_time_of_a_few_builds() {
     ];
     for (what, code) in sources {
         let source = in_main(&code);
-        for to_the_end in [false, true] {
-            let start = Instant::now();
-            let built = build_hosted(&source, &Cpu::new().host, to_the_end).unwrap();
-            if let Ok(image) = &built.image {
-                statement_columns(&source, &image.line_map, &image.on_the_line);
-            }
-            let took = start.elapsed();
-            assert!(took < Duration::from_secs(20), "{what}: {took:?} for {} rows", built.semicolons.len());
+        let start = Instant::now();
+        let built = build(&source);
+        if let Ok(image) = &built.image {
+            statement_columns(&source, &image.line_map, &image.on_the_line);
+        }
+        let took = start.elapsed();
+        eprintln!("{what}: {took:?}");
+        assert!(took < Duration::from_secs(20), "{what}: {took:?} for {} rows", built.semicolons.len());
+        if what == "a chain of labels" {
+            // Refused at its first text, and not run without some of them.
+            let refusal = built.image.unwrap_err();
+            assert!(refusal.line() == Some(10) && refusal.to_string().contains("a comment starts with `//`"), "{refusal}");
         }
     }
 }
