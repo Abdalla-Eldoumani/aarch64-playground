@@ -82,6 +82,8 @@ interface Run {
   given: Array<Given & { at: number }>;
   /** How many of them the machine on the page has had: not all once it went back. */
   had: number;
+  /** Whether the page has gone to a step of it with a seek. */
+  isSought: boolean;
   bytes: number;
 }
 
@@ -184,7 +186,7 @@ export class RunRecorder {
   loaded(program: Program | null): void {
     this.changes++;
     this.last = program;
-    this.run = program && { program, given: [], had: 0, bytes: 0 };
+    this.run = program && { program, given: [], had: 0, isSought: false, bytes: 0 };
   }
 
   /** The machine on the page was given this. What an earlier try was given at
@@ -200,17 +202,16 @@ export class RunRecorder {
     if (run.bytes > MAX_LOG_BYTES) this.run = null;
   }
 
-  /** The machine on the page took steps back, and what it was given in them
-   *  is not in it any more. */
+  /** The machine on the page took steps back, and what it was given in them is
+   *  not in it any more: the program asks for it again. After a seek the run
+   *  stays as it is, and what comes later in it comes at its step. */
   steppedBack(): void {
     const { run } = this;
     if (!run) return;
-    const at = this.page.steps_taken();
-    const lost = run.given.slice(0, run.had).filter((given) => given.at > at).length;
-    if (lost === 0) return;
+    this.countHad(run);
+    if (run.isSought || run.had === run.given.length) return;
     this.changes++;
-    run.had -= lost;
-    run.given.splice(run.had, lost);
+    run.given.length = run.had;
   }
 
   saved(name: string): void {
@@ -304,8 +305,13 @@ export class RunRecorder {
     });
     if (!result || isOver()) return null;
     page.trade(spare);
-    run.had = run.given.filter((given) => given.at <= page.steps_taken()).length;
+    this.countHad(run);
+    run.isSought = true;
     return result;
+  }
+
+  private countHad(run: Run): void {
+    run.had = run.given.filter((given) => given.at <= this.page.steps_taken()).length;
   }
 
   private loadedWith({ program }: Run): RunMachine | null {
