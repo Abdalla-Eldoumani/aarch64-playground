@@ -151,7 +151,7 @@ that reopens the program. A file an earlier run left there is not in it.
   to flip it.
 - The **saves** tab stores the machine under a name, and bookmarks that
   survive a reload. After either is loaded, the files programs wrote stay as
-  they are until the next assemble.
+  they are until the next assemble, except those you remove with `rm`.
 - The **checks** tab holds test cases for your program. A check gives the
   program stdin and args and says what it should print, and optionally the
   exit code it should end with. The program reads that stdin as if from a
