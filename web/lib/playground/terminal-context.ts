@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
-import type { EmulatorState } from "@/lib/emulator/use-emulator";
+import type { AssembleOutcome, EmulatorState } from "@/lib/emulator/use-emulator";
 import type { DispatchContext, GdbBuild, TerminalProgramIO } from "@/lib/terminal/dispatch";
 import { combineSources, type Workspace } from "@/lib/playground/file-map";
 import { validateStdin } from "@/lib/playground/upload-guard";
@@ -78,6 +78,11 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     ref.current = set;
     return set;
   };
+  // Not for one that another assemble or a reset replaced (a failure with
+  // nothing to say): the machine is the later one's by then.
+  const seedAfter = (verdict: AssembleOutcome) => {
+    if (verdict.success || verdict.error) applySeeds();
+  };
   const dec = new TextDecoder();
   // The hub is a render behind the machine, and further behind on a slow
   // computer, so what a run printed is in the first hub made after its end.
@@ -115,7 +120,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     // goes back whatever the outcome. The emulator adds argv[0] itself, so
     // passing args[0] too would double the program name.
     const verdict = await machine.current.assembleForTool(text, args.slice(1), workspace);
-    applySeeds();
+    seedAfter(verdict);
     if (!verdict.success) {
       // The verdict is the only carrier of the assemble error here;
       // dropping it left the student with a bare "[no exit]" line.
@@ -260,7 +265,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       // The gcc assemble wiped the home directory with the rest of the
       // machine; reseed it either way so `ls` right after a build (or
       // a failed one) still shows the student's files.
-      applySeeds();
+      seedAfter(verdict);
       const { note } = verdict;
       if (verdict.success) return { success: true, errors: [], note };
       const errors = verdict.error
