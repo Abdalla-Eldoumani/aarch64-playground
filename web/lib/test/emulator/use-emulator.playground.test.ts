@@ -337,6 +337,21 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
   });
 
+  it("counts a `;` that is the word at fault from the same column in the error and the warning", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    const main = "        .text\n        .global main\nmain:   ret";
+    const extras = [{ name: "sum.s", body: "        nop ; one\nsum:    add w0, w0; w2\n" }];
+    await act(async () => {
+      await expect(view.result.current.assemble(combineSources(main, extras), [], { main, extras })).resolves.toBe(false);
+    });
+    expect(view.result.current.assemblyErrors[0].mistake).toMatchObject({ line: 6, column: 19, length: 1 });
+    expect(view.result.current.semicolons[1].marks).toEqual([
+      { line: 1, column: 13, end: 18 },
+      { line: 2, column: 19, end: 23 },
+    ]);
+  });
+
   it("blames a crash through a wiped register on the call, once", async () => {
     const view = renderHook(() => useEmulator());
     await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
