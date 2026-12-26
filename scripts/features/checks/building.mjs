@@ -115,6 +115,22 @@ export default (check) => {
     await is(() => where.output(page), "add2(5) = 7\n", "the page's output");
   });
 
+  check("run carries on a program of the terminal's that stands stopped, and it writes there", NEW, async (at) => {
+    const { page, where } = at;
+    await upload(at, { "one.s": MAIN.replace("        bl      twice\n", "") });
+    await said(at, "gcc one.s -o one");
+    await where.clickMargin(page, 11);
+    await where.view(page, "terminal");
+    await has(() => said(at, "./one"), "did not finish", "it stops at the dot");
+    await where.press(page, "run");
+    await has(async () => (await where.shellText(page)).replace(/\s+/g, " "), /finish\] twice 21 is 21 \[exit 0\] \$/, "its words, after the ones of the stop");
+    await said(at, "gcc one.s -o one");
+    await where.press(page, "step");
+    await where.press(page, "run");
+    await where.press(page, "run");
+    await is(() => where.output(page), "twice 21 is 21\n", "one that gcc built and a step moved, in the console");
+  });
+
   check("ctrl+c ends gcc, and what was typed for later is not run", NEW, async (at) => {
     const { page, where } = at;
     await upload(at, { "main.s": MAIN, "twice.s": TWICE });
