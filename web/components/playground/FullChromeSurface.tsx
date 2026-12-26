@@ -18,7 +18,7 @@ import { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import type { WorkingSet } from "@/lib/playground/use-working-set";
 import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
-import { storesAnything } from "@/lib/playground/room-to-file";
+import { useUnsavedNotice } from "@/lib/playground/use-unsaved-notice";
 import { getImportTarget } from "@/lib/hooks/use-import-target";
 import { Editor } from "@/components/playground/lazy-editor";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
@@ -66,8 +66,6 @@ export type FullChromeBridge = {
   /** Whether a program from a link may take the place of the one on screen,
    *  asking the student when something would be gone for good. */
   mayOpen: (payload: HandoffPayload) => boolean;
-  /** What the student types finds no room in the browser's storage. */
-  onUnsaved: () => void;
   /** Where a run starts, as a recent entry keeps it. */
   launch: () => OpenProgram["launch"];
   /** The buffer was replaced without a payload, so the launch mode it
@@ -282,6 +280,16 @@ export function FullChromeSurface({
     const program = programFromBackup();
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
+  useUnsavedNotice(
+    source,
+    extraFiles,
+    openProgram,
+    useCallback(
+      () =>
+        toast.error("The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it."),
+      [toast],
+    ),
+  );
   // What programs write is kept for the next run.
   const { keptFilesRef } = emu;
   const [notKept, setNotKept] = useState("");
@@ -394,11 +402,6 @@ export function FullChromeSurface({
         liveRef.current.noteAssembled();
       },
       mayOpen: (payload) => liveRef.current.mayOpen(payload),
-      onUnsaved: () => {
-        // Where the browser stores nothing at all, there is no room to miss.
-        if (!storesAnything()) return;
-        toast.error("The browser's storage for this site is full, so what you type is not saved. Export the program to keep it.");
-      },
       launch: () => liveRef.current.launch,
       onSourceReplaced: () => liveRef.current.resetLaunch(),
       resetMachine: () => liveRef.current.restartProgram(),
@@ -412,7 +415,7 @@ export function FullChromeSurface({
     };
     registerBridge(bridge);
     return () => registerBridge(null);
-  }, [registerBridge, requestPane, openWalkthrough, noteLoaded, loadedFilesRef, loadedChecksRef, handleRunRef, toast]);
+  }, [registerBridge, requestPane, openWalkthrough, noteLoaded, loadedFilesRef, loadedChecksRef, handleRunRef]);
 
   const {
     isMain,
@@ -640,6 +643,7 @@ export function FullChromeSurface({
     setChecks,
     argsText,
     loadProgramWithConfirm,
+    applySeeds,
     stageVfsFile,
     workingFiles,
     notKept,
