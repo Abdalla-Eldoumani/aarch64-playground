@@ -1085,8 +1085,17 @@ impl Emulator {
     /// Returns false when the upload would breach a VFS wall (per-file,
     /// whole-VFS, or file count); the web guards use matching caps.
     pub fn upload_vfs_file(&mut self, path: &str, data: &[u8]) -> bool {
-        self.cpu
-            .upload_vfs_file(path.to_string(), data.to_vec())
+        let fits = self.cpu.upload_vfs_file(path.to_string(), data.to_vec());
+        if !fits {
+            self.cpu.file_log.refused.push(path.to_string());
+        }
+        fits
+    }
+
+    /// The files sent since the last call that there was no room for. None of
+    /// them is here in part: what was under the name stays as it was.
+    pub fn take_refused_files(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.cpu.file_log.refused)
     }
 
     /// Put back a file the page holds a copy of. Refused once the program has
