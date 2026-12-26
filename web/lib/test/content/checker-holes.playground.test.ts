@@ -233,6 +233,14 @@ describe("right programs that use another instruction for the same work", () => 
         "        add     x10, base_r, j_r, sxtw 2\n        stp     b_r, a_r, [x10]\n"]],
     ],
     [
+      "mirror-mirror", "str",
+      [["        str     b_r, [left_r], 4            // store, then step toward the middle\n        str     a_r, [right_r], -4\n",
+        "        add     x9, left_r, 4\n        cmp     x9, right_r\n        b.eq    last_two\n" +
+        "        ldr     w10, [left_r, 4]\n        ldr     w11, [right_r, -4]\n        stp     b_r, w10, [left_r], 4\n        stp     w11, a_r, [right_r, -4]!\n" +
+        "        b       swap_test\nlast_two:\n        stp     b_r, a_r, [left_r]\n        b       swapped\n"],
+       ["        b.lo    swap_loop                   // stop once the pointers meet or cross\n", "        b.lo    swap_loop\nswapped:\n"]],
+    ],
+    [
       "rotate-by-k", "str",
       [["        ldr     first_r, [base_r]           // one turn: the first element steps out,\n",
         "        ldp     w1, w2, [base_r]\n        ldp     w3, w4, [base_r, 8]\n        ldp     w5, w6, [base_r, 16]\n        ldp     w7, w10, [base_r, 24]\n" +
@@ -247,6 +255,19 @@ describe("right programs that use another instruction for the same work", () => 
        ["        str     credit_r, [x9]\n", "        ldr     w11, [x9, 4]\n        stp     credit_r, w11, [x9]\n"]],
     ],
     ["count-by-sevens", "cmp", [["cmp     i_r, limit_r\n        b.le", "subs    x9, limit_r, i_r\n        b.ge"]]],
+    [
+      "count-by-sevens", "cmp",
+      [["        mov     i_r, 7                      // first multiple\n", "        mov     i_r, 7\n        sdiv    limit_r, limit_r, i_r\n        cbz     limit_r, sevens_done\n"],
+       ["        b       sevens_test\n", ""],
+       ["sevens_test:\n        cmp     i_r, limit_r\n        b.le    sevens_loop\n", "        sub     limit_r, limit_r, 1\n        cbnz    limit_r, sevens_loop\nsevens_done:\n"]],
+    ],
+    [
+      "the-multiplication-table", "cmp",
+      [["        mov     row_r, 1\n        b       row_test\n", "        cbz     n_r, all_done\n        mov     row_r, 1\n        mov     x24, n_r\n"],
+       ["        b       col_test\n", "        mov     x25, n_r\n"],
+       ["col_test:\n        cmp     col_r, n_r\n        b.le    col_loop\n", "        sub     x25, x25, 1\n        cbnz    x25, col_loop\n"],
+       ["row_test:\n        cmp     row_r, n_r\n        b.le    row_loop\n", "        sub     x24, x24, 1\n        cbnz    x24, row_loop\nall_done:\n"]],
+    ],
     [
       "the-multiplication-table", "cmp",
       [["cmp     col_r, n_r\n        b.le", "subs    x9, n_r, col_r\n        b.ge"], ["cmp     row_r, n_r\n        b.le", "subs    x9, n_r, row_r\n        b.ge"]],
