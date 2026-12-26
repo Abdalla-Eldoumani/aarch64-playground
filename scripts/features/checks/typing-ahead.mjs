@@ -40,8 +40,7 @@ done:   ldr     x0, =say
 /** Reads one number, then counts for ever. */
 const THEN_COUNTS = sum(1).replace("        bl      printf\n        mov     w0, 0\n", "ever:   add     w21, w21, 1\n        b       ever\n        mov     w0, 0\n");
 
-/** Turns raw mode on, then writes back each key until q. */
-const KEYS = `        .text
+const RAW = `        .text
         .balign 4
         .global main
 main:   stp     x29, x30, [sp, -96]!
@@ -60,7 +59,10 @@ main:   stp     x29, x30, [sp, -96]!
         add     x2, x29, 32
         mov     x8, 29
         svc     0
-        mov     w19, 0
+`;
+
+/** Turns raw mode on, then writes back each key until q. */
+const KEYS = `${RAW}        mov     w19, 0
 next:   mov     x0, 0
         add     x1, x29, 24
         mov     x2, 1
@@ -77,6 +79,39 @@ next:   mov     x0, 0
         mov     w0, 0
         ldp     x29, x30, [sp], 96
         ret
+`;
+
+/** The same in a call, and it waits for no key, as a game: it looks for one, and sleeps for a moment. */
+const PLAYS = `${RAW}        mov     x0, 0
+        mov     x1, 4
+        mov     x2, 0x800
+        mov     x8, 25
+        svc     0
+        bl      play
+        mov     w0, 0
+        ldp     x29, x30, [sp], 96
+        ret
+play:   ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101
+        svc     0
+        mov     x0, 0
+        add     x1, x29, 24
+        mov     x2, 1
+        mov     x8, 63
+        svc     0
+        cmp     x0, 1
+        b.ne    play
+        mov     x0, 1
+        mov     x8, 64
+        svc     0
+        ldrb    w9, [x29, 24]
+        cmp     w9, 113
+        b.ne    play
+        ret
+        .data
+        .balign 8
+nap:    .dword  0, 20000000
 `;
 
 /** A slow computer: from here on the emulator hears of everything a while after it happened. */
@@ -159,4 +194,22 @@ export default (check) => {
     await page.keyboard.type("hey");
     await has(() => where.shellText(page), "hey", "the keys it wrote back");
   });
+
+  for (const [how, stored] of [["", undefined], [" without a worker", { "aarch64-playground:backend": "main" }]]) {
+    check(`a game that goes on by step over has the terminal and its keys${how}`, { since: "2.11.0", at: ["wide", "phone"], open: { source: PLAYS }, stored }, async ({ page, where }) => {
+      const line = lineOf(PLAYS, "bl      play");
+      await where.clickMargin(page, line);
+      await where.press(page, "run");
+      await is(() => where.markedLine(page), line, "the line it stops at");
+      await where.press(page, "step over");
+      await holds(() => where.enabled(page, "pause"), "it plays");
+      await where.view(page, "terminal");
+      await holds(() => page.locator(".xterm textarea:focus").count(), "the terminal has the keyboard");
+      await page.keyboard.type("hey");
+      await is(async () => (await where.shellText(page)).trim(), "hey", "the terminal");
+      await page.keyboard.type("q");
+      await holds(() => where.enabled(page, "step"), "the step over is done");
+      await is(() => where.markedLine(page), line + 1, "the line after the call");
+    });
+  }
 };
