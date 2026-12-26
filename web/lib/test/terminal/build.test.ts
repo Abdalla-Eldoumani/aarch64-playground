@@ -295,6 +295,15 @@ describe("an error is told by the command that finds it on the server", () => {
     expect(await type("as main.s twice.s -o both.o", "gcc both.o -o prog", "./prog")).toEqual([[], [], RAN]);
   });
 
+  it("a name that .local keeps, and one that another file's m4 makes, with no untrue advice", async () => {
+    const hidden = "        .local  twice\n        .comm   twice, 8, 8\n";
+    const { type } = session({ "main.s": MAIN, "count.s": hidden, "a.s": `define(twice, double)\n${TWICE.replaceAll("twice", "double")}` });
+    expect(await type("gcc main.s count.s -o prog", "gcc a.s main.s -o prog")).toEqual([
+      ["main.s: line 8: undefined reference to `twice'\n`.local twice` keeps the name to its own file: write `.global twice` in its place."],
+      ["main.s: line 8: undefined reference to `twice'"],
+    ]);
+  });
+
   it.each([
     [".globl twice, other", TWICE.replace(".global twice", ".globl other, twice\nother:")],
     [".global on the label's own line", TWICE.replace("        .global twice\ntwice:", "twice:  .global twice")],
