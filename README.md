@@ -379,13 +379,11 @@ m4 on each.
   `%C`, `%S`, `%'d`, `%w16d` or `%1$d`, and returns how many fields it read
   before that one. The server takes them all. Use `%d`, `%ld`, `%x`, `%f`
   (`%lf` in `scanf`), `%s` and `%c`.
-- **When `qsort` calls your comparator, and with which two elements.** Its
-  order is its own here, so a comparator that prints or counts can show
-  something else on the server. With one that returns a number below 0, 0, or a
-  number above 0, as `qsort` asks, the sorted array is the same. One that
-  returns only 1 or 0, such as `cset w0, gt`, can sort the array there and
-  leave it as it was here, and one that returns only -1 or 0 the other way
-  round. Return all three, as `sub w0, w9, w10` does for small numbers.
+- **`qsort` with elements of more than 32 bytes.** Your comparator gets the
+  same two elements at each call in both places. The server moves such elements
+  once, after the last call, and here they move while `qsort` sorts, so a
+  comparator that prints the addresses it gets, or the whole array, can show
+  something else there. Print what the two elements hold.
 - **Memory a program may not use.** Some stores just outside the program's data
   or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C
@@ -413,9 +411,9 @@ m4 on each.
 - **`.rodata` the program changes.** A store into it stops the program in both
   places, with two exceptions. `.section .rodata, "aw"` makes it writable on the
   server, whose assembler only warns about the flags; here the flags change
-  nothing. And `qsort` on a table there that is already in order goes on here,
-  where glibc 2.39's writes the elements back and stops with
-  `Segmentation fault`. Put what the program changes or sorts under `.data`.
+  nothing. And `qsort` on a table there that is already in order stops here when
+  its elements have more than 32 bytes, where the server has nothing to move and
+  goes on. Put what the program changes or sorts under `.data`.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.

@@ -77,9 +77,8 @@ pub fn evaluate(
 }
 
 /// Evaluate one that can name addresses, and refuse arithmetic on them that
-/// GAS has no answer for. Those refusals have `{x}` for a register to work
-/// in, which `assembler::name_spare` fills in. `resolve` is a `dyn` so the
-/// crate holds one copy of the parser, not one for each caller.
+/// GAS has no answer for. `resolve` is a `dyn` so the crate holds one copy
+/// of the parser, not one for each caller.
 pub fn evaluate_placed(
     tokens: &[Token],
     resolve: &dyn Fn(&str) -> Option<Placed>,
