@@ -9,7 +9,7 @@ import type { ReplayFrame } from "@/lib/emulator/replay";
 import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import type { Workspace } from "@/lib/playground/file-map";
-import type { ExternalCall } from "@/lib/worker/protocol";
+import type { AssembleResultPayload, ExternalCall } from "@/lib/worker/protocol";
 
 /**
  * What the emulator hub hands the playground, panels, terminal, and tests. A
@@ -60,8 +60,6 @@ export interface AssembleOutcome {
   /** The refusal as a terminal prints it, the server's words first. */
   error: string | null;
   errorLine: number | null;
-  /** The warning for the texts after a `;`, whether it builds or not. */
-  note?: string;
 }
 
 export interface EmulatorState {
@@ -247,6 +245,12 @@ export interface EmulatorState {
   lint: (source: string) => Promise<LintWarning[]>;
   /** Standalone m4 pass for the terminal; null when the WASM predates it. */
   m4Expand: (source: string) => Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
+  /** Whether a source builds, as a program or as an `object` file, with the
+   *  machine left as it is: a run goes on meanwhile. */
+  tryBuild: (source: string, object: boolean) => Promise<AssembleResultPayload>;
+  /** From here on: whether an assemble, a reset or a load has put another
+   *  machine in place. Known at once, where the state is a render behind. */
+  watchMachine: () => () => boolean;
   /** Address-based breakpoint setter, used by `gdb b <label>` once the
    *  label resolves. The line-based `toggleBreakpoint` stays the
    *  primary path for the gutter UI. */
