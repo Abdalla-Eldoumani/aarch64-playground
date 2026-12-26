@@ -198,7 +198,7 @@ done:
 "#;
     let (mut cpu, message) = run_expect_halt_message(source);
     assert!(
-        message.contains("segmentation") && message.contains("m4 alias"),
+        message.contains("segmentation") && message.contains("names a register already in use"),
         "message names the servers' behavior and the likely cause: {message}"
     );
     assert_eq!(
@@ -1646,7 +1646,7 @@ fn a_mov_between_a_w_and_an_x_register_is_refused_like_gas() {
         assert_eq!(message.lines().count(), 2, "{ins}: GAS's line and one guidance line\n{message}");
     }
     let (_, message) = refusal("mov     x1, w3");
-    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "`mov w1, w24`", "`mov x1, x24`", "`sxtw x1, w3`"] {
+    for fix in ["`x1` is a 64-bit register and `w3` a 32-bit one", "takes two of one width", "`sxtw` widens a signed number"] {
         assert!(message.contains(fix), "{fix} is missing from: {message}");
     }
 
@@ -2205,7 +2205,7 @@ main:
     let bad = source.replace(r"mov     w2, '\w'", r"mov     w2, '\x41'");
     let cpu = Cpu::new();
     let err = assemble_hosted(&bad, &cpu.host).expect_err("'\\x41' is not one letter").to_string();
-    assert!(err.contains("write any other code as a number"), "message was: {err}");
+    assert!(err.contains("write any other character by its number"), "message was: {err}");
 }
 
 // An m4 define named `n` turns the `\n` in a string into `\w19`, and one
@@ -2296,7 +2296,7 @@ done:
         "{message}"
     );
     assert!(
-        message.contains("first one inside the brackets")
+        message.contains("first register inside the brackets")
             && message.contains("`ldr xN, label` lost its `=`"),
         "the hint names the base register and the missing `=`: {message}"
     );
@@ -2723,6 +2723,7 @@ fn o_excl_refuses_a_file_that_exists_and_a_closed_number_is_given_out_again() {
         open("=path", "0302"), // O_RDWR|O_CREAT|O_EXCL makes it once
         open("=path", "0302"),
         open("=here", "0302"),
+        open("=slash", "0302"), // a name with a slash after it is no file to make
         open("=path", "0202"), // without O_CREAT, O_EXCL means nothing
         open("=path", "02"),
         close("3"),
@@ -2731,13 +2732,14 @@ fn o_excl_refuses_a_file_that_exists_and_a_closed_number_is_given_out_again() {
         open("=path", "02"),
         open("=path", "02"),
     ];
-    let (_, out) = run_with_stdin(&small_program(LOG, "", &body.concat()), "");
-    assert_eq!(out, "3\n-17\n-17\n4\n5\n0\n0\n3\n4\n6\n");
+    let names = format!("{LOG}\nslash:          .string \"new/\"");
+    let (_, out) = run_with_stdin(&small_program(&names, "", &body.concat()), "");
+    assert_eq!(out, "3\n-17\n-17\n-21\n4\n5\n0\n0\n3\n4\n6\n");
 }
 
 #[test]
 fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
-    let modes = format!("{LOG}\nmade:           .string \"wx\"\nboth:           .string \"a+\"");
+    let modes = format!("{LOG}\nmade:           .string \"wx\"\nadd:            .string \"ax\"\nboth:           .string \"a+\"");
     let fopen = |mode| format!("        ldr     x0, =path\n        ldr     x1, ={mode}\n        bl      fopen\n");
     let body = [
         &fopen("made"),
@@ -2745,13 +2747,15 @@ fn fopen_a_plus_reads_from_the_start_and_x_refuses_a_file_that_exists() {
         "        ldr     x0, [sp, 16]\n        bl      fclose\n",
         &fopen("made"),
         PRINT_X0,
+        &fopen("add"),
+        PRINT_X0,
         &fopen("both"),
         "        str     x0, [sp, 16]\n        mov     x2, x0\n        ldr     x0, =arr\n        mov     w1, 5\n        bl      fgets\n",
         "        ldr     x0, =arr\n        bl      puts\n",
         "        ldr     x0, =here\n        ldr     x1, [sp, 16]\n        bl      fputs\n",
     ];
     let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
-    assert_eq!(out, "0\none,\n");
+    assert_eq!(out, "0\n0\none,\n");
     assert_eq!(cpu.vfs["log.txt"], b"one,two,over,.");
 }
 
@@ -2805,4 +2809,35 @@ fn a_stream_open_only_for_writing_reads_as_its_end() {
     let (cpu, out) = run_with_stdin(&small_program(&modes, "", &body.concat()), "");
     assert_eq!(out, "0\n-1\n0\n-1\n");
     assert_eq!(cpu.vfs["log.txt"], b"..");
+}
+
+// GNU as 2.42 takes a label a second time at the place it stands, and no
+// further than the next `.balign` that may move it.
+#[test]
+fn a_label_twice_at_one_place_builds() {
+    let host = Cpu::new().host;
+    let build = |body: &str| assemble_hosted(&format!("        .text\n        .global main\n{body}\n        ret\n"), &host);
+    for body in [
+        "main:\nmain:",
+        "main: main:",
+        "main:\n        .skip 0\nmain:",
+        "main:\n        .global main\nmain:",
+        "main:\n        .data\n        .text\nmain:",
+        "main:\n        .data\na:\n        .text\n        nop\n        .data\na:      .word 1\n        .text",
+    ] {
+        assert!(build(body).is_ok(), "{body}: {:?}", build(body).err());
+    }
+    for body in [
+        "main:   nop\nmain:",
+        "main:\n        .balign 4\nmain:",
+        "main:\n        .data\nmain:\n        .text",
+        // Two files of a program, each with its own.
+        "main:   nop\na:\n# 1 \"b.s\"\na:",
+    ] {
+        let refusal = build(body).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(refusal.contains("is already defined"), "{body}: {refusal}");
+    }
+    let bare = |body: &str| aarch64_emulator::assembler::assemble(body);
+    assert_eq!(bare("a:\na: nop\nb a\n"), bare("a: nop\nb a\n"));
+    assert!(bare("a: nop\na: nop\n").is_err_and(|e| e.to_string().contains("is already defined")));
 }

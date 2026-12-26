@@ -136,8 +136,8 @@ fn fp_ftype(width: FpWidth, ln: usize) -> Result<u32, EmuError> {
         other => asm_err(
             ln,
             &format!(
-                "a {} register has no scalar floating-point form here: this \
-                 instruction takes s or d registers",
+                "selected processor does not support {ECHO}\n{} registers go in no arithmetic: this instruction \
+                 takes s or d registers, and `fcvt` turns one into the other",
                 other.letter()
             ),
         ),
@@ -165,7 +165,7 @@ pub(super) fn require_same_fp_width(name: &str, widths: &[FpWidth], ln: usize) -
 /// bits 14:10, which is what makes the operand order worth its own test.
 pub(super) fn encode_fp_mul_add(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, o1, o0, _)) = FP_MUL_ADD_OPS.iter().find(|(mn, _, _, _)| *mn == name) else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     if ops.len() != 4 {
         return asm_err(ln, &format!("{name} requires 4 operands: {name} fd, fn, fm, fa"));
@@ -211,7 +211,7 @@ pub(super) fn encode_fcsel(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 /// opcode comes from the shared row rather than a number spelled beside it.
 pub(super) fn encode_fp_binary(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, opcode, _)) = FP_BINARY_OPS.iter().find(|(mn, _, _)| *mn == name) else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     let opcode = u32::from(*opcode);
     if ops.len() != 3 {
@@ -346,7 +346,7 @@ fn encode_fmov_general(
 /// the key into `FP_UNARY_OPS`.
 pub(super) fn encode_fp_unary(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, opcode, _)) = FP_UNARY_OPS.iter().find(|(mn, _, _)| *mn == name) else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     let opcode = u32::from(*opcode);
     if ops.len() != 2 {
@@ -405,8 +405,8 @@ pub(super) fn encode_fcmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u3
     } else if number.is_some() {
         let name = if signaling { "fcmpe" } else { "fcmp" };
         let advice = format!(
-            "{name} compares with a register or with zero only: put {imm} in another register with \
-             fmov and compare with that"
+            "{name} compares with a register or with zero, written `0.0`: any other number goes \
+             in a register first"
         );
         return Err(gas_refusal(ln, "immediate zero expected at operand 2", name, ops, &advice));
     } else {
@@ -450,7 +450,7 @@ pub(super) fn encode_fccmp(ops: &[&str], signaling: bool, ln: usize) -> Result<u
 pub(super) fn encode_fp_cvt_from_int(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, rmode, opcode, _)) = FP_FROM_INT_OPS.iter().find(|(mn, _, _, _)| *mn == name)
     else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     if ops.len() != 2 && ops.len() != 3 {
         return asm_err(
@@ -504,8 +504,9 @@ fn fixed_point_scale(
         return asm_err(
             ln,
             &format!(
-                "{name} takes a fixed-point scale of 1 to {max} for a {} register",
-                if sf { "64-bit" } else { "32-bit" }
+                "immediate value out of range 1 to {max} at operand 3 -- {ECHO}\nthe last number of `{name}` says \
+                 how many of the bits stand after the point: 1 to {max} for {} register",
+                if sf { "an x" } else { "a w" }
             ),
         );
     }
@@ -518,7 +519,7 @@ fn fixed_point_scale(
 pub(super) fn encode_fp_cvt_int(ops: &[&str], name: &str, ln: usize) -> Result<u32, EmuError> {
     let Some((_, rmode, opcode, _)) = FP_TO_INT_OPS.iter().find(|(mn, _, _, _)| *mn == name)
     else {
-        return asm_err(ln, &format!("unknown mnemonic `{name}`: {UNKNOWN_MNEMONIC_HINT}"));
+        return asm_err(ln, INTERNAL_ASSEMBLER_BUG);
     };
     if ops.len() != 2 && ops.len() != 3 {
         return asm_err(
@@ -809,7 +810,7 @@ mod tests {
             assert_eq!(encode_line(src, 0, &labels, 1).unwrap(), want, "{src}");
         }
         let err = encode_line("fcsel d0, d1, s2, eq", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("all S or all D"), "{err}");
+        assert!(err.contains("`s2` holds a float and `d0` a double"), "{err}");
         let source = r#"
             FMOV D1, 1.5
             FMOV D2, 2.5
@@ -1026,9 +1027,10 @@ mod tests {
     fn assemble_fmov_immediate_rejects_unencodable_values() {
         // 0.1 has no exact 8-bit float form; 100.0 is out of the 2^4 range;
         // 0.0 encodes as integer zero moves, not an FMOV immediate.
-        rejects(assemble("fmov d0, 0.1"), "0.1 does not fit the FMOV 8-bit float immediate");
-        rejects(assemble("fmov d0, 100.0"), "100.0 does not fit");
-        rejects(assemble("fmov d0, 0.0"), "0.0 does not fit");
+        for line in ["fmov d0, 0.1", "fmov d0, 100.0", "fmov s0, 0.1"] {
+            rejects(assemble(line), "Any other goes in .data, as in `num: .double 0.1`");
+        }
+        rejects(assemble("fmov d0, 0.0"), "0 comes from xzr");
     }
 
     // -- single precision (S registers) --
@@ -1050,10 +1052,10 @@ mod tests {
     #[test]
     fn assemble_rejects_mixed_fp_widths_with_a_clear_error() {
         let err = assemble("fadd s0, d1, s2").unwrap_err().to_string();
-        assert!(err.contains("all S or all D"), "got: {err}");
+        assert!(err.contains("`s0` holds a float and `d1` a double"), "got: {err}");
         assert!(err.contains("fcvt"), "should point at fcvt: {err}");
         rejects(assemble("fmov s0, d1"), "use fcvt to convert between widths");
-        rejects(assemble("fcmp s0, d1"), "use fcvt to convert between widths");
+        rejects(assemble("fcmp s0, d1"), "`s0` holds a float and `d1` a double");
     }
 
     #[test]
@@ -1232,7 +1234,7 @@ mod tests {
         // in the FP file.
         assert_eq!(encode_line("ucvtf s0, s1", 0, &labels, 1).unwrap(), 0x7E21_D820);
         let err = encode_line("ucvtf s0, q1", 0, &labels, 1).unwrap_err().to_string();
-        assert!(err.contains("general-register source"), "{err}");
+        assert!(err.contains("operand mismatch -- `ucvtf s0,q1'"), "{err}");
         let source = r#"
             MOV X0, #-1
             SCVTF D0, X0
@@ -1303,7 +1305,7 @@ mod tests {
         }
         for src in ["fcvtzs w0, d0, #33", "fcvtzs x0, d0, #0", "fcvtzs x0, d0, #65"] {
             let err = encode_line(src, 0, &labels, 1).unwrap_err().to_string();
-            assert!(err.contains("fixed-point scale"), "{src}: {err}");
+            assert!(err.contains("immediate value out of range 1 to "), "{src}: {err}");
         }
         let source = r#"
             FMOV D0, 1.5

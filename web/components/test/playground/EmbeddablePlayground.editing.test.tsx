@@ -11,6 +11,7 @@ const editorProps = vi.hoisted(() => ({
     onRunShortcut?: () => void;
     onChange?: (value: string, typed?: boolean) => void;
     onFormat?: () => void;
+    semicolons?: { file: string | null };
   },
 }));
 vi.mock("@/components/playground/lazy-editor", () => ({
@@ -281,6 +282,34 @@ describe("following the pc", () => {
   });
 });
 
+describe("the texts after a `;`", () => {
+  const semicolons = [null, "util.s"].map((file) => ({ file, text: "", marks: [] }));
+
+  it("go to the editor for the file it shows, and to a frame's for its program", async () => {
+    await mountFull(makeHub({ semicolons }));
+    expect(editorProps.current!.semicolons).toBe(semicolons[0]);
+    cleanup();
+
+    editorProps.current = null;
+    const { container } = render(<EmbeddablePlayground chrome="embed" startSource={SOURCE} />);
+    act(() => {
+      fireEvent.mouseDown(container.firstChild as Element);
+    });
+    expect(editorProps.current!.semicolons).toBe(semicolons[0]);
+  });
+
+  it("are said for a screen reader, on the playground and in a frame", async () => {
+    const hub = makeHub({ assembleSaid: "Line 2: the text after ;" });
+    const said = () => screen.getAllByRole("status").map((status) => status.textContent);
+    await mountFull(hub);
+    expect(said()).toContain("Line 2: the text after ;");
+    cleanup();
+
+    render(<EmbeddablePlayground chrome="embed" startSource={SOURCE} />);
+    expect(said()).toContain("Line 2: the text after ;");
+  });
+});
+
 describe("a breakpoint the assemble dropped", () => {
   it("says which line lost its dot and why", async () => {
     const hub = makeHub();
@@ -318,6 +347,13 @@ describe("the console", () => {
     fireEvent.click(screen.getByRole("tab", { name: "memory" }));
     act(() => rerender());
     expect(screen.getByRole("tab", { name: "console" })).toBeTruthy();
+  });
+
+  it("marks its tab when an assemble notes something behind another tab", async () => {
+    const { rerender } = await mountFull(makeHub());
+    useEmulatorMock.mockReturnValue(makeHub({ programLoaded: true, notes: ["Line 3: the text after ;"] }));
+    act(() => rerender());
+    expect(screen.getByRole("tab", { name: "console, new output" })).toBeTruthy();
   });
 
   it("says 'waiting for input' on the tab while a read waits", async () => {

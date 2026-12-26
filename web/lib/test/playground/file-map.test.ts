@@ -11,6 +11,7 @@ import {
   definesMain,
   errorWithLocation,
   fileNameShapeError,
+  placeLines,
   resolveLine,
   sameWorkspace,
   validateFileName,
@@ -238,11 +239,16 @@ describe("errorWithLocation", () => {
   });
 
   it("places where a duplicate label first appears", () => {
-    const message =
-      "symbol `main' is already defined\n`main:` first appears on line 2: give this one a different name";
+    const message = placeLines("`main` first appears on line 2, and a name stands for one line", { main: MAIN, extras: EXTRAS });
     expect(errorWithLocation(message, { line: 8, message }, MAIN, EXTRAS)).toBe(
-      "data.asm line 1: symbol `main' is already defined\n`main:` first appears on main.asm line 2: give this one a different name",
+      "data.asm line 1: `main` first appears on main.asm line 2, and a name stands for one line",
     );
+  });
+
+  it("places every line a refusal names, in a program of one file by its number alone", () => {
+    const asked = "Did you mean `d1`, on line 8, or `h2`, on line 6?";
+    expect(placeLines(asked, { main: MAIN, extras: EXTRAS })).toBe("Did you mean `d1`, on data.asm line 1, or `h2`, on helpers.asm line 2?");
+    expect(placeLines(asked, { main: MAIN, extras: [] })).toBe(asked);
   });
 
   it("leaves an error alone that the located one does not describe", () => {

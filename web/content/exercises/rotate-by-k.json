@@ -24,7 +24,7 @@
     "structural": [
       {
         "kind": "uses-instruction",
-        "mnemonic": "str"
+        "mnemonic": "str or stp"
       }
     ]
   },

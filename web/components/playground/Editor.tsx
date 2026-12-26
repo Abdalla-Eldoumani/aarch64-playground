@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
+import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
@@ -33,6 +34,9 @@ interface EditorProps {
    *  rendered as Monaco WARNING markers (yellow squiggles with the remedy in
    *  the hover). */
   lintWarnings?: LintWarning[];
+  /** The texts after a `;` the last assemble found in this file, marked as
+   *  the lint's warnings are. */
+  semicolons?: FileMarks;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   /** Format-source command bound to Ctrl+Shift+F inside Monaco. The
    *  parent owns the formatter implementation so the keybinding and
@@ -94,6 +98,7 @@ export function Editor({
   onToggleBreakpoint,
   assemblyErrors,
   lintWarnings = [],
+  semicolons,
   onCursorChange,
   onFormat,
   readOnly,
@@ -136,6 +141,45 @@ export function Editor({
     lintRef.current = wordLint(lintWarnings);
     applyLint();
   }, [lintWarnings, applyLint, path]);
+  // Placed again at each edit, so a mark is gone once its line is mended.
+  const hadSemicolonsRef = useRef(false);
+  const applySemicolonsRef = useRef(() => {});
+  const underErrorRef = useRef<string[]>([]);
+  useEffect(() => {
+    hadSemicolonsRef.current ||= semicolons !== undefined;
+    applySemicolonsRef.current = () => {
+      const monaco = monacoRef.current;
+      const editor = editorRef.current;
+      const model = editor?.getModel();
+      if (!hadSemicolonsRef.current || !monaco || !editor || !model) return;
+      const place = (marks: Mark[] = []) =>
+        semicolons && marks.length > 0 ? marksNow({ ...semicolons, marks }, value) : [];
+      const isError = (mark: Mark) =>
+        assemblyErrors.some((err) => err.line === mark.line && err.mistake?.column === mark.column);
+      monaco.editor.setModelMarkers(
+        model,
+        "semicolon",
+        place(semicolons?.marks.filter((mark) => !isError(mark))).map(({ line, column, end }) => ({
+          severity: monaco.MarkerSeverity.Warning,
+          message: SEMICOLON,
+          startLineNumber: line,
+          startColumn: column,
+          endLineNumber: line,
+          endColumn: end,
+        })),
+      );
+      // Monaco shows a marker's card above the error's. So where the `;` is the
+      // word at fault, the text behind it is drawn as a warning and is no marker.
+      underErrorRef.current = editor.deltaDecorations(
+        underErrorRef.current,
+        place(semicolons?.marks.filter(isError)).map(({ line, column, end }) => ({
+          range: new monaco.Range(line, column + 1, line, end),
+          options: { className: "squiggly-warning", hoverMessage: { value: SEMICOLON } },
+        })),
+      );
+    };
+    applySemicolonsRef.current();
+  }, [semicolons, assemblyErrors, value, path]);
   const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
@@ -257,6 +301,14 @@ export function Editor({
           hoverMessage: { value: errorHoverMarkdown(err.message, err.card), isTrusted: false },
         },
       });
+      // The word at fault, underlined as Monaco draws an error.
+      if (err.mistake?.length) {
+        const { column, length } = err.mistake;
+        decorations.push({
+          range: new monaco.Range(err.line, column, err.line, column + length),
+          options: { className: "squiggly-error" },
+        });
+      }
     }
 
     decorationsRef.current = editor.deltaDecorations(
@@ -415,6 +467,7 @@ export function Editor({
       // editor loaded would otherwise mark and reveal nothing.
       updateDecorationsRef.current();
       applyLint();
+      applySemicolonsRef.current();
       applyFocusRequest();
     },
     [applyLint, applyFocusRequest, mount]

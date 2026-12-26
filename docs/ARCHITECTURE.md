@@ -43,7 +43,7 @@ one kind of instruction or one job. All paths below are under
 | How a word decodes | `decoder/`, one file per instruction class (`data_processing.rs`, `load_store.rs`, `branch.rs`, `fp.rs`, `simd.rs`, `simd_fp.rs`) |
 | What an instruction does | `executor/`, with the decoder's class names; the flag helpers are in `executor.rs` |
 | The list of accepted mnemonics | `SUPPORTED_MNEMONICS` in `assembler.rs`, kept equal to [instruction-reference.md](instruction-reference.md) by a test |
-| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `pipeline.rs` |
+| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `semicolons.rs` (which lines have a text after a `;`), `pipeline.rs` |
 | A library function such as `printf` or `malloc` | `hosted/`, one file per family: `printf.rs`, `scanf.rs`, `libc.rs`, `stdio.rs`, `heap.rs`, `math.rs`, `ctype.rs`, `callback.rs` |
 | A system call or the virtual files | `hosted/syscalls.rs` |
 | The step loop and the memory layout | `cpu.rs`, with the fixed address map in `layout.rs`; loading in `cpu/loader.rs`, the limits in `cpu/bounds.rs`, input and output in `cpu/system.rs`, breakpoints, step back, and the runs behind step over, step out, and run to cursor (`run_until`) in `cpu/control.rs` |
@@ -257,8 +257,9 @@ a step such as a `memset` over a large buffer, counts against a 32 MiB budget
 the ring's large records share. Past it the oldest frames go, so step back
 reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
-the restored frame had printed. Named save states live beside the ring, so
-stepping never pushes one out.
+the restored frame had printed. Input sent after a step goes into that step's
+frame too, so **back** never drops a line that was typed. Named save states live
+beside the ring, so stepping never pushes one out.
 
 ## Keeping the page in step
 
@@ -368,6 +369,11 @@ Then come one row per drawn frame (`main` and the innermost 63), the
 callee-saved registers a returning call left changed, and the call tree. The
 backend puts these numbers in the `StateSnapshot`'s `frames` field.
 `frame_layout()` and `frame_names()` cross once per assemble.
+The exercise checker's runs ask at every call and return with `frames(true)`,
+which sends only a few of the drawn frames' rows: `main`, its own call (not
+drawn past 64 calls, so not sent there), the innermost one, and any other with
+`sp` off 16 or a saved word written over. It leaves out the chain and the call
+tree.
 
 `web/lib/emulator/frame-data.ts` reads these exports and passes the numbers
 on raw. `stack-frames.ts` decodes them, together with the stack's bytes read
@@ -388,11 +394,19 @@ draws the frames as they stood at that step.
 
 ## Where errors show
 
-- An assembly error marks the line in the editor and appears under the
-  controls.
+- A program that does not build has the word at fault underlined in the
+  editor, on a tinted line, and one message under the controls: what is wrong
+  and what goes there, then the server's own words where they are known. All of
+  it is one record, made in `mistake.rs`. The passes stop at the first error
+  each of them finds, so it looks for the one the server prints first, finds
+  the word on the line as the student wrote it, and for a name nothing defines
+  offers the nearest ones that are there. A fix is one word for the word at
+  fault, and only when the whole program builds with it and with no other. The
+  terminal pane prints the same record with the server's words first, as gcc
+  does.
 - A runtime error, such as an unknown instruction, a bad memory access, a
-  misaligned `sp`, or a stack overflow, stops the program and appears under
-  the controls.
+  misaligned `sp`, or a stack overflow, stops the program, marks the line and
+  appears under the controls. `error-explain.ts` adds a cause and a fix to it.
 - If the wasm fails to load, the playground shows the error in place of the
   loading screen.
 - A file that a page loads on demand, the emulator's worker and wasm included,

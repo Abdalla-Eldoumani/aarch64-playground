@@ -128,15 +128,9 @@ class MainThreadBackend implements EmulatorBackend {
     const emu = this.requireEmu();
     // Taken now: the assemble clears the files a stopped run just wrote.
     const written = emu.takeWrittenFiles();
-    const raw = args.length > 0
+    const result = args.length > 0
       ? emu.assembleAndLoadWithArgs(source, args)
       : emu.assembleAndLoad(source);
-    const result: AssembleResultPayload = {
-      success: raw.success,
-      error: raw.error ?? undefined,
-      error_line: raw.error_line ?? undefined,
-      instruction_count: raw.instruction_count,
-    };
     this.frame++;
     return this.notifyAndReturn({ result, snapshot: this.snapshot(written) });
   }
@@ -193,6 +187,9 @@ class MainThreadBackend implements EmulatorBackend {
         onHeartbeat: () => this.notify(this.snapshot()),
       },
       maxSteps,
+      // Except on a way past sleeps: updates that come as fast as the page
+      // draws them keep React from ever drawing the page a link leads to.
+      until?.through ? { through: true, heartbeatIntervalMs: 250 } : undefined,
     );
     // Through notifyAndReturn like every other operation here: the hub
     // reads run state from snapshot events, and on the worker path the

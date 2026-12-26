@@ -171,7 +171,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
             onHeartbeat: postHeartbeat,
           },
           msg.maxSteps,
-          { heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS },
+          { heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS, through: msg.until?.through },
         );
         post({
           id: msg.id,

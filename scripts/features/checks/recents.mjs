@@ -53,6 +53,23 @@ export default (check) => {
     await whole(page, where);
   });
 
+  check("a program opened from a link is still open after a visit to another page, though nobody typed in it", { ...NEW, open: PAIR }, async ({ page, site, link, oldLink, where, open }) => {
+    await page.waitForTimeout(1200);
+    for (const [url, words] of [[link({ source: ADD2, files: PAIR.files }), "define(fp, x29)"], [oldLink(THIRD), "mov     w0, 9"]]) {
+      await page.goto(`${site}/learn`);
+      await page.goto(url);
+      await where.ready(page);
+      const files = await where.files(page);
+      await page.waitForTimeout(1200);
+      await page.goto(`${site}/learn`);
+      await open("/playground");
+      await has(() => where.source(page), words, "the link's program after the other page");
+      await is(() => where.files(page), files, "its files");
+    }
+    await back(page, where, "my two files");
+    await whole(page, where);
+  });
+
   check("a file dropped on the editor leaves the program it replaced in the recent list", { ...NEW, open: PAIR }, async ({ page, where }) => {
     await where.drop(page, "lab.s", THIRD);
     await has(() => where.source(page), "mov     w0, 9", "the dropped code");

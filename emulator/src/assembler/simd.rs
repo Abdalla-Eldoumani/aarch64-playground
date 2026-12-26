@@ -120,7 +120,7 @@ fn parse_vec_imm_shift(s: &str, ln: usize) -> Result<(u8, bool), EmuError> {
     let text = s.trim().to_ascii_lowercase();
     let (keyword, amount) = text
         .split_once(char::is_whitespace)
-        .ok_or_else(|| asm_error(ln, &format!("`{}` is not a shift: write `lsl #8`", s.trim())))?;
+        .ok_or_else(|| asm_error(ln, &format!("`{}` is not a shift, as in `lsl #8`", s.trim())))?;
     let msl = match keyword {
         "lsl" => false,
         "msl" => true,

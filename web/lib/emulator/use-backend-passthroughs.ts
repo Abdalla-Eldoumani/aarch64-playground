@@ -5,8 +5,9 @@ import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 
 export interface BackendPassthroughs {
-  pushStdin: (s: string, interactive?: boolean) => void;
-  closeStdin: () => void;
+  /** Both resolve once the machine has the input. */
+  pushStdin: (s: string, interactive?: boolean) => Promise<unknown>;
+  closeStdin: () => Promise<unknown>;
   setSnapshotsPaused: (paused: boolean) => void;
   setRealTime: (on: boolean) => void;
   setWindowSize: (cols: number, rows: number) => void;
@@ -38,19 +39,11 @@ export function useBackendPassthroughs(
   // file, the terminal pane, which already echoes what it drew) and leaves
   // it off.
   const pushStdin = useCallback(
-    (s: string, interactive?: boolean) => {
-      const backend = backendRef.current;
-      if (!backend) return;
-      void backend.pushStdin(s, interactive);
-    },
+    async (s: string, interactive?: boolean) => backendRef.current?.pushStdin(s, interactive),
     [backendRef],
   );
 
-  const closeStdin = useCallback(() => {
-    const backend = backendRef.current;
-    if (!backend) return;
-    void backend.closeStdin();
-  }, [backendRef]);
+  const closeStdin = useCallback(async () => backendRef.current?.closeStdin(), [backendRef]);
 
   // Live terminal sessions pause the step-back ring, since stepping back
   // mid-session has no meaning. The drive resumes it when it stands down.

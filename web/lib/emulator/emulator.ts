@@ -4,14 +4,7 @@ import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
 import { takeWrittenFiles, uploadFile, type FileExports, type WrittenFile } from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
-import type { ExternalCall, RunGoal } from "@/lib/worker/protocol";
-
-export interface AssembleResult {
-  success: boolean;
-  error: string | null;
-  error_line: number | null;
-  instruction_count: number;
-}
+import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
 
 export type StepOutcome =
   | "advance"
@@ -69,12 +62,12 @@ export class EmulatorInstance {
     this.inner = inner;
   }
 
-  assembleAndLoad(source: string): AssembleResult {
-    return this.inner.assemble_and_load(source) as AssembleResult;
+  assembleAndLoad(source: string): AssembleResultPayload {
+    return this.inner.assemble_and_load(source) as AssembleResultPayload;
   }
 
-  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResult {
-    return this.inner.assemble_and_load_with_args(source, args) as AssembleResult;
+  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResultPayload {
+    return this.inner.assemble_and_load_with_args(source, args) as AssembleResultPayload;
   }
 
   step(): StepResult {
@@ -199,6 +192,15 @@ export class EmulatorInstance {
     return readFrames(this.inner);
   }
 
+  /** `frames` for a run that asks at every call and return. Of the rows it
+   *  draws only main, the call it made, the innermost one, and any other with
+   *  sp off 16 or a saved word written over. The rest count as folded, and
+   *  there is no chain mark and no call tree. An older wasm build sends the
+   *  whole. */
+  frameRows(): ArrayLike<number> | null {
+    return this.inner.frames?.(true) ?? null;
+  }
+
   /** The last assemble's frame layout; null on an older wasm build. */
   frameLayout(): FrameLayoutPayload | null {
     return readFrameLayout(this.inner);
@@ -305,6 +307,10 @@ export class EmulatorInstance {
 
   getRegister(index: number): string {
     return formatWord64(this.inner.get_register(index));
+  }
+
+  setRegister(index: number, value: bigint): void {
+    this.inner.set_register(index, value);
   }
 
   getSp(): string {
@@ -445,6 +451,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExport
   reset(): void;
   get_pc(): bigint;
   get_register(index: number): bigint;
+  set_register(index: number, value: bigint): void;
   get_sp(): bigint;
   get_nzcv(): number;
   get_all_registers(): unknown;

@@ -396,6 +396,15 @@ describe("gcc's assemble channel", () => {
     expect(deps.applySeeds).toHaveBeenCalledTimes(1);
   });
 
+  it("hands on the warning for a text after a `;`, whether it builds or not", async () => {
+    const { hub, ctx } = setup();
+    const note = "Line 3: the text after ; is only a comment here";
+    hub.assembleForTool = vi.fn(async () => ({ success: true, error: null, errorLine: null, note }));
+    expect(await ctx.assembleSource(SOURCE)).toEqual({ success: true, errors: [], note });
+    hub.assembleForTool = vi.fn(async () => ({ success: false, error: "expected register", errorLine: 7, note }));
+    expect(await ctx.assembleSource("bad")).toEqual({ success: false, errors: ["line 7: expected register"], note });
+  });
+
   it("returns an empty error list when the verdict carries no message", async () => {
     const { hub, ctx } = setup();
     hub.assembleForTool = failedAssemble(null, null);

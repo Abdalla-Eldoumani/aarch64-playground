@@ -65,6 +65,8 @@ const cameFrom = (source: string, { stem, files }: Pick<OpenProgram, "stem" | "f
   marks: stem === undefined ? undefined : marksOf({ body: source, files }),
 });
 
+const NOTHING_SHARED: readonly number[] = [];
+
 type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
   registerHandle: (handle: EmbeddablePlaygroundHandle | null) => void;
   /** The outer wrapper, which the autoplay walk watches to hold off screen. */
@@ -77,6 +79,7 @@ export function EmbeddableCore({
   chrome,
   startSource,
   startFiles,
+  startSaved,
   startArgs,
   startStdin,
   startCursor,
@@ -97,7 +100,9 @@ export function EmbeddableCore({
   showArgs = false,
   onStateChange,
   onSourceChange,
+  onCheckStart,
   onCheck,
+  sharedRegisters = NOTHING_SHARED,
   onOpenCommandPalette,
   onOpenShortcutsHelp,
   onOpenShareDialog,
@@ -132,8 +137,19 @@ export function EmbeddableCore({
     typed: false,
   });
   const sourceRef = useRef(source);
+  // The check under way, from its press to its verdict. It judges one source:
+  // another one, a reset or leaving ends it.
+  const checkRef = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  const endCheck = useCallback(() => {
+    if (!checkRef.current) return;
+    checkRef.current.abort();
+    checkRef.current = null;
+    setChecking(false);
+  }, []);
+  useLayoutEffect(() => endCheck, [source, endCheck]);
   // What the last visit left open, and whether that is what opens now.
-  const [saved] = useState(loadSavedProgram);
+  const [saved] = useState(() => startSaved ?? loadSavedProgram());
   const isSaved = !fromShare && saved.body === startSource;
   // The example the open program came from, its main.asm as it came in, and what tells that some of it is left.
   const [came] = useState(() => cameFrom(source, isSaved ? saved : {}));
@@ -260,7 +276,7 @@ export function EmbeddableCore({
   // and checker surfaces carry host-supplied programs that must not overwrite
   // the user's saved playground work.
   const onUnsaved = useCallback(() => fullRef.current?.onUnsaved(), []);
-  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram, onUnsaved);
+  const withTheirs = useAutoSave(source, chrome === "full", typed, extraFiles, openProgram, saved, onUnsaved);
   const recent = useRecentPrograms(chrome === "full", withTheirs);
   const { push } = recent;
   // `next` is what takes its place; an assemble and an undo have none. All but
@@ -275,8 +291,11 @@ export function EmbeddableCore({
   // opened in a fresh tab) displaced the autosave before the first
   // debounced write could run; keep that prior work reachable through
   // recents instead of silently overwriting it. On a normal boot the
-  // autosave IS the start buffer, so nothing is pushed.
-  useEffect(() => {
+  // autosave IS the start buffer, so nothing is pushed. In a layout effect,
+  // so that it comes before useAutoSave's first effect, as in every other
+  // load: filing calls off the save that is waiting, and that is the start
+  // buffer's own from then on.
+  useLayoutEffect(() => {
     if (chrome !== "full") return;
     const start = { source: startSource ?? "", files: startFiles ?? saved.files };
     if (leavesBehind(saved, start)) fileProgram(saved, start);
@@ -440,8 +459,11 @@ export function EmbeddableCore({
   const resetMachine = useCallback(() => {
     const full = fullRef.current;
     if (full) full.resetMachine();
-    else emuRef.current.reset();
-  }, []);
+    else {
+      endCheck();
+      emuRef.current.reset();
+    }
+  }, [endCheck]);
 
   // F9 outside the editor and the palette's breakpoint row act on this line.
   // Only main.asm's caret reaches the shell; on another file's tab the
@@ -574,7 +596,7 @@ export function EmbeddableCore({
   // authored args, not the box's: the expected output was written for them.
   // The emulator bounds the run; the 10 s cap on the poll is only a safety net.
   const checkKey = `${startArgs ?? ""}\n${source}`;
-  const checkEmbed = useCallback(async () => {
+  const checkEmbed = useCallback(async (signal: AbortSignal) => {
     // A run that stopped short of its end (parked on a read, paused, faulted)
     // is not a result to grade, so it runs again from the top like a stale one.
     // A faulted Run may also have read input the student typed.
@@ -585,12 +607,16 @@ export function EmbeddableCore({
       emuRef.current.error != null
     ) {
       lastRunSourceRef.current = checkKey;
+      // A check that ends meanwhile takes its run with it: the output would
+      // still come, and on a phone bring the console up over the code.
+      const stop = () => emuRef.current.reset();
+      signal.addEventListener("abort", stop);
       const ok = await emu.assemble(source, parseArgs(startArgs ?? ""));
       // A failed assemble must not reach the grader (mirroring runEmbed):
       // grading the stale machine marked structural checks green against
       // source that never built. The editor markers and the error banner
       // already say why nothing was graded.
-      if (!ok) return;
+      if (!ok || signal.aborted) return;
       // Same post-assemble seeding as Run: the exercise's stdin and
       // fixtures must be on the freshly reset machine before it runs.
       applySeeds();
@@ -608,9 +634,22 @@ export function EmbeddableCore({
         (emuRef.current.isRunning || (emuRef.current.stepCount === 0 && emuRef.current.error == null)) &&
         Date.now() - startedAt < 10_000
       );
+      signal.removeEventListener("abort", stop);
     }
-    onCheck?.(currentState());
+    if (!signal.aborted) await onCheck?.(currentState(), signal);
   }, [emu, source, startArgs, checkKey, onCheck, currentState, applySeeds]);
+  const startCheck = useCallback(async () => {
+    const check = checkRef.current;
+    if (!check) return; // it ended while it waited for the emulator
+    try {
+      await checkEmbed(check.signal);
+    } finally {
+      if (checkRef.current === check) {
+        checkRef.current = null;
+        setChecking(false);
+      }
+    }
+  }, [checkEmbed]);
 
   // Stable handle identity; every method reads through a latest-value ref so
   // the object never needs rebuilding (no re-registration churn).
@@ -672,18 +711,29 @@ export function EmbeddableCore({
     (press: Press) => {
       if (press === "run") void runEmbed();
       else if (press === "step") void stepEmbed();
-      else if (press === "check") void checkEmbed();
+      else if (press === "check") void startCheck();
       else void runUntil(press);
     },
-    [runEmbed, stepEmbed, checkEmbed, runUntil],
+    [runEmbed, stepEmbed, startCheck, runUntil],
   );
   const pressWhenReady = useCallback(
     (press: Press) => {
       if (ready) doPress(press);
-      else queuedRef.current = press;
+      else {
+        if (press !== "check") endCheck();
+        queuedRef.current = press;
+      }
     },
-    [ready, doPress],
+    [ready, doPress, endCheck],
   );
+  const pressCheck = useCallback(() => {
+    if (checkRef.current) return; // it is of this source, or it would have ended
+    const check = new AbortController();
+    checkRef.current = check;
+    setChecking(true);
+    onCheckStart?.(check.signal);
+    pressWhenReady("check");
+  }, [onCheckStart, pressWhenReady]);
   useEffect(() => {
     const press = queuedRef.current;
     if (!ready || press === null) return;
@@ -718,6 +768,17 @@ export function EmbeddableCore({
     return () => window.clearTimeout(handle);
   }, [engaged, source, extraFiles]);
 
+  // What the machine says of a call that did not put a register back, less
+  // the registers the host found the program sharing: in words for the
+  // console, and in rows of four, the register first, for the stack view.
+  const notes = useMemo(
+    () => emu.notes.filter((note) => !sharedRegisters.some((register) => note.includes(` reads x${register}, but `))),
+    [emu.notes, sharedRegisters],
+  );
+  const noteRows = useMemo(
+    () => emu.noteRows.filter((_, i, rows) => !sharedRegisters.includes(rows[i - (i % 4)])),
+    [emu.noteRows, sharedRegisters],
+  );
 
   if (emu.loadError) {
     return (
@@ -780,12 +841,14 @@ export function EmbeddableCore({
         }
         error={emu.error}
         onRun={() => pressWhenReady("run")}
-        onReset={emu.reset}
+        onReset={resetMachine}
         onStep={() => pressWhenReady("step")}
         onStepBack={handleStepBack}
         onRunUntil={pressWhenReady}
         stopReason={emu.stopReason}
-        onCheck={() => pressWhenReady("check")}
+        assembleSaid={emu.assembleSaid}
+        onCheck={pressCheck}
+        checking={checking}
         runStatus={{
           programLoaded: emu.programLoaded,
           isRunning: emu.isRunning,
@@ -823,6 +886,7 @@ export function EmbeddableCore({
               onToggleBreakpoint={emu.toggleBreakpoint}
               assemblyErrors={emu.assemblyErrors}
               lintWarnings={lintWarnings}
+              semicolons={emu.semicolons[0]}
               onCursorChange={setCursor}
               focusRequest={errorFocus}
               followCurrentLine={!emu.isRunning && emu.stepCount > 0}
@@ -860,7 +924,7 @@ export function EmbeddableCore({
             memoryRegions={emu.memoryRegions}
             lineLabel={emu.lineLabel}
             programLines={emu.programLines}
-            noteRows={emu.noteRows}
+            noteRows={noteRows}
             errorCard={emu.errorCard}
             programLoaded={emu.programLoaded}
             running={emu.isRunning}
@@ -870,7 +934,7 @@ export function EmbeddableCore({
           <ConsolePanel
             stdout={emu.stdout}
             stderr={emu.stderr}
-            notes={emu.notes}
+            notes={notes}
             call={emu.hostedMode && <CallCard {...emu} />}
             blocked={emu.blocked}
             exitCode={emu.exitCode}

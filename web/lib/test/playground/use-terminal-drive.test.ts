@@ -8,38 +8,96 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
+import { moved, reads, runs, type Activity, type Move } from "@/lib/emulator/activity";
 import { appendBounded } from "@/lib/emulator/use-emulator";
 import {
   useTerminalDrive,
-  type TerminalDriveMachine,
+  type TerminalDriveMachine as DriveMachine,
 } from "@/lib/playground/use-terminal-drive";
 
+/** The hub as the drive sees it. A test says what happened to the program
+ *  (`isRunning`, `blocked`, `isHalted`, `error`, `programLoaded`), and each of
+ *  them moves the activity as the hub moves it, so no test can put it in a
+ *  state the hub never shows. A program that wants the terminal is running,
+ *  unless the test says that it stands. */
+type TerminalDriveMachine = DriveMachine & {
+  isRunning: boolean;
+  blocked: boolean;
+  programLoaded: boolean;
+};
+
 function makeMachine(overrides: Partial<TerminalDriveMachine> = {}): TerminalDriveMachine {
+  let activity: Activity = "idle";
+  let isHalted = false;
+  let isLoaded = true;
+  let error: string | null = null;
+  let isRaw = false;
   const machine: TerminalDriveMachine = {
     stdout: "",
-    isRunning: false,
-    isHalted: false,
-    blocked: false,
-    programLoaded: true,
-    wantsTerminal: false,
-    error: null,
+    get activity() {
+      return activity;
+    },
+    get isRunning() {
+      return runs(activity);
+    },
+    set isRunning(on) {
+      if (on) activity = moved(activity, "run");
+      else if (runs(activity)) activity = moved(activity, "pause");
+    },
+    get isHalted() {
+      return isHalted;
+    },
+    set isHalted(on) {
+      isHalted = on;
+      if (on) activity = "ended";
+    },
+    get blocked() {
+      return reads(activity);
+    },
+    set blocked(on) {
+      activity = on ? "waiting" : moved(activity, "input");
+    },
+    get programLoaded() {
+      return isLoaded;
+    },
+    set programLoaded(on) {
+      isLoaded = on;
+      if (!on) activity = moved(activity, "replace");
+    },
+    get wantsTerminal() {
+      return isRaw;
+    },
+    set wantsTerminal(on) {
+      isRaw = on;
+      if (on) activity = moved(activity, "run");
+    },
+    stepCount: 0,
+    get error() {
+      return error;
+    },
+    set error(text) {
+      error = text;
+      if (text) activity = "stopped";
+    },
     exitCode: null,
     run: vi.fn(() => {
       machine.isRunning = true;
     }),
     pause: vi.fn(() => {
-      machine.isRunning = false;
+      activity = moved(activity, "pause");
     }),
     reset: vi.fn(),
     clearConsole: vi.fn(),
     pushStdin: vi.fn(),
+    resumeAfterInput: vi.fn(() => {
+      if (activity === "answered") machine.run();
+    }),
     setOutputTap: vi.fn(),
     setSnapshotsPaused: vi.fn(),
     setRealTime: vi.fn(),
     setWindowSize: vi.fn(),
-    ...overrides,
   };
-  return machine;
+  return Object.assign(machine, overrides);
 }
 
 function makeIO() {
@@ -77,9 +135,17 @@ function setup(
   const machineRef = { current: machine };
   const launchModeRef = { current: launchMode };
   const requestPane = vi.fn();
+  let hear: ((by: Move) => void) | null = null;
   const rendered = renderHook(
-    (props: Props) =>
-      useTerminalDrive({ machine: machineRef, ...props, launchModeRef, requestPane }),
+    ({ blocked, ...props }: Props) =>
+      useTerminalDrive({
+        machine: machineRef,
+        ...props,
+        activity: blocked ? "waiting" : machine.activity,
+        onMove: (listener) => void (hear = listener),
+        launchModeRef,
+        requestPane,
+      }),
     {
       initialProps: {
         wantsTerminal: false,
@@ -112,6 +178,10 @@ function setup(
     requestPane,
     rendered,
     update,
+    /** The hub's activity moves by an act of the student. */
+    move: (by: Move) => {
+      act(() => hear?.(by));
+    },
     drive: () => rendered.result.current,
   };
 }
@@ -126,6 +196,7 @@ async function halt(machine: TerminalDriveMachine, session: Promise<number | nul
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe("the blocked -> console jump", () => {
@@ -290,6 +361,39 @@ describe("attaching a session", () => {
       machine.isHalted = true;
       await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledWith(0));
     });
+  });
+
+  it("holds on until the page has heard of its run", async () => {
+    vi.useFakeTimers();
+    const machine = makeMachine({ run: vi.fn() });
+    const h = setup({}, machine);
+    act(() => void h.drive().driveForeground(makeIO() as TerminalProgramIO));
+    await act(() => vi.advanceTimersByTimeAsync(320));
+    expect(machine.run).toHaveBeenCalledTimes(1);
+    expect(h.drive().foregroundLive).toBe(true);
+    // Heard of now, and paused later.
+    machine.isRunning = true;
+    await act(() => vi.advanceTimersByTimeAsync(32));
+    machine.isRunning = false;
+    await act(() => vi.advanceTimersByTimeAsync(32));
+    expect(h.drive().foregroundLive).toBe(false);
+  });
+
+  it("lets go at once of a run that was over before its first look", async () => {
+    vi.useFakeTimers();
+    const machine = makeMachine({ wantsTerminal: true });
+    machine.isRunning = false;
+    const h = setup({ wantsTerminal: true }, machine);
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io as TerminalProgramIO));
+    act(() => h.drive().requestTerminalRun());
+    expect(machine.run).toHaveBeenCalledTimes(1);
+    // The next breakpoint is four instructions on.
+    machine.isRunning = false;
+    machine.stepCount = 4;
+    await act(() => vi.advanceTimersByTimeAsync(32));
+    expect(h.drive().foregroundLive).toBe(false);
+    expect(io.sessionEnded).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a second drive while one owns the pane, and honours a held request after", async () => {
@@ -474,7 +578,7 @@ describe("standing down", () => {
     let exit: number | null = 7;
     await act(async () => {
       machine.error =
-        "memory fault: the program tried to read 0x0000000000000000, which no section covers. The base register (the first one inside the brackets, or a pointer passed to a call) does not hold an address, usually because `ldr xN, label` lost its `=` (it loads the value stored at the label) or a `mov` was written where `ldr xN, =label` was meant";
+        "memory fault: the program tried to read 0x0000000000000000, which no section covers. The first register inside the brackets, or a pointer given to the call, holds no address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a `mov` was written where `ldr xN, =label` was meant";
       exit = await session;
     });
     expect(exit).toBeNull();
@@ -820,6 +924,31 @@ describe("what a raw-mode program wrote before the pane took it", () => {
     await halt(named, session);
   });
 
+  it.each(["paused", "stopped"] as const)("leaves a program that is %s alone, and gives it its setup when it is run again", async (held) => {
+    const stdout = "\x1b[?1000hterminal is 80x24";
+    const machine = makeMachine({ wantsTerminal: true, stdout });
+    machine.run();
+    if (held === "paused") machine.isRunning = false;
+    else machine.error = "paused after 1,000,000 steps";
+    const h = setup({ wantsTerminal: true, stdout }, machine);
+    const io = makeIO();
+    await act(async () => {
+      h.drive().registerTermIO(io as TerminalProgramIO);
+    });
+    expect(io.setForeground).not.toHaveBeenCalled();
+    expect(machine.run).toHaveBeenCalledTimes(1);
+
+    machine.error = null;
+    await act(async () => {
+      h.drive().requestTerminalRun();
+    });
+    expect(machine.run).toHaveBeenCalledTimes(2);
+    expect(io.write.mock.calls[0]).toEqual([stdout]);
+    machine.isRunning = false;
+    machine.isHalted = true;
+    await waitFor(() => expect(io.sessionEnded).toHaveBeenCalledTimes(1), { timeout: 2000 });
+  });
+
   it("replays nothing into a pane that remounts during a session it already took over", async () => {
     // A crossing into the phone layout remounts the pane mid-session: the
     // self-attach comes again, but the run's setup already went to the pane.
@@ -925,6 +1054,62 @@ describe("what a raw-mode program wrote before the pane took it", () => {
       machine.isHalted = true;
       await waitFor(() => expect(io.sessionEnded).toHaveBeenCalled());
     });
+  });
+
+  /** A raw-mode program that drew in the pane and stands now, as at a breakpoint. */
+  async function drew(...texts: string[]) {
+    vi.useFakeTimers();
+    const machine = makeMachine({ wantsTerminal: true, stdout: "\x1b[?1000hA" });
+    const h = setup({ wantsTerminal: true, stdout: machine.stdout }, machine);
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io as TerminalProgramIO));
+    for (const text of texts) vi.mocked(machine.setOutputTap).mock.calls[0][0]!(text);
+    machine.isRunning = false;
+    await act(() => vi.advanceTimersByTimeAsync(64));
+    expect(io.sessionEnded).toHaveBeenCalledTimes(1);
+    /** Goes on by run, and gives what the clean pane is written first. */
+    const goOn = async () => {
+      io.write.mockClear();
+      // The page hears of the run a render after the listener does.
+      h.move("run");
+      machine.isRunning = true;
+      await act(() => vi.advanceTimersByTimeAsync(320));
+      return io.write.mock.calls.map(([text]) => text);
+    };
+    return { machine, h, io, goOn };
+  }
+
+  it("shows the whole picture again when the program goes on, and asks the terminal nothing twice", async () => {
+    const { machine, h, io, goOn } = await drew("B\x1b[6n", "\x1b[2;1HC\x1b[>0c");
+    // Single steps write to the console, which hides it.
+    machine.stdout += "D";
+    // Nor does a step over that shows nothing take them.
+    h.move("run");
+    machine.stepCount = 4;
+    io.write.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(64));
+    expect([io.write.mock.calls, h.drive().foregroundLive]).toEqual([[], false]);
+    expect(await goOn()).toEqual(["\x1b[?1000hAB\x1b[2;1HCD"]);
+    expect(io.clear).toHaveBeenCalledTimes(2);
+    // The hub starts the runs that it tells of.
+    expect(machine.run).not.toHaveBeenCalled();
+  });
+
+  it("shows no picture of another moment once a save took its place", async () => {
+    const { machine, h, io, goOn } = await drew("B");
+    h.move("replace");
+    machine.stdout = "\x1b[?1000h";
+    expect(await goOn()).toEqual([]);
+    expect(io.clear).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last screens of a long game, from the start of a control sequence", async () => {
+    const frame = `\x1b[H${"#".repeat(1_000)}`;
+    const { goOn } = await drew(...Array.from({ length: 1_000 }, () => frame));
+    const [picture] = await goOn();
+    expect(picture.length).toBeGreaterThan(200 * 1_024);
+    expect(picture.length).toBeLessThan(600 * 1_024);
+    expect(picture.startsWith(frame)).toBe(true);
   });
 
   it("leaves a ./name program's screen alone when it turns raw mid-run", async () => {

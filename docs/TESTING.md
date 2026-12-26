@@ -74,13 +74,25 @@ A few suites are worth knowing by name:
   in `emulator/tests/error-parity/` has the program and what the course server
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
+- `common_mistakes`: 126 slips, one at a time, in one small program that works:
+  a misspelled name, a missing comma, a number that does not fit.
+  `emulator/tests/common-mistakes.txt` has what a student reads for each: the
+  word that is marked, what is wrong, the fix when it is certain, and the
+  server's words where they are known. Each fix, put in the marked word's
+  place, must build. A second test starts from the programs the site ships and
+  makes one slip in a line: a character left out, typed twice, swapped with the
+  next or with its neighbour on the keyboard, a blank, a mark or an operand too
+  many or too few, another width, capitals. It puts in the
+  fix, or the one name of a "Did you mean", and with a fix the program must run
+  like the one it started from. No other advice is followed. The
+  suite takes a sample; this takes every slip on every line, in some minutes:
+  `cargo test --release --test common_mistakes -- --ignored --nocapture`.
 - `operand_shapes`: which registers and numbers each instruction takes. The
-  4,634 lines in `emulator/tests/operand-shapes.txt` are grouped under the
+  8,103 lines in `emulator/tests/operand-shapes.txt` are grouped under the
   answer GNU `as` 2.42 gives each one. A line it builds must build here, and a
-  line it refuses must be refused here in the same words, with one line of
-  advice under them. An instruction the advice says to write must build too,
-  and following the advice must give the value the refused line meant without
-  writing over a register the line names. The file is written from the
+  line it refuses must be refused here, in the same words or with the advice
+  alone, never in other words. The advice gives no line to write; a word it
+  gives in place of another must build. The file is written from the
   assembler's output, never by hand.
 - `gnu_spellings`: the less common ways to write an instruction, such as
   `bics`, `mov x0, x1, lsl 2`, `fmov d0, .5` or a shift amount that is a
@@ -104,6 +116,12 @@ A few suites are worth knowing by name:
   programs of two to six names, in one file or two, some with their lines in
   m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
   refusal. A script wrote both, and the file is never edited by hand.
+- `semicolons`: which lines the page warns of for a text after a `;`.
+  `emulator/tests/semicolons.txt` has 193 short programs with whether GNU `as`
+  finds something other than blanks, a comment or another `;` after a `;` of
+  what GNU m4 writes. A script wrote it from the tools' answers, and the file
+  is never edited by hand. The suite also bounds the time a source of half a
+  megabyte takes.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the
@@ -118,9 +136,10 @@ A few suites are worth knowing by name:
   disassembler. `any_source` (`emulator/tests/any_source.rs`) sends 4,000
   sources up to the editor's 1 MiB cap, a quarter random bytes and the rest
   lines built from the assembler's mnemonics, directives, and library names,
-  through the lint, both assemblers, and the loader. An error, a fault, or a
-  halt passes; a panic fails and names the seed and the case. The seed is
-  fixed, so a rerun repeats every case in order:
+  through the lint, both assemblers, the loader, and the message a refusal
+  becomes; then it gives every instruction each kind of operand, and none, in
+  each place. An error, a fault, or a halt passes; a panic fails and names the
+  seed and the case. The seed is fixed, so a rerun repeats every case in order:
   `cargo test --manifest-path emulator/Cargo.toml --test any_word`.
 
 On Windows, if a debug test build fails with
@@ -168,14 +187,15 @@ assembler, the executor, or an example.
 
 ## Compare with the course server
 
-On request only, not part of CI. `scripts/parity-sweep.js` runs the programs
-the site ships (the examples, the lesson and exercise starters, the reference
-and pitfall programs, the home page's program, and the two starters in
-[authoring-content.md](authoring-content.md)) in the emulator and with
-the course toolchain (`m4`, then `gcc`) on the course server, and compares the
-output, the exit code, and the files written, byte for byte. The server half
-needs key-based ssh access to that server. Without it, run the emulator half
-alone:
+`scripts/parity-sweep.js` runs the programs the site ships (the examples, the
+lesson programs, the exercise starters and their reference answers, the
+reference, pitfall, and calling-convention programs, the home page's program,
+and the two starters in [authoring-content.md](authoring-content.md)) in the
+emulator and with the course toolchain (`m4`, then `gcc`) on the course server,
+and compares the output, the exit code, and the files written, byte for byte.
+It runs on request, because the server half needs ssh access to that server
+with a key, and `PARITY_HOST` set to your login there (`user@host`). Without
+it, run the emulator half alone:
 
 ```bash
 node scripts/parity-sweep.js --playground-only
@@ -184,40 +204,106 @@ node scripts/parity-sweep.js --playground-only
 It writes the programs and each side's results under
 `aarch64-playground-parity` in the OS temp folder, or under `PARITY_SCRATCH`
 if you set it, never in the repository. A run with both halves also writes a
-`report.md` there with one row per program.
+`report.md` there with one row per program. On the server it runs one program
+at a time, with a limit on its time and on the size of what it writes, and
+pauses after each. The 714 programs take about six minutes.
 
-What the comparisons with the course server found, read on 2026-11-23:
+The run on the server is one connection and one new folder in your home there,
+and the runner takes that folder away itself when it ends. It also ends, within
+about 30 seconds, when the connection goes: on Ctrl+C, a closed terminal, or a
+lost network. The script then looks once whether the folder is gone, and
+when it cannot see that, its last line names the folder to remove. Only a
+runner that is killed outright or a server that restarts can leave it behind.
+`web/lib/test/content/parity-runner.test.ts` holds the runner to this with a
+stand-in for ssh, for a run stopped with Ctrl+C, a connection that closes, and
+a runner that is killed. No test covers a network that goes silent while the
+connection stays open; that was tried by hand. The test gives each run a home
+with nothing to lose and shuts it off from the rest of the machine, which takes
+Linux and root, so CI runs it and a test run on your machine skips it.
+`parity-sweep.test.ts` beside it holds that what a full disk leaves on the
+server, an empty file, never counts as a result.
 
-- **The site's programs.** The sweep covers 622: 30 examples, 76 lesson
+Two runs are the same when they print the same, end the same way, and write the
+same files. What a program writes to its error output is not compared.
+
+- **A crash** is the same only when it is the same fault: the playground's
+  message has to stand for the signal that ended the program on the server.
+- **A program the assembler refuses** is the same only when the server refuses
+  it in the words the playground's message starts with.
+- **A program that never ends** cannot be compared to its end: the playground
+  stops it at a number of steps, and the server's run at 10 seconds. That proves
+  only that neither ended, so it counts as the same for one program alone,
+  whose endless loop is its lesson. `ENDLESS` in the script names it by the hash
+  of its text, so a change to it needs its new hash there. For any other it is a
+  difference.
+
+An example that waits for a person gets a session that comes out the same every
+time (`SESSIONS` in the script). `calc` and `two-sum` run their console face,
+and `dsav` a typed session through all its modules. `deadzone` and `snake` run
+on a terminal with a key for each frame, `snake` in its menu only, because a
+game takes its luck from the kernel. `flappy` draws 240 ticks of its autopilot
+from a fixed seed.
+
+A program that differs for a reason the README lists is named in the script
+with that entry (`LISTED`). When gcc on the server refuses it, it is also built
+the way the entry says, such as with `-lm`, and has to run the same after that.
+
+### The server record
+
+`node scripts/parity-sweep.js --record` does the same and writes
+`scripts/server-record.json`: the day, the server's tool versions, and one line
+for each program with a hash of its files, arguments, and input, and the
+verdict, which is `same`, `differs`, or `not yet read`. A difference the README
+lists carries the title of its entry, and an example with a session says how it
+was run. A reference program or a pitfall is named by its place in its list, so
+when one is added or taken out, the lines after it change their names and keep
+the rest.
+
+`node scripts/parity-sweep.js --check` holds that file to the tree, in about a
+second, with no server. CI runs it on every pull request into `main`. It fails
+for a program with no line, for a line whose program is gone, for a program
+whose files, arguments, or input changed since, and for one that differs without
+an entry in the README's list. A record that is missing, broken, or empty
+fails, and so does a kind of program the script finds none of. The hash is of
+the programs and not of the emulator, so a change to the emulator alone does
+not ask for a new reading. A program not yet read passes only while the version
+in the root `package.json` is a pre-release, such as `2.11.0-rc.1`.
+[Releasing](DEPLOY.md#releasing) says when to write the record again.
+
+### What the comparisons found
+
+The site's programs were read on the server on 2026-12-25. The other counts are
+from 2026-12-26, against answers recorded earlier:
+
+- **The site's programs.** The sweep covers 714: 30 examples, 78 lesson
   programs, 71 exercise programs (68 starters and the programs of 3 frame
-  exercises), 370 reference programs, 72 pitfalls, the home page's program,
-  and the two starters in
-  [authoring-content.md](authoring-content.md). The exercises' hidden
-  solutions and the guide's programs are not in it. 621 of the 622 were run
-  on the server on 2026-11-06. Here, 616 of those give the same output, exit
-  code, and written files, byte for byte, or both sides refuse to build them.
-  One terminal game builds on both sides and is not compared. The other 4
-  differ, each for a reason the README's list gives: the math functions, a
-  `_start` program, an unfinished exercise starter that prints registers it
-  never set, and an example whose files define the same names, which GNU m4
-  cannot read as one pasted file. The newest example, flappy, has not been
-  run on the server yet.
+  exercises), the 68 reference answers, 385 reference programs, 72 pitfalls,
+  the calling-convention guide's 7 programs, the home page's program, and the
+  two starters in [authoring-content.md](authoring-content.md). 710 give the
+  same output, exit code, and written files, byte for byte, or both sides
+  refuse to build them. The other 4 differ, each for a reason the README's list
+  gives: the math functions (`calc`), a `_start` program (`snake`), an example
+  whose files define the same names, which GNU m4 cannot read as one pasted file
+  (`dsav`), and an unfinished exercise starter that prints registers it never
+  set. Built the way the README says, the three examples run the same too.
 - **C programs.** `c_corpus` holds 101 programs compiled by gcc on the
   server, at three optimization levels. 98 print the server's output and exit
   with its code at every level; the other 3 crash on purpose and must stop
   with the playground's own fault message.
 - **Error messages.** `error_parity` holds 15 common mistakes with the
-  server's own error on record.
+  server's own error on record, and `common_mistakes` 78 with GNU `m4`, `as`
+  and `ld`'s.
 - **Vector instructions.** Each of the 2,208 Advanced SIMD forms in
   `emulator/tests/simd-inventory.txt` assembles to the word GNU `as` gives on
-  the server, and the results match the server's in all 6,618 recorded cases
+  the server, and the results match the server's in all 6,615 recorded cases
   in `simd-behaviour.txt`.
 - **Recorded runs.** 2,224 server runs of programs written for course-style
   exercises, picked because an earlier version of the playground and the
-  server disagreed on them, kept outside the repository. 919 now agree: the
+  server disagreed on them, kept outside the repository. 1,169 now agree: the
   same kind of result (refused when building, refused when linking, crashed,
   ran out of time, or finished) and, for a run that finished, the same output
-  and exit code. Most of the rest come from the differences the README lists.
+  and exit code. Most of the others come from the differences the README lists.
+  The largest group, 559 runs, is code in `.data`.
 
 The README's [Known differences from the course server](../README.md#known-differences-from-the-course-server)
 lists those differences, each with what to write instead.
@@ -301,9 +387,9 @@ npm run smoke:browser
 `integration`, and weekly. Its jobs start together, and each one first checks
 which files changed (`.github/scripts/classify-changes.js`). On a pull request
 a job with nothing to check skips its steps and passes. A pull request into
-`main` always builds the site and runs the feature checks on that build,
-whatever it changes. Beyond that, a docs change runs nothing, except the two
-docs the tests read. `docs/authoring-content.md` runs
+`main` always builds the site, runs the feature checks on that build, and
+checks the server record, whatever it changes. Beyond that, a docs change runs
+nothing, except the two docs the tests read. `docs/authoring-content.md` runs
 `wasm`, `corpus`, `web-build`, and `web-test`, and
 `docs/instruction-reference.md` runs those four and `rust`. A lesson or
 example change skips lint and typecheck, and a change under `emulator/tests/`
@@ -353,6 +439,10 @@ request open runs no tests.
   change that runs the build runs the smoke too. The smoke stays on its last
   page for 13 seconds after the file of the editor's worker was last asked for
   or answered, because the page reports a worker that failed only after 10.
+- `server-record`: on a pull request into `main` only,
+  `node scripts/parity-sweep.js --check`, which holds
+  [the server record](#the-server-record) to the programs in the tree and to
+  the README's list. It needs no server.
 - `features`: on a pull request into `main` only, every
   [feature check](CONTRIBUTING.md#feature-checks) in Chromium, WebKit, and
   Firefox. It starts when `web-build` is done and opens the build that job

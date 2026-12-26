@@ -54,9 +54,14 @@ const ROUTES = [
     // tab's program: 216,730 B locally with all of it. Raised 150 B
     // (2026-12-24) for the seams that let the playground put two tabs' writes
     // together and tell when an example is all gone: 216,893 B locally.
-    // Raised 185 B (2026-12-24) for the files a snapshot carries, putting them
-    // back after an assemble, and the notice for a full store: 217,078 B locally.
-    limit: 217_276,
+    // Raised 870 B (2026-12-25) for the table of what the machine is doing,
+    // input that comes while a program runs and a bookmark restored in one run:
+    // 216,982 -> 217,852 B locally. Raised 50 B more for the same (2026-12-25):
+    // CI's build grew by more, 217.05 -> 217.97 kB. Raised 249 B (2026-12-25)
+    // for the warning about a text after a `;`: 217,852 -> 218,101 B locally.
+    // Raised 253 B (2026-12-25) for a check that ends when its program changes:
+    // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI.
+    limit: 218_513,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -74,9 +79,15 @@ const ROUTES = [
     // above: 230,902 B locally with all of it. Raised 160 B (2026-12-24) for
     // the same seams as above: 231,065 B locally. Raised 80 B (2026-12-24) for
     // the one place that ends a line at its comment and a watch's size after
-    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 207 B (2026-12-24) for the
-    // same files and notice as above: 231,065 -> 231,272 B locally.
-    limit: 231_493,
+    // `.fill`: 228.73 -> 228.81 kB in CI. Raised 1,424 B (2026-12-24) for the
+    // code that puts two tabs' writes together, which now comes with the page
+    // and not after it (1,204 B less then), to name its first write too:
+    // 231,075 -> 232,499 B locally, and 232,527 B with both. Raised 870 B
+    // (2026-12-25) for the same three as above: 232,527 -> 233,397 B locally.
+    // Raised 261 B (2026-12-25) for the same warning as above: 233,397 ->
+    // 233,658 B locally. Raised 240 B (2026-12-25) for the end of a check, as
+    // above: 233,658 -> 233,898 B locally, 233.63 -> 233.87 kB in CI.
+    limit: 234_081,
   },
 ];
 

@@ -11,7 +11,17 @@ import type { EmulatorState } from "@/lib/emulator/use-emulator";
  * let a suite pass on a branch the real hub never takes.
  */
 export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
+  // The hub reads isRunning and blocked off its activity; here a test says
+  // those, and the activity is the one that goes with them.
+  const activity: EmulatorState["activity"] = overrides.isRunning
+    ? "running"
+    : overrides.blocked
+      ? "waiting"
+      : overrides.isHalted
+        ? "ended"
+        : "idle";
   return {
+    activity,
     isLoaded: true,
     loadError: null,
     registers: Array(31).fill("0x0000000000000000") as string[],
@@ -69,7 +79,10 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     deleteState: vi.fn(),
     run: vi.fn(async () => null),
     runUntil: vi.fn(async () => null),
+    onMove: vi.fn(),
     stopReason: null,
+    semicolons: [],
+    assembleSaid: null,
     pause: vi.fn(),
     reset: vi.fn(),
     toggleBreakpoint: vi.fn(),

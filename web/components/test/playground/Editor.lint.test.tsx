@@ -67,7 +67,12 @@ const fake = vi.hoisted(() => {
     MarkerSeverity: { Warning: 4 },
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
     KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    Range: class {},
+    Range: class {
+      args: number[];
+      constructor(...args: number[]) {
+        this.args = args;
+      }
+    },
   };
   return {
     state,
@@ -185,6 +190,58 @@ describe("Editor lint markers", () => {
         expect.objectContaining({ startLineNumber: 2, endColumn: 12, message: "x0 is never read" }),
       ]),
     );
+  });
+
+  it("marks a text after a `;` as a warning, and no longer once its line is mended", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "main: nop ; one // two\n  nop ; three";
+    const marks = [{ line: 1, column: 11, end: 16 }, { line: 2, column: 7, end: 14 }];
+    const props = { ...base, lintWarnings: [], semicolons: { file: null, text: value, marks } };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const mark = (startLineNumber: number, startColumn: number, endColumn: number) => ({
+      severity: 4,
+      message: "The text after `;` is only a comment here, but code to the server. Write the comment with `//`.",
+      startLineNumber,
+      startColumn,
+      endLineNumber: startLineNumber,
+      endColumn,
+    });
+    const shown = () => expect(fake.monaco.editor.setModelMarkers);
+    // The marks are there once Monaco is.
+    await waitFor(() => shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(1, 11, 16), mark(2, 7, 14)]));
+    rerender(<Editor {...props} value={"new:\nmain: nop // one // two\n  nop ; three"} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(3, 7, 14)]);
+    // The next assemble found none.
+    rerender(<Editor {...props} value={value} semicolons={undefined} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", []);
+  });
+
+  it("puts the error first where the `;` is the word at fault", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "add w0, w0; w2\nnop ; one";
+    const marks = [{ line: 1, column: 11, end: 15 }, { line: 2, column: 5, end: 10 }];
+    // The mistake counts its line in all files, the error in this one.
+    const mistake = { line: 7, column: 11, length: 1, what: "A `;` ends the statement: a comma goes there." };
+    const props = { ...base, semicolons: { file: "sum.s", text: value, marks }, assemblyErrors: [{ line: 1, message: mistake.what, mistake }] };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const markers = () =>
+      fake.monaco.editor.setModelMarkers.mock.calls
+        .findLast(([, owner]) => owner === "semicolon")?.[2]
+        .map((mark: { startLineNumber: number; startColumn: number }) => [mark.startLineNumber, mark.startColumn]);
+    // Monaco shows a marker's card above the error's, so the text after this `;` has none.
+    await waitFor(() => expect(markers()).toEqual([[2, 5]]));
+    const drawn = () =>
+      (fake.editor.deltaDecorations.mock.calls.at(-1)![1] as unknown as {
+        range: { args: number[] };
+        options: { className: string; hoverMessage: { value: string } };
+      }[]).map(({ range, options }) => [options.className, ...range.args, options.hoverMessage.value.slice(0, 18)]);
+    // The `;` itself is left to the error.
+    expect(drawn()).toEqual([["squiggly-warning", 1, 12, 1, 15, "The text after `;`"]]);
+    // It moves with its line, as the markers do, and is gone once that is mended.
+    rerender(<Editor {...props} value={`ret\n${value}`} />);
+    expect([markers(), drawn()]).toEqual([[[3, 5]], [["squiggly-warning", 2, 12, 2, 15, "The text after `;`"]]]);
+    rerender(<Editor {...props} value={value.replace("; w2", ", w2")} />);
+    expect([markers(), drawn()]).toEqual([[[2, 5]], []]);
   });
 
   it("words a frame check finding into a warning on its line", async () => {
@@ -335,6 +392,20 @@ describe("Editor before Monaco has loaded", () => {
     expect(fake.editor.focus).toHaveBeenCalledTimes(1);
     const painted = fake.editor.deltaDecorations.mock.calls.at(-1)![1];
     expect(painted.filter((d) => d.options.className === "error-line-highlight")).toHaveLength(1);
+  });
+
+  it("underlines the word at fault, and only the line when there is no word", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const mistake = { line: 2, column: 9, length: 3, what: "There is no instruction called `mvo`." };
+    const errors = [{ line: 2, message: mistake.what, mistake }];
+    const { rerender } = render(<Editor {...base} assemblyErrors={errors} />);
+    const marks = () => fake.editor.deltaDecorations.mock.calls.at(-1)![1].map((d) => d.options.className);
+    await waitFor(() => expect(marks()).toEqual(["error-line-highlight", "squiggly-error"]));
+    const word = fake.editor.deltaDecorations.mock.calls.at(-1)![1][1] as unknown as { range: object };
+    expect(word.range).toMatchObject({ args: [2, 9, 2, 12] });
+
+    rerender(<Editor {...base} assemblyErrors={[{ line: 2, message: "memory fault" }]} />);
+    expect(marks()).toEqual(["error-line-highlight"]);
   });
 
   // The touch editor's rule: a remount never steals the focus.

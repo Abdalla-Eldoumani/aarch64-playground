@@ -503,18 +503,19 @@ describe("the error line under the run row", () => {
   }
 
   it("leads a one-file error with its line, under a hint that fits it", async () => {
-    const text = await mountWithError("expected a register here, got `3`", 4);
-    expect(text).toContain("line 4: expected a register here, got 3");
-    expect(text).toContain("registers only");
+    const text = await mountWithError("sp is 0x7fffffe8, which is not a multiple of 16\nBus error", 4);
+    expect(text).toContain("line 4: sp is 0x7fffffe8, which is not a multiple of 16");
+    expect(text).toContain("The line to change is the last one above this stop that moved sp");
   });
 
   it("names the files of a label defined twice", async () => {
     seedFiles();
     const text = await mountWithError(
-      "symbol `main' is already defined\n`main:` first appears on line 3: give this one a different name",
+      "`main` first appears on main.asm line 3: give this one another name\nsymbol `main' is already defined",
       UTIL_COMBINED_LINE,
     );
-    expect(text).toContain("util.s line 3: symbol `main' is already defined");
+    expect(text).toContain("util.s line 3: main first appears on");
+    expect(text).toContain("symbol `main' is already defined");
     expect(text).toContain("first appears on main.asm line 3");
   });
 });

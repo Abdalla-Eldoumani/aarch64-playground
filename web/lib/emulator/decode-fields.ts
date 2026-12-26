@@ -521,9 +521,11 @@ export function decodeFields(word: number): DecodedWord {
     const fixed = bits(w, 21, 21) === 0;
     const rmode = bits(w, 20, 19);
     const opcode = bits(w, 18, 16);
-    // scvtf and ucvtf read a general register and write an FP one; every
-    // other row of the class goes the other way.
-    const toFp = opcode === 0b010 || opcode === 0b011;
+    // scvtf, ucvtf and one fmov read a general register and write an FP one;
+    // every other row of the class goes the other way.
+    const toFp = opcode === 0b010 || opcode === 0b011 || opcode === 0b111;
+    // ftype 10 is the fmov to or from a vector's high half.
+    const fpName = (index: number) => (ftype === 0b10 ? `v${index}.d[1]` : freg(ftype, index));
     const tail: FieldSpec = fixed
       ? {
           label: "scale",
@@ -561,14 +563,14 @@ export function decodeFields(word: number): DecodedWord {
           hi: 9,
           lo: 5,
           kind: "register",
-          meaning: (x) => (toFp ? xreg(sf, bits(x, 9, 5)) : freg(ftype, bits(x, 9, 5))),
+          meaning: (x) => (toFp ? xreg(sf, bits(x, 9, 5)) : fpName(bits(x, 9, 5))),
         },
         {
           label: "Rd",
           hi: 4,
           lo: 0,
           kind: "register",
-          meaning: (x) => (toFp ? freg(ftype, bits(x, 4, 0)) : xreg(sf, bits(x, 4, 0))),
+          meaning: (x) => (toFp ? fpName(bits(x, 4, 0)) : xreg(sf, bits(x, 4, 0))),
         },
       ],
       "Rd",

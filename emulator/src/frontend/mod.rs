@@ -18,3 +18,4 @@ pub mod names;
 pub mod parser;
 pub mod pipeline;
 pub mod sections;
+pub mod semicolons;

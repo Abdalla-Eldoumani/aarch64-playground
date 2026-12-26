@@ -150,6 +150,32 @@ export async function underlined(page) {
 export const links = (page) => page.locator(".monaco-editor .detected-link").allInnerTexts();
 /** The lines marked as not building. */
 export const badLines = (page) => marked(page, ".error-line-highlight");
+/** The word underlined as the one that is wrong, or null. */
+export async function wrongWord(page) {
+  if (await touch(page)) return page.evaluate(() => document.querySelector("pre[aria-hidden] .squiggly-error")?.textContent ?? null);
+  return (await under(page, "error"))[0] ?? null;
+}
+/** The texts with a warning's wavy line under them, from the top. */
+export const warned = (page) => under(page, "warning");
+async function under(page, kind) {
+  return page.evaluate((kind) => [...document.querySelectorAll(`.monaco-editor .squiggly-${kind}`)].map((line) => line.getBoundingClientRect()).sort((a, b) => a.top - b.top).map((mark) => {
+    // The mark is a box of its own over the code: the letters inside it are the word.
+    const row = [...document.querySelectorAll(".monaco-editor .view-line")].find((l) => Math.abs(l.getBoundingClientRect().top - mark.top) < 6);
+    const letters = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    let word = "";
+    for (let node = letters.nextNode(); node; node = letters.nextNode()) {
+      for (let i = 0; i < node.length; i++) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const box = range.getBoundingClientRect();
+        const middle = (box.left + box.right) / 2;
+        if (middle > mark.left && middle < mark.right) word += node.data[i];
+      }
+    }
+    return word.replace(/\u00a0/g, " ");
+  }), kind);
+}
 /** The words of the note that opens over a word on a line. */
 export async function hoverText(page, line, word) {
   await caretOn(page, line);
@@ -202,6 +228,12 @@ export async function view(page, name) {
   // A part is fetched the first time it is opened.
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
+}
+/** The name of the part in front, beside the code or on a phone's screen. */
+export async function inFront(page) {
+  if (!(await isPhone(page))) return low((await page.getByRole("tablist", named("debug view")).getByRole("tab", { selected: true }).innerText()).split(",")[0]);
+  const list = page.locator("#phone-panel").getByRole("combobox", named("choose a view"));
+  return (await list.isVisible()) ? low(await list.innerText()) : phoneView(page);
 }
 /** An x register's value as the register list shows it, whatever base it is written in. */
 export async function register(page, name) {
@@ -786,6 +818,11 @@ export async function frameOutput(box) {
   if (await tab.isVisible()) await tab.click();
   return box.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first().evaluate((el) => (el.firstElementChild?.tagName === "SPAN" ? el.firstElementChild.textContent : ""));
 }
+/** Everything a frame's console says, the site's own words included. */
+export async function frameConsole(box) {
+  await frameOutput(box);
+  return box.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first().innerText();
+}
 /** Runs an instruction's example, or one of a pitfall's two programs ("broken" or "fixed"), on the
  *  page it is written on, and returns its frame. */
 export async function runExample(page, name) {
@@ -840,6 +877,17 @@ export async function frameType(box, line, text) {
 /** What the page says about the last check of an exercise. */
 export async function verdict(page) {
   return (await page.locator("main [role=status]").allInnerTexts()).join(" ").replace(/\s+/g, " ");
+}
+/** Waits until a frame has its editor, which comes a while after the frame answers to a press. */
+export const frameEditor = (box) => box.locator(".monaco-editor .view-line, textarea[aria-label='assembly source' i]").first().waitFor({ state: "attached", timeout: 20000 });
+/** Whether a frame's check button says that a check is under way. */
+export async function frameChecking(box) {
+  return (await box.getByRole("button", named("check")).getAttribute("aria-busy")) === "true";
+}
+/** Scrolls a page to its top: with the key, or on a phone by a script, since Safari's engine takes no finger here. */
+export async function toTop(page) {
+  if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) await page.evaluate(() => scrollTo(0, 0));
+  else await page.keyboard.press("Home");
 }
 /** Whether the list of exercises marks one as solved. */
 export async function solved(page, slug) {

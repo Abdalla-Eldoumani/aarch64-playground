@@ -162,7 +162,7 @@ fn a_broken_equate_reports_its_own_line_and_cause() {
 
     let src = ".text\nmain:\nsize = (1 + 2\nmov x0, 1\nret\n";
     let msg = assemble_err(src);
-    assert!(msg.contains("expected closing paren"), "message was: {msg}");
+    assert!(msg.contains("a `)` is missing"), "message was: {msg}");
 }
 
 #[test]
@@ -342,11 +342,8 @@ fn a_typod_macro_name_in_an_operand_names_the_symbol() {
     let msg = assemble_err(src);
     assert!(msg.contains("SZIE"), "message was: {msg}");
     assert!(msg.contains("line 5"), "message was: {msg}");
-    // The web layer picks its undefined-symbol teaching block off this
-    // wording, and the terminal pane never runs that layer, so the
-    // emulator has to carry the wording itself.
     assert!(
-        msg.contains("is not defined anywhere in this program"),
+        msg.contains("There is no `SZIE` in this program"),
         "message was: {msg}"
     );
     // A missing number keeps its own diagnosis on the same path.
@@ -356,7 +353,7 @@ main:
 mov x0, #(5 + )
 ret
 ");
-    assert!(msg.contains("unexpected `)` in this expression"), "message was: {msg}");
+    assert!(msg.contains("`)` stands where a number goes"), "message was: {msg}");
 }
 
 /// GNU as wants a comma after the name ("expected comma after \"FOO\"").
@@ -364,7 +361,7 @@ ret
 fn equ_and_set_without_a_comma_name_the_form() {
     for directive in [".equ", ".set"] {
         let msg = assemble_err(&format!("{directive} FOO 5\n.text\n.global main\nmain:\nret\n"));
-        assert!(msg.contains(&format!("{directive} NAME, expression")), "message was: {msg}");
+        assert!(msg.contains(&format!("as in `{directive} FOO, 8`")), "message was: {msg}");
         assert!(msg.contains("line 1"), "message was: {msg}");
     }
 }
@@ -446,7 +443,7 @@ ret
 main:
 ret
 ");
-    assert!(msg.contains("after the closing"), "message was: {msg}");
+    assert!(msg.contains("is over at its `)`"), "message was: {msg}");
 }
 
 #[test]
@@ -536,7 +533,7 @@ main:
 ret
 ");
     assert!(msg.contains("string literal"), "message was: {msg}");
-    assert!(msg.contains(".asciz"), "message was: {msg}");
+    assert!(msg.contains("text goes under `.string`"), "message was: {msg}");
     assert!(!msg.contains("StringLit"), "message was: {msg}");
 }
 
@@ -1064,9 +1061,9 @@ fn an_error_a_warning_and_the_line_map_have_the_editors_line_below_a_macro() {
             ("mov x0, nosuch", 1, "nosuch"),
             ("lsl x0, x0, 99", 1, "99"),
             ("nop\n.bogus 4", 2, ".bogus"),
-            (".word 1,,2", 1, "empty value"),
+            (".word 1,,2", 1, "between two of the commas"),
             ("nop\nmov x0, 10/N\nN = 0", 2, "division by zero"),
-            ("nop\nmain: ret", 2, "`main:` first appears on line 6:"),
+            ("nop\nmain: ret", 2, "`main` first appears on line 6,"),
             ("nop\nifelse(1, 1, nop)", 2, "ifelse"),
             ("nop\ninclude(`x.s')", 2, "include"),
             ("ret\n# 1 \"helper.s\"\nhelp: three(1, 2)\nb nowhere", 4, "nowhere"),

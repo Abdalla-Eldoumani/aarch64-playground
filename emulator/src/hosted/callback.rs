@@ -10,6 +10,7 @@
 
 use crate::errors::EmuError;
 use crate::hosted::{HostContext, HostOutcome};
+use crate::memory::Memory;
 
 /// The in-flight calls, innermost last (a comparator may itself sort), and
 /// the address of the stub being dispatched, which is where a comparator
@@ -28,7 +29,7 @@ impl CallbackState {
 
     /// The bytes a step-back frame copies of the calls in flight.
     pub fn copied_bytes(&self) -> usize {
-        self.jobs.len() * std::mem::size_of::<Job>()
+        self.jobs.iter().map(|job| std::mem::size_of::<Job>() + job.took.len()).sum()
     }
 }
 
@@ -38,9 +39,10 @@ enum Kind {
     Search,
 }
 
-/// One qsort or bsearch in progress. `lo..hi` is the range still being
-/// searched: the insertion point for element `next` when sorting, the
-/// candidates for `key` when searching.
+/// One qsort or bsearch in progress. Searching, `lo..hi` holds the
+/// candidates for `key`. Sorting, its two halves are sorted and being merged:
+/// `took` says of each element merged so far whether it came from the right
+/// half, and `right` counts those that did.
 #[derive(Debug, Clone)]
 struct Job {
     kind: Kind,
@@ -50,14 +52,37 @@ struct Job {
     compare: u64,
     key: u64,
     caller: u64,
-    next: u64,
     lo: u64,
     hi: u64,
+    right: u64,
+    took: Vec<bool>,
 }
 
 impl Job {
     fn mid(&self) -> u64 {
         self.lo + (self.hi - self.lo) / 2
+    }
+
+    fn slot(&self, index: u64) -> u64 {
+        self.base.wrapping_add(index.wrapping_mul(self.size))
+    }
+
+    /// The range to merge once `lo..hi` is sorted. As in glibc, the left half
+    /// of the array is sorted, then the right, then the two are merged, and
+    /// each half the same way.
+    fn next_merge(&self) -> (u64, u64) {
+        let sorted = |lo, hi| hi - lo < 2 || hi < self.hi || (hi == self.hi && lo >= self.lo);
+        let (mut lo, mut hi) = (0, self.count);
+        loop {
+            let mid = lo + (hi - lo) / 2;
+            if !sorted(lo, mid) {
+                hi = mid;
+            } else if !sorted(mid, hi) {
+                lo = mid;
+            } else {
+                return (lo, hi);
+            }
+        }
     }
 }
 
@@ -87,27 +112,22 @@ fn finish(ctx: &mut HostContext<'_>, result: u64) -> HostOutcome {
     HostOutcome::Continue
 }
 
-/// qsort(base, count, size, compare). A binary insertion sort: each
-/// element is placed by a binary search over the sorted run before it, so
-/// the comparator runs about n log n times. Equal elements keep their
-/// order, which C allows but does not promise.
-// The moves are O(n^2) bytes, charged as bulk work; a merge sort would
-// need a scratch buffer in guest memory, worth it only for arrays far past
-// what a course program sorts.
+/// qsort(base, count, size, compare). glibc's merge sort, comparison by
+/// comparison: the comparator gets the same two elements at each call as on
+/// the servers, so one that prints, or returns only 1 or 0, does the same here.
+// shortcut: elements of more than 32 bytes glibc sorts by pointers and moves
+// once at the end, so their addresses differ at some calls, not the elements;
+// sort pointers too when a program is found that can tell.
 pub fn qsort(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     if resuming(ctx, Kind::Sort) {
-        let order = ctx.regs.read_gpr(0, false) as i32;
+        let from_right = ctx.regs.read_gpr(0, false) as i32 > 0;
         let job = ctx.callbacks.jobs.last_mut().expect("a job is in flight");
-        let mid = job.mid();
-        if order < 0 {
-            job.hi = mid;
-        } else {
-            job.lo = mid + 1;
-        }
+        job.right += u64::from(from_right);
+        job.took.push(from_right);
     } else {
         let (base, count, size) =
             (ctx.regs.read_gpr(0, true), ctx.regs.read_gpr(1, true), ctx.regs.read_gpr(2, true));
-        if count < 2 || size == 0 {
+        if count < 2 {
             return Ok(HostOutcome::Continue);
         }
         ctx.callbacks.jobs.push(Job {
@@ -118,51 +138,43 @@ pub fn qsort(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
             compare: ctx.regs.read_gpr(3, true),
             key: 0,
             caller: ctx.regs.read_gpr(30, true),
-            next: 1,
             lo: 0,
-            hi: 1,
+            hi: 0,
+            right: 0,
+            took: Vec::new(),
         });
     }
+    let job = ctx.callbacks.jobs.last_mut().expect("a job is in flight");
     loop {
-        let job = ctx.callbacks.jobs.last().expect("a job is in flight").clone();
-        if job.lo < job.hi {
-            let at = |index: u64| job.base.wrapping_add(index.wrapping_mul(job.size));
-            return Ok(compare(ctx, at(job.next), at(job.mid())));
+        let left = job.lo + job.took.len() as u64 - job.right;
+        let right = job.mid() + job.right;
+        if left < job.mid() && right < job.hi {
+            let (left, right) = (job.slot(left), job.slot(right));
+            return Ok(compare(ctx, left, right));
         }
-        insert(ctx, &job)?;
-        let job = ctx.callbacks.jobs.last_mut().expect("a job is in flight");
-        job.next += 1;
-        job.lo = 0;
-        job.hi = job.next;
-        if job.next >= job.count {
+        merge(ctx.mem, job)?;
+        if job.hi - job.lo == job.count {
             return Ok(finish(ctx, 0));
         }
+        (job.lo, job.hi) = job.next_merge();
+        job.right = 0;
+        job.took.clear();
     }
 }
 
-/// Move element `next` down to slot `lo`, sliding the run between them
-/// up by one element.
-fn insert(ctx: &mut HostContext<'_>, job: &Job) -> Result<(), EmuError> {
-    if job.lo == job.next {
-        return Ok(());
+/// Write the merged elements back over `lo..hi`: those `took` names, then the
+/// rest of the left half. The rest of the right half is in place already.
+fn merge(mem: &mut Memory, job: &Job) -> Result<(), EmuError> {
+    let (mut left, mut right) = (job.lo, job.mid());
+    let mut merged = Vec::new();
+    for k in 0..job.mid() - job.lo + job.right {
+        let from = if job.took.get(k as usize) == Some(&true) { &mut right } else { &mut left };
+        for i in 0..job.size {
+            merged.push(mem.read_u8(job.slot(*from).wrapping_add(i))?);
+        }
+        *from += 1;
     }
-    let size = job.size;
-    let from = job.base.wrapping_add(job.next.wrapping_mul(size));
-    let to = job.base.wrapping_add(job.lo.wrapping_mul(size));
-    let mut held = Vec::new();
-    for i in 0..size {
-        held.push(ctx.mem.read_u8(from.wrapping_add(i))?);
-    }
-    let mut k = from;
-    while k > to {
-        k -= 1;
-        let b = ctx.mem.read_u8(k)?;
-        ctx.mem.write_u8(k + size, b)?;
-    }
-    for (i, b) in held.iter().enumerate() {
-        ctx.mem.write_u8(to.wrapping_add(i as u64), *b)?;
-    }
-    Ok(())
+    mem.write_bytes(job.slot(job.lo), &merged)
 }
 
 /// bsearch(key, base, count, size, compare), probing in glibc's order, so
@@ -174,7 +186,7 @@ pub fn bsearch(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
         let mid = job.mid();
         match order {
             0 => {
-                let found = job.base.wrapping_add(mid.wrapping_mul(job.size));
+                let found = job.slot(mid);
                 return Ok(finish(ctx, found));
             }
             _ if order < 0 => job.hi = mid,
@@ -189,15 +201,16 @@ pub fn bsearch(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
             compare: ctx.regs.read_gpr(4, true),
             key: ctx.regs.read_gpr(0, true),
             caller: ctx.regs.read_gpr(30, true),
-            next: 0,
             lo: 0,
             hi: ctx.regs.read_gpr(2, true),
+            right: 0,
+            took: Vec::new(),
         });
     }
     let job = ctx.callbacks.jobs.last().expect("a job is in flight").clone();
     if job.lo >= job.hi {
         return Ok(finish(ctx, 0));
     }
-    let probe = job.base.wrapping_add(job.mid().wrapping_mul(job.size));
+    let probe = job.slot(job.mid());
     Ok(compare(ctx, job.key, probe))
 }

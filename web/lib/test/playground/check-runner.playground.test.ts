@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { EmulatorInstance } from "@/lib/emulator/emulator";
+import { runHeadless } from "@/lib/emulator/headless-run";
 import { runChecks } from "@/lib/playground/check-runner";
 import { gradeCheck, type ProgramCheck } from "@/lib/playground/program-checks";
 
@@ -138,6 +140,13 @@ describe("runChecks", () => {
     const verdicts = checks.map((c, i) => gradeCheck(c, result.outcomes[i]));
     expect(verdicts.map((v) => v.pass)).toEqual([true, true, false]);
     expect(verdicts[2].difference).toEqual({ line: 1, column: 1, expected: "11", actual: "10" });
+  });
+
+  it("collects no note on a call that breaks a stack rule: these checks count what a program prints", async () => {
+    const source = readFileSync(path.join(process.cwd(), "lib/test/emulator/fixtures/x20-left-changed.s"), "utf8");
+    expect((await runHeadless(machine, source, [], undefined, {}, true)).frameNotes).toHaveLength(1);
+    const result = await runChecks({ main: source, extras: [] }, [check({ stdout: "42\n" })], {});
+    expect(result).toMatchObject({ kind: "ran", outcomes: [{ stdout: "42\n", frameNotes: [] }] });
   });
 
   it("reports an assemble error with its file and line, and runs nothing", async () => {

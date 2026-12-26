@@ -283,8 +283,7 @@ export function definesMain(body: string): boolean {
  * Controls shows: "line N" in a one-file program, "<file> line N" once helper
  * files are open, with combined lines turned back into the file's own. Only
  * the error `first` belongs to is located: an assemble error is its message,
- * and a run stop arrives as "line N: message" with N combined. A label
- * defined twice also names where it "first appears".
+ * and a run stop arrives as "line N: message" with N combined.
  */
 export function errorWithLocation(
   error: string | null,
@@ -292,17 +291,19 @@ export function errorWithLocation(
   main: string,
   extras: SourceFile[],
 ): string | null {
-  if (!error || !first || first.line <= 0) return error;
-  const stopPrefix = `line ${first.line}: `;
-  const owned = error === first.message || error === stopPrefix + first.message;
-  if (!owned) return error;
-  const where = (line: number) => {
-    const loc = resolveLine(line, main, extras);
-    return extras.length === 0 ? `line ${loc.line}` : `${loc.name} line ${loc.line}`;
-  };
-  const body = first.message.replace(
-    /first appears on line (\d+)/,
-    (_, line: string) => `first appears on ${where(Number(line))}`,
-  );
-  return `${where(first.line)}: ${body}`;
+  if (!first || first.line <= 0) return error;
+  if (error !== first.message && error !== `line ${first.line}: ${first.message}`) return error;
+  return `${lineName(first.line, main, extras)}: ${first.message}`;
+}
+
+/** "line 4", or "data.asm line 4" once a program has helper files. */
+function lineName(line: number, main: string, extras: SourceFile[]): string {
+  const loc = resolveLine(line, main, extras);
+  return extras.length === 0 ? `line ${loc.line}` : `${loc.name} line ${loc.line}`;
+}
+
+/** The other lines a refusal names ("`loop`, on line 19"), each in its own file. */
+export function placeLines(text: string, workspace?: Workspace): string {
+  if (!workspace?.extras.length) return text;
+  return text.replace(/\bon line (\d+)/g, (_, line) => `on ${lineName(+line, workspace.main, workspace.extras)}`);
 }

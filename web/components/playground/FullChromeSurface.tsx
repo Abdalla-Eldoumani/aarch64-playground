@@ -8,7 +8,6 @@ import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-b
 import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
-import { followOtherTabs } from "@/lib/playground/two-tabs";
 import { keepWrittenFiles } from "@/lib/playground/written-files";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
@@ -283,7 +282,6 @@ export function FullChromeSurface({
     const program = programFromBackup();
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
-  useEffect(followOtherTabs, []);
   // What programs write is kept for the next run.
   const { keptFilesRef } = emu;
   const [notKept, setNotKept] = useState("");
@@ -311,8 +309,9 @@ export function FullChromeSurface({
   } = useTerminalDrive({
     machine: emuRef,
     wantsTerminal: emu.wantsTerminal,
-    blocked: emu.blocked,
+    activity: emu.activity,
     stdout: emu.stdout,
+    onMove: emu.onMove,
     launchModeRef,
     terminalTabActive: shownPane === "term",
     requestPane,
@@ -422,6 +421,7 @@ export function FullChromeSurface({
     decodeSource,
     activeErrors,
     activeLint,
+    activeSemicolons,
     activeCurrentLine,
     executing,
     activeBreakpoints,
@@ -531,6 +531,7 @@ export function FullChromeSurface({
           onToggleBreakpoint={toggleBreakpointInActive}
           assemblyErrors={activeErrors}
           lintWarnings={activeLint}
+          semicolons={activeSemicolons}
           onCursorChange={isMain ? setCursor : undefined}
           focusRequest={errorFocus}
           followCurrentLine={executing}
@@ -656,27 +657,28 @@ export function FullChromeSurface({
     toast,
   });
 
-  // Output that lands while another tab is up (a run's printf behind the
-  // memory view) marks the console tab until the student opens it. The
+  // Output or a note that lands while another tab is up (a run's printf behind
+  // the memory view) marks the console tab until the student opens it. The
   // length seen is adjusted during render, not in an effect, so the mark
   // never paints a frame after the console is already showing; a cleared
   // console resets it.
   const outputLength = emu.stdout.length + emu.stderr.length;
-  const [seenOutput, setSeenOutput] = useState(0);
-  if (seenOutput !== outputLength && (shownPane === "console" || outputLength < seenOutput)) {
-    setSeenOutput(outputLength);
+  const consoleLength = outputLength + emu.notes.length;
+  const [seenLength, setSeenLength] = useState(0);
+  if (seenLength !== consoleLength && (shownPane === "console" || consoleLength < seenLength)) {
+    setSeenLength(consoleLength);
   }
-  const consoleUnread = shownPane !== "console" && outputLength > seenOutput;
+  const consoleUnread = shownPane !== "console" && consoleLength > seenLength;
 
   // A run that stops because the program finished brings the console
   // forward on a phone, where the code view gave no sign the run was over. A
   // stop at a breakpoint, a pause, or a read leaves the view alone, and so
-  // does a finish reached by stepping. The halt lands a beat before the run
-  // flag drops, so both are read at the drop.
-  const [wasRunning, setWasRunning] = useState(emu.isRunning);
-  if (wasRunning !== emu.isRunning) {
-    setWasRunning(emu.isRunning);
-    if (phone && wasRunning && emu.isHalted && outputLength > 0) {
+  // does a finish reached by stepping or by a bookmark. The halt lands a beat
+  // before the run is over, so both are read once it is.
+  const [lastActivity, setLastActivity] = useState(emu.activity);
+  if (lastActivity !== emu.activity) {
+    setLastActivity(emu.activity);
+    if (phone && lastActivity === "running" && emu.isHalted && outputLength > 0) {
       setPaneRequest((prev) => ({ pane: "console", nonce: (prev?.nonce ?? 0) + 1 }));
     }
   }
@@ -739,6 +741,7 @@ export function FullChromeSurface({
       canStepBack={emu.canStepBack}
       onRunUntil={onRunUntil}
       stopReason={emu.stopReason}
+      assembleSaid={emu.assembleSaid}
       onRun={handleRun}
       onPause={emu.pause}
       onReset={restartProgram}

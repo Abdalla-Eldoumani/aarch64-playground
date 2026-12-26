@@ -26,6 +26,8 @@ type Tab = {
   heard: Change[];
   listeners: [string, Listener][];
   open: OpenProgram & { typed: boolean };
+  /** The last program it loaded. */
+  brought?: string;
   show: (open: OpenProgram, typed?: boolean) => void;
   file: (open: OpenProgram, next: NextProgram) => boolean;
   clear: () => void;
@@ -186,6 +188,7 @@ function doIn(tab: Tab, what: Act, mark: string) {
     const to = program(mark);
     tab.file(tab.open, next(to));
     tab.show(to);
+    tab.brought = mark;
   } else if (what === "leave") tell(tab, "pagehide");
   else tab.clear();
 }
@@ -228,7 +231,37 @@ it.each([1, 2])("lists no program of another tab's write that it has %i keys of 
   expect([...marksIn(everything())].sort()).toEqual(["M0", "M1", "M2"]);
 });
 
-it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("loses nothing in walk %i", async (seed) => {
+it.each([0, 1])("keeps a list cleared that the other tab writes to in the same moment, tab %i clearing", async (cleaner) => {
+  const start = program("M0");
+  store.set(KEY.current, start.body);
+  store.set(KEY.files, JSON.stringify(start.files));
+  const listed = ["M1", "M2", "M3"].map((mark, i) => ({ id: mark, name: mark, ...program(mark), savedAt: 3 - i, kept: true }));
+  store.set(KEY.recent, JSON.stringify(listed));
+  tabs = [await openTab(0, start), await openTab(1, start)];
+  // Neither has heard of the other's write, and the writes of tab 1 land last.
+  doIn(tabs[cleaner], "clear", "");
+  doIn(tabs[1 - cleaner], "load", "M4");
+  await settle();
+  expect([...marksIn(store.get(KEY.recent)!)]).toEqual(["M0"]);
+  expect([...marksIn(store.get(KEY.current)!)]).toEqual(["M4"]);
+});
+
+it("follows the others once, though the page asks for it each time the playground opens", async () => {
+  const tab = await openTab(0, program("M0"));
+  const followers = tab.listeners.length;
+  const { followOtherTabs } = await import("@/lib/playground/two-tabs");
+  inTab(tab, followOtherTabs);
+  expect(tab.listeners).toHaveLength(followers);
+});
+
+/** Whether the store has one program's main.asm beside another's file, as between the two halves of a write. */
+const isHalf = () => [...marksIn(store.get(KEY.current)!)].slice(-1)[0] !== [...marksIn(store.get(KEY.files)!)][0];
+
+const seeds = Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i);
+it.each([
+  ...seeds.map((seed) => ({ seed, opens: false, name: `walk ${seed}` })),
+  ...seeds.map((seed) => ({ seed, opens: true, name: `walk ${seed}, in which tabs open` })),
+])("loses nothing in $name", async ({ seed, opens }) => {
   const random = dice(seed);
   // The writes' own ids too, or a walk would not be the same twice.
   vi.spyOn(Math, "random").mockImplementation(dice(seed + 0.5));
@@ -238,9 +271,19 @@ it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("lose
   store.set(KEY.current, start.body);
   store.set(KEY.files, JSON.stringify(start.files));
   tabs = [];
-  const many = Number(process.env.TABS) || one([2, 2, 3]);
-  for (let id = 0; id < many; id++) tabs.push(await openTab(id, start));
+  const many = opens ? 2 : Number(process.env.TABS) || one([2, 2, 3]);
+  let opened = 0;
+  while (opened < (opens ? 1 : many)) tabs.push(await openTab(opened++, start));
   const log: string[] = [];
+  /** A tab opens while another's writes are on their way: by a link, or with what was saved last. */
+  const openAnother = async () => {
+    for (let left = 9; isHalf() && left > 0; left--) tabs.forEach(send);
+    if (isHalf()) return;
+    const tab = await openTab(opened++, { body: store.get(KEY.current)!, files: JSON.parse(store.get(KEY.files)!) });
+    tabs.push(tab);
+    if (random() < 0.6) doIn(tab, "load", `M${++count}`);
+    log.push(`${tab.id} opens${tab.brought ? ` with ${tab.brought}` : ""}`);
+  };
   // Brought in by a tab that closed before it was saved: nobody typed it, so leaving does not save it.
   const unsaved = new Set<string>();
   for (let round = 0; round < 4; round++) {
@@ -254,6 +297,10 @@ it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("lose
       if (random() < 0.5) doIn(tab, "leave", "");
       await pass(one([0, 0, 4, 12, 40]), random);
     }
+    if (opens && tabs.length < many) {
+      await openAnother();
+      await pass(one([0, 0, 4, 12, 40, 480]), random);
+    }
     // Sometimes the next acts come while the tabs still count these writes as being on their way.
     if (round < 3 && random() < 0.5) {
       await pass(one([300, 620, 800]), () => 0.4);
@@ -263,7 +310,7 @@ it.each(Array.from({ length: Number(SEEDS) }, (_, i) => Number(FROM) + i))("lose
       // Its last writes are out, and it hears nothing more.
       const [gone] = tabs.splice(tabs.indexOf(one(tabs)), 1);
       log.push(`${gone.id} closes`);
-      if (!gone.open.typed) unsaved.add([...marksIn(gone.open.body)][0]);
+      if (!gone.open.typed && gone.brought) unsaved.add(gone.brought);
       doIn(gone, "leave", "");
       while (gone.sent.length > 0) send(gone);
       gone.listeners.length = 0;

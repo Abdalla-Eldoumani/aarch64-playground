@@ -52,6 +52,9 @@ export interface RunLoopOptions {
    * Pause and epoch checks still run every chunk.
    */
   heartbeatIntervalMs?: number;
+  /** Go on past breakpoints and sleeps, to the step count (`RunGoal`). A
+   *  chunk there can be a few steps, so 10 ms of them share one yield. */
+  through?: boolean;
   /** Hand the event loop back. Injectable so tests stay deterministic. */
   yieldToHost?: () => Promise<void>;
   /** Monotonic clock behind the heartbeat pace. */
@@ -73,6 +76,7 @@ export async function runChunked(
   const epoch = host.currentEpoch();
   let totalSteps = 0;
   let lastHeartbeat = now();
+  let lastTurn = lastHeartbeat;
   let result: RunResultPayload = {
     pc: 0,
     halted: false,
@@ -85,10 +89,10 @@ export async function runChunked(
     totalSteps += chunk.steps_executed;
     result = chunk;
     host.onChunk();
-    if (chunk.error || chunk.halted || chunk.hit_breakpoint || chunk.reached || chunk.bad_return) break;
+    if (chunk.error || chunk.halted || chunk.reached || chunk.bad_return) break;
     // A nanosleep pause belongs to the driver: hand the result up so it can
     // wait it out in real time, then run again.
-    if (chunk.sleep_ms != null) break;
+    if (!options.through && (chunk.hit_breakpoint || chunk.sleep_ms != null)) break;
     if (host.isBlocked()) break;
     if (chunk.steps_executed === 0) {
       // A fresh object, never a write into the record the host handed back:
@@ -101,11 +105,13 @@ export async function runChunked(
       lastHeartbeat = at;
       host.onHeartbeat();
     }
+    if (options.through && at - lastTurn < 10) continue;
     // The yield is the only opening a pause request or a machine-replacing
     // operation has, so both are read right after it and on every chunk: a
     // stale run must stop driving a machine that no longer exists, and a
     // student who pressed pause must not watch the rest of the budget run.
     await yieldToHost();
+    if (options.through) lastTurn = now();
     if (epoch !== host.currentEpoch()) {
       result = { ...result, cancelled: true };
       break;

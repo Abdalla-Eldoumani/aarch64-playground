@@ -24,7 +24,6 @@ pub(super) fn encode_adr(
     } else {
         *labels
             .get(target)
-            .or_else(|| labels.get(&target.to_lowercase()))
             .ok_or_else(|| undefined_label(ln, target))?
     };
 
@@ -125,7 +124,11 @@ pub(super) fn encode_test_branch(
     let (rt, sf) = parse_register(ops[0], ln)?;
     let bit = parse_immediate(ops[1], ln)?;
     if bit < 0 || bit > if sf { 63 } else { 31 } {
-        return asm_err(ln, "TBZ/TBNZ bit index out of range");
+        let last = if sf { 63 } else { 31 };
+        // GNU as looks at the width only once the number fits an x register.
+        let most = if (0..64).contains(&bit) { last } else { 63 };
+        let words = format!("immediate value out of range 0 to {most} at operand 2 -- {ECHO}");
+        return asm_err(ln, &format!("{words}\nthe bits of this register go from 0 to {last}, and `{bit}` is past them"));
     }
     let target = ops[2].trim();
     let offset_bytes = resolve_branch_target(target, pc, labels, ln)?;
@@ -181,11 +184,8 @@ fn resolve_branch_target(
     if is_immediate(target) {
         parse_immediate(target, ln)
     } else {
-        // Labels in the cpsc 355 corpus are lowercase; the frontend
-        // pipeline preserves case so GCC-emitted `.L2` works. Try both.
         let addr = labels
             .get(target)
-            .or_else(|| labels.get(&target.to_lowercase()))
             .ok_or_else(|| undefined_label(ln, target))?;
         // The PC wraps at 2^64, so the distance does too.
         Ok(addr.wrapping_sub(pc) as i64)
@@ -222,7 +222,7 @@ pub(super) fn encode_svc(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
             "immediate value out of range 0 to 65535 at operand 1",
             "svc",
             ops,
-            "Linux ignores this number: write `svc 0`, and put the system call's number in x8",
+            "Linux ignores this number, and the usual one is 0: the system call's number goes in x8",
         ));
     }
     Ok(0xD400_0001 | ((imm as u32) << 5))
