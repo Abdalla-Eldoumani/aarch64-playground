@@ -111,6 +111,8 @@ function open(room: number) {
     "erase the first line": () => type(editor.current!.value.split("\n").slice(1).join("\n")),
     "erase all": () => type(""),
     assemble: () => act(async () => void (await handle().assemble())),
+    "another window makes room": () => leaveRoomFor(20_000),
+    "another window takes it": () => leaveRoomFor(0),
     reload: () => {
       page.unmount();
       cleanup();
@@ -174,6 +176,7 @@ describe("a program that the store has no room for", () => {
     ["one letter and back", 0, "a letter and Backspace, a letter and back, type, undo"],
     ["a first line erased, assembled and brought back", 0, "erase the first line, erase the first line, assemble, undo, undo, reload"],
     ["a program of two files", 0, "link with a file, undo, reload, type"],
+    ["stored by an assemble in between", 0, "type much, another window makes room, assemble, another window takes it, type much"],
   ])("is told of when it comes to be stored nowhere: %s", async (_, room, steps) => {
     await walk(steps.split(", "), room);
   });
@@ -191,7 +194,7 @@ describe("a program that the store has no room for", () => {
         return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
       };
       const names = ["example", "another example", "link", "link with a file", "drop", "undo", "undo", "redo", "type", "type much",
-        "a letter and back", "a letter and Backspace", "erase the first line", "erase all", "assemble", "reload"];
+        "a letter and back", "a letter and Backspace", "erase the first line", "erase all", "assemble", "assemble", "reload", "another window makes room", "another window takes it"];
       const steps = Array.from({ length: 14 }, () => names[Math.floor(random() * names.length)]);
       said += await walk(steps, [0, 60, 600, 2_000][seed % 4]);
       cleanup();
