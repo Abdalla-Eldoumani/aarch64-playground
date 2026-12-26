@@ -9,6 +9,8 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import type { Activity } from "@/lib/emulator/activity";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
+// The hub loads it with the first goal that ends, which no message here stands for.
+import "@/lib/emulator/stop-reason";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
@@ -29,6 +31,8 @@ class SlowMachine {
   doing: Doing = "counts";
   /** The kinds of the requests, as they were sent. */
   sent: string[] = [];
+  /** What each run was asked to stop at. */
+  goals: unknown[] = [];
   /** The lines the program has read. */
   read: string[] = [];
   /** It has put the terminal in raw mode, as a game does. */
@@ -57,6 +61,7 @@ class SlowMachine {
       return (...args: unknown[]) => {
         if (["assemble", "stepBack", "reset", "loadState"].includes(kind)) this.epoch++;
         this.sent.push(kind);
+        if (kind === "runUntilBreak") this.goals.push(args[1]);
         return new Promise((resolve) => {
           this.requests.push(() => this.take(kind, args[0], resolve));
         });
@@ -89,6 +94,8 @@ class SlowMachine {
         halted: this.halted,
         wantsTerminal: this.isRaw,
         canStepBack: true,
+        // In main, one call deep.
+        frames: [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       };
       this.answers.push(() => {
         this.hear(snapshot);
@@ -160,7 +167,7 @@ async function assembled() {
   const machine = new SlowMachine();
   h.backend = machine.backend;
   const launchModeRef = { current: "console" as const };
-  const requestPane = () => {};
+  const requestPane = vi.fn();
   const view = renderHook(() => {
     const hub = useEmulator();
     const hubRef = useRef(hub);
@@ -170,8 +177,9 @@ async function assembled() {
     const drive = useTerminalDrive({
       machine: hubRef,
       wantsTerminal: hub.wantsTerminal,
-      blocked: hub.blocked,
+      activity: hub.activity,
       stdout: hub.stdout,
+      onRun: hub.onRun,
       launchModeRef,
       terminalTabActive: true,
       requestPane,
@@ -192,7 +200,9 @@ async function assembled() {
   act(() => void hub().assemble(SOURCE));
   await passAll();
   expect(hub().programLoaded).toBe(true);
-  return { machine, hub, passAll, drive: () => view.result.current.drive, unmount: view.unmount };
+  /** The tabs the page has asked for since the last look. */
+  const tabs = () => requestPane.mock.calls.splice(0).map(([tab]) => tab as string);
+  return { machine, hub, passAll, tabs, drive: () => view.result.current.drive, unmount: view.unmount };
 }
 type Setup = Awaited<ReturnType<typeof assembled>>;
 
@@ -630,86 +640,170 @@ describe.each([
   });
 });
 
-// A game puts the terminal in raw mode, which is how the terminal hears of it.
-describe("the terminal and a game that stands", () => {
-  const SHOWS = (hub: EmulatorState) => hub.uploadVfsFile("a", new Uint8Array());
-  it.each<[string, Activity, (setup: Setup) => void]>([
-    ["at the step after raw mode", "idle", ({ hub }) => hub().step()],
-    ["where a loaded save left it", "idle", ({ hub }) => hub().loadState("a")],
-    ["at a breakpoint", "stopped", ({ machine, hub }) => {
-      machine.doing = "breaks";
-      void hub().run();
-    }],
-    ["at its bookmark", "idle", ({ hub }) => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
-    ["where it was paused on the way to its bookmark", "paused", ({ hub }) => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
-  ])("leaves it %s, and drives it once the student runs it", async (_, stands, bring) => {
+// A full-screen program puts the terminal in raw mode, which is how the page
+// hears of one. Whether the terminal has it then goes by what it does, and by
+// nothing else: it has a program that runs or stands at a read, and none that
+// stands anywhere else.
+const HAS_IT: Record<Activity, boolean> = {
+  idle: false,
+  running: true,
+  restoring: false,
+  waiting: true,
+  answered: true,
+  asking: true,
+  paused: false,
+  stopped: false,
+  // Raw mode ends with the program.
+  ended: false,
+};
+
+describe("the terminal and a full-screen program", () => {
+  const look = (hub: EmulatorState) => hub.uploadVfsFile("a", new Uint8Array());
+  /** The hub, with a terminal on the page or none, and a clock the test moves. */
+  async function besideIt(isOpen = true) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const setup = await assembled();
-    const { machine, hub, drive, passAll } = setup;
-    const setForeground = vi.fn();
-    act(() => drive().registerTermIO({ write: () => {}, clear: () => {}, setForeground } as unknown as TerminalProgramIO));
-    machine.isRaw = true;
-    act(() => bring(setup));
-    await passAll();
-    if (hub().activity === "restoring") {
-      act(() => void SHOWS(hub()));
-      await passAll();
-      expect(hub().wantsTerminal).toBe(true);
-      if (stands === "paused") act(() => hub().pause());
-      else machine.runTo("breaks");
-    }
-    machine.doing = "counts";
+    const setForeground = vi.fn<TerminalProgramIO["setForeground"]>();
+    const io = { write: vi.fn(), clear: vi.fn(), setForeground, sessionEnded: vi.fn() };
+    const open = () => act(() => setup.drive().registerTermIO(io as unknown as TerminalProgramIO));
+    if (isOpen) open();
+    /** Every message comes, and the terminal looks a few times. */
     const time = async () => {
       for (let i = 0; i < 10; i++) {
-        await passAll();
+        await setup.passAll();
         await act(() => vi.advanceTimersByTimeAsync(32));
       }
     };
-    await time();
-    const runs = machine.sent.filter(isRun).length;
-    expect([hub().activity, setForeground.mock.calls.length]).toEqual([stands, 0]);
+    const pane = () => setForeground.mock.calls.findLast(([to]) => to)![0]!;
+    return { ...setup, io, open, time, key: (text: string) => act(() => pane().pushInput(text)), cancel: () => act(() => pane().cancel()) };
+  }
+  type Beside = Awaited<ReturnType<typeof besideIt>>;
 
-    act(() => drive().requestTerminalRun());
-    await time();
-    expect([hub().activity, setForeground.mock.calls.length]).toEqual(["running", 1]);
-    expect(machine.sent.filter(isRun)).toHaveLength(runs + 1);
+  describe.each([
+    ["on the page", true],
+    ["not there", false],
+  ])("the terminal %s", (_, isOpen) => {
+    it.each(Object.keys(HAS_IT) as Activity[])("%s", async (state) => {
+      for (const isRaw of [true, false]) {
+        const setup = await besideIt(isOpen);
+        const { machine, hub, drive, tabs, time, open } = setup;
+        machine.isRaw = isRaw;
+        await REACH[state](setup);
+        act(() => void look(hub()));
+        await time();
+        const has = isRaw && HAS_IT[state];
+        expect(drive().foregroundLive).toBe(has && isOpen);
+        // Raw mode brings the terminal's tab forward, once, and a read in the
+        // console's program the console's.
+        const isAtRead = ["waiting", "answered", "asking"].includes(state);
+        expect(tabs()).toEqual(isRaw && state !== "ended" ? ["term"] : isAtRead && !isRaw ? ["console"] : []);
+        // One that comes later finds the program as it stands.
+        open();
+        await time();
+        expect(drive().foregroundLive).toBe(has);
+        expect(tabs()).toEqual([]);
+        setup.unmount();
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  /** Every way to stand in raw mode, and what the hub says then. */
+  const STANDS: Record<string, [Activity, (setup: Beside) => unknown]> = {
+    "after a step": ["idle", ({ hub }) => hub().step()],
+    "at a breakpoint": ["stopped", ({ machine, hub }) => ((machine.doing = "breaks"), void hub().run())],
+    "where a save left it": ["idle", ({ hub }) => hub().loadState("a")],
+    "at its bookmark": ["idle", ({ hub }) => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
+    "paused": ["paused", ({ hub }) => void hub().run()],
+    "paused on the way to its bookmark": ["paused", ({ hub }) => void hub().restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
+  };
+  /** Every act that has it go on. */
+  const GOES_ON: Record<string, (hub: EmulatorState) => unknown> = {
+    "run": (hub) => hub.run(),
+    "step over": (hub) => hub.runUntil("over"),
+    "step out": (hub) => hub.runUntil("out"),
+    "run to cursor": (hub) => hub.runUntil(1),
+    "gdb n 2": (hub) => hub.runUntil("next", 2),
+    "gdb s": (hub) => hub.runUntil("step"),
+  };
+  describe.each(Object.keys(STANDS))("one that stands %s", (name) => {
+    it.each(Object.keys(GOES_ON))("goes on by %s", async (by) => {
+      const setup = await besideIt();
+      const { machine, hub, drive, tabs, passAll, time, key, io } = setup;
+      const [stands, bring] = STANDS[name];
+      machine.isRaw = true;
+      act(() => void bring(setup));
+      await passAll();
+      if (hub().activity === "restoring" && stands === "idle") machine.runTo("breaks");
+      if (stands === "paused") act(() => hub().pause());
+      machine.doing = "counts";
+      await time();
+      expect([hub().activity, drive().foregroundLive]).toEqual([stands, false]);
+      const [sent, runs] = [machine.sent.length, machine.goals.length];
+      await time();
+      // Nothing starts by itself.
+      expect(machine.sent.slice(sent)).toEqual([]);
+      tabs();
+      const shown = [io.write, io.clear, io.sessionEnded].map((one) => one.mock.calls.length);
+
+      act(() => void GOES_ON[by](hub()));
+      await passAll();
+      expect([hub().activity, drive().foregroundLive]).toEqual(["running", true]);
+      // The terminal has it before the machine hears of the run, so it misses nothing.
+      const since = machine.sent.slice(sent);
+      expect(since.indexOf("setRealTime")).toBeLessThan(since.indexOf("runUntilBreak"));
+      expect(since.filter(isRun)).toHaveLength(1);
+      expect(shown).toEqual([io.write, io.clear, io.sessionEnded].map((one) => one.mock.calls.length));
+
+      // It keeps what it was asked to stop at across a key.
+      machine.runTo("reads");
+      await time();
+      expect([hub().activity, drive().foregroundLive]).toEqual(["waiting", true]);
+      key("k");
+      await time();
+      expect([hub().activity, ...machine.read]).toEqual(["waiting", "k"]);
+      expect(machine.goals).toHaveLength(runs + 2);
+      expect(machine.goals.at(-1)).toEqual(machine.goals.at(-2));
+      expect(machine.goals.at(-1) === undefined).toBe(by === "run");
+
+      machine.doing = "breaks";
+      key("q");
+      await time();
+      expect([hub().activity, drive().foregroundLive]).toEqual(["stopped", false]);
+      expect(tabs()).toEqual([]);
+    });
   });
 
   it.each<[string, (hub: EmulatorState) => unknown]>([
     ["a step", (hub) => hub.step()],
     ["its bookmark", (hub) => hub.restoreBookmark({ source: SOURCE, stepCount: 1_000 })],
+    ["a save", (hub) => hub.loadState("a")],
   ])("gives it its key at a read that %s came to, and not before", async (_, bring) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    const { machine, hub, drive, passAll } = await assembled();
-    const setForeground = vi.fn<TerminalProgramIO["setForeground"]>();
-    act(() => drive().registerTermIO({ write: () => {}, clear: () => {}, setForeground } as unknown as TerminalProgramIO));
+    const { machine, hub, drive, time, key, cancel } = await besideIt();
     machine.isRaw = true;
     machine.doing = "reads";
+    machine.savedAtRead = true;
     act(() => void bring(hub()));
-    await passAll();
+    await time();
     expect([hub().activity, ...machine.read]).toEqual(["waiting"]);
-    act(() => setForeground.mock.calls[0][0]!.pushInput("k"));
-    const time = async () => {
-      for (let i = 0; i < 4; i++) {
-        await passAll();
-        await act(() => vi.advanceTimersByTimeAsync(32));
-      }
-    };
+    key("k");
     await time();
     expect(machine.read).toEqual(["k"]);
 
     // A save made at a read takes its place while it waits for the next one.
-    machine.savedAtRead = true;
     act(() => hub().loadState("a"));
     await time();
     expect([hub().activity, drive().foregroundLive]).toEqual(["waiting", true]);
-    act(() => setForeground.mock.calls.at(-1)![0]!.pushInput("s"));
+    key("s");
     await time();
     expect(machine.read).toEqual(["k", "s"]);
 
-    // Ctrl+C at a read is the student's, so it holds.
-    act(() => setForeground.mock.calls.at(-1)![0]!.cancel());
+    // Ctrl+C at a read is the student's, so it holds, until the next save.
+    cancel();
     await time();
     expect([hub().activity, drive().foregroundLive]).toEqual(["asking", false]);
+    act(() => hub().loadState("a"));
+    await time();
+    expect([hub().activity, drive().foregroundLive]).toEqual(["waiting", true]);
   });
 });
