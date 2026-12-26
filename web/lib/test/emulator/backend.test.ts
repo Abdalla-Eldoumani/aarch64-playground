@@ -27,6 +27,8 @@ vi.mock("@/lib/worker/client", () => ({
 // touches during runUntilBreak/snapshot exist.
 function fakeEmu() {
   return {
+    // The emulator the run recorder listens to; no test here asks it for a run.
+    machine: {},
     runUntilBreak: (max: number) => ({
       pc: 0x400000,
       halted: false,
