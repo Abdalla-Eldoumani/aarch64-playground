@@ -1079,9 +1079,17 @@ describe("what a raw-mode program wrote before the pane took it", () => {
   }
 
   it("shows the whole picture again when the program goes on, and asks the terminal nothing twice", async () => {
-    const { machine, io, goOn } = await drew("B\x1b[6n", "\x1b[2;1HC\x1b[>0c");
+    const { machine, h, io, goOn } = await drew("B\x1b[6n", "\x1b[2;1HC\x1b[>0c");
     // Single steps write to the console, which hides it.
     machine.stdout += "D";
+    // Nor does a step over that shows nothing take them.
+    machine.isRunning = true;
+    h.move("run");
+    machine.isRunning = false;
+    machine.stepCount = 4;
+    io.write.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(64));
+    expect([io.write.mock.calls, h.drive().foregroundLive]).toEqual([[], false]);
     expect(await goOn()).toEqual(["\x1b[?1000hAB\x1b[2;1HCD"]);
     expect(io.clear).toHaveBeenCalledTimes(2);
   });
