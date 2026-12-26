@@ -171,6 +171,17 @@ describe("a seek", () => {
     expect(shown(page.machine)).toEqual(whole);
   });
 
+  it("gives what was typed ahead of a read at its own step, not once the read waits", async () => {
+    const page = new Page(ASKS);
+    page.step(7);
+    page.machine.push_stdin_interactive("3\n4\n");
+    page.run();
+    const whole = shown(page.machine);
+    await page.seek(2);
+    page.run();
+    expect(shown(page.machine)).toEqual(whole);
+  });
+
   it("drops the later input once the student goes another way, and the recording with it", async () => {
     const page = answered("3\n", "4\n");
     await page.seek(5);
@@ -293,6 +304,12 @@ describe("asks that cross", () => {
     expect(answers).toEqual([null, null, { step: 100, error: null, error_line: null }]);
     expect(page.machine.steps_taken()).toBe(100);
     expect(rewind).toHaveBeenCalledTimes(1);
+    // The same for asks that come each in a task of its own, as a worker's do.
+    const late = [30, 20, 10].map(
+      (step) => new Promise((landed) => setTimeout(() => landed(page.runs.seek(step)), 0)),
+    );
+    expect(await Promise.all(late)).toEqual([null, null, { step: 10, error: null, error_line: null }]);
+    expect(rewind).toHaveBeenCalledTimes(2);
     rewind.mockRestore();
   });
 
