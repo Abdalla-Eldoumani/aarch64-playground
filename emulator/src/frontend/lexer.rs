@@ -121,7 +121,7 @@ pub fn lex(source: &str, starting_line: usize) -> Result<Vec<Token>, EmuError> {
             line_start = i;
             continue;
         }
-        if b == b'\r' || b == b' ' || b == b'\t' {
+        if matches!(b, b'\r' | b' ' | b'\t' | b'\x0c') {
             i += 1;
             continue;
         }
