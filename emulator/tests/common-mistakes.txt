@@ -642,8 +642,9 @@ server: ERROR: end of file in argument list
 # a semicolon in a define
 - define(sum_r, w19)
 + define(sum_r, w19 ; the sum)
-3:1 `define`
-The line ends at the `;` here, before the `)` of the `define`: put the comment after the `)`, with `//`.
+16:17 `sum_r`
+`sum_r` puts a `;` in this line, which ends the statement: a comment goes after the `)` of a `define`, with `//`. `sum_r` stands for `w19 ; the sum`: see its `define` on line 3.
+server: comma expected between operands at operand 2 -- `mov w19'
 
 # a semicolon for the comma of a define
 - define(sum_r, w19)
