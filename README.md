@@ -82,7 +82,8 @@ steps in [Run it locally](#run-it-locally).
 - Output from `gcc -S` needs a few edits before it assembles, such as deleting
   the `.cfi_` lines. The [instruction reference](docs/instruction-reference.md#gcc-output-compatibility)
   lists them.
-- The terminal's `gcc` only assembles. There is no C compiler in the browser.
+- The terminal's `gcc` only assembles and links. There is no C compiler in the
+  browser.
 - It counts instructions, not clock cycles, so it cannot tell you how fast code
   runs on a real chip.
 - Limits stop a runaway program instead of freezing the tab: 10 million
@@ -165,12 +166,17 @@ m4 on each.
   here with no flag. On the server gcc needs `-lm` at the end of the line
   (`gcc calc.s -o calc -lm`), or the link fails with
   ``undefined reference to `pow'``.
-- **A label one file uses from another without `.global`.** The playground
-  joins a program's files into one source, so the label links here, and a
-  `define` in one file reaches the files after it. On the server each file is
-  assembled and passed through m4 on its own, so the link fails with
-  ``undefined reference to `name'``. Mark every label another file uses with
+- **A label one file uses from another without `.global`.** Run and
+  `./program` join a program's files into one source, so the label links here,
+  and a `define` in one file reaches the files after it. On the server each file
+  is assembled and passed through m4 on its own, so the link fails with
+  ``undefined reference to `name'``. The terminal pane's `gcc` assembles each
+  file on its own too and says the same. Mark every label another file uses with
   `.global`, and put the defines a file uses in that file.
+- **m4 text in a `.s` file.** The terminal pane's `gcc` and `as` read
+  `define` lines themselves. On the server they do not, and stop with
+  ``unknown mnemonic `define'``. Run `m4 prog.asm > prog.s` first, and build
+  `prog.s`.
 - **A name defined twice without quotes.** Line by line, a second
   `define(fp, x29)` replaces the first here. GNU m4 on the server expands `fp`
   before it defines it, so the second line defines `x29` instead, and m4 may
@@ -218,8 +224,9 @@ m4 on each.
   its address with `ldr x1, =total`.
 - **The same label in two files of a program**, such as a `fmt:` in each. The
   playground reads the files as one source and refuses the second one
-  (``symbol `fmt' is already defined``). On the server a label is its own
-  file's unless `.global` marks it. Give the two different names.
+  (``symbol `fmt' is already defined``), and so does the terminal pane's `gcc`
+  when it links them. On the server a label is its own file's unless `.global`
+  marks it. Give the two different names.
 - **Some directives.** The playground refuses the assembler's own macros,
   loops and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`,
   `.org`, `.include`, and the rest that the
@@ -426,14 +433,16 @@ m4 on each.
 
 ### Stepping and the terminal pane
 
-- **`gcc -c` and `as`** build the file the way `gcc file.s -o name` does
-  instead of writing an object file, so `gcc -c helper.s` on a file with no
-  `main` is refused with the no-`main` error, where the server writes
-  `helper.o`. The pane's `gcc` takes one source file at a time, where the
-  server's takes several (`gcc main.s clamp.s -o sensors`), and it ignores
-  flags such as `-O2` and `-lm`. In the pane, build with
-  `gcc file.s -o name`; for a program in several files, add them with the
-  **+** beside the editor's file tab, which builds them together.
+- **What `gcc` and `as` make** in the terminal pane is no file like the
+  others. An object file or a program is there for `ls`, `cp`, `mv`, `rm`,
+  `gcc` and `./name`, until you close or reload the page. `cat` says it is
+  machine code, and `ls -l` says what it is and not how long. When the name
+  after `-o` is a text file of yours, gcc on the server writes over it, and here
+  it refuses.
+- **`gcc` and `as` say less** in the pane. They name the first mistake of each
+  file, where the server lists them all, and they ignore every flag but `-c`,
+  `-o` and `-g`, so `-S` builds the program. A `*` in a file name works for these
+  two commands alone.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to
