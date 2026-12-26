@@ -1,4 +1,3 @@
-import { escapeRegExp } from "@/lib/asm/escape-regexp";
 import { combineSources, resolveLine, type SourceFile, type Workspace } from "@/lib/playground/file-map";
 import type { DispatchContext, DispatchResult } from "@/lib/terminal/dispatch";
 
@@ -44,7 +43,7 @@ function worded(files: SourceFile[], [said = "assembly failed"]: string[]): stri
 /** What makes a name of one file one that the others see, or null when none of
  *  them defines it: an m4 `define` of another file can have hidden that. */
 function exporting(name: string, files: SourceFile[]): string | null {
-  const word = `(^|[^\\w.$])${escapeRegExp(name)}(?![\\w.$])`;
+  const word = `(^|[^\\w.$])${name.replace(/\W/g, "\\$&")}(?![\\w.$])`;
   const has = (line: string) => files.some(({ body }) => new RegExp(line, "m").test(body));
   if (has(`\\.local\\b.*${word}`)) return `\`.local ${name}\` keeps the name to its own file: write \`.global ${name}\` in its place.`;
   if (!has(`${word}\\s*[:=]|\\.(set|equ)\\b${word}`)) return null;
