@@ -291,7 +291,7 @@ export function FullChromeSurface({
     wantsTerminal: emu.wantsTerminal,
     activity: emu.activity,
     stdout: emu.stdout,
-    onRun: emu.onRun,
+    onMove: emu.onMove,
     launchModeRef,
     terminalTabActive: shownPane === "term",
     requestPane,

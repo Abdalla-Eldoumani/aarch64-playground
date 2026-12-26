@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { reads, type Activity } from "@/lib/emulator/activity";
+import { reads, type Activity, type Move } from "@/lib/emulator/activity";
 import type { TerminalProgramIO } from "@/lib/terminal/dispatch";
 import type { LaunchMode } from "@/lib/playground/playground-handoff";
 import { validateStdin } from "@/lib/playground/upload-guard";
@@ -82,6 +82,18 @@ function heldAfter(held: string, mark: string): string {
   return at < 0 ? held : held.slice(at + tail.length);
 }
 
+/** How much of a picture is kept: full screens of the last while. */
+const PICTURE_CHARS = 256 * 1024;
+/** The end of a picture that has grown too long, from a control sequence on. */
+function kept(picture: string): string {
+  if (picture.length <= 2 * PICTURE_CHARS) return picture;
+  const end = picture.slice(-PICTURE_CHARS);
+  return end.slice(Math.max(0, end.indexOf("\x1b")));
+}
+/** What a program asks the terminal (where the cursor is, what it is): asked
+ *  again, the answer would come to it as keys. */
+const QUESTIONS = /\x1b\[[?>=]?[\d;]*[cn]/g;
+
 /**
  * One foreground drive for every way a program takes over the terminal pane:
  * `./name`, a raw-mode program's self-attach, and a terminal-mode run press.
@@ -95,8 +107,9 @@ export function useTerminalDrive(opts: {
   wantsTerminal: boolean;
   activity: Activity;
   stdout: string;
-  /** Tells its listener that a run begins, before the machine hears of it. */
-  onRun: (listener: (() => void) | null) => void;
+  /** Tells its listener of each move of the activity, of a run before the
+   *  machine hears of it. */
+  onMove: (listener: ((by: Move) => void) | null) => void;
   /** The launch mode as a ref: the blocked jump must not re-subscribe. */
   launchModeRef: RefObject<LaunchMode>;
   /** The terminal pane is the visible one (a hidden pane has no keyboard). */
@@ -109,7 +122,7 @@ export function useTerminalDrive(opts: {
     wantsTerminal,
     activity,
     stdout,
-    onRun,
+    onMove,
     launchModeRef,
     terminalTabActive,
     requestPane,
@@ -145,10 +158,17 @@ export function useTerminalDrive(opts: {
   const [foregroundLive, setForegroundLive] = useState(false);
   const [terminalOwnedFrom, setTerminalOwnedFrom] = useState<number | null>(null);
 
+  // What the program has written in raw mode that went to this pane. A pane
+  // that had its prompt since then gets the whole of it again, for a program
+  // may draw its picture once and then wait for a key. Null when the pane has
+  // shown nothing of it: another program, or a save's moment, took its place.
+  const pictureRef = useRef<string | null>(null);
+
   const registerTermIO = useCallback((io: TerminalProgramIO | null) => {
     // Keep the ref in lockstep so a live drive sees a pane teardown
     // immediately, not one render later.
     termIORef.current = io;
+    if (!io) pictureRef.current = null;
     setTermIO(io);
   }, []);
 
@@ -207,13 +227,9 @@ export function useTerminalDrive(opts: {
   // and no other run's text (a terminal build keeps the editor's as history)
   // is ever replayed. The mark is that text, not its length: a full console
   // drops as much off its head as a chunk adds, so its length stops moving.
+  // A session's end marks it again: what single steps write goes there.
   const notRawStdoutRef = useRef("");
   const replayAfterRef = useRef<string | null>(null);
-  const takeReplay = useCallback(() => {
-    const replayAfter = replayAfterRef.current ?? undefined;
-    replayAfterRef.current = null;
-    return replayAfter;
-  }, []);
 
   // A program that switches the terminal to raw mode is a terminal
   // program: hand it the terminal pane on the false->true edge, the same
@@ -260,14 +276,18 @@ export function useTerminalDrive(opts: {
       const take = () => {
         if (isTaken) return;
         isTaken = true;
-        if (!isWiped) return;
-        io.clear?.();
         // A self-attached program set its terminal up (alternate screen, mouse
         // reporting, palette) in the chunk that turned raw mode on, so those
         // bytes reached the console before the pane could attach.
-        const mark = takeReplay();
-        const replay = mark == null ? "" : heldAfter(machine.current.stdout, mark);
-        if (replay) io.write(replay);
+        const mark = replayAfterRef.current;
+        replayAfterRef.current = null;
+        const missed = mark == null ? "" : heldAfter(machine.current.stdout, mark);
+        const picture = pictureRef.current ?? "";
+        pictureRef.current = picture + missed;
+        if (!isWiped) return;
+        io.clear?.();
+        const replay = picture.replace(QUESTIONS, "") + missed;
+        if (replay && machine.current.wantsTerminal) io.write(replay);
       };
       if (!driveOpts?.asRunBegins) take();
       // Live sessions skip the step-back ring: stepping back mid-session
@@ -279,6 +299,7 @@ export function useTerminalDrive(opts: {
       machine.current.setRealTime(true);
       machine.current.setOutputTap((t) => {
         take();
+        if (pictureRef.current != null) pictureRef.current = kept(pictureRef.current + t);
         io.write(t);
       });
       // Cooked-mode input works like a canonical tty: the line buffers
@@ -347,7 +368,7 @@ export function useTerminalDrive(opts: {
         // read to the console. Wait for real evidence it began: a run seen
         // under way, or its steps on the counter, since one that comes to a
         // breakpoint at once is over before the first poll.
-        let started = false;
+        let started = isRun(activity);
         const openedAt = Date.now();
         for (;;) {
           // 32ms: two frames, slow enough not to starve the machine and fast
@@ -396,6 +417,7 @@ export function useTerminalDrive(opts: {
         // the theme's palette (OSC 104).
         if (isTaken) io.write(`${io.altScreen?.() ? "\x1b[?1049l" : ""}\x1b[!p\x1b[?1000l\x1b[?1006l\x1b]104\x07`);
         io.setForeground(null);
+        if (pictureRef.current != null) replayAfterRef.current = machine.current.stdout;
         foregroundActiveRef.current = false;
         setForegroundLive(false);
       }
@@ -409,7 +431,7 @@ export function useTerminalDrive(opts: {
       }
       return code;
     },
-    [machine, takeReplay],
+    [machine],
   );
 
   // Attach a requested terminal-pane run: clear the pane (a previous
@@ -440,9 +462,12 @@ export function useTerminalDrive(opts: {
     [machine, driveForeground],
   );
   useEffect(() => {
-    onRun(() => takeOver(true));
-    return () => onRun(null);
-  }, [onRun, takeOver]);
+    onMove((by) => {
+      if (by === "run") takeOver(true);
+      if (by === "replace" && pictureRef.current != null) pictureRef.current = replayAfterRef.current = null;
+    });
+    return () => onMove(null);
+  }, [onMove, takeOver]);
   // And where no run begins: raw mode or the pane came while one was on, or a
   // step, a save or a bookmark came to a read, maybe while the session before
   // still held the pane.
