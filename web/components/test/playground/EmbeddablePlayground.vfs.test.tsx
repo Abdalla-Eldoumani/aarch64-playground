@@ -238,7 +238,7 @@ describe("a file the program wrote", () => {
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
     const terminal = await openTerminal();
     await waitFor(() => expect(uploads(hub)).toContainEqual(["input.txt", "1 2 3\n"]));
-    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")], ["input.txt", bytes("gone")]], false));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")], ["input.txt", bytes("gone")]]));
 
     const nextRun = async () => {
       forgetUploads(hub);
@@ -263,7 +263,7 @@ describe("a file the program wrote", () => {
     const said = () => screen.getByTestId("console").textContent;
     await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
     expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
-    act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]], false));
+    act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]]));
     expect(said()).toMatch(/^not kept for the next run: big\.bin\. Of the files programs write, the last 16 stay/);
   });
 
@@ -279,9 +279,9 @@ describe("a file the program wrote", () => {
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
     const terminal = await openTerminal();
     act(() => terminal.buildContext().writeVfs("input.txt", "1 2 3\n"));
-    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]], false));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]]));
     await act(async () => ref.current!.assemble());
-    act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]], false));
+    act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]]));
     const open = () => fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
     const report = () => screen.getAllByRole<HTMLTextAreaElement>("textbox").map((box) => box.value).join("\n");
     open();
