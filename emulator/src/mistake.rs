@@ -750,7 +750,8 @@ impl<'a> Reader<'a> {
     fn cut_off(&mut self) -> Option<String> {
         let rest = from(self.raw, self.code.len()).trim_start().strip_prefix(';')?;
         let end = (self.code.len(), self.code.len());
-        if self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
+        // m4 reads on in a `define`, whose own words say what is wrong.
+        if self.statement().starts_with("define(") || self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
             return None;
         }
         let at = self.raw.len() - rest.len();
