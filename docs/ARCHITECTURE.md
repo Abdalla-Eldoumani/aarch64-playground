@@ -260,6 +260,33 @@ back, but the count of bytes shown is, so the console trims itself to what
 the restored frame had printed. Named save states live beside the ring, so
 stepping never pushes one out.
 
+## Recording a run and going to a step
+
+Nothing a program does depends on the clock or on chance: the clock is
+virtual and the random numbers are seeded. A program given the same input and
+files at the same steps therefore makes the same run again.
+`web/lib/emulator/run-recorder.ts` keeps that log for the program on the page,
+and uses it for two requests that no part of the site asks for yet.
+
+`record` makes the run again on a machine of its own and returns what every
+step did: its line, the registers and flags before and after, the bytes it
+wrote, what it printed, and how deep in calls it was. A library call is one
+step with its `bl`. The whole recording is one array of numbers
+(`emulator/src/record.rs` writes it, `web/lib/emulator/recording.ts` reads
+it), so it crosses from the worker without a copy. It holds 2,500 steps; of a
+longer run it holds the stretch around the step asked for. It says why it
+ends: the program's end, a fault, one of the limits above, a read with no
+input yet, a program that takes over the terminal, or a run longer than a
+million steps past the one asked for. When more input comes, the run is
+recorded again from its start.
+
+`seek` puts the page's machine at any step of the run, back or forward. A
+second machine runs there from the program's start, and the two change places,
+so the page never shows a step in between. Breakpoints, named saves, and what
+the console already shows stay with the page. Input the run was given later is
+given again when the program gets back to that step, unless the student types
+something else first. Of several seeks waiting, only the newest is made.
+
 ## Keeping the page in step
 
 `use-emulator.ts` owns an `EmulatorBackend` and applies each `StateSnapshot`
