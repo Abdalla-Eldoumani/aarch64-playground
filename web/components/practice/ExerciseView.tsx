@@ -402,8 +402,16 @@ export function ExerciseView({
       if (off > view.near + 1) view.moved = true;
       view.near = Math.min(view.near, off);
     };
+    // Safari goes on its way there through a turn of the wheel, which then moves nothing.
+    const onWheel = (): void => {
+      if (viewRef.current.near > 1) viewRef.current.moved = true;
+    };
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
   // Before the next scroll event, which a page grown shorter can bring by itself.
