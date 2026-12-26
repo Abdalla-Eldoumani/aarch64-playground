@@ -475,7 +475,7 @@ You need:
 
 - Rust 1.99 or newer, installed through [rustup](https://rustup.rs/)
 - [wasm-pack](https://wasm-bindgen.github.io/wasm-pack/) 0.15
-- [Node.js](https://nodejs.org/) 24 or newer
+- [Node.js](https://nodejs.org/) 24
 
 From the repository root:
 
