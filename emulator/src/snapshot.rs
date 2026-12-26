@@ -200,6 +200,11 @@ impl SnapshotRing {
         self.named.insert(name.into(), snap);
     }
 
+    /// Give `other` this ring's named saves and take the ones it has.
+    pub fn swap_named(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.named, &mut other.named);
+    }
+
     pub fn load_named(&self, name: &str) -> Option<SavedState> {
         self.named.get(name).cloned()
     }
