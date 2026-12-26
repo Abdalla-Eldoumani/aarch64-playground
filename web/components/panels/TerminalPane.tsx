@@ -315,7 +315,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       if (domEvent.key === "Tab") {
         domEvent.preventDefault();
         const ctx = buildContextRef.current();
-        const matches = s.handleTab(ctx.listVfs());
+        const matches = s.handleTab([...ctx.listVfs(), ...ctx.built.keys()]);
         if (matches.length === 1) {
           repaintInput();
         } else if (matches.length > 1) {
