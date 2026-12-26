@@ -47,6 +47,8 @@ export type TerminalDrive = {
   /** Where in the console's stdout a terminal-owned session began, or null
    *  when no session has taken this program over (every classic run). */
   terminalOwnedFrom: number | null;
+  /** For a loaded save, whose console comes back with the mark it had. */
+  setTerminalOwnedFrom: (from: number | null) => void;
   /** A foreground session owns the pane right now. */
   foregroundLive: boolean;
   /** Drop the console's watermark: assemble, a program handoff, and both
@@ -480,6 +482,7 @@ export function useTerminalDrive(opts: {
 
   return {
     terminalOwnedFrom,
+    setTerminalOwnedFrom,
     foregroundLive,
     dropTerminalWatermark,
     resetMachine,
