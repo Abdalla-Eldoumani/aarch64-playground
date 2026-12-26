@@ -76,24 +76,32 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       startArgs?: string;
       startStdin?: string;
       showArgs?: boolean;
-      onCheck?: (snapshot: unknown) => void;
+      onCheckStart?: (signal: AbortSignal) => void;
+      onCheck?: (snapshot: unknown, signal: AbortSignal) => void;
       onSourceChange?: (source: string, typed: boolean) => void;
       sharedRegisters?: readonly number[];
     },
     ref: Ref<{ getSource: () => string; loadSource: (source: string) => void }>,
   ) {
+    // The real embed echoes its buffer once on mount, before any edit, and each text loaded into it.
+    const echo = props.onSourceChange;
     useImperativeHandle(
       ref,
       () => ({
         getSource: () => ANSWER.source,
         loadSource: (source: string) => {
           LOADED.push(source);
+          echo?.(source, false);
         },
       }),
-      [],
+      [echo],
     );
-    // The real embed echoes its buffer once on mount, before any edit.
-    const echo = props.onSourceChange;
+    // What ends a check early is ExerciseView.during.test's, on the real embed.
+    const check = () => {
+      const { signal } = new AbortController();
+      props.onCheckStart?.(signal);
+      props.onCheck?.(ANSWER.snapshot, signal);
+    };
     const start = props.startSource ?? "";
     useEffect(() => {
       echo?.(start, false);
@@ -108,7 +116,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
         data-showargs={props.showArgs ? "1" : undefined}
         data-shared={props.sharedRegisters?.join(" ")}
       >
-        <button type="button" onClick={() => props.onCheck?.(ANSWER.snapshot)}>
+        <button type="button" onClick={check}>
           check
         </button>
         <button type="button" onClick={() => props.onSourceChange?.(TYPED_SOURCE, true)}>
@@ -498,8 +506,8 @@ describe("ExerciseView hidden inputs", () => {
     await screen.findByText(/hidden input 3/);
     expect(runHeadlessMock).toHaveBeenCalledTimes(3);
     // The live source and each case's own input reach the runner, which is asked for the frame notes.
-    expect(runHeadlessMock.mock.calls[0].slice(1)).toEqual([PASSING.source, [], "3\n", {}, true]);
-    expect(runHeadlessMock.mock.calls[2].slice(1)).toEqual([PASSING.source, ["7"], undefined, {}, true]);
+    expect(runHeadlessMock.mock.calls[0].slice(1, 6)).toEqual([PASSING.source, [], "3\n", {}, true]);
+    expect(runHeadlessMock.mock.calls[2].slice(1, 6)).toEqual([PASSING.source, ["7"], undefined, {}, true]);
     const status = screen.getByRole("status").textContent ?? "";
     expect(status).toContain('input "0\\n"');
     expect(status).toContain('it prints something else: got "sum = 1\\n"');
@@ -594,6 +602,23 @@ describe("ExerciseView hidden inputs", () => {
     // The console, which knows no more than that x19 changed, keeps quiet on it.
     expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("19");
   });
+
+  it.each([["type"], ["drop"], ["restore starter"]])(
+    "lets the console speak of a shared register again once the source changes: %s",
+    async (change) => {
+      answerWith(PASSING);
+      notesOnCalls([SHARED]);
+      render(<ExerciseView exercise={hiddenExercise} />);
+      fireEvent.click(screen.getByRole("button", { name: /check/i }));
+      await screen.findByText("all checks passed");
+      expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("19");
+
+      fireEvent.click(screen.getByRole("button", { name: change }));
+      expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("");
+      // The results still say what the last check found.
+      expect(screen.getByRole("status").textContent).toContain("note: tick, called on line 49");
+    },
+  );
 
   it("keeps an exercise solved when its old answer fails a check today", async () => {
     markSolved("another");

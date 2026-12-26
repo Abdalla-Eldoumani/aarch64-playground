@@ -33,8 +33,8 @@ use aarch64_emulator::cpu::{Cpu, MAX_SNAPSHOT_SIDE_BYTES, STACK_BASE};
 use aarch64_emulator::frames::check::{check_source, ODD_FRAME, ON_RECORD, OUTSIDE, OVERLAP, UNALIGNED};
 use aarch64_emulator::frames::layout::{frame_layout, FrameLayout};
 use aarch64_emulator::frames::{
-    frame_view, view_numbers, Activation, BadReturn, FrameView, Hit, COMPLETE, ENTERED, LEAF, LR_STORED, LR_UNSAVED,
-    MAX_ACTIVATIONS, MAX_DRAWN, RESERVED, RUNTIME_CALL,
+    frame_rows, frame_view, view_numbers, Activation, BadReturn, FrameView, Hit, COMPLETE, ENTERED, LEAF, LR_STORED,
+    LR_UNSAVED, MAX_ACTIVATIONS, MAX_DRAWN, RESERVED, RUNTIME_CALL,
 };
 use aarch64_emulator::frontend::pipeline::{assemble_hosted, LinkedImage};
 use example_files::example_files;
@@ -1437,6 +1437,94 @@ fn a_ret_ends_a_call_up_to_sixty_four_deep_and_none_past_that() {
     p.step(1);
     let bad = p.cpu.call_stack().bad_return();
     assert_eq!((bad.pc, bad.target, bad.index), (p.pc_of(20), p.image.symbols["deep_back"], 65));
+}
+
+/// The rows of `view_numbers` by their place in the call stack, and the
+/// numbers around them, with the counts of drawn and hidden calls added up.
+fn rows_and_rest(numbers: &[f64]) -> (Vec<(usize, Vec<f64>)>, Vec<f64>) {
+    let end = 17 + numbers[8] as usize * 18;
+    let rows = numbers[17..end].chunks(18).map(|row| (row[0] as usize, row.to_vec())).collect();
+    let mut rest = [&numbers[..17], &numbers[end..]].concat();
+    (rest[2], rest[8]) = (rest[2] + rest[8], 0.0);
+    (rows, rest)
+}
+
+/// The frame rows of the program as it stands: each is the view's own row for
+/// that call, and the numbers around them the view's but for the chain mark,
+/// the hidden calls' function and an empty call tree. Returns which calls.
+fn told_rows(p: &Loaded) -> Vec<usize> {
+    let (whole, mut around) = rows_and_rest(&view_numbers(&p.view()));
+    let (rows, rest) = rows_and_rest(&view_numbers(&frame_rows(&p.cpu, &p.layout)));
+    (around[3], around[4]) = (0.0, 0.0);
+    let tree = 17 + around[9] as usize * 2;
+    assert_eq!(rest[..tree], around[..tree]);
+    assert_eq!((rest.len(), &rest[tree..tree + 5]), (tree + 6, &[0.0; 5][..]), "an empty tree");
+    assert!(rows.iter().all(|row| whole.contains(row)));
+    rows.into_iter().map(|(index, _)| index).collect()
+}
+
+#[test]
+fn the_frame_rows_are_the_outermost_two_and_the_innermost_of_a_deep_recursion() {
+    let mut p = load(&ret_past_every_caller(70));
+    while !p.cpu.is_halted() {
+        let n = p.cpu.call_stack().activations().len();
+        // The view draws main and the innermost 63, so past 64 the second is not there to keep.
+        let expected: Vec<usize> = if n > 64 { vec![0, n - 1] } else { (0..n.min(2)).chain((n > 2).then(|| n - 1)).collect() };
+        assert_eq!(told_rows(&p), expected);
+        p.step(1);
+    }
+}
+
+#[test]
+fn the_frame_rows_keep_a_waiting_call_with_its_record_written_over_or_sp_off_16() {
+    let mut p = load(
+        r#"
+define(fp, x29)
+define(lr, x30)
+
+        .text
+// deep(5) calls itself down to deep(0). deep(2) writes over deep(3)'s saved
+// fp, deep(1) over deep(2)'s saved lr, and deep(0) calls odd with sp off a
+// multiple of 16.
+        .balign 4
+        .global deep
+deep:
+        stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x9, [fp]
+        cmp     x0, 2
+        b.ne    not_two
+        str     xzr, [x9]
+not_two:
+        cmp     x0, 1
+        b.ne    not_one
+        str     xzr, [x9, 8]
+not_one:
+        cbz     x0, last
+        sub     x0, x0, 1
+        bl      deep
+last:
+        sub     sp, sp, 8
+        bl      odd
+odd:
+        sub     sp, sp, 8
+        bl      leaf
+leaf:
+        ret
+
+        .balign 4
+        .global main
+main:
+        stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        mov     x0, 5
+        bl      deep
+        ret
+"#,
+    );
+    p.run_to_line(33); // leaf's ret: main, deep(5) to deep(0), odd and leaf
+    assert_eq!(p.cpu.call_stack().activations().len(), 9);
+    assert_eq!(told_rows(&p), [0, 1, 3, 4, 7, 8]);
 }
 
 /// main reserves 16 more bytes after it points fp at its frame record, so
