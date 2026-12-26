@@ -256,6 +256,8 @@ export interface StateSnapshot {
    * Absent when it wrote none, and on wasm builds that predate the export.
    */
   writtenFiles?: WrittenFile[];
+  /** The files sent since the previous snapshot that the machine had no room for. */
+  refusedFiles?: string[];
   savedStates: string[];
   /**
    * True once the running program has switched the terminal to raw
