@@ -56,7 +56,8 @@ steps in [Run it locally](#run-it-locally).
   every case. [Known differences from the course server](#known-differences-from-the-course-server)
   lists the differences known today and links to how they are checked.
 - It runs user programs only, with no operating system underneath. System
-  registers (`MRS`, `MSR`), atomics and exclusive loads and stores (`LDXR`,
+  registers (`MRS`, `MSR`), barriers and hints (`DMB`, `DSB`, `ISB`, `PRFM`,
+  `WFI`, `YIELD`), atomics and exclusive loads and stores (`LDXR`,
   `STXR`, `LDAR`, `STLR`, `SWP`, `CAS`), SVE, and SME are not supported. The
   base Advanced SIMD (vector) set works; its optional extensions (AES, SHA,
   dot product, half-precision arithmetic, and the rest) do not.
@@ -129,13 +130,16 @@ m4 on each.
   `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
   here. The playground warns about each such line when you assemble. Write
   comments with `//`.
-- **A load or store straight from a label at an unaligned address.** The server's
-  linker refuses two kinds with `relocation truncated to fit`: a `:lo12:` load
-  or store at an address that is not a multiple of its size, such as an 8-byte
-  `ldr` from a label one byte past an 8-byte boundary, and `ldr x19, n` with
-  `n` off a multiple of 4. The playground builds the first kind, and the second
-  when a line above loads the label's address (`ldr x9, =n`). Put `.balign 8`
-  above 8-byte data, or load the address with `ldr x1, =label`.
+- **A load or store straight from a label with no `.balign` above it.** The
+  server's linker refuses two kinds with `relocation truncated to fit`: a
+  `:lo12:` load or store at an address that is not a multiple of its size, and
+  `ldr x19, n` with `n` off a multiple of 4. Many such lines build here. Even
+  the first label of a section counts. Here each section starts on a multiple
+  of 8, and on the server bytes of the C startup code come first, 4 in `.data`
+  and 1 in `.bss`. So a `:lo12:` load of a `.dword` at the top of `.data`, or
+  of a `.word` right after `.string "hello"`, does not build there. Put
+  `.balign 8` above 8-byte data and `.balign 4` above 4-byte data, or load the
+  address with `ldr x1, =label`.
 - **A program with its own `_start`.** Here it runs from `main` when it has
   one and from `_start` when it does not. gcc on the server adds its own
   startup code, which has a `_start` and calls `main`, so a `.global _start`
@@ -151,14 +155,16 @@ m4 on each.
   Set each number above the lines that use it, and do arithmetic on addresses in
   registers.
 - **A mistake in a `.type`, `.size`, `.comm` or `.lcomm` line.** The playground
-  does not read `.type` and `.size`, lets a `.comm` share a name that the same
+  does not read `.type` and `.size`, so `.type main, %func` and
+  `.size main .-main` build here. It lets a `.comm` share a name that the same
   file marks `.global` and defines, and leaves out a `.lcomm` whose size is a
-  name for a number below 0. The server's assembler refuses all of these. Leave
+  name for a number below 0. The server's assembler refuses these four. Leave
   `.type` and `.size` out, and define each name once.
-- **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `log`, and the rest link
-  here with no flag. On the server gcc needs `-lm` at the end of the line
-  (`gcc calc.s -o calc -lm`), or the link fails with
-  ``undefined reference to `pow'``.
+- **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `tan`, `sincos`, `exp`,
+  `log`, `log10`, `floor`, `fabs`, and `fmod` link here with no flag. On the
+  server gcc needs `-lm` at the end of the line (`gcc calc.s -o calc -lm`), or
+  the link fails with ``undefined reference to `pow'``. The playground does not
+  have the others, such as `ceil` and `round`.
 - **A name one file takes from another.** The playground joins a program's files
   into one source. So a label links here without `.global`, a `define` reaches
   the files after its own, and a number such as `SIZE = 8` reaches them all. On
@@ -166,13 +172,14 @@ m4 on each.
   fails with ``undefined reference to `name'``, and the other two are unknown in
   the other files. Mark every label another file uses with `.global`, and put
   the defines and numbers a file uses in that file.
-- **A name defined twice without quotes.** Line by line, a second
-  `define(fp, x29)` replaces the first here. GNU m4 on the server expands `fp`
-  before it defines it, so the second line defines `x29` instead, and m4 may
-  never finish once it meets `x29` again. After `define(i_r, w19)` and
-  `define(i_r, w20)` the program builds there, but every `w19` in it becomes
-  `w20`. To define a name again, quote it (``define(`fp', x29)``) or remove it
-  first with ``undefine(`fp')``.
+- **A name defined twice without quotes.** Line by line, a second `define`
+  replaces the first here. GNU m4 on the server expands the name before it
+  defines it again, and says nothing. After `define(SIZE, 4)` and
+  `define(SIZE, 8)`, `SIZE` is still 4 there. After `define(i_r, w19)` and
+  `define(i_r, w20)`, every `w19` below them becomes `w20`. After
+  `define(fp, x29)` twice, m4 may never finish once it meets `x29` again. To
+  define a name again, quote it (``define(`fp', x29)``) or remove it first with
+  ``undefine(`fp')``.
 - **A macro name, a backtick, or `dnl` in a `//` or `/* */` comment.** Line by
   line, the playground takes comments out before m4 reads the program, so these
   build here and do nothing special. GNU m4 on the server reads those comments
@@ -196,44 +203,50 @@ m4 on each.
 
 - **Code outside `.text`, or just after a string.** The playground refuses an
   instruction in `.data` or `.rodata`, and one that lands off a multiple of 4
-  because of the bytes above it. The server builds all three. Code in `.rodata`
-  runs there. Code in `.data` ends the program with `Segmentation fault`, and
-  code after a string with `Illegal instruction` or `Bus error`. Put `.text`
-  above your code, and `.balign 4` between data and code.
-- **`adr` to a label in another section**, such as `adr x0, fmt` with `fmt`
-  in `.data`. The playground places its sections too far apart for `adr`
-  (`ADR/ADRP target out of +/-1MiB`). Write `ldr x0, =fmt`, or `adrp` with
-  `add :lo12:`.
-- **A `:lo12:` load or store from data that is unaligned only here.** The
-  server's linker puts a few bytes of the C startup code before a program's
-  own data: 4 in `.rodata` and 1 in `.bss`. So 8-byte data with no `.balign`
-  above it can land on a multiple of 8 there and off one here, and past the
-  first 255 bytes of a 4096-byte page no load reaches such an address, so the
-  playground refuses the line. Put `.balign 8` right above the data, or load
-  its address with `ldr x1, =total`.
+  because of the bytes above it. On the server, code in `.rodata` builds and
+  runs. Code in `.data` builds, and the program ends with `Segmentation fault`
+  when it gets there. A `main` right after `.string "hello"` builds too and
+  ends with `Illegal instruction`; only a `b` or `bl` to a label that lands so
+  is refused there as well. Put `.text` above your code, and `.balign 4`
+  between data and code.
+- **`adr` to a label in another section**, such as `adr x0, fmt` with `fmt` in
+  `.data`. The playground places its sections too far apart for `adr`
+  (`ADR/ADRP target out of +/-1MiB`), all but the first labels of `.rodata`.
+  Write `ldr x0, =fmt`, or `adrp` with `add :lo12:`.
+- **A `:lo12:` load or store from data that is unaligned only here.** The bytes
+  the server puts before your data can also move it onto a multiple of 8: with
+  no `.balign`, a `.dword` 260 bytes into `.data` is on one there and 4 bytes
+  off here. Past the first 255 bytes of a 4096-byte page no load reaches such
+  an address, so the playground refuses the line. Put `.balign 8` right above
+  the data, or load its address with `ldr x1, =total`.
 - **The same label in two files of a program**, such as a `fmt:` in each. The
   playground reads the files as one source and refuses the second one
   (``symbol `fmt' is already defined``). On the server a label is its own
   file's unless `.global` marks it. Give the two different names.
-- **Some directives.** The playground refuses the assembler's own macros,
-  loops and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`,
-  `.org`, `.include`, and the rest that the
+- **Some directives.** The playground refuses the assembler's own macros, loops
+  and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`, `.org`,
+  `.include`, a `.section` with a name of your own, and the rest that the
   [instruction reference](docs/instruction-reference.md#directives) does not
-  list. In the ones it takes, it refuses a character with no closing quote, as
-  in `.byte 'a` (write `'a'`), a name with a `$` in it or in quotes, a
-  subsection number, as in `.text 1`, and a `.comm` or `.lcomm` for a name that
-  is already a number.
+  list. In the ones it takes, it refuses a name with a `$` in it or in quotes,
+  a subsection number, as in `.text 1`, and a `.comm` or `.lcomm` for a name
+  that is already a number. It also refuses a character with no closing quote,
+  as in `.byte 'a` or `mov w0, 'a` (write `'a'`).
 - **Lines the server builds with a warning.** The playground refuses an operand
-  left out of an expression, as in `mov w0, 1 *`, a value left out of a list, as
-  in `.word 1,,2` (the server puts 0 for both), a number of more than 64 bits,
-  and a `/*` comment left open at the end of the file. Write the whole
-  expression and every value, and close every `/*`.
+  left out of an expression, as in `mov w0, 1 *`, a value left out of a list,
+  as in `.word 1,,2` (the server puts 0 for both), a number of more than 64
+  bits in a `.dword` or after `ldr x0, =`, a `/*` comment left open at the end
+  of the file, and a string with no closing quote. On the server such a string
+  takes in the lines below it, so a `k: .word 5` there becomes text. If another
+  string follows, the program does not build there either. Write the whole
+  expression and every value, and close every `/*` and every `"`.
 - **A label with the name of a number set above it**, such as `total:` below
-  `total = 4`. On the server the lines below read the label. Give the two
-  different names.
+  `total = 4`. On the server the lines above the label read the number, and the
+  lines below it read the label. Give the two different names.
 - **A number made from a name nothing defines, when no line reads it**, such as
-  a `SIZE = CUONT` that is never used. The server's assembler says nothing. Here
-  it is refused, because it is most often a typo. Correct the name.
+  a `SIZE = CUONT` or `SIZE = CUONT+4` that is never used. The server's
+  assembler says nothing of these two, though it refuses `CUONT*4` and
+  `16-CUONT`. Here all are refused, because the name is most often a typo.
+  Correct it.
 - **A size, an alignment or a shift amount made from names set further down.**
   Most of these come out the same in both places. The ones known not to:
   - `lsl x0, x1, end-end` above `end:` builds only on the server.
@@ -288,24 +301,30 @@ m4 on each.
   finish, or seem to work, while a load or store at the pattern's address
   always stops here. Keep a value you need after a call in `x19` to `x28`, or
   on the stack.
-- **Memory nothing has written.** On the server a load from it goes through and
-  gives whatever was there. Here it gives 0 in a small frame, in a new `malloc`
-  block, and in `.data`, `.bss` and `.rodata` up to the end of the section's
-  last page (4,096 bytes). These loads go through on the server and stop here
-  with a memory fault: from a large local array, past `main`'s frame, just
-  before the first variable in `.data` or the first `malloc` block, well past
-  the end of a block, and one element past an array that ends where a page
-  does, such as 4,096 bytes at the start of `.data` or `.bss`. A load past the
-  last variable can also go through here and stop there, where the page may end
-  sooner. Store a value before you load it, and stay inside each array and
-  block.
-- **Printed text with no line break after it.** On the server `printf` and
-  `putchar` hold their text back until a line ends, or until the program ends
-  when its output goes to a file or a pipe. So a prompt with no `\n` shows after
-  what a `write` system call prints, and text still held back is lost when the
-  program crashes or exits through `svc`. Here all of it shows at once, in
-  order. Call `fflush` with 0 in `x0` before such a system call, and end the
-  program with `ret` from `main` or `bl exit`.
+- **Memory nothing has written.** On the server a load from it mostly goes
+  through and gives whatever was there. Here it gives 0 in a small frame, in a
+  new `malloc` block, and in `.data`, `.bss` and `.rodata` up to the end of the
+  section's last page (4,096 bytes). These loads stop here with a memory fault
+  and mostly go through there: from the low end of a local array of more than
+  16 KB, past `main`'s frame, just before the first variable in `.data` or the
+  first `malloc` block, well past the end of a block, and one element past an
+  array that ends where a page does, such as 4,096 bytes at the start of
+  `.data` or `.bss`. A load past the last variable can also go through here and
+  stop there, where the page may end sooner. Store a value before you load it,
+  and stay inside each array and block.
+- **Text and input the C library holds.** On the server `printf` and `putchar`
+  hold their text back. In a terminal it comes out at the end of a line, when
+  `scanf`, `getchar` or `fgets` reads what you type, and at the end of the
+  program. So a prompt with no `\n` comes too late for a `read` or `write`
+  system call or a `usleep`, and is lost in a crash or an exit through `svc`.
+  In a file or a pipe (`> out.txt`) whole lines are held and lost too, and so
+  is what `fprintf` writes to a file, until `fclose`. `scanf`, `getchar` and
+  `fgets` also take in the whole line you type, or all of a short input from a
+  file or a pipe, so a `read` system call after them waits for the next line or
+  gets nothing. Here nothing is held: text shows at once, and `read` gets what
+  `scanf` left, such as the `\n` after a number. Call `fflush` with 0 in `x0`
+  before a system call or a sleep, end the program with `ret` from `main` or
+  `bl exit`, and do not mix `read` with `scanf`.
 - **What `main` starts with.** Past the null after the last argument, the
   server's `argv` runs on into the environment, and `x2` to `x28` hold what
   the startup code left there. Here the words after the null are the
@@ -317,9 +336,10 @@ m4 on each.
   `main` returned it, such as `exit 300` or `exit -1`. On the server only its
   low 8 bits are left, so `echo $?` prints 44 and 255. Return a number from 0
   to 255.
-- **A branch to a number worked out from labels**, such as `b last-first` or
-  `b 8-main`. Here it jumps, the first one by that many bytes past the line
-  itself. The server's linker makes such a line do nothing. Branch to a label.
+- **A `b` or `bl` to a number worked out from labels**, such as `b last-first`
+  or `b 8-main`. Here it jumps, the first one by that many bytes past the line
+  itself. The server's linker makes such a line do nothing. (`b.eq`, `cbz` and
+  the like jump in both places.) Branch to a label.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
@@ -327,11 +347,13 @@ m4 on each.
   `.float`**, such as `.double 0x10`. Here it is 16. The server's assembler
   drops the `0x` and reads 10, and it refuses `.double 0x1F`. Write the number
   in decimal.
-- **`.section rodata` without its dot, or `.section .rodata # note`.** Here
-  both are `.rodata`. The server's assembler makes a section named `rodata` or
-  `.rodata#note`, which is never loaded, so the program reads other bytes or
-  stops with `Segmentation fault`. Write `.section .rodata`, with `//` before
-  a note.
+- **A section's name without its dot, or `.section .rodata # note`.** Here
+  `.section rodata`, `data`, `bss` and `text` are the sections whose names have
+  the dot, and the note is a note. The server's assembler makes a section named
+  `rodata`, or `.rodata#note`, which is never loaded, so the program prints
+  nothing or stops with `Segmentation fault`. After a note of two words or more
+  it refuses the line. Write `.section .rodata`, `.data`, `.bss` or `.text`,
+  with `//` before a note.
 - **A label where an instruction takes a number**, such as `mov x9, total` or
   `add x1, x1, total`. Neither place gives the label's address: both put in how
   far it is from the start of its section. On the server that is the part of
@@ -350,16 +372,20 @@ m4 on each.
   they sit elsewhere, so a printed address (`%p`, or a pointer printed as a
   number) differs. Print values, or an address minus the label it belongs to.
 - **Rare `printf` and `scanf` conversions.** Here `printf` stops the program at
-  `%a` and at a long double (`%Lf`), prints only the first letter of a wide
-  string (`%ls`), and writes `%b`, `%n`, `%m`, `%C`, `%S`, `%w16d` and `%1$d` out
-  as they stand. `scanf` stops at a long double, `%b`, a string it allocates
-  (`%ms`), `%C`, `%S`, `%'d`, `%w16d` or `%1$d`, and returns how many fields it
-  read before that one. The server takes them all. Use `%d`, `%ld`, `%x`, `%f`
+  `%a` and at a long double (`%Lf`), and prints only the first letter of a wide
+  string (`%ls`). It does not know `%b`, `%n`, `%m`, `%C`, `%S`, `%w16d` or
+  `%1$d`, and prints them as letters, such as `%b` for `%08b` and `%$d` for
+  `%1$d`. `scanf` stops at a long double, `%b`, a string it allocates (`%ms`),
+  `%C`, `%S`, `%'d`, `%w16d` or `%1$d`, and returns how many fields it read
+  before that one. The server takes them all. Use `%d`, `%ld`, `%x`, `%f`
   (`%lf` in `scanf`), `%s` and `%c`.
-- **How often `qsort` calls your comparator.** It compares in an order of its
-  own here, so a comparator that prints or counts can show something else on the
-  server. The sorted array does not depend on it. Print the array after the
-  sort.
+- **When `qsort` calls your comparator, and with which two elements.** Its
+  order is its own here, so a comparator that prints or counts can show
+  something else on the server. With one that returns a number below 0, 0, or a
+  number above 0, as `qsort` asks, the sorted array is the same. One that
+  returns only 1 or 0, such as `cset w0, gt`, can sort the array there and
+  leave it as it was here, and one that returns only -1 or 0 the other way
+  round. Return all three, as `sub w0, w9, w10` does for small numbers.
 - **Memory a program may not use.** Some stores just outside the program's data
   or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C
@@ -373,7 +399,10 @@ m4 on each.
   block lands here, up to the end of the 16 MiB heap, and stops on the server
   once it passes the memory glibc took. A store that lands on the server can
   still break a later library call there: write past a block, and a later
-  `free` stops the program with `Aborted`. The other way round, two stores stop
+  `free` can stop the program with `Aborted`. `free` itself writes over the
+  first 16 bytes of the block there and leaves them alone here, so a loop that
+  frees a node and then loads `next` from it works here and can crash there.
+  Load `next` before you free the node. The other way round, two stores stop
   here and can land on the server: one more than a page before `argv`, which is
   on the stack there, and one more than a page before the first `malloc` block,
   once `printf` or `scanf` has used a pipe or a file. A system call (`svc`)
