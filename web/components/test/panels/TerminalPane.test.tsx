@@ -124,7 +124,7 @@ function makeContext(overrides: Partial<DispatchContext> = {}): DispatchContext 
     m4Expand: async (source: string) => ({ success: true, text: source }),
     assembleSource: async () => ({ success: true, errors: [] }),
     runSource: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
-    executables: new Map<string, string>(),
+    built: new Map(),
     reset: vi.fn(async () => {}),
     ...overrides,
   };
