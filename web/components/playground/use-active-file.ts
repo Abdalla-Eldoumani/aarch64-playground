@@ -114,10 +114,16 @@ export function useActiveFile({
     const stays = tabStaysRef.current;
     tabStaysRef.current = false;
     if (emu.currentLine == null || stays) return;
-    const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
+    // The live text comes through its refs: a letter typed moves no program, so
+    // it moves no tab.
+    const loc = resolveLine(
+      emu.currentLine,
+      assembledLayout?.main ?? sourceRef.current,
+      assembledLayout?.extras ?? extraFilesRef.current,
+    );
     if (loc.file !== MAIN_FILE && extraFilesRef.current[loc.file]?.name !== loc.name) return;
     setActiveFile(loc.file);
-  }, [emu.currentLine, executing, machineMain, machineExtras, setActiveFile, extraFilesRef, tabStaysRef]);
+  }, [emu.currentLine, executing, assembledLayout?.main, assembledLayout?.extras, setActiveFile, sourceRef, extraFilesRef, tabStaysRef]);
   const activeBreakpoints = useMemo(
     () => breakpointsForFile(emu.breakpoints, source, extraFiles, activeFile),
     [emu.breakpoints, source, extraFiles, activeFile],
