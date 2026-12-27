@@ -59,7 +59,10 @@ vi.mock("@/components/playground/lazy-editor", () => ({
 const editor = () => drawn.editor as EditorProps;
 
 interface TerminalPaneProps {
-  buildContext: () => { runProgram: (args: string[], stdin: undefined, io: unknown) => Promise<unknown> };
+  buildContext: () => {
+    runProgram: (args: string[], stdin: undefined, io: unknown) => Promise<unknown>;
+    assembleSource: (text: string, files: Workspace) => Promise<unknown>;
+  };
   onRegisterIO: (io: unknown) => void;
 }
 const panel = vi.hoisted(() => ({
@@ -117,6 +120,7 @@ import {
   type EmbeddablePlaygroundProps,
 } from "@/components/playground/EmbeddablePlayground";
 import { saveArgs, savedArgs } from "@/components/playground/ArgsInput";
+import { combineSources, type SourceFile, type Workspace } from "@/lib/playground/file-map";
 import { readRecents } from "@/lib/playground/recent-programs";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 
@@ -235,6 +239,7 @@ const toBreakpoint = async (line: number) => {
 
 let confirm: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  panel.terminal = null;
   window.localStorage.setItem("aarch64-playground:backend", "main");
   Object.defineProperty(window, "innerWidth", { value: 800, configurable: true, writable: true });
   confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -656,12 +661,19 @@ describe("a save of the program on screen", () => {
 
 describe("a save of a program the terminal built", () => {
   /** m4's input and, in the terminal's file, what it made of it. */
-  const MACROS = ALONE.replace("// program a\n", "// program a, with macros\ndefine(count_r, w19)\n\n");
-  const build = async (steps: number, source = ALONE) => {
-    await act(async () => void (await hub().assembleForTool(source, ["7"])));
+  const MACROS = ALONE.replace("// program a\n", "define(count_r, w19) // program a, with macros\n").replace("w19, 3", "count_r, 3");
+  /** What gcc does with a file of the terminal's, or with several, and then so many steps. */
+  const build = async (steps: number, source = ALONE, files: SourceFile[] = []) => {
+    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    await waitFor(() => expect(panel.terminal).not.toBeNull());
+    const program = files.length > 0 ? { main: "", extras: files } : { main: source, extras: [] };
+    await act(async () => void (await panel.terminal!.buildContext().assembleSource(combineSources(program.main, program.extras), program)));
     for (let n = 0; n < steps; n++) act(() => hub().step());
+    fireEvent.click(screen.getByRole("tab", { name: "saves" }));
     await rest();
   };
+  /** A as two files of the terminal's. */
+  const TWO = [{ name: "a.s", body: A }, ...HELPER];
 
   it("brings back what the editor held, and the terminal's program beside it", async () => {
     await open({ startSource: MACROS, startArgs: "one" });
@@ -762,12 +774,10 @@ describe("a save of a program the terminal built", () => {
   });
 
   it("marks the line where the page had it, which counts in the page's own files", async () => {
-    await open({ startSource: B });
-    await build(10);
+    await open();
+    await build(11, "", TWO);
     const then = shown();
-    // Past the end of main.asm, so in the next tab.
-    expect(then.value).toBe(TWICE);
-    expect(then.marked).toBeGreaterThan(0);
+    expect([then.value, then.marked]).toEqual([TWICE, 3]);
     await save("in gdb");
     act(() => page.loadProgram({ source: A, files: HELPER }));
     await rest();
@@ -777,18 +787,32 @@ describe("a save of a program the terminal built", () => {
   });
 
   it("marks it so also when lines were typed since the page's own assemble", async () => {
-    await open({ startSource: B });
+    await open();
     await assemble();
-    type(`// one\n// two\n${B}`);
-    await build(10);
+    const typed = `// one\n// two\n${A}`;
+    type(typed);
+    await build(11, "", [{ name: "a.s", body: typed }, ...HELPER]);
     const then = shown();
-    expect(then.value).toBe(TWICE);
-    expect(then.marked).toBeGreaterThan(0);
+    expect([then.value, then.marked]).toEqual([TWICE, 3]);
     await save("in gdb");
     act(() => page.loadProgram({ source: A, files: HELPER }));
     await rest();
     await assemble();
     await load("in gdb");
+    expect(shown()).toEqual(then);
+  });
+
+  it("marks its fault in the tab that has the file, and again after a load", async () => {
+    const crash = TWICE.replace("add     w0, w0, w0", "ldr     x0, [x19]");
+    await open({ startFiles: [{ name: "twice.s", body: crash }] });
+    await build(12, "", [{ name: "a.s", body: A }, { name: "t.s", body: crash }]);
+    const then = shown();
+    expect(then.error).toMatch(/^t\.s line 3: /);
+    expect([then.value, then.marked, then.assemblyErrors.map((e) => e.line)]).toEqual([crash, 3, [3]]);
+    await save("at the fault");
+    type(B);
+    await assemble();
+    await load("at the fault");
     expect(shown()).toEqual(then);
   });
 
