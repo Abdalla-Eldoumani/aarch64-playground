@@ -27,6 +27,14 @@ export interface Workspace {
   extras: SourceFile[];
 }
 
+/** The files the machine's program was joined from. One the terminal built has
+ *  files of its own, so it brings the way from a line of them to that line in
+ *  the editor's files, and the way back: null where the other side has none. */
+export interface ProgramFiles extends Workspace {
+  toEditor?: (line: number) => number | null;
+  toProgram?: (line: number) => number | null;
+}
+
 /** A combined-line location resolved back to its owning file. */
 export interface FileLocation {
   /** MAIN_FILE for main.asm, otherwise the index into the extras list. */
