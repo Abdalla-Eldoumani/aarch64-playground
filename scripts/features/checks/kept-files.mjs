@@ -375,6 +375,74 @@ export default (check) => {
     await is(() => kept(page), { "old.txt": "xxxx" }, "the files after an mv of the present one");
   });
 
+  check("mv costs no other file its place in a full folder, and rm takes several names and a pattern", { ...NEW, open: { source: seventeen.replace("w20, 17", "w20, 16").replace("made 17", "made 16") } }, async ({ page, where }) => {
+    const files = (names) => Object.fromEntries([...names].map((name) => [name, name]));
+    /** Types a line on an empty screen and waits for its prompt: what it printed. */
+    const said = async (line) => {
+      await where.shell(page, "clear");
+      await until(() => where.shellText(page), (t) => t.trim() === "$", "the screen", "empty");
+      await where.shell(page, line);
+      const screen = async () => (await where.shellText(page)).replace(/\n/g, "").trim();
+      return until(screen, (t) => t.length > 1 && /\$$/.test(t), line, "done");
+    };
+    await where.press(page, "assemble");
+    await where.press(page, "run");
+    await is(() => where.output(page), "made 16\n", "the run");
+    await is(() => kept(page), files("abcdefghijklmnop"), "the full folder");
+    await said("mv p report");
+    await is(() => kept(page), { ...files("abcdefghijklmno"), report: "p" }, "the folder after mv");
+    await has(() => said("ls"), /report/, "ls after mv");
+    await has(() => said("rm a none.txt b"), "rm: none.txt: no such file in vfs", "the name that was not there");
+    await is(() => kept(page), { ...files("cdefghijklmno"), report: "p" }, "the folder after rm of two");
+    await said("rm r*");
+    await is(() => kept(page), files("cdefghijklmno"), "the folder after rm of a pattern");
+    await said("cp c old/c");
+    await is(() => kept(page), { ...files("cdefghijklmno"), "old/c": "c" }, "a copy in a folder");
+    await said("rm old/*");
+    await is(() => kept(page), files("cdefghijklmno"), "the folder's files after rm");
+    await said("./program >made");
+    await has(() => said("cat made"), "made 16", "what > in one word kept");
+  });
+
+  check("a save of another program leaves the files as the last run left them, and clear takes the note", { ...NEW, open: { source: tally("log.txt") } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await where.press(page, "step");
+    await is(() => where.steps(page), 1, "a step");
+    await where.saveState(page, "mine");
+    await where.press(page, "run");
+    await is(() => where.output(page), "runs: x\n", "run 1");
+    await where.caretOn(page, 1);
+    await page.keyboard.press(`${await where.cmd(page)}+a`);
+    await where.insert(page, tally("log.txt", "another"));
+    for (const n of [2, 3]) await runs(page, where, n, "another");
+    await where.openState(page, "mine");
+    await is(() => where.steps(page), 1, "the steps of the save");
+    await where.press(page, "run");
+    await is(() => where.output(page), "runs: x\n", "the save's own program, with the file as it was then");
+    await has(() => where.consoleText(page), "not kept for the next run: log.txt. Once a save or a bookmark is loaded", "the note");
+    await page.waitForTimeout(500);
+    await is(() => kept(page), { "log.txt": "xxx" }, "the file in the browser's storage");
+    await where.clearConsole(page);
+    await until(() => where.consoleText(page), (t) => !t.includes("not kept"), "the console after clear", "no note");
+    await runs(page, where, 4);
+  });
+
+  check("an upload stays when a window that was open before uploads another", { ...NEW, open: { source: tally("log.txt") } }, async ({ page, context, where }) => {
+    const second = await context.newPage();
+    second.setDefaultTimeout(4000);
+    await second.goto(page.url());
+    await where.ready(second);
+    const files = [[page, "one.bin", [0xff, 0x00, 0x31]], [second, "two.bin", [0x32, 0xfe]]];
+    for (const [at, name, bytes] of files) {
+      await where.uploadFile(at, { name, mimeType: "application/octet-stream", buffer: Buffer.from(bytes) });
+      await has(() => where.consoleText(at), name, "the upload in the console");
+      await at.waitForTimeout(500);
+    }
+    await page.reload();
+    await where.ready(page);
+    await has(() => where.consoleText(page), /one\.bin.*two\.bin/s, "both after a reload");
+  });
+
   check("a program that gcc built from several files finds its files as Run's does, and gcc touches none", { ...NEW, open: { source: tally("both.txt") } }, async ({ page, where }) => {
     const parts = { "main.s": tally("both.txt").replace("bl      printf", "bl      say"), "say.s": SAY };
     for (const [name, body] of Object.entries(parts)) {
