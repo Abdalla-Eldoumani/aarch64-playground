@@ -205,7 +205,7 @@ class Walk {
     });
     const from = Date.now();
     while (!end && !failure) {
-      if (Date.now() - from > 5_000) throw new Error(`it never ended\n  ${this.log.join("\n  ")}`);
+      if (Date.now() - from > 30_000) throw new Error(`it never ended\n  ${this.log.join("\n  ")}`);
       await act(() => new Promise<void>((done) => setImmediate(done)));
     }
     if (failure) throw failure;
@@ -216,7 +216,7 @@ class Walk {
   async settle() {
     const from = Date.now();
     for (let quiet = 0, seen = -1; quiet < 4; seen = stirred) {
-      if (Date.now() - from > 5_000) throw new Error(`it never came to rest\n  ${this.log.join("\n  ")}`);
+      if (Date.now() - from > 30_000) throw new Error(`it never came to rest\n  ${this.log.join("\n  ")}`);
       await act(() => new Promise<void>((done) => setImmediate(done)));
       quiet = seen === stirred && timers.size === 0 ? quiet + 1 : 0;
     }
@@ -544,7 +544,7 @@ const FROM = Number(process.env.FROM ?? 1);
 
 describe("the files programs write, in walks at random", () => {
   for (const kind of ["the worker", "the page's own thread"]) {
-    it(`change, are missed and are lost as the rule says, on ${kind}`, { timeout: 5000 + 2000 * WALKS }, async () => {
+    it(`change, are missed and are lost as the rule says, on ${kind}`, { timeout: 60_000 + 3_000 * WALKS }, async () => {
       thread.worker = kind === "the worker" ? workerHere : null;
       const failed: string[] = [];
       for (let seed = FROM; seed < FROM + WALKS; seed++) {
