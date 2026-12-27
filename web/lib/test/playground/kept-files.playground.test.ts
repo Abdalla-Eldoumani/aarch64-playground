@@ -6,7 +6,8 @@
 //    did to it in the terminal, or because the sixteen are full;
 //  - nothing changed for a machine that shows a save or a bookmark;
 //  - what a run wrote, and what the student put there, is stored or named;
-//  - what is stored is whole on the machine when a run begins, or named.
+//  - what is stored is whole on the machine when a run begins, or named;
+//  - an upload changes only for what its own tab did to it.
 // WALKS=1000 FROM=5000 runs more of them, STORE=answers with a store that is well.
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -92,6 +93,8 @@ const texts = (files: Record<string, Uint8Array>) => Object.fromEntries(Object.e
 const MIB = 1024 * 1024;
 type Contents = Map<string, string>;
 
+/** How a mark stands in a program, and in a file: \377 is one byte, and no text. */
+const inBytes = (mark: string) => enc.encode(mark.replace("\\377", "?")).length;
 /** Adds `mark` to each file, prints it, and for a `large` one adds more than a kept file may hold. */
 const program = (names: string[], mark: string, { large = false, anew = false } = {}) => `// ${mark}
         .bss
@@ -114,7 +117,7 @@ ${names
         svc     0
         mov     w19, w0
         ldr     x1, =mark
-        mov     x2, ${mark.length}
+        mov     x2, ${inBytes(mark)}
         mov     x8, 64
         svc     0
 ${`        mov     w0, w19
@@ -129,7 +132,7 @@ ${`        mov     w0, w19
   .join("\n")}
         mov     w0, 1
         ldr     x1, =mark
-        mov     x2, ${mark.length}
+        mov     x2, ${inBytes(mark)}
         mov     x8, 64
         svc     0
         mov     w0, 0
@@ -176,15 +179,22 @@ class Walk {
       now: () => hook.result.current,
       /** For each file, every content that this run had, and the runs of this tab whose file it began with. */
       had: new Map<string, Set<string | undefined>>(),
+      /** The same of all its runs since the store last answered. */
+      hadSince: new Map<string, Set<string | undefined>>(),
+      /** Whether the store lacks something that this tab wrote. */
+      isAhead: false,
       source: "",
       names: [] as string[],
       wrote: [] as string[],
       isOlder: false,
       isLoaded: false,
-      saves: 0,
+      /** What the program of the save writes. */
+      saved: null as null | string[],
       built: new Map(),
       /** What the student did that may not be stored yet. */
       touched: new Set<string>(),
+      /** Of the student's own files, those the store has otherwise than this tab, which touched them. */
+      mine: new Set<string>(),
       /** What a run lacks that began while the store did not answer, and what one wrote then. */
       lacks: new Set<string>(),
       waits: new Set<string>(),
@@ -297,6 +307,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
       }
     }
     tab.had = had;
+    for (const [name, contents] of had) tab.hadSince.set(name, new Set([...(tab.hadSince.get(name) ?? []), ...contents]));
     tab.waits.clear();
     tab.lacks = new Set(
       walk.store === "waits" ? [...now.kept].filter(([name, data]) => !had.get(name)?.has(data)).map(([name]) => name) : [],
@@ -332,7 +343,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
     return lines.join("\n");
   };
 
-  const mark = `r${n}${one(["", "é"])},`;
+  const mark = `r${n}${one(["", "é", "\\377"])},`;
   const kind = random();
   let hasAsked = false;
   if (kind < 0.36) {
@@ -352,13 +363,13 @@ async function step(walk: Walk, tab: Tab, n: number) {
   } else if (kind < 0.55) {
     if (!tab.isLoaded || tab.isOlder) return;
     say("save");
-    await walk.does(() => tab.now().emu.saveState("early"));
-    tab.saves = 1;
+    await walk.does(() => void tab.now().emu.saveState("early"));
+    tab.saved = tab.wrote;
   } else if (kind < 0.64) {
-    if (!tab.saves) return;
-    say("load the save, and run on");
-    await walk.does(() => tab.now().emu.loadState("early"));
-    tab.isOlder = tab.isLoaded = true;
+    if (!tab.saved) return;
+    say(`load the save, of a program that writes ${tab.saved[0]}, and run on`);
+    if (!(await walk.does(() => tab.now().emu.loadState("early")))) wrong("the save did not load");
+    Object.assign(tab, { wrote: tab.saved, isOlder: true, isLoaded: true });
     machineBefore = await walk.machine(tab);
     if (random() < 0.7) await run();
     await told(tab);
@@ -368,19 +379,21 @@ async function step(walk: Walk, tab: Tab, n: number) {
     const { emu, set } = tab.now();
     const stepCount = one([3, 200]);
     await walk.does(() => emu.restoreBookmark({ source: tab.source, stepCount }, set.applySeeds));
-    tab.isOlder = tab.isLoaded = true;
+    Object.assign(tab, { wrote: tab.names, isOlder: true, isLoaded: true });
     if (random() < 0.5) await run();
     await told(tab);
   } else if (kind < 0.77) {
-    const from = one([...KEPT, ...KEPT, ...OWN]);
-    const to = one([...KEPT, ...KEPT, ...OWN].filter((name) => name !== from));
+    const isFull = before.kept.size >= 16;
+    const from = one(isFull && random() < 0.6 ? [...before.kept.keys()] : [...KEPT, ...KEPT, ...OWN]);
+    const to = one([...KEPT, ...KEPT, ...OWN, "moved.dat"].filter((name) => name !== from));
     const isMoved = random() < 0.6;
     const line = `${isMoved ? "mv" : "cp"} ${from} ${to}`;
     const isTheirs = Object.hasOwn(wasOwn, from);
     const wasThere = before.kept.get(from);
     const said = await command(line);
     say(`${line}: ${said || "done"}`);
-    if (said) return check();
+    const isCrowded = said.includes(`${to} is in your folder now, but not there for this run`);
+    if (said && !isCrowded) return check();
     touched.add(to);
     if (isMoved) touched.add(from);
     if (tab.isOlder && !isTheirs) wrong(`${line} copies a file of the save`);
@@ -388,23 +401,37 @@ async function step(walk: Walk, tab: Tab, n: number) {
     const now = walk.stored();
     const has = Object.hasOwn(own(), to) ? now.own.get(to) : now.kept.get(to);
     if (has !== moved && !noted(to)) wrong(`${to} is stored as ${short(has)}, not as ${short(moved)}`);
+    const there = await walk.machine(tab);
+    if (isCrowded ? isMoved : there.get(to) !== moved) wrong(`${line}: the machine has ${short(there.get(to))}, not ${short(moved)}`);
+    if (isMoved && there.has(from)) wrong(`${line}: the machine still has ${from}`);
     if (isMoved && !isTheirs && wasThere !== undefined && !now.kept.has(from) && tab.isLoaded && !tab.had.get(from)?.has(wasThere)) {
       wrong(`${line} took ${short(wasThere)} away, which this run never had`);
     }
     if (!isTheirs) tab.had.set(to, new Set([moved]));
-    if (isMoved && !isTheirs && walk.store === "answers" && !now.kept.has(from)) {
+    if (isMoved && !isTheirs && walk.store === "answers" && !tab.isAhead && !now.kept.has(from)) {
       for (const name of before.kept.keys()) if (!now.kept.has(name) && name !== from && !walk.tabs.some((other) => other.touched.has(name))) wrong(`${line} cost ${name}`);
     }
   } else if (kind < 0.81) {
-    const name = one([...KEPT, ...OWN]);
-    const said = await command(`rm ${name}`);
-    say(`rm ${name}: ${said || "done"}`);
-    if (said) return check();
-    touched.add(name);
-    tab.had.delete(name);
+    const words = one([[one(KEPT)], [one(OWN)], [one(KEPT), one(OWN), "none.dat"], ["*.txt", one(KEPT)], ["n*.dat"]]);
+    const seen = new Set([...machineBefore.keys(), ...(tab.isLoaded && !tab.isOlder ? [] : Object.keys(wasOwn))]);
+    const asked = words.flatMap((word) => {
+      const fit = [...seen].filter((name) => new RegExp(`^${word.replace(".", "\\.").replace("*", ".*")}$`).test(name));
+      return fit.length > 0 ? fit : [word];
+    });
+    const said = await command(`rm ${words.join(" ")}`);
+    say(`rm ${words.join(" ")}: ${said || "done"}`);
     const now = walk.stored();
-    // An upload of the other tab's is not known here, as the shortcut below says.
-    if ((now.kept.has(name) || (Object.hasOwn(wasOwn, name) && now.own.has(name))) && !noted(name)) wrong(`${name} is still stored`);
+    for (const name of asked) {
+      if (said.includes(`rm: ${name}: no such file in vfs`)) {
+        if (seen.has(name) && asked.indexOf(name) === asked.lastIndexOf(name)) wrong(`${name} was there, and rm says it was not`);
+        continue;
+      }
+      if (!seen.has(name) && !before.kept.has(name) && !Object.hasOwn(wasOwn, name) && !tab.owed.has(name)) wrong(`rm does not say that ${name} was not there`);
+      touched.add(name);
+      tab.had.delete(name);
+      // An upload of the other tab's is not known here before a reload.
+      if ((now.kept.has(name) || (Object.hasOwn(wasOwn, name) && now.own.has(name))) && !noted(name)) wrong(`${name} is still stored`);
+    }
   } else if (kind < 0.84) {
     if (!tab.source) return;
     const said = await command("./program > out.txt");
@@ -426,14 +453,20 @@ async function step(walk: Walk, tab: Tab, n: number) {
     const size = count > 1 ? 0 : one([0, 0, 0, 1.2 * MIB, 3.4 * MIB, 4 * MIB - 40]);
     const names = count > 1 ? Array.from({ length: 17 }, (_, i) => `u${String(i + 10)}.txt`) : [one([...OWN, ...OWN, ...KEPT])];
     say(`upload ${count > 1 ? "seventeen" : names[0]} of ${size + 5} bytes`);
-    const body = `u${n},`.padEnd(size, "x");
-    await walk.does(() => names.forEach((name) => tab.now().set.stageVfsFile(name, enc.encode(body))));
+    const data = enc.encode(`u${n},`.padEnd(Math.max(size, 6), "x"));
+    if (random() < 0.5) data.set([0xff, 0], 3);
+    const body = text(data);
+    await walk.does(() => names.forEach((name) => tab.now().set.stageVfsFile(name, data)));
     const now = walk.stored();
     for (const name of names) {
       touched.add(name);
       if (now.own.get(name) !== body && !noted(name)) wrong(`${name} is not stored, and nothing says so`);
     }
-  } else if (kind < 0.955) {
+  } else if (kind < 0.94) {
+    say("clear");
+    await walk.does(() => tab.now().emu.clearConsole());
+    if (/^not kept|^not there/.test(tab.now().note)) wrong("the console still says it");
+  } else if (kind < 0.96) {
     say("reset");
     await walk.does(() => tab.now().emu.reset());
     Object.assign(tab, { isLoaded: false, isOlder: false, wrote: [] });
@@ -465,12 +498,17 @@ async function step(walk: Walk, tab: Tab, n: number) {
     }
     for (const [name, was] of before.own) {
       const is = now.own.get(name);
-      // shortcut: a tab stores the student's own files as one set, over what another tab has put there; ask that here too once they go in one by one
-      if (is !== was && !touched.has(name) && wasOwn[name] === was && !walk.tabs.some((other) => other.touched.has(name))) wrong(`${name}, the student's own, was ${short(was)} and is ${short(is)}`);
+      if (is !== was && !touched.has(name) && !tab.mine.has(name)) wrong(`${name}, the student's own, was ${short(was)} and is ${short(is)}`);
+    }
+    const files = own();
+    for (const name of new Set([...touched, ...tab.mine])) {
+      if (now.own.get(name) === files[name]) tab.mine.delete(name);
+      else tab.mine.add(name);
     }
     // Each assemble hands the store all that it did not have yet.
     if (walk.store !== "answers") for (const name of touched) tab.touched.add(name);
     else if (hasAsked) tab.touched.clear();
+    if (walk.store !== "answers" || hasAsked) tab.isAhead = walk.store !== "answers";
   }
 }
 
@@ -481,6 +519,7 @@ async function walkAtRandom(seed: number, steps = 14) {
     if (walk.random() < 0.18) {
       const store = (process.env.STORE as Store) ?? walk.one(["answers", "answers", "waits", "refuses"] as const);
       const isReleased = walk.store === "waits" && store !== "waits";
+      if (walk.store !== "waits") for (const tab of walk.tabs) tab.hadSince = new Map(tab.had);
       walk.store = store;
       walk.log.push(`the store ${store}`);
       if (isReleased) {
@@ -521,8 +560,12 @@ async function afterWait(walk: Walk, before: ReturnType<Walk["stored"]>) {
   }
   for (const [name, was] of before.kept) {
     const is = now.kept.get(name);
-    if (is === was || all.some((tab) => tab.touched.has(name) || tab.had.get(name)?.has(was) || (is === undefined && note.includes(name)))) continue;
+    if (is === was || all.some((tab) => tab.touched.has(name) || tab.hadSince.get(name)?.has(was) || (is === undefined && note.includes(name)))) continue;
     throw new Error(`after the wait ${name} was ${short(was)}, is ${short(is)}, and no run had the first\n  ${walk.log.join("\n  ")}`);
+  }
+  for (const [name, was] of before.own) {
+    if (now.own.get(name) === was || all.some((tab) => tab.mine.has(name))) continue;
+    throw new Error(`after the wait ${name}, the student's own, was ${short(was)}, is ${short(now.own.get(name))}, and no tab touched it\n  ${walk.log.join("\n  ")}`);
   }
 }
 
