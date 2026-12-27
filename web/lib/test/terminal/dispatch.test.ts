@@ -573,6 +573,16 @@ main:   mov     w0, -100
     expect((await dispatchCommand("rm *.o", ctx)).lines).toEqual(["rm: *.o: no such file in vfs"]);
   });
 
+  it("a * takes nothing out of a folder that the name does not name", async () => {
+    const { ctx, files } = vfsCtx({ "lab.s": "1", "backup/lab.s": "2", "backup/old/lab.s": "3", "out/a.txt": "4" });
+    await dispatchCommand("rm *.s", ctx);
+    expect([...files.keys()]).toEqual(["backup/lab.s", "backup/old/lab.s", "out/a.txt"]);
+    await dispatchCommand("rm *", ctx);
+    expect(files.size).toBe(3);
+    await dispatchCommand("rm backup/*", ctx);
+    expect([...files.keys()]).toEqual(["backup/old/lab.s", "out/a.txt"]);
+  });
+
   it("cat prints its files one after the other, and goes on after one that is not there", async () => {
     const { ctx } = vfsCtx({ "a.txt": "1\n2\n", "b.txt": "3" });
     ctx.built.set("prog", { files: [], plain: null });
@@ -588,7 +598,8 @@ main:   mov     w0, -100
     expect(await dispatchCommand("ls b.txt nope", ctx)).toEqual({ status: "err", lines: ["ls: nope: no such file in vfs", "b.txt"] });
     for (const folder of ["out", "out/", "./out"]) expect((await dispatchCommand(`ls ${folder}`, ctx)).lines).toEqual(["out/c.txt"]);
     for (const all of ["ls .", "ls ./", "ls -a"]) expect((await dispatchCommand(all, ctx)).lines).toHaveLength(3);
-    expect((await dispatchCommand("ls -la b.txt", ctx)).lines).toEqual(["     2 bytes  b.txt"]);
+    for (const long of ["-la", "-lh"]) expect((await dispatchCommand(`ls ${long} b.txt`, ctx)).lines).toEqual(["     2 bytes  b.txt"]);
+    expect((await dispatchCommand("ls -1", ctx)).lines).toHaveLength(3);
   });
 
   // Each of these did a part of its line and dropped the rest without a word.
@@ -603,6 +614,7 @@ main:   mov     w0, -100
     ["rm a && cat b", "rm: one command goes on a line here, without `&&`: type what comes after it on the next line"],
     ["m4 a > c && gcc c", "m4: one command goes on a line here, without `&&`: type what comes after it on the next line"],
     ["cat a; rm b", "cat: one command goes on a line here, without `;`: type what comes after it on the next line"],
+    ["m4 a > c; gcc c", "m4: one command goes on a line here, without `;`: type what comes after it on the next line"],
     ["cat a > c", "cat: > keeps what a program or m4 prints, and nothing else here. c is not written"],
     ["upload a", "upload: does not take 'a'"],
     ["clear a", "clear: does not take 'a'"],
@@ -639,6 +651,12 @@ main:   mov     w0, -100
 });
 
 describe("redirection semantics", () => {
+  it("takes the name in one word with the sign, as a shell does", () => {
+    expect(parseCommandLine("m4 a.asm >b.s")).toMatchObject({ args: ["a.asm"], stdoutTo: "b.s" });
+    expect(parseCommandLine("./prog x <in.txt >out.txt")).toMatchObject({ args: ["x"], stdinFrom: "in.txt", stdoutTo: "out.txt" });
+    expect(parseCommandLine("./prog '>b' \\>c a>b >> d")).toMatchObject({ args: [">b", ">c", "a>b", ">>", "d"], stdoutTo: undefined });
+  });
+
   it("reading and writing the same file overwrites it after the run", async () => {
     const { ctx, files } = vfsCtx(
       { "notes.txt": "before" },
