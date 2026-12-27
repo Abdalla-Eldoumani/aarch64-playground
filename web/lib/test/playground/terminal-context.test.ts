@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
-import { combineSources } from "@/lib/playground/file-map";
+import { combinedLineFor, combineSources, type Workspace } from "@/lib/playground/file-map";
 import {
   createTerminalContext,
   type TerminalContextDeps,
@@ -27,6 +27,7 @@ function setup(
       },
     },
     workspace: () => ({ main: SOURCE, extras: [] }),
+    pinLayout: vi.fn(),
     applySeeds: vi.fn(),
     workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
@@ -168,7 +169,11 @@ describe("running a program", () => {
     const { hub, ctx } = setup();
     haltsWith(hub, { exitCode: 0 });
     await ctx.runSource("        mov x0, 9\n", ["./other"]);
-    expect(hub.assembleForTool).toHaveBeenCalledWith("        mov x0, 9\n", [], undefined);
+    expect(hub.assembleForTool).toHaveBeenCalledWith(
+      "        mov x0, 9\n",
+      [],
+      expect.objectContaining({ main: "        mov x0, 9\n", extras: [] }),
+    );
   });
 });
 
@@ -452,7 +457,52 @@ describe("gcc's assemble channel", () => {
     const { hub, ctx } = setup();
     const files = { main: "", extras: [{ name: "a.s", body: "nop" }, { name: "b.s", body: "nop" }] };
     await ctx.assembleSource("joined", files);
-    expect(hub.assembleForTool).toHaveBeenCalledWith("joined", [], files);
+    expect(hub.assembleForTool).toHaveBeenCalledWith("joined", [], expect.objectContaining(files));
+  });
+
+  describe("and says where its lines are in the editor", () => {
+    const MAIN = "        .text\nmain:   mov     w0, 4\n        bl      twice\n        ret\n";
+    const HELP = "twice:  add     w0, w0, w0\n        ret\n";
+    /** The ways between a program's joined lines and the editor's, and what the page was told to count in. */
+    const between = async (program: Workspace, editor: Workspace) => {
+      const { hub, deps, ctx } = setup({}, { workspace: () => editor });
+      await ctx.assembleSource(combineSources(program.main, program.extras), program);
+      expect(deps.pinLayout).toHaveBeenCalledWith(editor.main, editor.extras);
+      const files = vi.mocked(hub.assembleForTool).mock.calls[0][2]!;
+      return { to: files.toEditor!, from: files.toProgram! };
+    };
+    const several = (...bodies: string[]) => ({ main: "", extras: bodies.map((body, i) => ({ name: `f${i}.s`, body })) });
+
+    it("in whichever tab holds the file, and nowhere for one it does not hold", async () => {
+      const editor = { main: MAIN, extras: [{ name: "other.s", body: "        nop\n" }, { name: "twice.s", body: HELP }] };
+      // An empty main.asm, a line with the name and then the file: main.asm's line 2 is the program's 4.
+      const { to, from } = await between(several(MAIN, HELP), editor);
+      expect([to(4), from(2)]).toEqual([2, 4]);
+      const inHelp = combinedLineFor(1, 1, editor.main, editor.extras);
+      expect([to(9), from(inHelp)]).toEqual([inHelp, 9]);
+      expect(from(combinedLineFor(0, 1, editor.main, editor.extras))).toBeNull();
+      const other = await between(several(MAIN.replace("mov ", "add "), HELP), editor);
+      expect([other.to(4), other.from(2), other.to(9)]).toEqual([null, null, inHelp]);
+    });
+
+    it("for what m4 made of the code there, and for a file from windows", async () => {
+      const macros = `/* the lab\n   mov is in a comment */\ndefine(count_r, w19) // counts\n${MAIN.replace("w0, 4", "count_r, 4  // four")}`;
+      const { to, from } = await between({ main: `\n\n  \r\n${MAIN.replace("w0, 4", "w19, 4").replace(/\n/g, "\r\n")}`, extras: [] }, { main: macros, extras: [] });
+      expect([to(5), from(5)]).toEqual([5, 5]);
+      // A `dnl` takes its line with it, so the lines after are others.
+      const shorter = await between({ main: MAIN, extras: [] }, { main: `define(count_r, w19)dnl\n${MAIN}`, extras: [] });
+      expect(shorter.to(2)).toBeNull();
+    });
+
+    it("and takes a breakpoint by its number for a program of one file that it does not hold", async () => {
+      const { to, from } = await between({ main: HELP, extras: [] }, { main: MAIN, extras: [] });
+      expect([to(1), from(2)]).toEqual([null, 2]);
+      // In the tab beside main.asm it is held, and main.asm is no part of it.
+      const editor = { main: MAIN, extras: [{ name: "twice.s", body: HELP }] };
+      const beside = await between({ main: HELP, extras: [] }, editor);
+      const inHelp = combinedLineFor(0, 1, editor.main, editor.extras);
+      expect([beside.to(1), beside.from(inHelp), beside.from(2)]).toEqual([inHelp, 1, null]);
+    });
   });
 
   it.each([
@@ -556,6 +606,7 @@ describe("the context itself", () => {
     const ctx = createTerminalContext({
       machine,
       workspace: () => ({ main: SOURCE, extras: [] }),
+      pinLayout: vi.fn(),
       applySeeds: vi.fn(),
       workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
