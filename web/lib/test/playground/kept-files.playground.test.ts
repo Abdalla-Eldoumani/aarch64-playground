@@ -185,6 +185,8 @@ class Walk {
       /** What a run lacks that began while the store did not answer, and what one wrote then. */
       lacks: new Set<string>(),
       waits: new Set<string>(),
+      /** What a run wrote that the store did not take: it goes in as soon as it does. */
+      owed: new Map<string, string>(),
     };
     for (let i = 0; i < 200 && !tab.now().emu.isLoaded; i++) await this.settle();
     await this.settle();
@@ -304,6 +306,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
       const has = files.get(name);
       if (has === undefined || has === machineBefore.get(name) || its.touched.has(name) || touched.has(name)) continue;
       if (walk.store === "waits" && !its.isOlder) its.waits.add(name);
+      if (!its.isOlder) its.owed.set(name, has);
       const is = Object.hasOwn(theirs, name) ? theirs[name] : kept.get(name);
       if (has !== is && !its.now().note.includes(name)) wrong(`${name} is ${short(has)}, stored as ${short(is)}, and nothing says so`);
       if (!its.isOlder) its.had.get(name)?.add(has) ?? its.had.set(name, new Set([has]));
@@ -447,7 +450,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
       if (is === was || touched.has(name) || walk.tabs.some((other) => other.touched.has(name))) continue;
       // What had to go for a file from before the save goes by its name.
       if (evicted.has(name) || (is === undefined && noted(name))) continue;
-      if (tab.isOlder) wrong(`${name} was ${short(was)}, is ${short(is)}, and the machine shows an older moment`);
+      if (tab.isOlder && (is === undefined || is !== tab.owed.get(name))) wrong(`${name} was ${short(was)}, is ${short(is)}, and the machine shows an older moment`);
       if (!tab.had.get(name)?.has(was)) wrong(`${name} was ${short(was)}, is ${short(is)}, and this run never had the first`);
     }
     for (const [name, was] of before.own) {
