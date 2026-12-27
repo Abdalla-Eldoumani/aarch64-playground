@@ -1562,6 +1562,7 @@ describe("what a program writes at an older moment", () => {
       refused: () => {},
       older: () => void (isOlder = true),
       ended: () => {},
+      cleared: () => {},
     };
     const putBack = () => {
       isOlder = false;
