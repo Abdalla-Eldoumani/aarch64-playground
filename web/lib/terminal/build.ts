@@ -15,6 +15,10 @@ export interface Built {
 /** ./x3 and ././x3 are x3. */
 export const bare = (path: string) => path.replace(/^(\.\/+)+/, "");
 
+/** A file as the text that cat, m4 and gcc take it for. */
+export const textOf = (body: string | Uint8Array) =>
+  typeof body === "string" ? body : new TextDecoder().decode(body);
+
 /** The files as one program. Of several none is main.asm, so that buffer is
  *  empty and every line is told under its own file's name. */
 export function asWorkspace(files: SourceFile[]): Workspace {
@@ -74,8 +78,8 @@ export async function refuseName(name: string, ctx: DispatchContext): Promise<st
     return `cannot open output file '${name}': there is no folder ${folder.slice(0, -1)}`;
   }
   const text = ctx.listVfs().includes(name) ? await ctx.readVfs(name) : undefined;
-  if (text || (text === "" && ctx.whyNot(name, true))) return `${name} is a text file, which this would write over: rm or rename it first, or pick another name`;
-  if (text === "") await ctx.deleteVfs(name, true);
+  if (text?.length || (text !== undefined && ctx.whyNot(name, true))) return `${name} is a text file, which this would write over: rm or rename it first, or pick another name`;
+  if (text !== undefined) await ctx.deleteVfs(name, true);
   return null;
 }
 
@@ -134,7 +138,7 @@ export async function build(
       return null;
     }
     const body = await ctx.readVfs(name);
-    if (body !== undefined) return { name, body };
+    if (body !== undefined) return { name, body: textOf(body) };
     say(ctx.built.has(name) ? `${name}: is machine code already, not a source file` : `${name}: no such file in vfs`);
     return null;
   };

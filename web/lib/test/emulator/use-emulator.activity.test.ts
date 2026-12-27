@@ -827,7 +827,7 @@ describe("the terminal and a full-screen program", () => {
     expect(machine.read).toEqual(["k"]);
 
     // A save made at a read takes its place while it waits for the next one.
-    act(() => hub().loadState("a"));
+    act(() => void hub().loadState("a"));
     await time();
     expect([hub().activity, drive().foregroundLive]).toEqual(["waiting", true]);
     key("s");
@@ -838,7 +838,7 @@ describe("the terminal and a full-screen program", () => {
     cancel();
     await time();
     expect([hub().activity, drive().foregroundLive]).toEqual(["asking", false]);
-    act(() => hub().loadState("a"));
+    act(() => void hub().loadState("a"));
     await time();
     expect([hub().activity, drive().foregroundLive]).toEqual(["waiting", true]);
   });

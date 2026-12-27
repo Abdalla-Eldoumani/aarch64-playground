@@ -1,5 +1,5 @@
 // A program that reads its keys one by one and a program that sleeps, as games do, under the debugger.
-import { lineOf } from "../programs.mjs";
+import { HELPER_FILE, HELPER_MAIN, lineOf } from "../programs.mjs";
 import { has, holds, is } from "../say.mjs";
 
 /** Turns raw mode on, then writes back each key until q. */
@@ -44,6 +44,17 @@ raw:    mov     x0, 0
 /** The steps to raw mode, the call that turns it on among them. */
 const RAW = 17;
 
+/** The same, after a second in which a student may go to another tab. */
+const LATE = KEYS.replace("        .text\n", `        .data
+nap:    .dword  1, 0
+        .text
+`).replace("        bl      raw\n", `        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101
+        svc     0
+        bl      raw
+`);
+
 /** Sleeps and counts, five times. */
 const NAPS = `        .data
 nap:    .dword  0, 20000000
@@ -82,6 +93,49 @@ export default (check) => {
     }
     await where.view(page, "registers");
     await is(() => where.register(page, "x19"), 3n, "the keys it read");
+  });
+
+  check("a tab pressed while a game starts stays in front", { since: "2.11.0", at: ["wide", "tablet", "phone"], open: "/playground?example=snake&run=terminal" }, async ({ page, where }) => {
+    await where.caretOn(page, 1);
+    await page.keyboard.press(`${await where.cmd(page)}+a`);
+    await where.insert(page, LATE);
+    // Safari's engine can take seconds over a press while a terminal starts.
+    page.setDefaultTimeout(15_000);
+    await where.press(page, "run");
+    await has(() => where.inFront(page), "term", "the view that run brings");
+    await where.view(page, "stack");
+    await holds(() => where.waiting(page), "it waits for a key");
+    // Longer than the page takes to bring another view.
+    await page.waitForTimeout(500);
+    await is(() => where.inFront(page), "stack", "the view in front");
+    await where.view(page, "terminal");
+    await holds(() => page.locator(".xterm textarea:focus").count(), "the terminal has the keyboard");
+    await page.keyboard.type("hey");
+    await has(() => where.shellText(page), "hey", "the keys it wrote back");
+  });
+
+  check("a game that goes on from a breakpoint before it draws brings the terminal", { since: "2.11.0", open: { source: LATE } }, async ({ page, where }) => {
+    await where.uploadFile(page, { name: "late.s", mimeType: "text/plain", buffer: Buffer.from(LATE) });
+    await where.clickMargin(page, lineOf(LATE, "bl      raw"));
+    for (const line of ["gcc late.s -o late", "./late"]) await where.shell(page, line);
+    await has(() => where.shellText(page), "did not finish", "it stands at the breakpoint");
+    await where.view(page, "stack");
+    await where.press(page, "run");
+    await holds(() => where.waiting(page), "it waits for a key");
+    await has(() => where.inFront(page), "term", "the view in front");
+  });
+
+  check("what is typed in main.asm stays there while gdb stands in another file", { since: "2.11.0", open: { source: HELPER_MAIN, files: [{ name: "twice.s", body: HELPER_FILE }] } }, async ({ page, where }) => {
+    for (const [name, text] of [["m.s", HELPER_MAIN], ["t.s", HELPER_FILE]]) await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
+    for (const line of ["gcc -g m.s t.s -o two", "gdb b twice", "gdb c"]) await where.shell(page, line);
+    await has(() => where.source(page), "twice:", "the file it stopped in");
+    await where.openFile(page, "main.asm");
+    await where.caretOn(page, 1);
+    await page.keyboard.type(" // mine", { delay: 60 });
+    const text = async () => (await where.source(page)).trimEnd();
+    await is(text, HELPER_MAIN.replace(".text", ".text // mine").trimEnd(), "main.asm");
+    await where.openFile(page, "twice.s");
+    await is(text, HELPER_FILE.trimEnd(), "the other file");
   });
 
   check("a step across raw mode, and a saved moment after it, start nothing", { since: "2.11.0", open: { source: KEYS } }, async ({ page, where }) => {

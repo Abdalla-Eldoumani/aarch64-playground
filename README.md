@@ -484,6 +484,9 @@ m4 on each.
     `O_CREAT|O_EXCL` on `./` returns -21, not -17.
   - A program that asks whether its output is a terminal is told yes here, even
     under `> file` in the terminal pane.
+  - `<` and `>` in the terminal pane carry only text: the program, or the file,
+    gets other bytes in place of those that are not UTF-8, and a note says so.
+    Open or write such a file by its name, which keeps every byte.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), and each section holds
   at most 1 MiB. `time` returns a fixed value and `getrandom` the same bytes on
@@ -500,8 +503,11 @@ m4 on each.
   as on the server write over it, and here they refuse.
 - **`gcc` and `as` say less** in the pane. They name the first mistake of each
   file, where the server lists them all, and they ignore every flag but `-c`,
-  `-o` and `-g`, so `-S` builds the program. A `*` in a file name works for these
-  two commands alone, and one command goes on a line: `gcc` refuses a `&&`.
+  `-o` and `-g`, so `-S` builds the program.
+- **The other commands** in the pane take less, and say so. One command goes on
+  a line, so a `&&`, a `;` or a `|` is refused. `cp`, `mv` and `m4` take one
+  file at a time, `rm` knows only `-f`, `ls` does not sort (`-t`, `-r`, `-S`), and
+  `>` keeps what a program or `m4` prints and nothing else.
 - **A program's own name.** `argv[0]` is `./program` here, whatever name `gcc`
   gave the program. On the server it is the name you type, such as `./sensors`.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line

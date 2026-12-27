@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
 // all arrive through them, and Monaco itself has no place in jsdom.
 const editorProps = vi.hoisted(() => ({
   current: null as null | {
+    value: string;
+    onChange: (text: string, typed?: boolean) => void;
     currentLine: number | null;
     breakpoints: Set<number>;
     onToggleBreakpoint: (line: number) => void;
@@ -207,6 +209,18 @@ describe("multi-file line translation", () => {
       ref.current!.loadSource(`${MAIN}\nmov x2, 1\nmov x2, 2\nmov x2, 3\nmov x2, 4\nmov x2, 5`);
     });
     expect(editorProps.current!.currentLine).toBeNull();
+  });
+
+  it("stays in the file the student types in while the terminal's program stands in another", async () => {
+    seedFiles();
+    // The page has assembled nothing: gcc built it, and gdb stands in util.s.
+    useEmulatorMock.mockReturnValue(makeHub({ currentLine: UTIL_COMBINED_LINE, stepCount: 4 }));
+    const { container } = render(<EmbeddablePlayground chrome="full" startSource={MAIN} />);
+    engage(container);
+    await waitFor(() => expect(editorProps.current!.value).toBe(UTIL));
+    fireEvent.click(screen.getByRole("button", { name: "main.asm" }));
+    act(() => editorProps.current!.onChange(`${MAIN}\n// mine`, true));
+    expect(editorProps.current!.value).toBe(`${MAIN}\n// mine`);
   });
 
   it("keeps an assembly error in its own file while the student edits", async () => {

@@ -3,6 +3,7 @@
 //! changed registers and a halt.
 
 use super::*;
+use crate::snapshot::ProgramFacts;
 
 impl Cpu {
     /// Run until breakpoint, halt, error, or max_steps reached.
@@ -268,7 +269,14 @@ impl Cpu {
             last_program_pc: self.last_program_pc,
             call: Some(self.last_call.clone()),
         };
-        self.snapshots.save_named(name, snap);
+        let program = ProgramFacts {
+            text_end: self.text_end,
+            symbols: self.symbols.clone(),
+            trampoline_base: self.trampoline_base,
+            trampoline_names: self.trampoline_names.clone(),
+            clobber_noted: self.clobber_noted,
+        };
+        self.snapshots.save_named(name, snap, program);
     }
 
     /// Restore everything `snap` holds except registers, memory, the heap,
@@ -306,7 +314,7 @@ impl Cpu {
     /// Restore a previously saved state by name. Returns `true` when a
     /// save existed and was applied.
     pub fn load_state(&mut self, name: &str) -> bool {
-        let Some(snap) = self.snapshots.load_named(name) else {
+        let Some((snap, program)) = self.snapshots.load_named(name) else {
             return false;
         };
         (self.regs, self.mem, self.heap, self.frames, self.vfs) = self.restore_from(snap);
@@ -321,6 +329,14 @@ impl Cpu {
         // step budget stays deliberately (see MAX_TOTAL_STEPS): clearing it
         // here would let a save/restore loop hop past the runaway wall.
         self.abort_message = None;
+        // Another program may have been loaded since the save.
+        ProgramFacts {
+            text_end: self.text_end,
+            symbols: self.symbols,
+            trampoline_base: self.trampoline_base,
+            trampoline_names: self.trampoline_names,
+            clobber_noted: self.clobber_noted,
+        } = program;
         true
     }
 

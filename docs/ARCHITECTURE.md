@@ -260,7 +260,18 @@ reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
 the restored frame had printed. Input sent after a step goes into that step's
 frame too, so **back** never drops a line that was typed. Named save states live
-beside the ring, so stepping never pushes one out.
+beside the ring, so stepping never pushes one out. Each also holds where its
+program ends, its labels, and the library calls it links, so it runs on as that
+program after another one was assembled.
+
+The page keeps the rest of a save: the hub the files its program was built from
+and the console, `use-saves.ts` the args, the open tab, the breakpoints, and the
+checks. When the editor holds other code, loading a save puts its program there
+the way every other load does. A program the terminal built has its files there
+and not in the editor, so its save holds the code the editor had at that moment.
+When the machine holds another program, the save's own is assembled first, which
+gives the line map, the machine code list, and the frame layout, and then the
+machine goes back.
 
 ## Keeping the page in step
 

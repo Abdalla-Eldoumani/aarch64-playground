@@ -64,7 +64,7 @@ vi.mock("@/components/panels/TerminalPane", () => ({
 }));
 
 const persistMock = vi.hoisted(() => ({
-  loadPersistedVfs: vi.fn(async (): Promise<Record<string, string> | null> => null),
+  loadPersistedVfs: vi.fn(async (): Promise<Record<string, Uint8Array> | null> => null),
   savePersistedVfs: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/playground/vfs-persist", () => persistMock);
@@ -86,13 +86,12 @@ function engage(container: HTMLElement) {
   });
 }
 
-const decode = (data: Uint8Array | string) =>
-  typeof data === "string" ? data : new TextDecoder().decode(data);
+const bytes = (text: string) => new TextEncoder().encode(text);
 
 /** Names and bodies delivered to the machine: what went back on it, then what the student put there. */
 function uploads(hub: Hub): Array<[string, string]> {
   const back = vi.mocked(hub.putFilesBack).mock.calls.flatMap(([files]) => files);
-  return [...back, ...vi.mocked(hub.uploadVfsFile).mock.calls].map(([name, data]) => [name, decode(data)]);
+  return [...back, ...vi.mocked(hub.uploadVfsFile).mock.calls].map(([name, data]) => [name, new TextDecoder().decode(data)]);
 }
 function forgetUploads(hub: Hub): void {
   vi.mocked(hub.putFilesBack).mockClear();
@@ -129,7 +128,7 @@ afterEach(() => {
 describe("the student's saved files (full chrome)", () => {
   it("loads saved files into the machine and loads them again after an assemble", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "notes.txt": "keep me\n",
+      "notes.txt": bytes("keep me\n"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -166,15 +165,15 @@ describe("the student's saved files (full chrome)", () => {
     expect(uploads(hub)).toContainEqual(["lab5.s", "mov x0, 0\n"]);
     await waitFor(() =>
       expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({
-        "lab5.s": "mov x0, 0\n",
+        "lab5.s": bytes("mov x0, 0\n"),
       }),
     );
   });
 
   it("removes a deleted file from the saved files", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "a.txt": "1",
-      "b.txt": "2",
+      "a.txt": bytes("1"),
+      "b.txt": bytes("2"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -190,13 +189,13 @@ describe("the student's saved files (full chrome)", () => {
     });
     expect(hub.deleteVfsFile).toHaveBeenCalledWith("a.txt");
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "b.txt": "2" }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "b.txt": bytes("2") }),
     );
   });
 
   it("adds a program's own files to the saved files instead of replacing them", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "mine.txt": "student file",
+      "mine.txt": bytes("student file"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -219,18 +218,16 @@ describe("the student's saved files (full chrome)", () => {
     expect(delivered).toContainEqual(["mine.txt", "student file"]);
     await waitFor(() =>
       expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({
-        "mine.txt": "student file",
-        "numbers.txt": "1 2 3\n",
+        "mine.txt": bytes("student file"),
+        "numbers.txt": bytes("1 2 3\n"),
       }),
     );
   });
 });
 
 describe("a file the program wrote", () => {
-  const bytes = (text: string) => new TextEncoder().encode(text);
-
   it("is there for the next run, for the next program and until rm, while an upload comes back as it was", async () => {
-    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "input.txt": "1 2 3\n" }));
+    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "input.txt": bytes("1 2 3\n") }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
     setWidth(800);
@@ -300,7 +297,7 @@ describe("a file the program wrote", () => {
 describe("the terminal's gcc and run commands and the saved files", () => {
   it("gcc loads the home directory back after it wipes the machine", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "notes.txt": "keep me\n",
+      "notes.txt": bytes("keep me\n"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -352,7 +349,7 @@ describe("the terminal's gcc and run commands and the saved files", () => {
 
   it("a terminal run loads the home directory back before running", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "input.txt": "1 2 3\n",
+      "input.txt": bytes("1 2 3\n"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);

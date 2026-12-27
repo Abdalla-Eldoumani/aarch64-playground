@@ -11,7 +11,7 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const MIB = 1024 * 1024;
 
-function openTab({ staged = {} as Record<string, string>, readHome = async () => {}, room = 32 } = {}) {
+function openTab({ staged = {} as Record<string, Uint8Array>, readHome = async () => {}, room = 32 } = {}) {
   const onMachine = new Map<string, string>();
   const told: string[] = [];
   const putFilesBack = vi.fn((files: [string, Uint8Array][]) => {
@@ -151,7 +151,7 @@ describe("the files programs write", () => {
   });
 
   it("never take the place of a file the student put there", async () => {
-    const tab = openTab({ staged: { "input.txt": "as uploaded" } });
+    const tab = openTab({ staged: { "input.txt": bytes("as uploaded") } });
     tab.write("input.txt", "written over");
     tab.write("constructor", "a name every object has");
     expect(await tab.nextRun()).toEqual({ constructor: "a name every object has" });
@@ -163,10 +163,10 @@ describe("the files programs write", () => {
     await older.ready();
     expect(Object.keys(await tab.nextRun())).toEqual(["constructor"]);
     // Nor before the student's own files are read back.
-    const staged: Record<string, string> = {};
+    const staged: Record<string, Uint8Array> = {};
     const readHome = async () => {
       await sleep(20);
-      staged["input.txt"] = "as uploaded";
+      staged["input.txt"] = bytes("as uploaded");
     };
     expect(Object.keys(await openTab({ staged, readHome }).nextRun())).toEqual(["constructor"]);
   });
@@ -248,7 +248,7 @@ describe("the files programs write", () => {
   });
 
   it("are told from the ones an earlier run left there", async () => {
-    const tab = openTab({ staged: { "input.txt": "as uploaded" } });
+    const tab = openTab({ staged: { "input.txt": bytes("as uploaded") } });
     tab.write("best.sav", "7");
     expect(tab.isThisRuns("best.sav")).toBe(true);
     await tab.nextRun();
@@ -415,7 +415,7 @@ describe("the files programs write", () => {
   });
 
   it("stay as they were when a machine that shows an older moment writes to them, and the page hears so", async () => {
-    const tab = openTab({ staged: { "input.txt": "as uploaded" } });
+    const tab = openTab({ staged: { "input.txt": bytes("as uploaded") } });
     tab.write("log.txt", "xxxxx");
     await tab.nextRun();
     tab.older();

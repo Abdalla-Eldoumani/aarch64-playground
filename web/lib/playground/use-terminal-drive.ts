@@ -47,6 +47,8 @@ export type TerminalDrive = {
   /** Where in the console's stdout a terminal-owned session began, or null
    *  when no session has taken this program over (every classic run). */
   terminalOwnedFrom: number | null;
+  /** For a loaded save, whose console comes back with the mark it had. */
+  setTerminalOwnedFrom: (from: number | null) => void;
   /** A foreground session owns the pane right now. */
   foregroundLive: boolean;
   /** Drop the console's watermark: assemble, a program handoff, and both
@@ -246,9 +248,9 @@ export function useTerminalDrive(opts: {
       // Pinning the watermark here keeps those frames out of the console;
       // the earliest pin wins, so the attach leaves it alone.
       setTerminalOwnedFrom((prev) => prev ?? stdout.length);
-      queueMicrotask(() => {
-        requestPane("term");
-      });
+      // A session had its pane asked for when it began, or asks for it itself,
+      // and the student may have gone to another tab since.
+      if (!foregroundActiveRef.current) queueMicrotask(() => requestPane("term"));
     } else if (!wantsTerminal) {
       lastWantsTermRef.current = false;
       notRawStdoutRef.current = stdout;
@@ -426,8 +428,8 @@ export function useTerminalDrive(opts: {
             started = true;
             hold();
             if (reads(e.activity) || Date.now() - openedAt >= STAYS_MS) take();
-            // It is answered here, whichever tab the page went on from.
-            if (isOnward && !isCalled && reads(e.activity)) {
+            // It is answered or drawn here, whichever tab the page went on from.
+            if (isOnward && !isCalled && (reads(e.activity) || e.wantsTerminal)) {
               isCalled = true;
               requestPane("term");
             }
@@ -516,6 +518,7 @@ export function useTerminalDrive(opts: {
 
   return {
     terminalOwnedFrom,
+    setTerminalOwnedFrom,
     foregroundLive,
     dropTerminalWatermark,
     resetMachine,

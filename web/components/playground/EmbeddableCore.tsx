@@ -194,6 +194,9 @@ export function EmbeddableCore({
   // Jump to the first error in the file that owns it. The nonce re-fires the
   // jump when the student re-assembles unchanged code.
   const [errorFocus, setErrorFocus] = useState<{ line: number; nonce: number } | null>(null);
+  // An error that comes back with a save of the program on screen was jumped
+  // to when it was new, and leaves the caret alone.
+  const jumpedRef = useRef(new WeakSet<object>());
   // Read through a ref, not the layout state, so the jump keeps its single
   // dependency on the errors themselves.
   const assembledLayoutRef = useRef<{ main: string; extras: SourceFile[] } | null>(null);
@@ -204,7 +207,8 @@ export function EmbeddableCore({
   }, []);
   useEffect(() => {
     const first = emu.assemblyErrors[0];
-    if (first && first.line > 0) {
+    if (first && first.line > 0 && !jumpedRef.current.has(emu.assemblyErrors)) {
+      jumpedRef.current.add(emu.assemblyErrors);
       const pinned = assembledLayoutRef.current;
       const loc = resolveLine(
         first.line,
@@ -258,11 +262,11 @@ export function EmbeddableCore({
       ? null
       : { source: startSource ?? "", files: isSaved ? saved.files : startFiles },
   );
-  // The program on screen as a recent entry holds it, or with other `files`.
-  // No args is left unsaid: a phone's args box may not have restored this
-  // program's yet.
-  const openProgram = useCallback((files = extraFilesRef.current): OpenProgram => {
-    const open = { body: sourceRef.current, files };
+  // The program on screen as a recent entry holds it, or with other `files`,
+  // or as its text was when it was assembled. No args is left unsaid: a
+  // phone's args box may not have restored this program's yet.
+  const openProgram = useCallback((files = extraFilesRef.current, body = sourceRef.current): OpenProgram => {
+    const open = { body, files };
     const { stem, marks } = cameRef.current;
     return {
       ...open,
@@ -325,17 +329,20 @@ export function EmbeddableCore({
   // Declared here because loadProgram clears it.
   const lastRunSourceRef = useRef<string | null>(null);
   const loadProgram = useCallback(
-    (payload: HandoffPayload) => {
+    (payload: HandoffPayload, isSave = false) => {
       // The replaced program stays recoverable through recents, helper files
       // and all; repeats do not stack up there.
       const open = openProgram();
       if (chrome === "full" && leavesBehind(open, payload)) fileProgram(open, payload);
       siteProgramRef.current = isSites(payload) ? payload : null;
       cameRef.current = cameFrom(payload.source, payload);
+      jumpedRef.current = new WeakSet();
       // A new program starts on a clean machine, breakpoints included: reset
       // keeps them for the same program, but a shorter new one could inherit
-      // dots no click can reach.
-      emuRef.current.clearAllBreakpoints();
+      // dots no click can reach. A save brings the dots it had, and gdb's
+      // labels are looked up in its program as after any assemble.
+      if (isSave) emuRef.current.remapBreakpoints(() => null);
+      else emuRef.current.clearAllBreakpoints();
       emuRef.current.reset();
       // The payload's stdin and files become this program's seeds; the working
       // set decides which reach the machine (the full playground drops stdin so
@@ -975,6 +982,7 @@ export function EmbeddableCore({
         lintWarnings={lintWarnings}
         errorFocus={errorFocus}
         assembledLayout={assembledLayout}
+        pinAssembledLayout={pinAssembledLayout}
         assemble={assembleWithHistory}
         loadProgram={loadProgram}
         recent={recent}

@@ -48,11 +48,14 @@ export class TerminalInputState {
     this.historyIndex = -1;
   }
 
-  handleBackspace(): void {
-    if (this.cursor === 0) return;
-    this.buffer = this.buffer.slice(0, this.cursor - 1) + this.buffer.slice(this.cursor);
-    this.cursor -= 1;
+  /** Takes away the letter before the cursor, with its accents, and returns it. */
+  handleBackspace(): string {
+    const before = this.buffer.slice(0, this.cursor);
+    const kept = before.replace(/\P{M}?\p{M}*$/u, "");
+    this.buffer = kept + this.buffer.slice(this.cursor);
+    this.cursor = kept.length;
     this.historyIndex = -1;
+    return before.slice(kept.length);
   }
 
   handleUp(): void {

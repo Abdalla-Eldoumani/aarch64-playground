@@ -34,10 +34,11 @@ class GdbBreakpoints implements GdbLabels, GdbBuild {
   async assembled() {
     const hub = this.machine.current;
     this.plain = null;
-    this.unset = [];
+    // A newer assemble has a list of its own, so none is named twice.
+    const unset = (this.unset = [] as [number, string][]);
     for (const [n, b] of this.byNumber) {
       b.addr = await hub.resolveLabel(b.label);
-      if (b.addr == null) this.unset.push([n, b.label]);
+      if (b.addr == null) unset.push([n, b.label]);
       else await hub.setBreakpointAddress(b.addr);
     }
   }
@@ -58,10 +59,10 @@ export type TerminalContextDeps = {
   /** Put the home directory back after a tool assemble wipes the machine. */
   applySeeds: () => void;
   /** The home directory's files as they are kept beside the machine. */
-  workingFiles: () => Record<string, string>;
+  workingFiles: () => Record<string, Uint8Array>;
   /** The playground's working-set write paths, so a terminal redirect or an
    *  `rm` lands in the same persisted map an upload does. */
-  stageVfsFile: (path: string, body: string) => void;
+  stageVfsFile: (path: string, body: string | Uint8Array) => void;
   copyVfsFile: (from: string, to: string, data: Uint8Array, isMoved?: boolean) => void;
   removeVfsFile: (path: string, isMoved?: boolean) => Promise<boolean>;
   /** The files programs wrote, and the rule for them. */
@@ -100,7 +101,6 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     ref.current = set;
     return set;
   };
-  const dec = new TextDecoder();
   // An assemble of the page's and a reset empty the machine's folder, before the
   // hub says so. While no program is in it, or another than the one this command
   // found, the files are the kept ones: a student's must not read as empty. Nor
@@ -213,27 +213,23 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     listVfs: () => [...new Set([...machine.current.vfsFiles, ...Object.keys(kept())])].sort(),
     readVfs: async (path: string) => {
       const files = kept();
-      if (Object.hasOwn(files, path)) return files[path];
-      const bytes = await read(path);
-      return bytes && dec.decode(bytes);
+      return Object.hasOwn(files, path) ? files[path] : read(path);
     },
     whyNot: (path, isMoved) => (Object.hasOwn(kept(), path) ? null : whyNot(path, isMoved)),
     copyVfs: async (from, to, isMoved) => {
       const files = kept();
-      if (Object.hasOwn(files, from)) deps.stageVfsFile(to, files[from]);
-      else {
-        const bytes = await read(from);
-        if (!bytes) return "no such file in vfs";
-        // Asked with the bytes at hand: a save may have been loaded meanwhile.
-        const why = whyNot(from, isMoved);
-        if (why) return why;
-        deps.copyVfsFile(from, to, bytes, isMoved);
-      }
+      const isTheirs = Object.hasOwn(files, from);
+      const bytes = isTheirs ? files[from] : await read(from);
+      if (!bytes) return "no such file in vfs";
+      // Asked with the bytes at hand: a save may have been loaded meanwhile.
+      const why = isTheirs ? null : whyNot(from, isMoved);
+      if (why) return why;
+      deps.copyVfsFile(from, to, bytes, isMoved);
       deps.built.delete(to);
       if (isMoved) await deps.removeVfsFile(from, true);
       return null;
     },
-    writeVfs: (path: string, body: string) => {
+    writeVfs: (path: string, body: string | Uint8Array) => {
       deps.stageVfsFile(path, body);
       // Here and not at the next command: the file list is a render behind.
       deps.built.delete(path);
@@ -370,5 +366,6 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     pcAddress: () => machine.current.pc,
     exitCode: () => machine.current.exitCode,
     reset: async () => machine.current.reset(),
+    pause: () => machine.current.pause(),
   };
 }

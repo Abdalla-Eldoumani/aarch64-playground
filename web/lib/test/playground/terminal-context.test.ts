@@ -275,26 +275,27 @@ describe("the VFS surface", () => {
     expect(hub.vfsFiles).toEqual(["notes.txt", "a.s", "m.dat"]);
   });
 
-  it("decodes a file's bytes", async () => {
-    const { hub, ctx } = setup({ vfsFiles: ["notes.txt"] });
-    hub.readVfsFile = vi.fn(async () => new TextEncoder().encode("keep me\n"));
-    expect(await ctx.readVfs("notes.txt")).toBe("keep me\n");
+  it("hands over a file's bytes as they are", async () => {
+    const { hub, ctx } = setup({ vfsFiles: ["data.bin"] });
+    hub.readVfsFile = vi.fn(async () => new Uint8Array([0xff, 0x00, 0x99]));
+    expect(await ctx.readVfs("data.bin")).toEqual(new Uint8Array([0xff, 0x00, 0x99]));
   });
 
   it("tells an empty file apart from a missing one", async () => {
     const { hub, ctx } = setup({ vfsFiles: ["empty.txt"] });
     hub.readVfsFile = vi.fn(async () => new Uint8Array());
-    expect(await ctx.readVfs("empty.txt")).toBe("");
+    expect(await ctx.readVfs("empty.txt")).toEqual(new Uint8Array());
     expect(await ctx.readVfs("gone.txt")).toBeUndefined();
   });
 
   // An assemble of the page's and a reset leave the machine's folder empty.
   it("has the student's files while no program is loaded, and the program's once one is", async () => {
     const removeVfsFile = vi.fn(async () => false);
-    const workingFiles = () => ({ "f1.s": SOURCE });
+    const source = new TextEncoder().encode(SOURCE);
+    const workingFiles = () => ({ "f1.s": source });
     const { hub, ctx } = setup({ programLoaded: false, vfsFiles: [] }, { workingFiles, removeVfsFile });
     expect(ctx.listVfs()).toEqual(["f1.s"]);
-    expect(await ctx.readVfs("f1.s")).toBe(SOURCE);
+    expect(await ctx.readVfs("f1.s")).toBe(source);
     expect(await ctx.deleteVfs("f1.s")).toBe(true);
     expect(removeVfsFile).toHaveBeenCalledWith("f1.s", false);
     hub.programLoaded = true;
@@ -405,6 +406,9 @@ describe("gdb-lite's reads", () => {
     await labels.assembled();
     expect(ctx.unsetBreakpoints()).toEqual([[2, "main"]]);
     expect(ctx.unsetBreakpoints()).toEqual([]);
+    // Nor twice when another assemble comes before the first is through.
+    await Promise.all([labels.assembled(), labels.assembled()]);
+    expect(ctx.unsetBreakpoints()).toEqual([[2, "main"]]);
     labels.cleared();
     expect(ctx.breakpoints()).toEqual([]);
   });
@@ -522,13 +526,14 @@ describe("gcc's assemble channel", () => {
       return () => programs !== before;
     };
     const readVfsFile = vi.fn(async () => new Uint8Array());
-    const workingFiles = () => ({ "notes.txt": "due friday\n" });
+    const notes = new TextEncoder().encode("due friday\n");
+    const workingFiles = () => ({ "notes.txt": notes });
     const { ctx } = setup({ programLoaded: true, watchMachine, readVfsFile, vfsFiles: ["notes.txt"] }, { workingFiles });
     // A program may have emptied it.
-    expect(await ctx.readVfs("notes.txt")).toBe("");
+    expect(await ctx.readVfs("notes.txt")).toEqual(new Uint8Array());
     // The hub shows the program before for a render more.
     programs++;
-    expect(await ctx.readVfs("notes.txt")).toBe("due friday\n");
+    expect(await ctx.readVfs("notes.txt")).toBe(notes);
   });
 
   it("returns an empty error list when the verdict carries no message", async () => {
@@ -571,25 +576,26 @@ describe("the context itself", () => {
   });
 
   it("copies nothing of a loaded save, and of the student's own files the one in the folder", async () => {
+    const enc = (text: string) => new TextEncoder().encode(text);
     let isOlder = true;
     const whyNot = vi.fn(() => (isOlder ? "from the save" : null));
     const { deps, ctx } = setup(
       { programLoaded: true, vfsFiles: ["log.txt", "mine.txt"], readVfsFile: vi.fn(async () => new Uint8Array([120])) },
       {
-        workingFiles: () => ({ "mine.txt": "as it is now" }),
+        workingFiles: () => ({ "mine.txt": enc("as it is now") }),
         writtenRef: { current: { isOlder: () => isOlder, whyNot } as unknown as WrittenFiles },
       },
     );
     expect([await ctx.copyVfs("log.txt", "b.txt", true), ctx.whyNot("log.txt", true)]).toEqual(["from the save", "from the save"]);
     expect([deps.copyVfsFile, deps.stageVfsFile, deps.removeVfsFile].map((call) => vi.mocked(call).mock.calls)).toEqual([[], [], []]);
-    expect(await ctx.readVfs("log.txt")).toBe("x");
-    expect([await ctx.readVfs("mine.txt"), ctx.whyNot("mine.txt")]).toEqual(["as it is now", null]);
+    expect(await ctx.readVfs("log.txt")).toEqual(enc("x"));
+    expect([await ctx.readVfs("mine.txt"), ctx.whyNot("mine.txt")]).toEqual([enc("as it is now"), null]);
     expect(await ctx.copyVfs("mine.txt", "b.txt", false)).toBeNull();
-    expect(deps.stageVfsFile).toHaveBeenCalledWith("b.txt", "as it is now");
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("mine.txt", "b.txt", enc("as it is now"), false);
     isOlder = false;
-    expect(await ctx.readVfs("mine.txt")).toBe("x");
+    expect(await ctx.readVfs("mine.txt")).toEqual(enc("x"));
     expect(await ctx.copyVfs("log.txt", "b.txt", false)).toBeNull();
-    expect(deps.copyVfsFile).toHaveBeenCalledTimes(1);
+    expect(deps.copyVfsFile).toHaveBeenCalledTimes(2);
   });
 
   it("reads through the ref, so a rebuilt hub is visible to an old context", async () => {

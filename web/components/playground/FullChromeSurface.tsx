@@ -48,6 +48,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { fileStub, useWorkspaceImport } from "@/components/playground/use-workspace-import";
 import { useFullChromeRun } from "@/components/playground/use-full-chrome-run";
+import { useSaves } from "@/components/playground/use-saves";
 
 import { useActiveFile } from "@/components/playground/use-active-file";
 import { useDebugPanes } from "@/components/playground/use-debug-panes";
@@ -114,13 +115,16 @@ export interface FullChromeSurfaceProps {
   /** The workspace as the machine last saw it; every combined-string line the
    *  machine reports is numbered against it. */
   assembledLayout: { main: string; extras: SourceFile[] } | null;
+  /** Set before anything but the shell's assemble has a program assembled. */
+  pinAssembledLayout: (main: string, extras: SourceFile[]) => void;
   /** The shell's assemble, which pins that layout and pushes to recents. */
   assemble: () => Promise<boolean>;
-  loadProgram: (payload: HandoffPayload) => void;
+  /** `isSave` when a save is what brings the program back. */
+  loadProgram: (payload: HandoffPayload, isSave?: boolean) => void;
   recent: ReturnType<typeof useRecentPrograms>;
-  /** The program on screen as a recent entry holds it, or with other files,
-   *  and the way to file it before `next` takes its place. */
-  openProgram: (files?: SourceFile[]) => OpenProgram;
+  /** The program on screen as a recent entry holds it, or with other files or
+   *  another main.asm, and the way to file it before `next` takes its place. */
+  openProgram: (files?: SourceFile[], body?: string) => OpenProgram;
   fileProgram: (open: OpenProgram, next?: NextProgram) => boolean;
   withTheirs: WithTheirs;
   applySeeds: WorkingSet["applySeeds"];
@@ -170,6 +174,7 @@ export function FullChromeSurface({
   lintWarnings,
   errorFocus,
   assembledLayout,
+  pinAssembledLayout,
   assemble: assembleWithHistory,
   loadProgram,
   recent,
@@ -264,6 +269,8 @@ export function FullChromeSurface({
     loadProgramWithConfirm,
     mayOpen,
     openRecent,
+    openSaved,
+    restoreArgs,
   } = useWorkspaceImport({
     source,
     setSource,
@@ -271,6 +278,7 @@ export function FullChromeSurface({
     setExtraFiles,
     activeFile,
     checks,
+    setChecks,
     openProgram,
     fileProgram,
     withTheirs,
@@ -315,6 +323,7 @@ export function FullChromeSurface({
   // read, a raw-mode program) that decide which pane comes forward.
   const {
     terminalOwnedFrom,
+    setTerminalOwnedFrom,
     foregroundLive,
     dropTerminalWatermark,
     resetMachine,
@@ -353,6 +362,30 @@ export function FullChromeSurface({
     resetMachine,
     foregroundLive,
     launchMode,
+  });
+
+  const tabStaysRef = useRef(false);
+  const saves = useSaves({
+    emu,
+    emuRef,
+    source,
+    sourceRef,
+    extraFiles,
+    extraFilesRef,
+    activeFile,
+    argsText,
+    restoreArgs,
+    checks,
+    openProgram,
+    openSaved,
+    assembledLayout,
+    pinAssembledLayout,
+    setActiveFile,
+    tabStaysRef,
+    loadedRef,
+    terminalOwnedFrom,
+    setTerminalOwnedFrom,
+    toast,
   });
 
   // Published upward once, as a stable object reading the live values through
@@ -451,6 +484,7 @@ export function FullChromeSurface({
     lintWarnings,
     assembledLayout,
     fileBeforeUndo,
+    tabStaysRef,
   });
 
   const frameSlots = useMemo(() => parseFrameSlots(source), [source]);
@@ -666,6 +700,8 @@ export function FullChromeSurface({
     buildTerminalContext,
     terminalUploadRef,
     loadedRef,
+    pinAssembledLayout,
+    saves,
     toast,
   });
 

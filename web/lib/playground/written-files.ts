@@ -136,7 +136,7 @@ async function store(edits: Edits): Promise<({ before: Files } & ReturnType<type
  */
 export function keepWrittenFiles(
   machine: RefObject<Pick<WorkingSetMachine, "putFilesBack">>,
-  staged: () => Record<string, string>,
+  staged: () => Record<string, Uint8Array>,
   readHome: () => Promise<void>,
   tell: (notKept: string) => void,
 ): WrittenFiles & KeptFiles {

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
 const persistMock = vi.hoisted(() => ({
-  loadPersistedVfs: vi.fn(async (): Promise<Record<string, string> | null> => null),
+  loadPersistedVfs: vi.fn(async (): Promise<Record<string, Uint8Array> | null> => null),
   savePersistedVfs: vi.fn(async (): Promise<"stored" | "refused" | "over"> => "stored"),
 }));
 vi.mock("@/lib/playground/vfs-persist", () => persistMock);
@@ -26,6 +26,8 @@ function makeMachine(): WorkingSetMachine {
     deleteVfsFile: vi.fn(async () => true),
   };
 }
+
+const bytes = (text: string) => new TextEncoder().encode(text);
 
 /** What programs wrote, with nothing in it but what a test puts there. */
 const written = (some: Partial<WrittenFiles>): WrittenFiles => ({
@@ -76,8 +78,8 @@ function setup(opts: {
 }
 
 /** Makes the next store read wait; the returned function resolves it. */
-function deferRead(): (files: Record<string, string> | null) => void {
-  let resolve: (files: Record<string, string> | null) => void = () => {};
+function deferRead(): (files: Record<string, Uint8Array> | null) => void {
+  let resolve: (files: Record<string, Uint8Array> | null) => void = () => {};
   persistMock.loadPersistedVfs.mockImplementation(
     () =>
       new Promise((r) => {
@@ -158,19 +160,19 @@ describe("the files programs wrote", () => {
     const { machine, set } = setup({ isHome: true });
     const put = vi.fn((_: string, data: Uint8Array) => data.length < 4);
     set().writtenRef.current = written({ put });
-    const bytes = new Uint8Array([0, 255, 128]);
+    const data = new Uint8Array([0, 255, 128]);
     act(() => set().stageVfsFile("mine.txt", "1"));
-    act(() => set().copyVfsFile("best.sav", "mine.txt", bytes));
-    expect(put).toHaveBeenLastCalledWith("mine.txt", bytes, undefined);
-    act(() => set().copyVfsFile("best.sav", "old.sav", bytes, true));
-    expect(put).toHaveBeenLastCalledWith("old.sav", bytes, "best.sav");
-    act(() => set().copyVfsFile("best.sav", "mine.txt", bytes));
-    expect(vi.mocked(machine.uploadVfsFile).mock.lastCall).toEqual(["mine.txt", bytes]);
+    act(() => set().copyVfsFile("best.sav", "mine.txt", data));
+    expect(put).toHaveBeenLastCalledWith("mine.txt", data, undefined);
+    act(() => set().copyVfsFile("best.sav", "old.sav", data, true));
+    expect(put).toHaveBeenLastCalledWith("old.sav", data, "best.sav");
+    act(() => set().copyVfsFile("best.sav", "mine.txt", data));
+    expect(vi.mocked(machine.uploadVfsFile).mock.lastCall).toEqual(["mine.txt", data]);
     expect(set().workingFiles()).toEqual({});
-    act(() => set().copyVfsFile("best.sav", "too large.txt", new TextEncoder().encode("12345")));
+    act(() => set().copyVfsFile("best.sav", "too large.txt", bytes("12345")));
     act(() => set().stageVfsFile("mine.txt", "1"));
-    act(() => set().copyVfsFile("mine.txt", "copy.txt", new TextEncoder().encode("1")));
-    expect(set().workingFiles()).toEqual({ "too large.txt": "12345", "mine.txt": "1", "copy.txt": "1" });
+    act(() => set().copyVfsFile("mine.txt", "copy.txt", bytes("1")));
+    expect(set().workingFiles()).toEqual({ "too large.txt": bytes("12345"), "mine.txt": bytes("1"), "copy.txt": bytes("1") });
   });
 });
 
@@ -211,7 +213,7 @@ describe("a store that does not take the student's own files", () => {
     const { machine, set } = setup({ isHome: true });
     const areLate = vi.fn(() => true);
     set().writtenRef.current = written({ areLate });
-    await act(async () => answer({ "input.txt": "1" }));
+    await act(async () => answer({ "input.txt": bytes("1") }));
     expect(areLate).toHaveBeenCalledWith(["input.txt"]);
     expect(machine.putFilesBack).not.toHaveBeenCalled();
     act(() => set().applySeeds());
@@ -271,7 +273,7 @@ describe("a program handoff's files", () => {
 
 describe("a running program's files", () => {
   it("are the machine's to refuse for every copy the page held, and the student's to replace", async () => {
-    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "stored.txt": "1" }));
+    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "stored.txt": bytes("1") }));
     const { machine, set } = setup({ isHome: true });
     // Read back late, at a load, and after an assemble.
     await set().readHome();
@@ -298,12 +300,19 @@ describe("the user write paths", () => {
 
   it("stages an uploaded byte array the same way", () => {
     const { machine, set } = setup({ isHome: true });
-    const bytes = new TextEncoder().encode("binary-ish\n");
-    act(() => set().stageVfsFile("data.bin", bytes));
-    expect(vi.mocked(machine.uploadVfsFile).mock.calls[0][1]).toBe(bytes);
-    forgetUploads(machine);
-    act(() => set().applySeeds());
-    expect(uploads(machine)).toEqual([["data.bin", "binary-ish\n"]]);
+    const every = Uint8Array.from({ length: 256 }, (_, byte) => byte);
+    const marked = new Uint8Array([0xef, 0xbb, 0xbf, 0x37, 0x0a]);
+    act(() => set().stageVfsFile("data.bin", every));
+    act(() => set().stageVfsFile("marked.txt", marked));
+    act(() => set().stageVfsFile("empty.bin", new Uint8Array()));
+    const all = [["data.bin", every], ["marked.txt", marked], ["empty.bin", new Uint8Array()]];
+    expect(vi.mocked(machine.uploadVfsFile).mock.calls).toEqual(all);
+    for (let assemble = 0; assemble < 2; assemble++) {
+      forgetUploads(machine);
+      act(() => set().applySeeds());
+      expect(vi.mocked(machine.putFilesBack).mock.calls).toEqual([[all]]);
+    }
+    expect(set().workingFiles()).toEqual(Object.fromEntries(all));
   });
 
   it("forgets a removed file and reports the machine's verdict", async () => {
@@ -348,20 +357,20 @@ describe("mirroring to the store", () => {
     const { set } = setup({ isHome: true });
     act(() => set().stageVfsFile("a.txt", "1"));
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "a.txt": "1" }),
+      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "a.txt": bytes("1") }),
     );
     act(() => set().stageVfsFile("b.txt", "2"));
     await waitFor(() =>
       expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({
-        "a.txt": "1",
-        "b.txt": "2",
+        "a.txt": bytes("1"),
+        "b.txt": bytes("2"),
       }),
     );
     await act(async () => {
       await set().removeVfsFile("a.txt");
     });
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "b.txt": "2" }),
+      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "b.txt": bytes("2") }),
     );
   });
 
@@ -381,7 +390,7 @@ describe("mirroring to the store", () => {
 describe("rehydrating the home directory", () => {
   it("loads the persisted files onto the machine once the hub is live", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "notes.txt": "keep me\n",
+      "notes.txt": bytes("keep me\n"),
     }));
     const { machine } = setup({ isHome: true });
     await waitFor(() =>
@@ -391,7 +400,7 @@ describe("rehydrating the home directory", () => {
 
   it("waits for the hub, then hydrates exactly once", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "notes.txt": "keep me\n",
+      "notes.txt": bytes("keep me\n"),
     }));
     const { machine, rendered } = setup({ isHome: true, machineLoaded: false });
     expect(persistMock.loadPersistedVfs).not.toHaveBeenCalled();
@@ -404,8 +413,8 @@ describe("rehydrating the home directory", () => {
 
   it("sits underneath whatever a boot handoff already staged", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "shared.txt": "the stored copy",
-      "old.txt": "still here",
+      "shared.txt": bytes("the stored copy"),
+      "old.txt": bytes("still here"),
     }));
     const { machine, set } = setup({ isHome: true });
     // The link's fixtures land before the store's read resolves.
@@ -425,9 +434,9 @@ describe("rehydrating the home directory", () => {
     // A bundle link's payload carries no files.
     act(() => set().seedFromPayload({}));
     expect(persistMock.savePersistedVfs).not.toHaveBeenCalled();
-    await act(async () => resolveRead({ "input.txt": "mine" }));
+    await act(async () => resolveRead({ "input.txt": bytes("mine") }));
     await waitFor(() => expect(persistMock.savePersistedVfs).toHaveBeenCalled());
-    expect(persistMock.savePersistedVfs.mock.calls).toEqual([[{ "input.txt": "mine" }]]);
+    expect(persistMock.savePersistedVfs.mock.calls).toEqual([[{ "input.txt": bytes("mine") }]]);
   });
 
   it("still stores a held write when the store is empty or unavailable", async () => {
@@ -439,7 +448,7 @@ describe("rehydrating the home directory", () => {
       await act(async () => resolveRead(stored));
       await waitFor(() =>
         expect(persistMock.savePersistedVfs.mock.calls).toEqual([
-          [{ "numbers.txt": "1 2 3\n" }],
+          [{ "numbers.txt": bytes("1 2 3\n") }],
         ]),
       );
     }

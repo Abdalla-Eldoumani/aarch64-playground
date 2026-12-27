@@ -4,7 +4,7 @@ import { useCallback, type RefObject } from "react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import type { WrittenFile } from "@/lib/emulator/file-data";
-import type { AssembleResultPayload } from "@/lib/worker/protocol";
+import type { AssembleResultPayload, StateSnapshot } from "@/lib/worker/protocol";
 
 export interface BackendPassthroughs {
   /** Both resolve once the machine has the input. */
@@ -24,7 +24,8 @@ export interface BackendPassthroughs {
     source: string,
   ) => Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
   tryBuild: (source: string, object: boolean) => Promise<AssembleResultPayload>;
-  saveState: (name: string) => void;
+  /** Resolves with the moment the machine saved. */
+  saveState: (name: string) => Promise<StateSnapshot | undefined>;
   deleteState: (name: string) => void;
 }
 
@@ -163,11 +164,7 @@ export function useBackendPassthroughs(
   );
 
   const saveState = useCallback(
-    (name: string) => {
-      const backend = backendRef.current;
-      if (!backend || !name) return;
-      void backend.saveState(name);
-    },
+    async (name: string) => (name ? backendRef.current?.saveState(name) : undefined),
     [backendRef],
   );
 

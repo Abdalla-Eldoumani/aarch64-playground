@@ -379,6 +379,7 @@ describe("TerminalPane, one command at a time", () => {
     type("./sum");
     type("125", false);
     instances[0].keyCb!({ key: "\x7f", domEvent: { key: "Backspace" } as KeyboardEvent });
+    instances[0].dataCb!("\x7f");
     await vi.waitFor(() => expect(io).toBeDefined());
     expect(io!.typedAhead!()).toBe("12");
     expect(io!.typedAhead!()).toBe("");
@@ -440,6 +441,24 @@ describe("TerminalPane, one command at a time", () => {
     io!.sessionEnded!(null);
     type("help");
     await vi.waitFor(() => expect(shown()).toContain("available commands"));
+  });
+
+  it("stops the machine on a Ctrl+C while gdb runs it, and leaves it alone while gcc works", async () => {
+    let stopped: ((said: string) => void) | null = null;
+    const pause = vi.fn(() => stopped!("paused at line 4"));
+    const { compileSource, done } = slowGcc();
+    const ctx = makeContext({ pause, compileSource, runUntil: () => new Promise((end) => (stopped = end)) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    type("gdb si 1000000");
+    await vi.waitFor(() => expect(stopped).not.toBeNull());
+    instances[0].dataCb!("\x03");
+    await vi.waitFor(() => expect(shown().endsWith("^C\r\npaused at line 4\r\n$ ")).toBe(true));
+    expect(pause).toHaveBeenCalledTimes(1);
+    type("gcc a.s -o a");
+    instances[0].dataCb!("\x03");
+    done();
+    await vi.waitFor(() => expect(shown().endsWith("^C\r\n$ ")).toBe(true));
+    expect(pause).toHaveBeenCalledTimes(1);
   });
 
   it("ends a program whose Ctrl+C came before it had the pane", async () => {

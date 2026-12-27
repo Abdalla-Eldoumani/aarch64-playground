@@ -971,6 +971,99 @@ describe("gdb n and s, stop for stop with gdb on a -g build", () => {
   });
 });
 
+// STEPS from line 26 by hand: 26, 27, 28 and the bl on 29 are four
+// instructions, and add2 on lines 16 to 20 is five.
+describe("a count of instructions, gdb's si N and ni N", () => {
+  const at = (view: Hub) => view.result.current.pc;
+
+  it("steps that many, into a call with si and over one with ni", async () => {
+    const into = await stoppedAt(STEPS, 26);
+    expect(await gdb(into, "si 3")).toEqual(["reached line 29"]);
+    expect(at(into)).toBe(MAIN + 20);
+    expect(await gdb(into, "si 2")).toEqual(["reached line 17"]);
+    expect(at(into)).toBe(ADD2 + 4);
+    expect(into.result.current.stepCount).toBe(2 + 5);
+    const over = await stoppedAt(STEPS, 26);
+    expect(await gdb(over, "ni 5")).toEqual(["reached line 31"]);
+    expect(at(over)).toBe(MAIN + 28);
+  });
+
+  it("is taken back a step at a time", async () => {
+    const view = await stoppedAt(STEPS, 26);
+    await gdb(view, "si 5");
+    const back: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      await act(async () => view.result.current.stepBack());
+      back.push(at(view));
+    }
+    expect(back).toEqual([ADD2, MAIN + 20, MAIN + 16, MAIN + 12, MAIN + 8]);
+    expect(view.result.current.stepCount).toBe(2);
+  });
+
+  it("stops sooner at a breakpoint, and goes on from it", async () => {
+    for (const command of ["si 5", "ni 5"]) {
+      const view = await stoppedAt(STEPS, 26);
+      act(() => view.result.current.toggleBreakpoint(28));
+      expect(await gdb(view, command)).toEqual(["stopped at the breakpoint on line 28"]);
+      expect(at(view)).toBe(MAIN + 16);
+      expect(await gdb(view, "si 1")).toEqual(["reached line 29"]);
+    }
+    const inside = await stoppedAt(STEPS, 26);
+    act(() => inside.result.current.toggleBreakpoint(18));
+    expect(await gdb(inside, "ni 5")).toEqual(["stopped at the breakpoint on line 18"]);
+    // One on the last instruction of the count is a stop at it, as in gdb.
+    const last = await stoppedAt(STEPS, 26);
+    act(() => last.result.current.toggleBreakpoint(28));
+    expect(await gdb(last, "si 2")).toEqual(["stopped at the breakpoint on line 28"]);
+  });
+
+  it("stops at the end of the program", async () => {
+    for (const command of ["si 100000", "ni 100000"]) {
+      const view = await stoppedAt(STEPS, 26);
+      expect(await gdb(view, command)).toEqual(["the program exited with code 0"]);
+      expect(await gdb(view, command)).toEqual(["gdb: the program has finished"]);
+    }
+  });
+
+  // From line 18: the add, the bl, two instructions on the way into scanf, and
+  // the read, which goes back to line 20.
+  it("stops at a read that waits, whose answer finishes the count", async () => {
+    const early = await stoppedAt(READ_ADD, 18);
+    expect(await gdb(early, "si 4")).toEqual([expect.stringMatching(/^reached 0x[0-9a-f]+ in scanf$/)]);
+    for (const [again, line] of [[[], 20], [["si 3"], 22]] as const) {
+      const view = await stoppedAt(READ_ADD, 18);
+      // Asked again it still waits, and the count is the new one's.
+      for (const command of ["si 5", ...again]) expect(await gdb(view, command)).toEqual(["waiting for input"]);
+      expect(view.result.current.activity).toBe("waiting");
+      act(() => {
+        view.result.current.pushStdin("41\n", true);
+        view.result.current.resumeAfterInput();
+      });
+      await waitFor(() => expect(view.result.current.stopReason).toBe(`reached line ${line}`));
+    }
+  });
+
+  it("pauses a count past 1,000,000 as a run does, and one of 1,000,000 is done", async () => {
+    const view = await stoppedAt(SPIN, 19);
+    expect(await gdb(view, "si 1000000")).toEqual(["reached line 12"]);
+    expect(view.result.current.paused).toBe(false);
+    expect(await gdb(view, "si 99999999999999999999999")).toEqual([paused("gdb si N")]);
+    expect(view.result.current.paused).toBe(true);
+    expect(view.result.current.stepCount).toBe(2 + 2_000_000);
+    // A smaller one after it is that small.
+    expect(await gdb(view, "si 5")).toEqual(["reached line 12"]);
+    expect(view.result.current.stepCount).toBe(2 + 2_000_005);
+  }, 60_000);
+
+  it("counts across a sleep, and ends on one", async () => {
+    // From line 24: ldr, mov, mov, the svc that sleeps, then b.
+    const view = await stoppedAt(DRAWS, 24);
+    expect(await gdb(view, "si 4")).toEqual(["reached line 28"]);
+    const across = await stoppedAt(DRAWS, 24);
+    expect(await gdb(across, "si 5")).toEqual(["reached line 16"]);
+  });
+});
+
 describe("gdb n and s on the real hub: a long count, no line map, a call back into the program", () => {
   // main calls work three times on 150,000 (0x249f0). As in counting above,
   // each bl work line takes 3 * 150,000 + 10 = 450,010 steps; the mov before

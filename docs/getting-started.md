@@ -150,8 +150,14 @@ that reopens the program. A file an earlier run left there is not in it.
   signed and unsigned, and as an IEEE-754 float at 32 or 64 bits. Click a bit
   to flip it.
 - The **saves** tab stores the machine under a name, and bookmarks that
-  survive a reload. After either is loaded, the files programs wrote stay as
-  they are until the next assemble, except those you remove with `rm`.
+  survive a reload. A save also holds the code the program was built from, with
+  its files, args, breakpoints, checks, and console output. Loading one while the
+  editor holds other code brings all of that back, and code of yours that
+  was there goes to the **recent** list. A save of a program that `gcc` built in
+  the terminal holds the code in the editor at that moment instead, and the
+  program comes back beside it.
+  After either is loaded, the files programs wrote stay as they are until the
+  next assemble, except those you remove with `rm`.
 - The **checks** tab holds test cases for your program. A check gives the
   program stdin and args and says what it should print, and optionally the
   exit code it should end with. The program reads that stdin as if from a
@@ -170,8 +176,8 @@ that reopens the program. A file an earlier run left there is not in it.
   program loses them; only a share link carries them. Reloading a tab opened
   from a share link brings back the checks the link was sent with. Loading an
   example, a recent program, a bookmark, or a tutorial asks first. Opening a
-  link in the same tab, or going back to one, asks only before it removes
-  checks you wrote.
+  link in the same tab, going back to one, or loading a save asks only before
+  it removes checks you wrote.
 - The **+** beside the file tab adds more source files. They are assembled
   together with `main.asm`.
 - The register panel switches between the integer (`x`), floating-point (`d`),

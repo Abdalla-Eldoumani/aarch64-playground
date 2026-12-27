@@ -39,7 +39,7 @@ export type WrittenFiles = {
   isThisRuns: (name: string) => boolean;
 };
 
-/** A program's input seeds: what assemble's machine reset has to put back. */
+/** A program's input seeds, as its handoff brings them. */
 export type InputSeeds = {
   stdin?: string;
   vfs?: Record<string, string>;
@@ -64,7 +64,7 @@ export type WorkingSet = {
    *  re-applies, seeding its files onto the machine now. */
   seedFromPayload: (payload: InputSeeds) => void;
   /** The staged files as assemble puts them back, never what a run wrote. */
-  workingFiles: () => Record<string, string>;
+  workingFiles: () => Record<string, Uint8Array>;
   /** Resolves once the student's stored files are among them. */
   readHome: () => Promise<void>;
 };
@@ -72,7 +72,8 @@ export type WorkingSet = {
 /**
  * Everything a program needs on the machine besides its text. Assembling
  * resets the machine, files and stdin included, so every write goes through
- * stageVfsFile / removeVfsFile to keep the record assemble puts back.
+ * stageVfsFile / removeVfsFile to keep the record assemble puts back. It
+ * holds bytes, as the machine does: text would lose what is not UTF-8.
  *
  * On the full playground (`isHome`) the files are the student's home
  * directory, saved in IndexedDB; a program's fixtures land beside them (over
@@ -89,7 +90,7 @@ export function useWorkingSet(opts: {
   machineLoaded: boolean;
 }): WorkingSet {
   const { isHome, machine, machineLoaded } = opts;
-  const seedsRef = useRef<InputSeeds>({
+  const seedsRef = useRef<{ stdin?: string; vfs?: Record<string, Uint8Array> }>({
     stdin: isHome ? undefined : opts.startStdin,
   });
 
@@ -97,11 +98,7 @@ export function useWorkingSet(opts: {
   // In one message: the machine answers each with a whole snapshot to draw.
   const putBack = useCallback(
     (written: WrittenFile[] = []) => {
-      const enc = new TextEncoder();
-      const staged = Object.entries(seedsRef.current.vfs ?? {}).map(
-        ([name, body]): WrittenFile => [name, enc.encode(body)],
-      );
-      const files = [...staged, ...written];
+      const files = [...Object.entries(seedsRef.current.vfs ?? {}), ...written];
       if (files.length > 0) machine.current.putFilesBack(files);
     },
     [machine],
@@ -117,8 +114,8 @@ export function useWorkingSet(opts: {
   const storeReadRef = useRef(false);
   const writeHeldRef = useRef(false);
   /** The set as the store has it, the one sent last, and the wait for a store that does not answer. */
-  const storedRef = useRef<Record<string, string>>({});
-  const sentRef = useRef<Record<string, string>>(undefined);
+  const storedRef = useRef<Record<string, Uint8Array>>({});
+  const sentRef = useRef<Record<string, Uint8Array>>(undefined);
   const savesRef = useRef(Promise.resolve());
   const waitRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const persistWorkingSet = useCallback(() => {
@@ -149,8 +146,7 @@ export function useWorkingSet(opts: {
   const stageVfsFile = useCallback(
     (name: string, data: Uint8Array | string) => {
       const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
-      const body = typeof data === "string" ? data : new TextDecoder().decode(data);
-      seedsRef.current.vfs = { ...(seedsRef.current.vfs ?? {}), [name]: body };
+      seedsRef.current.vfs = { ...(seedsRef.current.vfs ?? {}), [name]: bytes };
       machine.current.uploadVfsFile(name, bytes);
       persistWorkingSet();
     },
@@ -196,9 +192,11 @@ export function useWorkingSet(opts: {
 
   const seedFromPayload = useCallback(
     (payload: InputSeeds) => {
-      const workingVfs = isHome
-        ? { ...(seedsRef.current.vfs ?? {}), ...(payload.vfs ?? {}) }
-        : payload.vfs;
+      const enc = new TextEncoder();
+      const own =
+        payload.vfs &&
+        Object.fromEntries(Object.entries(payload.vfs).map(([name, body]) => [name, enc.encode(body)]));
+      const workingVfs = isHome ? { ...(seedsRef.current.vfs ?? {}), ...own } : own;
       seedsRef.current = {
         stdin: isHome ? undefined : payload.stdin,
         vfs: workingVfs,

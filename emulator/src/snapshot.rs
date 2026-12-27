@@ -31,6 +31,20 @@ pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo, FileUndo>;
 /// One named save: the whole state.
 pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack, Files>;
 
+/// What the machine knows of its program beside the words in memory: the `Cpu`
+/// fields of these names. Only a load changes the first four, so a step-back
+/// frame leaves them out. A named save holds them, since another program may be
+/// loaded before it is restored. `clobber_noted` goes with the console's notes,
+/// which a step back keeps and a save brings back.
+#[derive(Clone, Default)]
+pub struct ProgramFacts {
+    pub text_end: Option<u64>,
+    pub symbols: HashMap<String, u64>,
+    pub trampoline_base: u64,
+    pub trampoline_names: Vec<String>,
+    pub clobber_noted: u64,
+}
+
 /// Everything `Cpu::step_back` or a named save needs to restore, with
 /// registers, memory, the heap, the call stack and the virtual files in the
 /// forms `R`, `M`, `H`, `F` and `V` (see the module note).
@@ -115,7 +129,7 @@ pub struct SnapshotRing {
     /// Named save states: keyed checkpoints the user explicitly stashed.
     /// Separate from the ring because these persist across step-back;
     /// the ring holds only the sliding-window pre-step history.
-    named: HashMap<String, SavedState>,
+    named: HashMap<String, (SavedState, ProgramFacts)>,
 }
 
 impl SnapshotRing {
@@ -202,11 +216,11 @@ impl SnapshotRing {
         // stash a checkpoint, reassemble, then restore it.
     }
 
-    pub fn save_named(&mut self, name: impl Into<String>, snap: SavedState) {
-        self.named.insert(name.into(), snap);
+    pub fn save_named(&mut self, name: impl Into<String>, snap: SavedState, program: ProgramFacts) {
+        self.named.insert(name.into(), (snap, program));
     }
 
-    pub fn load_named(&self, name: &str) -> Option<SavedState> {
+    pub fn load_named(&self, name: &str) -> Option<(SavedState, ProgramFacts)> {
         self.named.get(name).cloned()
     }
 
@@ -391,11 +405,11 @@ mod tests {
         let mut ring = SnapshotRing::new(2, usize::MAX);
         let mut s: SavedState = empty_snap();
         s.regs.write_gpr(0, true, 7);
-        ring.save_named("checkpoint", s);
+        ring.save_named("checkpoint", s, ProgramFacts::default());
         ring.push(empty_snap());
         ring.clear();
         assert!(ring.is_empty());
-        let restored = ring.load_named("checkpoint").expect("named save survives clear");
+        let (restored, _) = ring.load_named("checkpoint").expect("named save survives clear");
         assert_eq!(restored.regs.read_gpr(0, true), 7);
         assert!(ring.load_named("missing").is_none());
     }
@@ -403,19 +417,19 @@ mod tests {
     #[test]
     fn save_named_overwrites_and_keys_stay_sorted() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        ring.save_named("beta", empty_snap());
-        ring.save_named("alpha", empty_snap());
+        ring.save_named("beta", empty_snap(), ProgramFacts::default());
+        ring.save_named("alpha", empty_snap(), ProgramFacts::default());
         let mut newer: SavedState = empty_snap();
         newer.regs.write_gpr(0, true, 2);
-        ring.save_named("beta", newer);
+        ring.save_named("beta", newer, ProgramFacts::default());
         assert_eq!(ring.named_keys(), vec!["alpha".to_string(), "beta".to_string()]);
-        assert_eq!(ring.load_named("beta").unwrap().regs.read_gpr(0, true), 2);
+        assert_eq!(ring.load_named("beta").unwrap().0.regs.read_gpr(0, true), 2);
     }
 
     #[test]
     fn remove_named_reports_whether_an_entry_existed() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        ring.save_named("slot", empty_snap());
+        ring.save_named("slot", empty_snap(), ProgramFacts::default());
         assert!(ring.remove_named("slot"));
         assert!(!ring.remove_named("slot"));
         assert!(ring.named_keys().is_empty());

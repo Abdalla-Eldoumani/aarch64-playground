@@ -20,9 +20,9 @@ import type { AssembleResultPayload, ExternalCall } from "@/lib/worker/protocol"
 
 /** What a run with a goal runs until: "over" the call on this line (or
  *  just this instruction), "out" of this function, an editor line (run to
- *  cursor), or gdb's n ("next": off this editor line, over a call) and s
- *  ("step": off it, into a call to the program's own code). */
-export type StepTarget = "over" | "out" | "next" | "step" | number;
+ *  cursor), or gdb's n ("next": off this editor line, over a call), s
+ *  ("step": off it, into a call to the program's own code) and si N. */
+export type StepTarget = "over" | "out" | "next" | "step" | "instruction" | number;
 
 /** The same three as the controls name them: run to cursor is the caret's
  *  line in main.asm, which only the shell knows. */
@@ -78,6 +78,15 @@ export interface KeptFiles {
   /** Resolves once the page holds the files the next run finds, or has
    *  waited long enough for the browser's store. */
   ready: () => Promise<void>;
+}
+
+/** What an assemble was given: the files joined, and as they are in the tabs. */
+export interface AssembledProgram {
+  source: string;
+  args: string[];
+  workspace: Workspace;
+  /** Built by the terminal, whose files are not the editor's. */
+  forTool: boolean;
 }
 
 export interface EmulatorState {
@@ -194,8 +203,13 @@ export interface EmulatorState {
   canStepBack: boolean;
   stepCount: number;
   savedStates: string[];
-  saveState: (name: string) => void;
-  loadState: (name: string) => void;
+  /** Answers with the program the save is of, null when none is loaded. */
+  saveState: (name: string) => AssembledProgram | null;
+  /** Machine, console and step count go back to the save. When the machine
+   *  holds another program, the save's own is assembled first, so lines,
+   *  labels and breakpoints are its own too. False when there is no such save
+   *  or something else took the machine meanwhile. */
+  loadState: (name: string) => Promise<boolean>;
   deleteState: (name: string) => void;
   /** Resolves once the program has stopped, for whatever reason. Null when
    *  there is nothing to run: no program is loaded, or it is over. */

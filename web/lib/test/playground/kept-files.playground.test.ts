@@ -86,6 +86,9 @@ function useTab() {
 }
 
 const enc = new TextEncoder();
+/** A letter for each byte, whether or not they are text. */
+const text = (data: Uint8Array) => new TextDecoder("latin1").decode(data);
+const texts = (files: Record<string, Uint8Array>) => Object.fromEntries(Object.entries(files).map(([name, data]) => [name, text(data)]));
 const MIB = 1024 * 1024;
 type Contents = Map<string, string>;
 
@@ -226,11 +229,11 @@ class Walk {
   }
 
   stored(): { own: Contents; kept: Contents } {
-    const dec = new TextDecoder();
     const kept = [...((this.disk.get("written-files") as Map<string, Uint8Array> | undefined) ?? [])];
+    const own = (this.disk.get("working-set-bytes") as Record<string, Uint8Array> | undefined) ?? {};
     return {
-      own: new Map(Object.entries((this.disk.get("working-set") as Record<string, string> | undefined) ?? {})),
-      kept: new Map(kept.map(([name, data]) => [name, dec.decode(data)])),
+      own: new Map(Object.entries(texts(own))),
+      kept: new Map(kept.map(([name, data]) => [name, text(data)])),
     };
   }
 
@@ -238,7 +241,7 @@ class Walk {
     const files: Contents = new Map();
     await this.settle();
     const { emu } = tab.now();
-    for (const name of emu.vfsFiles) files.set(name, new TextDecoder().decode(await emu.readVfsFile(name)));
+    for (const name of emu.vfsFiles) files.set(name, text(await emu.readVfsFile(name)));
     return files;
   }
 }
@@ -252,7 +255,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
   const { random, one } = walk;
   const before = walk.stored();
   let machineBefore = await walk.machine(tab);
-  const own = () => tab.now().set.workingFiles();
+  const own = () => texts(tab.now().set.workingFiles());
   const wasOwn = { ...own() };
   const touched = new Set<string>();
   /** Pushed out before the run began, and named then. */
@@ -304,7 +307,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
   const told = async (its: Tab) => {
     const files = await walk.machine(its);
     const { kept } = walk.stored();
-    const theirs = its.now().set.workingFiles();
+    const theirs = texts(its.now().set.workingFiles());
     for (const name of its.wrote) {
       const has = files.get(name);
       if (has === undefined || has === machineBefore.get(name) || its.touched.has(name) || touched.has(name)) continue;
@@ -442,7 +445,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
     walk.tabs[at] = await walk.open();
     const { own: ownNow, kept } = walk.stored();
     if (walk.store !== "waits") {
-      const files = { ...walk.tabs[at].now().set.workingFiles() };
+      const files = texts(walk.tabs[at].now().set.workingFiles());
       for (const [name, body] of ownNow) if (files[name] !== body) wrong(`${name} did not come back`);
       void kept;
     }
