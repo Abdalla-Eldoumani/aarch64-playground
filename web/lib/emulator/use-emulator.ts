@@ -834,7 +834,11 @@ export function useEmulator(start = true): EmulatorState {
       const { success } = await assembleWith(source, args, !forTool, workspace);
       if (!success) return false;
       // A terminal build runs past gdb's breakpoints, and this program is one they were set in.
-      if (forTool) await gdbLabels.current?.assembled();
+      if (forTool) {
+        const isGone = watchMachine();
+        await gdbLabels.current?.assembled();
+        if (isGone()) return false;
+      }
     }
     // A live run ends here, as reset and assemble end it.
     move("replace");
