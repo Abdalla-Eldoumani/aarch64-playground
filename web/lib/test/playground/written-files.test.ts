@@ -229,6 +229,28 @@ describe("the files programs write", () => {
     expect(await openTab().nextRun()).toEqual({ "log.txt": "x" });
   });
 
+  it("are named until the console is cleared, unless they are still not stored", async () => {
+    let isFull = false;
+    installIdbStub(new Map(), undefined, () => isFull);
+    const tab = openTab();
+    tab.write("log.txt", "x");
+    await tab.nextRun();
+    tab.older();
+    tab.write("log.txt", "y");
+    expect(tab.notKept()).toMatch(/^not kept .*log\.txt.*save or a bookmark/);
+    tab.cleared();
+    expect(tab.notKept()).toBe("");
+    // What is written while the next program is on its way is named after it.
+    tab.write("log.txt", "yy");
+    expect(tab.lost()).toBe("log.txt");
+    isFull = true;
+    await tab.nextRun();
+    tab.write("new.txt", "z");
+    await tab.ready();
+    tab.cleared();
+    expect([tab.why(), tab.lost()]).toEqual(["not stored", "new.txt"]);
+  });
+
   it("tell the page what goes for a file another tab wrote", async () => {
     const [a, b] = [openTab(), openTab()];
     await b.ready();
