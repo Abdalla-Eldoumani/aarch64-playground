@@ -152,7 +152,9 @@ and memory, and copies it or a link that reopens the program.
   survive a reload. A save also holds the code the program was built from, with
   its files, args, breakpoints, checks, and console output. Loading one while the
   editor holds other code brings all of that back, and code of yours that
-  was there goes to the **recent** list.
+  was there goes to the **recent** list. A save of a program that `gcc` built in
+  the terminal holds the code in the editor at that moment instead, and the
+  program comes back beside it.
 - The **checks** tab holds test cases for your program. A check gives the
   program stdin and args and says what it should print, and optionally the
   exit code it should end with. The program reads that stdin as if from a
