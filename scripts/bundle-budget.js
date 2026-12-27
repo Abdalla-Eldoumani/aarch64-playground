@@ -60,8 +60,10 @@ const ROUTES = [
     // CI's build grew by more, 217.05 -> 217.97 kB. Raised 249 B (2026-12-25)
     // for the warning about a text after a `;`: 217,852 -> 218,101 B locally.
     // Raised 253 B (2026-12-25) for a check that ends when its program changes:
-    // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI.
-    limit: 218_513,
+    // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI. Raised 56 B
+    // (2026-12-27) for a backspace that takes a whole letter, which stands in
+    // the file of the console's plain text: 218,463 -> 218,519 B locally.
+    limit: 218_569,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -86,8 +88,9 @@ const ROUTES = [
     // (2026-12-25) for the same three as above: 232,527 -> 233,397 B locally.
     // Raised 261 B (2026-12-25) for the same warning as above: 233,397 ->
     // 233,658 B locally. Raised 240 B (2026-12-25) for the end of a check, as
-    // above: 233,658 -> 233,898 B locally, 233.63 -> 233.87 kB in CI.
-    limit: 234_081,
+    // above: 233,658 -> 233,898 B locally, 233.63 -> 233.87 kB in CI. Raised
+    // 56 B (2026-12-27) for the same backspace: 234,007 -> 234,063 B locally.
+    limit: 234_137,
   },
 ];
 
