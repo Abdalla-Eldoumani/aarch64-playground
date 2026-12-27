@@ -227,7 +227,8 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       deps.copyVfsFile(from, to, bytes, isMoved);
       deps.built.delete(to);
       if (isMoved) await deps.removeVfsFile(from, true);
-      return null;
+      if ((await machine.current.readVfsFile(to)).length === bytes.length) return null;
+      return `${to} is in your folder now, but not there for this run: a program has room for 32 files, 4 MiB together`;
     },
     writeVfs: (path: string, body: string | Uint8Array) => {
       deps.stageVfsFile(path, body);
