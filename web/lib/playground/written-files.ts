@@ -41,7 +41,7 @@ const OLDER: Reason = (names) =>
 const CHANGED: Reason = (names) =>
   `not kept for the next run: ${names}. A program in another tab has written there since this one was assembled.`;
 const STAYS: Reason = (names) =>
-  `still in your folder: ${names}. A program in another tab has written there since this one was assembled.`;
+  `still in your folder: ${names}. A program has written there since.`;
 const YOURS: Reason = (names) =>
   `not kept for the next run: ${names}. You put it there, so every run gets it as you did.`;
 const LATE: Reason = (names) =>
@@ -333,12 +333,14 @@ export function keepWrittenFiles(
       command(name, { data, base: "any" });
       return true;
     },
-    remove(name, isMoved, wasSeen) {
-      has.delete(name);
+    version: (name) => folder().get(name),
+    remove(name, which, wasSeen) {
       const edit = unsaved.get(name);
       // Not the folder's word: one that had to go here may still be in the store.
       if (!wasSeen && (edit ? !edit.data : !stored.has(name))) return false;
-      command(name, { base: !isMoved ? "any" : edit ? edit.base : stored.get(name) });
+      if (which === "any" || !edit) command(name, { base: which });
+      // Else the program has written there again, and that one stays.
+      else if (isSame(edit.data, which)) command(name, { base: edit.base });
       return true;
     },
     areLate(names) {

@@ -22,9 +22,11 @@ export type WrittenFiles = {
   begin: () => WrittenFile[];
   /** What the terminal's cp and mv make of one; false when it is too large to be kept so. */
   put: (name: string, data: Uint8Array) => boolean;
-  /** `rm` takes whatever is there, another tab's too when the student saw one
-   *  of that name, and mv only the file that it moved. False when there is none. */
-  remove: (name: string, isMoved: boolean, wasSeen: boolean) => boolean;
+  /** The one in the folder now, as this tab knows it. */
+  version: (name: string) => Uint8Array | undefined;
+  /** `rm` takes any, another tab's too when the student saw one of that name,
+   *  and mv only the version it moved. False when there is none. */
+  remove: (name: string, which: Uint8Array | "any" | undefined, wasSeen: boolean) => boolean;
   /** Told the student's own files that the store hands out late: whether a run has begun without them. */
   areLate: (names: string[]) => boolean;
   /** Whether the machine shows a loaded save or bookmark. */
@@ -181,11 +183,13 @@ export function useWorkingSet(opts: {
 
   const removeVfsFile = useCallback(
     async (path: string, isMoved = false) => {
+      // Before the wait: the store may tell of another tab's newer one meanwhile.
+      const which = isMoved ? writtenRef.current?.version(path) : "any";
       const wasTheirs = Object.hasOwn(seedsRef.current.vfs ?? {}, path);
       unstage(path);
       const wasThere = (await machine.current.deleteVfsFile(path)) || wasTheirs;
       // Now, when all that a program wrote to it before has come.
-      return writtenRef.current?.remove(path, isMoved, wasThere) ?? wasThere;
+      return writtenRef.current?.remove(path, which, wasThere) ?? wasThere;
     },
     [machine, unstage],
   );
