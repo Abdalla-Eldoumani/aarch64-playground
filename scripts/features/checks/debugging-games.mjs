@@ -75,6 +75,30 @@ draw:   ldr     x0, =row
         bl      raw
 `);
 
+/** Prints 700 lines and ends. In raw mode, so it runs in the terminal by itself. */
+const MUCH = KEYS.replace("        .text\n", `        .data
+line:   .string "line %d of a program that prints much\\n"
+        .text
+`).replace(/next: [^]*?b\.ne    next\n/, `next:   add     w19, w19, 1
+        ldr     x0, =line
+        mov     w1, w19
+        bl      printf
+        cmp     w19, 700
+        b.lt    next
+`);
+
+/** One part of an assignment: the parts differ in a register and in a number. */
+const part = (name, reg, count) => `// part ${name}
+define(count_r, ${reg})
+        .text
+        .balign 4
+        .global main
+main:   mov     count_r, ${count}
+        add     count_r, count_r, 1
+        mov     w0, 0
+        ret
+`;
+
 /** Sleeps and counts, five times. */
 const NAPS = `        .data
 nap:    .dword  0, 20000000
@@ -139,6 +163,7 @@ export default (check) => {
     await where.clickMargin(page, lineOf(LATE, "bl      raw"));
     for (const line of ["gcc late.s -o late", "./late"]) await where.shell(page, line);
     await has(() => where.shellText(page), "did not finish", "it stands at the breakpoint");
+    await has(async () => (await where.shellText(page)).replace(/\s+/g, " "), `it stopped at the breakpoint on line ${lineOf(LATE, "bl      raw")} in the editor. gdb c goes on`, "the words for it");
     await where.view(page, "stack");
     await where.press(page, "run");
     await holds(() => where.waiting(page), "it waits for a key");
@@ -209,6 +234,46 @@ export default (check) => {
     await where.press(page, "step");
     await is(() => where.steps(page), steps + 1, "its step");
     await is(() => where.markedLine(page), null, "a marked line in the other code");
+  });
+
+  check("of three parts of an assignment the one that was built is marked, and none once it is closed", { since: "2.11.0", open: { source: part("a", "w19", 30), files: [{ name: "b.asm", body: part("b", "w19", 200) }, { name: "c.asm", body: part("c", "w20", 200) }] } }, async ({ page, where }) => {
+    const main = lineOf(part("a", "w19", 30), "main:");
+    for (const [name, text] of [["b.asm", part("b", "w19", 200)], ["c.asm", part("c", "w20", 200)]]) {
+      await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
+      for (const line of [`m4 ${name} > part.s`, "gcc part.s -o part"]) await where.shell(page, line);
+      await has(() => where.shellText(page), /-o part\s+\$\s*$/, `part ${name} is built`);
+      await where.press(page, "step");
+      await has(() => where.source(page), `// part ${name[0]}\n`, "the tab in front");
+      await is(() => where.markedLine(page), main + 1, "the marked line there");
+      await where.openFile(page, "main.asm");
+      await is(() => where.markedLine(page), null, "a marked line in part a");
+    }
+    await where.removeFile(page, "c.asm");
+    await where.shell(page, "gcc part.s -o part");
+    await where.press(page, "step");
+    await is(() => where.steps(page), 1, "its step");
+    for (const name of ["main.asm", "b.asm"]) {
+      await where.openFile(page, name);
+      await is(() => where.markedLine(page), null, `a marked line in ${name}, which is another part`);
+    }
+  });
+
+  check("the end of a program that printed much is in view when the student comes back to a low terminal", { since: "2.11.0", context: { viewport: { width: 1440, height: 700 } }, open: "/playground?example=snake&run=terminal" }, async ({ page, where }) => {
+    let isLate = false;
+    await page.route(/\/terminal[.-][^/]*\.js/, async (route) => {
+      isLate = true;
+      await new Promise((done) => setTimeout(done, 900));
+      await route.continue();
+    });
+    await where.caretOn(page, 1);
+    await page.keyboard.press(`${await where.cmd(page)}+a`);
+    await where.insert(page, MUCH);
+    await where.press(page, "run");
+    await has(() => where.inFront(page), "term", "the view that run brings");
+    await where.view(page, "stack");
+    await holds(async () => isLate && (await where.enabled(page, "run")), "it has ended behind the stack");
+    await where.view(page, "terminal");
+    await has(() => where.shellText(page), /line 700 of a program that prints much\s+\[exit 0\]\s+\$\s*$/, "the last rows");
   });
 
   check("a step across raw mode, and a saved moment after it, start nothing", { since: "2.11.0", open: { source: KEYS } }, async ({ page, where }) => {
