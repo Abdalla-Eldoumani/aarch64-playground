@@ -343,5 +343,6 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     pcAddress: () => machine.current.pc,
     exitCode: () => machine.current.exitCode,
     reset: async () => machine.current.reset(),
+    pause: () => machine.current.pause(),
   };
 }
