@@ -172,7 +172,9 @@ export interface DispatchContext {
    *  tests can return a resolved Promise. */
   readVfs(path: string): Promise<string | undefined> | string | undefined;
   writeVfs(path: string, body: string): void;
-  deleteVfs(path: string): Promise<boolean> | boolean;
+  /** With `isMoved` only the file this page knows, and not one that another
+   *  tab has written under the name since. */
+  deleteVfs(path: string, isMoved?: boolean): Promise<boolean> | boolean;
   /** `cp`, and `mv` when `isMoved`, byte for byte. Resolves to why not, or null. */
   copyVfs(from: string, to: string, isMoved: boolean): Promise<string | null>;
   /** Why nothing made of the machine's file may go into the folder, or null;
