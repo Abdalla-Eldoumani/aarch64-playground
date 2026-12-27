@@ -20,7 +20,7 @@ says what to type instead.
 A run prints the program's exit status when it finishes; a program that
 stops without exiting (a fault, the step budget, a breakpoint) prints
 `[no exit: the program did not finish]` instead of a made-up code. A
-breakpoint set in the editor stops either form, and the line after that one
+breakpoint set in the editor stops either form, and the line before that one
 says where it is; `gdb c` goes on from there. A
 compiled executable named `program` takes precedence over the editor-source
 alias, matching a real shell's lookup.
