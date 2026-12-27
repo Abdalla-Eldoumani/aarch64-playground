@@ -74,8 +74,9 @@ const listed = (error: string | null | undefined, line: number | null | undefine
   error ? [line ? `line ${line}: ${error}` : error] : [];
 
 /** What the machine said of a source it did not load. */
-const tried = ({ success, error, error_line }: AssembleResultPayload, workspace: Workspace) => ({
+const tried = ({ success, error, error_line, semicolons }: AssembleResultPayload, workspace: Workspace) => ({
   success,
+  semicolons,
   errors: listed(error && placeLines(error, workspace), error_line),
 });
 
@@ -288,23 +289,23 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     resolveLabel: async (name: string) => machine.current.resolveLabel(name),
     m4Expand: async (text: string) => machine.current.m4Expand(text),
     compileSource: async (text: string, workspace: Workspace) => {
-      const { semicolons, needs = [], offers = [], ...result } = await machine.current.tryBuild(text, true);
-      const warning = semicolons && (await semicolonWarning(semicolons, text, workspace));
-      return { ...tried(result, workspace), note: warning?.note, needs, offers };
+      const { needs = [], offers = [], ...result } = await machine.current.tryBuild(text, true);
+      return { ...tried(result, workspace), needs, offers };
     },
+    semicolonNote: async (rows, source, workspace) => (await semicolonWarning(rows, source, workspace))?.note,
     assembleSource: async (text: string, workspace: Workspace = { main: text, extras: [] }) => {
       const { activity, isAssembling } = machine.current;
       if (!isTaken() && !isAssembling && !runs(activity) && activity !== "waiting") {
         const assembling = machine.current.assembleForTool(text, [], workspace);
         // This assemble puts another program there itself.
         isTaken = machine.current.watchMachine();
-        const { success, error, errorLine } = await assembling;
+        const { success, error, errorLine, semicolons } = await assembling;
         if (!isTaken()) {
           // The gcc assemble wiped the home directory with the rest of the
           // machine; reseed it either way so `ls` right after a build (or
           // a failed one) still shows the student's files.
           applySeeds();
-          return { success, errors: listed(error, errorLine) };
+          return { success, errors: listed(error, errorLine), semicolons };
         }
       }
       // The page runs a program, or has begun to while this command worked, and
