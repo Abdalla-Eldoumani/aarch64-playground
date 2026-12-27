@@ -93,9 +93,9 @@ function kept(picture: string): string {
   const end = picture.slice(-PICTURE_CHARS);
   return end.slice(Math.max(0, end.indexOf("\x1b")));
 }
-/** What a program asks the terminal (where the cursor is, what it is): asked
- *  again, the answer would come to it as keys. */
-const QUESTIONS = /\x1b\[[?>=]?[\d;]*[cn]/g;
+/** What a program asks the terminal (where the cursor is, what it is, its modes,
+ *  its colours, its settings): asked again, the answer would come to it as keys. */
+const QUESTIONS = /\x1b(?:\[[?>=]?[\d;]*(?:[cn]|\$p)|\][\d;?]*\?(?:\x07|\x1b\\)|P\$q[^\x1b]*\x1b\\)/g;
 
 /**
  * One foreground drive for every way a program takes over the terminal pane:
