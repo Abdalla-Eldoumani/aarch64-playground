@@ -579,8 +579,10 @@ main:   mov     w0, -100
     expect([...files.keys()]).toEqual(["backup/lab.s", "backup/old/lab.s", "out/a.txt"]);
     await dispatchCommand("rm *", ctx);
     expect(files.size).toBe(3);
+    files.set("backup/.keep.s", "5");
     await dispatchCommand("rm backup/*", ctx);
-    expect([...files.keys()]).toEqual(["backup/old/lab.s", "out/a.txt"]);
+    expect([...files.keys()]).toEqual(["backup/old/lab.s", "out/a.txt", "backup/.keep.s"]);
+    expect((await dispatchCommand("ls backup/.*", ctx)).lines).toEqual(["backup/.keep.s"]);
   });
 
   it("cat prints its files one after the other, and goes on after one that is not there", async () => {
@@ -654,7 +656,8 @@ describe("redirection semantics", () => {
   it("takes the name in one word with the sign, as a shell does", () => {
     expect(parseCommandLine("m4 a.asm >b.s")).toMatchObject({ args: ["a.asm"], stdoutTo: "b.s" });
     expect(parseCommandLine("./prog x <in.txt >out.txt")).toMatchObject({ args: ["x"], stdinFrom: "in.txt", stdoutTo: "out.txt" });
-    expect(parseCommandLine("./prog '>b' \\>c a>b >> d")).toMatchObject({ args: [">b", ">c", "a>b", ">>", "d"], stdoutTo: undefined });
+    const words = ["a>b", ">>", "d", ">&2", "<-", ">|o"];
+    expect(parseCommandLine(`./prog '>b' \\>c ${words.join(" ")}`)).toMatchObject({ args: [">b", ">c", ...words], stdoutTo: undefined });
   });
 
   it("reading and writing the same file overwrites it after the run", async () => {
