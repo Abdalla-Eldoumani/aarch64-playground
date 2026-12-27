@@ -447,10 +447,11 @@ m4 on each.
     on the server.
   - A file a program writes stays for every later run in the playground, as in
     your folder on the server, until `rm` removes it in the terminal pane, but
-    only the 16 written last stay, 1 MiB together. A file that grows past 1 MiB
-    stays as it was when it last fit, which can be in the middle of a run. The
-    console names each file that is not kept, and why. A lesson, an exercise and
-    **run checks** start without the files programs wrote.
+    only 16 stay, 1 MiB together: the ones written, copied or moved last. Your
+    own uploads do not count among them. A file that grows past 1 MiB stays as
+    it was when it last fit, which can be in the middle of a run. The console
+    names each file that is not kept, and why. A lesson, an exercise and **run
+    checks** start without the files programs wrote.
   - A program works on a copy of the files, made when it is built. What it
     writes goes into your folder only while the file there is still the one it
     started with. When a program in another tab has written to it since, that
