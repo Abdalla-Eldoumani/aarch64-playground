@@ -796,7 +796,7 @@ impl<'a> Reader<'a> {
         let end = (self.code.len(), self.code.len());
         // What runs after the `;` is no operand. m4 reads on in a `define`,
         // whose own words say what is wrong.
-        if !self.tail().is_empty() || self.statement().starts_with("define(") || self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
+        if !self.tail().is_empty() || self.statement().starts_with("define(") || self.builds(end, &format!(",{}", m4::statements_on(rest)[0])) != Some(true) {
             return None;
         }
         let at = self.raw.len() - rest.len();
