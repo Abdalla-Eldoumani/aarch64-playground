@@ -551,6 +551,75 @@ main:   mov     w0, -100
     expect(r.lines[0]).toBe("rm: ghost.txt: no such file in vfs");
   });
 
+  it("rm removes each name it is given, and says which are not there", async () => {
+    const { ctx, files } = vfsCtx({ "a.txt": "1", "b.txt": "2", "c.txt": "3", "-x": "4", "keep.txt": "5" });
+    ctx.built.set("prog", { files: [], plain: null });
+    expect(await dispatchCommand("rm a.txt nope b.txt prog ./gone c.txt ./-x", ctx)).toEqual({
+      status: "err",
+      lines: ["rm: nope: no such file in vfs", "rm: gone: no such file in vfs"],
+    });
+    expect([[...files.keys()], ctx.built.size]).toEqual([["keep.txt"], 0]);
+    expect(await dispatchCommand("rm -f nope keep.txt", ctx)).toEqual({ status: "ok", lines: [] });
+    expect(files.size).toBe(0);
+    expect(await dispatchCommand("rm -f", ctx)).toEqual({ status: "ok", lines: [] });
+  });
+
+  it("a * in a name stands for the files that fit it, for rm, cat and ls too", async () => {
+    const { ctx, files } = vfsCtx({ "a.o": "1", "b.o": "2", "b.s": "3" });
+    expect((await dispatchCommand("ls *.o", ctx)).lines).toEqual(["a.o", "b.o"]);
+    expect((await dispatchCommand("cat b.*", ctx)).lines).toEqual(["23"]);
+    expect((await dispatchCommand("rm *.o", ctx)).status).toBe("ok");
+    expect([...files.keys()]).toEqual(["b.s"]);
+    expect((await dispatchCommand("rm *.o", ctx)).lines).toEqual(["rm: *.o: no such file in vfs"]);
+  });
+
+  it("cat prints its files one after the other, and goes on after one that is not there", async () => {
+    const { ctx } = vfsCtx({ "a.txt": "1\n2\n", "b.txt": "3" });
+    ctx.built.set("prog", { files: [], plain: null });
+    expect((await dispatchCommand("cat a.txt b.txt", ctx)).lines).toEqual(["1", "2", "3"]);
+    expect(await dispatchCommand("cat a.txt nope prog b.txt", ctx)).toEqual({
+      status: "err",
+      lines: ["1", "2", "cat: nope: no such file in vfs", "cat: prog: is machine code, not text", "3"],
+    });
+  });
+
+  it("ls takes names, folders and -a, and says what is not there", async () => {
+    const { ctx } = vfsCtx({ "a.txt": "1", "b.txt": "22", "out/c.txt": "333" });
+    expect(await dispatchCommand("ls b.txt nope", ctx)).toEqual({ status: "err", lines: ["ls: nope: no such file in vfs", "b.txt"] });
+    for (const folder of ["out", "out/", "./out"]) expect((await dispatchCommand(`ls ${folder}`, ctx)).lines).toEqual(["out/c.txt"]);
+    for (const all of ["ls .", "ls ./", "ls -a"]) expect((await dispatchCommand(all, ctx)).lines).toHaveLength(3);
+    expect((await dispatchCommand("ls -la b.txt", ctx)).lines).toEqual(["     2 bytes  b.txt"]);
+  });
+
+  // Each of these did a part of its line and dropped the rest without a word.
+  it.each([
+    ["cp a b c", "cp: one file at a time here: cp <src> <dst>"],
+    ["mv a b c", "mv: one file at a time here: mv <old> <new>"],
+    ["m4 a b > c", "m4: one file at a time here: m4 <file> [> out.s]"],
+    ["cp -r a c", "cp: there is no option -r here"],
+    ["rm -r a", "rm: there is no option -r here"],
+    ["cat -n a", "cat: there is no option -n here"],
+    ["ls -t", "ls: there is no option -t here"],
+    ["rm a && cat b", "rm: one command goes on a line here, without `&&`: type what comes after it on the next line"],
+    ["m4 a > c && gcc c", "m4: one command goes on a line here, without `&&`: type what comes after it on the next line"],
+    ["cat a; rm b", "cat: one command goes on a line here, without `;`: type what comes after it on the next line"],
+    ["cat a > c", "cat: > keeps what a program or m4 prints, and nothing else here. c is not written"],
+    ["upload a", "upload: does not take 'a'"],
+    ["clear a", "clear: does not take 'a'"],
+    ["reset a", "reset: does not take 'a'"],
+    ["gdb si 5", "gdb: si does not take '5' here"],
+    ["gdb c 2", "gdb: c does not take '2' here"],
+    ["gdb b main top", "gdb: b main does not take 'top' here"],
+    ["gdb p $x0 $x1", "gdb: p $x0 does not take '$x1' here"],
+    ["gdb info registers x0", "gdb: info registers does not take 'x0' here"],
+    ["gdb x/2gx $sp 4", "gdb: x/2gx $sp does not take '4' here"],
+  ])("%s says what is not done, and does nothing", async (line, said) => {
+    const { ctx, files } = vfsCtx({ a: "1", b: "2" }, { reset: vi.fn(), step: vi.fn(), runUntilBreak: vi.fn() });
+    expect(await dispatchCommand(line, ctx)).toEqual({ status: "err", lines: [said] });
+    expect(Object.fromEntries(files)).toEqual({ a: "1", b: "2" });
+    for (const act of [ctx.reset, ctx.step, ctx.runUntilBreak]) expect(act).not.toHaveBeenCalled();
+  });
+
   it("cp, mv, rm, and cat report missing operands as usage errors", async () => {
     const { ctx } = vfsCtx({});
     expect((await dispatchCommand("cp only-src", ctx)).lines[0]).toBe("cp: usage: cp <src> <dst>");
