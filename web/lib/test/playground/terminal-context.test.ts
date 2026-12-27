@@ -400,6 +400,9 @@ describe("gdb-lite's reads", () => {
     await labels.assembled();
     expect(ctx.unsetBreakpoints()).toEqual([[2, "main"]]);
     expect(ctx.unsetBreakpoints()).toEqual([]);
+    // Nor twice when another assemble comes before the first is through.
+    await Promise.all([labels.assembled(), labels.assembled()]);
+    expect(ctx.unsetBreakpoints()).toEqual([[2, "main"]]);
     labels.cleared();
     expect(ctx.breakpoints()).toEqual([]);
   });
