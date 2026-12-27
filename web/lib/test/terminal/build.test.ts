@@ -48,7 +48,7 @@ function session(seed: Record<string, string>) {
       vfs.set(name, body);
       ctx.built.delete(name);
     },
-    deleteVfs: (name: string) => vfs.delete(name),
+    deleteVfs: vi.fn((name: string) => vfs.delete(name)),
     copyVfs: copyVfs(() => ctx),
     whyNot: (name: string) => (name === "older.txt" ? "this one is from the save" : null),
     built: new Map(),
@@ -450,6 +450,7 @@ describe("the student's own files", () => {
     expect([...ctx.built.keys()]).toEqual(["x"]);
     // An empty one holds nothing to lose.
     expect(await type("as x.s -o empty.o", "gcc empty.o -o y")).toEqual([[], []]);
+    expect(ctx.deleteVfs).toHaveBeenCalledWith("empty.o", true);
   });
 
   it("take a built one's name back when they are written later", async () => {
