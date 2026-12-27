@@ -67,6 +67,8 @@ export interface AssembledProgram {
   source: string;
   args: string[];
   workspace: Workspace;
+  /** Built by the terminal, whose files are not the editor's. */
+  forTool: boolean;
 }
 
 export interface EmulatorState {

@@ -100,6 +100,8 @@ type ErrorCard = { error: string; card: ReturnCard } | null;
 interface Save {
   /** Null when no program was loaded. */
   program: AssembledProgram | null;
+  /** The terminal had just built it, so a run press starts the page's program. */
+  isBuilt: boolean;
   steps: number;
   stdin: string;
   /** What had stopped the program for good. */
@@ -164,7 +166,7 @@ export function useEmulator(start = true): EmulatorState {
   // The program assembled last, by the editor or the terminal. While
   // `programLoadedRef` is up it is the one the machine holds, and all that is
   // said of lines, labels and frames is of this one.
-  const programRef = useRef<AssembledProgram>({ source: "", args: [], workspace: { main: "", extras: [] } });
+  const programRef = useRef<AssembledProgram>({ source: "", args: [], workspace: { main: "", extras: [] }, forTool: false });
   const frameRef = useRef(0);
   // Authoritative linker address -> editor-line map for the current
   // assembly. Empty until the first successful hosted assemble; an empty
@@ -531,7 +533,7 @@ export function useEmulator(start = true): EmulatorState {
       if (!backend) {
         return Promise.resolve({ success: false, error: "emulator not loaded", errorLine: null });
       }
-      programRef.current = { source, args, workspace };
+      programRef.current = { source, args, workspace, forTool: !surfaceErrors };
       // A run on the old program ends here, as a reset ends it, so a Run
       // pressed after the assemble starts on the new one.
       move("replace");
@@ -796,6 +798,7 @@ export function useEmulator(start = true): EmulatorState {
   const saveState = useCallback((name: string): AssembledProgram | null => {
     const save: Save = {
       program: programLoadedRef.current ? programRef.current : null,
+      isBuilt: activityRef.current === "built",
       steps: stepCountRef.current,
       stdin: stdinLogRef.current,
       fault: haltedRef.current && error != null ? { error, card: errorCard, lines: assemblyErrors } : null,
@@ -827,8 +830,11 @@ export function useEmulator(start = true): EmulatorState {
     // with an assemble, so a save of another program has its own done first.
     const program = save?.program;
     if (program && !(programLoadedRef.current && programRef.current.source === program.source)) {
-      const { success } = await assembleWith(program.source, program.args, true, program.workspace);
+      const { source, args, workspace, forTool } = program;
+      const { success } = await assembleWith(source, args, !forTool, workspace);
       if (!success) return false;
+      // A terminal build runs past gdb's breakpoints, and this program is one they were set in.
+      if (forTool) await gdbLabels.current?.assembled();
     }
     // A live run ends here, as reset and assemble end it.
     move("replace");
@@ -845,6 +851,7 @@ export function useEmulator(start = true): EmulatorState {
     markProgramLoaded(true);
     if (save) {
       if (program) programRef.current = program;
+      if (save.isBuilt) move("build");
       stdinLogRef.current = save.stdin;
       save.showConsole();
       // The counter goes back to the save's own count, and the replay
@@ -853,7 +860,7 @@ export function useEmulator(start = true): EmulatorState {
       resetReplayHistory();
     }
     return true;
-  }, [assembleWith, markProgramLoaded, move, replaceMachine, resetReplayHistory, watchMachine]);
+  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, resetReplayHistory, watchMachine]);
 
   // A run's last snapshot hid any library call, since the run was still on. A
   // stop inside printf, or at a scanf's read, marks the `bl` line.
