@@ -103,6 +103,16 @@ done:   ldr     x0, =said
         ldp     x29, x30, [sp], 32
         ret
 `;
+/** What the first part of a program in two files calls to print. */
+const SAY = `        .text
+        .balign 4
+        .global say
+say:    stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        bl      printf
+        ldp     x29, x30, [sp], 16
+        ret
+`;
 /** Makes the files a to q, with a letter in each. */
 const seventeen = `// seventeen
         .data
@@ -357,12 +367,31 @@ export default (check) => {
     for (const n of [2, 3]) await runs(page, where, n);
     await where.openState(page, "early");
     await where.shell(page, "mv log.txt old.txt");
-    await has(async () => (await where.shellText(page)).replace(/\s+/g, " "), "mv: log.txt: this one is from the save or the bookmark, and the later one stays. Assemble first", "mv");
+    await has(async () => (await where.shellText(page)).replace(/\n/g, ""), "mv: log.txt: this one is from the save or the bookmark, and the later one stays. Assemble first", "mv");
     await page.waitForTimeout(500);
     await is(() => kept(page), { "log.txt": "xxx" }, "the files in the browser's storage");
     await runs(page, where, 4);
     await where.shell(page, "mv log.txt old.txt");
     await is(() => kept(page), { "old.txt": "xxxx" }, "the files after an mv of the present one");
+  });
+
+  check("a program that gcc built from several files finds its files as Run's does, and gcc touches none", { ...NEW, open: { source: tally("both.txt") } }, async ({ page, where }) => {
+    const parts = { "main.s": tally("both.txt").replace("bl      printf", "bl      say"), "say.s": SAY };
+    for (const [name, body] of Object.entries(parts)) {
+      await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(body) });
+      await has(() => where.consoleText(page), name, "the upload in the console");
+    }
+    await runs(page, where, 1);
+    for (const [n, build] of [[2, "gcc main.s say.s -o both"], [5, "gcc -c main.s say.s; gcc main.o say.o -o both"]]) {
+      for (const line of build.split("; ")) await where.shell(page, line);
+      await is(() => kept(page), { "both.txt": "x".repeat(n - 1) }, `the files after ${build}`);
+      for (const more of [0, 1]) {
+        await where.shell(page, "./both");
+        await has(() => where.shellText(page), new RegExp(`runs: x{${n + more}}\\s`), `run ${n + more}, in the terminal`);
+      }
+      await runs(page, where, n + 2);
+    }
+    await is(() => kept(page), { "both.txt": "x".repeat(7) }, "the files in the browser's storage");
   });
 
   check("the console names a file that is not kept, and how to remove one that is", { ...NEW, open: { source: seventeen } }, async ({ page, where }) => {
