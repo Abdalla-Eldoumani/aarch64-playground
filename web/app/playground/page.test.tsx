@@ -30,6 +30,8 @@ const handle = vi.hoisted(() => ({
 const receivedPropsRef = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 // What the page has set going before the playground's first write.
 const firstWriteRef = vi.hoisted(() => ({ current: () => {} }));
+// Has the stub show a text, as the playground shows the program it is given.
+const showRef = vi.hoisted(() => ({ current: (_: string) => {} }));
 
 vi.mock("@/components/playground/EmbeddablePlayground", async () => {
   const React = await import("react");
@@ -43,7 +45,9 @@ vi.mock("@/components/playground/EmbeddablePlayground", async () => {
         receivedPropsRef.current = props;
       });
       React.useImperativeHandle(ref, () => handle, []);
-      return null;
+      const [shown, show] = React.useState("");
+      React.useEffect(() => void (showRef.current = show), []);
+      return shown || null;
     }),
   };
 });
@@ -437,6 +441,19 @@ describe("page delivery on a URL change without a remount", () => {
       args: "z",
       fromShare: true,
     });
+  });
+
+  it("has the linked program on screen before the next key", async () => {
+    const { container } = render(<Home />);
+    let shown = "";
+    handle.loadProgram.mockImplementationOnce(({ source }: { source: string }) => {
+      showRef.current(source);
+      queueMicrotask(() => (shown = container.textContent ?? ""));
+    });
+    window.history.replaceState({}, "", `/playground${buildShareHash({ source: "mov x4, 9" })}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await waitFor(() => expect(handle.loadProgram).toHaveBeenCalledTimes(1));
+    expect(shown).toContain("mov x4, 9");
   });
 
   it("does not re-deliver the URL the boot already consumed", async () => {
