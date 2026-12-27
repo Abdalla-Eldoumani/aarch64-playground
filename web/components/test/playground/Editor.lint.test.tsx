@@ -30,10 +30,15 @@ const fake = vi.hoisted(() => {
     holdMount: false,
     mount: null as null | (() => void),
     definedThemes: [] as string[],
+    /** The text the editor holds, and what was done to it, in order. */
+    text: "",
+    log: [] as string[],
   };
   const model = { getLineCount: () => 3, getLineMaxColumn: () => 12 };
   const editor = {
     getModel: () => model,
+    getValue: () => state.text,
+    pushUndoStop: () => void state.log.push("undo stop"),
     getDomNode: () => null,
     onDidChangeCursorPosition: vi.fn(),
     addCommand: vi.fn(),
@@ -115,7 +120,16 @@ vi.mock("@monaco-editor/react", () => ({
     options: Record<string, unknown>;
   }) {
     fake.value = value;
-    fake.type = (text, isFlush = false) => onChange(text, { isFlush });
+    fake.type = (text, isFlush = false) => {
+      fake.state.log.push(`typed ${text}`);
+      fake.state.text = text;
+      onChange(text, { isFlush });
+    };
+    // As the real one puts in a text that is not its own.
+    useEffect(() => {
+      if (fake.state.text !== value) fake.state.log.push(`set ${value}`);
+      fake.state.text = value;
+    }, [value]);
     fake.options = options;
     // The real component keeps the first onMount and calls it once.
     const firstOnMount = useRef(onMount);
@@ -155,6 +169,25 @@ describe("Editor typing", () => {
     fake.type!("main: ret");
     vi.unstubAllGlobals();
     expect(fake.value).toBe("main: ret");
+  });
+
+  it("ends the undo step of the word typed last before a text is set from outside, and not at a key", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    let load = (_: string) => {};
+    function Program() {
+      const [source, setSource] = useState("main:");
+      load = setSource;
+      return <Editor {...base} value={source} onChange={setSource} />;
+    }
+    fake.state.text = "";
+    render(<Program />);
+    // In the editor, not only on its way there: typed before that, the text would be set over the word.
+    await waitFor(() => expect(fake.state.text).toBe("main:"));
+    fake.state.log = [];
+    act(() => fake.type!("main: r"));
+    act(() => fake.type!("main: ret"));
+    act(() => load("// an example"));
+    expect(fake.state.log).toEqual(["typed main: r", "typed main: ret", "undo stop", "set // an example"]);
   });
 
   it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
