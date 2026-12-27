@@ -178,10 +178,10 @@ export function keepWrittenFiles(
     for (const name of old) lost.delete(name);
   };
   const say = () => {
-    const names = new Map<Reason, string[]>();
+    const names = new Map<Reason, Set<string>>();
     const waiting = unstored.map((name) => [name, UNSTORED] as const);
-    for (const [name, why] of [...lost, ...waiting, ...own]) names.set(why, [...(names.get(why) ?? []), name]);
-    tell([...names].map(([why, its]) => why(its.join(", "))).join(" "));
+    for (const [name, why] of [...lost, ...waiting, ...own]) names.set(why, (names.get(why) ?? new Set()).add(name));
+    tell([...names].map(([why, its]) => why([...its].join(", "))).join(" "));
   };
 
   // One at a time, so what is written last is stored last. One that waits for
@@ -333,12 +333,12 @@ export function keepWrittenFiles(
       command(name, { data, base: "any" });
       return true;
     },
-    remove(name, isMoved) {
+    remove(name, isMoved, wasSeen) {
       has.delete(name);
-      const now = folder().get(name);
-      if (!now) return false;
-      const base = unsaved.has(name) ? unsaved.get(name)?.base : now;
-      command(name, { base: isMoved ? base : "any" });
+      const edit = unsaved.get(name);
+      // Not the folder's word: one that had to go here may still be in the store.
+      if (!wasSeen && (edit ? !edit.data : !stored.has(name))) return false;
+      command(name, { base: !isMoved ? "any" : edit ? edit.base : stored.get(name) });
       return true;
     },
     areLate(names) {
