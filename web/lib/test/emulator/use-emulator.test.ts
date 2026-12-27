@@ -138,8 +138,8 @@ interface BackendConfig {
   assembleError?: string;
   assembleErrorLine?: number;
   assembleThrows: boolean;
-  /** The lines an assemble finds a text after a `;` on. */
-  semicolons?: number[];
+  /** What an assemble tells of the texts after a `;`, whether it builds or not. */
+  assembleTold?: Pick<AssembleResultPayload, "semicolons" | "statements">;
   /** What a failed assemble leaves in the machine. The bare-metal assembler
    *  clears the machine only on success, so a failure can keep the old one. */
   failedAssembleSnapshot: Partial<StateSnapshot>;
@@ -286,13 +286,13 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       calls.assemble.push([source, args]);
       if (cfg.assembleThrows) return Promise.reject(new Error("boom"));
       const result: AssembleResultPayload = cfg.assembleSuccess
-        ? { success: true, instruction_count: cfg.instructionCount, semicolons: cfg.semicolons }
+        ? { success: true, instruction_count: cfg.instructionCount, ...cfg.assembleTold }
         : {
             success: false,
             error: cfg.assembleError,
             error_line: cfg.assembleErrorLine,
             instruction_count: 0,
-            semicolons: cfg.semicolons,
+            ...cfg.assembleTold,
           };
       const s = fire(cfg.assembleSuccess ? {} : cfg.failedAssembleSnapshot);
       return Promise.resolve({ result, snapshot: s });
@@ -542,7 +542,8 @@ describe("useEmulator load + snapshot application", () => {
   });
 
   it("words a note's lines per file in the workspace it assembled", async () => {
-    const fake = makeBackend();
+    const [CALL, READ] = [CODE_BASE + 20, CODE_BASE + 24];
+    const fake = makeBackend({ lineMapFlat: [...FLAT_LINE_MAP, CALL, 16, READ, 17] });
     const { result } = await mountLoaded(fake);
     const helper = { name: "util.s", body: "util:\n        bl      puts\n        add     x1, x9, 1" };
     const combined = combineSources(HOSTED_SOURCE, [helper]);
@@ -552,7 +553,7 @@ describe("useEmulator load + snapshot application", () => {
     // HOSTED_SOURCE is 13 lines and the boundary comment is 14, so the
     // helper's lines 2 and 3 are 16 and 17 of the joined string.
     act(() => {
-      fake.fire({ clobberNotes: [9, 0, 16, 17] });
+      fake.fire({ clobberNotes: [9, 0, CALL, READ] });
     });
     expect(result.current.notes).toHaveLength(1);
     expect(result.current.notes[0]).toMatch(
@@ -563,7 +564,7 @@ describe("useEmulator load + snapshot application", () => {
   it("warns once of the texts after a `;` when the editor's program is assembled", async () => {
     const source = `${HOSTED_SOURCE}\n// ; none\nnop ; one\nnop ; two`;
     const at = source.split("\n").length;
-    const fake = makeBackend({ semicolons: [at - 1, at] });
+    const fake = makeBackend({ assembleTold: { semicolons: [at - 1, 5, 0, at, 5, 0] } });
     const { result } = await mountLoaded(fake);
     await act(async () => {
       await result.current.assemble(source);
@@ -572,7 +573,7 @@ describe("useEmulator load + snapshot application", () => {
     expect(result.current.notes).toEqual([said]);
     expect(result.current.assembleSaid).toBe(said);
     expect(result.current.semicolons).toEqual([
-      { file: null, text: source, marks: [{ line: at - 1, column: 5, end: 10 }, { line: at, column: 5, end: 10 }] },
+      { file: null, text: source, marks: [at - 1, at].map((line) => ({ line, column: 5, end: 10, runs: false })) },
     ]);
 
     // The terminal's builds leave the editor's words as they are.
@@ -588,11 +589,33 @@ describe("useEmulator load + snapshot application", () => {
       await result.current.assemble(source);
     });
     expect(result.current.notes).toEqual([said]);
-    Object.assign(fake.cfg, { assembleSuccess: true, semicolons: undefined });
+    Object.assign(fake.cfg, { assembleSuccess: true, assembleTold: undefined });
     await act(async () => {
       await result.current.assemble(HOSTED_SOURCE);
     });
     expect([result.current.notes, result.current.assembleSaid, result.current.semicolons]).toEqual([[], null, []]);
+  });
+
+  it("marks the statement that is next on a line that holds several", async () => {
+    // Line 10 holds two instructions; line 12 has a comment after its `;`.
+    const flat = [CODE_BASE, 9, CODE_BASE + 4, 10, CODE_BASE + 8, 10, CODE_BASE + 12, 12, CODE_BASE + 16, 13];
+    const fake = makeBackend({
+      lineMapFlat: flat,
+      assembleTold: { semicolons: [10, 20, 1, 12, 20, 0], statements: [CODE_BASE + 4, 9, 18, CODE_BASE + 8, 21, 30] },
+      stepResult: { pc: CODE_BASE + 8, halted: false, error: null, outcome: "advance", exitCode: null },
+    });
+    const { result } = await mountAssembled(fake);
+    expect(result.current.currentSpan).toBeNull();
+    const at = (pc: number) => act(() => void fake.fire({ pc: `0x${pc.toString(16).padStart(16, "0")}` }));
+    at(CODE_BASE + 4);
+    expect([result.current.currentLine, result.current.currentSpan]).toEqual([10, [9, 18]]);
+    at(CODE_BASE + 8);
+    expect([result.current.currentLine, result.current.currentSpan]).toEqual([10, [21, 30]]);
+    at(CODE_BASE + 12);
+    expect([result.current.currentLine, result.current.currentSpan]).toEqual([12, null]);
+    // While a call runs in the C library, the statement that made it.
+    act(() => void fake.fire({ pc: "0x0000000000500000", externalCall: { name: "puts", callSitePc: CODE_BASE + 8, callSiteLine: 10 } }));
+    expect(result.current.currentSpan).toEqual([21, 30]);
   });
 
   it("unprints stdout down to a snapshot whose display counter moved back", async () => {
@@ -1105,7 +1128,8 @@ describe("useEmulator stepping and running", () => {
 
   // A row for x19 (code 19): the ret on line 13 left it, line 11 read it.
   it("notes a caller reading x19 a call left changed, and hands the row to the frames view", async () => {
-    const fake = makeBackend({ frameLayout: MAIN_ONLY, runSnapshot: { clobberNotes: [19, 0, 13, 11] } });
+    const rows = [19, 0, CODE_BASE + 16, CODE_BASE + 8];
+    const fake = makeBackend({ frameLayout: MAIN_ONLY, runSnapshot: { clobberNotes: rows } });
     const { result } = await mountAssembled(fake);
     await act(async () => {
       result.current.run();
@@ -1114,7 +1138,7 @@ describe("useEmulator stepping and running", () => {
     expect(result.current.notes[0]).toMatch(
       /^Line 11 in main reads x19, but main changed it and its ret on line 13 did not put it back\. /,
     );
-    expect(result.current.noteRows).toEqual([19, 0, 13, 11]);
+    expect(result.current.noteRows).toEqual(rows);
   });
 
   it("step advances the step counter and clears prior errors", async () => {
@@ -1532,7 +1556,7 @@ describe("useEmulator stepping and running", () => {
   ])("says no more of the texts after a `;` after %s", async (_, stop, act_) => {
     const { result } = await mountAssembled(
       makeBackend({
-        semicolons: [1],
+        assembleTold: { semicolons: [1, 0, 0] },
         runResult: { pc: CODE_BASE + 8, halted: false, steps_executed: 2, hit_breakpoint: false, error: null, reached: true },
         runSnapshot: { pc: toHex(CODE_BASE + 8) },
       }),

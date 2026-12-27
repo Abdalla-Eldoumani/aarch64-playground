@@ -99,6 +99,10 @@ struct Object {
     copies: bool,
     now: i64,
     fault: Option<usize>,
+    /// The operator that GAS refuses, of this object or else of one it is made
+    /// of. There is none in a second name for one that nothing defines, which
+    /// GAS says nothing of, and in one that is only made of itself.
+    refused: Option<usize>,
     /// Whether it is not even a size: an operator between two sides that no
     /// number comes of. GAS has one for `==` and for `-x` all the same.
     no_size: bool,
@@ -146,6 +150,7 @@ pub struct Names {
     current: Vec<(i64, usize)>,
     /// With the line each is on.
     faults: Vec<(usize, Fault)>,
+
     /// Numbers GAS had by a line of an object that was not one when it was
     /// set, by the line, with the object.
     early: Vec<(usize, Id, i64)>,
@@ -154,8 +159,8 @@ pub struct Names {
     /// Changes when something an object reads does.
     stamp: usize,
     work: usize,
-    /// The fault of a line that GAS refuses as it reads it.
-    refused: Option<usize>,
+    /// The faults of the lines that GAS refuses as it reads them.
+    refused: Vec<usize>,
     done: bool,
     line: usize,
 }
@@ -205,6 +210,7 @@ impl Names {
             copies: false,
             now: 0,
             fault: None,
+            refused: None,
             no_size: false,
             exact: None,
             stamps: [0; 2],
@@ -354,8 +360,8 @@ impl Names {
     }
 
     fn refuse_line(&mut self, fault: Fault) {
-        if self.refused.is_none() {
-            self.refused = Some(self.faults.len());
+        if self.refused.last().is_none_or(|&last| self.faults[last].0 != self.line) {
+            self.refused.push(self.faults.len());
             self.faults.push((self.line, fault));
         }
     }
@@ -557,7 +563,7 @@ impl Names {
                 for part in parts(self.objects[id].what).into_iter().rev().flatten() {
                     if self.objects[part].busy {
                         in_circle = true;
-                        self.fail(id, |names| {
+                        self.fail(id, false, |names| {
                             let on_it = path.iter().rev().filter(|&&id| names.objects[id].busy);
                             Fault::Circle(on_it.map(|&id| names.name(id)).find(|name| !name.is_empty()).unwrap_or_default())
                         });
@@ -600,11 +606,14 @@ impl Names {
     }
 
     /// Only what is still wrong at the end is a fault, the first of them.
-    fn fail(&mut self, id: Id, fault: impl Fn(&Self) -> Fault) {
-        if self.done && self.objects[id].fault.is_none() {
-            let fault = (self.objects[id].line, fault(self));
-            self.objects[id].fault = Some(self.faults.len());
-            self.faults.push(fault);
+    fn fail(&mut self, id: Id, by_operator: bool, fault: impl Fn(&Self) -> Fault) {
+        let Object { line, fault: had, .. } = self.objects[id];
+        if self.done && (had.is_none() || by_operator) {
+            let its = Some(self.faults.len());
+            self.faults.push((line, fault(self)));
+            let object = &mut self.objects[id];
+            object.fault = had.or(its);
+            object.refused = if by_operator { its } else { object.refused };
         }
     }
 
@@ -612,7 +621,13 @@ impl Names {
     fn work_out(&mut self, id: Id) {
         let Object { section: was, what, add, stretch, replaced, .. } = self.objects[id];
         for part in parts(what).into_iter().flatten() {
-            self.objects[id].fault = self.objects[id].fault.or(self.objects[part].fault);
+            let Object { fault, refused, .. } = self.objects[part];
+            // These two take anything, a name that nothing defines too.
+            let takes_all = matches!(what, What::One("!", _) | What::Two("==" | "<>", ..));
+            if !(takes_all && self.is_silent(part)) {
+                self.objects[id].fault = self.objects[id].fault.or(fault);
+                self.objects[id].refused = self.objects[id].refused.or(refused);
+            }
             self.objects[id].no_size |= !matches!(what, What::One(..) | What::Two("==" | "<>", ..)) && self.objects[part].no_size;
         }
         let [(left, from), (right, by)] = match parts(what) {
@@ -637,7 +652,7 @@ impl Names {
                     start = 0;
                 }
                 if of == NOTHING {
-                    self.fail(id, |names| Fault::Undefined(names.name(other)));
+                    self.fail(id, false, |names| Fault::Undefined(names.name(other)));
                 }
                 if self.done {
                     self.objects[id].copies = copies;
@@ -664,7 +679,7 @@ impl Names {
                     self.objects[id].no_size |= self.done;
                 }
                 if matches!(op, "/" | "%") && right == 0 && by == NUMBER {
-                    self.fail(id, |names| Fault::Zero(names.name_in(b)));
+                    self.fail(id, true, |names| Fault::Zero(names.name_in(b)));
                 }
                 let section = match () {
                     _ if !open => was,
@@ -688,7 +703,7 @@ impl Names {
 
     /// An operator over an address, or over a name nothing defines.
     fn refuse(&mut self, id: Id, op: &'static str, left: Option<Id>, right: Id) {
-        self.fail(id, |names| {
+        self.fail(id, true, |names| {
             let section = |id: Id| names.objects[id].section;
             match left.into_iter().chain([right]).find(|&part| section(part) == NOTHING) {
                 Some(part) => Fault::Undefined(names.name(part)),
@@ -764,17 +779,86 @@ impl Names {
         }
     }
 
-    /// The first line that sets a name to something with no value, of the
-    /// names as they stand in the end. An older one counts where it is read.
-    pub fn first_fault(&self) -> Option<&(usize, Fault)> {
-        self.last_faults().min_by_key(|(line, _)| *line)
+    /// Whether it is only a second name for one that nothing defines.
+    fn is_silent(&self, id: Id) -> bool {
+        let Object { fault, refused, .. } = self.objects[id];
+        refused.is_none() && fault.is_some_and(|fault| matches!(self.faults[fault].1, Fault::Undefined(_)))
     }
 
-    /// Each of those lines.
-    pub fn last_faults(&self) -> impl Iterator<Item = &(usize, Fault)> {
+    /// The lines that set a name to something with no value, of the names as
+    /// they stand in the end. An older one counts where it is read. A line
+    /// after a `;` is told by these rules, whatever the order of the lines:
+    /// - an operator that GAS refuses is told on its own line
+    /// - when there is none left, a circle is told on each line it goes through
+    /// - a second name for one that nothing defines is no mistake
+    /// - the lines above that would be next, once the ones told are out, are
+    ///   told too: a program can have `; i = i + 1` in hundreds of places
+    pub fn faults(&self, is_tail: impl Fn(usize) -> bool) -> Vec<(usize, Fault)> {
+        let mut told: Vec<_> = self.refused.iter().map(|&fault| self.faults[fault].clone()).collect();
+        let mut circles = Vec::new();
+        let mut read_by = None;
+        for Slot { set_at, .. } in &self.slots {
+            let fault_of = |&(at, id): &(usize, Id)| {
+                let Object { fault, refused, .. } = self.objects[id];
+                let (line, fault) = &self.faults[fault?];
+                let line = match refused {
+                    _ if !is_tail(at) && !is_tail(*line) => *line,
+                    Some(refused) => self.faults[refused].0,
+                    None if !self.is_silent(id) => *line,
+                    None if is_tail(at) => return None,
+                    None => at,
+                };
+                Some((line, fault))
+            };
+            // Whether it comes after a `;`, and what is wrong is a line of this very name.
+            let is_own = |set: &(usize, Id)| {
+                let found = |(line, _)| set_at.binary_search_by_key(&line, |(at, _)| *at).is_ok();
+                is_tail(set.0) && fault_of(set).is_some_and(found)
+            };
+            let has_no_value = set_at.iter().all(is_own);
+            for (nth, set) in set_at.iter().rev().enumerate() {
+                let Some((line, fault)) = fault_of(set).filter(|_| nth == 0 || is_own(set)) else { break };
+                let circle = is_tail(set.0) && self.objects[set.1].refused.is_none();
+                let itself = has_no_value || circle && read_by.get_or_insert_with(|| self.on_circles())[set.1] > 0;
+                let line = if itself { set.0 } else { line };
+                if circle { &mut circles } else { &mut told }.push((line, fault.clone()));
+            }
+        }
+        if !told.iter().any(|(line, _)| is_tail(*line)) {
+            told.append(&mut circles);
+        }
+        told
+    }
+
+    /// How many objects with a fault read each one, when those that none reads
+    /// are taken out again and again. What is left is made of itself.
+    fn on_circles(&self) -> Vec<usize> {
+        let mut read_by = vec![0; self.objects.len()];
+        for object in self.objects.iter().filter(|object| object.fault.is_some()) {
+            parts(object.what).into_iter().flatten().for_each(|part| read_by[part] += 1);
+        }
+        let is_out = |id: Id, read_by: &[usize]| self.objects[id].fault.is_some() && read_by[id] == 0;
+        let mut out: Vec<Id> = (0..read_by.len()).filter(|&id| is_out(id, &read_by)).collect();
+        while let Some(id) = out.pop() {
+            for part in parts(self.objects[id].what).into_iter().flatten() {
+                read_by[part] -= 1;
+                if is_out(part, &read_by) {
+                    out.push(part);
+                }
+            }
+        }
+        read_by
+    }
+
+    /// Each name that nothing defines and that another one stands for in the
+    /// end, with the line that sets it so.
+    pub fn undefined(&self) -> impl Iterator<Item = (&String, &usize)> {
         let set = self.slots.iter().filter(|slot| !slot.set_at.is_empty());
-        let faults = set.filter_map(|slot| self.objects[slot.current].fault).chain(self.refused);
-        faults.map(|fault| &self.faults[fault])
+        let faults = set.filter_map(|slot| self.objects[slot.current].fault).chain(self.refused.iter().copied());
+        faults.filter_map(|fault| match &self.faults[fault] {
+            (line, Fault::Undefined(name)) => Some((name, line)),
+            _ => None,
+        })
     }
 
     /// What a value that `read` gave for `line` comes to in the end.

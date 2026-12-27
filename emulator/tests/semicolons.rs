@@ -1,12 +1,30 @@
-//! The warning for a text after a `;`: a comment here, a statement to GNU as.
+//! Which lines the page has something to say of: those with a text after a `;`.
+//! What the text is, a statement or a comment, is for tests/statements.rs.
 //! semicolons.txt has what GNU m4 1.4.19 and as 2.42 make of each program: `code`
 //! when as finds something after a `;` of what m4 writes, `-` when it does not.
 //! A script wrote it from their answers, and no line of it is edited by hand.
 
 use std::time::{Duration, Instant};
 
-use aarch64_emulator::assembler::assemble;
-use aarch64_emulator::frontend::semicolons::{m4_text, semicolons};
+use aarch64_emulator::assembler::{assemble, build_bare};
+use aarch64_emulator::cpu::Cpu;
+use aarch64_emulator::detect_hosted_mode;
+use aarch64_emulator::frontend::m4::expand;
+use aarch64_emulator::frontend::pipeline::build_hosted;
+
+/// The editor lines, from 1, that have a text after a `;` for as, as an assemble
+/// tells them.
+fn semicolons(source: &str) -> Vec<u32> {
+    let told = if detect_hosted_mode(source) {
+        build_hosted(source, &Cpu::new().host).map(|built| built.semicolons)
+    } else {
+        build_bare(source).map(|built| built.semicolons)
+    };
+    // m4's own refusal leaves nothing to tell.
+    let mut lines: Vec<u32> = told.unwrap_or_default().iter().map(|one| one.line as u32).collect();
+    lines.dedup();
+    lines
+}
 
 /// The defines above every program of the table.
 const HEAD: &str = "define(none,)\ndefine(one, zzq)\ndefine(sum_r, w19)\ndefine(two, `nop ; zzq')\ndefine(semi, `;')\n\
@@ -49,21 +67,21 @@ fn a_text_is_told_by_the_editor_line_that_brings_it() {
 }
 
 #[test]
-fn a_text_after_a_semicolon_stays_a_comment() {
-    assert_eq!(assemble("mov w0, 1 ; mov w0, 7\n"), assemble("mov w0, 1\n"));
+fn a_text_after_a_semicolon_runs_or_stays_a_comment() {
+    assert_eq!(assemble("mov w0, 1 ; mov w0, 7\n"), assemble("mov w0, 1\nmov w0, 7\n"));
     assert_eq!(assemble("mov w0, 1 ; the count\n"), assemble("mov w0, 1\n"));
 }
 
 #[test]
 fn the_terminals_m4_leaves_the_text_for_gcc_to_warn_of() {
     for (source, text) in [
-        ("define(i_r, w19)\n mov i_r, 1 ; the i_r // a note\n nop ; // a note\n", "\n mov w19, 1 ; the w19\n nop "),
+        ("define(i_r, w19)\n mov i_r, 1 ; the i_r // a note\n nop ; // a note\n", "\n mov w19, 1 ; the w19 \n nop ; "),
         ("define(two, `nop ; b')\ntwo\nnop\n", "\nnop ; b\nnop"),
         ("define(lines, `nop\nnop ; b\nnop')\nlines\nnop ; c\n", "\nnop\nnop ; b\nnop\nnop ; c"),
         (".string \"a;b\" // c\n", ".string \"a;b\" "),
-        ("nop ; a ; b // c\n", "nop ; a ; b"),
+        ("nop ; a ; b // c\n", "nop ; a ; b "),
     ] {
-        assert_eq!(m4_text(source).as_deref(), Ok(text), "{source:?}");
+        assert_eq!(expand(source).as_ref().map(|expanded| &expanded.text[..]), Ok(text), "{source:?}");
         assert_eq!(semicolons(text).is_empty(), semicolons(source).is_empty(), "{source:?}");
     }
 }
@@ -98,7 +116,6 @@ fn a_large_program_is_read_in_time_in_line_with_its_length() {
         let source = start + &unit.repeat(1024 * 1024 / unit.len() / 2);
         let started = Instant::now();
         semicolons(&source);
-        let _ = m4_text(&source);
         assert!(started.elapsed() < Duration::from_secs(10), "{what}: {:?}", started.elapsed());
     }
 }

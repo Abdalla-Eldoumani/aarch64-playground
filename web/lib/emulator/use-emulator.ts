@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { moved, reads, runs, type Activity, type Move } from "@/lib/emulator/activity";
 import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
-import { at, clobberNoteTexts, place, wipedFault } from "@/lib/emulator/clobber-note";
+import { at, clobberNoteTexts, place, placeOf, wipedFault } from "@/lib/emulator/clobber-note";
 import { buildDisassembly, listingLength, type DecodedInstruction } from "@/lib/emulator/disassembly";
 import { detectHostedMode } from "@/lib/emulator/emulator";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
@@ -19,8 +19,8 @@ import {
   isEmptyLineMap,
   parseLineMap,
   lineRange,
-  lineToAddrFromMap,
   pcToSourceLineFromMap,
+  sharedSpan,
   type LineMap,
 } from "@/lib/emulator/line-map";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
@@ -219,15 +219,11 @@ export function useEmulator(start = true): EmulatorState {
   // the stop's words.
   const [assembleSaid, setAssembleSaid] = useState<string | null>(null);
   const programLines = useMemo<ProgramLines>(
-    () => ({
-      linePlace: (addr) => {
-        const line = pcToSourceLineFromMap(addr, lineMapRef.current);
-        return line == null ? null : place(line, workspaceRef.current);
-      },
-      lineAddr: (line) => lineToAddrFromMap(line, lineMapRef.current),
-    }),
+    () => ({ linePlace: (addr) => placeOf(lineMapRef.current, workspaceRef.current)(addr) }),
     [],
   );
+  // The ref's map once more, for what a render draws from it.
+  const [lineMap, setLineMap] = useState<LineMap>(emptyLineMap);
   const lineLabel = useCallback((addr: number) => {
     const p = programLines.linePlace(addr);
     return p && at(p);
@@ -392,7 +388,7 @@ export function useEmulator(start = true): EmulatorState {
     const rows = snap.clobberNotes?.length ? snap.clobberNotes : NO_LINES;
     setNoteRows(rows);
     if (rows.length) {
-      appendNotes(clobberNoteTexts(rows, workspaceRef.current));
+      appendNotes(clobberNoteTexts(rows, programLines.linePlace));
       // Rows for x19 to x28 are a caller reading what a call left changed,
       // worded in a chunk of their own.
       void loadFrameCards().then((m) => {
@@ -602,13 +598,14 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine });
+            return fail({ success: false, error, errorLine, semicolons: result.semicolons });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
           const flatMap = await backend.lineMap();
-          const map = parseLineMap(flatMap);
+          const map = parseLineMap(flatMap, result.statements);
           lineMapRef.current = map;
+          setLineMap(map);
           const mapped = !isEmptyLineMap(map);
           // The gutter dots are re-keyed through the FRESH map; lines that
           // no longer resolve lose their dot, and the editor says which.
@@ -650,7 +647,7 @@ export function useEmulator(start = true): EmulatorState {
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
           if (!surfaceErrors) move("build");
-          return { success: true, error: null, errorLine: null };
+          return { success: true, error: null, errorLine: null, semicolons: result.semicolons };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
           if (isReplaced()) return REPLACED;
@@ -711,7 +708,7 @@ export function useEmulator(start = true): EmulatorState {
     const ctx = snap && cards?.cardContext(snap.frames ?? null, frameLayoutRef.current, programLines);
     const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
     // Only the notes that came with the fault: none is kept for a later one.
-    const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
+    const said = strayed || (snap && wipedFault(message, Number(snap.pc), snap.clobberNotes ?? NO_LINES, programLines.linePlace));
     const text = serverLast(said ? said.error : message);
     const shown = line != null && line > 0 ? `${at(place(line, workspaceRef.current))}: ${text}` : text;
     setError(shown);
@@ -1085,8 +1082,7 @@ export function useEmulator(start = true): EmulatorState {
             // It ended before its last steps, so it takes two of its own back
             // and makes them again: a step that faults leaves the register
             // marks of the step before.
-            const line = pcToSourceLineFromMap(runResult.pc, lineMapRef.current);
-            const noted = (snapshot.clobberNotes ?? NO_LINES).filter((_, i, rows) => rows[i | 3] === line);
+            const noted = (snapshot.clobberNotes ?? NO_LINES).filter((_, i, rows) => rows[i | 3] === runResult.pc);
             const last = Math.min(stepped, 2);
             for (let i = 0; i < last && !isReplaced(); i++) await replaceMachine(backend, () => backend.stepBack());
             for (let i = 0; i < last && !isReplaced(); i++) await backend.step();
@@ -1143,6 +1139,7 @@ export function useEmulator(start = true): EmulatorState {
       breakpoints,
       droppedBreakpoints,
       currentLine,
+      currentSpan: currentLine == null ? null : sharedSpan(externalCall?.callSitePc ?? pc, lineMap),
       externalCall,
       frames,
       frameLayout,
@@ -1214,7 +1211,7 @@ export function useEmulator(start = true): EmulatorState {
       isLoaded, loadError, registers, fpRegisters, changedFpRegs, vectorRegisters, sp, pc, nzcv, changedRegs,
       activity, isRunning, isAssembling, isHalted, programLoaded, error, pauseText, errorCard, assemblyErrors, breakpoints,
       droppedBreakpoints, resumeAfterInput,
-      currentLine, externalCall, frames, frameLayout, callCard, lineLabel, programLines, noteRows, instructions, codeBase, memoryRegions,
+      currentLine, lineMap, externalCall, frames, frameLayout, callCard, lineLabel, programLines, noteRows, instructions, codeBase, memoryRegions,
       stdout, stderr, notes, blocked,
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,

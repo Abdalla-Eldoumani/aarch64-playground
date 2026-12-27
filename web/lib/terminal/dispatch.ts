@@ -213,16 +213,18 @@ export interface DispatchContext {
     source: string,
   ): Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
   /** What `gcc -c` makes of source text, with the machine left as it is: the
-   *  assembler's verdict, the warning for the texts after a `;`, each name the
-   *  linker has to find with the line that asks for it, and the global names it
-   *  has for other files. `workspace` is the files `source` joins. */
+   *  assembler's verdict, each name the linker has to find with the line that
+   *  asks for it, the global names it has for other files, and what became of
+   *  the texts after a `;`. `workspace` is the files `source` joins. */
   compileSource(source: string, workspace: Workspace): Promise<{
     success: boolean;
     errors: string[];
-    note?: string;
     needs: [string, number][];
     offers: string[];
+    semicolons?: number[];
   }>;
+  /** What the page says of the texts after a `;` in `source`, by those rows. */
+  semicolonNote?(rows: number[], source: string, workspace: Workspace): Promise<string | undefined>;
   /** Assemble source text into the machine (gcc's link). Resolves with
    *  the assembler's verdict; errors carry the student-facing message, after
    *  its `line N: ` when it has one. `busy` when the page runs a program, which
@@ -230,7 +232,7 @@ export interface DispatchContext {
   assembleSource(
     source: string,
     workspace?: Workspace,
-  ): Promise<{ success: boolean; errors: string[]; busy?: boolean }>;
+  ): Promise<{ success: boolean; errors: string[]; busy?: boolean; semicolons?: number[] }>;
   /** Run previously-compiled source (a `gcc` output) with argv and stdin. */
   runSource(
     source: string,

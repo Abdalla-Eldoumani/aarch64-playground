@@ -1,4 +1,4 @@
-import { combineSources, resolveLine, type SourceFile, type Workspace } from "@/lib/playground/file-map";
+import { combineSources, countLines, resolveLine, type SourceFile, type Workspace } from "@/lib/playground/file-map";
 import type { DispatchContext, DispatchResult } from "@/lib/terminal/dispatch";
 
 /** What gcc or as made under a name: its sources as they read then, so a
@@ -6,8 +6,9 @@ import type { DispatchContext, DispatchResult } from "@/lib/terminal/dispatch";
 export interface Built {
   files: SourceFile[];
   /** Of an object file alone: each name it leaves to the linker, with the
-   *  line that asks for it, and the global names it has for other files. */
-  object?: { needs: [name: string, line: number][]; offers: string[] };
+   *  line that asks for it, the global names it has for other files, and what
+   *  became of its texts after a `;`. */
+  object?: { needs: [name: string, line: number][]; offers: string[]; semicolons?: number[] };
   /** The command that made it, spelled with -g, when it left -g out. */
   plain: string | null;
 }
@@ -50,15 +51,42 @@ function exporting(name: string, files: SourceFile[]): string | null {
   return `The file that defines \`${name}\` needs the line \`.global ${name}\`: without it no other file sees the name.`;
 }
 
+/** `[line, column, runs]` for each text after a `;`. */
+const rowsIn = (flat: number[] = []) => Array.from({ length: flat.length / 3 }, (_, i) => flat.slice(3 * i, 3 * i + 3));
+
+/**
+ * The texts after a `;` in each object's own lines, as the link of them all
+ * left them: one whose name no file has is only a comment, as in a run of the
+ * page's files. `gcc -c` could not know, and said that it runs.
+ */
+function atLink(parts: Built[], rows: number[]) {
+  const isAlone = parts.flatMap(({ files }) => files).length === 1;
+  let above = 0;
+  return parts.map(({ files, object }) => {
+    // A file of several has an empty line and its name above it.
+    const shift = files.length === 1 && !isAlone ? above + 2 : above;
+    const first = files.length === 1 ? 1 : 2;
+    above += files.reduce((lines, { body }) => lines + countLines(body) + 1, 0);
+    const now = rowsIn(rows)
+      .map(([line, ...rest]) => [line - shift, ...rest])
+      .filter(([line]) => line >= first && line + shift <= above + 1);
+    const was = new Set(rowsIn(object?.semicolons).map(String));
+    return { files, now, turned: now.filter((row) => !row[2] && !was.has(String(row))) };
+  });
+}
+
 /** The first name an object needs and no other offers. The joined files hide
- *  it: there a label is visible everywhere, marked `.global` or not. */
+ *  it: there a label is visible everywhere, marked `.global` or not. One that no
+ *  file has is none when a text after a `;` asks for it (`atLink`). */
 function unexported(parts: Built[], linked: SourceFile[]): string | null {
   const offered = new Set(parts.flatMap((part) => part.object?.offers ?? []));
   for (const { files, object } of parts) {
-    const [name, line] = object?.needs.find(([need]) => !offered.has(need)) ?? [];
-    if (name === undefined || line === undefined) continue;
-    const advice = exporting(name, linked);
-    return `${place(files, line)}: undefined reference to \`${name}'${advice ? `\n${advice}` : ""}`;
+    for (const [name, line] of object?.needs ?? []) {
+      if (offered.has(name)) continue;
+      const advice = exporting(name, linked);
+      if (!advice && rowsIn(object?.semicolons).some(([at, , runs]) => at === line && runs)) continue;
+      return `${place(files, line)}: undefined reference to \`${name}'${advice ? `\n${advice}` : ""}`;
+    }
   }
   return null;
 }
@@ -87,10 +115,15 @@ export async function build(
   ctx: DispatchContext,
 ): Promise<DispatchResult> {
   const lines: string[] = [];
-  // The warnings for texts after a `;`, once for each file this command reads.
+  // What is said of the texts after a `;`, once for each file this command reads.
+  const told = new Map<SourceFile[], string>();
+  const tell = async (files: SourceFile[], rows: number[]) => {
+    const note = rows.length > 0 && (await ctx.semicolonNote?.(rows, ...joined(files)));
+    if (note) told.set(files, files.length === 1 ? `${files[0].name}: l${note.slice(1)}` : note);
+  };
   const notes: string[] = [];
   const say = (line: string) => void lines.push(`${cmd}: ${line}`);
-  const done = (): DispatchResult => ({ status: lines.length > 0 ? "err" : "ok", lines: [...lines, ...notes] });
+  const done = (): DispatchResult => ({ status: lines.length > 0 ? "err" : "ok", lines: [...lines, ...told.values(), ...notes] });
 
   // Other flags are accepted and ignored, but -g is kept for gdb-lite's note.
   const inputs: string[] = [];
@@ -146,10 +179,10 @@ export async function build(
       if (file) files.push(file);
     }
     if (files.length < names.length) return null;
-    const made = await ctx.compileSource(...joined(files));
-    if (made.note) notes.push(files.length === 1 ? `${files[0].name}: l${made.note.slice(1)}` : made.note);
-    if (made.success) return { files, object: { needs: made.needs, offers: made.offers }, plain };
-    lines.push(worded(files, made.errors));
+    const { success, errors, ...object } = await ctx.compileSource(...joined(files));
+    await tell(files, object.semicolons ?? []);
+    if (success) return { files, object, plain };
+    lines.push(worded(files, errors));
     return null;
   };
   const stopped: DispatchResult = { status: "err", lines: [] };
@@ -203,6 +236,9 @@ export async function build(
 
   const files = parts.flatMap((part) => part.files);
   const linked = await ctx.assembleSource(...joined(files));
+  for (const { files: own, now, turned } of atLink(parts, linked.semicolons ?? [])) {
+    if (turned.length > 0) await tell(own, (told.has(own) ? now : turned).flat());
+  }
   if (ctx.isStopped?.()) return stopped;
   const refused = linked.success ? unexported(parts, files) : worded(files, linked.errors);
   if (refused) {

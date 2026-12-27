@@ -8,7 +8,7 @@
  * ships it until one does.
  */
 
-import { at, type Place } from "@/lib/emulator/clobber-note";
+import { at, type Place, type PlaceOf } from "@/lib/emulator/clobber-note";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import {
   decodeFrameLayout,
@@ -23,9 +23,7 @@ import {
 /** Where the program's instructions are written, as the hub knows it. */
 export interface ProgramLines {
   /** The line holding the instruction at `addr`, null outside the program. */
-  linePlace: (addr: number) => Place | null;
-  /** The first instruction on a line the machine reported, null for none. */
-  lineAddr: (line: number) => number | null;
+  linePlace: PlaceOf;
 }
 
 export interface CardContext extends ProgramLines {
@@ -241,8 +239,8 @@ export function faultText(
 
 /**
  * A caller reading x19 to x28 after a call it made left one changed, from
- * the clobber note rows (`[register, readBy, retLine, readLine]`, lines as
- * the machine numbers them); rows for other registers are clobber-note.ts's.
+ * the clobber note rows (`[register, readBy, retPc, readPc]`); rows for other
+ * registers are clobber-note.ts's.
  */
 export function calleeCards(
   rows: readonly number[],
@@ -253,15 +251,13 @@ export function calleeCards(
   const { fnName, line } = words(ctx);
   const cards: Card[] = [];
   for (let i = 0; i + 3 < rows.length; i += 4) {
-    const [reg, , retLine, readLine] = rows.slice(i, i + 4);
+    const [reg, , ret, read] = rows.slice(i, i + 4);
     if (reg < 19 || reg > 28) continue;
-    const ret = retLine > 0 ? ctx.lineAddr(retLine) : null;
-    const read = readLine > 0 ? ctx.lineAddr(readLine) : null;
-    const reader = read == null ? null : line(read);
-    const retPlace = ret == null ? null : ctx.linePlace(ret);
-    const callee = ret == null ? "a function it called" : fnName(ret);
+    const reader = line(read);
+    const retPlace = ctx.linePlace(ret);
+    const callee = retPlace ? fnName(ret) : "a function it called";
     cards.push({
-      event: `x${reg} read on line ${readLine}`,
+      event: `x${reg} read at ${read}`,
       text:
         `${reader ? capital(reader) : "The program"} reads x${reg}, but ${callee} changed it and ` +
         `${retPlace ? `its ret on ${at(retPlace)}` : "its ret"} did not put it back. x19 to x28 are ` +

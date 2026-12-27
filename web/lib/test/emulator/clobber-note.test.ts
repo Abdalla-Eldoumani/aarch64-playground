@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { clobberNoteTexts, isCallLeftover, wipedFault } from "@/lib/emulator/clobber-note";
-import { combineSources } from "@/lib/playground/file-map";
+import { clobberNoteTexts, isCallLeftover, placeOf, wipedFault } from "@/lib/emulator/clobber-note";
+import { parseLineMap } from "@/lib/emulator/line-map";
+import { combineSources, type Workspace } from "@/lib/playground/file-map";
 
 // Line numbers below are 1-based editor lines of this source.
 const MAIN = [
@@ -14,7 +15,11 @@ const MAIN = [
   "        blr     x16", // 8
   "again:  b.eq    again", // 9
 ].join("\r\n");
-const ONE_FILE = { main: MAIN, extras: [] };
+/** The places of a program that holds one instruction a line, each at the
+ *  address its line's number is, so the rows below can be read as lines. */
+const byLine = (ws: Workspace) =>
+  placeOf(parseLineMap(Array.from({ length: 40 }, (_, i) => [i + 1, i + 1]).flat()), ws);
+const ONE_FILE = byLine({ main: MAIN, extras: [] });
 
 describe("clobberNoteTexts", () => {
   it("names the reading line, the call from its bl, and the fix for an x register", () => {
@@ -79,7 +84,7 @@ describe("clobberNoteTexts", () => {
     const readLine = joined.indexOf("        add     x2, x3, 1") + 1;
     expect([callLine, readLine]).toEqual([12, 16]);
 
-    const [inHelpers, inMain] = clobberNoteTexts([3, 0, callLine, readLine, 9, 0, 5, 6], ws);
+    const [inHelpers, inMain] = clobberNoteTexts([3, 0, callLine, readLine, 9, 0, 5, 6], byLine(ws));
     expect(inHelpers).toMatch(/^ui\.s line 3 reads x3, but the printf call on theme\.s line 2 overwrote it\./);
     expect(inMain).toMatch(/^Line 6 reads x9, but the printf call on line 5 overwrote it\./);
   });
@@ -108,7 +113,7 @@ describe("clobberNoteTexts", () => {
 describe("wipedFault", () => {
   const GUESS = "The base register does not hold an address, usually because `ldr xN, label` lost its `=`";
   const fault = (address: string) => `memory fault: the program tried to read ${address}, which no section covers. ${GUESS}`;
-  const LOADS = {
+  const LOADS = byLine({
     main: [
       "        bl      printf", // 1
       "        add     x9, x9, 8", // 2
@@ -120,8 +125,8 @@ describe("wipedFault", () => {
       "        ld1     {v0.2d}, [x19], x10", // 8
     ].join("\n"),
     extras: [],
-  };
-  const said = (address: string, line: number | null, rows: number[]) => wipedFault(fault(address), line, rows, LOADS);
+  });
+  const said = (address: string, line: number, rows: number[]) => wipedFault(fault(address), line, rows, LOADS);
   const X9 = [9, 0, 3, 4];
 
   it("names the call that wiped the address the faulting line used", () => {
@@ -148,11 +153,37 @@ describe("wipedFault", () => {
     expect(said("0xdeadbeefdeadbeef", 4, [9, 0, 1, 2])).toBeNull();
     expect(said("0xdeadbeefdeadbef7", 4, [9, 0, 1, 2, 10, 0, 1, 6])).toBeNull();
     expect(said("0xdeadbeefdeadbeef", 4, [])).toBeNull();
-    expect(said("0xdeadbeefdeadbeef", null, [9, 0, 1, 0])).toBeNull();
+    expect(said("0xdeadbeefdeadbeef", 0, [9, 0, 1, 0])).toBeNull();
   });
 
   it("leaves out registers that make no address: the flags, a d register, and the frames view's x19", () => {
     expect(said("0x0000000100000000", 5, [31, 0, 1, 5, 32, 0, 1, 5, 19, 0, 1, 5])).toBeNull();
+  });
+
+  // The machine numbers the statements of a line apart, so the note does too.
+  describe("on a line that holds several statements", () => {
+    const line = "        ldr     x0, [x9] ; cmp x10, 3 ; ldr x1, [x11] ; bl puts ; b.eq main";
+    const columns = ["ldr     x0", "cmp", "ldr x1", "bl", "b.eq"].map((op) => line.indexOf(op) + 1);
+    const ends = [...line.matchAll(/ ;|$/g)].map((m) => m.index + 1);
+    const [LOAD_X9, CMP, LOAD_X11, PUTS, B_EQ] = [100, 104, 108, 112, 116];
+    const at = placeOf(
+      parseLineMap(
+        [90, 1, ...[LOAD_X9, CMP, LOAD_X11, PUTS, B_EQ].flatMap((pc) => [pc, 2])],
+        columns.flatMap((column, i) => [LOAD_X9 + 4 * i, column, ends[i]]),
+      ),
+      { main: `        bl      printf\n${line}`, extras: [] },
+    );
+
+    it("rewords the fault only by the note of the statement that met it", () => {
+      const rows = [9, 0, 90, LOAD_X9, 10, 0, 90, CMP];
+      expect(wipedFault(fault("0xdeadbeefdeadbeef"), LOAD_X9, rows, at)?.card.text).toMatch(/^Line 2 reads x9, but the printf call on line 1/);
+      expect(wipedFault(fault("0x0000000100000000"), LOAD_X11, rows, at)).toBeNull();
+      expect(wipedFault(fault("0x0000000100000000"), CMP, rows, at)).toBeNull();
+    });
+
+    it("names the call and the reader each by its own statement", () => {
+      expect(clobberNoteTexts([31, 0, PUTS, B_EQ], at)[0]).toMatch(/^b\.eq on line 2 reads the flags, but the puts call on line 2/);
+    });
   });
 
   it("takes a note only from a line that is itself a load through every register it reads", () => {

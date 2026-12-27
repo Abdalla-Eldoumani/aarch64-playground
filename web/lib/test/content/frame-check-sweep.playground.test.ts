@@ -71,6 +71,6 @@ describe("a text after a `;` in the site's own programs", () => {
       return semicolons.map((line) => `${name}: line ${line}`);
     });
     expect(found).toEqual([]);
-    expect(emu.assemble_and_load("nop ; one\n")).toMatchObject({ semicolons: [1] });
+    expect(emu.assemble_and_load("nop ; one\n")).toMatchObject({ semicolons: [1, 5, 0] });
   });
 });

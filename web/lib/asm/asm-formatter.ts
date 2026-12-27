@@ -6,6 +6,7 @@
  * instructions.
  */
 
+import { statementAt } from "@/lib/asm/statements";
 import { withoutComment } from "@/lib/asm/without-comment";
 
 const INSTRUCTION_INDENT = "        "; // 8 spaces
@@ -154,13 +155,17 @@ export function formatAsm(source: string, defined?: Set<string>): string {
     }
     const code = withoutComment(raw);
     const comment = code === raw ? null : raw.slice(code.length);
-    const cls = classifyCode(code);
+    // Only a line's first statement is laid out. What follows its `;` stays as it is written.
+    const first = statementAt(code);
+    const more = code.slice(first.length).trim();
+    const cls = classifyCode(more.startsWith(";") ? first : code);
     if (cls.kind === "blank") {
       // Pure comment line: leave the original whitespace and comment.
-      out.push(comment ?? "");
+      out.push(more ? raw.trimEnd() : (comment ?? ""));
       continue;
     }
-    out.push(attachComment(formatShape(cls, symbols), comment));
+    const laidOut = formatShape(cls, symbols);
+    out.push(attachComment(more.startsWith(";") ? `${laidOut} ${more}` : laidOut, comment));
   }
   return out.join("\n");
 }

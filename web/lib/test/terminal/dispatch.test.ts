@@ -398,7 +398,8 @@ describe("the course toolchain", () => {
     for (const [errors, status, lines] of [[[], "ok", [said]], [["line 2: no"], "err", ["p.s: line 2: no", said]]] as const) {
       const ctx = makeCtx({
         readVfs: () => "nop ; one\n",
-        compileSource: async () => ({ success: errors.length === 0, errors: [...errors], note, needs: [], offers: [] }),
+        compileSource: async () => ({ success: errors.length === 0, errors: [...errors], needs: [], offers: [], semicolons: [1, 5, 0] }),
+        semicolonNote: async () => note,
       });
       expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
     }

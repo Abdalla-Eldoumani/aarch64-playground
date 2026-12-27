@@ -43,7 +43,7 @@ one kind of instruction or one job. All paths below are under
 | How a word decodes | `decoder/`, one file per instruction class (`data_processing.rs`, `load_store.rs`, `branch.rs`, `fp.rs`, `simd.rs`, `simd_fp.rs`) |
 | What an instruction does | `executor/`, with the decoder's class names; the flag helpers are in `executor.rs` |
 | The list of accepted mnemonics | `SUPPORTED_MNEMONICS` in `assembler.rs`, kept equal to [instruction-reference.md](instruction-reference.md) by a test |
-| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `semicolons.rs` (which lines have a text after a `;`), `pipeline.rs` |
+| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `statements.rs` (what a `;` is), `pipeline.rs` |
 | A library function such as `printf` or `malloc` | `hosted/`, one file per family: `printf.rs`, `scanf.rs`, `libc.rs`, `stdio.rs`, `heap.rs`, `math.rs`, `ctype.rs`, `callback.rs` |
 | A system call or the virtual files | `hosted/syscalls.rs` |
 | The step loop and the memory layout | `cpu.rs`, with the fixed address map in `layout.rs`; loading in `cpu/loader.rs`, the limits in `cpu/bounds.rs`, input and output in `cpu/system.rs`, breakpoints, step back, and the runs behind step over, step out, and run to cursor (`run_until`) in `cpu/control.rs` |
@@ -138,6 +138,28 @@ writes the bytes, builds the pool that `ldr xN, =label` loads from, and plants
 a two-instruction jump for each library function a program calls. Every error
 keeps the line number from before m4 ran, so the editor marks the line the
 student wrote.
+
+A `;` ends a statement, as in GAS, and `statements.rs` tells a statement after
+one from a note. It gives each statement a line of its own and builds the
+program with all of them. The texts after a `;` that the build refuses become
+comments, all of them together and each with the rest of its line, and the
+program is built again until none is refused. No text comes back, so there are
+never more of these builds than texts. When two lines give one name meanings
+that do not go together, a label at two places or a label and a number, one
+rule says which goes, whichever stands first: a text after a `;` gives way to a
+line's first statement, and of two texts after a `;` both go. So which texts
+run does not turn on the order of the lines, but where GAS itself reads it: a
+later `=` replaces an earlier one, and `.data` holds up to the next section's
+name. A text that gives the name of a register, a shift or a condition a second
+meaning (`; x0 = x1`) is a comment before the first build: an operand reads such
+a word before it looks for a name. A program whose texts all assemble is built
+once. One that takes more than 16 builds and 8 MiB of built text is refused, so
+that a made-up one cannot hold the page up.
+
+The terminal's `gcc -c` builds an object file by the same rule, but leaves a
+missing name to the linker, as `as` does. The link builds the files together,
+and a text whose name none of them has is a comment then (`atLink` in
+`web/lib/terminal/build.ts`).
 
 ## Encoding and decoding
 

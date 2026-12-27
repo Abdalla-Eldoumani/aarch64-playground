@@ -122,8 +122,10 @@ export interface AssembleResultPayload {
   error?: string;
   error_line?: number;
   instruction_count: number;
-  /** The lines with a text after a `;`, when there are any (semicolon-note.ts). */
+  /** What came of the text after each `;` (semicolon-note.ts reads it). */
   semicolons?: number[];
+  /** Where each instruction of a line with a `;` stands (line-map.ts reads it). */
+  statements?: number[];
   /** Of an object file (`tryBuild`): each name it leaves to the linker with the
    *  first line that asks for it, and the global names it defines. */
   needs?: [string, number][];

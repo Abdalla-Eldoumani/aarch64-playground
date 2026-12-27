@@ -17,7 +17,7 @@ use aarch64_emulator::frames::layout::frame_layout;
 use aarch64_emulator::frontend::lint::lint;
 use aarch64_emulator::frontend::directives::DIRECTIVES;
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
-use aarch64_emulator::frontend::semicolons::{m4_text, semicolons};
+
 use aarch64_emulator::hosted::STUBS;
 
 const SEED: u64 = 0x0A64_D0DE_5EED_0002;
@@ -159,7 +159,7 @@ fn token_bytes(rng: &mut Rng, len: usize) -> Vec<u8> {
         } else {
             out.extend_from_slice(line(rng).as_bytes());
         }
-        out.push(b'\n');
+        out.extend_from_slice(rng.pick(&["\n", "\n", "\n", " ; "]).as_bytes());
     }
     if rng.below(4) == 0 {
         for _ in 0..1 + rng.below(8) {
@@ -213,8 +213,7 @@ fn check_mistake(text: &str, mistake: &Mistake) {
 fn one_source(text: &str) {
     let mut cpu = Cpu::new();
     lint(text);
-    semicolons(text);
-    let _ = m4_text(text);
+
     check_source(text, &cpu.host);
     match assemble_hosted(text, &cpu.host) {
         Ok(image) => {

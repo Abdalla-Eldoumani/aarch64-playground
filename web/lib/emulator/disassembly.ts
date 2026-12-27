@@ -1,5 +1,5 @@
 import { formatWord32 } from "@/lib/emulator/format-hex";
-import { isEmptyLineMap, pcToSourceLineFromMap, type LineMap } from "@/lib/emulator/line-map";
+import { isEmptyLineMap, pcToSourceLineFromMap, textOf, type LineMap } from "@/lib/emulator/line-map";
 import { indexedInstructionText, stripSourceLines } from "@/lib/emulator/source-lines";
 
 export interface DecodedInstruction {
@@ -34,6 +34,7 @@ export function buildDisassembly(params: {
 }): DecodedInstruction[] {
   const { base, count, codeBytes, source, map } = params;
   const mapped = !isEmptyLineMap(map);
+  const lines = source.split("\n");
   const strippedLines = stripSourceLines(source);
   const instrTexts = indexedInstructionText(strippedLines);
   const instrs: DecodedInstruction[] = [];
@@ -53,7 +54,8 @@ export function buildDisassembly(params: {
     let text: string;
     if (mapped) {
       const line = pcToSourceLineFromMap(addr, map);
-      text = line == null ? `.word ${hex}` : strippedLines[line - 1] ?? "";
+      const span = map.spans.get(addr);
+      text = line == null ? `.word ${hex}` : (span ? textOf(lines[line - 1], span) : strippedLines[line - 1]) ?? "";
     } else {
       text = instrTexts[i] ?? "";
     }

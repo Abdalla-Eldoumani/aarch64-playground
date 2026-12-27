@@ -168,8 +168,31 @@ describe("what the assembler reads", () => {
     ["        bal     done", []],
     ["        b.foo   done", []],
     ['        .string "open ; mov', [[".string", "keyword"], ['"open ; mov', "string"]]],
+    ["        nop ; mov w0, 7", [["nop", "keyword"], ["mov", "keyword"], ["w0", "register"]]],
+    ["        nop ; add the two", [["nop", "keyword"], ["; add the two", "comment"]]],
+    ["        nop ; mov w0, 7 ; the count ; ret", [["nop", "keyword"], ["mov", "keyword"], ["w0", "register"], ["; the count ; ret", "comment"]]],
+    ["        nop ; done: # the end", [["nop", "keyword"], ["done:", "label"], ["# the end", "comment"]]],
+    ["        nop ; // the end", [["nop", "keyword"], ["// the end", "comment"]]],
+    ["        nop ;", [["nop", "keyword"]]],
   ])("is what is coloured: %s", (line, expected) => {
     expect(coloured(line)).toEqual(expected);
+  });
+});
+
+describe("what the assembler answered for a line", () => {
+  const LINE = "nop ; b done ; mov w0, 7";
+  const comment = (start?: number) => tokenizeLine(LINE, undefined, start).tokens.filter((t) => t.kind === "comment").map((t) => t.text);
+
+  it("goes before the shape of the text after its `;`", () => {
+    expect(comment()).toEqual([]);
+    expect(comment(5)).toEqual(["; b done ; mov w0, 7"]);
+    expect(comment(14)).toEqual(["; mov w0, 7"]);
+    expect(tokenizeLine("nop ; seven", undefined, Infinity).tokens.map((t) => t.kind)).not.toContain("comment");
+  });
+
+  it("counts its column past a comment that opened on a line above", () => {
+    const { tokens } = tokenizeLine("two */ nop ; b done", "", 12);
+    expect(tokens.map(({ text, kind }) => [text, kind])).toEqual([["two */", "comment"], [" ", "text"], ["nop", "keyword"], [" ", "text"], ["; b done", "comment"]]);
   });
 });
 
@@ -208,7 +231,7 @@ describe("a block comment", () => {
   });
 
   it("does not open inside a string or a line comment", () => {
-    for (const line of ['.string "/*"', "// /*", "; /*", "'/' * 2"]) {
+    for (const line of ['.string "/*"', "// /*", "'/' * 2"]) {
       expect(tokenizeLine(line).commentIn, line).toBeUndefined();
     }
   });

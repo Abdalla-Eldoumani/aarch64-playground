@@ -11,11 +11,22 @@ export interface LineMap {
   addrToLine: Map<number, number>;
   /** 1-based editor source line -> first instruction address at that line */
   lineToAddr: Map<number, number>;
+  /** instruction address -> its place on the line, for a line with a `;` */
+  spans: Map<number, StatementSpan>;
+  /** The lines that hold several instructions, each written out. */
+  shared: Set<number>;
 }
+
+/** A statement's columns on its line, from 1, the end left out. */
+export type StatementSpan = readonly [start: number, end: number];
+
+/** A line's text, or that of one statement on it. */
+export const textOf = (line: string, span?: StatementSpan | null): string =>
+  span ? line.slice(span[0] - 1, span[1] - 1) : line;
 
 /** Empty map. Callers treat this as "fall back to the legacy heuristic". */
 export function emptyLineMap(): LineMap {
-  return { addrToLine: new Map(), lineToAddr: new Map() };
+  return { addrToLine: new Map(), lineToAddr: new Map(), spans: new Map(), shared: new Set() };
 }
 
 /** Whether the map carries no entries (legacy bare-metal / failed assemble). */
@@ -29,8 +40,9 @@ export function isEmptyLineMap(map: LineMap): boolean {
  * back instead of indexing garbage. The line -> address map keeps the
  * first instruction seen for a given editor line (instructions are
  * emitted in address order, so that is the earliest address on the line).
+ * `statements` is the assemble result's, `[addr, start, end, ...]`.
  */
-export function parseLineMap(flat: readonly number[] | null | undefined): LineMap {
+export function parseLineMap(flat: readonly number[] | null | undefined, statements: readonly number[] = []): LineMap {
   if (!flat || flat.length === 0 || flat.length % 2 !== 0) {
     return emptyLineMap();
   }
@@ -45,7 +57,23 @@ export function parseLineMap(flat: readonly number[] | null | undefined): LineMa
     addrToLine.set(addr, line);
     if (!lineToAddr.has(line)) lineToAddr.set(line, addr);
   }
-  return { addrToLine, lineToAddr };
+  const spans = new Map<number, StatementSpan>();
+  const shared = new Set<number>();
+  for (let i = 0; i + 2 < statements.length; i += 3) {
+    const [addr, start, end] = statements.slice(i, i + 3);
+    spans.set(addr, [start, end]);
+    const line = addrToLine.get(addr);
+    // `ldr x0, label` is one statement of two instructions.
+    if (line !== undefined && spans.get(lineToAddr.get(line)!)?.[0] !== start) shared.add(line);
+  }
+  return { addrToLine, lineToAddr, spans, shared };
+}
+
+/** Where the instruction at `pc` stands on its line, when the line holds
+ *  others: what tells which of them is next. */
+export function sharedSpan(pc: number, map: LineMap): StatementSpan | null {
+  const line = map.addrToLine.get(pc);
+  return line !== undefined && map.shared.has(line) ? (map.spans.get(pc) ?? null) : null;
 }
 
 /**

@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
-import { KIND_CLASS, tokenizeLine, tokenizeLines } from "@/lib/asm/highlight-arm64";
+import type { StatementSpan } from "@/lib/emulator/line-map";
+import { marksNow, type FileMarks } from "@/lib/emulator/semicolon-note";
+import { KIND_CLASS, tokenizeLine, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
 import { toggleLineComment } from "@/lib/asm/line-comment";
 
 export interface TouchEditorProps {
@@ -10,9 +12,13 @@ export interface TouchEditorProps {
   onChange: (value: string) => void;
   currentLine: number | null;
   currentLineInCall?: boolean;
+  /** As Editor's prop of the same name. */
+  currentSpan?: StatementSpan | null;
   breakpoints: Set<number>;
   onToggleBreakpoint: (line: number) => void;
   assemblyErrors: AssemblyError[];
+  /** As Editor's prop of the same name, for the colours of a line. */
+  semicolons?: FileMarks;
   onDrop: (e: React.DragEvent) => void;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   readOnly?: boolean;
@@ -52,6 +58,23 @@ function commentAfter(lines: readonly string[]): string | undefined {
   return commentIn;
 }
 
+/** As `.current-statement` in Editor. */
+const NEXT_STATEMENT =
+  " bg-[color-mix(in_srgb,var(--amber)_22%,transparent)] [box-shadow:inset_0_-2px_0_0_var(--amber)]";
+
+/** A row's tokens, cut where the statement that is next starts and ends. */
+function cutAt(tokens: Token[], [start, end]: StatementSpan): (Token & { next: boolean })[] {
+  let column = 1;
+  return tokens.flatMap(({ text, kind }) => {
+    const from = column;
+    column += text.length;
+    const cuts = [0, start - from, end - from, text.length].map((at) => Math.min(Math.max(at, 0), text.length));
+    return [0, 1, 2].flatMap((i) =>
+      cuts[i] < cuts[i + 1] ? [{ text: text.slice(cuts[i], cuts[i + 1]), kind, next: i === 1 }] : [],
+    );
+  });
+}
+
 /** The wavy line under the word an error is about. The same text, unseen,
  *  holds its place, so tabs and wide characters move it as they move the code. */
 function WrongWord({ text, error }: { text: string; error: AssemblyError }) {
@@ -77,9 +100,11 @@ export function TouchEditor({
   onChange,
   currentLine,
   currentLineInCall = false,
+  currentSpan = null,
   breakpoints,
   onToggleBreakpoint,
   assemblyErrors,
+  semicolons,
   onDrop,
   onCursorChange,
   readOnly = false,
@@ -113,6 +138,12 @@ export function TouchEditor({
   const lines = value.split("\n");
   const lineCount = Math.max(1, lines.length);
   const errorLines = new Set(assemblyErrors.map((e) => e.line));
+  // The lines the assembler read another way than their shape says.
+  const readAs = useMemo(() => {
+    const marks = semicolons?.marks.filter((mark) => mark.tokens) ?? [];
+    if (!semicolons || marks.length === 0) return undefined;
+    return new Map(marksNow({ ...semicolons, marks }, value).map(({ line, tokens }) => [line, tokens]));
+  }, [semicolons, value]);
   const first = Math.max(0, Math.floor(scrollTop / LINE_H) - OVERSCAN);
   const rows = Math.max(0, Math.min(WINDOW_ROWS, lineCount - first));
 
@@ -293,8 +324,11 @@ export function TouchEditor({
         >
           {tokenizeLines(lines.slice(first, first + rows), commentAfter(lines.slice(0, first))).map((tokens, row) => (
             <div key={first + row} className="h-6">
-              {tokens.map((token, i) => (
-                <span key={i} className={KIND_CLASS[token.kind]}>
+              {cutAt(
+                readAs?.get(first + row + 1) ?? tokens,
+                (first + row + 1 === currentLine && currentSpan) || [0, 0],
+              ).map((token, i) => (
+                <span key={i} className={`${KIND_CLASS[token.kind]}${token.next ? NEXT_STATEMENT : ""}`}>
                   {token.text}
                 </span>
               ))}

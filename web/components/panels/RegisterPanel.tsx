@@ -15,6 +15,7 @@ import { formatWord64 } from "@/lib/emulator/format-hex";
 import { CLOBBER_HEX, isCallLeftover } from "@/lib/emulator/clobber-note";
 import { calleeLeftovers, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { RegView } from "@/lib/emulator/emulator-state";
+import { textOf, type StatementSpan } from "@/lib/emulator/line-map";
 import {
   compactHex,
   fpRegisterText,
@@ -72,6 +73,8 @@ interface RegisterPanelProps {
    *  read the one that actually executed. */
   source?: string;
   currentLine?: number | null;
+  /** Where the instruction stands on that line, when the line holds others too. */
+  currentSpan?: StatementSpan | null;
   /** A run is streaming snapshots. The list holds still and says nothing
    *  until it stops, then follows what the snapshot it stopped on wrote. */
   running?: boolean;
@@ -201,6 +204,7 @@ export function RegisterPanel({
   frameLayout = null,
   source,
   currentLine = null,
+  currentSpan = null,
   running = false,
   headingLevel = 2,
   holdScroll = scrollNow,
@@ -245,7 +249,9 @@ export function RegisterPanel({
     cur: vectorRegisters,
     prev: vectorRegisters,
     line: currentLine,
+    span: currentSpan,
     prevLine: currentLine,
+    prevSpan: currentSpan,
   });
   if (snapPair.cur !== vectorRegisters) {
     // Every load and reset starts the machine with a zeroed vector file and
@@ -260,12 +266,15 @@ export function RegisterPanel({
       cur: vectorRegisters,
       prev: newMachine ? vectorRegisters : snapPair.cur,
       line: currentLine,
+      span: currentSpan,
       prevLine: snapPair.line,
+      prevSpan: snapPair.span,
     });
   }
   const fresh = snapPair.cur === vectorRegisters;
   const prevVectors = fresh ? snapPair.prev : snapPair.cur;
   const executedLine = fresh ? snapPair.prevLine : snapPair.line;
+  const executedSpan = fresh ? snapPair.prevSpan : snapPair.span;
 
   const changedVecRegs = useMemo(() => {
     const out = new Set<number>();
@@ -295,8 +304,8 @@ export function RegisterPanel({
 
   const spelledDest = useMemo(() => {
     if (executedLine == null || !source) return null;
-    return SPELLED_DEST.exec(source.split("\n")[executedLine - 1] ?? "")?.[1] ?? null;
-  }, [source, executedLine]);
+    return SPELLED_DEST.exec(textOf(source.split("\n")[executedLine - 1] ?? "", executedSpan))?.[1] ?? null;
+  }, [source, executedLine, executedSpan]);
   const vSpelledDest = spelledDest === "v" || spelledDest === "q";
 
   // A v-view row flashes on either signal: the bits moved, or the machine

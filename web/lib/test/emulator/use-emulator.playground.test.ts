@@ -367,8 +367,8 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
     expect(view.result.current.assemblyErrors[0].mistake).toMatchObject({ line: 6, column: 19, length: 1 });
     expect(view.result.current.semicolons[1].marks).toEqual([
-      { line: 1, column: 13, end: 18 },
-      { line: 2, column: 19, end: 23 },
+      { line: 1, column: 13, end: 18, runs: false },
+      { line: 2, column: 19, end: 23, runs: false },
     ]);
   });
 

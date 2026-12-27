@@ -6,9 +6,12 @@
 //! as the student wrote it, and the name that was meant. `Reader::certain` is
 //! the one rule for a fix: that the line builds with it is not enough.
 
+use std::borrow::Cow;
+
 use crate::assembler::{self, any_of, is_mnemonic, listed, SUPPORTED_MNEMONICS};
 use crate::errors::EmuError;
 use crate::frontend::directives::DIRECTIVES;
+use crate::frontend::statements::Semicolon;
 use crate::frontend::{m4, pipeline};
 use crate::hosted::HostTable;
 
@@ -163,34 +166,38 @@ const M4_WORDS: &str = "eval incr decr len index substr translit regexp patsubst
 /// The functions gcc links only when its line ends in `-lm`.
 const IN_LIBM: &str = "sqrt pow sin cos tan log log10 exp floor fabs fmod sincos";
 
-/// What builds the source an error is from.
-type Builds = fn(&str, &HostTable) -> Result<(), EmuError>;
+/// What builds the source an error is from: whether it does, and what became of
+/// the text after each `;`.
+type Builds = fn(&str, &HostTable) -> Result<(Result<(), EmuError>, Vec<Semicolon>), EmuError>;
 
 /// The record for the error that stopped the build of `source`.
 pub fn read(source: &str, host: &HostTable, error: EmuError) -> Mistake {
     let builds: Builds = if crate::detect_hosted_mode(source) {
-        |text, host| pipeline::assemble_hosted(text, host).map(drop)
+        |text, host| pipeline::build_hosted(text, host).map(|built| (built.image.map(drop), built.semicolons))
     } else {
-        |text, _| assembler::assemble_bare(text).map(drop)
+        |text, _| assembler::build_bare(text).map(|built| (built.code.map(drop), built.semicolons))
     };
     explain(source, host, error, builds)
 }
 
 /// The record for the error that stopped `source` from becoming an object file.
 pub fn read_object(source: &str, host: &HostTable, error: EmuError) -> Mistake {
-    explain(source, host, error, |text, host| pipeline::compile(text, host).map(drop))
+    explain(source, host, error, |text, host| {
+        pipeline::build_object(text, host).map(|(object, semicolons)| (object.map(drop), semicolons))
+    })
 }
 
 fn explain(source: &str, host: &HostTable, error: EmuError, builds: Builds) -> Mistake {
     let blanked = m4::strip_block_comments(source, true).unwrap_or_else(|_| source.to_string());
+    let whole: Vec<&str> = blanked.lines().collect();
+    let (written, notes) = without_notes(source, &whole, builds, host);
     let mut desk = Desk {
-        lines: blanked.lines().collect(),
+        lines: written.iter().copied().map(Cow::from).collect(),
         in_order: !m4::uses_gnu_order_forms(source),
         builds,
         host,
         left: BUDGET,
     };
-    let written = desk.lines.clone();
     let error = desk.first(error);
     let (from_ld, _) = place(&error);
     let (line, message) = error.into_line_and_message();
@@ -202,12 +209,15 @@ fn explain(source: &str, host: &HostTable, error: EmuError, builds: Builds) -> M
     if server.as_deref() == Some(pipeline::UNDEFINED_MAIN) {
         line = near_main(&written).unwrap_or(line);
     }
-    let raw = line.checked_sub(1).and_then(|i| written.get(i)).copied().unwrap_or("");
-    let code = m4::strip_comment(raw).trim_end();
+    let raw = line.checked_sub(1).and_then(|i| whole.get(i)).copied().unwrap_or("");
+    // Only the first statement of a line is ever refused: any other is a
+    // comment then.
+    let code = m4::statements_on(raw)[0].trim_end();
     let mut reader = Reader {
         source,
         names: names(&written),
         written,
+        notes,
         desk,
         line,
         raw,
@@ -246,6 +256,23 @@ fn explain(source: &str, host: &HostTable, error: EmuError, builds: Builds) -> M
     }
 }
 
+/// The lines without what turned out to be a comment after a `;`, which says
+/// nothing and would be found out again at every build, and which lines held one.
+fn without_notes<'a>(source: &str, lines: &[&'a str], builds: Builds, host: &HostTable) -> (Vec<&'a str>, Vec<usize>) {
+    let mut lines = lines.to_vec();
+    if !source.contains(';') {
+        return (lines, Vec::new());
+    }
+    let told = builds(source, host).map(|(_, semicolons)| semicolons);
+    let source: Vec<&str> = source.lines().collect();
+    let notes: Vec<_> = told.unwrap_or_default().into_iter().filter(|one| !one.runs).collect();
+    for note in notes.iter().filter(|one| one.column > 0) {
+        let line = &mut lines[note.line - 1];
+        *line = cut(line, (0, note.before(source[note.line - 1]).len()));
+    }
+    (lines, notes.iter().map(|note| note.line).collect())
+}
+
 /// The source on the table: lines can be taken out of it and the rest built
 /// again.
 struct Desk<'a> {
@@ -253,7 +280,7 @@ struct Desk<'a> {
     builds: Builds,
     /// Whether a line can go on its own: not when m4 quotes may span lines.
     in_order: bool,
-    lines: Vec<&'a str>,
+    lines: Vec<Cow<'a, str>>,
     left: usize,
 }
 
@@ -294,16 +321,18 @@ impl<'a> Desk<'a> {
         best
     }
 
-    /// Take the statement of a 1-based line out, and its labels the second
-    /// time. False for a line that gives a name its value, which others need.
+    /// Take the first statement of a 1-based line out, and its labels the
+    /// second time. False for one that gives a name its value, which others
+    /// need.
     fn clear(&mut self, line: usize) -> bool {
         let Some(text) = line.checked_sub(1).and_then(|i| self.lines.get(i)) else { return false };
-        let code = m4::strip_comment(text);
+        let code = m4::statements_on(text)[0];
         let rest = m4::after_labels(code);
         if gives_value(rest) {
             return false;
         }
-        self.lines[line - 1] = if rest.trim().is_empty() { "" } else { &code[..code.len() - rest.len()] };
+        let labels = if rest.trim().is_empty() { "" } else { &code[..code.len() - rest.len()] };
+        self.lines[line - 1] = Cow::from(labels.to_string() + from(text, code.len()));
         true
     }
 
@@ -313,12 +342,13 @@ impl<'a> Desk<'a> {
         if from_ld {
             return;
         }
-        for text in &mut self.lines[line..] {
-            let code = m4::strip_comment(text);
+        let kept = |code: &str| {
             let rest = m4::after_labels(code);
-            if !rest.starts_with(any_of(".#")) && !gives_value(rest) {
-                *text = &code[..code.len() - rest.len()];
-            }
+            let stays = rest.starts_with(any_of(".#")) || gives_value(rest);
+            code[..code.len() - if stays { 0 } else { rest.len() }].to_string()
+        };
+        for text in &mut self.lines[line..] {
+            *text = Cow::from(m4::statements_on(text).into_iter().map(kept).collect::<Vec<_>>().join(";"));
         }
     }
 
@@ -334,7 +364,7 @@ impl<'a> Desk<'a> {
             text.push('\n');
         }
         self.left = self.left.checked_sub(text.len())?;
-        Some((self.builds)(&text, self.host))
+        Some((self.builds)(&text, self.host).and_then(|(built, _)| built))
     }
 }
 
@@ -375,8 +405,9 @@ struct Name<'a> {
 fn names<'a>(lines: &[&'a str]) -> Vec<Name<'a>> {
     let mut names = Vec::new();
     let mut code = true;
-    for (i, text) in lines.iter().enumerate() {
-        let mut rest = m4::strip_comment(text).trim();
+    let statements = lines.iter().enumerate().flat_map(|(i, text)| m4::statements_on(text).into_iter().map(move |statement| (i, statement)));
+    for (i, statement) in statements {
+        let mut rest = statement.trim();
         let mut add = |text, kind, body| names.push(Name { text, line: i + 1, kind, body });
         while let Some(after) = m4::label_prefix(rest) {
             let name = cut(rest, (0, rest.len() - after.len() - 1)).trim_end();
@@ -439,12 +470,14 @@ fn misspelt_main(text: &str) -> Option<&str> {
 struct Reader<'a> {
     source: &'a str,
     desk: Desk<'a>,
-    /// Every line, its block comments blanked.
+    /// Every line, its block comments blanked and its notes after a `;` gone.
     written: Vec<&'a str>,
+    /// The lines those notes stood on.
+    notes: Vec<usize>,
     names: Vec<Name<'a>>,
     line: usize,
-    /// The line at fault, the same up to its comment, and where its statement
-    /// starts.
+    /// The line at fault, its first statement with the labels, and where the
+    /// statement starts without them.
     raw: &'a str,
     code: &'a str,
     start: usize,
@@ -599,13 +632,11 @@ impl<'a> Reader<'a> {
         format!("{before} register first, as in `ldr {width}{n}, ={number}`")
     }
 
-    /// Whether the servers print something else, or never end. To GAS a `;`
-    /// note is a statement, and it stops there before ld has its turn; m4 puts
-    /// a `define` that names itself in again and again.
+    /// Whether the servers print something else, or never end. To GAS a note
+    /// after a `;` is a statement, and it stops there before ld has its turn; m4
+    /// puts a `define` that names itself in again and again.
     fn stops_above(&self, from_ld: bool) -> bool {
-        let read = if from_ld { self.written.len() } else { self.line.saturating_sub(1) };
-        let has_note = |text: &&str| from(text, m4::strip_comment(text).len()).starts_with(';');
-        self.written.iter().take(read).any(has_note) || self.names.iter().any(|name| parts(name.body).contains(&name.text))
+        self.notes.iter().any(|&line| from_ld || line < self.line) || self.names.iter().any(|name| parts(name.body).contains(&name.text))
     }
 
     /// The statement at fault, from after its label to its comment.
@@ -688,8 +719,8 @@ impl<'a> Reader<'a> {
         if assembler::is_register(old) && self.takes_it_under_another_name() {
             return false;
         }
-        let line = self.with(span, new);
-        let table = std::mem::replace(&mut self.desk.lines, self.written.clone());
+        let line = self.with(span, new) + self.tail();
+        let table = std::mem::replace(&mut self.desk.lines, self.written.iter().copied().map(Cow::from).collect());
         let built = self.desk.build(Some((self.line, &line)));
         self.desk.lines = table;
         matches!(built, Some(Ok(())))
@@ -763,8 +794,9 @@ impl<'a> Reader<'a> {
     fn cut_off(&mut self) -> Option<String> {
         let rest = from(self.raw, self.code.len()).trim_start().strip_prefix(';')?;
         let end = (self.code.len(), self.code.len());
-        // m4 reads on in a `define`, whose own words say what is wrong.
-        if self.statement().starts_with("define(") || self.builds(end, &format!(",{}", m4::strip_comment(rest))) != Some(true) {
+        // What runs after the `;` is no operand. m4 reads on in a `define`,
+        // whose own words say what is wrong.
+        if !self.tail().is_empty() || self.statement().starts_with("define(") || self.builds(end, &format!(",{}", m4::statements_on(rest)[0])) != Some(true) {
             return None;
         }
         let at = self.raw.len() - rest.len();
@@ -773,13 +805,22 @@ impl<'a> Reader<'a> {
     }
 
     /// A name whose `define` puts nothing in its place: `define(i_r,, w19)` or
-    /// `define(i_r , w19)`.
+    /// `define(i_r , w19)`. Or one that ends the line there, with a note in it:
+    /// `define(i_r, w19 ; the index)`.
     fn empty_name(&mut self) -> Option<String> {
-        let nothing = |name: &&Name| {
-            name.kind == Kind::Macro && name.body.is_empty() && name.line < self.line && self.find(name.text).is_some()
+        let cuts = |name: &Name, rest: &str| m4::statements_on(name.body).len() > 1 && !rest.is_empty() && !rest.starts_with('(');
+        let wrong = |name: &&Name| {
+            let used = self.find(name.text).filter(|_| name.kind == Kind::Macro && name.line < self.line);
+            used.is_some_and(|(_, end)| name.body.is_empty() || cuts(name, from(self.code, end).trim_start()))
         };
-        let &Name { text, line, .. } = self.names.iter().find(nothing)?;
+        let &Name { text, line, body, .. } = self.names.iter().find(wrong)?;
         self.mark = self.find(text);
+        if !body.is_empty() {
+            return Some(format!(
+                "`{text}` puts a `;` in this line, which ends the statement: a comment goes after the `)` of a `define`, \
+                 with `//`"
+            ));
+        }
         // What follows the comma, up to the `)`, when that is one text.
         let (_, value) = m4::strip_comment(self.written[line - 1]).split_once(',')?;
         let value = value.trim_end().trim_start_matches(any_of(" \t,"));
@@ -1108,7 +1149,7 @@ impl<'a> Reader<'a> {
         what
     }
 
-    /// The line at fault with `new` in place of `span`.
+    /// The statement at fault with `new` in place of `span`.
     fn with(&self, (start, end): Span, new: &str) -> String {
         [cut(self.code, (0, start)), new, from(self.code, end)].concat()
     }
@@ -1120,9 +1161,14 @@ impl<'a> Reader<'a> {
 
     /// What the line is refused for then, if it is.
     fn refusal(&mut self, span: Span, new: &str) -> Option<Option<String>> {
-        let text = self.with(span, new);
+        let text = self.with(span, new) + self.tail();
         let error = self.desk.build(Some((self.line, &text)))?.err();
         Some(error.filter(|error| place(error).1 == self.line).map(|error| error.into_line_and_message().1))
+    }
+
+    /// The statements after the one at fault on its line, from their `;` on.
+    fn tail(&self) -> &'a str {
+        from(self.line.checked_sub(1).and_then(|i| self.written.get(i)).copied().unwrap_or(""), self.code.len()).trim_start()
     }
 
     /// `text` with a register in backticks under the name the line has for it.
@@ -1455,6 +1501,37 @@ mod tests {
         // The name of a C function may be meant either way.
         let exit = record(&format!("{HEAD}b.ne    exit\n        nop\nexit\n        ret\n"));
         assert!(exit.what.contains("`bl`") && exit.what.contains("colon"), "{}", exit.what);
+    }
+
+    #[test]
+    fn a_line_that_holds_several_statements_is_marked_and_mended_at_the_first() {
+        let marked = |lines: &str| {
+            let mistake = record(&format!("{HEAD}{lines}\n        ret\n"));
+            (mistake.fix, mistake.column, mistake.length, mistake.what)
+        };
+        let mov = |column| (Some("mov".to_string()), column, 3);
+        for (lines, column) in [
+            ("mvo     x0, 5 ; mov x1, 2", 9),
+            ("mvo     x0, 5 ; five", 9),
+            ("nop ; five\nmvo     x0, 5", 1),
+            ("five:   mvo     x0, 5 ; nop ; ret", 17),
+            // The branch needs the label beside the word at fault.
+            ("b there\nmvo     x0, 5 ; there: nop", 1),
+            // `five` is there once the word is looked past, as it is for as.
+            ("mov x0, five\nmvo     x0, 5 ; five = 5", 1),
+        ] {
+            let (fix, at, length, what) = marked(lines);
+            assert_eq!((fix, at, length), mov(column), "{lines}: {what}");
+        }
+        let (fix, .., what) = marked("nop ; count = 5\n        mov     x0, coutn");
+        assert_eq!(fix.as_deref(), Some("count"), "{what}");
+        assert!(what.contains("Did you mean `count`, on line "), "{what}");
+        // A note gives no name, and none is offered from one.
+        let (.., what) = marked("nop ; count: five of them\n        b       coutn");
+        assert!(!what.contains("`count`"), "{what}");
+        // Nor does it hide what as says first, of the line above.
+        let (.., what) = marked("add     x0, x0, five\n        mov     x0, 'a\n        nop ; five: the number");
+        assert!(what.contains("`five`"), "{what}");
     }
 
     #[test]

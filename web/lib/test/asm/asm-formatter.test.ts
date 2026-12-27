@@ -24,6 +24,15 @@ describe("formatAsm", () => {
     expect(line.indexOf("//")).toBeGreaterThan(line.indexOf("mov"));
   });
 
+  it("lays out the first statement of a line, and leaves the ones after its `;` as they are written", () => {
+    expect(formatAsm("  MOV W0,1 ; ADD  W0, W0, 1 // two\n")).toBe("        mov     w0,1 ; ADD  W0, W0, 1   // two\n");
+    expect(formatAsm("done: nop ; ret\n")).toContain("nop ; ret");
+    const line = formatAsm("  mov w0, 1 ; one\n");
+    expect(line).toContain("mov     w0, 1");
+    expect(line).toContain("; one");
+    expect(formatAsm(line)).toBe(line);
+  });
+
   it("preserves blank lines", () => {
     const input = `main:\n  mov w0, 0\n\n  ret\n`;
     const got = formatAsm(input);

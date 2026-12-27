@@ -4,14 +4,11 @@
 //! text the student wrote (`a_s` in `str w9, [fp, a_s]`). The view places
 //! the slots under each activation's frame record.
 
-use std::collections::HashMap;
-
 use crate::decoder::{
     self, BitfieldOp, BrRegOp, CondCmpOperand, DpOp, ExtendType, IndexMode, Instruction as I, LdStOffset, LdStOp,
     LdStPairOp, MemSize, MulWideOp,
 };
 use crate::frontend::lexer::{lex, TokenKind};
-use crate::frontend::lint::split_functions;
 use crate::frontend::m4;
 use crate::frontend::pipeline::LinkedImage;
 use crate::memory::Memory;
@@ -163,12 +160,10 @@ pub fn frame_layout(source: &str, image: &LinkedImage, mem: &Memory) -> FrameLay
     // target, or the first label), in source order, which is address
     // order inside .text; then main, wherever it falls.
     let mut starts: Vec<(u64, String)> = Vec::new();
-    if let Ok(expanded) = m4::expand(source) {
-        for segment in split_functions(&expanded) {
-            if let Some(&at) = image.symbols.get(&segment.name).filter(in_text) {
-                if starts.last().is_none_or(|last| last.0 < at) {
-                    starts.push((at, segment.name));
-                }
+    for name in &image.functions {
+        if let Some(&at) = image.symbols.get(name).filter(in_text) {
+            if starts.last().is_none_or(|last| last.0 < at) {
+                starts.push((at, name.clone()));
             }
         }
     }
@@ -178,7 +173,7 @@ pub fn frame_layout(source: &str, image: &LinkedImage, mem: &Memory) -> FrameLay
             starts.insert(at, (main, "main".to_string()));
         }
     }
-    let scan = Scan { mem, lines: &image.line_map, symbols: &image.symbols, source: source.lines().collect() };
+    let scan = Scan { mem, image, source: source.lines().collect() };
     let mut names = Vec::new();
     let functions = (0..starts.len())
         .map(|i| {
@@ -201,10 +196,7 @@ fn add_name(names: &mut Vec<String>, name: String) -> u32 {
 
 struct Scan<'a> {
     mem: &'a Memory,
-    /// `(pc, editor line)` in address order, as the linker emits it.
-    lines: &'a [(u64, u32)],
-    /// Labels at their addresses and equates at their values.
-    symbols: &'a HashMap<String, u64>,
+    image: &'a LinkedImage,
     source: Vec<&'a str>,
 }
 
@@ -221,12 +213,13 @@ impl Scan<'_> {
     /// Whether `name`, written as an offset, can stand for `offset`: a label
     /// written there is an address, not an offset.
     fn is_offset_name(&self, name: &str, offset: i64) -> bool {
-        self.symbols.get(name).is_none_or(|&v| v as i64 == offset)
+        self.image.symbols.get(name).is_none_or(|&v| v as i64 == offset)
     }
 
     fn text(&self, pc: u64) -> &str {
-        let line = line_at(self.lines, pc) as usize;
-        line.checked_sub(1).and_then(|l| self.source.get(l)).copied().unwrap_or("")
+        let line = line_at(&self.image.line_map, pc) as usize;
+        let line = line.checked_sub(1).and_then(|l| self.source.get(l)).copied().unwrap_or("");
+        self.image.statement(pc, line)
     }
 
     /// One function's words in address order. Flow-insensitive: a register

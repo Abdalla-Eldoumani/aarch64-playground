@@ -1,5 +1,6 @@
-// A text after a `;`. It is a comment here, as it always was, and a statement to the course server's assembler, so an
-// assemble says it: once in the console, on the text in the editor, and under gcc's own messages in the terminal.
+// A text after a `;` that is no statement. It is a comment here, and the course server's assembler refuses its line, so
+// an assemble says it: once in the console, on the text in the editor, and under gcc's own messages in the terminal.
+// The one here that is a statement, `mov w1, 7`, runs (statements.mjs).
 import { has, holds, is, until } from "../say.mjs";
 
 const NEW = { since: "2.11.0" };
@@ -23,28 +24,28 @@ const THREE = program("mov w1, 3 ; the count // of them", "nop ; mov w1, 7", "no
 const count = (text, words) => text.split(words).length - 1;
 
 export default (check) => {
-  check("a text after a ; is told once, in the console and to a screen reader, and stays a comment", { ...NEW, at: EVERY, open: { source: THREE } }, async ({ page, where }) => {
+  check("a note after a ; is told once, in the console and to a screen reader, and stays a comment", { ...NEW, at: EVERY, open: { source: THREE } }, async ({ page, where }) => {
     await where.press(page, "assemble");
     await until(() => where.consoleNews(page), (news) => news !== "none", "the console's tab", "open, or marked");
-    await has(() => where.consoleText(page), `Line 6 and line 7: ${SAID}`, "the console's note");
-    await has(() => where.said(page), `Line 6 and line 7: ${SAID}`, "the same words for a screen reader");
+    await has(() => where.consoleText(page), `Line 6: ${SAID}`, "the console's note");
+    await has(() => where.said(page), `Line 6: ${SAID}`, "the same words for a screen reader");
     await where.press(page, "run");
-    await is(() => where.output(page), "3\n", "the output, with nothing after a ; run");
+    await is(() => where.output(page), "7\n", "the output, with the statement on line 7 run and no note");
     await is(async () => count(await where.consoleText(page), SAID), 1, "how often it is said");
     await is(() => where.problem(page), "", "no problem");
   });
 
-  check("the editor marks each text after a ; to its end, says why on hover, and lets go of a line that is mended", { ...NEW, open: { source: THREE } }, async ({ page, where }) => {
+  check("the editor marks each text after a ; to its end, says why on hover, and lets go of a line that is mended", { ...NEW, open: { source: THREE.replace("; mov w1, 7", "; move w1, 7") } }, async ({ page, where }) => {
     await page.waitForTimeout(1200);
     await is(() => where.warned(page), [], "nothing marked before an assemble");
     await where.press(page, "assemble");
-    await is(() => where.warned(page), ["; the count", "; mov w1, 7"], "what is marked");
+    await is(() => where.warned(page), ["; the count", "; move w1, 7"], "what is marked");
     await has(() => where.hoverText(page, 6, "count"), HOVER, "the words over it");
     await page.mouse.move(5, 5);
-    // `; mov w1, 7` becomes `// mov w1, 7`.
+    // `; move w1, 7` becomes `// move w1, 7`.
     await where.caretOn(page, 7);
-    for (let n = 0; n < "; mov w1, 7".length; n++) await page.keyboard.press("Backspace");
-    await page.keyboard.type("// mov w1, 7", { delay: 20 });
+    for (let n = 0; n < "; move w1, 7".length; n++) await page.keyboard.press("Backspace");
+    await page.keyboard.type("// move w1, 7", { delay: 20 });
     await is(() => where.warned(page), ["; the count"], "what is marked then");
   });
 

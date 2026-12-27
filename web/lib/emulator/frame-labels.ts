@@ -1,3 +1,5 @@
+import { statementsOn } from "@/lib/asm/without-comment";
+
 /**
  * Reads `name = <integer>` lines so the stack panel can label `[fp, offset]`
  * slots with the names the student wrote (`name_s = 16`). Only positive
@@ -11,14 +13,13 @@ export interface StackSlot {
 }
 
 const ASSIGN_RE =
-  /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?(?:0x[0-9a-fA-F]+|\d+))\s*(?:\/\/|;|$)/;
+  /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(-?(?:0x[0-9a-fA-F]+|\d+))\s*$/;
 
 /** Walk the source, return the slot list sorted by ascending offset. */
 export function parseFrameSlots(source: string): StackSlot[] {
   const slots: StackSlot[] = [];
-  const lines = source.split("\n");
-  for (const raw of lines) {
-    const match = ASSIGN_RE.exec(raw);
+  for (const statement of source.split("\n").flatMap(statementsOn)) {
+    const match = ASSIGN_RE.exec(statement);
     if (!match) continue;
     const name = match[1];
     const body = match[2];

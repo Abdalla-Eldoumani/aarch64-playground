@@ -814,6 +814,7 @@ export function EmbeddableCore({
             vectorRegisters: emu.vectorRegisters,
             source,
             currentLine: emu.currentLine,
+            currentSpan: emu.currentSpan,
           };
     return (
       <EmbedLayout
@@ -872,6 +873,7 @@ export function EmbeddableCore({
               value={source}
               onChange={readOnly ? () => {} : setSource}
               currentLine={emu.currentLine}
+              currentSpan={emu.currentSpan}
               currentLineInCall={emu.externalCall != null}
               breakpoints={emu.breakpoints}
               onToggleBreakpoint={emu.toggleBreakpoint}

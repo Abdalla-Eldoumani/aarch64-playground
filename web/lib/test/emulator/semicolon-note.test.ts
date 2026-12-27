@@ -1,14 +1,21 @@
 // @vitest-environment node
-// The warning for a text after a `;`: which stretch of a line it marks, what
-// the one note for a program says, and where the marks are after an edit.
+// The words for a text after a `;`: which stretch of a line is marked, what the
+// one note for a program says, and where the marks are after an edit.
 import { describe, expect, it } from "vitest";
+import { KIND_CLASS } from "@/lib/asm/highlight-arm64";
 import { marksNow, semicolonWarning, type FileMarks } from "@/lib/emulator/semicolon-note";
 import { combineSources, type SourceFile } from "@/lib/playground/file-map";
 
 const SAID = "the text after ; is only a comment here, but code to the server. Write the comment with //.";
 
+const RUNS = "the text after ; runs as another statement, here and on the server. A comment starts with //.";
+
+const told = (main: string, rows: number[], extras: SourceFile[] = []) =>
+  semicolonWarning(rows, combineSources(main, extras), { main, extras });
+
+/** A comment on each of these lines, told without its column. */
 const warn = (main: string, found: number[], extras: SourceFile[] = []) =>
-  semicolonWarning(found, combineSources(main, extras), { main, extras });
+  told(main, found.flatMap((line) => [line, 0, 0]), extras);
 
 /** What is marked, as the text of each mark. */
 const marked = ({ files }: ReturnType<typeof warn>) =>
@@ -55,8 +62,44 @@ describe("the mark", () => {
   });
 });
 
+describe("the mark of what the assembler told", () => {
+  it("goes from its `;` to the end of its text, or to the comment behind it", () => {
+    const line = "nop ; mov w0, ';' ; ret /* a */ ; the end // b";
+    const { files } = told(`${line}\nnop ; ret // c`, [1, 5, 1, 1, 33, 0, 2, 5, 1]);
+    expect(marked({ files, note: "" })).toEqual(["; mov w0, ';' ; ret", "; the end", "; ret"]);
+    expect(files[0].marks.map(({ runs }) => runs)).toEqual([true, false, true]);
+  });
+
+  it("brings the line's tokens where the shape of a text says something else", () => {
+    // `b done` has the shape of a statement, and `seti(7)` of none. A line like the third is as it looks.
+    const { files } = told("nop ; b done\nnop ; seti(7) ; b done\nnop ; ret ; the end", [1, 5, 0, 2, 5, 1, 2, 15, 0, 3, 5, 1, 3, 11, 0]);
+    const drawn = files[0].marks.map(({ tokens }) => tokens?.filter(({ kind }) => kind === "comment").map(({ text }) => text));
+    expect(drawn).toEqual([["; b done"], ["; b done"], undefined, undefined, undefined]);
+    expect(files[0].marks[1].tokens?.map(({ text }) => text).join("")).toBe("nop ; seti(7) ; b done");
+    expect(Object.keys(KIND_CLASS)).toContain(files[0].marks[1].tokens?.[0].kind);
+  });
+
+  it("knows a comment that opened on a line above", () => {
+    const { files } = told("nop /* a\n; b */ ; b done", [2, 8, 0]);
+    expect(marked({ files, note: "" })).toEqual(["; b done"]);
+    expect(files[0].marks[0].tokens?.map(({ text, kind }) => [text, kind])).toEqual([["; b */", "comment"], [" ", "text"], ["; b done", "comment"]]);
+  });
+
+  it("is on a macro's body for what runs too, once for each kind", () => {
+    const two = "define(two, `nop ; add w0, w0, $1 ; the sum')";
+    const { files, note } = told(`${two}\ntwo(1)\ntwo(2)`, [2, 0, 1, 2, 0, 0, 3, 0, 1, 3, 0, 0]);
+    expect(files[0].marks.map(({ line, runs }) => [line, runs])).toEqual([[1, true], [1, false]]);
+    expect(note).toBe(`Line 1: ${SAID} Line 1: ${RUNS}`);
+  });
+});
+
 describe("the note", () => {
   const main = "nop ; a\n".repeat(9);
+
+  it("says what is a comment first, and what runs after it", () => {
+    expect(told(main, [3, 5, 1, 5, 5, 0, 7, 5, 1]).note).toBe(`Line 5: ${SAID} Line 3 and line 7: ${RUNS}`);
+    expect(told(main, [3, 5, 1]).note).toBe(`Line 3: ${RUNS}`);
+  });
 
   it("names a few lines and counts the rest", () => {
     expect(warn(main, [3]).note).toBe(`Line 3: ${SAID}`);
@@ -76,7 +119,7 @@ describe("the note", () => {
 
 describe("the marks after an edit", () => {
   const text = "a ; 1\nb ; 2\nc ; 3\nd ; 4";
-  const marks = [1, 2, 3, 4].map((line) => ({ line, column: 3, end: 6 }));
+  const marks = [1, 2, 3, 4].map((line) => ({ line, column: 3, end: 6, runs: false }));
   const now = (edited: string) => marksNow({ file: null, text, marks } satisfies FileMarks, edited).map(({ line }) => line);
 
   it("stay on the lines that are as they were, wherever those are now", () => {

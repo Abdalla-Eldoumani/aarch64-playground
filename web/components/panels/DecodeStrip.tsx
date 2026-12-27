@@ -4,12 +4,15 @@ import { useMemo } from "react";
 import { describeLine, extractAliases } from "@/lib/asm/explain-line";
 import { decodeFields } from "@/lib/emulator/decode-fields";
 import { REGISTER_RE } from "@/lib/asm/highlight-arm64";
+import { textOf, type StatementSpan } from "@/lib/emulator/line-map";
 
 export interface DecodeStripProps {
   /** Full source text, so the line the CPU is on can be extracted. */
   source: string;
   /** 1-based line of the most recently executed (or about-to-execute) instruction, or null. */
   currentLine: number | null;
+  /** Where the instruction stands on that line, when the line holds others too. */
+  currentSpan?: StatementSpan | null;
   /** The machine word at the program counter, as "0x…" hex, or null before assembly. */
   encodingHex?: string | null;
   /** Compact drops the field row's per-cell meanings (the hero embed header). */
@@ -34,6 +37,7 @@ export interface DecodeStripProps {
 export function DecodeStrip({
   source,
   currentLine,
+  currentSpan = null,
   encodingHex = null,
   compact = false,
   externalCall = null,
@@ -55,12 +59,12 @@ export function DecodeStrip({
   const fieldsNameRegisters = !compact && decoded !== null && decoded.fields.length > 1;
   const gloss = useMemo(() => {
     if (currentLine == null) return null;
-    const raw = source.split("\n")[currentLine - 1] ?? "";
+    const raw = textOf(source.split("\n")[currentLine - 1] ?? "", currentSpan);
     const full = describeLine(raw, aliases);
     if (full === null || !fieldsNameRegisters) return full === null ? null : { full, shown: full };
     const constants = Object.fromEntries(Object.entries(aliases).filter(([, value]) => !REGISTER_RE.test(value)));
     return { full, shown: describeLine(raw, constants) ?? full };
-  }, [source, currentLine, aliases, fieldsNameRegisters]);
+  }, [source, currentLine, currentSpan, aliases, fieldsNameRegisters]);
 
   return (
     <div
@@ -106,7 +110,7 @@ export function DecodeStrip({
       ) : decoded ? (
         // Keyed by the encoding so each step re-latches the field row.
         <div
-          key={`${encodingHex}-${currentLine}`}
+          key={`${encodingHex}-${currentLine}-${currentSpan?.[0]}`}
           className="flex w-full overflow-x-auto"
           role="img"
           aria-label={`instruction encoding ${encodingHex ?? ""}`}
@@ -173,7 +177,7 @@ export function DecodeStrip({
         // Keyed by the line so each step replays the flash a written register
         // gets. inline-block so the flash measures this box, not the line box.
         <span
-          key={currentLine}
+          key={`${currentLine}-${currentSpan?.[0]}`}
           className="anim-reg-flash -mx-1 inline-block rounded-[var(--radius-control)] px-1 font-mono text-[13px] leading-[1.6] text-[var(--text-primary)] break-words"
         >
           {gloss.shown === gloss.full ? (

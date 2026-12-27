@@ -7,8 +7,10 @@
 //! knows keeps working. `ldr xN, =expr` is handled here because that
 //! encoder does not accept `=` in an operand.
 
-use std::cell::RefCell;
+use std::borrow::Cow;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{hash_map::Entry, HashMap, HashSet};
+use std::ops::Range;
 
 use crate::assembler::{self, Named};
 use crate::cpu::{CODE_BASE, HOST_STUB_BASE, SECTION_WINDOW};
@@ -17,9 +19,12 @@ use crate::frontend::directives::{is_cut, is_fill, not_in_bss, wider, Sizing, NO
 use crate::frontend::expr::{evaluate, evaluate_placed, is_object, no_arithmetic, right_operand, Placed};
 use crate::frontend::lexer::{lex, parse_char_literal, Token, TokenKind};
 use crate::frontend::linker::encode_ldr_literal;
+use crate::frontend::lint::split_functions;
+use crate::frontend::m4::{self, Expanded};
 use crate::frontend::names::{name_of, Fault, Names, Place};
-use crate::frontend::parser::parse;
+use crate::frontend::parser::parse_program;
 use crate::frontend::sections::{align_padding, Common, Item, Program, SectionKind, SymbolValue};
+use crate::frontend::statements::{contradictions, settle, Given, Meaning, Refusals, Semicolon, Settled};
 use crate::hosted::HostTable;
 use crate::layout::HOST_STUB_WINDOW;
 
@@ -59,15 +64,55 @@ pub struct LinkedImage {
     /// wrote land in `writes`; the loader has the rest read as zeros, the
     /// way Linux maps a whole `.bss`.
     pub data_spans: Vec<(u64, u64)>,
+    /// Where the instruction at each address stands on its editor line, in
+    /// bytes: only for a line that holds several statements.
+    pub on_the_line: Vec<(u64, Range<usize>)>,
+    /// The names that start a function, as the lint reads them, in their order.
+    pub functions: Vec<String>,
+}
+
+impl LinkedImage {
+    /// The text of the instruction at `pc` on `line`, its editor line.
+    pub fn statement<'a>(&self, pc: u64, line: &'a str) -> &'a str {
+        let place = self.on_the_line.binary_search_by_key(&pc, |(at, _)| *at).ok();
+        place.and_then(|i| line.get(self.on_the_line[i].1.clone())).unwrap_or(line)
+    }
+}
+
+/// A program read and built.
+pub struct Built {
+    pub image: Result<LinkedImage, EmuError>,
+    pub semicolons: Vec<Semicolon>,
+    /// What m4 wrote, a line for each statement and without the comments.
+    pub program: Expanded,
 }
 
 pub fn assemble_hosted(source: &str, host: &HostTable) -> Result<LinkedImage, EmuError> {
-    let prog = parse(source)?;
-    let mut image = link(&prog, host).map_err(|e| e.in_the_editor(&prog.editor_lines))?;
-    for (_, line) in &mut image.line_map {
-        *line = editor_line(&prog.editor_lines, *line as usize) as u32;
-    }
-    Ok(image)
+    build_hosted(source, host)?.image
+}
+
+/// `assemble_hosted`, and what became of the text after each `;`. m4's refusal
+/// leaves nothing to tell.
+pub fn build_hosted(source: &str, host: &HostTable) -> Result<Built, EmuError> {
+    let mut image = None;
+    let settled = settle(m4::expand(source)?, source, &mut |program| {
+        image = Some(link(&parse_program(program)?, host)?);
+        Ok(())
+    });
+    let Settled { program, places, semicolons, refusal } = settled;
+    let image = refusal.map_or(Ok(()), Err).map(|()| {
+        let mut image = image.expect("a program refused for no line is built");
+        for (pc, line) in &mut image.line_map {
+            let row = *line as usize;
+            *line = editor_line(&program.line_map, row) as u32;
+            if let Some(place) = places.get(row - 1).cloned().flatten() {
+                image.on_the_line.push((*pc, place));
+            }
+        }
+        image.functions = split_functions(&program).into_iter().map(|function| function.name).collect();
+        image
+    });
+    Ok(Built { image, semicolons, program })
 }
 
 /// What `gcc -c` makes of a source.
@@ -98,13 +143,31 @@ const LENT: usize = 16;
 /// Assemble one file and link nothing: every name it leaves to the linker, or
 /// the assembler's own error.
 pub fn compile(source: &str, host: &HostTable) -> Result<Object, EmuError> {
-    let mut text = source.to_string();
+    build_object(source, host)?.0
+}
+
+/// `compile`, and what became of the text after each `;`. One that lacks a name
+/// is a statement as far as this file goes.
+pub fn build_object(source: &str, host: &HostTable) -> Result<(Result<Object, EmuError>, Vec<Semicolon>), EmuError> {
+    let mut object = Object::default();
+    let settled = settle(m4::expand(source)?, source, &mut |program| {
+        object = make_object(program, host)?;
+        Ok(())
+    });
+    for (_, line) in &mut object.needs {
+        *line = editor_line(&settled.program.line_map, *line);
+    }
+    Ok((settled.refusal.map_or(Ok(object), Err), settled.semicolons))
+}
+
+fn make_object(program: &Expanded, host: &HostTable) -> Result<Object, Refusals> {
+    let mut program = Cow::Borrowed(program);
     let mut made_of: Vec<(String, usize)> = Vec::new();
     // The names in `made_of`, and then in `needs`, to list each once.
     let mut names: HashSet<String> = HashSet::new();
     let mut lent = Vec::new();
     loop {
-        let prog = parse(&text)?;
+        let prog = parse_program(&program)?;
         let left = Left { lent: std::mem::take(&mut lent), ..Left::default() };
         let compiled = lay_out(&prog, host, Some(&left)).and_then(|mut layout| {
             emit(&prog, &mut layout)?;
@@ -114,32 +177,28 @@ pub fn compile(source: &str, host: &HostTable) -> Result<Object, EmuError> {
         // is a label in a file of its own, as it may be one in another file.
         let found = left.made_of.take();
         if made_of.is_empty() && !found.is_empty() {
-            text.push_str("\n# 1 \"\"\n");
+            let program = program.to_mut();
+            program.file_starts.push(program.text.split('\n').count() + 1);
             for (name, _) in &found {
                 if names.insert(name.clone()) {
-                    text.push_str(&format!("{name}: .skip {LENT}\n"));
+                    program.text.push_str(&format!("\n{name}: .skip {LENT}"));
                     lent.push(name.clone());
                 }
             }
             made_of = found;
             continue;
         }
-        let mut offers = compiled
-            .map_err(|e| {
-                // What is wrong with the label is not what is wrong with the line.
-                let line = e.clone().into_line_and_message().0;
-                let missing = made_of.iter().find(|(_, at)| Some(*at) == line);
-                missing.map_or(e, |(name, at)| no_value((*at, Fault::Undefined(name.clone()))))
-            })
-            .map_err(|e| e.in_the_editor(&prog.editor_lines))?;
+        // What is wrong with the label is not what is wrong with the line.
+        let of_the_line = |e: EmuError| {
+            let missing = made_of.iter().find(|(_, at)| Some(*at) == e.line());
+            missing.map_or(e, |(name, at)| no_value((*at, Fault::Undefined(name.clone()))))
+        };
+        let mut offers = compiled.map_err(|Refusals(refusals)| Refusals(refusals.into_iter().map(of_the_line).collect()))?;
         offers.retain(|name| !names.contains(name));
         names.clear();
         let mut needs = left.asked.take();
         needs.append(&mut made_of);
-        needs.retain_mut(|(name, line)| {
-            *line = editor_line(&prog.editor_lines, *line);
-            names.insert(name.clone())
-        });
+        needs.retain(|(name, _)| names.insert(name.clone()));
         return Ok(Object { needs, offers });
     }
 }
@@ -155,7 +214,10 @@ fn offers(prog: &Program, layout: &Layout) -> Vec<String> {
     names
 }
 
-fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
+/// Link a parsed program. With something after a `;` in it, a pass refuses all
+/// the lines it can tell, so that they go together (`statements`), and else
+/// the first one ends it.
+fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, Refusals> {
     let mut layout = lay_out(prog, host, None)?;
     let (pool, emission) = emit(prog, &mut layout)?;
     // A program with no instructions would assemble and then die on step 1
@@ -167,7 +229,8 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
                       missing .text swallowed your code, put it back under \
                       `.text`"
                 .into(),
-        });
+        }
+        .into());
     }
     let entry_point = resolve_entry_point(prog, &layout)?;
 
@@ -185,10 +248,12 @@ fn link(prog: &Program, host: &HostTable) -> Result<LinkedImage, EmuError> {
         trampoline_base: if pool.trampolines.is_empty() { 0 } else { pool.tramp_base },
         trampoline_names: pool.trampolines,
         data_spans: emission.data_spans,
+        on_the_line: Vec::new(),
+        functions: Vec::new(),
     })
 }
 
-fn emit(prog: &Program, layout: &mut Layout) -> Result<(Pool, Emission), EmuError> {
+fn emit(prog: &Program, layout: &mut Layout) -> Result<(Pool, Emission), Refusals> {
     let pool = size_literal_pool(prog, layout)?;
     let emission = emit_image(prog, layout, &pool)?;
     Ok((pool, emission))
@@ -196,7 +261,8 @@ fn emit(prog: &Program, layout: &mut Layout) -> Result<(Pool, Emission), EmuErro
 
 /// Give every label its place and every name its value. An object file being
 /// made notes what it leaves to the linker in `left`.
-fn lay_out<'a>(prog: &'a Program, host: &HostTable, left: Option<&'a Left>) -> Result<Layout<'a>, EmuError> {
+fn lay_out<'a>(prog: &'a Program, host: &HostTable, left: Option<&'a Left>) -> Result<Layout<'a>, Refusals> {
+    check_meanings(prog)?;
     // A `.skip N` with `N = 8` further down has no size until the walk is
     // over, so the next walk takes the sizes this one ended with, as GAS goes
     // round until no address moves.
@@ -207,23 +273,51 @@ fn lay_out<'a>(prog: &'a Program, host: &HostTable, left: Option<&'a Left>) -> R
         layout.left = left;
         seed_host_names(&mut layout, host);
         layout.finish_names();
-        let settled = layout.settle().or_else(|e| layout.check_names(prog).and(Err(e)))?;
+        let settled = layout.settle().or_else(|e| layout.check_names(prog).and(Err(e.into())))?;
         if settled == sizes {
             break layout;
         }
         walks += 1;
         if walks == MAX_WALKS {
-            return Err(err(
-                layout.waiting.first().map_or(0, |waiting| waiting.line),
-                "Infinite loop encountered whilst attempting to compute the addresses of symbols\n\
-                 this size counts bytes that the line itself moves: write the number",
-            ));
+            let moves = |waiting: &&Waiting| prog.tails.is_empty() || settled.get(&waiting.at) != sizes.get(&waiting.at);
+            let mut lines: Vec<usize> = layout.waiting.iter().filter(moves).map(|waiting| waiting.line).collect();
+            if lines.is_empty() {
+                lines.push(0);
+            }
+            let words = "Infinite loop encountered whilst attempting to compute the addresses of symbols\n\
+                         this size counts bytes that the line itself moves: write the number";
+            return Err(Refusals(lines.into_iter().map(|line| err(line, words)).collect()));
         }
         sizes = settled;
     };
     layout.check_names(prog)?;
     layout.finish_fills()?;
     Ok(layout)
+}
+
+/// Refuse the texts after a `;` that give a name another meaning than another
+/// line does, as `statements` has the rule. The walk refuses first statements.
+fn check_meanings(prog: &Program) -> Result<(), Refusals> {
+    if prog.tails.is_empty() {
+        return Ok(());
+    }
+    let mut given = Vec::new();
+    for section in &prog.sections {
+        // How many lines that take room stand above tells two places apart.
+        let mut above = (section.kind as u64) << 32;
+        for item in &section.items {
+            let (name, meaning, line) = match item {
+                Item::Label { name, original_line } => (name, Meaning::Label(above), *original_line),
+                Item::SymbolAssignment { name, original_line, .. } => (name, Meaning::Number, *original_line),
+                _ => {
+                    above += 1;
+                    continue;
+                }
+            };
+            given.push(Given { name, meaning, line });
+        }
+    }
+    contradictions(&prog.tails, &given)
 }
 
 /// How often the layout is walked for sizes that wait on names from further
@@ -311,6 +405,9 @@ struct Layout<'a> {
     sizes: [u64; 4],
     /// For a message that names a second line.
     editor_lines: &'a [usize],
+    tails: &'a [bool],
+    /// What the pass under way has refused so far.
+    refused: Vec<EmuError>,
     /// Where an object file being made notes the names it lacks.
     left: Option<&'a Left>,
 }
@@ -387,7 +484,9 @@ impl<'a> Layout<'a> {
 
     /// The value of a slot of `width` bytes at `here`, from what the line read.
     fn slot_value(&self, read: Placed, here: Placed, width: usize, line: usize) -> Result<i64, EmuError> {
-        let (value, start) = self.names.in_data(read, here, line).map_err(no_linked_value)?;
+        // The fault can be of an older line, which only this one reads.
+        let own = |(set, fault)| no_linked_value((if self.is_tail(line) { line } else { set }, fault));
+        let (value, start) = self.names.in_data(read, here, line).map_err(own)?;
         if start > 0 && width < 4 || start != 0 && width == 1 {
             return Err(address_too_wide(width, line));
         }
@@ -422,29 +521,43 @@ impl<'a> Layout<'a> {
         }
     }
 
-    /// Refuse the program for the first name with no value. A size that is
-    /// not settled yet can make a divisor 0, so this comes after them all.
-    fn check_names(&self, prog: &Program) -> Result<(), EmuError> {
+    /// Refuse the program for the names with no value. A size that is not
+    /// settled yet can make a divisor 0, so this comes after them all.
+    fn check_names(&self, prog: &Program) -> Result<(), Refusals> {
         if let Some(left) = self.left {
-            left.made_of.borrow_mut().extend(self.names.last_faults().filter_map(|(line, fault)| match fault {
-                Fault::Undefined(name) => Some((name.clone(), *line)),
-                _ => None,
-            }));
+            left.made_of.borrow_mut().extend(self.names.undefined().map(|(name, line)| (name.clone(), *line)));
         }
-        if let Some(fault) = self.names.first_fault() {
-            return Err(no_value(fault.clone()));
-        }
+        // A name for one that nothing defines is most often a typo (`SIZE =
+        // CUONT`), but not in the note `max = a`.
+        let mut faults = self.names.faults(|line| self.is_tail(line));
         // An older definition with no value counts where a line reads it.
-        if self.names.has_faults() {
+        if faults.is_empty() && self.names.has_faults() {
             for item in prog.sections.iter().flat_map(|section| &section.items) {
                 let Item::Instruction { tokens, original_line } = item else { continue };
-                let mut names = tokens.iter().skip(1).filter_map(name_of);
-                if let Some(fault) = names.find_map(|name| self.names.fault_at(name, *original_line)) {
-                    return Err(no_value(fault.clone()));
+                // The `x0` of an instruction is the register, whatever `x0 = x1` says.
+                let mut names = tokens.iter().skip(1).filter_map(name_of).filter(|name| !is_register_or_shift_keyword(name));
+                if let Some((set, fault)) = names.find_map(|name| self.names.fault_at(name, *original_line)) {
+                    faults.push((if self.is_tail(*original_line) { *original_line } else { *set }, fault.clone()));
+                    if self.tails.is_empty() {
+                        break;
+                    }
                 }
             }
         }
-        Ok(())
+        let Some(first) = (0..faults.len()).min_by_key(|&at| faults[at].0) else { return Ok(()) };
+        faults.swap(0, first);
+        Err(Refusals(faults.into_iter().map(no_value).collect()))
+    }
+
+    /// Refuse a line, which ends a program with nothing after a `;`. In any
+    /// other the pass goes on to tell the rest of them.
+    fn refuse(&mut self, refusal: EmuError) -> Result<(), Refusals> {
+        self.refused.push(refusal);
+        if self.tails.is_empty() { self.end_pass() } else { Ok(()) }
+    }
+
+    fn end_pass(&mut self) -> Result<(), Refusals> {
+        if self.refused.is_empty() { Ok(()) } else { Err(Refusals(std::mem::take(&mut self.refused))) }
     }
 
     /// The bytes that wait for their value: GAS writes each as `.byte` would.
@@ -477,6 +590,20 @@ impl<'a> Layout<'a> {
         Ok(sizes)
     }
 
+    /// Of two lines that cannot both have a name, the one to refuse: what
+    /// stands after a `;` gives way, and else the later one.
+    fn one_too_many(&self, line: usize, other: usize) -> usize {
+        match (self.is_tail(line), self.is_tail(other)) {
+            (true, false) => line,
+            (false, true) => other,
+            _ => line.max(other),
+        }
+    }
+
+    fn is_tail(&self, line: usize) -> bool {
+        self.tails.get(line.wrapping_sub(1)) == Some(&true)
+    }
+
     /// Give a name an address. A name has one in the whole program, and GAS
     /// takes it twice in one place.
     fn define(&mut self, name: &str, place: Place, line: usize) -> Result<(), EmuError> {
@@ -485,7 +612,7 @@ impl<'a> Layout<'a> {
         }
         if let Some(&other) = self.label_lines.get(name) {
             let first = editor_line(self.editor_lines, line.min(other));
-            return Err(assembler::defined_twice(line.max(other), name, first));
+            return Err(assembler::defined_twice(self.one_too_many(line, other), name, first));
         }
         if self.names.sets(name) {
             return Err(label_and_equate(name, line));
@@ -672,7 +799,7 @@ struct Emission {
 /// expr` with the address it sits at, so `. - msg - 1` means that spot. What
 /// a sized line comes to is kept so pass 2 walks the same layout. `sizes` has
 /// the operands that an earlier walk could not read yet.
-fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>, EmuError> {
+fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>, Refusals> {
     let items = SectionKind::ALL.map(|kind| prog.section(kind).map_or(&[][..], |section| &section.items));
     let mut each = items.map(|items| items.iter());
     let sets = prog.order.iter().filter_map(|&(section, line)| match each[section as usize].next()? {
@@ -680,8 +807,10 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
         _ => None,
     });
     let names = Names::new(sets, &prog.file_starts);
-    let mut layout = Layout { names, editor_lines: &prog.editor_lines, ..Layout::default() };
+    let mut layout = Layout { names, editor_lines: &prog.editor_lines, tails: &prog.tails, ..Layout::default() };
     let mut next = [0; 4];
+    // The line that took .text off a multiple of 4.
+    let mut off_four = 0;
     let mut commons = prog.commons.iter().peekable();
     // Whether the last thing in .text is data, for which GAS has code start
     // on a stretch of its own.
@@ -725,7 +854,8 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                                 line,
                                 "unsupported variable size or fill value\nthe size or the byte to fill with has to be \
                                  a number the lines above give: set its name above, as in `SIZE = 8`",
-                            ))
+                            )
+                            .into())
                         }
                         size => size.flatten(),
                     };
@@ -774,7 +904,7 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
             Item::AlignToBytes { bytes, max_skip, .. } => align_padding(offset, *bytes, *max_skip),
             Item::SymbolAssignment { name, body, .. } => {
                 if layout.label_lines.contains_key(name) {
-                    return Err(label_and_equate(name, line));
+                    return Err(label_and_equate(name, line).into());
                 }
                 let tokens = lex(body, line)?;
                 let Layout { names, labels, .. } = &mut layout;
@@ -794,15 +924,16 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
                 // it here, where the line is known, instead of letting
                 // the linker blame an internal literal-pool offset.
                 if section == SectionKind::Text && !offset.is_multiple_of(4) {
-                    return Err(err(
-                        line,
+                    // A text after a `;` that did this gives way to the instruction.
+                    layout.refuse(err(
+                        if layout.is_tail(off_four) { off_four } else { line },
                         &format!(
                             "this instruction lands at a misaligned address: {} byte(s) of \
                              data sit in .text above it. Move the data under `.data` or \
                              `.section .rodata`, or add `.balign 4` between the data and the code",
                             offset % 4
                         ),
-                    ));
+                    ))?;
                 }
                 // The `ldr reg, label` literal load lowers to two
                 // words (pass 2); every walk must agree on the size
@@ -822,6 +953,9 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
         };
         let end = offset.saturating_add(bytes);
         layout.sizes[at] = end;
+        if section == SectionKind::Text && offset.is_multiple_of(4) {
+            off_four = line;
+        }
         layout.check_window(section, line)?;
         match item {
             _ if prog.parts[at].contains(&key.1) => layout.names.start_part(base as i64, end as i64),
@@ -843,6 +977,7 @@ fn collect_and_place<'a>(prog: &'a Program, sizes: &Sizes) -> Result<Layout<'a>,
         layout.size_common(common)?;
     }
     layout.place_commons(prog)?;
+    layout.end_pass()?;
     Ok(layout)
 }
 
@@ -859,7 +994,7 @@ fn widened(item: &Item, sizes: &Sizes, at: &(SectionKind, usize)) -> Option<u64>
 /// cannot reach the 0xFFFF_0000 host-stub range. Loads with one text and one
 /// value share a slot. The text alone would not do: `. + 8` differs from line
 /// to line, and so does a name that is set again.
-fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuError> {
+fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, Refusals> {
     let mut shared: HashMap<(String, u64), u64> = HashMap::new();
     let mut slots: Vec<u64> = Vec::new();
     let mut pool_values: Vec<u64> = Vec::new();
@@ -873,48 +1008,29 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
     };
     let mut host_trampolines: Vec<String> = Vec::new();
     let mut host_trampoline_set: HashMap<String, ()> = HashMap::new();
-    let mut text_pcs = layout.text_instr_pcs.iter();
+    let mut text_pcs = std::mem::take(&mut layout.text_instr_pcs).into_iter();
     for section in &prog.sections {
         if section.kind != SectionKind::Text {
             continue;
         }
         for item in &section.items {
             if let Item::Instruction { tokens, original_line } = item {
-                let pc = *text_pcs
+                let pc = text_pcs
                     .next()
                     .expect("pass 1a records one pc per .text instruction");
-                if let Some((operand, dest)) = extract_ldr_eq_operand(tokens) {
-                    if dest.fp && !is_literal(operand, pc, layout, *original_line) {
-                        return Err(no_literal(prog, tokens, *original_line));
+                match pool_load(prog, layout, tokens, pc, *original_line) {
+                    Err(refusal) => layout.refuse(refusal)?,
+                    Ok(Some((text, value, label))) => {
+                        let (slot, first) = slot_of(text, value);
+                        slots.push(slot);
+                        // shortcut: a load whose label an `ldr xN, =label` above names is looked at only after a `;`,
+                        // and ld refuses it too; look at each one when the programs that do this have a `.balign`.
+                        let looked_at = first || layout.is_tail(*original_line);
+                        if let Err(refusal) = off_a_word(label.filter(|_| looked_at), *original_line) {
+                            layout.refuse(refusal)?;
+                        }
                     }
-                    layout
-                        .no_zero_below(tokens, *original_line)
-                        .map_err(|_| no_literal(prog, tokens, *original_line))?;
-                    let value = evaluate_linked(operand, layout, pc, *original_line).or_else(|e| layout.or_left(e))? as u64;
-                    slots.push(slot_of(stringify_tokens(operand), value).0);
-                    continue;
-                }
-                if let Some((_, _, text)) = extract_ldr_label_load(tokens, prog) {
-                    layout.no_zero_below(tokens, *original_line)?;
-                    // The label's address goes into the pool like an
-                    // `ldr xN, =label` constant would; the two forms
-                    // share a slot when both appear.
-                    if let Some(name) = layout.unknown(&tokens[3..], *original_line) {
-                        layout.or_left(assembler::undefined_label(*original_line, &name))?;
-                        slots.push(slot_of(text, 0).0);
-                        continue;
-                    }
-                    // For its refusals: no linker can double an address.
-                    let placed = try_evaluate_operand(&text, pc, layout, *original_line)?;
-                    let value = evaluate_linked(&tokens[3..], layout, pc, *original_line)? as u64;
-                    let (slot, first) = slot_of(text, value);
-                    // shortcut: a load whose label an `ldr xN, =label` above names is not looked at, and ld
-                    // refuses it too; look at each one when the programs that do this have a `.balign`.
-                    if first {
-                        off_a_word(placed, *original_line)?;
-                    }
-                    slots.push(slot);
-                    continue;
+                    Ok(None) => {}
                 }
                 if let Some(target) = extract_call_target(tokens, true) {
                     if let Some(addr) = layout.symbols.get(&target) {
@@ -929,6 +1045,8 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
             }
         }
     }
+
+    layout.end_pass()?;
 
     // Each trampoline is `LDR X16, <pool slot>; BR X16`, 8 bytes, placed
     // between .text and the pool so both the BL and the LDR reach. `+ 8`
@@ -966,7 +1084,8 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
                  constants and libc calls",
                 image_end - CODE_BASE
             ),
-        });
+        }
+        .into());
     }
 
     Ok(Pool {
@@ -978,6 +1097,37 @@ fn size_literal_pool(prog: &Program, layout: &mut Layout) -> Result<Pool, EmuErr
         tramp_base,
         base: pool_base,
     })
+}
+
+/// What an instruction loads from the pool, if it does: the text and the value
+/// its slot goes by, and for `ldr xN, label` where the label is.
+fn pool_load(
+    prog: &Program,
+    layout: &Layout,
+    tokens: &[Token],
+    pc: u64,
+    line: usize,
+) -> Result<Option<(String, u64, Option<Placed>)>, EmuError> {
+    if let Some((operand, dest)) = extract_ldr_eq_operand(tokens) {
+        if dest.fp && !is_literal(operand, pc, layout, line) {
+            return Err(no_literal(prog, tokens, line));
+        }
+        layout.no_zero_below(tokens, line).map_err(|_| no_literal(prog, tokens, line))?;
+        let value = evaluate_linked(operand, layout, pc, line).or_else(|e| layout.or_left(e))? as u64;
+        return Ok(Some((stringify_tokens(operand), value, None)));
+    }
+    let Some((_, _, text)) = extract_ldr_label_load(tokens, prog) else { return Ok(None) };
+    layout.no_zero_below(tokens, line)?;
+    // The label's address goes into the pool like an `ldr xN, =label`
+    // constant would; the two forms share a slot when both appear.
+    if let Some(name) = layout.unknown(&tokens[3..], line) {
+        layout.or_left(assembler::undefined_label(line, &name))?;
+        return Ok(Some((text, 0, None)));
+    }
+    // For its refusals: no linker can double an address.
+    let placed = try_evaluate_operand(&text, pc, layout, line)?;
+    let value = evaluate_linked(&tokens[3..], layout, pc, line)? as u64;
+    Ok(Some((text, value, placed)))
 }
 
 /// An address needs more room than a `.byte` or a `.hword` has.
@@ -1004,17 +1154,10 @@ fn too_large(value: i64, width: usize, line: usize) -> EmuError {
 }
 
 /// Pass 2: emit bytes for every section, then the literal pool.
-fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, EmuError> {
+fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, Refusals> {
     // Name the pieces this pass reads, so the emission below says
-    // `symbols` and `pool_base` the way the passes that produced them do.
-    let symbols = &layout.symbols;
-    let Pool {
-        slots,
-        values: pool_values,
-        tramp_slots,
-        tramp_addr,
-        ..
-    } = pool;
+    // `pool_base` the way the pass that produced it does.
+    let Pool { slots, values: pool_values, tramp_slots, .. } = pool;
     let tramp_base = pool.tramp_base;
     let pool_base = pool.base;
 
@@ -1024,6 +1167,9 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
     let mut instruction_count: usize = 0;
     let mut data_spans: Vec<(u64, u64)> = Vec::new();
     let expanded_lines: Vec<&str> = prog.expanded_source.lines().collect();
+    let written_lines = OnceCell::new();
+    // Each with whether it is only for code outside of .text.
+    let mut refusals = Vec::new();
 
     for section in &prog.sections {
         let base = section.kind.default_base();
@@ -1075,169 +1221,63 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
                         let here = (here as i64, base as i64);
                         let value = match layout.slot_value(*read, here, *width, *original_line) {
                             // No linker puts an address in one byte.
-                            Err(e) if *width > 1 => {
-                                let zero = layout.or_left(e)?;
-                                if !layout.names.can_link(*read, here, *original_line) {
-                                    let what = crate::frontend::parser::stringify_tokens_space(&exprs[i]);
-                                    let advice = "the linker adds a number to a name of another file, or takes a label of the line's own section away";
-                                    return Err(err(*original_line, &format!("can't resolve {what}\n{advice}")));
+                            Err(e) if *width > 1 => layout.or_left(e).and_then(|zero| {
+                                if layout.names.can_link(*read, here, *original_line) {
+                                    return Ok(zero);
                                 }
-                                zero
+                                let what = crate::frontend::parser::stringify_tokens_space(&exprs[i]);
+                                let advice = "the linker adds a number to a name of another file, or takes a label of the line's own section away";
+                                Err(err(*original_line, &format!("can't resolve {what}\n{advice}")))
+                            }),
+                            Ok(value) if section.kind == SectionKind::Bss && value != 0 => Err(not_in_bss(NON_ZERO_IN_BSS, *original_line)),
+                            value => value,
+                        };
+                        let value = match value {
+                            Err(refusal) if !prog.tails.is_empty() => {
+                                refusals.push((false, refusal));
+                                0
                             }
                             value => value?,
                         };
-                        if section.kind == SectionKind::Bss && value != 0 {
-                            return Err(not_in_bss(NON_ZERO_IN_BSS, *original_line));
-                        }
                         bytes.extend_from_slice(&value.to_le_bytes()[..*width]);
                     }
                     writes.push((base + offset, bytes));
                     offset += (exprs.len() * width) as u64;
                 }
                 Item::Instruction { tokens, original_line } => {
-                    // Pass 1d only scans .text, so code elsewhere has no pool
-                    // slot or trampoline (`ldr xN, =sym` would panic, `bl
-                    // printf` would branch to garbage). The course toolchain
-                    // faults at run time; here we say so while the line is known.
-                    if section.kind != SectionKind::Text {
-                        assembler::check_mnemonic(&written_line(prog, tokens), *original_line)?;
-                        return Err(EmuError::AssemblyError {
-                            line: *original_line,
-                            message: format!(
-                                "this instruction is under `{}`, where the data goes: `.text` goes on a line above the \
-                                 first instruction",
-                                section.kind.name()
-                            ),
-                        });
-                    }
                     let pc = base + offset;
-                    if let Some((load, reg, _)) = extract_ldr_label_load(tokens, prog) {
-                        // GAS encodes `ldr reg, label` as one LDR (literal),
-                        // which works on the servers because ld packs the
-                        // sections a few KB apart. Here .data and .bss sit
-                        // 2-3 MiB from .text, past its 1 MiB reach, so it
-                        // becomes two words: load the label's address from
-                        // the literal pool, then load through it. X/W
-                        // destinations hold the address themselves; xzr and
-                        // the s/d forms borrow x16, as the libc trampolines do.
-                        let addr_reg: u8 = match parse_ldr_dest(&reg) {
-                            Some(LdrDest { idx, fp: false, .. }) if idx < 31 => idx,
-                            _ => 16,
-                        };
-                        let slot_addr = pool_base + slots.next().expect("the pool has a slot for each load");
-                        let word1 =
-                            encode_ldr_literal(true, addr_reg, slot_addr as i64 - pc as i64)?;
-                        let word2 = assembler::encode_line_absolute(
-                            &format!("{load} {reg}, [x{addr_reg}]"),
-                            pc + 4,
-                            symbols,
-                            *original_line,
-                        )?;
-                        writes.push((pc, word1.to_le_bytes().to_vec()));
-                        writes.push((pc + 4, word2.to_le_bytes().to_vec()));
-                        line_map.push((pc, *original_line as u32));
-                        line_map.push((pc + 4, *original_line as u32));
-                        offset += 8;
-                        instruction_count += 2;
-                        continue;
-                    }
-                    let encoded = || -> Result<u32, EmuError> {
-                        // Rewrite `bl <hostname>` to hop through the
-                        // trampoline so the out-of-range synthetic host
-                        // address becomes reachable. Operating on the
-                        // tokens directly handles tab whitespace and
-                        // trailing token noise.
-                        let mut tokens_owned = tokens.clone();
-                        let redirected =
-                            redirect_bl_to_trampoline_tokens(&mut tokens_owned, tramp_addr);
-                        let raw = expanded_lines
-                            .get(*original_line - 1)
-                            .copied()
-                            .unwrap_or("");
-                        let stripped = strip_leading_labels(raw);
-                        if stripped.is_empty() {
-                            return Err(EmuError::AssemblyError {
-                                line: *original_line,
-                                message: "nothing to assemble on this line: a \
-                                          label needs a `:` after it, and an \
-                                          instruction needs a mnemonic"
-                                    .into(),
-                            });
+                    let encoded = encode(prog, layout, pool, section.kind, (&expanded_lines, &written_lines), &mut slots, (tokens, *original_line, pc));
+                    let (word, second) = match encoded.or_else(|e| layout.or_left(e).map(|zero| (zero as u32, None))) {
+                        Err(refusal) if !prog.tails.is_empty() => {
+                            refusals.push((section.kind != SectionKind::Text, refusal));
+                            (0, extract_ldr_label_load(tokens, prog).map(|_| 0))
                         }
-                        let encode = |line: &str| {
-                            assembler::encode_line_absolute(line, pc, symbols, *original_line)
-                        };
-                        let as_written = |e: EmuError, encoded: &str| {
-                            assembler::quote_as_written(e, encoded, &stripped, &written_line(prog, tokens))
-                        };
-                        // Resolve aliases and constant expressions into
-                        // plain numeric literals so the legacy encoder
-                        // sees `[sp, -32]!` instead of `[sp, alloc]!`.
-                        let line_text = if let Some(name) =
-                            extract_bl_target(&tokens_owned)
-                                .filter(|name| tokens_owned.len() == 2 && !layout.names.sets(name))
-                        {
-                            // Token redirect already produced the final
-                            // mnemonic+target; bypass the string path so
-                            // tab-separated lines reach the encoder
-                            // correctly.
-                            format!("bl {name}")
-                        } else if let Some(name) =
-                            extract_call_target(&tokens_owned, true)
-                                .filter(|_| redirected && tokens_owned.len() == 2)
-                        {
-                            // A tail call into libc: the same hop through
-                            // the trampoline, with no return address set.
-                            format!("b {name}")
-                        } else {
-                            // `.` inside an instruction immediate folds
-                            // section-relative, exactly like a label: GAS
-                            // gives `add x1, x1, . - main` the distance 8,
-                            // not an absolute address. Instructions only
-                            // exist in .text, so the section offset is
-                            // pc - CODE_BASE.
-                            assembler::check_line(
-                                &stripped,
-                                &|operand| named_operand(operand, prog, layout, pc, *original_line),
-                                *original_line,
-                            )
-                            .map_err(|e| as_written(e, &stripped))?;
-                            layout.no_zero_below(tokens, *original_line)?;
-                            // GAS looks the instruction up before it reads
-                            // what follows.
-                            lower_operands(&stripped, pc, layout, *original_line).map_err(|e| {
-                                assembler::check_mnemonic(&stripped, *original_line).err().unwrap_or(e)
-                            })?
-                        };
-                        encode(&line_text)
-                            .or_else(|e| match address_as_zero(&line_text, tokens, layout, *original_line) {
-                                Some(line) => encode(&line),
-                                None => Err(e),
-                            })
-                            .map_err(|e| as_written(e, &line_text))
+                        encoded => encoded?,
                     };
-                    let word = if let Some((_, dest)) = extract_ldr_eq_operand(tokens) {
-                        let slot_addr = pool_base + slots.next().expect("the pool has a slot for each load");
-                        let byte_offset = slot_addr as i64 - pc as i64;
-                        let v = if dest.fp { 1 << 26 } else { 0 };
-                        encode_ldr_literal(dest.opc == 1, dest.idx, byte_offset)? | v
-                    } else {
-                        encoded().or_else(|e| layout.or_left(e).map(|zero| zero as u32))?
-                    };
-                    writes.push((pc, word.to_le_bytes().to_vec()));
                     // Record the authoritative pc -> line entry for
-                    // every instruction (all are .text by the guard above);
+                    // every instruction (all are .text, as `encode` sees to);
                     // trampolines and the literal pool are emitted
                     // separately below and intentionally get no entries.
-                    line_map.push((pc, *original_line as u32));
-                    offset += 4;
-                    instruction_count += 1;
+                    for word in [Some(word), second].into_iter().flatten() {
+                        writes.push((base + offset, word.to_le_bytes().to_vec()));
+                        line_map.push((base + offset, *original_line as u32));
+                        offset += 4;
+                        instruction_count += 1;
+                    }
                 }
             }
         }
         if section.kind != SectionKind::Text {
             data_spans.push((base, base + layout.sizes[section.kind as usize]));
         }
+    }
+
+    if !refusals.is_empty() {
+        // GAS takes that code, and a text that is refused here may have brought the `.data` above it.
+        if refusals.iter().any(|(outside, refusal)| !outside && refusal.line().is_some_and(|line| layout.is_tail(line))) {
+            refusals.retain(|(outside, _)| !outside);
+        }
+        return Err(Refusals(refusals.into_iter().map(|(_, refusal)| refusal).collect()));
     }
 
     // Emit host-call trampolines. Each is `LDR X16, <pool slot>; BR X16`
@@ -1266,6 +1306,134 @@ fn emit_image(prog: &Program, layout: &Layout, pool: &Pool) -> Result<Emission, 
         instruction_count,
         data_spans,
     })
+}
+
+/// The word of an instruction, and the second one of a load from a label.
+/// `lines` are the program's, `written` the same before their constants were
+/// folded, split only for a refusal, and `slots` the literal pool's for the
+/// loads still to come.
+fn encode<'a>(
+    prog: &'a Program,
+    layout: &Layout,
+    pool: &Pool,
+    section: SectionKind,
+    (lines, written): (&[&str], &OnceCell<Vec<&'a str>>),
+    slots: &mut impl Iterator<Item = &'a u64>,
+    (tokens, line, pc): (&[Token], usize, u64),
+) -> Result<(u32, Option<u32>), EmuError> {
+    // Pass 1d only scans .text, so code elsewhere has no pool
+    // slot or trampoline (`ldr xN, =sym` would panic, `bl
+    // printf` would branch to garbage). The course toolchain
+    // faults at run time; here we say so while the line is known.
+    let quoted = || written_line(written.get_or_init(|| prog.written_source.lines().collect()), tokens);
+    if section != SectionKind::Text {
+        assembler::check_mnemonic(&quoted(), line)?;
+        return Err(EmuError::AssemblyError {
+            line,
+            message: format!(
+                "this instruction is under `{}`, where the data goes: `.text` goes on a line above the first instruction",
+                section.name()
+            ),
+        });
+    }
+    if let Some((load, reg, _)) = extract_ldr_label_load(tokens, prog) {
+        // GAS encodes `ldr reg, label` as one LDR (literal),
+        // which works on the servers because ld packs the
+        // sections a few KB apart. Here .data and .bss sit
+        // 2-3 MiB from .text, past its 1 MiB reach, so it
+        // becomes two words: load the label's address from
+        // the literal pool, then load through it. X/W
+        // destinations hold the address themselves; xzr and
+        // the s/d forms borrow x16, as the libc trampolines do.
+        let addr_reg: u8 = match parse_ldr_dest(&reg) {
+            Some(LdrDest { idx, fp: false, .. }) if idx < 31 => idx,
+            _ => 16,
+        };
+        let slot_addr = pool.base + slots.next().expect("the pool has a slot for each load");
+        let word1 =
+            encode_ldr_literal(true, addr_reg, slot_addr as i64 - pc as i64)?;
+        let word2 = assembler::encode_line_absolute(
+            &format!("{load} {reg}, [x{addr_reg}]"),
+            pc + 4,
+            &layout.symbols,
+            line,
+        )?;
+        return Ok((word1, Some(word2)));
+    }
+    let word = if let Some((_, dest)) = extract_ldr_eq_operand(tokens) {
+        let slot_addr = pool.base + slots.next().expect("the pool has a slot for each load");
+        let byte_offset = slot_addr as i64 - pc as i64;
+        let v = if dest.fp { 1 << 26 } else { 0 };
+        encode_ldr_literal(dest.opc == 1, dest.idx, byte_offset)? | v
+    } else {
+        // Rewrite `bl <hostname>` to hop through the
+        // trampoline so the out-of-range synthetic host
+        // address becomes reachable. Operating on the
+        // tokens directly handles tab whitespace and
+        // trailing token noise.
+        let mut tokens_owned = tokens.to_vec();
+        let redirected =
+            redirect_bl_to_trampoline_tokens(&mut tokens_owned, &pool.tramp_addr);
+        let raw = lines.get(line - 1).copied().unwrap_or("");
+        let stripped = strip_leading_labels(raw);
+        if stripped.is_empty() {
+            return Err(EmuError::AssemblyError {
+                line,
+                message: "nothing to assemble on this line: a \
+                          label needs a `:` after it, and an \
+                          instruction needs a mnemonic"
+                    .into(),
+            });
+        }
+        let encode = |text: &str| {
+            assembler::encode_line_absolute(text, pc, &layout.symbols, line)
+        };
+        let as_written = |e: EmuError, encoded: &str| assembler::quote_as_written(e, encoded, &stripped, &quoted());
+        // Resolve aliases and constant expressions into
+        // plain numeric literals so the legacy encoder
+        // sees `[sp, -32]!` instead of `[sp, alloc]!`.
+        let line_text = if let Some(name) =
+            extract_bl_target(&tokens_owned)
+                .filter(|name| tokens_owned.len() == 2 && !layout.names.sets(name))
+        {
+            // Token redirect already produced the final
+            // mnemonic+target; bypass the string path so
+            // tab-separated lines reach the encoder
+            // correctly.
+            format!("bl {name}")
+        } else if let Some(name) =
+            extract_call_target(&tokens_owned, true)
+                .filter(|_| redirected && tokens_owned.len() == 2)
+        {
+            // A tail call into libc: the same hop through
+            // the trampoline, with no return address set.
+            format!("b {name}")
+        } else {
+            // `.` inside an instruction immediate folds
+            // section-relative, exactly like a label: GAS
+            // gives `add x1, x1, . - main` the distance 8,
+            // not an absolute address. Instructions only
+            // exist in .text, so the section offset is
+            // pc - CODE_BASE.
+            assembler::check_line(
+                &stripped,
+                &|operand| named_operand(operand, prog, layout, pc, line),
+                line,
+            )
+            .map_err(|e| as_written(e, &stripped))?;
+            layout.no_zero_below(tokens, line)?;
+            // GAS looks the instruction up before it reads what follows.
+            lower_operands(&stripped, pc, layout, line)
+                .map_err(|e| assembler::check_mnemonic(&stripped, line).err().unwrap_or(e))?
+        };
+        encode(&line_text)
+            .or_else(|e| match address_as_zero(&line_text, tokens, layout, line) {
+                Some(text) => encode(&text),
+                None => Err(e),
+            })
+            .map_err(|e| as_written(e, &line_text))?
+    };
+    Ok((word, None))
 }
 
 /// The first line of what ld prints when gcc's startup code finds no
@@ -1705,12 +1873,12 @@ fn is_literal(tokens: &[Token], pc: u64, layout: &Layout, line: usize) -> bool {
 fn no_literal(prog: &Program, tokens: &[Token], line: usize) -> EmuError {
     let checked = strip_leading_labels(prog.expanded_source.lines().nth(tokens[0].line - 1).unwrap_or(""));
     let e = assembler::no_constant(&checked, line);
-    assembler::quote_as_written(e, &checked, &checked, &written_line(prog, tokens))
+    assembler::quote_as_written(e, &checked, &checked, &written_line(&prog.written_source.lines().collect::<Vec<_>>(), tokens))
 }
 
-/// An instruction as it stands in the source, which GNU as quotes back.
-fn written_line(prog: &Program, tokens: &[Token]) -> String {
-    strip_leading_labels(prog.written_source.lines().nth(tokens[0].line - 1).unwrap_or(""))
+/// An instruction as it stands in the source's lines, which GNU as quotes back.
+fn written_line(written: &[&str], tokens: &[Token]) -> String {
+    strip_leading_labels(written.get(tokens[0].line - 1).copied().unwrap_or(""))
 }
 
 pub(super) fn is_branch_mnemonic(mn: &str) -> bool {
@@ -1944,7 +2112,7 @@ fn is_plain_ident(s: &str) -> bool {
     it.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
 }
 
-fn is_register_or_shift_keyword(s: &str) -> bool {
+pub(super) fn is_register_or_shift_keyword(s: &str) -> bool {
     if assembler::plain_register(s).is_some() {
         return true;
     }
@@ -2094,7 +2262,7 @@ fn err(line: usize, message: &str) -> EmuError {
 /// Remove any leading `ident:` labels from a raw source line, since
 /// `encode_line_absolute` expects just the instruction. Multiple labels
 /// can appear in a row (`fn: main: stp fp, lr, ...`). Also strips `//`
-/// and `;` line comments so the underlying encoder doesn't see them.
+/// line comments so the underlying encoder doesn't see them.
 fn strip_leading_labels(line: &str) -> String {
     let mut s = line.trim_start();
     loop {
@@ -2114,8 +2282,6 @@ fn strip_leading_labels(line: &str) -> String {
         };
         s = rest.trim_start();
     }
-    // Literal-aware: a `;` inside a character or string literal is
-    // content, and cutting there truncated `mov w1, ';'` mid-operand.
     crate::frontend::m4::strip_comment(s).trim().to_string()
 }
 
@@ -2192,7 +2358,7 @@ mod tests {
         // An unconditional cut at the first `;` truncates a
         // character-literal operand mid-quote.
         assert_eq!(strip_leading_labels("mov w3, ';'"), "mov w3, ';'");
-        assert_eq!(strip_leading_labels("here: mov w3, ';' ; a comment"), "mov w3, ';'");
+        assert_eq!(strip_leading_labels("here: mov w3, ';' // a comment"), "mov w3, ';'");
         assert_eq!(strip_leading_labels(".string \"a;b\" // trailing"), ".string \"a;b\"");
     }
 
@@ -2283,7 +2449,6 @@ mod tests {
     #[test]
     fn strips_line_comments() {
         assert_eq!(strip_leading_labels("main: mov x0, 1 // hi"), "mov x0, 1");
-        assert_eq!(strip_leading_labels("main: mov x0, 1 ; hi"), "mov x0, 1");
     }
 
     #[test]

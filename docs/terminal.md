@@ -107,9 +107,11 @@ link that fails takes the old program of that name with it, and a file that
 does not assemble its old object file.
 
 Under its own errors, or alone when the file builds, the command that reads a
-`.s` file warns about the lines with a text after a `;`, which is a comment
-here and code to the server's assembler; `m4` keeps those texts in what it
-writes, and leaves the comments out.
+`.s` file says of the lines with a text after a `;` whether it runs as another
+statement or is only a comment here; `m4` keeps those texts in what it writes,
+and leaves the comments out. A text that asks for a name the file lacks, as in
+`mov w0, 1 ; bl clamp`, runs once a link finds the name. When no file has it, the
+link says that the text is only a comment here.
 
 An object file holds its source as it read when you made it. Edit `clamp.s`,
 and `clamp.o` stays as it was until the next `gcc -c clamp.s`. Object files and

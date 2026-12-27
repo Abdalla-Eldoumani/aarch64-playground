@@ -6,7 +6,8 @@ import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { wordLint } from "@/lib/emulator/frame-check";
-import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
+import type { StatementSpan } from "@/lib/emulator/line-map";
+import { marksNow, RUNS, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
 import { TouchEditor } from "@/components/playground/TouchEditor";
@@ -27,6 +28,9 @@ interface EditorProps {
    *  marker goes quieter: three steps inside printf should not read as three
    *  steps on the `bl`. */
   currentLineInCall?: boolean;
+  /** Where the next instruction stands on that line, when the line holds
+   *  several: it gets a mark of its own. */
+  currentSpan?: StatementSpan | null;
   breakpoints: Set<number>;
   onToggleBreakpoint: (line: number) => void;
   assemblyErrors: AssemblyError[];
@@ -34,8 +38,8 @@ interface EditorProps {
    *  rendered as Monaco WARNING markers (yellow squiggles with the remedy in
    *  the hover). */
   lintWarnings?: LintWarning[];
-  /** The texts after a `;` the last assemble found in this file, marked as
-   *  the lint's warnings are. */
+  /** The texts after a `;` the last assemble found in this file: a warning's
+   *  mark for a comment, an info's for what runs. */
   semicolons?: FileMarks;
   onCursorChange?: (pos: { line: number; column: number }) => void;
   /** Format-source command bound to Ctrl+Shift+F inside Monaco. The
@@ -94,6 +98,7 @@ export function Editor({
   onDropFile,
   currentLine,
   currentLineInCall = false,
+  currentSpan = null,
   breakpoints,
   onToggleBreakpoint,
   assemblyErrors,
@@ -144,7 +149,7 @@ export function Editor({
   // Placed again at each edit, so a mark is gone once its line is mended.
   const hadSemicolonsRef = useRef(false);
   const applySemicolonsRef = useRef(() => {});
-  const underErrorRef = useRef<string[]>([]);
+  const drawnRef = useRef<string[]>([]);
   useEffect(() => {
     hadSemicolonsRef.current ||= semicolons !== undefined;
     applySemicolonsRef.current = () => {
@@ -159,9 +164,9 @@ export function Editor({
       monaco.editor.setModelMarkers(
         model,
         "semicolon",
-        place(semicolons?.marks.filter((mark) => !isError(mark))).map(({ line, column, end }) => ({
-          severity: monaco.MarkerSeverity.Warning,
-          message: SEMICOLON,
+        place(semicolons?.marks.filter((mark) => !isError(mark))).map(({ line, column, end, runs }) => ({
+          severity: runs ? monaco.MarkerSeverity.Info : monaco.MarkerSeverity.Warning,
+          message: runs ? RUNS : SEMICOLON,
           startLineNumber: line,
           startColumn: column,
           endLineNumber: line,
@@ -170,13 +175,20 @@ export function Editor({
       );
       // Monaco shows a marker's card above the error's. So where the `;` is the
       // word at fault, the text behind it is drawn as a warning and is no marker.
-      underErrorRef.current = editor.deltaDecorations(
-        underErrorRef.current,
-        place(semicolons?.marks.filter(isError)).map(({ line, column, end }) => ({
-          range: new monaco.Range(line, column + 1, line, end),
-          options: { className: "squiggly-warning", hoverMessage: { value: SEMICOLON } },
-        })),
-      );
+      const underError = place(semicolons?.marks.filter(isError)).map(({ line, column, end }) => ({
+        range: new monaco.Range(line, column + 1, line, end),
+        options: { className: "squiggly-warning", hoverMessage: { value: SEMICOLON } },
+      }));
+      // The highlighter colours a line by its shape as it is typed. Where the
+      // assembler read it another way, its answer shows.
+      const colours = place(semicolons?.marks.filter((mark) => mark.tokens)).flatMap(({ line, tokens = [] }) => {
+        let column = 1;
+        return tokens.map(({ text, kind }) => ({
+          range: new monaco.Range(line, column, line, (column += text.length)),
+          options: { inlineClassName: `read-as-${kind}` },
+        }));
+      });
+      drawnRef.current = editor.deltaDecorations(drawnRef.current, [...underError, ...colours]);
     };
     applySemicolonsRef.current();
   }, [semicolons, assemblyErrors, value, path]);
@@ -281,6 +293,13 @@ export function Editor({
       });
     }
 
+    if (currentLine != null && currentSpan) {
+      decorations.push({
+        range: new monaco.Range(currentLine, currentSpan[0], currentLine, currentSpan[1]),
+        options: { inlineClassName: "current-statement" },
+      });
+    }
+
     for (const line of breakpoints) {
       decorations.push({
         range: new monaco.Range(line, 1, line, 1),
@@ -315,7 +334,7 @@ export function Editor({
       decorationsRef.current,
       decorations
     );
-  }, [currentLine, currentLineInCall, breakpoints, assemblyErrors]);
+  }, [currentLine, currentLineInCall, currentSpan, breakpoints, assemblyErrors]);
   const updateDecorationsRef = useRef(updateDecorations);
   useEffect(() => {
     updateDecorationsRef.current = updateDecorations;
@@ -514,9 +533,11 @@ export function Editor({
         onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
         currentLineInCall={currentLineInCall}
+        currentSpan={currentSpan}
         breakpoints={breakpoints}
         onToggleBreakpoint={onToggleBreakpoint}
         assemblyErrors={assemblyErrors}
+        semicolons={semicolons}
         onDrop={onDrop}
         onCursorChange={onCursorChange}
         readOnly={readOnly}
@@ -543,6 +564,15 @@ export function Editor({
         .current-line-in-call { background: repeating-linear-gradient(to bottom, var(--amber) 0 4px, transparent 4px 8px) left / 2px 100% no-repeat, color-mix(in srgb, var(--amber) 6%, transparent) !important; }
         .current-line-glyph { background: var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         .current-line-glyph-in-call { border: 1px solid var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
+        /* The statement that is next, on a line that holds several. */
+        .current-statement { background: color-mix(in srgb, var(--amber) 22%, transparent); box-shadow: inset 0 -2px 0 0 var(--amber); }
+        .monaco-editor .read-as-keyword { color: var(--syntax-keyword); font-weight: bold; font-style: normal; }
+        .monaco-editor .read-as-register { color: var(--syntax-register); font-style: normal; }
+        .monaco-editor .read-as-number { color: var(--syntax-number); font-style: normal; }
+        .monaco-editor .read-as-string { color: var(--syntax-string); font-style: normal; }
+        .monaco-editor .read-as-label { color: var(--syntax-label); font-style: normal; }
+        .monaco-editor .read-as-text { color: var(--text-primary); font-style: normal; }
+        .monaco-editor .read-as-comment { color: var(--syntax-comment); font-weight: normal; font-style: italic; }
         .breakpoint-glyph { background: var(--danger); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         .error-line-highlight { background: color-mix(in srgb, var(--danger) 15%, transparent) !important; }
         .error-glyph { background: var(--danger); border-radius: 2px; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }

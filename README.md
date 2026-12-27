@@ -125,12 +125,12 @@ m4 on each.
 
 ### Builds here, refused on the server
 
-- **A text after a `;`.** It is a comment here and a statement there. The
-  server's assembler reads `;` as the end of one statement and the start of
-  another, so `mov w19, 7 ; load the counter` does not build there, and
-  `mov w19, 1 ; mov w19, 7` runs both instructions there but only the first
-  here. The playground warns about each such line when you assemble. Write
-  comments with `//`.
+- **A note after a `;`.** The server's assembler reads `;` as the end of one
+  statement and the start of another, and so does the playground:
+  `mov w19, 1 ; mov w19, 7` runs both instructions in both places. A text that
+  does not assemble, as in `mov w19, 7 ; load the counter`, stops the build on
+  the server. Here it is a comment to the end of its line, and the playground
+  warns about it when you assemble. Write comments with `//`.
 - **A load or store straight from a label with no `.balign` above it.** The
   server's linker refuses two kinds with `relocation truncated to fit`: a
   `:lo12:` load or store at an address that is not a multiple of its size, and
@@ -207,6 +207,16 @@ m4 on each.
 
 ### Refused here, builds on the server
 
+- **Anything on this list, after a `;`.** What the playground refuses is a
+  comment there, with the warning, and the program goes on without it. So
+  `mov w0, 1 ; dmb ish` builds here, and only the server runs the `dmb`. Put
+  such a statement on a line of its own, and the playground says what is wrong
+  with it.
+- **A second meaning for a register's name, after a `;`.** The server takes the
+  text in `mov x0, x1 ; x0 = x1`, and below a `; x9 = total` its `bl x9` goes to
+  `total`. Here such a text is a comment, with the warning, and `x9` stays the
+  register. The names of the shifts and the conditions are treated the same, as
+  in `; lo = 0`.
 - **Code outside `.text`, or just after a string.** The playground refuses an
   instruction in `.data` or `.rodata`, and one that lands off a multiple of 4
   because of the bytes above it. On the server, code in `.rodata` builds and
@@ -231,6 +241,9 @@ m4 on each.
   when it links them, or when a label of one file is a number in another
   (`step:` and `step = 4`). On the server a name is its own file's unless
   `.global` marks it. Give the two different names.
+- **`SIZE == 8`.** To the server's assembler `==` is another way to give a name
+  a value, worked out again on each line that reads the name. The playground
+  refuses it, because it is most often a slip. Write one `=`.
 - **Some directives.** The playground refuses the assembler's own macros, loops
   and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`, `.org`,
   `.include`, a `.section` with a name of your own, and the rest that the

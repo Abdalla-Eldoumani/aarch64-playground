@@ -31,6 +31,8 @@ const fixture = (name: string) =>
 interface Loaded {
   emu: Machine;
   lines: ProgramLines;
+  /** The first instruction on a line. */
+  lineAddr: (line: number) => number;
   /** The cards' view of the machine as it stands. */
   context: () => CardContext;
   lr: () => bigint;
@@ -55,15 +57,12 @@ function load(source: string, stdin?: string): Loaded {
       }
       return null;
     },
-    lineAddr: (line) => {
-      for (let i = 0; i + 1 < map.length; i += 2) if (map[i + 1] === line) return map[i];
-      return null;
-    },
   };
   const layout = { numbers: Array.from(emu.frame_layout()), names: emu.frame_names() };
   return {
     emu,
     lines,
+    lineAddr: (line) => map[map.findIndex((n, i) => i % 2 === 1 && n === line) - 1],
     context: () => cardContext(Array.from(emu.frames()), layout, lines)!,
     lr: () => BigInt(emu.get_register(30)),
     pc: () => BigInt(emu.get_pc()),
@@ -97,7 +96,7 @@ const texts = (cards: Card[]) => cards.map((card) => card.text);
 /** A ret's event: the ret's address and its function's entry, both taken
  *  from the line map by line. */
 const retEvent = (m: Loaded, retLine: number, entryLine: number) =>
-  `ret at 0x${m.lines.lineAddr(retLine)!.toString(16)} in 0x${m.lines.lineAddr(entryLine)!.toString(16)}`;
+  `ret at 0x${m.lineAddr(retLine).toString(16)} in 0x${m.lineAddr(entryLine).toString(16)}`;
 
 // array-overrun.s: main is lines 14 to 21, helper 26 to 36, the store on 32.
 // Steps: main's stp, mov and bl helper are 1 to 3; helper's stp, mov, add
@@ -503,7 +502,7 @@ main:
         ldp     fp, lr, [sp], 16
         ret
 `);
-    expect(toBadReturn(m)).toMatchObject({ pc: m.lines.lineAddr(17), target: 0 });
+    expect(toBadReturn(m)).toMatchObject({ pc: m.lineAddr(17), target: 0 });
     expect(returnCard(m.context(), m.lr())?.cause).toBeNull();
     const { error } = m.run();
     expect(error).toMatch(/^Segmentation fault\nthe program jumped to 0x0, /);
@@ -538,7 +537,7 @@ main:
         ldp     fp, lr, [sp], 16
         ret
 `);
-    expect(toBadReturn(m)).toMatchObject({ pc: m.lines.lineAddr(14), target: 0x40 });
+    expect(toBadReturn(m)).toMatchObject({ pc: m.lineAddr(14), target: 0x40 });
     expect(returnCard(m.context(), m.lr())?.cause).toBeNull();
     const { error } = m.run();
     expect(error).toMatch(/^Segmentation fault\nthe program jumped to 0x40, /);
@@ -552,7 +551,7 @@ main:
   // own last call, but outer did save lr.
   it("gets no lr cause when lr came back from a callee's old slot", () => {
     const m = load(WRONG_SLOT);
-    expect(toBadReturn(m)).toMatchObject({ pc: m.lines.lineAddr(26), target: m.lines.lineAddr(24) });
+    expect(toBadReturn(m)).toMatchObject({ pc: m.lineAddr(26), target: m.lineAddr(24) });
     expect(returnCard(m.context(), m.lr())?.cause).toBeNull();
     const { error } = m.run();
     expect(error).not.toBeUndefined();
@@ -568,7 +567,7 @@ main:
   // own, so count(2)'s ret on line 15 goes astray there.
   it("gets no lr cause in a recursive function that saved lr and loads it from the wrong slot", () => {
     const m = load(RECURSIVE_WRONG_SLOT);
-    expect(toBadReturn(m)).toMatchObject({ pc: m.lines.lineAddr(15), target: m.lines.lineAddr(13) });
+    expect(toBadReturn(m)).toMatchObject({ pc: m.lineAddr(15), target: m.lineAddr(13) });
     expect(m.context().snapshot.frames).toHaveLength(2);
     expect(returnCard(m.context(), m.lr())?.cause).toBeNull();
     const { error } = m.run();
@@ -712,7 +711,7 @@ describe("a callee-saved register a call did not put back", () => {
     expect(calleeCards(Array.from(m.emu.take_clobber_notes()), m.lines, layoutOf(m.emu))).toEqual([]);
     m.step(1);
     expect(calleeCards(Array.from(m.emu.take_clobber_notes()), m.lines, layoutOf(m.emu))).toEqual([
-      { event: "x19 read on line 30", text: CALLEE_CARD },
+      { event: `x19 read at ${m.lineAddr(30)}`, text: CALLEE_CARD },
     ]);
     m.run();
     expect(m.emu.take_stdout()).toBe("20\n");
