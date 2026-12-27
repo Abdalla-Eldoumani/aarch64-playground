@@ -278,8 +278,8 @@ in the root `package.json` is a pre-release, such as `2.11.0-rc.1`.
 
 ### What the comparisons found
 
-The site's programs were read on the server on 2026-12-25. The other counts are
-from 2026-12-26, against answers recorded earlier:
+The site's programs were read on the server on 2026-12-27. The other counts are
+from the same day, against answers recorded earlier:
 
 - **The site's programs.** The sweep covers 714: 30 examples, 78 lesson
   programs, 71 exercise programs (68 starters and the programs of 3 frame
