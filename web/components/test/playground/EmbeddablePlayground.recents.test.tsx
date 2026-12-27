@@ -291,6 +291,64 @@ describe("the other ways a file goes", () => {
     expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER }]);
   });
 
+  /** A file that is read once it is told to. */
+  const slowly = (body: string, name: string) => {
+    let read = () => {};
+    const file = new File([body], name);
+    file.text = () => new Promise((done) => (read = () => done(body)));
+    return { file, read: () => read() };
+  };
+  const bringIn = (...files: File[]) =>
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"][data-import-input]')!, { target: { files } });
+  const type = (key: string) => editorProps.current!.onChange(editorProps.current!.value + key, true);
+
+  it("keeps a key typed as an import lands with the program on screen, and never mixes the two", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const handle = await open();
+    const { file, read: isRead } = slowly(EXAMPLE, "lab.s");
+    bringIn(file);
+    act(() => type("// before\n"));
+    await act(async () => {
+      isRead();
+      while (!read("recent")) await null;
+      type("// after\n");
+    });
+    expect(workspace(handle)).toMatchObject({ main: `${EXAMPLE}// after\n`, files: HELPER });
+    expect(read("recent")[0]).toMatchObject({ body: `${MAIN}// before\n`, files: HELPER });
+  });
+
+  it("keeps what was typed in a helper's tab while another file was read", async () => {
+    const handle = await open();
+    const { file, read: isRead } = slowly("// cube\n", "cube.s");
+    bringIn(file);
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    act(() => type("// typed\n"));
+    await act(async () => isRead());
+    const [twice] = HELPER;
+    expect(workspace(handle)).toMatchObject({
+      main: MAIN,
+      files: [{ name: "twice.s", body: `${twice.body}// typed\n` }, { name: "cube.s", body: "// cube\n" }],
+    });
+  });
+
+  it("puts a dropped file where it was dropped, beside what was typed elsewhere since", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    put("files", [...HELPER, { name: "cube.s", body: "// cube\n" }]);
+    const handle = await open();
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    const drop = editorProps.current!.onDropFile;
+    fireEvent.click(screen.getByRole("button", { name: "cube.s" }));
+    act(() => type("// typed\n"));
+    act(() => drop("// dropped\n", "lab.s"));
+    const cube = { name: "cube.s", body: "// cube\n// typed\n" };
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: [{ name: "twice.s", body: "// dropped\n" }, cube] });
+    // The tab is gone by the time the file is read: it comes back, and main.asm stays.
+    fireEvent.click(screen.getByRole("button", { name: "remove twice.s" }));
+    expect(handle.getFiles()).toEqual([cube]);
+    act(() => drop("// late\n", "lab.s"));
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: [cube, { name: "twice.s", body: "// late\n" }] });
+  });
+
   it("asks before clearing a list that holds helper files", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const handle = await open();
