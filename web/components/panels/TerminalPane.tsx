@@ -423,7 +423,9 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
         stateRef.current.takeLine();
         shell.isTyped = false;
         shell.isStopped = shell.running !== null;
-        fg?.cancel();
+        if (fg) fg.cancel();
+        // gdb's steps and c run the program of the page.
+        else if (parseCommandLine(shell.running ?? "").cmd === "gdb") buildContextRef.current().pause?.();
         return;
       }
       if (data === "\x03") {
