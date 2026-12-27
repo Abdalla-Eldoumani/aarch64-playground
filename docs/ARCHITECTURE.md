@@ -150,9 +150,16 @@ rule says which goes, whichever stands first: a text after a `;` gives way to a
 line's first statement, and of two texts after a `;` both go. So which texts
 run does not turn on the order of the lines, but where GAS itself reads it: a
 later `=` replaces an earlier one, and `.data` holds up to the next section's
-name. A program whose texts all
-assemble is built once. One that takes more than 16 builds and 8 MiB of built
-text is refused, so that a made-up one cannot hold the page up.
+name. A text that gives the name of a register, a shift or a condition a second
+meaning (`; x0 = x1`) is a comment before the first build: an operand reads such
+a word before it looks for a name. A program whose texts all assemble is built
+once. One that takes more than 16 builds and 8 MiB of built text is refused, so
+that a made-up one cannot hold the page up.
+
+The terminal's `gcc -c` builds an object file by the same rule, but leaves a
+missing name to the linker, as `as` does. The link builds the files together,
+and a text whose name none of them has is a comment then (`atLink` in
+`web/lib/terminal/build.ts`).
 
 ## Encoding and decoding
 
