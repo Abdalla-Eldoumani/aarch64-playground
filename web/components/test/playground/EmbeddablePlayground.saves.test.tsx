@@ -594,6 +594,21 @@ describe("a save of a program the terminal built", () => {
     expect([readRecents(), confirm.mock.calls, toast.show.mock.calls]).toEqual([recents, [], []]);
   });
 
+  it("marks the line where the page had it, which counts in the page's own files", async () => {
+    await open({ startSource: B });
+    await build(10);
+    const then = shown();
+    // Past the end of main.asm, so in the next tab.
+    expect(then.value).toBe(TWICE);
+    expect(then.marked).toBeGreaterThan(0);
+    await save("in gdb");
+    act(() => page.loadProgram({ source: A, files: HELPER }));
+    await rest();
+    await assemble();
+    await load("in gdb");
+    expect(shown()).toEqual(then);
+  });
+
   it("leaves a run press to the page's program when gcc had only just built the other", async () => {
     await open({ startSource: B, startFiles: [] });
     await build(0);
@@ -638,8 +653,9 @@ describe("a save of a program the terminal built", () => {
     await waitFor(() => expect(panel.terminal).not.toBeNull());
     const io = { write: vi.fn(), setForeground: vi.fn() };
     act(() => panel.terminal!.onRegisterIO(io));
-    await act(async () => void (await panel.terminal!.buildContext().runProgram(["./program"], undefined, io)));
-    await rest();
+    let isOver = false;
+    act(() => void panel.terminal!.buildContext().runProgram(["./program"], undefined, io).then(() => (isOver = true)));
+    while (!isOver) await rest();
     const mark = () => (fireEvent.click(screen.getByRole("tab", { name: "console" })), panel.ownedFrom);
     expect([mark(), io.write.mock.calls[0]]).toEqual([0, ["A "]]);
     fireEvent.click(screen.getByRole("tab", { name: "saves" }));
