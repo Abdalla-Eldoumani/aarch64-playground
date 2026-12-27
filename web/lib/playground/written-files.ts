@@ -254,13 +254,15 @@ export function keepWrittenFiles(
     say();
     void sync();
   };
+  /** The one in the store that the folder's follows on, or is. */
+  const baseOf = (name: string) => (unsaved.has(name) ? unsaved.get(name)?.base : folder().get(name));
   /** What a program does: the rule, before the store asks it again. */
   const write = (name: string, data: Uint8Array) => {
     const now = folder().get(name);
     if (now && !isSame(now, has.get(name))) lose(name, CHANGED);
     else if (data.length > MAX_BYTES) lose(name, NO_ROOM);
     else {
-      change(name, { data, base: unsaved.has(name) ? unsaved.get(name)?.base : now });
+      change(name, { data, base: baseOf(name) });
       if (lost.get(name) === NO_ROOM) lost.delete(name);
     }
   };
@@ -331,7 +333,7 @@ export function keepWrittenFiles(
     put(name, data, from) {
       if (data.length > MAX_BYTES) return false;
       // Both in one edit, or the folder holds the file twice and lets another go for it.
-      if (from) change(from, { base: folder().get(from) });
+      if (from) change(from, { base: baseOf(from) });
       command(name, { data, base: "any" });
       return true;
     },
