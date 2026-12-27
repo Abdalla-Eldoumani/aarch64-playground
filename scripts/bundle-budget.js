@@ -70,9 +70,9 @@ const ROUTES = [
     // 218,646 -> 219,069 B locally. Raised 688 B (2026-12-27) for the files
     // programs write: what a snapshot carries of them, how they go back on the
     // machine, and which had no room there: 219,093 -> 219,781 B locally. Raised
-    // 61 B (2026-12-27) for the lines of a terminal program, which the hub
-    // counts in the editor's files: 219,795 -> 219,856 B locally.
-    limit: 219_876,
+    // 73 B (2026-12-27) for the lines of a terminal program, which the hub
+    // counts in the editor's files: 219,795 -> 219,868 B locally.
+    limit: 219_888,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -102,9 +102,9 @@ const ROUTES = [
     // locally. Raised 68 B (2026-12-27) for the same two: 234,130 -> 234,198 B
     // locally. Raised 431 B (2026-12-27) for the same save as above:
     // 234,191 -> 234,622 B locally. Raised 699 B (2026-12-27) for the same files
-    // programs write as above: 234,652 -> 235,351 B locally. Raised 58 B
-    // (2026-12-27) for the same lines as above: 235,375 -> 235,433 B locally.
-    limit: 235_460,
+    // programs write as above: 234,652 -> 235,351 B locally. Raised 70 B
+    // (2026-12-27) for the same lines as above: 235,375 -> 235,445 B locally.
+    limit: 235_472,
   },
 ];
 
