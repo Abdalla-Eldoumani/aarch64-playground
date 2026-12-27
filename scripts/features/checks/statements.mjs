@@ -1,7 +1,7 @@
 // A text after a `;` that is a statement. The course server's assembler runs it, and so does the playground, with a
 // note that a comment starts with `//`. What is no statement stays a comment (semicolons.mjs).
 import { readFileSync } from "node:fs";
-import { has, holds, is } from "../say.mjs";
+import { has, holds, is, until } from "../say.mjs";
 
 const NEW = { since: "2.11.0" };
 const EVERY = ["wide", "tablet", "phone", "sideways"];
@@ -168,5 +168,26 @@ export default (check) => {
     await has(async () => lines(await where.shellText(page)).join(" "), /count\.s: line 6: the text after ; runs as another statement/, "the note");
     await where.shell(page, "./count");
     await has(() => where.shellText(page), /\n7\s/, "what it prints");
+  });
+
+  check("a note on what a register holds stays a comment, and the register a register", { ...NEW, at: ["wide", "phone"], open: { source: program("mov w1, 3", "ldr x9, =main ; x9 = main", "bl x9") } }, async ({ page, where }) => {
+    await is(() => where.commentsDrawn(page), "; x9 = main", "what is drawn as a comment");
+    await where.press(page, "assemble");
+    await has(() => where.problem(page), /line 8: bl takes a name: blr goes to the address in x9/, "what is said of bl x9");
+    await has(() => where.consoleText(page), COMMENT, "the console's warning");
+  });
+
+  check("files built one by one in the terminal say each note once, and the link follows the same rule", { ...NEW, open: { source: NOTE } }, async ({ page, where }) => {
+    const said = async (line) => {
+      await where.shell(page, "clear");
+      await where.shell(page, line);
+      return until(async () => lines(await where.shellText(page)).slice(1).join(" "), (text) => /\$$/.test(text), line, "done");
+    };
+    await where.uploadFile(page, { name: "one.s", mimeType: "text/plain", buffer: Buffer.from(program("nop ; bl seven", "nop ; b nowhere")) });
+    await where.uploadFile(page, { name: "seven.s", mimeType: "text/plain", buffer: Buffer.from(".global seven\nnop ; seven: mov w1, 3 ; add w1, w1, 4 ; ret\n") });
+    await has(() => said("gcc -c one.s seven.s"), /one\.s: line 6 and line 7: the text after ; runs.*seven\.s: line 2: the text after ; runs/, "gcc -c");
+    const link = await has(() => said("gcc one.o seven.o -o prog"), /one\.s: line 7: the text after ; is only a comment here/, "the text whose name no file has");
+    if (RUNS.test(link)) throw new Error(`the link says again what gcc -c said: ${link}`);
+    await has(() => said("./prog"), /^7 /, "what it prints");
   });
 };
