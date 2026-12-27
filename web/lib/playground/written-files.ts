@@ -323,6 +323,10 @@ export function keepWrittenFiles(
     ended() {
       isOlder = hasRun = false;
     },
+    cleared() {
+      lost.clear();
+      say();
+    },
     isOlder: () => isOlder,
     whyNot(name, isMoved) {
       if (isOlder) return "this one is from the save or the bookmark, and the later one stays. Assemble first";

@@ -75,6 +75,8 @@ export interface KeptFiles {
   older: () => void;
   /** A reset took the program and its files away. */
   ended: () => void;
+  /** The console was cleared, and with it what it said of them. */
+  cleared: () => void;
   /** Resolves once the page holds the files the next run finds, or has
    *  waited long enough for the browser's store. */
   ready: () => Promise<void>;
