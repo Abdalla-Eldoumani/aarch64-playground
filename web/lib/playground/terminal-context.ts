@@ -33,10 +33,11 @@ class GdbBreakpoints implements GdbLabels, GdbBuild {
   async assembled() {
     const hub = this.machine.current;
     this.plain = null;
-    this.unset = [];
+    // A newer assemble has a list of its own, so none is named twice.
+    const unset = (this.unset = [] as [number, string][]);
     for (const [n, b] of this.byNumber) {
       b.addr = await hub.resolveLabel(b.label);
-      if (b.addr == null) this.unset.push([n, b.label]);
+      if (b.addr == null) unset.push([n, b.label]);
       else await hub.setBreakpointAddress(b.addr);
     }
   }
