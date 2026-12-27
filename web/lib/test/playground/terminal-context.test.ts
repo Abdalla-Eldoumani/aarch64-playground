@@ -562,9 +562,10 @@ describe("the context itself", () => {
     const bytes = new Uint8Array([0, 255, 128, 10]);
     const { deps, ctx } = setup({ programLoaded: true, vfsFiles: ["best.sav"], readVfsFile: vi.fn(async () => bytes) });
     expect(await ctx.copyVfs("best.sav", "old.sav", false)).toBeNull();
-    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("best.sav", "old.sav", bytes);
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("best.sav", "old.sav", bytes, false);
     expect(deps.removeVfsFile).not.toHaveBeenCalled();
     expect(await ctx.copyVfs("best.sav", "old.sav", true)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("best.sav", "old.sav", bytes, true);
     expect(deps.removeVfsFile).toHaveBeenCalledWith("best.sav", true);
     expect(await setup({ programLoaded: true, vfsFiles: [] }).ctx.copyVfs("gone.sav", "old.sav", true)).toBe("no such file in vfs");
   });
