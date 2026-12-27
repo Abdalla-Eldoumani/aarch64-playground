@@ -22,16 +22,15 @@ function session(seed: Record<string, string>) {
   let loaded: string | null = null;
   /** How often a source went through the assembler. */
   let looks = 0;
-  const verdict = ({ success, error, error_line }: AssembleResultPayload, workspace?: Workspace) => {
+  const verdict = ({ success, error, error_line, semicolons }: AssembleResultPayload, workspace?: Workspace) => {
     looks++;
     const said = placeLines(error ?? "", workspace);
-    return { success, errors: success ? [] : [error_line ? `line ${error_line}: ${said}` : said] };
+    return { success, errors: success ? [] : [error_line ? `line ${error_line}: ${said}` : said], semicolons };
   };
   const compileSource = async (source: string, workspace: Workspace) => {
     const result: AssembleResultPayload = machine.try_build(source, true);
-    const { needs = [], offers = [], semicolons } = result;
-    const note = semicolons && semicolonWarning(semicolons, source, workspace).note;
-    return { ...verdict(result, workspace), needs, offers, note };
+    const { needs = [], offers = [] } = result;
+    return { ...verdict(result, workspace), needs, offers };
   };
   const assembleSource = async (source: string, workspace?: Workspace): ReturnType<DispatchContext["assembleSource"]> => {
     loaded = null;
@@ -52,6 +51,7 @@ function session(seed: Record<string, string>) {
     gdbBuild: () => note,
     compileSource,
     assembleSource,
+    semicolonNote: async (...asked: Parameters<typeof semicolonWarning>) => semicolonWarning(...asked).note,
     runSource: async (source: string, _args: string[], _stdin?: string, _io?: unknown, workspace?: Workspace) => {
       await assembleSource(source, workspace);
       machine.run_until_break(10_000);
@@ -505,6 +505,51 @@ describe("a text after a `;`", () => {
     const [bad, alone] = await type("gcc bad.s main.s -o prog", "gcc main.s -o prog");
     expect(bad).toEqual([expect.stringMatching(/^bad\.s: line 5: unknown mnemonic/), `bad.s: line 6: ${SAID}`, MAIN_NOTE]);
     expect(alone).toEqual([expect.stringMatching(/^main\.s: line 8: .*`twice`/), MAIN_NOTE]);
+  });
+
+  const RUNS = "the text after ; runs as another statement, here and on the server. A comment starts with //.";
+
+  it("runs when the link finds its names, as the page's files do", async () => {
+    // The call, the label and the .global of a function, each after a `;`.
+    const { type } = session({
+      "main.s": MAIN.replace("w0, 21\n        bl      twice", "w0, 21 ; bl twice"),
+      "twice.s": ".text ; .balign 4 ; .global twice\n nop ; twice: add w0, w0, w0 ; ret\n",
+    });
+    const [main, twice] = [`main.s: line 7: ${RUNS}`, `twice.s: line 1 and line 2: ${RUNS}`];
+    expect(await type("gcc main.s twice.s -o prog", "./prog")).toEqual([[main, twice], RAN]);
+    expect(await type("gcc -c main.s", "as twice.s -o twice.o", "gcc main.o twice.o -o two", "./two")).toEqual([[main], [twice], [], RAN]);
+  });
+
+  it("is only a comment when the link finds no file with its name, and that is said once", async () => {
+    const note = MAIN.replace("w0, 21", "w0, 21 ; b nowhere").replace("w0, 0\n", "w0, 0 ; mov w1, 2 ; bl away\n");
+    const { type } = session({ "main.s": note, "twice.s": TWICE });
+    const line = 2 + note.split("\n").findIndex((text) => text.includes("bl away")) - 1;
+    const said = `main.s: line 7 and line ${line}: ${SAID} Line ${line}: ${RUNS}`;
+    expect(await type("gcc twice.s main.s -o prog", "./prog")).toEqual([[said], RAN]);
+    // gcc -c takes both, as on the server, and the link says what came of them.
+    expect(await type("gcc -c main.s twice.s", "gcc twice.o main.o -o prog", "./prog", "gcc main.o twice.s -o prog")).toEqual([
+      [`main.s: line 7 and line ${line}: ${RUNS}`],
+      [`main.s: line 7 and line ${line}: ${SAID}`],
+      RAN,
+      [`main.s: line 7 and line ${line}: ${SAID}`],
+    ]);
+    // An object file of two has its own lines.
+    expect(await type("as twice.s main.s -o both.o", "gcc both.o -o prog", "./prog")).toEqual([
+      [`main.s line 7 and main.s line ${line}: ${RUNS}`],
+      [`main.s line 7 and main.s line ${line}: ${SAID}`],
+      RAN,
+    ]);
+  });
+
+  it("stops the link when a file has its name and does not mark it .global, as on the server", async () => {
+    const { type } = session({ "main.s": MAIN.replace("w0, 21\n        bl      twice", "w0, 21 ; bl twice"), "twice.s": TWICE.replace(".global", "//") });
+    const [said] = await type("gcc main.s twice.s -o prog");
+    expect(said[0]).toMatch(/^main\.s: line 7: undefined reference to `twice'\n.*needs the line `\.global twice`/);
+  });
+
+  it("is no name for the linker when it is only another name's, which ld does not ask for", async () => {
+    const { type } = session({ "main.s": MAIN.replace("w0, 21", "w0, 21 ; max = a"), "twice.s": TWICE });
+    expect(await type("gcc main.s twice.s -o prog", "./prog")).toEqual([[`main.s: line 7: ${RUNS}`], RAN]);
   });
 });
 
