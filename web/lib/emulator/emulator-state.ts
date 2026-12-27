@@ -19,9 +19,9 @@ import type { AssembleResultPayload, ExternalCall } from "@/lib/worker/protocol"
 
 /** What a run with a goal runs until: "over" the call on this line (or
  *  just this instruction), "out" of this function, an editor line (run to
- *  cursor), or gdb's n ("next": off this editor line, over a call) and s
- *  ("step": off it, into a call to the program's own code). */
-export type StepTarget = "over" | "out" | "next" | "step" | number;
+ *  cursor), or gdb's n ("next": off this editor line, over a call), s
+ *  ("step": off it, into a call to the program's own code) and si N. */
+export type StepTarget = "over" | "out" | "next" | "step" | "instruction" | number;
 
 /** The same three as the controls name them: run to cursor is the caret's
  *  line in main.asm, which only the shell knows. */

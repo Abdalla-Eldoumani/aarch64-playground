@@ -113,14 +113,18 @@ interface Save {
 interface Goal {
   until: RunGoal;
   target: StepTarget;
-  /** gdb's n N or s N: the lines still to step, this one included. */
+  /** gdb's n N, s N or ni N: the lines still to step, this one included. */
   lines?: number;
+  /** gdb's si N: the instructions still to step. */
+  steps?: number;
 }
 
 /** gdb's n or s from where `snap` stands: off its editor line at this call
- *  depth or shallower, and for s also into a call the line makes. */
+ *  depth or shallower, and for s also into a call the line makes. A line of
+ *  ni N is one instruction. */
 function lineGoal(target: StepTarget, snap: StateSnapshot, map: LineMap): RunGoal {
-  const range = lineRange(Number(BigInt(snap.pc)), map);
+  const pc = Number(BigInt(snap.pc));
+  const range: RunGoal["range"] = target === "over" ? [pc, pc + 4] : lineRange(pc, map);
   const depth = snap.frames ? callDepth(snap.frames) : undefined;
   return target === "step" ? { range, depth, into: true } : { range, depth };
 }
@@ -905,7 +909,7 @@ export function useEmulator(start = true): EmulatorState {
         // Noted before the chunk, so a reset or assemble sent while it ran counts.
         const epoch = backend.epoch;
         // A line with sleeps in it can run past the budget; the next one gets none.
-        const budget = Math.max(0, 1_000_000 - spent);
+        const budget = Math.max(0, Math.min(1_000_000 - spent, goal?.steps ?? Infinity));
         let input = inputRef.current;
         const { runResult, snapshot } = await backend.runUntilBreak(budget, goal?.until);
         // A run cancelled by reset/assemble, or one that finished as the
@@ -914,6 +918,12 @@ export function useEmulator(start = true): EmulatorState {
         // the student pressed Reset.
         if (runResult.cancelled || backend.epoch !== epoch) return null;
         total += runResult.steps_executed;
+        if (goal?.steps != null) {
+          // The step a read waits in is taken again once there is input.
+          goal.steps -= Math.max(0, runResult.steps_executed - (snapshot.blocked ? 1 : 0));
+          runResult.reached = runResult.step_limit_reached && goal.steps === 0;
+          if (runResult.reached) runResult.step_limit_reached = false;
+        }
         // A pacing pause (nanosleep): wait until the deadline it moves on,
         // so a chunk's round trip and a late timer come out of the next
         // wait. The timeline never trails now by more than SLEEP_CARRY_MS.
@@ -1003,7 +1013,7 @@ export function useEmulator(start = true): EmulatorState {
         const at = stepCountRef.current + total;
         pausedAtRef.current = runResult.step_limit_reached ? at : -1;
         // A count's pause counts every line's steps.
-        const result = goal.lines ? { ...runResult, steps_executed: total } : runResult;
+        const result = goal.lines || goal.steps ? { ...runResult, steps_executed: total } : runResult;
         const said = words?.stopReason(goal.target, result, snapshot, frameLayoutRef.current, programLines);
         if (said?.problem) {
           setError(said.text);
@@ -1034,6 +1044,7 @@ export function useEmulator(start = true): EmulatorState {
       return movingRef.current.then(() => {
         // With nothing loaded every line reads as having no instruction.
         if (isReplaced() || !programLoadedRef.current) return null;
+        if (target === "instruction") return run({ until: {}, target, steps: lines });
         const paused = goalRef.current;
         if (paused?.target === target && pausedAtRef.current === stepCountRef.current) return run(paused);
         const snap = snapRef.current;
@@ -1046,7 +1057,7 @@ export function useEmulator(start = true): EmulatorState {
           return null;
         }
         if (!snap?.frames) return null;
-        if (target === "next" || target === "step") {
+        if (target === "next" || target === "step" || (target === "over" && lines > 1)) {
           return run({ until: lineGoal(target, snap, lineMapRef.current), target, lines });
         }
         const depth = callDepth(snap.frames);

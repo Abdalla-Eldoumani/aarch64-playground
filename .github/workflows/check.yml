@@ -468,7 +468,7 @@ jobs:
           - browser: webkit
             areas: debugging-games practice-calls program recents running saves two-windows typing-ahead
           - browser: webkit
-            areas: building directives errors leaving semicolons site sizes spellings tools
+            areas: binary-files building directives errors leaving semicolons site sizes spellings terminal-lines tools
     steps:
       - uses: actions/checkout@v7
 

@@ -203,7 +203,7 @@ describe("runChecks", () => {
   });
 
   it("puts the staged files back for every check, as a normal run does", async () => {
-    const files = { "input.txt": "Hello from a file!\n" };
+    const files = { "input.txt": new TextEncoder().encode("Hello from a file!\n") };
     const result = await runChecks({ main: CAT_INPUT, extras: [] }, [check({}), check({})], files);
     if (result.kind !== "ran") throw new Error(result.message);
     expect(result.outcomes.map((o) => o.stdout)).toEqual(["Hello from a file!\n", "Hello from a file!\n"]);

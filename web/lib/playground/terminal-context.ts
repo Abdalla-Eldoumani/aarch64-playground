@@ -57,10 +57,10 @@ export type TerminalContextDeps = {
   /** Put the home directory back after a tool assemble wipes the machine. */
   applySeeds: () => void;
   /** The home directory's files as they are kept beside the machine. */
-  workingFiles: () => Record<string, string>;
+  workingFiles: () => Record<string, Uint8Array>;
   /** The playground's working-set write paths, so a terminal redirect or an
    *  `rm` lands in the same persisted map an upload does. */
-  stageVfsFile: (path: string, body: string) => void;
+  stageVfsFile: (path: string, body: string | Uint8Array) => void;
   removeVfsFile: (path: string) => Promise<boolean>;
   /** The shared foreground drive, for an interactive `./name` run. */
   driveForeground: (io: TerminalProgramIO) => Promise<number | null>;
@@ -96,7 +96,6 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     ref.current = set;
     return set;
   };
-  const dec = new TextDecoder();
   // An assemble of the page's and a reset empty the machine's folder, before the
   // hub says so. While no program is in it, or another than the one this command
   // found, the files are the kept ones: a student's must not read as empty.
@@ -204,9 +203,9 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       if (bytes.length === 0 && !machine.current.vfsFiles.includes(path)) {
         return undefined; // distinguish missing from empty
       }
-      return dec.decode(bytes);
+      return bytes;
     },
-    writeVfs: (path: string, body: string) => {
+    writeVfs: (path: string, body: string | Uint8Array) => {
       deps.stageVfsFile(path, body);
       // Here and not at the next command: the file list is a render behind.
       deps.built.delete(path);
@@ -343,5 +342,6 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     pcAddress: () => machine.current.pc,
     exitCode: () => machine.current.exitCode,
     reset: async () => machine.current.reset(),
+    pause: () => machine.current.pause(),
   };
 }

@@ -511,7 +511,10 @@ describe("a text after a `;`", () => {
 it("a wildcard is what a shell makes of it, for gcc and as alone", () => {
   const files = ["b.s", "a.s", "a.o", "lab.s.txt", ".hidden.s", "-c.s", "sub/d.s"];
   const args = (line: string) => parseCommandLine(line, files).args;
-  expect(args("gcc *.s")).toEqual(["./-c.s", "./a.s", "./b.s", "./sub/d.s"]);
+  expect(args("gcc *.s")).toEqual(["./-c.s", "./a.s", "./b.s"]);
+  // A star does not reach into a folder.
+  expect(args("gcc sub/*.s */*")).toEqual(["./sub/d.s", "./sub/d.s"]);
+  expect(args("rm *")).not.toContain("./sub/d.s");
   expect(args("gcc a*")).toEqual(["./a.o", "./a.s"]);
   expect(args("gcc *a*.s*")).toEqual(["./a.s", "./lab.s.txt"]);
   expect(args("gcc .*.s ./b*s")).toEqual(["./.hidden.s", "./b.s"]);

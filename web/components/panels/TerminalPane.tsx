@@ -199,12 +199,14 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     onRegisterIORef.current = onRegisterIO;
   });
 
+  // Draws the prompt and the typed line over the ones on screen, which can
+  // take several rows. In mode 45 a backspace goes back over a wrap and stops
+  // where the line begins, so a screenful of them always ends there.
   const repaintInput = useCallback(() => {
     const t = termRef.current;
-    const s = stateRef.current;
     if (!t) return;
-    // Clear the current line, rewrite prompt, then the buffer.
-    t.write("\r\x1b[2K" + PROMPT + s.buffer);
+    const toStart = `\x1b[?45h${"\b".repeat(t.cols * t.rows)}\x1b[?45l`;
+    t.write(`${toStart}\x1b[J${PROMPT}${stateRef.current.buffer}`);
   }, []);
 
   const writeLines = useCallback((lines: string[]) => {
@@ -219,7 +221,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       if (!t) return;
       t.write("\r\n");
       if (!line.trim()) return;
-      if (line === "upload") {
+      if (line.trim() === "upload") {
         onUploadRequestRef.current?.();
         t.write("upload: choose a file in the window that opened\r\n");
         return;
@@ -358,11 +360,10 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     term.write(PROMPT);
 
     // Keep the cursor's visible position in sync with the input state.
-    const handleKey = ({ key, domEvent }: { key: string; domEvent: KeyboardEvent }) => {
+    const handleKey = ({ domEvent }: { domEvent: KeyboardEvent }) => {
       // A foreground program owns input; onData forwards it raw.
       if (reader()) return;
       const s = stateRef.current;
-      const isPrintable = key.length === 1 && key.charCodeAt(0) >= 0x20 && key.charCodeAt(0) < 0x7f;
       const shell = shellRef.current;
       if (shell.running !== null) {
         // No prompt to edit at: a line for later shows as it is typed.
@@ -370,23 +371,11 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           void submit(s.takeLine());
           term.write("\r\n");
           shell.isTyped = false;
-        } else if (domEvent.key === "Backspace" && s.buffer) {
-          s.handleBackspace();
-          term.write("\b \b");
-        } else if (isPrintable) {
-          s.handlePrintable(key);
-          term.write(key);
-          shell.isTyped = true;
         }
         return;
       }
       if (domEvent.key === "Enter") {
         void submit(s.takeSubmission() ?? "");
-        return;
-      }
-      if (domEvent.key === "Backspace") {
-        s.handleBackspace();
-        repaintInput();
         return;
       }
       if (domEvent.key === "ArrowUp") {
@@ -410,22 +399,22 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           writeLines(matches);
           term.write(PROMPT + s.buffer);
         }
-        return;
-      }
-      // Printable character. xterm sends multi-byte sequences for some
-      // keys (e.g. F1); ignore anything that isn't a single visible char.
-      if (isPrintable) {
-        s.handlePrintable(key);
-        repaintInput();
       }
     };
     const sub = term.onKey(handleKey);
-    const resizeSub = term.onResize(({ cols, rows }) => foregroundRef.current?.resize(cols, rows));
+    const resizeSub = term.onResize(({ cols, rows }) => {
+      foregroundRef.current?.resize(cols, rows);
+      // xterm cuts the rows of the cursor's own line, and leaves the rest to us.
+      const isAtPrompt = !foregroundRef.current && shellRef.current.running === null;
+      if (isAtPrompt && stateRef.current.buffer) repaintInput();
+    });
 
-    // Paste support (mobile keyboards, clipboard).
+    // What is typed, also on a phone's keyboard, which can send text without a
+    // key, and what is pasted.
     const pasteSub = term.onData((data) => {
       const fg = foregroundRef.current;
       const shell = shellRef.current;
+      const s = stateRef.current;
       // Ctrl+C ends the program or the command at work, and as in a terminal
       // what was typed for later goes with it.
       if (data === "\x03" && (fg || shell.running !== null)) {
@@ -434,7 +423,14 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
         stateRef.current.takeLine();
         shell.isTyped = false;
         shell.isStopped = shell.running !== null;
-        fg?.cancel();
+        if (fg) fg.cancel();
+        // gdb's steps and c run the program of the page.
+        else if (parseCommandLine(shell.running ?? "").cmd === "gdb") buildContextRef.current().pause?.();
+        return;
+      }
+      if (data === "\x03") {
+        s.takeLine();
+        term.write(`^C\r\n${PROMPT}`);
         return;
       }
       // Foreground program: every byte belongs to the program, escape
@@ -445,16 +441,25 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
         program.pushInput(data);
         return;
       }
+      if (/^\x1b?[\x7f\b]$/.test(data)) {
+        const letter = s.handleBackspace();
+        if (!letter) return;
+        // A wider letter can have left a gap at the end of the row before.
+        if (shell.running === null && letter > "\x7f") return repaintInput();
+        term.write("\x1b[?45h\b\x1b[X\x1b[?45l", () => {
+          // In a low pane the line can begin above the screen, where no backspace goes.
+          const { active } = term.buffer;
+          const isCut = active.cursorX + active.cursorY === 0 && active.getLine(active.baseY)?.isWrapped;
+          if (isCut && shell.running === null) repaintInput();
+        });
+        return;
+      }
       // xterm fires both onKey and onData for the same keypress with the same
       // string, and special keys (arrows, Home, Delete, F-keys) arrive as
-      // multi-character escape sequences. Those belong to onKey alone: fed
-      // into the buffer they are invisible on screen but corrupt the
-      // submitted command and scramble the scrollback on repaint.
-      if (data.charCodeAt(0) === 0x1b) return;
-      // Only treat multi-character data as a paste; single-char keys are
-      // already handled by onKey above.
-      if (data.length <= 1) return;
-      const s = stateRef.current;
+      // multi-character escape sequences. Those belong to onKey alone, as
+      // Enter and Tab do: fed into the buffer they are invisible on screen but
+      // corrupt the submitted command and scramble the scrollback on repaint.
+      if (data.charCodeAt(0) === 0x1b || (data.length === 1 && data < " ")) return;
       // xterm delivers pasted line breaks as bare \r, never \n, so the
       // split must accept every convention or a multi-line paste lands
       // as one joined command line.
@@ -466,8 +471,8 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       if (shell.isTyped && lines.length > 1) term.write("\r\n");
       const before = s.buffer.length;
       s.handlePrintable(lines[0]);
-      if (!isBusy) repaintInput();
-      else if (lines.length === 1) term.write(s.buffer.slice(before));
+      // At the end, where the cursor stands: the terminal wraps it.
+      if (!isBusy || lines.length === 1) term.write(s.buffer.slice(before));
       for (const line of lines.slice(1)) {
         void submit(s.takeLine());
         s.handlePrintable(line);
