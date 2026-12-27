@@ -69,6 +69,7 @@ const toastError = () => handle.notifyError as ReturnType<typeof vi.fn>;
 
 import Home from "./page";
 import { buildShareHash } from "@/lib/playground/share";
+import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 import { encodeBundle } from "@/lib/playground/diagnostic-bundle";
 import { storeAll, writes } from "@/lib/playground/saved-work";
 
@@ -242,6 +243,13 @@ describe("page boot and handoff", () => {
     window.localStorage.setItem("aarch64-playground:multi-files", '[{"name":"main.s","body":"main: ret"}]');
     render(<Home />);
     expect(receivedPropsRef.current.startSource).toBe("");
+    cleanup();
+    // Also when a link has to ask first, since there is no room to keep them.
+    window.history.replaceState({}, "", `/playground${buildShareHash({ source: "mov x9, 1" })}`);
+    leaveRoomFor(0);
+    render(<Home />);
+    vi.restoreAllMocks();
+    expect(receivedPropsRef.current).toMatchObject({ startSource: "", fromShare: false });
   });
 
   it.each([
