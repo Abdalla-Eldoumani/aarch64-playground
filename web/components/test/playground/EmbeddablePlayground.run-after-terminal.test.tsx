@@ -89,7 +89,7 @@ vi.mock("@xterm/xterm", () => ({
 }));
 vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { proposeDimensions() {} fit() {} } }));
 
-const files = vi.hoisted(() => ({ kept: {} as Record<string, string> }));
+const files = vi.hoisted(() => ({ kept: {} as Record<string, Uint8Array> }));
 vi.mock("@/lib/playground/vfs-persist", () => ({
   loadPersistedVfs: async () => files.kept,
   savePersistedVfs: async () => {},
@@ -121,13 +121,14 @@ ${extra}print:  mov     w1, w19
         ret
 `;
 const ASK = "        ldr     x0, =in\n        add     x1, x29, 24\n        bl      scanf\n        ldr     w19, [x29, 24]\n";
-files.kept = {
+const kept = {
   "t.s": program("terminal", "        mov     w19, 77\n"),
   "ask.s": program("asked", ASK),
   "long.s": program("long", "", 400_000),
   // Sleeps 50 ms each time round.
   "slow.s": program("slow", "", 9).replace("w19, 1\n", "w19, 1\n        ldr     w0, =50000\n        bl      usleep\n        ldr     w20, =9\n"),
 };
+files.kept = Object.fromEntries(Object.entries(kept).map(([name, text]) => [name, new TextEncoder().encode(text)]));
 
 const page = () => document.body;
 const button = (name: string) => screen.getAllByRole("button", { name })[0] as HTMLButtonElement;
