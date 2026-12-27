@@ -475,6 +475,7 @@ export function FullChromeSurface({
       createTerminalContext({
         machine: emuRef,
         workspace: () => ({ main: sourceRef.current, extras: extraFilesRef.current }),
+        pinLayout: pinAssembledLayout,
         applySeeds,
         workingFiles,
         stageVfsFile,
@@ -482,7 +483,7 @@ export function FullChromeSurface({
         driveForeground,
         built: terminalBuilt,
       }),
-    [stageVfsFile, removeVfsFile, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef],
+    [stageVfsFile, removeVfsFile, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef, pinAssembledLayout],
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----

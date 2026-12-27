@@ -4,7 +4,16 @@ import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import { semicolonWarning, type EmulatorState } from "@/lib/emulator/use-emulator";
 import type { Built } from "@/lib/terminal/build";
 import type { DispatchContext, GdbBuild, TerminalProgramIO } from "@/lib/terminal/dispatch";
-import { combineSources, placeLines, type Workspace } from "@/lib/playground/file-map";
+import {
+  combinedLineFor,
+  combineSources,
+  placeLines,
+  resolveLine,
+  sameWorkspace,
+  type ProgramFiles,
+  type SourceFile,
+  type Workspace,
+} from "@/lib/playground/file-map";
 import { validateStdin } from "@/lib/playground/upload-guard";
 import type { AssembleResultPayload } from "@/lib/worker/protocol";
 
@@ -55,6 +64,8 @@ export type TerminalContextDeps = {
   machine: RefObject<EmulatorState>;
   /** The editor's live workspace: main plus any extra files. */
   workspace: () => Workspace;
+  /** Has the page count the machine's lines in these files of the editor. */
+  pinLayout: (main: string, extras: SourceFile[]) => void;
   /** Put the home directory back after a tool assemble wipes the machine. */
   applySeeds: () => void;
   /** The home directory's files as they are kept beside the machine. */
@@ -73,6 +84,37 @@ export type TerminalContextDeps = {
 /** An assembler's error, after its line when it has one. */
 const listed = (error: string | null | undefined, line: number | null | undefined) =>
   error ? [line ? `line ${line}: ${error}` : error] : [];
+
+/** The label and the first word of each line, which m4 leaves as they are. Its
+ *  own lines and the comments are blank, as in what it writes. */
+const statements = (text: string): string =>
+  text
+    .replace(/\r/g, "")
+    .replace(/\/\*[^]*?\*\//g, (comment) => comment.replace(/.+/g, ""))
+    .replace(/^[ \t]*(?:(?:un)?define\(.*|((?:[\w.$]+:)?)[ \t]*([\w.$]*).*)$/gm, "$1 $2")
+    .trimEnd();
+
+/**
+ * A program of the terminal's with the ways between its lines and the editor's.
+ * A file is the same in both when they agree line by line, as a program does
+ * with what m4 made of it. One file that the editor does not hold still takes
+ * a breakpoint by its number.
+ */
+function besideEditor(program: Workspace, editor: Workspace): ProgramFiles {
+  const files = (all: Workspace) => [all.main, ...all.extras.map((file) => file.body)].map(statements);
+  const [own, there] = [files(program), files(editor)];
+  const between = (from: Workspace, places: number[], to: Workspace) => (line: number) => {
+    const at = resolveLine(line, from.main, from.extras);
+    const place = places[at.file + 1];
+    return place < 0 ? null : combinedLineFor(place - 1, at.line, to.main, to.extras);
+  };
+  const isOneUnheld = own.length === 1 && !there.includes(own[0]);
+  return {
+    ...program,
+    toEditor: between(program, own.map((text) => there.indexOf(text)), editor),
+    toProgram: isOneUnheld ? (line) => line : between(editor, there.map((text) => own.indexOf(text)), program),
+  };
+}
 
 /** What the machine said of a source it did not load. */
 const tried = ({ success, error, error_line }: AssembleResultPayload, workspace: Workspace) => ({
@@ -117,6 +159,12 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       await new Promise<void>((r) => setTimeout(r, 16));
     } while (behind() && Date.now() - startedAt < 10_000);
   };
+  // The editor may hold other code than at the page's last assemble.
+  const assemble = (text: string, args: string[], program: Workspace = { main: text, extras: [] }) => {
+    const editor = deps.workspace();
+    deps.pinLayout(editor.main, editor.extras);
+    return machine.current.assembleForTool(text, args, sameWorkspace(program, editor) ? program : besideEditor(program, editor));
+  };
   const runText = async (
     text: string,
     args: string[],
@@ -136,7 +184,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     // the verdict directly, but wipes the home directory, so the working set
     // goes back whatever the outcome. The emulator adds argv[0] itself, so
     // passing args[0] too would double the program name.
-    const verdict = await machine.current.assembleForTool(text, args.slice(1), workspace);
+    const verdict = await assemble(text, args.slice(1), workspace);
     applySeeds();
     if (!verdict.success) {
       // The verdict is the only carrier of the assemble error here;
@@ -295,7 +343,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     assembleSource: async (text: string, workspace: Workspace = { main: text, extras: [] }) => {
       const { activity, isAssembling } = machine.current;
       if (!isTaken() && !isAssembling && !runs(activity) && activity !== "waiting") {
-        const assembling = machine.current.assembleForTool(text, [], workspace);
+        const assembling = assemble(text, [], workspace);
         // This assemble puts another program there itself.
         isTaken = machine.current.watchMachine();
         const { success, error, errorLine } = await assembling;
