@@ -1,6 +1,8 @@
 // The terminal's `./program`, `gcc`, and gdb-lite drive the same emulator as
 // the editor, so these cases pin the rules for sharing it: argv[0], the home
 // directory, output, stdin, and waiting for a run to stop.
+import path from "node:path";
+import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
@@ -11,6 +13,11 @@ import {
 } from "@/lib/playground/terminal-context";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
 import { dispatchCommand } from "@/lib/terminal/dispatch";
+
+const nodeRequire = createRequire(import.meta.url);
+const { Emulator } = nodeRequire(
+  path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
+) as typeof import("@/lib/wasm-node/aarch64_emulator");
 
 const SOURCE = "        mov x0, 1\n        ret\n";
 
@@ -129,6 +136,29 @@ describe("running a program", () => {
     const { hub, ctx } = setup();
     haltsWith(hub, { exitCode: null });
     expect((await ctx.runProgram(["./program"])).exitCode).toBeNull();
+  });
+
+  it("names the editor's breakpoint that stopped it, and no other stop", async () => {
+    const editor = { main: SOURCE, extras: [{ name: "util.s", body: "util:   nop\n        ret\n" }] };
+    const dot = combinedLineFor(0, 2, editor.main, editor.extras);
+    const stopped = async (hubOverrides: Partial<EmulatorState>) => {
+      const { hub, ctx } = setup(
+        { breakpoints: new Set([1, dot]), resolveBreakpointAddr: (line) => (line === dot ? 0x400010 : 0x400000), pc: 0x400010 },
+        { workspace: () => editor },
+      );
+      hub.run = vi.fn(async () => void Object.assign(hub, { activity: "stopped", ...hubOverrides }) as never);
+      return (await dispatchCommand("./program", ctx)).lines;
+    };
+    const NO_EXIT = "[no exit: the program did not finish]";
+    expect(await stopped({})).toEqual([
+      NO_EXIT,
+      "it stopped at the breakpoint on util.s line 2 in the editor. gdb c goes on; take the dot away there to run through",
+    ]);
+    // One of `gdb b`'s, a fault on the dot's line, a pause there.
+    for (const other of [{ pc: 0x400020 }, { error: "Bus error" }, { activity: "paused" }] as const) {
+      expect((await stopped(other))[0]).toBe(NO_EXIT);
+      expect((await stopped(other)).join()).not.toContain("breakpoint");
+    }
   });
 
   it("waits for the run to stop before reading the result", async () => {
@@ -463,9 +493,10 @@ describe("gcc's assemble channel", () => {
   describe("and says where its lines are in the editor", () => {
     const MAIN = "        .text\nmain:   mov     w0, 4\n        bl      twice\n        ret\n";
     const HELP = "twice:  add     w0, w0, w0\n        ret\n";
+    const m4 = (text: string) => new Emulator().m4_expand(text) as { success: boolean; text: string };
     /** The ways between a program's joined lines and the editor's, and what the page was told to count in. */
     const between = async (program: Workspace, editor: Workspace) => {
-      const { hub, deps, ctx } = setup({}, { workspace: () => editor });
+      const { hub, deps, ctx } = setup({ m4Expand: async (text) => m4(text) }, { workspace: () => editor });
       await ctx.assembleSource(combineSources(program.main, program.extras), program);
       expect(deps.pinLayout).toHaveBeenCalledWith(editor.main, editor.extras);
       const files = vi.mocked(hub.assembleForTool).mock.calls[0][2]!;
@@ -495,6 +526,50 @@ describe("gcc's assemble channel", () => {
       expect(shorter.to(2)).toBeNull();
     });
 
+    describe("with the parts of an assignment open", () => {
+      const part = (reg: string, n: number) =>
+        `// part ${n}\ndefine(n_r, ${reg}) // the counter\n        .text\nmain:   mov     n_r, ${n}\n        ret\n`;
+      const [A, B, C] = [part("w19", 30), part("w19", 200), part("w20", 200)];
+
+      it("in the one that was built, in whatever order the tabs stand", async () => {
+        for (const tabs of [[A, B, C], [A, C, B], [B, A, C], [B, C, A], [C, A, B], [C, B, A]]) {
+          const editor = { main: tabs[0], extras: [{ name: "x.asm", body: tabs[1] }, { name: "y.asm", body: tabs[2] }] };
+          for (const [i, built] of tabs.entries()) {
+            const lines = tabs.map((_, at) => combinedLineFor(at - 1, 4, editor.main, editor.extras));
+            for (const main of [built, m4(built).text]) {
+              const { to, from } = await between({ main, extras: [] }, editor);
+              expect(to(4)).toBe(lines[i]);
+              expect(lines.map(from)).toEqual(lines.map((_, at) => (at === i ? 4 : null)));
+            }
+          }
+        }
+      });
+
+      it("and in none when the one that was built is not there, or is there twice", async () => {
+        const built = { main: m4(B).text, extras: [] };
+        for (const other of [A, C, B.replace("n_r, 200", "n_r, 201"), B.replace("n_r, 200", "w1, 200"), B.replace("mov ", "add "), B.replace("main:", "mine:")]) {
+          const { to, from } = await between(built, { main: other, extras: [] });
+          // Its dots count by their number, as for any one file that the editor does not hold.
+          expect([to(4), from(4)]).toEqual([null, 4]);
+        }
+        const twice = await between(built, { main: B, extras: [{ name: "copy.asm", body: B }] });
+        expect(twice.to(4)).toBeNull();
+        // Of the code and what m4 made of it, the file that was built.
+        const both = { main: B, extras: [{ name: "b.s", body: built.main }] };
+        expect((await between(built, both)).to(4)).toBe(combinedLineFor(0, 4, both.main, both.extras));
+      });
+
+      it("and in none for another text, though the comments and the blanks may differ", async () => {
+        const text = '        .data\nsaid:   .string "a // b"\n';
+        const program = { main: text, extras: [] };
+        const at = async (main: string) => (await between(program, { main, extras: [] })).to(2);
+        expect(await at(text.replace("a // b", "a // c"))).toBeNull();
+        expect(await at(text.replace("a // b", "a  // b"))).toBeNull();
+        expect(await at(`/* data */${text.replace(".string ", ".string\t\t")}`)).toBe(2);
+        expect(await at(text.replace("\nsaid", " // the data\nsaid"))).toBe(2);
+      });
+    });
+
     it("and takes a breakpoint by its number for a program of one file that it does not hold", async () => {
       const { to, from } = await between({ main: HELP, extras: [] }, { main: MAIN, extras: [] });
       expect([to(1), from(2)]).toEqual([null, 2]);
@@ -517,6 +592,18 @@ describe("gcc's assemble channel", () => {
     expect(hub.tryBuild).toHaveBeenCalledWith("bad", false);
     expect(hub.assembleForTool).not.toHaveBeenCalled();
     expect(deps.applySeeds).not.toHaveBeenCalled();
+  });
+
+  it("leaves the machine to a run that began while it looked the program up in the editor", async () => {
+    let made = () => {};
+    const m4Expand = () => new Promise<null>((done) => (made = () => done(null)));
+    const { hub, ctx } = setup({ m4Expand });
+    const build = ctx.assembleSource(SOURCE.replace("1", "2"));
+    await vi.waitFor(() => expect(made).not.toThrow());
+    hub.activity = "running";
+    made();
+    expect((await build).busy).toBe(true);
+    expect(hub.assembleForTool).not.toHaveBeenCalled();
   });
 
   it("takes a program that is paused, stopped or over out of the machine", async () => {
