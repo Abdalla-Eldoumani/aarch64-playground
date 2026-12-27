@@ -75,7 +75,7 @@ export async function refuseName(name: string, ctx: DispatchContext): Promise<st
   }
   const text = ctx.listVfs().includes(name) ? await ctx.readVfs(name) : undefined;
   if (text || (text === "" && ctx.whyNot(name, true))) return `${name} is a text file, which this would write over: rm or rename it first, or pick another name`;
-  if (text === "") await ctx.deleteVfs(name);
+  if (text === "") await ctx.deleteVfs(name, true);
   return null;
 }
 
