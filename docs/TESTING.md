@@ -123,11 +123,11 @@ A few suites are worth knowing by name:
   is never edited by hand. The suite also bounds the time a source of half a
   megabyte takes.
 - `number_reading`, `qsort_calls` and `object_files`: what `scanf` and `atof`
-  read and store, which two elements `qsort` hands the program at each call, and
-  which names a file built with `gcc -c` leaves to the linker and has for other
-  files. The answers are in `.txt` files beside the suites, from the course
-  server for the first two and from GNU `as` 2.42 and `nm` for the third, and
-  are never edited by hand.
+  read and store, which two elements `qsort` hands the program's comparator at
+  each call, and which names a file built with `gcc -c` leaves to the linker and
+  has for other files. The answers are in `.txt` files beside the suites, from
+  the course server for the first two and from GNU `as` 2.42 and `nm` for the
+  third, and are never edited by hand.
 - `reference_consistency`: [instruction-reference.md](instruction-reference.md)
   must list exactly the mnemonics the assembler accepts.
 - `bounds`: the limits that stop a runaway program, and the caps on the
