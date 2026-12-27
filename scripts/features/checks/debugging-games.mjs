@@ -55,6 +55,26 @@ nap:    .dword  1, 0
         bl      raw
 `);
 
+/** Draws 30 numbered rows, each in its place, and then waits for a key: a menu, which no game draws twice. */
+const MENU = KEYS.replace("        .text\n", `        .data
+row:    .string "\\033[%d;1H%02d ${"=".repeat(70)}|"
+clear:  .string "\\033[2J"
+        .text
+`).replace("        bl      raw\n", `        ldr     x0, =clear
+        bl      printf
+        mov     w20, 1
+draw:   ldr     x0, =row
+        mov     w1, w20
+        mov     w2, w20
+        bl      printf
+        add     w20, w20, 1
+        cmp     w20, 30
+        b.le    draw
+        mov     x0, 0
+        bl      fflush
+        bl      raw
+`);
+
 /** Sleeps and counts, five times. */
 const NAPS = `        .data
 nap:    .dword  0, 20000000
@@ -136,6 +156,59 @@ export default (check) => {
     await is(text, HELPER_MAIN.replace(".text", ".text // mine").trimEnd(), "main.asm");
     await where.openFile(page, "twice.s");
     await is(text, HELPER_FILE.trimEnd(), "the other file");
+  });
+
+  // High enough for all of it.
+  check("a menu drawn while the terminal was behind another tab is whole when the student comes back", { since: "2.11.0", context: { viewport: { width: 1440, height: 1400 } }, open: "/playground?example=snake&run=terminal" }, async ({ page, where }) => {
+    // The terminal's own code comes late, so the pane opens behind the tab that was pressed meanwhile.
+    let isLate = false;
+    await page.route(/\/terminal[.-][^/]*\.js/, async (route) => {
+      isLate = true;
+      await new Promise((done) => setTimeout(done, 900));
+      await route.continue();
+    });
+    await where.caretOn(page, 1);
+    await page.keyboard.press(`${await where.cmd(page)}+a`);
+    await where.insert(page, MENU);
+    await where.press(page, "run");
+    await has(() => where.inFront(page), "term", "the view that run brings");
+    await where.view(page, "stack");
+    await holds(async () => isLate && where.waiting(page), "it waits for a key behind the stack");
+    await where.view(page, "terminal");
+    const rows = Array.from({ length: 30 }, (_, n) => `${String(n + 1).padStart(2, "0")} ${"=".repeat(70)}|`);
+    await is(async () => (await where.shellText(page)).split("\n").map((row) => row.trimEnd()).slice(0, 30), rows, "its thirty rows");
+    await page.keyboard.type("hey");
+    await has(() => where.shellText(page), "hey", "the keys it wrote back");
+  });
+
+  check("a program of two files is marked on its line in the tab that has the file, and in no other code", { since: "2.11.0", open: { source: HELPER_MAIN, files: [{ name: "twice.s", body: HELPER_FILE }] } }, async ({ page, where }) => {
+    const main = lineOf(HELPER_MAIN, "main:");
+    const twice = lineOf(HELPER_FILE, "twice:");
+    const upload = async () => {
+      for (const [name, text] of [["m.s", HELPER_MAIN], ["t.s", HELPER_FILE]]) await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
+      await where.shell(page, "gcc -g m.s t.s -o two");
+    };
+    await upload();
+    await is(() => where.markedLine(page), main, "the marked line of main.asm");
+    for (const line of ["gdb b twice", "gdb c"]) await where.shell(page, line);
+    await has(() => where.source(page), "twice:", "the tab with the other file");
+    await is(() => where.markedLine(page), twice, "the marked line there");
+    // A breakpoint of the editor's own, on the line after the call.
+    await where.openFile(page, "main.asm");
+    await where.clickMargin(page, main + 4);
+    await where.press(page, "run");
+    await is(() => where.markedLine(page), main + 4, "the line it stops at");
+    // Other code of as many lines.
+    await where.removeFile(page, "twice.s");
+    await where.caretOn(page, 1);
+    await page.keyboard.press(`${await where.cmd(page)}+a`);
+    await where.insert(page, `${"        nop\n".repeat(20)}`);
+    await where.shell(page, "gcc -g m.s t.s -o two");
+    await has(() => where.shellText(page), /two\s+\$\s*$/, "it is built again");
+    const steps = await where.steps(page);
+    await where.press(page, "step");
+    await is(() => where.steps(page), steps + 1, "its step");
+    await is(() => where.markedLine(page), null, "a marked line in the other code");
   });
 
   check("a step across raw mode, and a saved moment after it, start nothing", { since: "2.11.0", open: { source: KEYS } }, async ({ page, where }) => {
