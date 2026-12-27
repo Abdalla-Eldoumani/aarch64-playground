@@ -12,7 +12,7 @@
 use aarch64_emulator::assembler::build_bare;
 use aarch64_emulator::cpu::Cpu;
 use aarch64_emulator::frontend::lint::lint;
-use aarch64_emulator::frontend::pipeline::{build_hosted, Built};
+use aarch64_emulator::frontend::pipeline::{build_hosted, build_object, Built};
 use aarch64_emulator::frontend::statements::Semicolon;
 use aarch64_emulator::statement_columns;
 use std::time::{Duration, Instant};
@@ -50,13 +50,13 @@ fn exit_of(built: &Built) -> Option<i64> {
 }
 
 /// The lines a comment opens on after a `;`, each with the `;` it is.
-fn comments(source: &str, built: &Built) -> String {
+fn comments(source: &str, semicolons: &[Semicolon]) -> String {
     let nth = |one: &Semicolon| {
         let line = source.lines().nth(one.line - 1).unwrap();
         // A `;` that a macro wrote has no column.
         line.encode_utf16().take(one.column).filter(|unit| *unit == u16::from(b';')).count().max(1)
     };
-    built.semicolons.iter().filter(|one| !one.runs).map(|one| format!(" {}.{}", one.line, nth(one))).collect()
+    semicolons.iter().filter(|one| !one.runs).map(|one| format!(" {}.{}", one.line, nth(one))).collect()
 }
 
 /// What the program does, in the table's words.
@@ -65,7 +65,7 @@ fn answer(source: &str) -> String {
     match &built.image {
         Err(e) => format!("refused {}", e.line().unwrap_or(0)),
         Ok(_) => {
-            let comments = comments(source, &built);
+            let comments = comments(source, &built.semicolons);
             let exit = exit_of(&built).map_or("none".to_string(), |code| code.to_string());
             if comments.is_empty() { format!("exit {exit}") } else { format!("exit {exit}, comment{comments}") }
         }
@@ -344,6 +344,38 @@ fn a_text_gives_no_second_meaning_to_a_register_a_shift_or_a_condition() {
             assert_eq!(answer(&source), "exit 7", "{source}");
         }
     }
+}
+
+/// What GNU as 2.42 and nm make of each file with the comments cut out. as
+/// refuses each comment that gives no register a meaning.
+#[test]
+fn an_object_file_leaves_the_names_after_a_semicolon_to_the_linker() {
+    let files: [(&str, &[(&str, usize)], &[&str], &str); 13] = [
+        ("nop ; bl far", &[("far", 1)], &[], ""),
+        ("nop ; bl far ; the call", &[("far", 1)], &[], " 1.2"),
+        ("nop ; .global f\nnop ; f: ret", &[], &["f"], ""),
+        ("nop ; .global f ; f: b near\nbl f", &[("near", 1)], &["f"], ""),
+        ("nop ; .comm buffer, 8 ; .local size", &[], &["buffer"], ""),
+        ("nop ; at = far\nldr x0, =at", &[("far", 1)], &[], ""),
+        ("nop ; .data ; .dword far + 4\n.text", &[("far", 1)], &[], ""),
+        ("nop ; .word far - near", &[], &[], " 1.1"),
+        ("nop ; .byte far", &[], &[], " 1.1"),
+        ("nop ; mov x0, far", &[], &[], " 1.1"),
+        ("nop ; k = far * 2\nnop ; bl near", &[("near", 2)], &[], " 1.1"),
+        ("nop ; bl to it\nnop ; b nowhere ; add w0, w0, k", &[("nowhere", 2)], &[], " 1.1 2.2"),
+        ("nop ; x9 = far\nnop ; lr = near", &[], &[], " 1.1 2.1"),
+    ];
+    for (source, needs, offers, notes) in files {
+        let (object, semicolons) = build_object(source, &Cpu::new().host).unwrap();
+        let object = object.unwrap_or_else(|e| panic!("{e}\n{source}"));
+        let needed: Vec<(&str, usize)> = object.needs.iter().map(|(name, line)| (name.as_str(), *line)).collect();
+        assert_eq!((needed.as_slice(), object.offers), (needs, offers.iter().map(|name| name.to_string()).collect()), "{source}");
+        assert_eq!(comments(source, &semicolons), notes, "{source}");
+    }
+    // A line's first statement is refused as ever, with what is said of the texts.
+    let (object, semicolons) = build_object("nop ; bl far\nmovq x0, 1 ; the count\n", &Cpu::new().host).unwrap();
+    assert_eq!(object.unwrap_err().line(), Some(2));
+    assert_eq!(rows(&semicolons), [(1, 5, true), (2, 12, false)]);
 }
 
 #[test]
