@@ -44,57 +44,72 @@ function isWorkingSet(value: unknown): value is Record<string, string> {
   );
 }
 
+/** Hands over the set in `store`, or null when there is none or it fails the shape check. */
+function readSet(store: IDBObjectStore, got: (files: Record<string, Uint8Array> | null) => void): void {
+  const kept = store.get(BYTES_KEY);
+  // Asked last, so it is answered last.
+  const texts = store.get(KEY);
+  texts.onsuccess = () => got(isWorkingSet(texts.result) ? asBytes(texts.result, kept.result) : null);
+}
+
 /** The persisted working set, or null when none exists (first visit,
  *  storage unavailable, or a payload that fails the shape check). */
 export async function loadPersistedVfs(): Promise<Record<string, Uint8Array> | null> {
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
-    try {
-      const store = db.transaction(STORE, "readonly").objectStore(STORE);
-      const kept = store.get(BYTES_KEY);
-      // Asked last, so it is answered last.
-      const request = store.get(KEY);
-      request.onsuccess = () => {
-        db.close();
-        resolve(isWorkingSet(request.result) ? asBytes(request.result, kept.result) : null);
-      };
-      request.onerror = () => {
-        db.close();
-        resolve(null);
-      };
-    } catch {
+    let files: Record<string, Uint8Array> | null = null;
+    const done = () => {
       db.close();
-      resolve(null);
+      resolve(files);
+    };
+    try {
+      const tx = db.transaction(STORE, "readonly");
+      readSet(tx.objectStore(STORE), (read) => (files = read));
+      tx.oncomplete = tx.onerror = tx.onabort = done;
+    } catch {
+      done();
     }
   });
 }
 
-/** Persist the working set, and say what became of it. An over-cap set is
- *  skipped (the previous persisted copy stays) rather than truncated:
- *  dropping some of a student's files would be worse than keeping
- *  yesterday's whole set. */
-export async function savePersistedVfs(files: Record<string, Uint8Array>): Promise<"stored" | "refused" | "over"> {
-  if (workingSetBytes(files) > MAX_VFS_BYTES) return "over";
+/** Persist what this tab changed in the working set since it was `known`, as
+ *  this tab last read or stored it, and say what became of it: the files
+ *  another tab has put there stay. An over-cap set is skipped (the previous
+ *  persisted copy stays) rather than truncated: dropping some of a student's
+ *  files would be worse than keeping yesterday's whole set. */
+export async function savePersistedVfs(
+  files: Record<string, Uint8Array>,
+  known: Record<string, Uint8Array> = {},
+): Promise<"stored" | "refused" | "over"> {
   const db = await openDb();
   if (!db) return "refused";
   return new Promise((resolve) => {
+    let outcome: "stored" | "over" = "stored";
+    const done = (said: "stored" | "refused" | "over") => {
+      db.close();
+      resolve(said);
+    };
     try {
       const tx = db.transaction(STORE, "readwrite");
       const store = tx.objectStore(STORE);
-      store.put(Object.fromEntries(Object.entries(files).map(([name, body]) => [name, decode(body)])), KEY);
-      store.put(files, BYTES_KEY);
-      tx.oncomplete = () => {
-        db.close();
-        resolve("stored");
-      };
-      tx.onerror = tx.onabort = () => {
-        db.close();
-        resolve("refused");
-      };
+      readSet(store, (there) => {
+        const isChanged = ([name]: [string, Uint8Array]) => files[name] !== known[name];
+        const next = Object.fromEntries([
+          ...Object.entries(there ?? {}).filter((file) => !isChanged(file)),
+          ...Object.entries(files).filter(isChanged),
+        ]);
+        if (workingSetBytes(next) > MAX_VFS_BYTES) {
+          outcome = "over";
+          return;
+        }
+        store.put(Object.fromEntries(Object.entries(next).map(([name, body]) => [name, decode(body)])), KEY);
+        store.put(next, BYTES_KEY);
+      });
+      tx.oncomplete = () => done(outcome);
+      tx.onerror = tx.onabort = () => done("refused");
     } catch {
-      db.close();
-      resolve("refused");
+      done("refused");
     }
   });
 }
