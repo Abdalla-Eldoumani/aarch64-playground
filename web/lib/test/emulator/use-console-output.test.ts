@@ -301,7 +301,7 @@ describe("a console held for a save", () => {
       result.current.syncSeen("stderr", 4);
       show = result.current.holdScrollback();
     });
-    for (const later of ["4 2 ", "of another program, longer than that"]) {
+    for (const later of ["4 2 ", "of another program, longer than that", ""]) {
       act(() => {
         result.current.clearScrollback();
         result.current.appendStdout(later);
