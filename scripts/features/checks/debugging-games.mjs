@@ -163,7 +163,7 @@ export default (check) => {
     await where.clickMargin(page, lineOf(LATE, "bl      raw"));
     for (const line of ["gcc late.s -o late", "./late"]) await where.shell(page, line);
     await has(() => where.shellText(page), "did not finish", "it stands at the breakpoint");
-    await has(async () => (await where.shellText(page)).replace(/\s+/g, " "), `it stopped at the breakpoint on line ${lineOf(LATE, "bl      raw")} in the editor. gdb c goes on`, "the words for it");
+    await has(() => where.shellText(page), `stopped at the editor's breakpoint on line ${lineOf(LATE, "bl      raw")}. go on with gdb c`, "the words for it");
     await where.view(page, "stack");
     await where.press(page, "run");
     await holds(() => where.waiting(page), "it waits for a key");
