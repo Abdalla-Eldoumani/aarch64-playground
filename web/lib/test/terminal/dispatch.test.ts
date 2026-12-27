@@ -607,7 +607,7 @@ main:   mov     w0, -100
     ["upload a", "upload: does not take 'a'"],
     ["clear a", "clear: does not take 'a'"],
     ["reset a", "reset: does not take 'a'"],
-    ["gdb si 5", "gdb: si does not take '5' here"],
+    ["gdb finish 2", "gdb: finish does not take '2' here"],
     ["gdb c 2", "gdb: c does not take '2' here"],
     ["gdb b main top", "gdb: b main does not take 'top' here"],
     ["gdb p $x0 $x1", "gdb: p $x0 does not take '$x1' here"],
@@ -1026,6 +1026,26 @@ describe("gdb n and s", () => {
       "gdb: s takes a number of lines, such as s 3, not '1 2'",
     ]);
     expect(runUntil).not.toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  // Without a count si and ni are the Step and Step over buttons.
+  it("give si and ni a count of instructions too, and answer a bad one", async () => {
+    const { ctx, runUntil, step } = stepper("reached line 27");
+    for (const command of ["gdb si 5", "gdb ni 3", "gdb si 1"]) {
+      expect(await dispatchCommand(command, ctx)).toEqual({ status: "ok", lines: ["reached line 27"] });
+    }
+    expect(runUntil.mock.calls).toEqual([["instruction", 5], ["over", 3], ["instruction", 1]]);
+    for (const command of ["gdb si 0", "gdb si -2", "gdb ni 0"]) {
+      expect(await dispatchCommand(command, ctx)).toEqual({ status: "ok", lines: ["at line 26"] });
+    }
+    for (const [command, count] of [["si", "x"], ["si", "5 6"], ["ni", "1.5"]]) {
+      expect(await dispatchCommand(`gdb ${command} ${count}`, ctx)).toEqual({
+        status: "err",
+        lines: [`gdb: ${command} takes a number of instructions, such as ${command} 3, not '${count}'`],
+      });
+    }
+    expect(runUntil).toHaveBeenCalledTimes(3);
     expect(step).not.toHaveBeenCalled();
   });
 
