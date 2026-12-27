@@ -198,6 +198,7 @@ const keptFiles = (some: Partial<KeptFiles>): KeptFiles => ({
   wrote: () => {},
   refused: () => {},
   older: () => {},
+  cleared: () => {},
   ended: () => {},
   ready: async () => {},
   ...some,
@@ -739,6 +740,19 @@ describe("useEmulator assemble", () => {
     }
   });
 
+  it("counts the machine as older from the assemble on that a save of another program needs", async () => {
+    const fake = makeBackend();
+    const { result } = await mountAssembled(fake);
+    act(() => void result.current.saveState("mine"));
+    await act(async () => void (await result.current.assemble(`// another\n${HOSTED_SOURCE}`)));
+    const older = vi.fn();
+    result.current.keptFilesRef.current = keptFiles({ older });
+    // The machine then stands without the student's files, whatever becomes of the save.
+    fake.cfg.loadStateOk = false;
+    await act(async () => expect(await result.current.loadState("mine")).toBe(false));
+    expect(older).toHaveBeenCalledTimes(1);
+  });
+
   it("says what becomes of the machine's files in the order it happens", async () => {
     const fake = makeBackend({ runDeferred: true });
     const { result } = await mountAssembled(fake);
@@ -748,6 +762,7 @@ describe("useEmulator assemble", () => {
       refused: (names) => void told.push(`refused ${names.join()}`),
       older: () => void told.push("older"),
       ended: () => void told.push("ended"),
+      cleared: () => {},
       ready: async () => {},
     };
     const writes = (name: string) => act(() => void fake.fire({ writtenFiles: [[name, new Uint8Array()]] }));
