@@ -67,8 +67,10 @@ const ROUTES = [
     // instruction steps, which the hub's run keeps: 218,586 -> 218,654 B
     // locally. Raised 423 B (2026-12-27) for a save that brings its program
     // back: the hub assembles it again and holds its console.
-    // 218,646 -> 219,069 B locally.
-    limit: 219_127,
+    // 218,646 -> 219,069 B locally. Raised 88 B (2026-12-27) for the lines of
+    // a terminal program, which the hub counts in the editor's files:
+    // 219,068 -> 219,156 B locally.
+    limit: 219_215,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -97,8 +99,9 @@ const ROUTES = [
     // 123 B (2026-12-26) for the same files as above: 234,007 -> 234,130 B
     // locally. Raised 68 B (2026-12-27) for the same two: 234,130 -> 234,198 B
     // locally. Raised 431 B (2026-12-27) for the same save as above:
-    // 234,191 -> 234,622 B locally.
-    limit: 234_703,
+    // 234,191 -> 234,622 B locally. Raised 104 B (2026-12-27) for the same
+    // lines as above: 234,621 -> 234,725 B locally.
+    limit: 234_807,
   },
 ];
 
