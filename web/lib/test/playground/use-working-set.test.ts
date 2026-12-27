@@ -161,7 +161,10 @@ describe("the files programs wrote", () => {
     const bytes = new Uint8Array([0, 255, 128]);
     act(() => set().stageVfsFile("mine.txt", "1"));
     act(() => set().copyVfsFile("best.sav", "mine.txt", bytes));
-    expect(put).toHaveBeenCalledWith("mine.txt", bytes);
+    expect(put).toHaveBeenLastCalledWith("mine.txt", bytes, undefined);
+    act(() => set().copyVfsFile("best.sav", "old.sav", bytes, true));
+    expect(put).toHaveBeenLastCalledWith("old.sav", bytes, "best.sav");
+    act(() => set().copyVfsFile("best.sav", "mine.txt", bytes));
     expect(vi.mocked(machine.uploadVfsFile).mock.lastCall).toEqual(["mine.txt", bytes]);
     expect(set().workingFiles()).toEqual({});
     act(() => set().copyVfsFile("best.sav", "too large.txt", new TextEncoder().encode("12345")));
