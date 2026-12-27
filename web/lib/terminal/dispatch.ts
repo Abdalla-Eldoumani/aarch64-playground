@@ -140,6 +140,9 @@ export interface TerminalForegroundProgram {
   isAsking(): boolean;
   cancel(): void;
   resize(cols: number, rows: number): void;
+  /** The pane has its first size only now, and what the program drew before
+   *  was cut to one that no student saw. */
+  redraw?(): void;
 }
 
 /** The terminal pane's I/O surface for interactive program runs: output
