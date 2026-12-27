@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-25",
+  "date": "2026-12-27",
   "tools": {"gcc":"gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)","as":"GNU assembler version 2.46.1-1.fc44","ld":"GNU ld version 2.46.1-1.fc44","m4":"m4 (GNU M4) 1.4.21","glibc":"ldd (GNU libc) 2.43"},
   "programs": {
     "answer-are-these-dice-loaded": {"text":"90fa88b1d3d1d89b","verdict":"same"},
@@ -90,7 +90,7 @@
     "example-dsav": {"text":"b24b122d62d2e137","verdict":"differs","entry":"A name defined twice without quotes","how":"each file through m4 alone: a typed session through all twelve modules"},
     "example-echo": {"text":"2d6b054f7246c42f","verdict":"same"},
     "example-find-max": {"text":"ebdb4fec13a3e2f0","verdict":"same"},
-    "example-flappy": {"text":"c4001a318205c15b","verdict":"same","how":"240 ticks of its autopilot from a fixed seed: every frame it draws, and the last as a picture file"},
+    "example-flappy": {"text":"6e38de33f7d8ef05","verdict":"same","how":"240 ticks of its autopilot from a fixed seed: every frame it draws, and the last as a picture file"},
     "example-globals": {"text":"3ea057ce56787568","verdict":"same"},
     "example-hello": {"text":"c6f298fe81184fbc","verdict":"same"},
     "example-is-prime": {"text":"5d33360d1fdcc87f","verdict":"same"},
