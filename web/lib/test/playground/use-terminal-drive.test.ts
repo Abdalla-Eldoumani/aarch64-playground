@@ -447,6 +447,23 @@ describe("attaching a session", () => {
     await halt(h.machine, session);
   });
 
+  it("draws all of it again when the pane asks, and puts no question to the terminal twice", async () => {
+    const h = setup();
+    const io = makeIO();
+    let session!: Promise<number | null>;
+    act(() => {
+      session = h.drive().driveForeground(io, { clearAtStart: true });
+    });
+    const tap = vi.mocked(h.machine.setOutputTap).mock.calls[0][0]!;
+    tap("\x1b[2Jmenu");
+    tap("\x1b[6n\r\n1. play");
+    io.write.mockClear();
+    foregroundOf(io).redraw?.();
+    expect(io.clear).toHaveBeenCalledTimes(2);
+    expect(io.write.mock.calls).toEqual([["\x1b[2Jmenu\r\n1. play"]]);
+    await halt(h.machine, session);
+  });
+
   it("self-attaches a raw-mode program that was started from the run button", async () => {
     const machine = makeMachine({ wantsTerminal: true });
     const h = setup({ wantsTerminal: true }, machine);
