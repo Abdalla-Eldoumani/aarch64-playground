@@ -14,8 +14,8 @@ says what to type instead.
 | --- | --- |
 | `./program [args]` | Re-assemble the editor workspace (main.asm plus every file in the strip) with `args` and run it live in the pane. Here `program` is a literal name, not a placeholder: it always means the editor's own buffer. |
 | `./name [args]` | Run an executable built with `gcc` under whatever name you gave it (see the toolchain below). |
-| `./name < file` | Either form, with the named file from the playground's virtual filesystem (VFS) fed to stdin. The file is the whole input: stdin closes after it, so a read-until-EOF loop finishes instead of waiting. |
-| `./name > file` | Either form, with stdout captured into the named VFS file. |
+| `./name < file` | Either form, with the named file from the playground's virtual filesystem (VFS) fed to stdin. The file is the whole input: stdin closes after it, so a read-until-EOF loop finishes instead of waiting. Only text goes in this way: bytes that are not UTF-8 reach the program as others, and a note says so. |
+| `./name > file` | Either form, with stdout captured into the named VFS file, as text as well. |
 
 A run prints the program's exit status when it finishes; a program that
 stops without exiting (a fault, the step budget) prints
@@ -149,7 +149,7 @@ good. Embedded lesson and exercise players stay session-only sandboxes.
 | `cp <src> <dst>` | Copy a VFS file. |
 | `rm <file>` | Remove a VFS file. |
 | `mv <old> <new>` | Rename a VFS file. `mv f f` refuses, like the real tool. |
-| `upload` | Open the host file picker to add a file to the VFS. |
+| `upload` | Open the host file picker to add a file to the VFS. It is kept byte for byte, so a program can read doubles or records from it. |
 | `clear` | Clear the terminal scrollback. |
 | `reset` | Reset the emulator (memory, registers); the VFS is preserved. |
 | `help` | Show the command list. |
