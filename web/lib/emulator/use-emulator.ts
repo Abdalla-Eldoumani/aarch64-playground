@@ -598,7 +598,7 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine });
+            return fail({ success: false, error, errorLine, semicolons: result.semicolons });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
@@ -647,7 +647,7 @@ export function useEmulator(start = true): EmulatorState {
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
           if (!surfaceErrors) move("build");
-          return { success: true, error: null, errorLine: null };
+          return { success: true, error: null, errorLine: null, semicolons: result.semicolons };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
           if (isReplaced()) return REPLACED;
