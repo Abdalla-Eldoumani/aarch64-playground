@@ -367,6 +367,15 @@ describe("gdb n and s", () => {
     m.emu.free();
   });
 
+  it("say so for a count of si too", () => {
+    const m = machine(FACT);
+    m.emu.step();
+    expect(m.say("instruction", stopped)).toEqual({ text: "reached line 37", problem: false });
+    const pause = { ...stopped, reached: false, step_limit_reached: true, steps_executed: 1_000_000 };
+    expect(m.say("instruction", pause)?.text).toMatch(/^paused after 1,000,000 steps, before the gdb si N finished\. gdb si N again/);
+    m.emu.free();
+  });
+
   it("name the command in the words of a pause, as step over does", () => {
     const m = machine(FACT);
     const pause = { ...stopped, reached: false, step_limit_reached: true, steps_executed: 1_000_000 };
