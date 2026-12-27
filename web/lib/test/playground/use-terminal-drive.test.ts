@@ -456,11 +456,12 @@ describe("attaching a session", () => {
     });
     const tap = vi.mocked(h.machine.setOutputTap).mock.calls[0][0]!;
     tap("\x1b[2Jmenu");
-    tap("\x1b[6n\r\n1. play");
+    // Where the cursor is, what it is, a mode, a setting, and colours; one is set.
+    tap("\x1b[6n\x1b[>c\x1b[?25$p\x1bP$qm\x1b\\\x1b]11;?\x07\x1b]4;1;?;2;?\x1b\\\x1b]11;#123456\x07\r\n1. play");
     io.write.mockClear();
     foregroundOf(io).redraw?.();
     expect(io.clear).toHaveBeenCalledTimes(2);
-    expect(io.write.mock.calls).toEqual([["\x1b[2Jmenu\r\n1. play"]]);
+    expect(io.write.mock.calls).toEqual([["\x1b[2Jmenu\x1b]11;#123456\x07\r\n1. play"]]);
     await halt(h.machine, session);
   });
 
