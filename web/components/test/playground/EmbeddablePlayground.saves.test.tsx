@@ -562,6 +562,10 @@ describe("a save of the program on screen", () => {
     const recents = readRecents();
     await load("doubled");
     expect(shown()).toEqual({ ...then, breakpoints: [AFTER, AFTER + 1] });
+    // Nor is the tab taken from the student who looks at another file there.
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    await load("doubled");
+    expect(editor().value).toBe(TWICE);
     expect(readRecents()).toEqual(recents);
     expect([confirm.mock.calls, toast.show.mock.calls]).toEqual([[], []]);
   });
