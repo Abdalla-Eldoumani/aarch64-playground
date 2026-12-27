@@ -93,6 +93,11 @@ const replace = async (page, where, text) => {
   await page.keyboard.press(`${await where.cmd(page)}+a`);
   await where.insert(page, text);
 };
+/** A click beside a line's number, once it is there: the editor draws its numbers anew when a mark moves. */
+const margin = async (page, where, line) => {
+  await holds(() => page.locator(".monaco-editor .line-numbers", { hasText: new RegExp(`^${line}$`) }).first().boundingBox(), `the number of line ${line}`);
+  await where.clickMargin(page, line);
+};
 const build = async (page, where) => {
   await where.press(page, "assemble");
   await holds(() => where.enabled(page, "step"), "built");
@@ -103,11 +108,11 @@ export default (check) => {
     check(`a saved moment runs on to its program's end after a shorter program was assembled${how}`, { since: "2.11.0", open: { source: DOUBLES }, stored }, async ({ page, where }) => {
       await where.press(page, "assemble");
       await holds(() => where.enabled(page, "step"), "built");
-      await where.clickMargin(page, AFTER);
+      await margin(page, where, AFTER);
       await where.press(page, "run");
       await is(() => where.markedLine(page), AFTER, "the breakpoint");
       await is(() => where.steps(page), 8, "the steps to it");
-      await where.clickMargin(page, AFTER);
+      await margin(page, where, AFTER);
       await where.saveState(page, "first double");
       await where.press(page, "run");
       await is(() => where.output(page), "6 4 2 ", "what the program prints");
@@ -137,17 +142,17 @@ export default (check) => {
         saves[name] = await settled(page, where);
       };
       await build(page, where);
-      await where.clickMargin(page, AFTER);
+      await margin(page, where, AFTER);
       await where.press(page, "run");
       await is(() => where.markedLine(page), AFTER, "the breakpoint");
       await save("first");
       // The same program two lines longer, with its breakpoint in another place.
-      await where.clickMargin(page, AFTER);
+      await margin(page, where, AFTER);
       const longer = DOUBLES.replace("        str     x19", "        mov     w20, 1\n        mov     w21, 2\n        str     x19");
       await replace(page, where, longer);
       await where.setArgs(page, "");
       await build(page, where);
-      await where.clickMargin(page, lineOf(longer, "sub     w19"));
+      await margin(page, where, lineOf(longer, "sub     w19"));
       await where.press(page, "run");
       await is(() => where.output(page), "6 ", "what the longer one printed");
       await save("longer");
@@ -193,7 +198,7 @@ export default (check) => {
     await page.keyboard.type("// mine");
     await page.keyboard.press("Enter");
     await build(page, where);
-    await where.clickMargin(page, AFTER + 1);
+    await margin(page, where, AFTER + 1);
     await where.press(page, "run");
     await is(() => where.markedLine(page), AFTER + 1, "the breakpoint");
     await where.saveState(page, "first double");
