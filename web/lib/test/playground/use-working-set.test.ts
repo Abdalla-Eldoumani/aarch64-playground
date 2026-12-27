@@ -159,7 +159,7 @@ describe("the user write paths", () => {
     expect(uploads(machine)).toEqual([["lab5.s", "mov x0, 0\n"]]);
   });
 
-  it("puts an upload back byte for byte after every assemble, text or not", () => {
+  it("stages an uploaded byte array the same way", () => {
     const { machine, set } = setup({ isHome: true });
     const every = Uint8Array.from({ length: 256 }, (_, byte) => byte);
     const marked = new Uint8Array([0xef, 0xbb, 0xbf, 0x37, 0x0a]);
