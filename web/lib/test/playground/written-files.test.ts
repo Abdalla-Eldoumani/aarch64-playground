@@ -119,10 +119,35 @@ describe("the files programs write", () => {
     a.write("log.txt", "kept");
     await a.ready();
     expect(await b.nextRun()).toHaveProperty(["best.sav"]);
-    expect(b.remove("best.sav", false)).toBe(true);
-    expect(b.remove("never.there", false)).toBe(false);
+    expect(b.remove("best.sav", false, false)).toBe(true);
+    expect(b.remove("never.there", false, false)).toBe(false);
     expect(await b.nextRun()).toEqual({ "log.txt": "kept" });
     expect(await a.nextRun()).toEqual({ "log.txt": "kept" });
+  });
+
+  it("are gone from the store too when the student removes one this tab no longer has, or never heard of", async () => {
+    let isFull = false;
+    installIdbStub(new Map(), undefined, () => isFull);
+    const [a, b] = [openTab(), openTab()];
+    a.write("log.txt", "x");
+    await a.nextRun();
+    b.write("other.txt", "y");
+    await b.ready();
+    isFull = true;
+    // Sixteen newer ones push it out here, but not in a store that takes none of them.
+    for (let n = 0; n < 16; n++) a.write(`n${n}.txt`, "n");
+    await a.nextRun();
+    expect(a.onMachine()).not.toHaveProperty(["log.txt"]);
+    expect(a.remove("log.txt", false, false)).toBe(true);
+    await vi.waitFor(() => expect(a.notKept()).toMatch(/not stored: .*log\.txt.* The browser's storage/));
+    a.ownUnstored(["log.txt"], false);
+    expect(a.notKept()?.split("log.txt")).toHaveLength(2);
+    isFull = false;
+    await a.ready();
+    // The student saw one of that name go: this is the other window's.
+    expect(a.remove("other.txt", false, true)).toBe(true);
+    expect(await b.nextRun()).not.toHaveProperty(["log.txt"]);
+    expect(b.onMachine()).not.toHaveProperty(["other.txt"]);
   });
 
   it("never take the place of a file the student put there", async () => {
@@ -238,7 +263,7 @@ describe("the files programs write", () => {
     tab.write("best.sav", "7");
     expect(await tab.nextRun()).toEqual({ "best.sav": "7" });
     expect([tab.why(), tab.lost()]).toEqual(["not stored", "best.sav"]);
-    tab.remove("best.sav", false);
+    tab.remove("best.sav", false, false);
     expect(await tab.nextRun()).toEqual({});
     expect(tab.notKept()).toBe("");
   });
@@ -313,7 +338,7 @@ describe("the files programs write", () => {
     await b.ready();
     // This window has not heard of it yet.
     expect(a.put("old.txt", bytes("x"))).toBe(true);
-    expect(a.remove("log.txt", true)).toBe(true);
+    expect(a.remove("log.txt", true, false)).toBe(true);
     await vi.waitFor(() => expect([a.why(), a.lost()]).toEqual(["still in your folder", "log.txt"]));
     expect(await b.nextRun()).toEqual({ "log.txt": "xx", "old.txt": "x" });
     expect(a.put("large", new Uint8Array(MIB + 1))).toBe(false);
@@ -475,9 +500,9 @@ describe("the files programs write", () => {
     it("are gone when the student removed them, and the run's own then stays", async () => {
       const tab = await openLate({ "log.txt": "xxxxx", "best.sav": "7" });
       tab.write("log.txt", "x");
-      expect(tab.remove("log.txt", false)).toBe(true);
+      expect(tab.remove("log.txt", false, false)).toBe(true);
       // Nobody has seen this one yet, and rm says so.
-      expect(tab.remove("best.sav", false)).toBe(false);
+      expect(tab.remove("best.sav", false, false)).toBe(false);
       tab.write("log.txt", "xx");
       await answered();
       expect(onDisk()).toEqual({ "log.txt": "xx", "best.sav": "7" });
@@ -487,7 +512,7 @@ describe("the files programs write", () => {
       const tab = await openLate({ "log.txt": "xxxxx" });
       tab.write("log.txt", "x");
       await answered();
-      tab.remove("log.txt", false);
+      tab.remove("log.txt", false, false);
       tab.write("log.txt", "xx");
       await tab.ready();
       expect(onDisk()).toEqual({ "log.txt": "xx" });
