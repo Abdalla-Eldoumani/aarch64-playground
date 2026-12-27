@@ -79,14 +79,15 @@ export function parseCommandLine(line: string, files?: string[]): ParsedCommandL
   const remaining: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (!t.quoted && t.text === "<" && i + 1 < tokens.length) {
-      stdinFrom = tokens[i + 1].text;
-      i += 1;
-      continue;
-    }
-    if (!t.quoted && t.text === ">" && i + 1 < tokens.length) {
-      stdoutTo = tokens[i + 1].text;
-      i += 1;
+    // `> out.txt`, or `>out.txt` in one word.
+    const [, sign, close] = t.quoted ? [] : (/^([<>])([^<>].*)?$/.exec(t.text) ?? []);
+    const target = close ? t : tokens[i + 1];
+    if (sign && target) {
+      const name = close ?? target.text;
+      if (files && !target.quoted) joint ??= /;$/.exec(name)?.[0];
+      if (sign === "<") stdinFrom = name;
+      else stdoutTo = name;
+      if (!close) i += 1;
       continue;
     }
     if (files && !t.quoted) {
@@ -108,9 +109,11 @@ export function parseCommandLine(line: string, files?: string[]): ParsedCommandL
 /** Whether a command is a program of the student's, and none of the terminal's. */
 export const isProgram = (cmd: string) => cmd === "program" || cmd.startsWith("./");
 
-/** Whether a file's name fits a pattern, whose `*` stands for any text. As in
- *  a shell, a name that starts with a dot has to be asked for with one. */
+/** Whether a file's name fits a pattern, whose `*` stands for any text without
+ *  a `/`: `rm *.s` leaves what is in a folder. As in a shell, a name that
+ *  starts with a dot has to be asked for with one. */
 function fits(name: string, pattern: string): boolean {
+  if (name.split("/").length !== pattern.split("/").length) return false;
   if (name.startsWith(".") && !pattern.startsWith(".")) return false;
   const [first, ...rest] = pattern.split("*");
   const last = rest.pop() ?? "";
@@ -325,7 +328,7 @@ const GDB_HELP_LINES = [
 const NO_FRAMES = "gdb: no frames: the program has finished";
 
 /** The options that the commands on files know. */
-const OPTIONS: Record<string, RegExp | null> = { ls: /^-[al]+$/, rm: /^-f+$/, cat: null, cp: null, mv: null, m4: null };
+const OPTIONS: Record<string, RegExp | null> = { ls: /^-[1Aahl]+$/, rm: /^-f+$/, cat: null, cp: null, mv: null, m4: null };
 
 /** How many words gdb-lite's commands take, where it is a fixed number. */
 const GDB_TAKES: Record<string, number> = { finish: 0, c: 0, bt: 0, b: 1, p: 1, x: 1, info: 1 };
@@ -386,7 +389,7 @@ export async function dispatchCommand(
   if (cmd === "clear") return { status: "ok", lines: [], control: "clear" };
   if (cmd === "help") return { status: "ok", lines: HELP_LINES, table: true };
   if (cmd === "ls") {
-    const long = words.some((word) => /^-a*l/.test(word));
+    const long = words.some((word) => /^-\w*l/.test(word));
     const all = [...files, ...ctx.built.keys()].sort();
     // A folder is there for the files in it, and `.` is the one they are all in.
     const isOf = (asked: string) => (n: string) =>
