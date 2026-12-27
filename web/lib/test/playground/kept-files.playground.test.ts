@@ -389,6 +389,9 @@ async function step(walk: Walk, tab: Tab, n: number) {
       wrong(`${line} took ${short(wasThere)} away, which this run never had`);
     }
     if (!isTheirs) tab.had.set(to, new Set([moved]));
+    if (isMoved && !isTheirs && walk.store === "answers" && !now.kept.has(from)) {
+      for (const name of before.kept.keys()) if (!now.kept.has(name) && name !== from && !walk.tabs.some((other) => other.touched.has(name))) wrong(`${line} cost ${name}`);
+    }
   } else if (kind < 0.81) {
     const name = one([...KEPT, ...OWN]);
     const said = await command(`rm ${name}`);
