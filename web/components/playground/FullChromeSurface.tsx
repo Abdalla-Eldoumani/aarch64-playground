@@ -265,8 +265,10 @@ export function FullChromeSurface({
     restoreArgs,
   } = useWorkspaceImport({
     source,
+    sourceRef,
     setSource,
     extraFiles,
+    extraFilesRef,
     setExtraFiles,
     activeFile,
     checks,

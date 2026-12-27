@@ -35,6 +35,12 @@ function replacesCode(current: string | undefined, incoming: string, name?: stri
   );
 }
 
+/** The files with this one among them, in the place of its name or as a new one. */
+const withFile = (files: SourceFile[], { name, body }: SourceFile): SourceFile[] =>
+  files.some((f) => f.name === name)
+    ? files.map((f) => (f.name === name ? { name, body } : f))
+    : [...files, { name, body }];
+
 const NO_ROOM = "The browser's storage for this site is full, so no copy can be saved.";
 const NO_COPY = `${NO_ROOM} To keep it, press Cancel and export it first.`;
 
@@ -80,8 +86,10 @@ const payloadOf = ({ body, files, args = savedArgs(body), launch, stem, site }: 
  *  when there is no room for the copy, or when their checks would go. */
 export function useWorkspaceImport({
   source,
+  sourceRef,
   setSource,
   extraFiles,
+  extraFilesRef,
   setExtraFiles,
   activeFile,
   checks,
@@ -97,8 +105,10 @@ export function useWorkspaceImport({
 }: Pick<
   FullChromeSurfaceProps,
   | "source"
+  | "sourceRef"
   | "setSource"
   | "extraFiles"
+  | "extraFilesRef"
   | "setExtraFiles"
   | "activeFile"
   | "checks"
@@ -171,7 +181,10 @@ export function useWorkspaceImport({
   // else the first that defines main, since a student's files are never
   // called main.
   const handleImportMany = useCallback(
-    (files: { name: string; body: string }[]) => {
+    (files: SourceFile[]) => {
+      // As they are now: the student may have typed while these were read.
+      const source = sourceRef.current;
+      const extraFiles = extraFilesRef.current;
       let mainIdx = files.findIndex((f) => /^main\.(asm|s)$/i.test(f.name));
       if (mainIdx < 0) mainIdx = files.findIndex((f) => definesMain(f.body));
       const currentOf = (name: string) =>
@@ -183,12 +196,7 @@ export function useWorkspaceImport({
           : [];
       });
       const rest = files.filter((_, i) => i !== mainIdx);
-      const next = { source: files[mainIdx]?.body ?? source, files: [...extraFiles] };
-      for (const { name, body } of rest) {
-        const at = next.files.findIndex((x) => x.name === name);
-        if (at >= 0) next.files[at] = { name, body };
-        else next.files.push({ name, body });
-      }
+      const next = { source: files[mainIdx]?.body ?? source, files: rest.reduce(withFile, extraFiles) };
       const what = files.length === 1 ? files[0].name : `${files.length} files`;
       if (replaced.length > 0) {
         const edited = replaced.some((name) => isEdited(name, currentOf(name) ?? ""));
@@ -196,29 +204,30 @@ export function useWorkspaceImport({
         fileProgram(openProgram(), next);
       }
       resetLaunch();
-      if (mainIdx >= 0) {
-        setSource(next.source);
-        noteLoaded(next.source);
-      }
+      if (mainIdx >= 0) noteLoaded(next.source);
       for (const { name, body } of rest) loadedFilesRef.current.set(name, body);
-      setExtraFiles(next.files, mainIdx < 0);
+      // On screen before the next key, as a program load is.
+      flushSync(() => {
+        if (mainIdx >= 0) setSource(next.source);
+        setExtraFiles(next.files, mainIdx < 0);
+      });
       toast.show(`imported ${what}`);
     },
-    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits, noteLoaded],
+    [sourceRef, extraFilesRef, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits, noteLoaded],
   );
 
-  // A file dropped on the editor takes the place of the open file's text; the
-  // other files stay.
+  // A file dropped on the editor takes the place of the text of the file that
+  // was open then; the other files stay, with what was typed since.
   const handleDrop = useCallback(
     (body: string, label: string) => {
-      const tab: SourceFile | undefined = extraFiles[activeFile];
-      const current = tab?.body ?? source;
-      const name = tab?.name ?? "main.asm";
-      const replaces = replacesCode(current, body, tab?.name);
-      const files = extraFiles.map((f) => (f === tab ? { ...f, body } : f));
-      if (replaces) {
-        const next = { source: tab ? source : body, files };
-        const edited = isEdited(name, current) && name;
+      const tab = extraFiles[activeFile]?.name;
+      const name = tab ?? "main.asm";
+      const [main, open] = [sourceRef.current, extraFilesRef.current];
+      const current = tab ? open.find((f) => f.name === tab)?.body : main;
+      const files = tab ? withFile(open, { name: tab, body }) : open;
+      if (replacesCode(current, body, tab)) {
+        const next = { source: tab ? main : body, files };
+        const edited = isEdited(name, current ?? "") && name;
         if (!mayLoad(label, { edited, checks: 0, fits: fits(next) })) return;
         fileProgram(openProgram(), next);
       }
@@ -230,7 +239,7 @@ export function useWorkspaceImport({
         setSource(body);
       }
     },
-    [source, extraFiles, activeFile, setExtraFiles, setSource, openProgram, fileProgram, isEdited, fits, noteLoaded],
+    [sourceRef, extraFiles, extraFilesRef, activeFile, setExtraFiles, setSource, openProgram, fileProgram, isEdited, fits, noteLoaded],
   );
 
   // A helper file goes with its tab, so the program that had it is filed
