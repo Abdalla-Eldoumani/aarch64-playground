@@ -91,6 +91,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("shows the end of a line longer than the whole screen, however far it is taken back", async () => {
+  pane.rows = 3;
+  resize(40);
+  type("x".repeat(300));
+  for (let left = 294; left >= 0; left -= 6) {
+    type("\x7f".repeat(6));
+    // Twice: where the rest had left the screen it is drawn anew, one write later.
+    await shown();
+    await shown();
+    const { active } = pane.term!.buffer;
+    const rows = [0, 1, 2].map((y) => active.getLine(active.baseY + y)!.translateToString(true));
+    const screen = rows.join("").trimEnd();
+    expect(screen).toMatch(left ? /x$/ : /^\$$/);
+    expect(`$ ${"x".repeat(left)}`.trimEnd().endsWith(screen)).toBe(true);
+  }
+  type("ls");
+  expect((await shown()).at(-1)).toBe("$ ls");
+});
+
 describe.each([40, 120])("a line wider than a terminal of %i columns", (cols) => {
   const long = GCC.padEnd(cols * 2 + 7, " and.more.s");
 
