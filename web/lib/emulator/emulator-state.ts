@@ -8,7 +8,7 @@ import type { Mistake } from "@/lib/emulator/mistake";
 import type { ReplayFrame } from "@/lib/emulator/replay";
 import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
-import type { Workspace } from "@/lib/playground/file-map";
+import type { ProgramFiles, Workspace } from "@/lib/playground/file-map";
 import type { AssembleResultPayload, ExternalCall } from "@/lib/worker/protocol";
 
 /**
@@ -66,7 +66,7 @@ export interface AssembleOutcome {
 export interface AssembledProgram {
   source: string;
   args: string[];
-  workspace: Workspace;
+  workspace: ProgramFiles;
   /** Built by the terminal, whose files are not the editor's. */
   forTool: boolean;
 }
@@ -175,7 +175,7 @@ export interface EmulatorState {
   assembleForTool: (
     source: string,
     args?: string[],
-    workspace?: Workspace,
+    workspace?: ProgramFiles,
   ) => Promise<AssembleOutcome>;
   step: () => void;
   stepBack: () => void;
