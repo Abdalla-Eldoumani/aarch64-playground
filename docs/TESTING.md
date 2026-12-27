@@ -74,7 +74,7 @@ A few suites are worth knowing by name:
   in `emulator/tests/error-parity/` has the program and what the course server
   printed for it (`<case>.server.txt`). The playground's message must start
   with the server's own line and add one line saying what to change.
-- `common_mistakes`: 126 slips, one at a time, in one small program that works:
+- `common_mistakes`: 127 slips, one at a time, in one small program that works:
   a misspelled name, a missing comma, a number that does not fit.
   `emulator/tests/common-mistakes.txt` has what a student reads for each: the
   word that is marked, what is wrong, the fix when it is certain, and the
