@@ -37,7 +37,7 @@ import { formatSteps } from "@/lib/emulator/format-steps";
 import { yieldToEventLoop } from "@/lib/emulator/run-loop";
 import { parseArgs } from "@/lib/playground/args";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
-import { placeLines, type Workspace } from "@/lib/playground/file-map";
+import { placeLines, type ProgramFiles, type Workspace } from "@/lib/playground/file-map";
 import type { ExternalCall, RunGoal, StateSnapshot } from "@/lib/worker/protocol";
 
 // The hub is the import site every consumer already uses, so the contract
@@ -315,13 +315,23 @@ export function useEmulator(start = true): EmulatorState {
     currentLine,
     applyRegisters,
     latestSnapRef,
-    markCurrentLine,
+    markCurrentLine: markEditorLine,
     pushReplayFrame,
     readReplayFrames,
     resetReplayHistory,
     seekReplay,
     setCurrentLine,
   } = useCpuView();
+  /** A line of the machine's program as the editor counts it, null when the
+   *  terminal built that program of a file the editor does not hold. */
+  const inEditor = useCallback((line: number | null | undefined): number | null => {
+    const { toEditor } = programRef.current.workspace;
+    return line && toEditor ? toEditor(line) : (line ?? null);
+  }, []);
+  const markCurrentLine = useCallback(
+    (line: number | null) => markEditorLine(inEditor(line)),
+    [inEditor, markEditorLine],
+  );
   const {
     breakpoints,
     toggleBreakpoint,
@@ -531,7 +541,7 @@ export function useEmulator(start = true): EmulatorState {
       source: string,
       args: string[],
       surfaceErrors: boolean,
-      workspace: Workspace = { main: source, extras: [] },
+      workspace: ProgramFiles = { main: source, extras: [] },
     ): Promise<AssembleOutcome> => {
       const backend = backendRef.current;
       if (!backend) {
@@ -709,7 +719,7 @@ export function useEmulator(start = true): EmulatorState {
   // editor's error markers: the terminal's error belongs to the terminal's
   // file, not the source the editor happens to show.
   const assembleForTool = useCallback(
-    (source: string, args: string[] = [], workspace?: Workspace): Promise<AssembleOutcome> =>
+    (source: string, args: string[] = [], workspace?: ProgramFiles): Promise<AssembleOutcome> =>
       assembleWith(source, args, false, workspace),
     [assembleWith],
   );
@@ -735,12 +745,13 @@ export function useEmulator(start = true): EmulatorState {
     const text = serverLast(said ? said.error : message);
     const shown = line != null && line > 0 ? `${at(place(line, programRef.current.workspace))}: ${text}` : text;
     setError(shown);
-    if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);
+    const marked = inEditor(line);
+    if (marked) setAssemblyErrors([{ line: marked, message: text, card: said ? said.card : undefined }]);
     setErrorCard(said ? { error: shown, card: said.card } : null);
     // A wiped register's note is in the console already, from the snapshot.
     if (strayed && note && cards) appendNotes([cards.plain(strayed.card)]);
     return shown;
-  }, [appendNotes, programLines]);
+  }, [appendNotes, inEditor, programLines]);
 
   const step = useCallback(() => {
     const backend = backendRef.current;
