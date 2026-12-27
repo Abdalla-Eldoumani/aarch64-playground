@@ -444,6 +444,64 @@ describe("a save of another program", () => {
     expect([before.value, [...hub().breakpoints]]).toEqual([TWICE, [AFTER]]);
   });
 
+  it("ends in the page of the save pressed last, with that one's breakpoints alone", async () => {
+    await open();
+    const breaksAt = (...lines: number[]) => {
+      act(() => hub().remapBreakpoints(() => null));
+      for (const line of lines) act(() => editor().onToggleBreakpoint(line));
+    };
+    await assemble();
+    breaksAt(10);
+    await save("a");
+    breaksAt(10, AFTER);
+    await save("a, twice stopped");
+    type(B);
+    await assemble();
+    breaksAt(9);
+    await save("b");
+    const press = (name: string) => fireEvent.click(screen.getByText(name).closest("li")!.querySelector("button")!);
+    for (const [names, source, lines] of [
+      [["a", "b"], B, [9]],
+      [["b", "a"], A, [10]],
+      [["a", "b", "a"], A, [10]],
+      [["b", "a, twice stopped", "b", "a"], A, [10]],
+      [["b", "a", "b", "a, twice stopped"], A, [10, AFTER]],
+    ] as const) {
+      act(() => page.loadProgram({ source: ASKS }));
+      await rest();
+      names.forEach(press);
+      await rest();
+      expect([page.getSource(), [...hub().breakpoints], hub().programLoaded]).toEqual([source, lines, true]);
+    }
+  });
+
+  it("keeps a breakpoint set while it is on its way, and gives way to an assemble", async () => {
+    await open();
+    await assemble();
+    await toBreakpoint(AFTER);
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    await save("in the helper");
+    const press = async () => {
+      act(() => page.loadProgram({ source: B }));
+      await rest();
+      fireEvent.click(screen.getByText("in the helper").closest("li")!.querySelector("button")!);
+    };
+    await press();
+    fireEvent.click(screen.getByRole("button", { name: "main.asm" }));
+    act(() => editor().onToggleBreakpoint(AFTER));
+    await rest();
+    expect([page.getSource(), [...hub().breakpoints]]).toEqual([A, [AFTER]]);
+    await press();
+    act(() => void page.assemble());
+    await rest();
+    expect([page.getSource(), [...hub().breakpoints]]).toEqual([A, [AFTER]]);
+    // The assemble has the page, so the tab follows the program again.
+    expect(hub().stepCount).toBe(0);
+    act(() => page.step());
+    await rest();
+    expect(editor().value).toBe(A);
+  });
+
   it("does not say that the code is under recent when there was no room to keep it", async () => {
     await open();
     await assemble();
@@ -582,6 +640,62 @@ describe("a save of a program the terminal built", () => {
     expect([hub().stdout, hub().isHalted]).toEqual(["A 6 4 2 ", true]);
   });
 
+  it("gives way to another save, also while gdb's breakpoints are being set again", async () => {
+    await open({ startSource: MACROS, startFiles: [] });
+    await build(2);
+    await save("in gdb");
+    type(B);
+    await assemble();
+    act(() => page.step());
+    await rest();
+    const then = shown();
+    await save("b");
+    type(ASKS);
+    await assemble();
+    let set = () => {};
+    const assembled = vi.fn(() => new Promise<void>((done) => (set = done)));
+    hub().gdbLabels.current = { assembled, cleared: vi.fn() };
+    await load("in gdb");
+    expect(assembled).toHaveBeenCalledTimes(1);
+    hub().gdbLabels.current = null;
+    await load("b");
+    set();
+    await rest();
+    expect(shown()).toEqual(then);
+    await run();
+    expect(hub().stdout).toBe("B prints a longer line than A");
+  });
+
+  it("brings the args the page had, not those its last assemble took", async () => {
+    await open({ startArgs: "one" });
+    await assemble();
+    const args = () => screen.getAllByLabelText("args (command-line arguments)")[0];
+    fireEvent.change(args(), { target: { value: "two" } });
+    await save("the page's");
+    await build(2);
+    await save("in gdb");
+    for (const [name, value] of [["in gdb", "two"], ["the page's", "one"]]) {
+      act(() => page.loadProgram({ source: B }));
+      await rest();
+      await load(name);
+      expect([name, page.getArgs()]).toEqual([name, value]);
+    }
+  });
+
+  it("leaves a run press to the code that was not assembled yet, as before the save", async () => {
+    await open({ startSource: ALONE, startFiles: [] });
+    await assemble();
+    type(B);
+    await build(2);
+    await save("in gdb");
+    act(() => page.loadProgram({ source: A, files: HELPER }));
+    await rest();
+    await load("in gdb");
+    expect([page.getSource(), hub().stepCount]).toEqual([B, 2]);
+    await run();
+    expect(hub().stdout).toBe("B prints a longer line than A");
+  });
+
   it("moves nothing in the editor that still holds that, also when the page's own program was assembled since", async () => {
     await open({ startSource: MACROS, startFiles: [] });
     await build(2);
@@ -599,6 +713,22 @@ describe("a save of a program the terminal built", () => {
     await build(10);
     const then = shown();
     // Past the end of main.asm, so in the next tab.
+    expect(then.value).toBe(TWICE);
+    expect(then.marked).toBeGreaterThan(0);
+    await save("in gdb");
+    act(() => page.loadProgram({ source: A, files: HELPER }));
+    await rest();
+    await assemble();
+    await load("in gdb");
+    expect(shown()).toEqual(then);
+  });
+
+  it("marks it so also when lines were typed since the page's own assemble", async () => {
+    await open({ startSource: B });
+    await assemble();
+    type(`// one\n// two\n${B}`);
+    await build(10);
+    const then = shown();
     expect(then.value).toBe(TWICE);
     expect(then.marked).toBeGreaterThan(0);
     await save("in gdb");
