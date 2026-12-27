@@ -32,6 +32,7 @@ const written = (some: Partial<WrittenFiles>): WrittenFiles => ({
   files: () => [],
   begin: () => [],
   put: () => true,
+  version: () => undefined,
   remove: () => false,
   areLate: () => false,
   isOlder: () => false,
@@ -146,7 +147,7 @@ describe("the files programs wrote", () => {
     answer(false);
     // The machine of a run that missed the file has none, and the folder does.
     expect(await removed).toBe(true);
-    expect(remove).toHaveBeenCalledWith("best.sav", false, false);
+    expect(remove).toHaveBeenCalledWith("best.sav", "any", false);
     // The checks run on what the student put there.
     expect(set().workingFiles()).toEqual({});
     // Another tab's upload stays: the student's own set was not touched, so it is not stored again.
