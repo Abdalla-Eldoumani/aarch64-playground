@@ -90,7 +90,8 @@ gcc main.o clamp.o -o sensors      # link them
 | `gcc -c <file.s>` | Assemble only, into an object file named `file.o`, or the name after `-o`. Several files make one object file each. |
 | `as <file.s> -o name.o` | The same with `as`. Without `-o` the object file is named `a.out`; several files make one object file together. |
 
-Every command takes a `*` in a file name (`gcc *.o -o prog`, `rm *.o`); a
+Every command takes a `*` in a file name (`gcc *.o -o prog`, `rm *.o`), which
+leaves what is in a folder alone (`rm out/*` names it); a
 program gets its arguments as you typed them. `gcc` and `as` reject
 `.asm` inputs and point you at the `m4` pass first, exactly like the real
 toolchain would choke on unexpanded macros. A line holds one command, so a
