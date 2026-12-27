@@ -214,7 +214,7 @@ the jump the linker planted to a stub address at `0xFFFF_0000` and up, where
 Rust code in `emulator/src/hosted/` answers the call. Both lists are in
 [instruction-reference.md](instruction-reference.md).
 
-The machine's files go with every assemble, so on `/playground` the page keeps
+An assemble empties the machine's files, so on `/playground` the page keeps
 them in IndexedDB and puts copies back before the program can start: the
 student's own (`web/lib/playground/vfs-persist.ts`), each time as they were put
 there, and the ones programs wrote (`written-files.ts`). The comment at the top
@@ -298,9 +298,9 @@ the last step ran (`callCard`), and a frame counter. The register panel works
 out which vector lanes changed by comparing two snapshots itself.
 
 What the machine is doing is one value, `activity`, such as `running`,
-`waiting` for input, or `stopped` at a breakpoint. The hook moves it by the one
-table in `web/lib/emulator/activity.ts`, and the controls, the console, and the
-terminal go by it.
+`waiting` for input, or `stopped` at a breakpoint. `use-emulator.ts` moves it by
+the one table in `web/lib/emulator/activity.ts`, and the controls, the console,
+and the terminal go by it.
 
 Panels read memory through `getMemory(addr, len)`. A cached range answers at
 once; a miss fetches the bytes and redraws when they arrive. The cache clears
