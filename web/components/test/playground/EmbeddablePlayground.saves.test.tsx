@@ -58,7 +58,15 @@ vi.mock("@/components/playground/lazy-editor", () => ({
 }));
 const editor = () => drawn.editor as EditorProps;
 
-const panel = vi.hoisted(() => ({ onChecks: (_: unknown[]) => {} }));
+interface TerminalPaneProps {
+  buildContext: () => { runProgram: (args: string[], stdin: undefined, io: unknown) => Promise<unknown> };
+  onRegisterIO: (io: unknown) => void;
+}
+const panel = vi.hoisted(() => ({
+  onChecks: (_: unknown[]) => {},
+  terminal: null as null | TerminalPaneProps,
+  ownedFrom: undefined as number | null | undefined,
+}));
 
 // The surface and the panels themselves, not their dynamic() wrappers, which
 // load only on their first render.
@@ -74,8 +82,18 @@ vi.mock("@/components/playground/lazy-panels", async (importOriginal) => ({
   },
 }));
 vi.mock("@/components/panels/RegisterPanel", () => ({ RegisterPanel: () => <div /> }));
-vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => <div /> }));
-vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => <div /> }));
+vi.mock("@/components/panels/ConsolePanel", () => ({
+  ConsolePanel: ({ terminalOwnedFrom }: { terminalOwnedFrom: number | null }) => {
+    panel.ownedFrom = terminalOwnedFrom;
+    return <div />;
+  },
+}));
+vi.mock("@/components/panels/TerminalPane", () => ({
+  TerminalPane: (props: TerminalPaneProps) => {
+    panel.terminal = props;
+    return <div />;
+  },
+}));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
   ResizableLayout: () => <div />,
@@ -98,8 +116,7 @@ import {
   type EmbeddablePlaygroundHandle,
   type EmbeddablePlaygroundProps,
 } from "@/components/playground/EmbeddablePlayground";
-import { parseArgs } from "@/lib/playground/args";
-import { combineSources } from "@/lib/playground/file-map";
+import { saveArgs, savedArgs } from "@/components/playground/ArgsInput";
 import { readRecents } from "@/lib/playground/recent-programs";
 import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 
@@ -140,6 +157,21 @@ twice:  add     w0, w0, w0
         ret
 `;
 const AFTER = lineOf(A, "mov     w1, w0");
+/** Waits for a number. */
+const ASKS = `        .data
+in:     .string "%d"
+        .bss
+n:      .skip   4
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =in
+        ldr     x1, =n
+        bl      scanf
+        ldp     x29, x30, [sp], 16
+        ret
+`;
 /** Shorter than A, prints more at once, and loses x9 to a library call. */
 const B = `// program b
         .data
@@ -343,47 +375,84 @@ describe("a save of another program", () => {
     await load("one check");
     expect(confirm.mock.calls[0][0]).toMatch(/^Load one check\? It removes your 2 checks\./);
     expect([page.getSource(), page.getChecks()]).toEqual([B, [{ id: "one" }, { id: "two" }]]);
-  });
-
-  it("is of the program the terminal built, when that made it", async () => {
-    await open();
+    // Two saves that hold them both: going back and forth loses none.
+    confirm.mockClear();
     await assemble();
-    const args = ["7", "two words", "", 'say "hi"', "it's", "C:\\dir\\"];
-    await act(async () => void (await hub().assembleForTool(ALONE, args)));
-    act(() => hub().step());
-    await rest();
-    // A tab that the terminal's program does not have.
-    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
-    await save("in gdb");
-    await assemble();
-    await load("in gdb");
-    expect([page.getSource(), files()]).toEqual([ALONE, []]);
-    expect(page.getArgs()).toBe('7 "two words" "" "say \\"hi\\"" "it\'s" "C:\\\\dir\\\\"');
-    expect(parseArgs(page.getArgs())).toEqual(args);
-    expect(editor().value).toBe(ALONE);
-    expect([editor().currentLine, hub().lineLabel(hub().pc)]).toEqual([lineOf(ALONE, "mov     x29"), `line ${lineOf(ALONE, "mov     x29")}`]);
-    await run();
-    expect(hub().stdout).toBe("A 6 4 2 ");
-  });
-
-  it("of files the terminal built together opens the one it stands in", async () => {
-    await open();
-    await assemble();
-    const built = [{ name: "a.s", body: A }, ...HELPER];
-    await act(async () => void (await hub().assembleForTool(combineSources("", built), [], { main: "", extras: built })));
-    await save("built");
-    act(() => editor().onToggleBreakpoint(1));
-    for (let n = 0; n < 2; n++) act(() => hub().step());
-    await rest();
-    await save("two steps on");
-    await assemble();
-    for (const [name, line] of [["built", "main:"], ["two steps on", "str     x19"]]) {
+    await save("two checks");
+    for (const [name, count] of [["one check", 1], ["two checks", 2], ["one check", 1]] as const) {
       await load(name);
-      expect([page.getSource(), files()]).toEqual(["", built]);
-      expect([editor().value, editor().currentLine]).toEqual([A, lineOf(A, line)]);
+      expect(page.getChecks()).toHaveLength(count);
     }
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("puts the breakpoints on the lines of its program, not of what was typed over it", async () => {
+    await open();
+    await assemble();
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    act(() => editor().onToggleBreakpoint(3));
+    const [line] = hub().breakpoints;
+    fireEvent.click(screen.getByRole("button", { name: "main.asm" }));
+    type(`// one\n// two\n${A}`);
+    expect([...hub().breakpoints]).toEqual([line + 2]);
+    await save("typed over");
+    type(B);
+    await load("typed over");
+    expect([page.getSource(), [...hub().breakpoints]]).toEqual([A, [line]]);
+  });
+
+  it("stores its args with its text, where a phone's menu and the next visit look for them", async () => {
+    await open({ startArgs: "one" });
+    await assemble();
+    await save("one");
+    for (const other of [A, B]) {
+      act(() => page.loadProgram({ source: other, files: HELPER, args: "two" }));
+      saveArgs(A, "two");
+      await load("one");
+      expect([page.getArgs(), savedArgs(A)]).toEqual(["one", "one"]);
+    }
+  });
+
+  it("brings the input it had read", async () => {
+    await open({ startSource: ASKS, startFiles: [] });
+    await assemble();
     await run();
-    expect([hub().stdout, hub().isHalted]).toEqual(["A 6 4 2 ", true]);
+    await act(() => hub().pushStdin("5\n"));
+    fireEvent.click(screen.getByRole("tab", { name: "saves" }));
+    await save("answered");
+    type(B);
+    await assemble();
+    expect(hub().stdinGiven()).toBe("");
+    await load("answered");
+    expect(hub().stdinGiven()).toBe("5\n");
+  });
+
+  it("ends in the same page after two quick presses on load as after one", async () => {
+    await open();
+    await assemble();
+    await toBreakpoint(AFTER);
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    await save("in the helper");
+    const before = shown();
+    act(() => page.loadProgram({ source: B }));
+    await rest();
+    const button = [...screen.getByText("in the helper").closest("li")!.querySelectorAll("button")][0];
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await rest();
+    expect(shown()).toEqual(before);
+    expect([before.value, [...hub().breakpoints]]).toEqual([TWICE, [AFTER]]);
+  });
+
+  it("does not say that the code is under recent when there was no room to keep it", async () => {
+    await open();
+    await assemble();
+    await save("start");
+    type(`// ${"typed ".repeat(400)}\n${B}`);
+    leaveRoomFor(20);
+    await load("start");
+    expect([page.getSource(), confirm.mock.calls.length]).toEqual([A, 1]);
+    expect(toast.show).not.toHaveBeenCalled();
   });
 
   it("leaves gdb's breakpoints to be set again by their labels", async () => {
@@ -474,6 +543,112 @@ describe("a save of the program on screen", () => {
     await save("too soon");
     expect(hub().savedStates).toEqual([]);
     expect(toast.show).toHaveBeenCalledWith("assemble the program first. a save holds where it stands");
+  });
+});
+
+describe("a save of a program the terminal built", () => {
+  /** m4's input and, in the terminal's file, what it made of it. */
+  const MACROS = ALONE.replace("// program a\n", "// program a, with macros\ndefine(count_r, w19)\n\n");
+  const build = async (steps: number, source = ALONE) => {
+    await act(async () => void (await hub().assembleForTool(source, ["7"])));
+    for (let n = 0; n < steps; n++) act(() => hub().step());
+    await rest();
+  };
+
+  it("brings back what the editor held, and the terminal's program beside it", async () => {
+    await open({ startSource: MACROS, startArgs: "one" });
+    act(() => editor().onToggleBreakpoint(AFTER));
+    await build(2);
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    const assembled = vi.fn(async () => {});
+    hub().gdbLabels.current = { assembled, cleared: vi.fn() };
+    const then = shown();
+    expect(then).toMatchObject({ source: MACROS, value: TWICE, args: "one", stepCount: 2, currentLine: lineOf(ALONE, "str     x19") });
+    await save("in gdb");
+    type(TWICE.replace("add ", "sub "));
+    fireEvent.click(screen.getByRole("button", { name: "main.asm" }));
+    type(B);
+    await assemble();
+    await run();
+    assembled.mockClear();
+    await load("in gdb");
+    expect(shown()).toEqual(then);
+    // The breakpoints that gdb has by name are set again, in this program.
+    expect([assembled.mock.calls.length, await hub().resolveLabel("next")]).toEqual([1, 0x400018]);
+    expect(readRecents().some((e) => e.kept && e.body === B)).toBe(true);
+    // Run carries it on, as it does any program that stands stopped.
+    act(() => hub().toggleBreakpoint(AFTER));
+    await run();
+    expect([hub().stdout, hub().isHalted]).toEqual(["A 6 4 2 ", true]);
+  });
+
+  it("moves nothing in the editor that still holds that, also when the page's own program was assembled since", async () => {
+    await open({ startSource: MACROS, startFiles: [] });
+    await build(2);
+    const then = shown();
+    await save("in gdb");
+    await assemble();
+    const recents = readRecents();
+    await load("in gdb");
+    expect(shown()).toEqual(then);
+    expect([readRecents(), confirm.mock.calls, toast.show.mock.calls]).toEqual([recents, [], []]);
+  });
+
+  it("leaves a run press to the page's program when gcc had only just built the other", async () => {
+    await open({ startSource: B, startFiles: [] });
+    await build(0);
+    await save("built");
+    await assemble();
+    await load("built");
+    expect(hub().lineLabel(hub().pc)).toBe(`line ${lineOf(ALONE, "main:")}`);
+    await run();
+    expect(hub().stdout).toBe("B prints a longer line than A");
+  });
+
+  it("is told from one that the page built of the same text", async () => {
+    await open({ startSource: ALONE, startFiles: [] });
+    await assemble();
+    await save("the page's");
+    await build(1);
+    await load("the page's");
+    // The machine holds the page's again, so this save is of the text that was built.
+    type(`// typed\n${ALONE}`);
+    await save("typed over");
+    type(B);
+    await load("typed over");
+    expect(page.getSource()).toBe(ALONE);
+  });
+
+  it("takes the machine back when the terminal has put another program there", async () => {
+    await open();
+    await assemble();
+    await toBreakpoint(AFTER);
+    const then = shown();
+    await save("doubled");
+    await build(1, ALONE.replace("w19, 3", "w19, 2"));
+    expect(hub().instructions).not.toEqual(then.instructions);
+    await load("doubled");
+    expect(shown()).toEqual(then);
+  });
+
+  it("keeps the line where the console stops and the terminal goes on", async () => {
+    await open({ startSource: ALONE, startFiles: [] });
+    act(() => editor().onToggleBreakpoint(lineOf(ALONE, "mov     w1, w0")));
+    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    await waitFor(() => expect(panel.terminal).not.toBeNull());
+    const io = { write: vi.fn(), setForeground: vi.fn() };
+    act(() => panel.terminal!.onRegisterIO(io));
+    await act(async () => void (await panel.terminal!.buildContext().runProgram(["./program"], undefined, io)));
+    await rest();
+    const mark = () => (fireEvent.click(screen.getByRole("tab", { name: "console" })), panel.ownedFrom);
+    expect([mark(), io.write.mock.calls[0]]).toEqual([0, ["A "]]);
+    fireEvent.click(screen.getByRole("tab", { name: "saves" }));
+    await save("in the terminal");
+    await assemble();
+    expect(mark()).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "saves" }));
+    await load("in the terminal");
+    expect(mark()).toBe(0);
   });
 });
 
