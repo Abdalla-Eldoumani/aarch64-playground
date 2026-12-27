@@ -346,11 +346,15 @@ fn a_text_gives_no_second_meaning_to_a_register_a_shift_or_a_condition() {
     }
 }
 
+/// A file, the names it leaves to the linker with their lines, the ones it
+/// offers, and its comments.
+type ObjectFile = (&'static str, &'static [(&'static str, usize)], &'static [&'static str], &'static str);
+
 /// What GNU as 2.42 and nm make of each file with the comments cut out. as
 /// refuses each comment that gives no register a meaning.
 #[test]
 fn an_object_file_leaves_the_names_after_a_semicolon_to_the_linker() {
-    let files: [(&str, &[(&str, usize)], &[&str], &str); 13] = [
+    let files: [ObjectFile; 13] = [
         ("nop ; bl far", &[("far", 1)], &[], ""),
         ("nop ; bl far ; the call", &[("far", 1)], &[], " 1.2"),
         ("nop ; .global f\nnop ; f: ret", &[], &["f"], ""),
