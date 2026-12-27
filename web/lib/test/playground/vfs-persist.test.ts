@@ -65,6 +65,21 @@ describe("vfs persistence", () => {
     expect(await loadPersistedVfs()).toEqual({ "keep.txt": bytes("safe") });
   });
 
+  it("takes only what this tab changed, so another tab's files stay", async () => {
+    installIdbStub(new Map());
+    const mine = { "a.txt": bytes("mine"), "both.txt": bytes("1") };
+    expect(await savePersistedVfs(mine)).toBe("stored");
+    // Another tab, opened before, knows of none of them.
+    expect(await savePersistedVfs({ "b.bin": new Uint8Array([0xff]) })).toBe("stored");
+    expect(await savePersistedVfs({ "b.bin": new Uint8Array([0xff]), "both.txt": bytes("2") }, { "b.bin": new Uint8Array() })).toBe("stored");
+    const { "a.txt": _, ...rest } = mine;
+    expect(await savePersistedVfs(rest, mine)).toBe("stored");
+    expect(await loadPersistedVfs()).toEqual({ "b.bin": new Uint8Array([0xff]), "both.txt": bytes("2") });
+    // Together with the other tab's it is too much, and nothing changes.
+    expect(await savePersistedVfs({ "huge.bin": new Uint8Array(MAX_VFS_BYTES - 10) })).toBe("over");
+    expect(Object.keys((await loadPersistedVfs()) ?? {}).sort()).toEqual(["b.bin", "both.txt"]);
+  });
+
   it("says when the store does not take it", async () => {
     const backing = new Map<string, unknown>();
     installIdbStub(backing, undefined, () => true);
