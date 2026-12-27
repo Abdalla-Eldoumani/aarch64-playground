@@ -212,6 +212,11 @@ m4 on each.
   `mov w0, 1 ; dmb ish` builds here, and only the server runs the `dmb`. Put
   such a statement on a line of its own, and the playground says what is wrong
   with it.
+- **A second meaning for a register's name, after a `;`.** The server takes the
+  text in `mov x0, x1 ; x0 = x1`, and below a `; x9 = total` its `bl x9` goes to
+  `total`. Here such a text is a comment, with the warning, and `x9` stays the
+  register. The names of the shifts and the conditions are treated the same, as
+  in `; lo = 0`.
 - **Code outside `.text`, or just after a string.** The playground refuses an
   instruction in `.data` or `.rodata`, and one that lands off a multiple of 4
   because of the bytes above it. On the server, code in `.rodata` builds and
