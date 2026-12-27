@@ -142,6 +142,8 @@ class Walk {
   store: Store = "answers";
   held: Array<() => void> = [];
   tabs: Array<Awaited<ReturnType<Walk["open"]>>> = [];
+  /** Tabs that were closed while the store did not answer: what they asked of it is still on its way. */
+  gone: Walk["tabs"] = [];
   log: string[] = [];
   random: () => number;
 
@@ -180,7 +182,8 @@ class Walk {
       built: new Map(),
       /** What the student did that may not be stored yet. */
       touched: new Set<string>(),
-      /** What a run lacked or wrote while the store did not answer. */
+      /** What a run lacks that began while the store did not answer, and what one wrote then. */
+      lacks: new Set<string>(),
       waits: new Set<string>(),
     };
     for (let i = 0; i < 200 && !tab.now().emu.isLoaded; i++) await this.settle();
@@ -247,6 +250,8 @@ async function step(walk: Walk, tab: Tab, n: number) {
   const own = () => tab.now().set.workingFiles();
   const wasOwn = { ...own() };
   const touched = new Set<string>();
+  /** Pushed out before the run began, and named then. */
+  const evicted = new Set<string>();
   const noted = (name: string) => tab.now().note.includes(name);
   const isMissed = (name: string) => tab.now().note.split("not there for this run: ")[1]?.split(". ")[0].includes(name);
   const wrong = (what: string) => {
@@ -265,6 +270,8 @@ async function step(walk: Walk, tab: Tab, n: number) {
   const begun = async (hasRun = false) => {
     const files = await walk.machine(tab);
     const now = walk.stored();
+    if (!hasRun) machineBefore = files;
+    for (const name of before.kept.keys()) if (!now.kept.has(name) && noted(name)) evicted.add(name);
     const had = new Map<string, Set<string | undefined>>();
     for (const name of new Set([...files.keys(), ...now.kept.keys(), ...tab.had.keys()])) {
       const has = files.get(name);
@@ -282,21 +289,23 @@ async function step(walk: Walk, tab: Tab, n: number) {
       }
     }
     tab.had = had;
-    tab.waits = new Set(walk.store === "waits" ? now.kept.keys() : []);
+    tab.waits.clear();
+    tab.lacks = new Set(
+      walk.store === "waits" ? [...now.kept].filter(([name, data]) => !had.get(name)?.has(data)).map(([name]) => name) : [],
+    );
   };
   const run = () => walk.does(() => tab.now().emu.run());
   /** What this tab's run wrote is stored, or named. */
   const told = async (its: Tab) => {
     const files = await walk.machine(its);
     const { kept } = walk.stored();
+    const theirs = its.now().set.workingFiles();
     for (const name of its.wrote) {
       const has = files.get(name);
-      if (has === undefined || its.touched.has(name) || touched.has(name)) continue;
+      if (has === undefined || has === machineBefore.get(name) || its.touched.has(name) || touched.has(name)) continue;
       if (walk.store === "waits" && !its.isOlder) its.waits.add(name);
-      const isNoted = its.now().note.includes(name);
-      if (Object.hasOwn(its.now().set.workingFiles(), name) || its.isOlder || has !== kept.get(name)) {
-        if (!isNoted && has !== machineBefore.get(name)) wrong(`${name} is ${short(has)}, stored as ${short(kept.get(name))}, and nothing says so`);
-      }
+      const is = Object.hasOwn(theirs, name) ? theirs[name] : kept.get(name);
+      if (has !== is && !its.now().note.includes(name)) wrong(`${name} is ${short(has)}, stored as ${short(is)}, and nothing says so`);
       if (!its.isOlder) its.had.get(name)?.add(has) ?? its.had.set(name, new Set([has]));
     }
   };
@@ -316,7 +325,9 @@ async function step(walk: Walk, tab: Tab, n: number) {
 
   const mark = `r${n}${one(["", "é"])},`;
   const kind = random();
+  let hasAsked = false;
   if (kind < 0.36) {
+    hasAsked = true;
     const names = random() < 0.12 ? Array.from({ length: 17 }, (_, i) => `n${String(i + 10)}.dat`) : [one([...KEPT, ...KEPT, ...OWN])];
     const how = { large: random() < 0.06, anew: random() < 0.15 };
     const isRun = random() < 0.85;
@@ -387,6 +398,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
     say(`./program > out.txt: ${said}`);
     Object.assign(tab, { wrote: tab.names, isOlder: false, isLoaded: true });
     touched.add("out.txt");
+    hasAsked = true;
     await begun(true);
     await told(tab);
   } else if (kind < 0.86) {
@@ -415,6 +427,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
   } else {
     say("reload");
     tab.hook.unmount();
+    if (walk.store === "waits") walk.gone.push(tab);
     const at = walk.tabs.indexOf(tab);
     walk.tabs[at] = await walk.open();
     const { own: ownNow, kept } = walk.stored();
@@ -432,8 +445,9 @@ async function step(walk: Walk, tab: Tab, n: number) {
     for (const [name, was] of before.kept) {
       const is = now.kept.get(name);
       if (is === was || touched.has(name) || walk.tabs.some((other) => other.touched.has(name))) continue;
+      // What had to go for a file from before the save goes by its name.
+      if (evicted.has(name) || (is === undefined && noted(name))) continue;
       if (tab.isOlder) wrong(`${name} was ${short(was)}, is ${short(is)}, and the machine shows an older moment`);
-      if (is === undefined && noted(name)) continue;
       if (!tab.had.get(name)?.has(was)) wrong(`${name} was ${short(was)}, is ${short(is)}, and this run never had the first`);
     }
     for (const [name, was] of before.own) {
@@ -441,8 +455,9 @@ async function step(walk: Walk, tab: Tab, n: number) {
       // shortcut: a tab stores the student's own files as one set, over what another tab has put there; ask that here too once they go in one by one
       if (is !== was && !touched.has(name) && wasOwn[name] === was && !walk.tabs.some((other) => other.touched.has(name))) wrong(`${name}, the student's own, was ${short(was)} and is ${short(is)}`);
     }
-    for (const name of touched) tab.touched.add(name);
-    if (walk.store === "answers") tab.touched.clear();
+    // Each assemble hands the store all that it did not have yet.
+    if (walk.store !== "answers") for (const name of touched) tab.touched.add(name);
+    else if (hasAsked) tab.touched.clear();
   }
 }
 
@@ -469,24 +484,31 @@ async function walkAtRandom(seed: number, steps = 14) {
 /** What waited for the store is in it, or named, and took the place of nothing it had not seen. */
 async function afterWait(walk: Walk, before: ReturnType<Walk["stored"]>) {
   const now = walk.stored();
+  const all = [...walk.tabs, ...walk.gone.splice(0)];
   // The tab whose files fill the sixteen says which went, not the one that wrote them.
   const note = walk.tabs.map((tab) => tab.now().note).join(" | ");
   for (const tab of walk.tabs) {
     const files = await walk.machine(tab);
     const { set } = tab.now();
-    for (const name of tab.isLoaded ? tab.waits : []) {
-      if (Object.hasOwn(set.workingFiles(), name) || walk.tabs.some((other) => other.touched.has(name))) continue;
-      const has = files.get(name);
-      if (has !== now.kept.get(name) && !note.includes(name) && !tab.isOlder) {
-        const isSeen = tab.had.get(name)?.has(now.kept.get(name));
-        if (!isSeen) throw new Error(`after the wait ${name} is stored as ${short(now.kept.get(name))}, the machine has ${short(has)}, and nothing says so\n  note: ${note}\n  ${walk.log.join("\n  ")}`);
+    const isOut = (name: string) => Object.hasOwn(set.workingFiles(), name) || all.some((other) => other.touched.has(name));
+    const wrong = (name: string, what: string) => {
+      throw new Error(`after the wait ${name} ${what}, and nothing says so\n  note: ${note}\n  ${walk.log.join("\n  ")}`);
+    };
+    if (tab.isLoaded && !tab.isOlder) {
+      for (const name of tab.lacks) {
+        if (!isOut(name) && !note.includes(name)) wrong(name, `was stored as ${short(before.kept.get(name))} when the run began without it`);
+      }
+      for (const name of tab.waits) {
+        const has = files.get(name);
+        if (has !== now.kept.get(name) && !isOut(name) && !note.includes(name)) wrong(name, `is stored as ${short(now.kept.get(name))}, the machine has ${short(has)}`);
       }
     }
+    tab.lacks.clear();
+    tab.waits.clear();
   }
-  for (const tab of walk.tabs) tab.waits.clear();
   for (const [name, was] of before.kept) {
     const is = now.kept.get(name);
-    if (is === was || walk.tabs.some((tab) => tab.touched.has(name) || tab.had.get(name)?.has(was) || (is === undefined && tab.now().note.includes(name)))) continue;
+    if (is === was || all.some((tab) => tab.touched.has(name) || tab.had.get(name)?.has(was) || (is === undefined && note.includes(name)))) continue;
     throw new Error(`after the wait ${name} was ${short(was)}, is ${short(is)}, and no run had the first\n  ${walk.log.join("\n  ")}`);
   }
 }
