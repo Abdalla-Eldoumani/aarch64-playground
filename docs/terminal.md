@@ -136,6 +136,11 @@ After a link, **run** in the page starts the program in the editor, while
 **step** and gdb-lite work on the one `gcc` built. Once that one has moved and
 stands stopped, **run** carries it on, as it does the editor's own.
 
+The editor marks the line where such a program stands, or where it stopped at a
+fault, in the tab that holds its file. The code that `m4` made the file from
+counts as that file, as long as no line went. When the editor holds other code
+it marks nothing, and `gdb bt` names the file and the line.
+
 ### Filesystem
 
 Files live in a small virtual filesystem (VFS). In the full playground the
