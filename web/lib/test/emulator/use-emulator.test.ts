@@ -2637,6 +2637,15 @@ describe("useEmulator backend passthroughs", () => {
     expect(result.current.stdout).toBe("one two three ");
     await act(async () => void (await result.current.loadState("on its way")));
     expect([result.current.stdout, result.current.stepCount]).toEqual(["one two ", 70]);
+
+    // An assemble that comes before the answer empties the console, not the save.
+    act(() => void result.current.run());
+    act(() => void result.current.saveState("and another program"));
+    await act(async () => void (await result.current.assemble("nop")));
+    await act(async () => answer());
+    expect(result.current.stdout).toBe("");
+    await act(async () => void (await result.current.loadState("and another program")));
+    expect(result.current.stdout).toBe("one two ");
   });
 
   it("brings the step counter back with a loaded save", async () => {
