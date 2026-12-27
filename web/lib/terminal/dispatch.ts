@@ -184,9 +184,9 @@ export interface DispatchContext {
   step(): Promise<{ halted: boolean; line: number | null }>;
   runUntilBreak(): Promise<{ halted: boolean; hit_breakpoint: boolean }>;
   /** `ni` (over the call on this line), `finish` (out of this function), and
-   *  `lines` editor lines of `n` ("next") or `s` ("step"), at run speed: why
-   *  it stopped, or null after one instruction of `ni`. */
-  runUntil(target: "over" | "out" | "next" | "step", lines?: number): Promise<string | null>;
+   *  `lines` of `n` ("next"), `s` ("step"), `ni` or `si` ("instruction"), at
+   *  run speed: why it stopped, or null after one instruction of `ni`. */
+  runUntil(target: "over" | "out" | "next" | "step" | "instruction", lines?: number): Promise<string | null>;
   /** What the -g note reads, kept for the pane's life; absent where no pane
    *  keeps one, which then never notes. */
   gdbBuild?(): GdbBuild;
@@ -252,6 +252,8 @@ export interface DispatchContext {
    *  fault stops it without one) and with nothing loaded. */
   exitCode(): number | null;
   reset(): Promise<void>;
+  /** Stops the run a gdb command began, for Ctrl+C. */
+  pause?(): void;
   /** Present when the pane can host interactive programs; dispatch hands
    *  it to runProgram/runSource for `./name` runs without a `>` capture. */
   terminalIO?: TerminalProgramIO;
@@ -302,8 +304,8 @@ const GDB_HELP_LINES = [
   "gdb-lite commands:",
   "  gdb n [N]                         step one line, or N; a call on the line runs whole",
   "  gdb s [N]                         step one line, or N; a call to your own code stops inside it",
-  "  gdb si                            step one instruction",
-  "  gdb ni                            step over: run the call on this line in one go",
+  "  gdb si [N]                        step one instruction, or N",
+  "  gdb ni [N]                        step over, or N times: run the call on this line in one go",
   "  gdb finish                        step out: run until this function returns to its caller",
   "  gdb c                             continue until the program ends or hits a breakpoint",
   "  gdb b <label>                     set a breakpoint at a label and print its number",
@@ -326,7 +328,12 @@ const NO_FRAMES = "gdb: no frames: the program has finished";
 const OPTIONS: Record<string, RegExp | null> = { ls: /^-[al]+$/, rm: /^-f+$/, cat: null, cp: null, mv: null, m4: null };
 
 /** How many words gdb-lite's commands take, where it is a fixed number. */
-const GDB_TAKES: Record<string, number> = { si: 0, ni: 0, finish: 0, c: 0, bt: 0, b: 1, p: 1, x: 1, info: 1 };
+const GDB_TAKES: Record<string, number> = { finish: 0, c: 0, bt: 0, b: 1, p: 1, x: 1, info: 1 };
+
+// gdb's steps that take a count, by the hub's names.
+const STEPS = new Map<string, Parameters<DispatchContext["runUntil"]>[0]>([
+  ["n", "next"], ["s", "step"], ["si", "instruction"], ["ni", "over"],
+]);
 
 // The commands that run or step the program.
 const RESUMES = new Set(["n", "s", "si", "ni", "finish", "c"]);
@@ -583,19 +590,21 @@ async function runGdb(args: string[], ctx: DispatchContext): Promise<DispatchRes
   // gdb's "The program is not being run.": after the exit these would do
   // nothing and say nothing.
   if (RESUMES.has(sub) && ctx.exitCode() != null) return { status: "err", lines: ["gdb: the program has finished"] };
-  if (sub === "n" || sub === "s") {
+  const target = STEPS.get(sub);
+  const isLine = sub === "n" || sub === "s";
+  if (target && (isLine || args.length > 1)) {
     // gdb's repeat count, in digits: 0 or less stays put and says where.
     const count = args.slice(1).join(" ") || "1";
     if (!/^-?\d+$/.test(count)) {
-      return { status: "err", lines: [`gdb: ${sub} takes a number of lines, such as ${sub} 3, not '${count}'`] };
+      return { status: "err", lines: [`gdb: ${sub} takes a number of ${isLine ? "lines" : "instructions"}, such as ${sub} 3, not '${count}'`] };
     }
-    const lines = debugNote(ctx);
+    const lines = isLine ? debugNote(ctx) : [];
     if (Number(count) < 1) {
       // By address where no line holds the pc, as the stop words name it.
       const pc = ctx.pcAddress();
       return { status: "ok", lines: [...lines, `at ${ctx.lineLabel(pc) ?? `0x${pc.toString(16)}`}`] };
     }
-    const said = await ctx.runUntil(sub === "n" ? "next" : "step", Number(count));
+    const said = await ctx.runUntil(target, Number(count));
     // A card marks its code with backticks, which the pane would show as they are.
     return { status: "ok", lines: said ? [...lines, said.replaceAll("`", "")] : lines };
   }
