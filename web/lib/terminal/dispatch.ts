@@ -80,7 +80,7 @@ export function parseCommandLine(line: string, files?: string[]): ParsedCommandL
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
     // `> out.txt`, or `>out.txt` in one word.
-    const [, sign, close] = t.quoted ? [] : (/^([<>])([^<>].*)?$/.exec(t.text) ?? []);
+    const [, sign, close] = t.quoted ? [] : (/^([<>])([^<>&|-].*)?$/.exec(t.text) ?? []);
     const target = close ? t : tokens[i + 1];
     if (sign && target) {
       const name = close ?? target.text;
@@ -109,11 +109,16 @@ export function parseCommandLine(line: string, files?: string[]): ParsedCommandL
 /** Whether a command is a program of the student's, and none of the terminal's. */
 export const isProgram = (cmd: string) => cmd === "program" || cmd.startsWith("./");
 
-/** Whether a file's name fits a pattern, whose `*` stands for any text without
- *  a `/`: `rm *.s` leaves what is in a folder. As in a shell, a name that
- *  starts with a dot has to be asked for with one. */
+/** Whether a file's name fits a pattern, folder by folder: a `*` reaches into
+ *  none, so `rm *.s` leaves what is in one. */
 function fits(name: string, pattern: string): boolean {
-  if (name.split("/").length !== pattern.split("/").length) return false;
+  const [parts, asked] = [name.split("/"), pattern.split("/")];
+  return parts.length === asked.length && parts.every((part, i) => fitsWord(part, asked[i]));
+}
+
+/** The same without a `/`. The `*` stands for any text, but as in a shell a
+ *  name that starts with a dot has to be asked for with one. */
+function fitsWord(name: string, pattern: string): boolean {
   if (name.startsWith(".") && !pattern.startsWith(".")) return false;
   const [first, ...rest] = pattern.split("*");
   const last = rest.pop() ?? "";
