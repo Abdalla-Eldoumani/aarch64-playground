@@ -1,10 +1,25 @@
 // A command line wider than the terminal, which on a phone is every gcc line of several files, and what the commands
 // do with every name on their line.
-import { ADD2 } from "../programs.mjs";
-import { has, is, until } from "../say.mjs";
+import { ADD2, ASK, FOREVER, lineOf } from "../programs.mjs";
+import { has, holds, is, until } from "../say.mjs";
 
 const NEW = { since: "2.11.0", open: { source: ADD2 } };
 const PLACES = ["wide", "tablet", "phone"];
+/** Counts in w19, twenty to the second, for ever. */
+const PACED = `        .data
+        .balign 8
+nap:    .dword  0, 50000000
+        .text
+        .balign 4
+        .global main
+main:   mov     w19, 0
+top:    add     w19, w19, 1
+        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101
+        svc     0
+        b       top
+`;
 /** Half as wide again as the widest terminal here. */
 const LONG = `gcc ${Array.from({ length: 28 }, (_, i) => `part_${i + 10}.s`).join(" ")} -o sensors`;
 const squeezed = (text) => text.replace(/\s/g, "");
@@ -156,7 +171,73 @@ export default (check) => {
     for (const line of ["cp a.txt b.txt c.txt", "mv a.txt b.txt c.txt", "m4 a.txt b.txt"]) await has(() => said(at, line), "one file at a time here", line);
     await has(() => said(at, "cat a.txt > d.txt"), "d.txt is not written", "a > behind cat");
     await has(() => said(at, "rm -r a.txt"), "there is no option -r here", "an option it does not have");
-    await has(() => said(at, "gdb si 5"), "gdb: si does not take '5' here", "gdb");
+    await has(() => said(at, "gdb p $x0 $x1"), "gdb: p $x0 does not take '$x1' here", "gdb");
     await has(() => said(at, "ls"), /ls a\.txt b\.txt c\.txt$/, "every file is as it was");
+  });
+
+  const built = async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await holds(() => where.enabled(page, "step"), "built");
+  };
+
+  check("gdb si and ni step as many instructions as they are told, and back takes them back one by one", { ...NEW, at: ["wide", "phone"] }, async (at) => {
+    const { page, where } = at;
+    await built(at);
+    // main's first three and its bl, then add2's first.
+    const second = lineOf(ADD2, "add2:") + 1;
+    await has(() => said(at, "gdb si 5"), new RegExp(`si 5 reached line ${second}$`), "si 5");
+    for (let steps = 5; steps > 0; steps--) {
+      await is(() => where.steps(page), steps, "the steps");
+      await where.press(page, "back");
+    }
+    await is(() => where.steps(page), 0, "the steps");
+    // The same four and the line after the call, with add2's seven inside it.
+    await has(() => said(at, "gdb ni 5"), new RegExp(`ni 5 reached line ${lineOf(ADD2, "bl      add2") + 2}$`), "ni 5");
+    await is(() => where.steps(page), 12, "the steps with the call's");
+    await has(() => said(at, "gdb si 0"), new RegExp(`si 0 at line ${lineOf(ADD2, "bl      add2") + 2}$`), "none");
+    await has(() => said(at, "gdb si -1"), "at line", "fewer than none");
+    await has(() => said(at, "gdb si many"), "gdb: si takes a number of instructions, such as si 3, not 'many'", "no number");
+    await is(() => where.steps(page), 12, "the steps after those");
+    await built(at);
+    await has(() => said(at, "gdb b add2"), "breakpoint 1", "a breakpoint");
+    await has(() => said(at, "gdb si 100"), `stopped at the breakpoint on line ${second - 1}`, "a count that meets it");
+    await said(at, "gdb delete");
+    await has(() => said(at, "gdb si 100000"), "the program exited with code 0", "a count past the end");
+  });
+
+  check("a count of steps stops at a question and goes on with the answer", { ...NEW, open: { source: ASK } }, async (at) => {
+    const { page, where } = at;
+    await built(at);
+    await has(() => said(at, "gdb si 1000"), "waiting for input", "the count");
+    await where.view(page, "console");
+    await where.answer(page, "30");
+    await has(() => where.output(page), "next year 31", "the answer used");
+    await has(() => where.said(page), "the program exited with code 0", "the end");
+  });
+
+  check("a count of steps no program ends pauses as a run does", { ...NEW, open: { source: FOREVER } }, async (at) => {
+    const { page, where } = at;
+    await built(at);
+    await has(() => said(at, "gdb si 999999999999"), "paused after 1,000,000 steps", "the count");
+    await is(() => where.steps(page), 1_000_000, "the steps");
+    await has(() => said(at, "gdb si 3"), "reached line", "a small one after it");
+    await is(() => where.steps(page), 1_000_003, "the steps then");
+  });
+
+  check("Ctrl+C ends a long count of steps, and gdb c", { ...NEW, open: { source: PACED } }, async (at) => {
+    const { page, where } = at;
+    await built(at);
+    for (const line of ["gdb si 100000", "gdb n 100000", "gdb c"]) {
+      await clear(at);
+      const before = await where.steps(page);
+      await where.shell(page, line);
+      await holds(() => where.enabled(page, "pause"), `${line} at work`);
+      await page.waitForTimeout(300);
+      await page.keyboard.press("Control+c");
+      await until(() => screen(at), (t) => /\^C.*\$$/.test(t), line, "ended");
+      const steps = await until(() => where.steps(page), (n) => n > before, "the steps", "more than before");
+      await page.waitForTimeout(300);
+      await is(() => where.steps(page), steps, "the steps, once it stands");
+    }
   });
 };
