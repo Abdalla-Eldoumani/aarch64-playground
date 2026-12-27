@@ -116,9 +116,11 @@ describe("vfs persistence", () => {
     expect(await loadPersistedVfs()).toEqual({ "keep.txt": bytes("safe") });
   });
 
-  it("measures the set in bytes, names included", () => {
+  it("measures the set in utf-8 bytes, names included", () => {
     expect(workingSetBytes({})).toBe(0);
     expect(workingSetBytes({ ab: bytes("cd") })).toBe(4);
+    // A two-byte character counts as two.
+    expect(workingSetBytes({ a: bytes("é") })).toBe(3);
     // One byte, for which the text would stand with three.
     expect(workingSetBytes({ a: new Uint8Array([0xff]) })).toBe(2);
   });
