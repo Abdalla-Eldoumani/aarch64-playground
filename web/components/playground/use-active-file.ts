@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   breakpointsForFile,
   combinedLineFor,
@@ -88,9 +88,15 @@ export function useActiveFile({
   // buffer at a time, so markers, the current-line highlight, and gutter
   // breakpoints each translate to the active file's local lines (and hide
   // when they belong to another file).
+  // An error's line counts in the files of the moment it came: a build in the
+  // terminal pins the ones on screen anew and leaves the editor's errors.
+  const [errorsIn, setErrorsIn] = useState({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
+  if (errorsIn.of !== emu.assemblyErrors) {
+    setErrorsIn({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
+  }
   const activeErrors = useMemo(
-    () => diagnosticsForFile(emu.assemblyErrors, machineMain, machineExtras, activeFile),
-    [emu.assemblyErrors, machineMain, machineExtras, activeFile],
+    () => diagnosticsForFile(errorsIn.of, errorsIn.main, errorsIn.extras, activeFile),
+    [errorsIn, activeFile],
   );
   const activeLint = useMemo(
     () => diagnosticsForFile(lintWarnings, source, extraFiles, activeFile),
@@ -171,8 +177,8 @@ export function useActiveFile({
   // Controls shows the first error as plain text, led by its line (and its
   // file once helpers are open).
   const controlsError = useMemo(
-    () => errorWithLocation(emu.error, emu.assemblyErrors[0], machineMain, machineExtras),
-    [emu.error, emu.assemblyErrors, machineMain, machineExtras],
+    () => errorWithLocation(emu.error, errorsIn.of[0], errorsIn.main, errorsIn.extras),
+    [emu.error, errorsIn],
   );
   return {
     isMain,
