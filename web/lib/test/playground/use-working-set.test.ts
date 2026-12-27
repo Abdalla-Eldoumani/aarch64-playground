@@ -146,7 +146,7 @@ describe("the files programs wrote", () => {
     answer(false);
     // The machine of a run that missed the file has none, and the folder does.
     expect(await removed).toBe(true);
-    expect(remove).toHaveBeenCalledWith("best.sav", false);
+    expect(remove).toHaveBeenCalledWith("best.sav", false, false);
     // The checks run on what the student put there.
     expect(set().workingFiles()).toEqual({});
     // Another tab's upload stays: the student's own set was not touched, so it is not stored again.
@@ -315,6 +315,17 @@ describe("the user write paths", () => {
     forgetUploads(machine);
     act(() => set().applySeeds());
     expect(uploads(machine)).toEqual([["b.txt", "2"]]);
+  });
+
+  it("removes one of the student's own that the machine had no room for", async () => {
+    const { machine, set } = setup({ isHome: true });
+    vi.mocked(machine.deleteVfsFile).mockResolvedValue(false);
+    act(() => set().stageVfsFile("a.txt", "1"));
+    let removed: boolean | undefined;
+    await act(async () => {
+      removed = await set().removeVfsFile("a.txt");
+    });
+    expect([removed, set().workingFiles()]).toEqual([true, {}]);
   });
 
   it("still reports a delete the machine refused", async () => {
