@@ -272,6 +272,7 @@ describe("multi-file line translation", () => {
     await act(async () => void terminalProps.current!.buildContext().runSource("        ret\n", ["./other"]));
     fireEvent.click(screen.getByRole("button", { name: "util.s" }));
     expect(editorProps.current!.assemblyErrors.map((e) => e.line)).toEqual([3]);
+    expect(screen.getByRole("alert").textContent).toContain("util.s line 3: unknown mnemonic");
   });
 
   it("keeps a breakpoint on its own line when an earlier file grows", async () => {
