@@ -125,7 +125,7 @@ describe("dispatchCommand", () => {
   });
 
   it("cp copies a file in the VFS", async () => {
-    let dst = "";
+    let dst: string | Uint8Array = "";
     const ctx = makeCtx({
       readVfs: (p) => (p === "src.txt" ? "payload" : undefined),
       writeVfs: (p, body) => {
@@ -151,7 +151,7 @@ describe("dispatchCommand", () => {
   });
 
   it("mv renames a file by copy + delete", async () => {
-    const writes: Array<[string, string]> = [];
+    const writes: Array<[string, string | Uint8Array]> = [];
     const removed: string[] = [];
     const ctx = makeCtx({
       readVfs: (p) => (p === "old.txt" ? "body" : undefined),
@@ -196,7 +196,7 @@ describe("dispatchCommand", () => {
   });
 
   it("./program > file writes stdout to the VFS file", async () => {
-    let written: [string, string] | null = null;
+    let written: [string, string | Uint8Array] | null = null;
     const ctx = makeCtx({
       writeVfs: (p, b) => {
         written = [p, b];
@@ -312,7 +312,7 @@ describe("dispatchCommand", () => {
 describe("the course toolchain", () => {
   it("m4 expands a vfs file to stdout, or into a redirect target", async () => {
     const files = new Map([["calc.asm", "define(a, x19)\nmov a, 4\n"]]);
-    const writes: Array<[string, string]> = [];
+    const writes: Array<[string, string | Uint8Array]> = [];
     const ctx = makeCtx({
       readVfs: (p) => files.get(p),
       writeVfs: (p, b) => void writes.push([p, b]),
@@ -436,10 +436,9 @@ describe("the course toolchain", () => {
 
 // A Map-backed VFS context so multi-command chains observe each other's
 // writes, the way the real pane does across a session.
-function vfsCtx(seed: Record<string, string>, over: Partial<DispatchContext> = {}) {
+function vfsCtx(seed: Record<string, string | Uint8Array>, over: Partial<DispatchContext> = {}) {
   const files = new Map(Object.entries(seed));
   const ctx = makeCtx({
-    vfs: files,
     listVfs: () => [...files.keys()],
     readVfs: (p) => files.get(p),
     writeVfs: (p, b) => void files.set(p, b),
@@ -501,11 +500,12 @@ describe("file command chains over one VFS", () => {
 
   it("cat a.txt reads what a program wrote to a.txt after cp x.txt ./a.txt", async () => {
     const machine = new Emulator();
-    const staged = new Map<string, string>();
-    const upload = (body: string, name: string) => machine.upload_vfs_file(name, new TextEncoder().encode(body));
+    const staged = new Map<string, string | Uint8Array>();
+    const upload = (body: string | Uint8Array, name: string) =>
+      machine.upload_vfs_file(name, typeof body === "string" ? new TextEncoder().encode(body) : body);
     const ctx = makeCtx({
       listVfs: () => machine.list_vfs_files(),
-      readVfs: (p) => (machine.list_vfs_files().includes(p) ? new TextDecoder().decode(machine.read_vfs_file(p)) : undefined),
+      readVfs: (p) => (machine.list_vfs_files().includes(p) ? machine.read_vfs_file(p) : undefined),
       writeVfs: (p, b) => {
         staged.set(p, b);
         upload(b, p);
@@ -542,6 +542,39 @@ main:   mov     w0, -100
     await dispatchCommand("./program", ctx);
     expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["new"]);
     expect((await dispatchCommand("cat ./a.txt", ctx)).lines).toEqual(["new"]);
+  });
+
+  // A double, whose bytes no text gives back.
+  const DOUBLE = new Uint8Array([0x9a, 0x99, 0x99, 0x99, 0x99, 0x99, 0xb9, 0x3f]);
+
+  it("cp and mv hand on the bytes of a file that is not text, and ls -l counts them", async () => {
+    const { ctx, files } = vfsCtx({ "data.bin": DOUBLE });
+    await dispatchCommand("cp data.bin two.bin", ctx);
+    await dispatchCommand("mv two.bin three.bin", ctx);
+    expect(files.get("three.bin")).toEqual(DOUBLE);
+    expect((await dispatchCommand("ls -l", ctx)).lines).toEqual(["     8 bytes  data.bin", "     8 bytes  three.bin"]);
+  });
+
+  it("cat, m4 and gcc read a file's bytes as text, and gcc takes no empty file for one it would write over", async () => {
+    const source = "\ufeffmain:   ret\n";
+    const { ctx, files } = vfsCtx({ "a.s": new TextEncoder().encode(source), "a.out": new Uint8Array() });
+    expect((await dispatchCommand("cat a.s", ctx)).lines).toEqual(["main:   ret", ""]);
+    expect((await dispatchCommand("m4 a.s", ctx)).lines).toEqual(["main:   ret", ""]);
+    expect(await dispatchCommand("gcc a.s", ctx)).toEqual({ status: "ok", lines: [] });
+    expect(ctx.built.get("a.out")?.files).toEqual([{ name: "a.s", body: "main:   ret\n" }]);
+    expect(files.has("a.out")).toBe(false);
+  });
+
+  it("says so when bytes that are not text go through < or >", async () => {
+    const run = vi.fn(async () => ({ stdout: "\ufffd", stderr: "", exitCode: 0 }));
+    const { ctx } = vfsCtx({ "data.bin": DOUBLE, "bom.txt": new Uint8Array([0xef, 0xbb, 0xbf, 0x37]) }, { runProgram: run });
+    expect((await dispatchCommand("./program < data.bin", ctx)).lines[0]).toMatch(/^note: data\.bin is not text/);
+    expect((await dispatchCommand("./program < bom.txt > out.bin", ctx)).lines).toEqual([
+      expect.stringMatching(/^note: the program printed bytes that are not text.*out\.bin/),
+      "[exit 0]",
+    ]);
+    // The mark is text, and one of the file's bytes.
+    expect(run).toHaveBeenLastCalledWith(["./program"], "\ufeff7", undefined);
   });
 
   it("rm on a missing file reports an error", async () => {

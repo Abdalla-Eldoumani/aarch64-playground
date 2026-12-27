@@ -236,8 +236,8 @@ function watchFrames(machine: HeadlessMachine) {
 const TELLTALES = KEPT.filter((register) => register < 29).map((register) => [register, 0x5a5a0000n + BigInt(register)] as const);
 
 /**
- * `files` (name to text) go into the file system after the load, as a normal
- * run's seed files do. `notes` collects the frame notes.
+ * `files` (name to text or bytes) go into the file system after the load, as a
+ * normal run's seed files do. `notes` collects the frame notes.
  * `ws` holds the files `source` was joined from, for a fault that names a line.
  *
  * The loader leaves x19 to x28 at 0, where one that a function loses or puts
@@ -255,7 +255,7 @@ export async function runHeadless(
   source: string,
   args: string[],
   stdin: string | undefined,
-  files: Record<string, string> = {},
+  files: Record<string, string | Uint8Array> = {},
   notes = false,
   ws: Workspace = { main: source, extras: [] },
   signal?: AbortSignal,
@@ -272,7 +272,7 @@ async function runOnce(
   source: string,
   args: string[],
   stdin: string | undefined,
-  files: Record<string, string>,
+  files: Record<string, string | Uint8Array>,
   notes: boolean,
   ws: Workspace,
   signal: AbortSignal | undefined,
@@ -296,7 +296,9 @@ async function runOnce(
   for (const [register, value] of start.registers) machine.setRegister(register, value);
   // The load emptied the file system.
   const encoder = new TextEncoder();
-  for (const [name, body] of Object.entries(files)) machine.uploadVfsFile(name, encoder.encode(body));
+  for (const [name, body] of Object.entries(files)) {
+    machine.uploadVfsFile(name, typeof body === "string" ? encoder.encode(body) : body);
+  }
   if (stdin) machine.pushStdin(stdin);
   machine.closeStdin();
 

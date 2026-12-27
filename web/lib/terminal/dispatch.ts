@@ -3,7 +3,7 @@ import { parseAddress } from "@/lib/emulator/parse-address";
 import type { DrawnStack, FramesSnapshot, StackBytes } from "@/lib/emulator/stack-frames";
 import { parseArgsDetailed } from "@/lib/playground/args";
 import { combineSources, type Workspace } from "@/lib/playground/file-map";
-import { asWorkspace, bare, build, refuseName, type Built } from "@/lib/terminal/build";
+import { asWorkspace, bare, build, refuseName, textOf, type Built } from "@/lib/terminal/build";
 
 /**
  * Result of running a single command line. `lines` is the printable
@@ -176,10 +176,10 @@ export interface DispatchContext {
   /** Lower-level VFS handle (rare; helpers below are usually enough). */
   vfs: Map<string, string>;
   listVfs(): string[];
-  /** Async because production reads round-trip through the worker;
-   *  tests can return a resolved Promise. */
-  readVfs(path: string): Promise<string | undefined> | string | undefined;
-  writeVfs(path: string, body: string): void;
+  /** A file's bytes, or its text. Async because production reads round-trip
+   *  through the worker; tests can return a resolved Promise. */
+  readVfs(path: string): Promise<string | Uint8Array | undefined> | string | Uint8Array | undefined;
+  writeVfs(path: string, body: string | Uint8Array): void;
   deleteVfs(path: string): Promise<boolean> | boolean;
   /** Run the currently-loaded program with argv and optional stdin.
    *  With `io`, the run is interactive: output streams to the pane and
@@ -413,7 +413,7 @@ export async function dispatchCommand(
       const body = (await ctx.readVfs(n)) ?? "";
       // Byte count, not string.length: a multi-byte UTF-8 file would
       // otherwise report its UTF-16 code-unit count.
-      lines.push(`${String(enc.encode(body).length).padStart(6)} bytes  ${n}`);
+      lines.push(`${String((typeof body === "string" ? enc.encode(body) : body).length).padStart(6)} bytes  ${n}`);
     }
     return { status, lines };
   }
@@ -426,7 +426,7 @@ export async function dispatchCommand(
     for (const target of names) {
       const body = await ctx.readVfs(target);
       if (body !== undefined) {
-        text += body;
+        text += textOf(body);
         continue;
       }
       if (text) lines.push(...text.replace(/\n$/, "").split("\n"));
@@ -491,7 +491,7 @@ export async function dispatchCommand(
     if (names.length > 1) return refused("one file at a time here: m4 <file> [> out.s]");
     const body = await ctx.readVfs(target);
     if (body === undefined) return { status: "err", lines: [`m4: ${unreadable(target)}`] };
-    const result = await ctx.m4Expand(body);
+    const result = await ctx.m4Expand(textOf(body));
     if (result === null) {
       return {
         status: "err",
@@ -533,10 +533,16 @@ export async function dispatchCommand(
       };
     }
     let stdin: string | undefined;
+    const lines: string[] = [];
     if (stdinFrom) {
       const body = await ctx.readVfs(stdinFrom);
       if (body === undefined) return { status: "err", lines: [`./${name}: ${unreadable(stdinFrom)}`] };
-      stdin = body;
+      try {
+        stdin = typeof body === "string" ? body : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+      } catch {
+        stdin = textOf(body);
+        lines.push(`note: ${stdinFrom} is not text, and < hands over only text here: the program read other bytes in some places. Let it open the file by name`);
+      }
     }
     // The editor's program has no gcc line, so no -g to miss.
     const note = ctx.gdbBuild?.();
@@ -550,7 +556,10 @@ export async function dispatchCommand(
       ? await ctx.runSource(combineSources(ws.main, ws.extras), argv, stdin, io, ws)
       : await ctx.runProgram(argv, stdin, io);
     if (stdoutTo) ctx.writeVfs(stdoutTo, result.stdout);
-    const lines: string[] = [];
+    // What stands for bytes that are not text.
+    if (stdoutTo && result.stdout.includes("\ufffd")) {
+      lines.push(`note: the program printed bytes that are not text, and > keeps only text here: ${stdoutTo} has others in their place. Let the program write the file itself`);
+    }
     // Strip a single trailing newline before splitting: a normal
     // `printf("...\n")` otherwise renders a spurious blank line.
     if (!stdoutTo && result.stdout) {

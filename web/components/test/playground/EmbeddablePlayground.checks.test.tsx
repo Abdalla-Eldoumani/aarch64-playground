@@ -131,7 +131,9 @@ describe("checks in the full playground", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "run checks" }));
     await waitFor(() =>
-      expect(runner.runChecks).toHaveBeenCalledWith({ main: "nop", extras: [] }, SHARED, { "input.txt": "7\n" }),
+      expect(runner.runChecks).toHaveBeenCalledWith({ main: "nop", extras: [] }, SHARED, {
+        "input.txt": new TextEncoder().encode("7\n"),
+      }),
     );
   });
 
