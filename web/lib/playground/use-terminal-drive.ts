@@ -377,6 +377,11 @@ export function useTerminalDrive(opts: {
         // The pane calls this inside setForeground, so the size lands after
         // the ring paused above, where the machine answers it.
         resize: (cols, rows) => machine.current.setWindowSize(cols, rows),
+        // All it wrote again: a program may draw its picture once, and wait.
+        redraw: () => {
+          io.clear?.();
+          io.write((pictureRef.current ?? "").replace(QUESTIONS, ""));
+        },
       });
       const focusHeld = document.activeElement;
       try {
