@@ -367,6 +367,23 @@ describe("the files programs write", () => {
     expect(tab.lost()).toBeUndefined();
   });
 
+  it("take their older version in the store along with an mv, also when the store refused the last write", async () => {
+    let isFull = false;
+    installIdbStub(new Map(), undefined, () => isFull);
+    const tab = openTab();
+    tab.write("log.txt", "x");
+    await tab.nextRun();
+    isFull = true;
+    tab.write("log.txt", "xx");
+    await tab.ready();
+    tab.put("old.txt", bytes("xx"), "log.txt");
+    tab.remove("log.txt", tab.version("log.txt"), true);
+    isFull = false;
+    expect(await tab.nextRun()).toEqual({ "old.txt": "xx" });
+    expect(tab.notKept()).toBe("");
+    expect(await openTab().nextRun()).toEqual({ "old.txt": "xx" });
+  });
+
   it("go with an mv whether or not the store has them yet, but not when the program writes there again", async () => {
     const tab = openTab();
     await tab.nextRun();
