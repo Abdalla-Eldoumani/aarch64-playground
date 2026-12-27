@@ -310,6 +310,43 @@ describe("the blocked -> console jump", () => {
   });
 });
 
+describe("the raw mode -> terminal jump", () => {
+  const turn = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+  it("leaves the tab the student went to since the session began", async () => {
+    const h = setup();
+    let session!: Promise<number | null>;
+    act(() => {
+      session = h.drive().driveForeground(makeIO());
+    });
+    h.machine.wantsTerminal = true;
+    await h.update({ wantsTerminal: true });
+    await turn(100);
+    expect(h.requestPane).not.toHaveBeenCalled();
+    await halt(h.machine, session);
+  });
+
+  it("comes for a program that stood stopped and goes on from another tab", async () => {
+    const h = setup();
+    const io = makeIO();
+    act(() => h.drive().registerTermIO(io));
+    const session = h.drive().driveForeground(io);
+    await turn(50);
+    h.machine.isRunning = false;
+    await act(async () => void (await session));
+    h.machine.isRunning = true;
+    h.move("run");
+    await turn(50);
+    expect(h.requestPane).not.toHaveBeenCalled();
+    h.machine.wantsTerminal = true;
+    await h.update({ wantsTerminal: true });
+    await turn(100);
+    expect(h.requestPane.mock.calls).toEqual([["term"]]);
+    h.machine.isHalted = true;
+    await turn(100);
+  });
+});
+
 describe("the console watermark", () => {
   it("pins at the raw-mode rising edge, several frames before any drive", async () => {
     // The tab switch, the lazy pane mount, and the io registration all take
