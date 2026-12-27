@@ -20,8 +20,8 @@ export type WrittenFiles = {
   files: () => WrittenFile[];
   /** The same, as a run begins with them. */
   begin: () => WrittenFile[];
-  /** What the terminal's cp and mv make of one; false when it is too large to be kept so. */
-  put: (name: string, data: Uint8Array) => boolean;
+  /** What the terminal's cp makes of one, and mv, which takes it `from` there; false when it is too large to be kept so. */
+  put: (name: string, data: Uint8Array, from?: string) => boolean;
   /** The one in the folder now, as this tab knows it. */
   version: (name: string) => Uint8Array | undefined;
   /** `rm` takes any, another tab's too when the student saw one of that name,
@@ -57,7 +57,7 @@ export type WorkingSet = {
   stageVfsFile: (name: string, data: Uint8Array | string) => void;
   /** The terminal's `cp`: a copy of a program's file is a program's, byte for
    *  byte, and one of the student's own is theirs. */
-  copyVfsFile: (from: string, to: string, data: Uint8Array) => void;
+  copyVfsFile: (from: string, to: string, data: Uint8Array, isMoved?: boolean) => void;
   /** `rm`, or the end of an `mv`. */
   removeVfsFile: (path: string, isMoved?: boolean) => Promise<boolean>;
   /** Install a program handoff's inputs as the seeds every later assemble
@@ -169,9 +169,9 @@ export function useWorkingSet(opts: {
   );
 
   const copyVfsFile = useCallback(
-    (from: string, to: string, data: Uint8Array) => {
+    (from: string, to: string, data: Uint8Array, isMoved = false) => {
       const isTheirs = Object.hasOwn(seedsRef.current.vfs ?? {}, from);
-      if (isTheirs || !writtenRef.current?.put(to, data)) {
+      if (isTheirs || !writtenRef.current?.put(to, data, isMoved ? from : undefined)) {
         stageVfsFile(to, data);
         return;
       }
