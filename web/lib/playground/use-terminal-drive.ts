@@ -248,9 +248,9 @@ export function useTerminalDrive(opts: {
       // Pinning the watermark here keeps those frames out of the console;
       // the earliest pin wins, so the attach leaves it alone.
       setTerminalOwnedFrom((prev) => prev ?? stdout.length);
-      queueMicrotask(() => {
-        requestPane("term");
-      });
+      // A session had its pane asked for when it began, or asks for it itself,
+      // and the student may have gone to another tab since.
+      if (!foregroundActiveRef.current) queueMicrotask(() => requestPane("term"));
     } else if (!wantsTerminal) {
       lastWantsTermRef.current = false;
       notRawStdoutRef.current = stdout;
@@ -428,8 +428,8 @@ export function useTerminalDrive(opts: {
             started = true;
             hold();
             if (reads(e.activity) || Date.now() - openedAt >= STAYS_MS) take();
-            // It is answered here, whichever tab the page went on from.
-            if (isOnward && !isCalled && reads(e.activity)) {
+            // It is answered or drawn here, whichever tab the page went on from.
+            if (isOnward && !isCalled && (reads(e.activity) || e.wantsTerminal)) {
               isCalled = true;
               requestPane("term");
             }
