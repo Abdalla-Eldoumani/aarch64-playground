@@ -349,6 +349,24 @@ describe("the files programs write", () => {
     expect(a.put("large", new Uint8Array(MIB + 1))).toBe(false);
   });
 
+  it.each([
+    ["16 files", Array.from({ length: 16 }, (_, i) => [`lab${i}.txt`, "x"])],
+    ["1 MiB", [["lab0.txt", "small"], ["lab1.txt", "x".repeat(700 * 1024)]]],
+  ])("give no other one away for an mv in a folder of %s", async (_, had) => {
+    const tab = openTab();
+    for (const [name, text] of had) tab.write(name, text);
+    await tab.ready();
+    const [from, text] = had.at(-1)!;
+    tab.put("report.txt", bytes(text), from);
+    // The terminal takes the old name away on the machine first, and the store does not wait for that.
+    await tab.ready();
+    tab.remove(from, bytes(text), true);
+    const names = [...had.slice(0, -1).map(([name]) => name), "report.txt"].sort();
+    expect(Object.keys(await tab.nextRun()).sort()).toEqual(names);
+    expect(Object.keys(await openTab().nextRun()).sort()).toEqual(names);
+    expect(tab.lost()).toBeUndefined();
+  });
+
   it("go with an mv whether or not the store has them yet, but not when the program writes there again", async () => {
     const tab = openTab();
     await tab.nextRun();
