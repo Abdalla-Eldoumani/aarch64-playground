@@ -394,7 +394,8 @@ async function step(walk: Walk, tab: Tab, n: number) {
     touched.add(name);
     tab.had.delete(name);
     const now = walk.stored();
-    if ((now.kept.has(name) || now.own.has(name)) && !noted(name)) wrong(`${name} is still stored`);
+    // An upload of the other tab's is not known here, as the shortcut below says.
+    if ((now.kept.has(name) || (Object.hasOwn(wasOwn, name) && now.own.has(name))) && !noted(name)) wrong(`${name} is still stored`);
   } else if (kind < 0.84) {
     if (!tab.source) return;
     const said = await command("./program > out.txt");
