@@ -61,6 +61,8 @@ export interface AssembleOutcome {
   /** The refusal as a terminal prints it, the server's words first. */
   error: string | null;
   errorLine: number | null;
+  /** What became of the texts after a `;` (semicolon-note.ts reads it). */
+  semicolons?: number[];
 }
 
 export interface EmulatorState {
