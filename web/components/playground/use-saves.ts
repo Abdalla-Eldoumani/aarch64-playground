@@ -32,8 +32,8 @@ interface SavedPage {
  * was built from, brought in the way every other load is. A program that the
  * terminal built has its text in the terminal's files, which may be what m4
  * made of the code in the editor, so its save brings back what the editor held.
- * Where the editor holds it already, nothing in it moves, its breakpoints
- * included.
+ * Where the editor holds it already, nothing in it moves; a breakpoint past the
+ * last line of the save's program goes, as it goes when `gcc` builds that one.
  */
 export function useSaves({
   emu,
@@ -80,6 +80,8 @@ export function useSaves({
   }) {
   const pagesRef = useRef(new Map<string, SavedPage>());
   const pressRef = useRef(0);
+  // The breakpoints of the text a load brought in, until the machine has its lines.
+  const dotsRef = useRef<number[]>([]);
 
   const onSaveState = (name: string) => {
     const program = emu.programLoaded ? emu.saveState(name) : null;
@@ -118,20 +120,24 @@ export function useSaves({
       if (!openSaved(page.open, name, page.checks, areHeld)) return;
       setActiveFile(page.tab);
       tabStaysRef.current = !page.isAtStart;
+      dotsRef.current = page.breakpoints;
     }
     restoreArgs(workspace.main, args);
     // Before the hub assembles it: every line it reports counts in this one.
     pinAssembledLayout(layout.main, layout.extras);
     const press = ++pressRef.current;
     const isBack = await emu.loadState(name);
-    // The dots come with the text, also where a second press took this load's place.
-    if (!isShown && sameWorkspace(workspace, { main: sourceRef.current, extras: extraFilesRef.current })) {
-      for (const line of page.breakpoints) {
+    // A newer press has the page now, with its tab and its breakpoints.
+    if (press !== pressRef.current) return;
+    // They come with their text, also where an assemble took this load's place.
+    if (sameWorkspace(workspace, { main: sourceRef.current, extras: extraFilesRef.current })) {
+      for (const line of dotsRef.current) {
         if (!emuRef.current.breakpoints.has(line)) emuRef.current.toggleBreakpoint(line);
       }
     }
+    dotsRef.current = [];
     if (!isBack) {
-      if (press === pressRef.current) tabStaysRef.current = false;
+      tabStaysRef.current = false;
       return;
     }
     // A run press carries on from here instead of starting over.
