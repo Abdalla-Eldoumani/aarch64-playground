@@ -90,10 +90,12 @@ gcc main.o clamp.o -o sensors      # link them
 | `gcc -c <file.s>` | Assemble only, into an object file named `file.o`, or the name after `-o`. Several files make one object file each. |
 | `as <file.s> -o name.o` | The same with `as`. Without `-o` the object file is named `a.out`; several files make one object file together. |
 
-`gcc` and `as` take a `*` in a file name (`gcc *.o -o prog`). They reject
+Every command takes a `*` in a file name (`gcc *.o -o prog`, `rm *.o`); a
+program gets its arguments as you typed them. `gcc` and `as` reject
 `.asm` inputs and point you at the `m4` pass first, exactly like the real
-toolchain would choke on unexpanded macros. A line holds one command, so `gcc`
-refuses a `&&` or a `;` and what comes after it. A program can go in a folder,
+toolchain would choke on unexpanded macros. A line holds one command, so a
+`&&` or a `;` with another behind it is refused, and nothing on the line is
+done. A program can go in a folder,
 as in `-o bin/prod`, once a file is in that folder, or in the one above
 (`-o ../prod`).
 
@@ -143,16 +145,20 @@ good. Embedded lesson and exercise players stay session-only sandboxes.
 
 | Command | Effect |
 | --- | --- |
-| `ls` | List the VFS file names, and what `gcc` and `as` made. |
+| `ls [names]` | List the VFS file names, and what `gcc` and `as` made: all of them, or the files and folders you name. |
 | `ls -l` | List with byte counts, or `object` and `executable`. |
-| `cat <file>` | Print a VFS file's contents. |
-| `cp <src> <dst>` | Copy a VFS file. |
-| `rm <file>` | Remove a VFS file. |
-| `mv <old> <new>` | Rename a VFS file. `mv f f` refuses, like the real tool. |
+| `cat <files>` | Print the contents of VFS files, one after the other. |
+| `cp <src> <dst>` | Copy a VFS file, one at a time. |
+| `rm <files>` | Remove VFS files. It names each one that is not there; with `-f` it does not. |
+| `mv <old> <new>` | Rename a VFS file, one at a time. `mv f f` refuses, like the real tool. |
 | `upload` | Open the host file picker to add a file to the VFS. |
 | `clear` | Clear the terminal scrollback. |
 | `reset` | Reset the emulator (memory, registers); the VFS is preserved. |
 | `help` | Show the command list. |
+
+A command says so when it does not take an option or a word on its line, and
+then does nothing. `>` keeps what a program or `m4` prints, and refuses the
+rest.
 
 ### gdb-lite
 
@@ -189,6 +195,7 @@ nothing. A program stopped by a fault has not finished: its stack stays.
 
 ## Input handling
 
+- A line wider than the terminal goes on in the next row, as in a shell. Ctrl+C at the prompt drops the line you are typing.
 - History: ArrowUp and ArrowDown walk previously-submitted lines; repeated identical commands collapse.
 - Tab completion: completes against the names `ls` lists. A unique prefix expands; an ambiguous one lists candidates.
 - Paste: multi-line clipboard pastes split on any line-break style (`\r\n`, `\r`, or `\n`), and each line submits as a separate command.
