@@ -342,6 +342,21 @@ export function Editor({
     if (model.getValue(monacoRef.current?.editor.EndOfLinePreference.LF) !== text) model.setValue(text);
   }, [path]);
 
+  // Brings a line into view. Where that scrolls to a line wider than the editor,
+  // Monaco can leave the rows a scrollbar's height above their numbers; a whole
+  // redraw behind its own, in the same frame, puts them together.
+  const redrawRef = useRef(0);
+  const reveal = useCallback((line: number, how: "revealLine" | "revealLineInCenter") => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const top = editor.getScrollTop();
+    editor[how](line);
+    if (editor.getScrollTop() === top) return;
+    cancelAnimationFrame(redrawRef.current);
+    redrawRef.current = requestAnimationFrame(() => editor.render(true));
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(redrawRef.current), []);
+
   // Jump-to-error: reveal, place the cursor, and focus so the student
   // lands on the offending line instead of hunting for it. A request made
   // while Monaco is still loading waits for the mount. One already there when
@@ -354,10 +369,10 @@ export function Editor({
     const request = focusRequestRef.current;
     if (!editor || !request || request.nonce === seenFocusRef.current) return;
     seenFocusRef.current = request.nonce;
-    editor.revealLineInCenter(request.line);
+    reveal(request.line, "revealLineInCenter");
     editor.setPosition({ lineNumber: request.line, column: 1 });
     editor.focus();
-  }, []);
+  }, [reveal]);
   useEffect(() => {
     focusRequestRef.current = focusRequest;
     // The touch editor takes a request made while it is the one on screen.
@@ -370,8 +385,8 @@ export function Editor({
   // visible code never scrolls. The cursor stays where the student left it.
   useEffect(() => {
     if (currentLine == null || !followCurrentLine) return;
-    editorRef.current?.revealLine(currentLine);
-  }, [currentLine, followCurrentLine]);
+    reveal(currentLine, "revealLine");
+  }, [currentLine, followCurrentLine, reveal]);
 
   const handleMount: OnMount = useCallback(
     (editor, monaco) => {
