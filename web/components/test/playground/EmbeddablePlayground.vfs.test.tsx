@@ -164,9 +164,7 @@ describe("the student's saved files (full chrome)", () => {
     });
     expect(uploads(hub)).toContainEqual(["lab5.s", "mov x0, 0\n"]);
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({
-        "lab5.s": bytes("mov x0, 0\n"),
-      }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "lab5.s": bytes("mov x0, 0\n") }, {}),
     );
   });
 
@@ -189,7 +187,7 @@ describe("the student's saved files (full chrome)", () => {
     });
     expect(hub.deleteVfsFile).toHaveBeenCalledWith("a.txt");
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "b.txt": bytes("2") }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "b.txt": bytes("2") }, { "a.txt": bytes("1"), "b.txt": bytes("2") }),
     );
   });
 
@@ -217,10 +215,10 @@ describe("the student's saved files (full chrome)", () => {
     expect(delivered).toContainEqual(["numbers.txt", "1 2 3\n"]);
     expect(delivered).toContainEqual(["mine.txt", "student file"]);
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({
-        "mine.txt": bytes("student file"),
-        "numbers.txt": bytes("1 2 3\n"),
-      }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith(
+        { "mine.txt": bytes("student file"), "numbers.txt": bytes("1 2 3\n") },
+        { "mine.txt": bytes("student file") },
+      ),
     );
   });
 });
