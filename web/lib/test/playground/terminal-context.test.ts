@@ -154,13 +154,14 @@ describe("running a program", () => {
     };
     const NO_EXIT = "[no exit: the program did not finish]";
     expect(await stopped({})).toEqual([
-      NO_EXIT,
       "stopped at the editor's breakpoint on util.s line 2. go on with gdb c, or remove it",
+      NO_EXIT,
     ]);
     // One of `gdb b`'s, a fault on the dot's line, a pause there.
     for (const other of [{ pc: 0x400020 }, { error: "Bus error" }, { activity: "paused" }] as const) {
-      expect((await stopped(other))[0]).toBe(NO_EXIT);
-      expect((await stopped(other)).join()).not.toContain("breakpoint");
+      const lines = await stopped(other);
+      expect(lines.at(-1)).toBe(NO_EXIT);
+      expect(lines.join()).not.toContain("breakpoint");
     }
   });
 
