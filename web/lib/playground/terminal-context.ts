@@ -238,9 +238,9 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       // Here and not at the next command: the file list is a render behind.
       deps.built.delete(path);
     },
-    deleteVfs: async (path: string) => {
+    deleteVfs: async (path: string, isMoved = false) => {
       const isKept = Object.hasOwn(kept(), path);
-      return (await deps.removeVfsFile(path)) || isKept;
+      return (await deps.removeVfsFile(path, isMoved)) || isKept;
     },
     // The editor's program: the same run shape as a compiled executable,
     // over the live workspace (main plus any extra files, exactly what
