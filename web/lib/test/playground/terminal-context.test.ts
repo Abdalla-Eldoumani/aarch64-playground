@@ -272,26 +272,27 @@ describe("the VFS surface", () => {
     expect(hub.vfsFiles).toEqual(["notes.txt", "a.s", "m.dat"]);
   });
 
-  it("decodes a file's bytes", async () => {
-    const { hub, ctx } = setup({ vfsFiles: ["notes.txt"] });
-    hub.readVfsFile = vi.fn(async () => new TextEncoder().encode("keep me\n"));
-    expect(await ctx.readVfs("notes.txt")).toBe("keep me\n");
+  it("hands over a file's bytes as they are", async () => {
+    const { hub, ctx } = setup({ vfsFiles: ["data.bin"] });
+    hub.readVfsFile = vi.fn(async () => new Uint8Array([0xff, 0x00, 0x99]));
+    expect(await ctx.readVfs("data.bin")).toEqual(new Uint8Array([0xff, 0x00, 0x99]));
   });
 
   it("tells an empty file apart from a missing one", async () => {
     const { hub, ctx } = setup({ vfsFiles: ["empty.txt"] });
     hub.readVfsFile = vi.fn(async () => new Uint8Array());
-    expect(await ctx.readVfs("empty.txt")).toBe("");
+    expect(await ctx.readVfs("empty.txt")).toEqual(new Uint8Array());
     expect(await ctx.readVfs("gone.txt")).toBeUndefined();
   });
 
   // An assemble of the page's and a reset leave the machine's folder empty.
   it("has the student's files while no program is loaded, and the program's once one is", async () => {
     const removeVfsFile = vi.fn(async () => false);
-    const workingFiles = () => ({ "f1.s": SOURCE });
+    const source = new TextEncoder().encode(SOURCE);
+    const workingFiles = () => ({ "f1.s": source });
     const { hub, ctx } = setup({ programLoaded: false, vfsFiles: [] }, { workingFiles, removeVfsFile });
     expect(ctx.listVfs()).toEqual(["f1.s"]);
-    expect(await ctx.readVfs("f1.s")).toBe(SOURCE);
+    expect(await ctx.readVfs("f1.s")).toBe(source);
     expect(await ctx.deleteVfs("f1.s")).toBe(true);
     expect(removeVfsFile).toHaveBeenCalledWith("f1.s");
     hub.programLoaded = true;
@@ -509,13 +510,14 @@ describe("gcc's assemble channel", () => {
       return () => programs !== before;
     };
     const readVfsFile = vi.fn(async () => new Uint8Array());
-    const workingFiles = () => ({ "notes.txt": "due friday\n" });
+    const notes = new TextEncoder().encode("due friday\n");
+    const workingFiles = () => ({ "notes.txt": notes });
     const { ctx } = setup({ programLoaded: true, watchMachine, readVfsFile, vfsFiles: ["notes.txt"] }, { workingFiles });
     // A program may have emptied it.
-    expect(await ctx.readVfs("notes.txt")).toBe("");
+    expect(await ctx.readVfs("notes.txt")).toEqual(new Uint8Array());
     // The hub shows the program before for a render more.
     programs++;
-    expect(await ctx.readVfs("notes.txt")).toBe("due friday\n");
+    expect(await ctx.readVfs("notes.txt")).toBe(notes);
   });
 
   it("returns an empty error list when the verdict carries no message", async () => {
