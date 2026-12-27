@@ -204,6 +204,10 @@ m4 on each.
   runs those builtins, which deletes or replaces the words, and drops the
   inner quotes. Keep m4 builtin names out of labels and strings, and do not
   nest quotes in a define body.
+- **A file saved as "UTF-8 with BOM"**, a choice in some Windows editors. It
+  starts with three bytes you do not see. The playground leaves them out. The
+  server's assembler reads them as part of line 1, and the program does not
+  build, mostly with `unknown mnemonic`. Save the file as plain UTF-8.
 
 ### Refused here, builds on the server
 
@@ -279,7 +283,8 @@ m4 on each.
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
   `ldr x9, =5` and move or extend it from there), a load from a bare multiple of
   4 such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
-  then stops the program) or from a sum with its label last, such as
+  then stops the program, also with a `SIZE` such as 5, which the server
+  refuses) or from a sum with its label last, such as
   `ldr w0, 4+total` (write `ldr w0, total+4`), a branch to a place between two
   instructions, such as `b main+2`, and an `fmov` number written as its bits,
   such as `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server
@@ -344,10 +349,22 @@ m4 on each.
   `main` returned it, such as `exit 300` or `exit -1`. On the server only its
   low 8 bits are left, so `echo $?` prints 44 and 255. Return a number from 0
   to 255.
+- **A label with the name of a library function in one file of several**, such
+  as `exit:` in a helper. The playground reads the files as one source, and so
+  does the terminal pane's `gcc` when it links them. So `bl exit` in the other
+  files goes to that label, and the program may never end. On the server the
+  label is its own file's unless `.global` marks it, and the other files reach
+  the library's `exit`. Give the label another name, such as `done:`.
+- **A name given to a second register with `.req`.** After `count .req w19` and
+  then `count .req w20`, `count` is `w20` here. The server's assembler keeps
+  `w19` and only warns (`ignoring redefinition of register alias 'count'`).
+  Give the second register a name of its own.
 - **A `b` or `bl` to a number worked out from labels**, such as `b last-first`
   or `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. (`b.eq`, `cbz` and
-  the like jump in both places.) Branch to a label.
+  the like jump in both places.) And `bl x9` after a line `x9 = total` calls
+  `total` on the server, and stops here with `Segmentation fault`. Branch to a
+  label.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
@@ -504,7 +521,9 @@ m4 on each.
   as on the server write over it, and here they refuse.
 - **`gcc` and `as` say less** in the pane. They name the first mistake of each
   file, where the server lists them all, and they ignore every flag but `-c`,
-  `-o` and `-g`, so `-S` builds the program.
+  `-o` and `-g`, so `-S` builds the program. `gcc main -o prog` builds here from
+  a source file named `main`; on the server the name has to end in `.s`, or gcc
+  hands the file to the linker, which refuses it.
 - **The other commands** in the pane take less, and say so. One command goes on
   a line, so a `&&`, a `;` or a `|` is refused. `cp`, `mv` and `m4` take one
   file at a time, `rm` knows only `-f`, `ls` does not sort (`-t`, `-r`, `-S`), and
