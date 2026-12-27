@@ -872,3 +872,12 @@ server: unknown mnemonic `if' -- `if w20,SIZE'
 29:9 `mvo`
 There is no instruction called `mvo`. Did you mean `mov`?
 server: unknown mnemonic `mvo' -- `mvo w0,0'
+
+# a misspelt label, when a line above needs a label beside it
+-         mov     w20, 0
++         cbz     w20, near
+-         b.ge    done
++         b.ge    doen ; near: nop ; the end of the loop
+20:17 `doen`
+There is no `doen` in this program. Did you mean `done`, on line 25?
+fix: `done`
