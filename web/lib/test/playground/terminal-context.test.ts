@@ -474,7 +474,8 @@ describe("gcc's assemble channel", () => {
     const several = (...bodies: string[]) => ({ main: "", extras: bodies.map((body, i) => ({ name: `f${i}.s`, body })) });
 
     it("in whichever tab holds the file, and nowhere for one it does not hold", async () => {
-      const editor = { main: MAIN, extras: [{ name: "other.s", body: "        nop\n" }, { name: "twice.s", body: HELP }] };
+      // Whether a file ends with a line break or without one.
+      const editor = { main: MAIN, extras: [{ name: "other.s", body: "        nop\n" }, { name: "twice.s", body: HELP.trimEnd() }] };
       // An empty main.asm, a line with the name and then the file: main.asm's line 2 is the program's 4.
       const { to, from } = await between(several(MAIN, HELP), editor);
       expect([to(4), from(2)]).toEqual([2, 4]);
