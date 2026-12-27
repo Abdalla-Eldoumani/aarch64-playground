@@ -30,6 +30,8 @@ twice:  add     w0, w0, w0
 `;
 
 const AFTER = lineOf(DOUBLES, "mov     w1, w0");
+/** The same before m4, as the course's files are. */
+const MACROS = `// before m4\ndefine(count_r, w19)\n${DOUBLES.replaceAll("w19", "count_r")}`;
 
 /** Ends where the loop of DOUBLES has its call. */
 const SHORT = `        .text
@@ -94,9 +96,10 @@ const replace = async (page, where, text) => {
   await where.insert(page, text);
 };
 /** A click beside a line's number, once it is there: the editor draws its numbers anew when a mark moves. */
-const margin = async (page, where, line) => {
-  await holds(() => page.locator(".monaco-editor .line-numbers", { hasText: new RegExp(`^${line}$`) }).first().boundingBox(), `the number of line ${line}`);
-  await where.clickMargin(page, line);
+const margin = async (page, line) => {
+  const number = page.locator(".monaco-editor .line-numbers", { hasText: new RegExp(`^${line}$`) }).first();
+  const box = await until(() => number.boundingBox(), (place) => place !== null, `the number of line ${line}`, "in its place");
+  await page.mouse.click(box.x - 8, box.y + box.height / 2);
 };
 const build = async (page, where) => {
   await where.press(page, "assemble");
@@ -108,11 +111,11 @@ export default (check) => {
     check(`a saved moment runs on to its program's end after a shorter program was assembled${how}`, { since: "2.11.0", open: { source: DOUBLES }, stored }, async ({ page, where }) => {
       await where.press(page, "assemble");
       await holds(() => where.enabled(page, "step"), "built");
-      await margin(page, where, AFTER);
+      await margin(page, AFTER);
       await where.press(page, "run");
       await is(() => where.markedLine(page), AFTER, "the breakpoint");
       await is(() => where.steps(page), 8, "the steps to it");
-      await margin(page, where, AFTER);
+      await margin(page, AFTER);
       await where.saveState(page, "first double");
       await where.press(page, "run");
       await is(() => where.output(page), "6 4 2 ", "what the program prints");
@@ -142,17 +145,17 @@ export default (check) => {
         saves[name] = await settled(page, where);
       };
       await build(page, where);
-      await margin(page, where, AFTER);
+      await margin(page, AFTER);
       await where.press(page, "run");
       await is(() => where.markedLine(page), AFTER, "the breakpoint");
       await save("first");
       // The same program two lines longer, with its breakpoint in another place.
-      await margin(page, where, AFTER);
+      await margin(page, AFTER);
       const longer = DOUBLES.replace("        str     x19", "        mov     w20, 1\n        mov     w21, 2\n        str     x19");
       await replace(page, where, longer);
       await where.setArgs(page, "");
       await build(page, where);
-      await margin(page, where, lineOf(longer, "sub     w19"));
+      await margin(page, lineOf(longer, "sub     w19"));
       await where.press(page, "run");
       await is(() => where.output(page), "6 ", "what the longer one printed");
       await save("longer");
@@ -178,6 +181,8 @@ export default (check) => {
     await where.removeFile(page, "twice.s");
     await replace(page, where, `// the short one\n${SHORT}`);
     await build(page, where);
+    await where.caretOn(page, 1);
+    await page.keyboard.type(" and MINE");
     let asked = null;
     page.on("dialog", (dialog) => ((asked = dialog.message()), dialog.accept()));
     await where.openState(page, "both files");
@@ -188,7 +193,7 @@ export default (check) => {
     await has(() => where.source(page), "// my two files", "main.asm");
     await where.caretOn(page, 1);
     await page.keyboard.press(`${await where.cmd(page)}+z`);
-    await has(() => where.source(page), "// the short one", "the code after an undo");
+    await has(() => where.source(page), "// the short one and MINE", "the code after an undo, with the last thing typed");
     await is(async () => asked, null, "a question");
   });
 
@@ -198,7 +203,7 @@ export default (check) => {
     await page.keyboard.type("// mine");
     await page.keyboard.press("Enter");
     await build(page, where);
-    await margin(page, where, AFTER + 1);
+    await margin(page, AFTER + 1);
     await where.press(page, "run");
     await is(() => where.markedLine(page), AFTER + 1, "the breakpoint");
     await where.saveState(page, "first double");
@@ -245,6 +250,46 @@ export default (check) => {
     agree = true;
     await where.openState(page, "start");
     await has(() => where.source(page), 'fmt:    .string "%d "', "the code after a yes");
+    if (await page.getByText("the code that was here is under").count()) throw new Error("it speaks of a copy that there was no room for");
+  });
+
+  check("load pressed twice in a row ends in the same page as once", { since: "2.11.0", open: { source: DOUBLES } }, async ({ page, where }) => {
+    await build(page, where);
+    await margin(page, AFTER);
+    await where.press(page, "run");
+    await is(() => where.markedLine(page), AFTER, "the breakpoint");
+    await where.saveState(page, "first double");
+    await replace(page, where, SHORT);
+    await build(page, where);
+    await (await where.view(page, "saves")).getByRole("button", { name: "load", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(15);
+    await page.keyboard.press("Enter");
+    await is(() => where.markedLine(page), AFTER, "the marked line");
+    await is(() => where.breakpoints(page), [AFTER], "its breakpoint");
+    await where.press(page, "run");
+    await is(() => where.output(page), "6 ", "the output at the next stop");
+  });
+
+  check("a save of what m4 and gcc made in the terminal brings back the code in the editor, and the program beside it", { since: "2.11.0", open: { source: MACROS } }, async ({ page, where }) => {
+    await where.uploadFile(page, { name: "lab.asm", mimeType: "text/plain", buffer: Buffer.from(MACROS) });
+    for (const line of ["m4 lab.asm > lab.s", "gcc lab.s -o lab", "gdb b twice", "gdb c"]) await where.shell(page, line);
+    await is(() => where.steps(page), 6, "the steps to twice");
+    await where.saveState(page, "in twice");
+    const listed = await where.recents(page);
+    await where.openState(page, "in twice");
+    await is(() => where.steps(page), 6, "the steps after a load over the same code");
+    await is(() => where.recents(page), listed, "the recent list after it");
+    await where.loadExample(page, "find max");
+    await build(page, where);
+    await where.openState(page, "in twice");
+    await has(() => where.source(page), "sub     count_r, count_r, 1", "the code with its macros");
+    await is(() => where.files(page), ["main.asm"], "the files");
+    await is(() => where.steps(page), 6, "the steps");
+    await where.shell(page, "gdb p $x0");
+    await has(() => where.shellText(page), /= 0x0+3\b/, "the value that twice was given");
+    await where.press(page, "run");
+    await is(() => where.output(page), "6 4 2 ", "what the program prints to its end");
   });
 
   check("going back to a save works under a finger too", { since: "2.11.0", at: ["phone", "sideways", "tablet"], open: { source: DOUBLES } }, async ({ page, where }) => {
@@ -267,5 +312,15 @@ export default (check) => {
     await is(() => where.markedLine(page), AFTER, "the marked line");
     await where.press(page, "run");
     await is(() => where.output(page), "6 4 2 ", "what it prints to its end");
+    // Upright, a phone has the args in its menu, which looks for them only when it opens.
+    const inMenu = await where.isPhone(page);
+    if (inMenu) await where.openMenu(page);
+    await page.getByRole("textbox", { name: /^args/ }).fill("two");
+    await page.waitForTimeout(400);
+    if (inMenu) await page.keyboard.press("Escape");
+    await where.openState(page, "first double");
+    // The first look opens the menu, and what it finds then shows at the second.
+    await where.args(page);
+    await is(() => where.args(page), "", "the args of the save");
   });
 };
