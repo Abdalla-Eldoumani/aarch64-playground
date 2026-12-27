@@ -188,7 +188,10 @@ class Walk {
       /** What a run wrote that the store did not take: it goes in as soon as it does. */
       owed: new Map<string, string>(),
     };
-    for (let i = 0; i < 200 && !tab.now().emu.isLoaded; i++) await this.settle();
+    // To the end: the next tab's worker takes over the `self` that this one's still loads with.
+    for (const from = Date.now(); !tab.now().emu.isLoaded; await this.settle()) {
+      if (Date.now() - from > 60_000) throw new Error("the emulator never loaded");
+    }
     await this.settle();
     return tab;
   }
