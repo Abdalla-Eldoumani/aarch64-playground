@@ -2619,6 +2619,26 @@ describe("useEmulator backend passthroughs", () => {
     expect(fake.calls.deleteState).toEqual(["chk1"]);
   });
 
+  it("holds the console and the count of the moment the machine takes a save in a run, not those of the press", async () => {
+    const fake = makeBackend({ runDeferred: true });
+    const { result } = await mountAssembled(fake);
+    let answer = () => {};
+    fake.backend.saveState = () =>
+      new Promise((resolve) => {
+        answer = () => resolve(fake.fire({ frames: [70, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }));
+      });
+    act(() => void result.current.run());
+    act(() => void fake.fire({ stdoutDelta: "one ", stdoutSeen: 4 }));
+    act(() => void result.current.saveState("on its way"));
+    act(() => void fake.fire({ stdoutDelta: "two ", stdoutSeen: 8 }));
+    await act(async () => answer());
+    act(() => void fake.fire({ stdoutDelta: "three ", stdoutSeen: 14 }));
+    await act(async () => fake.triggerRun());
+    expect(result.current.stdout).toBe("one two three ");
+    await act(async () => void (await result.current.loadState("on its way")));
+    expect([result.current.stdout, result.current.stepCount]).toEqual(["one two ", 70]);
+  });
+
   it("brings the step counter back with a loaded save", async () => {
     const fake = makeBackend();
     const { result } = await mountAssembled(fake);
