@@ -421,15 +421,19 @@ describe("gcc's assemble channel", () => {
     expect(deps.applySeeds).toHaveBeenCalledTimes(1);
   });
 
-  it("hands on the warning for a text after a `;`, whether it builds or not", async () => {
+  it("hands on what became of a text after a `;`, whether it builds or not, and the words for it", async () => {
     const { hub, ctx } = setup();
     const files = { main: "", extras: [{ name: "a.s", body: "nop\nnop ; one\n" }] };
     const source = combineSources(files.main, files.extras);
-    const note = "A.s line 2: the text after ; is only a comment here";
-    hub.tryBuild = vi.fn(async () => ({ success: true, instruction_count: 0, semicolons: [4, 5, 0] }));
-    expect((await ctx.compileSource(source, files)).note?.toLowerCase()).toContain(note.toLowerCase());
-    hub.tryBuild = vi.fn(async () => ({ success: false, error: "no", instruction_count: 0, semicolons: [4, 5, 0] }));
-    expect((await ctx.compileSource(source, files)).note?.toLowerCase()).toContain(note.toLowerCase());
+    const note = "a.s line 2: the text after ; is only a comment here";
+    const semicolons = [4, 5, 0];
+    for (const success of [true, false]) {
+      hub.tryBuild = vi.fn(async () => ({ success, instruction_count: 0, semicolons }));
+      expect(await ctx.compileSource(source, files)).toMatchObject({ success, semicolons });
+      hub.assembleForTool = vi.fn(async () => ({ success, error: null, errorLine: null, semicolons }));
+      expect(await ctx.assembleSource(source, files)).toMatchObject({ success, semicolons });
+    }
+    expect(await ctx.semicolonNote?.(semicolons, source, files)).toContain(note);
   });
 
   it("asks for an object file beside the machine, and words its lines by file", async () => {
