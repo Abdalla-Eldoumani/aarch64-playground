@@ -33,6 +33,8 @@ const fake = vi.hoisted(() => {
     /** The text the editor holds, and what was done to it, in order. */
     text: "",
     log: [] as string[],
+    /** How far down it is scrolled, a line a pixel. */
+    top: 0,
   };
   const model = { getLineCount: () => 3, getLineMaxColumn: () => 12 };
   const editor = {
@@ -48,8 +50,10 @@ const fake = vi.hoisted(() => {
     onDidDispose: vi.fn(),
     deltaDecorations: vi.fn((_old: string[], _next: { options: { className?: string } }[]) => [] as string[]),
     layout: vi.fn(),
-    revealLine: vi.fn(),
-    revealLineInCenter: vi.fn(),
+    revealLine: vi.fn((line: number) => void (state.top = line)),
+    revealLineInCenter: vi.fn((line: number) => void (state.top = line)),
+    getScrollTop: () => state.top,
+    render: vi.fn(),
     setPosition: vi.fn(),
     focus: vi.fn(),
   };
@@ -439,6 +443,34 @@ describe("Editor before Monaco has loaded", () => {
 
     rerender(<Editor {...base} assemblyErrors={[{ line: 2, message: "memory fault" }]} />);
     expect(marks()).toEqual(["error-line-highlight"]);
+  });
+
+  it("draws the whole editor anew once, in the frame after a line is scrolled into view", async () => {
+    const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    fake.state.top = 0;
+    const view = render(<Editor {...base} />);
+    await waitFor(() => expect(fake.editor.deltaDecorations).toHaveBeenCalled());
+    await frame();
+    view.rerender(<Editor {...base} value="nop\nmov" />);
+    await frame();
+    expect(fake.editor.render).not.toHaveBeenCalled();
+    // A fault: the program stands at the line, and the page jumps to it, which moves nothing more.
+    view.rerender(<Editor {...base} value="nop\nmov" currentLine={2} focusRequest={{ line: 2, nonce: 1 }} />);
+    expect(fake.editor.revealLine).toHaveBeenCalledWith(2);
+    expect(fake.editor.revealLineInCenter).toHaveBeenCalledWith(2);
+    expect(fake.editor.render).not.toHaveBeenCalled();
+    await frame();
+    await frame();
+    // A jump to where it stands already.
+    view.rerender(<Editor {...base} value="nop\nmov" currentLine={2} focusRequest={{ line: 2, nonce: 2 }} />);
+    await frame();
+    await frame();
+    expect(fake.editor.render.mock.calls).toEqual([[true]]);
+    // Two steps, and the page left in the same frame.
+    for (const line of [1, 3]) view.rerender(<Editor {...base} value="nop\nmov" currentLine={line} focusRequest={{ line: 2, nonce: 2 }} />);
+    view.unmount();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(fake.editor.render).toHaveBeenCalledTimes(1);
   });
 
   // The touch editor's rule: a remount never steals the focus.
