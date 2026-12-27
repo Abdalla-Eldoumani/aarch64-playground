@@ -109,11 +109,11 @@ export function useWorkingSet(opts: {
     putBack(writtenRef.current?.begin());
   }, [machine, putBack]);
 
-  // The store keeps one whole set, so a write before the stored files are
-  // read back would replace them with only this tab's; it waits for the read.
+  // What changed is told by what the store had, so a write before the stored
+  // files are read back waits for the read.
   const storeReadRef = useRef(false);
   const writeHeldRef = useRef(false);
-  /** The set as the store has it, the one sent last, and the wait for a store that does not answer. */
+  /** The set as this tab last read or stored it, the one sent last, and the wait for a store that does not answer. */
   const storedRef = useRef<Record<string, Uint8Array>>({});
   const sentRef = useRef<Record<string, Uint8Array>>(undefined);
   const savesRef = useRef(Promise.resolve());
@@ -136,7 +136,7 @@ export function useWorkingSet(opts: {
       const files = seedsRef.current.vfs ?? {};
       if (files === sentRef.current) return;
       sentRef.current = files;
-      const outcome = await savePersistedVfs(files);
+      const outcome = await savePersistedVfs(files, storedRef.current);
       clearTimeout(waitRef.current);
       if (outcome === "stored") storedRef.current = files;
       tell(outcome === "over");
@@ -153,8 +153,7 @@ export function useWorkingSet(opts: {
     [machine, persistWorkingSet],
   );
 
-  /** Stores the set only when it was one of the student's own: the whole set
-   *  goes in, over what another tab has put there. */
+  /** Stores the set only when it was one of the student's own. */
   const unstage = useCallback(
     (path: string) => {
       const { [path]: body, ...rest } = seedsRef.current.vfs ?? {};
@@ -166,6 +165,8 @@ export function useWorkingSet(opts: {
 
   const copyVfsFile = useCallback(
     (from: string, to: string, data: Uint8Array, isMoved = false) => {
+      // Its place first: a full machine has no room for both.
+      if (isMoved) void machine.current.deleteVfsFile(from);
       const isTheirs = Object.hasOwn(seedsRef.current.vfs ?? {}, from);
       if (isTheirs || !writtenRef.current?.put(to, data, isMoved ? from : undefined)) {
         stageVfsFile(to, data);
