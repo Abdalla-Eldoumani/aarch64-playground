@@ -28,8 +28,18 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
     loadMemoryMap: async () => normalizeMemoryMap(wasm.memoryMap()),
   };
 });
+/** What the editor marks, and where its breakpoints are. */
+const marks = vi.hoisted(() => ({ line: null as number | null, errors: [] as number[], dots: [] as number[] }));
 vi.mock("@/components/playground/lazy-editor", () => ({
-  Editor: (p: { value: string; onChange: (text: string) => void; onToggleBreakpoint: (line: number) => void }) => (
+  Editor: (p: {
+    value: string;
+    onChange: (text: string) => void;
+    onToggleBreakpoint: (line: number) => void;
+    currentLine: number | null;
+    assemblyErrors: { line: number }[];
+    breakpoints: Set<number>;
+  }) => (
+    Object.assign(marks, { line: p.currentLine, errors: p.assemblyErrors.map((e) => e.line), dots: [...p.breakpoints] }),
     <>
       <button onClick={() => p.onToggleBreakpoint(14)}>dot</button>
       <button onClick={() => p.onToggleBreakpoint(11)}>dot in the loop</button>
@@ -124,6 +134,11 @@ const ASK = "        ldr     x0, =in\n        add     x1, x29, 24\n        bl   
 const kept = {
   "t.s": program("terminal", "        mov     w19, 77\n"),
   "ask.s": program("asked", ASK),
+  // The editor's own, one beside it, and two that stop at a fault on line 10.
+  "editor.s": program("editor"),
+  "help.s": "        .global help\nhelp:   ret\n",
+  "crash.s": program("editor").replace("loop:   add     w19, w19, 1", "loop:   ldr     x19, [x19]"),
+  "other.s": program("editor").replace("loop:   add     w19, w19, 1", "loop:   ldr     x19, [x19]\n        nop"),
   "long.s": program("long", "", 400_000),
   // Sleeps 50 ms each time round.
   "slow.s": program("slow", "", 9).replace("w19, 1\n", "w19, 1\n        ldr     w0, =50000\n        bl      usleep\n        ldr     w20, =9\n"),
@@ -227,6 +242,43 @@ describe("run, after the terminal", () => {
     await does(...acts);
     expect(steps()).toBe(`${count} instructions executed`);
     expect([inConsole(), ...inTerminal()]).toEqual([console, ...terminal]);
+  }, 40_000);
+});
+
+// main starts on line 6 of each file, and in the text gcc joins of two on line 8.
+describe("where a program of the terminal's stands", () => {
+  it.each<[name: string, acts: string[], line: number | null]>([
+    ["one file that the editor holds", ["gcc editor.s -o e", "step"], 7],
+    ["two files, one of them the editor's", ["gcc editor.s help.s -o e", "step"], 7],
+    ["two files the other way round", ["gcc help.s editor.s -o e", "step"], 7],
+    ["one file that it does not hold", [GCC, "step"], null],
+    ["two files that it does not hold", ["gcc t.s help.s -o t", "step"], null],
+    ["the page's own again", [GCC, "step", "assemble", "step"], 7],
+  ])("is marked in the editor where that holds it: %s", async (_, acts, line) => {
+    await does(...acts);
+    expect(marks.line).toBe(line);
+  }, 40_000);
+
+  it.each<[name: string, build: string, words: string, errors: number[]]>([
+    // Each line has the instruction it has in the editor but for the one that is wrong.
+    ["the editor's", "gcc crash.s -o c", "line 10: ", []],
+    ["another", "gcc other.s help.s -o c", "other.s line 10: ", []],
+  ])("tells a fault under its own file's name and marks no line of other code: %s", async (_, build, words, errors) => {
+    await does(build, "step", "step", "step", "step", "step");
+    await waitFor(() => expect(page().textContent).toContain(words));
+    expect([marks.errors, marks.line]).toEqual([errors, null]);
+  }, 40_000);
+
+  it("is at the editor's breakpoint in a program of two files, and leaves one of no file of its own where it is", async () => {
+    await does("dot", "gcc editor.s help.s -o e", "gdb c");
+    expect([steps(), marks.line]).toEqual(["14 instructions executed", 14]);
+    await does("gcc t.s help.s -o t", "gdb c");
+    expect([steps(), marks.dots]).toEqual(["39 instructions executed", [14]]);
+    // It can be taken away and set there, and stops the editor's program again.
+    await does("dot");
+    expect(marks.dots).toEqual([]);
+    await does("dot", "run");
+    expect([steps(), marks.line]).toEqual(["14 instructions executed", 14]);
   }, 40_000);
 });
 
