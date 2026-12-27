@@ -79,7 +79,7 @@ vi.mock("@xterm/xterm", () => ({
 }));
 // The pane's width in pixels, and a cell 0.6 of the font size wide, which is
 // JetBrains Mono's advance.
-const pane = vi.hoisted(() => ({ width: 600 }));
+const pane = vi.hoisted(() => ({ width: 600, hasLetters: true }));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
     term: { options: { fontSize?: number } } | null = null;
@@ -87,6 +87,7 @@ vi.mock("@xterm/addon-fit", () => ({
       this.term = term;
     }
     proposeDimensions() {
+      if (!pane.hasLetters) return undefined;
       const size = this.term?.options.fontSize ?? 15;
       return { cols: Math.floor(pane.width / (size * 0.6)), rows: 20 };
     }
@@ -519,7 +520,13 @@ describe("TerminalPane, one command at a time", () => {
 });
 
 describe("TerminalPane width", () => {
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => pane.width);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400);
+  });
   afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     pane.width = 600;
     document.documentElement.style.removeProperty("--font-mono");
   });
@@ -549,6 +556,35 @@ describe("TerminalPane width", () => {
     pane.width = 300; // a phone: 80 columns never fit
     render(<TerminalPane buildContext={() => makeContext()} />);
     expect(instances[1].options.fontSize).toBe(12);
+  });
+
+  it("has a program that began behind another tab draw again at the pane's first size, and only then", async () => {
+    let measure = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(heard: () => void) {
+        measure = heard;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    pane.width = 0;
+    let io: TerminalProgramIO | null = null;
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(registered) => (io = registered)} />);
+    const redraw = vi.fn();
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => false, cancel: vi.fn(), resize: vi.fn(), redraw });
+    measure();
+    // Not cut to what a box without a size works out to.
+    expect([instances[0].options.fontSize, redraw.mock.calls.length]).toEqual([13, 0]);
+    // Shown, and the size of its letters comes a frame later.
+    pane.width = 600;
+    pane.hasLetters = false;
+    measure();
+    pane.hasLetters = true;
+    expect(redraw).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(redraw).toHaveBeenCalledTimes(1));
+    expect(instances[0].options.fontSize).toBe(12);
+    for (pane.width of [0, 700]) measure();
+    expect(redraw).toHaveBeenCalledTimes(1);
   });
 });
 
