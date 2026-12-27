@@ -579,7 +579,7 @@ describe("gcc's assemble channel", () => {
         expect(await at(text.replace("a // b", "a // c"))).toBeNull();
         expect(await at(text.replace("a // b", "a  // b"))).toBeNull();
         expect(await at(`/* data */${text.replace(".string ", ".string\t\t")}`)).toBe(2);
-        expect(await at(text.replace("\nsaid", " // the data\nsaid"))).toBe(2);
+        for (const mark of ["//", ";"]) expect(await at(text.replace("\nsaid", ` ${mark} the data\nsaid`))).toBe(2);
       });
     });
 
