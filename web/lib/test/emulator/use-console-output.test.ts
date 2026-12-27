@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import {
@@ -19,8 +19,9 @@ afterEach(cleanup);
 // stays on the scrollback side of that line.
 const noBackend = { current: null as EmulatorBackend | null };
 
-function mount() {
-  return renderHook(() => useConsoleOutput(noBackend));
+function mount(cleared = () => {}) {
+  const files = { current: { cleared } };
+  return renderHook(() => useConsoleOutput(noBackend, files));
 }
 
 describe("appendBoundedTracked", () => {
@@ -347,5 +348,14 @@ describe("notes", () => {
     expect(result.current.notes[63]).toBe("n69");
     act(() => result.current.clearScrollback());
     expect(result.current.notes).toEqual([]);
+  });
+});
+
+describe("clearing the console", () => {
+  it("takes what the page said of files along", () => {
+    const cleared = vi.fn();
+    const { result } = mount(cleared);
+    act(() => result.current.clearScrollback());
+    expect(cleared).toHaveBeenCalledTimes(1);
   });
 });
