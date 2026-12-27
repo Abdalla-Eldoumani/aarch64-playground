@@ -22,7 +22,9 @@ const instances = vi.hoisted(
       rows: number;
       textarea: HTMLTextAreaElement;
       focus: ReturnType<typeof vi.fn>;
-      buffer: { active: { type: "normal" | "alternate" } };
+      renderCb: (() => void) | null;
+      scrolled: string[];
+      buffer: { active: { type: "normal" | "alternate"; viewportY: number } };
       options: { theme?: { background?: string }; fontSize?: number };
     }>,
 );
@@ -39,7 +41,7 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     textarea = document.createElement("textarea");
-    buffer = { active: { type: "normal" } };
+    buffer = { active: { type: "normal", viewportY: 40, baseY: 40 } };
     // The pane clamps control-sequence counts through the core's parser.
     _core = { registerCsiHandler: () => ({ dispose() {} }) };
     options: Record<string, unknown>;
@@ -75,15 +77,27 @@ vi.mock("@xterm/xterm", () => ({
       this.resizeCb = cb;
       return { dispose: vi.fn() };
     }
+    renderCb: (() => void) | null = null;
+    onRender(cb: () => void) {
+      this.renderCb = cb;
+      return { dispose: () => (this.renderCb = null) };
+    }
+    scrolled: string[] = [];
+    scrollLines(by: number) {
+      this.scrolled.push(`${by}`);
+    }
+    scrollToBottom() {
+      this.scrolled.push("end");
+    }
   },
 }));
 // The pane's width in pixels, and a cell 0.6 of the font size wide, which is
 // JetBrains Mono's advance.
-const pane = vi.hoisted(() => ({ width: 600, hasLetters: true }));
+const pane = vi.hoisted(() => ({ width: 600, rows: 24, hasLetters: true }));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
-    term: { options: { fontSize?: number } } | null = null;
-    activate(term: { options: { fontSize?: number } }) {
+    term: { rows: number; options: { fontSize?: number } } | null = null;
+    activate(term: { rows: number; options: { fontSize?: number } }) {
       this.term = term;
     }
     proposeDimensions() {
@@ -91,7 +105,9 @@ vi.mock("@xterm/addon-fit", () => ({
       const size = this.term?.options.fontSize ?? 15;
       return { cols: Math.floor(pane.width / (size * 0.6)), rows: 20 };
     }
-    fit() {}
+    fit() {
+      this.term!.rows = pane.rows;
+    }
   },
 }));
 
@@ -585,6 +601,38 @@ describe("TerminalPane width", () => {
     expect(instances[0].options.fontSize).toBe(12);
     for (pane.width of [0, 700]) measure();
     expect(redraw).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TerminalPane height", () => {
+  it("has the end in view once a lower pane is drawn, unless the student had scrolled up", () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(600);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+    let measure = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(heard: () => void) {
+        measure = heard;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    render(<TerminalPane buildContext={() => makeContext()} />);
+    const [term] = instances;
+    const fitTo = (rows: number) => {
+      pane.rows = rows;
+      measure();
+      const drawn = [...term.scrolled];
+      for (let frame = 0; frame < 2; frame++) term.renderCb?.();
+      return [drawn, term.scrolled.splice(0)];
+    };
+    // Before the drawing the terminal still counts by its old height.
+    expect(fitTo(7)).toEqual([[], ["-1", "end"]]);
+    expect(fitTo(20)).toEqual([[], []]);
+    term.buffer.active.viewportY = 12;
+    expect(fitTo(6)).toEqual([[], []]);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    pane.rows = 24;
   });
 });
 
