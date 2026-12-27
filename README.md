@@ -481,8 +481,8 @@ m4 on each.
   `-o` and `-g`, so `-S` builds the program.
 - **The other commands** in the pane take less, and say so. One command goes on
   a line, so a `&&`, a `;` or a `|` is refused. `cp`, `mv` and `m4` take one
-  file at a time, `rm` knows only `-f` and `ls` only `-a` and `-l`, and `>` keeps
-  what a program or `m4` prints and nothing else.
+  file at a time, `rm` knows only `-f`, `ls` does not sort (`-t`, `-r`, `-S`), and
+  `>` keeps what a program or `m4` prints and nothing else.
 - **A program's own name.** `argv[0]` is `./program` here, whatever name `gcc`
   gave the program. On the server it is the name you type, such as `./sensors`.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
