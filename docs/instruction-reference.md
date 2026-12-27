@@ -6,7 +6,7 @@ Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low
 
 A comment runs from `//` to the end of its line, or from `/*` to `*/`. A `#` opens one too, but only where a statement could start, which is at the start of a line, after its labels, or after a `;`: after a mnemonic it marks a number.
 
-A `;` ends a statement, and what follows it on the line is another one: `mov x0, 1 ; ret` is two instructions, as in GAS. A text after a `;` that is no statement, such as the note in `mov x0, 1 ; the count`, is refused by the server. The playground reads it as a comment to the end of the line and warns about it.
+A `;` ends a statement, and what follows it on the line is another one: `mov x0, 1 ; ret` is two instructions, as in GAS. A text after a `;` that is no statement, such as the note in `mov x0, 1 ; the count`, is refused by the server. The playground reads it as a comment to the end of the line and warns about it. It does the same with a text that gives the name of a register, a shift or a condition a second meaning, such as the note in `mov x0, x1 ; x0 = x1`, which the server takes.
 
 ## Data processing
 
