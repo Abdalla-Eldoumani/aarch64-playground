@@ -1,7 +1,7 @@
 "use client";
 
 import MonacoEditor, { type OnMount } from "@monaco-editor/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
@@ -327,6 +327,13 @@ export function Editor({
   const valueRef = useRef(value);
   useEffect(() => {
     valueRef.current = value;
+  }, [value]);
+  // A text that is set from outside is an undo step of its own. The wrapper
+  // sets it in a later effect and ends the step only after it, so an undo took
+  // the word typed last before a load back with it.
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (editor && editor.getValue() !== value) editor.pushUndoStop();
   }, [value]);
   useEffect(() => {
     const model = editorRef.current?.getModel();
