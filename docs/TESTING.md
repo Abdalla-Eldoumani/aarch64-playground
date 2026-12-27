@@ -117,13 +117,17 @@ A few suites are worth knowing by name:
   m4 macros, and every byte GNU `as` and `ld` 2.42 give each one, or their
   refusal. A script wrote both, and the file is never edited by hand.
 - `statements`: whether the text after a `;` runs or is a comment.
-  `emulator/tests/statements.txt` has 276 short programs. Each says which texts
+  `emulator/tests/statements.txt` has 278 short programs. Each says which texts
   GNU `as` and `ld` refuse, by themselves or beside another of its texts, and
   how qemu ends the program once those are comments. `statement-texts.txt` has
   3,114 single texts, formulas of one to five terms and what the site's
-  comments say, with whether `as` and `ld` take each. The suite also puts sets
-  of texts into programs in every order, and the same ones must run each time.
-  It bounds the time a source with tens of thousands of `;` takes.
+  comments say, with whether `as` and `ld` take each. Both mark the texts that
+  the tools take and that are comments here because they give a register's name
+  a meaning. A program with such a text must do what it does with a `//` in
+  place of the `;`. The suite also puts sets of texts into programs in every
+  order, and the same ones must run each time, makes object files of texts whose
+  names the file lacks, and bounds the time a source with tens of thousands of
+  `;` takes.
 - `semicolons`: which lines the page says something of for a text after a `;`.
   `emulator/tests/semicolons.txt` has 193 short programs with whether GNU `as`
   finds something other than blanks, a comment or another `;` after a `;` of
