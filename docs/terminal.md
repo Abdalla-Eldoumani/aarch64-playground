@@ -18,8 +18,10 @@ says what to type instead.
 | `./name > file` | Either form, with stdout captured into the named VFS file, as text as well. |
 
 A run prints the program's exit status when it finishes; a program that
-stops without exiting (a fault, the step budget) prints
+stops without exiting (a fault, the step budget, a breakpoint) prints
 `[no exit: the program did not finish]` instead of a made-up code. A
+breakpoint set in the editor stops either form, and the line after that one
+says where it is; `gdb c` goes on from there. A
 compiled executable named `program` takes precedence over the editor-source
 alias, matching a real shell's lookup.
 
@@ -138,8 +140,10 @@ stands stopped, **run** carries it on, as it does the editor's own.
 
 The editor marks the line where such a program stands, or where it stopped at a
 fault, in the tab that holds its file. The code that `m4` made the file from
-counts as that file, as long as no line went. When the editor holds other code
-it marks nothing, and `gdb bt` names the file and the line.
+counts as that file, as long as no line went. Comments and blanks may differ; a
+number or a name changed since the build makes it other code. When the editor
+holds other code, or two tabs hold the same, it marks nothing, and `gdb bt`
+names the file and the line.
 
 ### Filesystem
 
