@@ -399,6 +399,23 @@ describe("a save of another program", () => {
     type(B);
     await load("typed over");
     expect([page.getSource(), [...hub().breakpoints]]).toEqual([A, [line]]);
+    // From here on they are the student's: over its own text it brings none.
+    act(() => hub().toggleBreakpoint(line));
+    await load("typed over");
+    expect([...hub().breakpoints]).toEqual([]);
+  });
+
+  it("brings the files in its machine back, byte for byte", async () => {
+    await open();
+    await assemble();
+    const photo = Uint8Array.from([0xff, 0xd8, 0, 0x80, 0xc3]);
+    await act(async () => hub().uploadVfsFile("photo.jpg", photo));
+    await save("with a photo");
+    type(B);
+    await assemble();
+    expect([...(await hub().readVfsFile("photo.jpg"))]).toEqual([]);
+    await load("with a photo");
+    expect([...(await hub().readVfsFile("photo.jpg"))]).toEqual([...photo]);
   });
 
   it("stores its args with its text, where a phone's menu and the next visit look for them", async () => {
@@ -475,7 +492,7 @@ describe("a save of another program", () => {
     }
   });
 
-  it("keeps a breakpoint set while it is on its way, and gives way to an assemble", async () => {
+  it("keeps a breakpoint set while it is on its way, and gives way to another program and an assemble", async () => {
     await open();
     await assemble();
     await toBreakpoint(AFTER);
@@ -491,6 +508,10 @@ describe("a save of another program", () => {
     act(() => editor().onToggleBreakpoint(AFTER));
     await rest();
     expect([page.getSource(), [...hub().breakpoints]]).toEqual([A, [AFTER]]);
+    await press();
+    act(() => page.loadProgram({ source: B }));
+    await rest();
+    expect([page.getSource(), [...hub().breakpoints]]).toEqual([B, []]);
     await press();
     act(() => void page.assemble());
     await rest();
