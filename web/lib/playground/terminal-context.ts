@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { withoutComment } from "@/lib/asm/without-comment";
 import { runs } from "@/lib/emulator/activity";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import { semicolonWarning, type EmulatorState } from "@/lib/emulator/use-emulator";
@@ -85,34 +86,63 @@ export type TerminalContextDeps = {
 const listed = (error: string | null | undefined, line: number | null | undefined) =>
   error ? [line ? `line ${line}: ${error}` : error] : [];
 
-/** The label and the first word of each line, which m4 leaves as they are. Its
- *  own lines and the comments are blank, as in what it writes. */
-const statements = (text: string): string =>
+/** A file's lines without their comments, which m4 leaves out as well. */
+const codeOf = (text: string): string =>
   text
     .replace(/\r/g, "")
-    .replace(/\/\*[^]*?\*\//g, (comment) => comment.replace(/.+/g, ""))
-    .replace(/^[ \t]*(?:(?:un)?define\(.*|((?:[\w.$]+:)?)[ \t]*([\w.$]*).*)$/gm, "$1 $2")
+    .replace(/("(?:\\.|[^"\\\n])*")|\/\*[^]*?\*\/|\/\/.*/g, (found, text) => text ?? found.replace(/.+/g, ""))
+    .replace(/.+/g, (line) => withoutComment(line))
     .trimEnd();
+/** The first word of each line, which m4 leaves where it is. Its own lines are
+ *  blank, as in what it writes. */
+const shapeOf = (code: string): string =>
+  code.replace(/^[ \t]*(?:(?:un)?define\(.*|([\w.$]*).*)$/gm, "$1").trimEnd();
+/** Every blank but a line break and those of a text. */
+const BLANKS = /("(?:\\.|[^"\\\n])*")|[^\S\n]+/g;
+const isSame = (a: string, b: string) => a.replace(BLANKS, "$1") === b.replace(BLANKS, "$1");
 
 /**
  * A program of the terminal's with the ways between its lines and the editor's.
- * A file is the same in both when they agree line by line, as a program does
- * with what m4 made of it. One file that the editor does not hold still takes
- * a breakpoint by its number.
+ * It has a file of the editor's when their code is the same, or is what m4
+ * makes of that file, line for line. So a number or a register that differs
+ * makes it another file, and of two that are alike neither is taken. One file
+ * that the editor does not hold still takes a breakpoint by its number.
  */
-function besideEditor(program: Workspace, editor: Workspace): ProgramFiles {
-  const files = (all: Workspace) => [all.main, ...all.extras.map((file) => file.body)].map(statements);
-  const [own, there] = [files(program), files(editor)];
+async function besideEditor(
+  program: Workspace,
+  editor: Workspace,
+  m4Expand: EmulatorState["m4Expand"],
+): Promise<ProgramFiles> {
+  const files = (all: Workspace) => [all.main, ...all.extras.map((file) => file.body)];
+  const own = files(program).map(codeOf);
+  const bodies = files(editor);
+  const there = bodies.map(codeOf);
+  const only = (found: boolean[]) =>
+    found.indexOf(true) === found.lastIndexOf(true) ? found.indexOf(true) : -1;
+  const places = await Promise.all(
+    own.map(async (code) => {
+      const held = there.map((other) => isSame(other, code));
+      if (held.includes(true)) return only(held);
+      return only(
+        await Promise.all(
+          there.map(
+            async (other, i) =>
+              shapeOf(other) === shapeOf(code) && isSame(codeOf((await m4Expand(bodies[i]))?.text ?? ""), code),
+          ),
+        ),
+      );
+    }),
+  );
   const between = (from: Workspace, places: number[], to: Workspace) => (line: number) => {
     const at = resolveLine(line, from.main, from.extras);
     const place = places[at.file + 1];
     return place < 0 ? null : combinedLineFor(place - 1, at.line, to.main, to.extras);
   };
-  const isOneUnheld = own.length === 1 && !there.includes(own[0]);
+  const isOneUnheld = own.length === 1 && places[0] < 0;
   return {
     ...program,
-    toEditor: between(program, own.map((text) => there.indexOf(text)), editor),
-    toProgram: isOneUnheld ? (line) => line : between(editor, there.map((text) => own.indexOf(text)), program),
+    toEditor: between(program, places, editor),
+    toProgram: isOneUnheld ? (line) => line : between(editor, there.map((_, i) => places.indexOf(i)), program),
   };
 }
 
@@ -159,11 +189,24 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       await new Promise<void>((r) => setTimeout(r, 16));
     } while (behind() && Date.now() - startedAt < 10_000);
   };
-  // The editor may hold other code than at the page's last assemble.
-  const assemble = (text: string, args: string[], program: Workspace = { main: text, extras: [] }) => {
+  // The editor may hold other code than at the page's last assemble. What it
+  // has of the program is looked up before the machine is taken.
+  const assembler = async (text: string, program: Workspace = { main: text, extras: [] }) => {
     const editor = deps.workspace();
-    deps.pinLayout(editor.main, editor.extras);
-    return machine.current.assembleForTool(text, args, sameWorkspace(program, editor) ? program : besideEditor(program, editor));
+    const files = sameWorkspace(program, editor)
+      ? program
+      : await besideEditor(program, editor, (body) => machine.current.m4Expand(body));
+    return (args: string[]) => {
+      deps.pinLayout(editor.main, editor.extras);
+      return machine.current.assembleForTool(text, args, files);
+    };
+  };
+  /** The dot of the editor's that stopped the run, by its line there. */
+  const dotAtStop = () => {
+    const { activity, error, breakpoints, pc, resolveBreakpointAddr } = machine.current;
+    if (activity !== "stopped" || error) return undefined;
+    const line = [...breakpoints].find((dot) => resolveBreakpointAddr(dot) === pc);
+    return line ? placeLines(`on line ${line}`, deps.workspace()) : undefined;
   };
   const runText = async (
     text: string,
@@ -172,6 +215,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     io?: TerminalProgramIO,
     workspace?: Workspace,
   ) => {
+    const assemble = await assembler(text, workspace);
     // The tool assemble deliberately leaves the editor's console
     // scrollback alone, so the hub's stdout/stderr still hold whatever the
     // student was reading. Report this program's output as the DELTA over
@@ -184,7 +228,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     // the verdict directly, but wipes the home directory, so the working set
     // goes back whatever the outcome. The emulator adds argv[0] itself, so
     // passing args[0] too would double the program name.
-    const verdict = await assemble(text, args.slice(1), workspace);
+    const verdict = await assemble(args.slice(1));
     applySeeds();
     if (!verdict.success) {
       // The verdict is the only carrier of the assemble error here;
@@ -230,6 +274,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
         stdout: "",
         stderr: since(machine.current.stderr, priorErr),
         exitCode,
+        dot: dotAtStop(),
       };
     }
     await runToHalt();
@@ -240,6 +285,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       // null means "never exited" (blocked or timed out); the terminal
       // says so instead of inventing an exit 0.
       exitCode: e.exitCode,
+      dot: dotAtStop(),
     };
   };
   return {
@@ -341,9 +387,10 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       return { ...tried(result, workspace), note: warning?.note, needs, offers };
     },
     assembleSource: async (text: string, workspace: Workspace = { main: text, extras: [] }) => {
+      const assemble = await assembler(text, workspace);
       const { activity, isAssembling } = machine.current;
       if (!isTaken() && !isAssembling && !runs(activity) && activity !== "waiting") {
-        const assembling = assemble(text, [], workspace);
+        const assembling = assemble([]);
         // This assemble puts another program there itself.
         isTaken = machine.current.watchMachine();
         const { success, error, errorLine } = await assembling;
