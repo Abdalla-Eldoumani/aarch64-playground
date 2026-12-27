@@ -196,10 +196,11 @@ export default (check) => {
     await where.caretOn(page, 1);
     await page.keyboard.type(`// ${typed}`, { delay: 25 });
     await is(() => where.files(page), ["main.asm", "twice.s", "third.s"], "the files");
-    await has(() => where.source(page), `.global twice// ${typed}`, "the letters in the tab they were typed in");
+    await has(() => where.source(page), `.text// ${typed}`, "the letters in the tab they were typed in");
     // One that takes main.asm's place: the first letters go with the old code, the others are in the new.
     await where.openFile(page, "main.asm");
     await where.importFiles(page, [{ name: "lab.s", mimeType: "text/plain", buffer: Buffer.from(THIRD) }]);
+    page.on("dialog", (dialog) => dialog.accept());
     await where.caretOn(page, 1);
     await page.keyboard.type(typed, { delay: 25 });
     await has(() => where.source(page), "// from my computer", "the file in main.asm");
