@@ -328,8 +328,10 @@ export function keepWrittenFiles(
       if (!isMoved || !hasRun || !now || isStaged(name) || isSame(now, has.get(name))) return null;
       return "this run did not begin with the one in your folder, which stays. cp keeps this one under another name";
     },
-    put(name, data) {
+    put(name, data, from) {
       if (data.length > MAX_BYTES) return false;
+      // Both in one edit, or the folder holds the file twice and lets another go for it.
+      if (from) change(from, { base: folder().get(from) });
       command(name, { data, base: "any" });
       return true;
     },
