@@ -4,7 +4,7 @@ import { ADD2 } from "../programs.mjs";
 import { has, is, until } from "../say.mjs";
 
 const NEW = { since: "2.11.0", open: { source: ADD2 } };
-const PLACES = ["wide", "tablet", "phone", "sideways"];
+const PLACES = ["wide", "tablet", "phone"];
 /** Half as wide again as the widest terminal here. */
 const LONG = `gcc ${Array.from({ length: 28 }, (_, i) => `part_${i + 10}.s`).join(" ")} -o sensors`;
 const squeezed = (text) => text.replace(/\s/g, "");
@@ -46,6 +46,24 @@ export default (check) => {
     await is(() => rows(at), full, "its rows");
     await page.keyboard.press("Enter");
     await has(() => where.shellText(page).then(squeezed), squeezed("part_37.s: no such file in vfs"), "all of it is run");
+  });
+
+  check("of a line longer than the whole terminal the end shows, however far it is taken back", { ...NEW, at: ["sideways"] }, async (at) => {
+    const { page, where } = at;
+    await clear(at);
+    const ends = async (line, what) => {
+      await until(() => screen(at), (t) => t !== "" && squeezed(`$ ${line}`).endsWith(t), what, "its end");
+    };
+    await page.keyboard.type(LONG, { delay: 4 });
+    await ends(LONG, "the line");
+    for (let left = LONG.length - 40; left > 0; left -= 40) {
+      for (let n = 0; n < 40; n++) await page.keyboard.press("Backspace");
+      await ends(LONG.slice(0, left), `its first ${left} letters`);
+    }
+    await page.keyboard.type(LONG.slice(LONG.length % 40), { delay: 4 });
+    await ends(LONG, "the line, whole again");
+    await page.keyboard.press("Enter");
+    await until(() => screen(at), (t) => t.endsWith("$"), "it is run", "the prompt");
   });
 
   check("the arrow keys, Tab, a paste and Ctrl+C keep a line wider than the terminal one line", { ...NEW, at: PLACES }, async (at) => {
