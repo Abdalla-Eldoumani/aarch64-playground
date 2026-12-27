@@ -496,7 +496,18 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // In Safari one that opened there learns how big its letters are only in
       // the frame that shows it.
       if (!fit.proposeDimensions()) return void requestAnimationFrame(refit);
+      const { rows, buffer: { active: { viewportY, baseY } } } = term;
       try { fitColumns(); } catch { /* xterm may be torn down */ }
+      // While it is hidden the terminal counts its scroll by the height it had
+      // on screen, so in a lower pane its end stays out of view. A line up,
+      // once it is drawn, has it count anew.
+      if (term.rows < rows && viewportY === baseY) {
+        const drawn = term.onRender(() => {
+          drawn.dispose();
+          term.scrollLines(-1);
+          term.scrollToBottom();
+        });
+      }
       if (!hasSize) foregroundRef.current?.redraw?.();
       hasSize = true;
     };
