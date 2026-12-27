@@ -208,10 +208,7 @@ const inTerminal = () => rows().slice(1).filter((row) => !row.startsWith("$ "));
 const GCC = "gcc t.s -o t";
 const STOPPED = "[no exit: the program did not finish]";
 /** A dot of the editor's stops any program of the terminal's, and the terminal says which. */
-const AT_DOT = [
-  STOPPED,
-  "it stopped at the breakpoint on line 14 in the editor. gdb c goes on; take the dot away there to run through",
-];
+const AT_DOT = [STOPPED, "stopped at the editor's breakpoint on line 14. go on with gdb c, or remove it"];
 const T_RAN = ["terminal 77", "[exit 0]"];
 
 describe("run, after the terminal", () => {
