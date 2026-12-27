@@ -62,7 +62,7 @@ export type TerminalContextDeps = {
   /** The playground's working-set write paths, so a terminal redirect or an
    *  `rm` lands in the same persisted map an upload does. */
   stageVfsFile: (path: string, body: string) => void;
-  copyVfsFile: (from: string, to: string, data: Uint8Array) => void;
+  copyVfsFile: (from: string, to: string, data: Uint8Array, isMoved?: boolean) => void;
   removeVfsFile: (path: string, isMoved?: boolean) => Promise<boolean>;
   /** The files programs wrote, and the rule for them. */
   writtenRef: RefObject<WrittenFiles | null>;
@@ -227,7 +227,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
         // Asked with the bytes at hand: a save may have been loaded meanwhile.
         const why = whyNot(from, isMoved);
         if (why) return why;
-        deps.copyVfsFile(from, to, bytes);
+        deps.copyVfsFile(from, to, bytes, isMoved);
       }
       deps.built.delete(to);
       if (isMoved) await deps.removeVfsFile(from, true);
