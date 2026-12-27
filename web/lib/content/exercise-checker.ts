@@ -86,7 +86,7 @@ function stripComments(source: string): string {
   const names = [...code.matchAll(/\bdefine\(\s*`?(\w+)/g)].map(([, name]) => name).concat(M4_ALONE);
   const lines = code.split("\n").flatMap((line) => {
     const note = line.slice(withoutComment(line).length + 1);
-    const isForM4 = /[`;]|\w\(/.test(note) || note.split(/\W+/).some((word) => names.includes(word));
+    const isForM4 = /`|\w\(/.test(note) || note.split(/\W+/).some((word) => names.includes(word));
     return isForM4 ? [...statementsOn(line), note] : statementsOn(line);
   });
   return lines.join("\n");
