@@ -272,8 +272,12 @@ describe("where a program of the terminal's stands", () => {
   it("is at the editor's breakpoint in a program of two files, and leaves one of no file of its own where it is", async () => {
     await does("dot", "gcc editor.s help.s -o e", "gdb c");
     expect([steps(), marks.line]).toEqual(["14 instructions executed", 14]);
+    // One set since, on line 11: a step to the loop's first line, and to the one after it.
+    await does("gcc editor.s help.s -o e", "dot in the loop", "gdb c");
+    expect([steps(), marks.line]).toEqual(["19 instructions executed", 11]);
+    await does("dot in the loop");
     await does("gcc t.s help.s -o t", "gdb c");
-    expect([steps(), marks.dots]).toEqual(["39 instructions executed", [14]]);
+    expect([steps(), marks.dots]).toEqual(["44 instructions executed", [14]]);
     // It can be taken away and set there, and stops the editor's program again.
     await does("dot");
     expect(marks.dots).toEqual([]);
