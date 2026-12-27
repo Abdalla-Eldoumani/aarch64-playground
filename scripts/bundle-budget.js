@@ -63,7 +63,9 @@ const ROUTES = [
     // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI. Raised 56 B
     // (2026-12-27) for a backspace that takes a whole letter, which stands in
     // the file of the console's plain text: 218,463 -> 218,519 B locally.
-    limit: 218_569,
+    // Raised 93 B (2026-12-27) for a count of gdb's instruction steps, which
+    // the hub's run keeps: 218,519 -> 218,612 B locally.
+    limit: 218_662,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -90,7 +92,8 @@ const ROUTES = [
     // 233,658 B locally. Raised 240 B (2026-12-25) for the end of a check, as
     // above: 233,658 -> 233,898 B locally, 233.63 -> 233.87 kB in CI. Raised
     // 56 B (2026-12-27) for the same backspace: 234,007 -> 234,063 B locally.
-    limit: 234_137,
+    // Raised 93 B (2026-12-27) for the same count: 234,063 -> 234,156 B locally.
+    limit: 234_230,
   },
 ];
 
