@@ -131,6 +131,25 @@ describe("a program of two files", () => {
     expect(workspace(handle)).toEqual({ main: MAIN, files: HELPER, args: "3 4" });
   });
 
+  it("keeps a key typed as an example lands with the program on screen, and never mixes the two", async () => {
+    let answer = (_: Response) => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => (answer = done))));
+    const handle = await open();
+    fireEvent.click(screen.getByRole("combobox", { name: "load an example program" }));
+    fireEvent.pointerDown(screen.getByRole("option", { name: /find max/i }));
+    const type = (key: string) => editorProps.current!.onChange(editorProps.current!.value + key, true);
+    act(() => type("// before\n"));
+    await act(async () => {
+      answer(new Response(EXAMPLE));
+      // Until it is loaded, and then a key in the same task.
+      while (handle.getSource() !== EXAMPLE && !read("recent")) await null;
+      type("// after\n");
+    });
+    expect(workspace(handle)).toMatchObject({ main: `${EXAMPLE}// after\n`, files: [] });
+    expect(read("recent")[0]).toMatchObject({ body: `${MAIN}// before\n`, files: HELPER });
+    vi.unstubAllGlobals();
+  });
+
   it("comes back in the terminal, with the choice its example offers", async () => {
     const handle = await open();
     act(() => handle.loadProgram({ source: "// calc\nmain: ret\n", stem: "calc", launch: "terminal" }));
