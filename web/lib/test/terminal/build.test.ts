@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { semicolonWarning } from "@/lib/emulator/semicolon-note";
 import { placeLines, type Workspace } from "@/lib/playground/file-map";
 import { dispatchCommand, parseCommandLine, type DispatchContext, type GdbBuild } from "@/lib/terminal/dispatch";
+import { copyVfs } from "@/lib/test/terminal/helpers/copy-vfs";
 import type { AssembleResultPayload } from "@/lib/worker/protocol";
 
 const { Emulator } = createRequire(import.meta.url)(
@@ -47,7 +48,9 @@ function session(seed: Record<string, string>) {
       vfs.set(name, body);
       ctx.built.delete(name);
     },
-    deleteVfs: (name: string) => vfs.delete(name),
+    deleteVfs: vi.fn((name: string) => vfs.delete(name)),
+    copyVfs: copyVfs(() => ctx),
+    whyNot: (name: string) => (name === "older.txt" ? "this one is from the save" : null),
     built: new Map(),
     gdbBuild: () => note,
     compileSource,
@@ -424,6 +427,15 @@ describe("what a command that fails leaves", () => {
 });
 
 describe("the student's own files", () => {
+  it("stay when only a loaded save's machine has them empty", async () => {
+    const { vfs, type } = session({ "x.s": X, "older.txt": "", "empty.txt": "" });
+    expect(await type("gcc x.s -o older.txt", "gcc x.s -o empty.txt")).toEqual([
+      ["gcc: older.txt is a text file, which this would write over: rm or rename it first, or pick another name"],
+      [],
+    ]);
+    expect([vfs.has("older.txt"), vfs.has("empty.txt")]).toEqual([true, false]);
+  });
+
   it("are never written over by a build, a copy or a move", async () => {
     const { ctx, vfs, type } = session({ "x.s": X, "x.o": "my notes\n", "empty.o": "" });
     const kept = "x.o is a text file, which this would write over: rm or rename it first, or pick another name";
@@ -438,6 +450,7 @@ describe("the student's own files", () => {
     expect([...ctx.built.keys()]).toEqual(["x"]);
     // An empty one holds nothing to lose.
     expect(await type("as x.s -o empty.o", "gcc empty.o -o y")).toEqual([[], []]);
+    expect(ctx.deleteVfs).toHaveBeenCalledWith("empty.o", true);
   });
 
   it("take a built one's name back when they are written later", async () => {

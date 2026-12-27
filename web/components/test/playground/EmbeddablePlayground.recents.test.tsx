@@ -497,6 +497,45 @@ describe("no room for a copy", () => {
     expect(handle.getFiles()).toEqual(HELPER);
   });
 
+  it("says once that the program on screen is not saved, and again only after a save", async () => {
+    await open();
+    const type = async (text: string) => {
+      act(() => editorProps.current!.onChange(text, true));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    };
+    const long = `// typed ${"x".repeat(400)}`;
+    leaveRoomFor(20);
+    await type(long);
+    await type(`${long}, and more`);
+    expect(toast.error.mock.calls).toEqual([
+      [
+        "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.",
+      ],
+    ]);
+    expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    await type("// short");
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    await type(long);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so for a program opened into a full store, and not again when it is typed in", async () => {
+    const handle = await open();
+    leaveRoomFor(20);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const opened = `// opened ${"x".repeat(400)}`;
+    act(() => handle.loadProgram({ source: opened }));
+    const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    for (const more of ["a", "ab"]) {
+      act(() => editorProps.current!.onChange(opened + more, true));
+      await later();
+    }
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
   it("asks nothing where the browser stores nothing, and lists the program meanwhile", async () => {
     window.localStorage.clear();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -508,6 +547,9 @@ describe("no room for a copy", () => {
     expect(confirm).not.toHaveBeenCalled();
     pick("my lab + twice.s");
     expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+    act(() => editorProps.current!.onChange("// typed", true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

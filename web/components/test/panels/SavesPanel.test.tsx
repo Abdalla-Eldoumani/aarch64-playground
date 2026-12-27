@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import toast from "react-hot-toast";
 import { SavesPanel, type SavesPanelProps } from "@/components/panels/SavesPanel";
 import { putSave } from "@/lib/playground/named-saves";
 
@@ -65,6 +66,26 @@ describe("SavesPanel bookmark load", () => {
       (props.onRestoreBookmark as ReturnType<typeof vi.fn>).mock
         .invocationCallOrder[0],
     );
+  });
+
+  it("says that the program ran with the files as they are now, where there are any", async () => {
+    act(() => {
+      putSave({ name: "walk", source: "ret", stepCount: 9, savedAt: new Date().toISOString() });
+    });
+    const said = vi.spyOn(toast, "success").mockReturnValue("");
+    const verdict = vi.fn(async () => ({ success: true, stepped: 9, hasFiles: true }));
+    renderPanel({ onRestoreBookmark: verdict });
+    const load = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "load" })));
+    await load();
+    verdict.mockResolvedValue({ success: true, stepped: 4, hasFiles: true });
+    await load();
+    verdict.mockResolvedValue({ success: true, stepped: 9, hasFiles: false });
+    await load();
+    expect(said.mock.calls.map(([words]) => words)).toEqual([
+      "restored walk (step 9), with the files as they are now",
+      "restored walk (stopped at step 4 of 9), with the files as they are now",
+      "restored walk (step 9)",
+    ]);
   });
 
   it("restores nothing when the student declines to replace their work", async () => {

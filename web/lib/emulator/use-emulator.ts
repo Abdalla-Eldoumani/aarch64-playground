@@ -13,6 +13,7 @@ import type {
   AssembleOutcome,
   AssemblyError,
   EmulatorState,
+  KeptFiles,
   StepTarget,
 } from "@/lib/emulator/emulator-state";
 import {
@@ -263,6 +264,7 @@ export function useEmulator(start = true): EmulatorState {
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [hostedMode, setHostedMode] = useState(false);
   const [vfsFiles, setVfsFiles] = useState<string[]>([]);
+  const keptFilesRef = useRef<KeptFiles | null>(null);
   const [savedStates, setSavedStates] = useState<string[]>([]);
   // Most-recent snapshot's `(addr, len)` writes. Drives memory-cell
   // diff highlighting in the replay scrubber and MemoryPanel. Cleared
@@ -285,7 +287,7 @@ export function useEmulator(start = true): EmulatorState {
     holdScrollback,
     clearConsole,
     setOutputTap,
-  } = useConsoleOutput(backendRef);
+  } = useConsoleOutput(backendRef, keptFilesRef);
   const {
     pushStdin: pushStdinToBackend,
     closeStdin: closeStdinInBackend,
@@ -294,6 +296,7 @@ export function useEmulator(start = true): EmulatorState {
     setWindowSize,
     lint,
     uploadVfsFile,
+    putFilesBack,
     readVfsFile,
     readMemory,
     deleteVfsFile,
@@ -407,6 +410,8 @@ export function useEmulator(start = true): EmulatorState {
     setExitCode(snap.exitCode);
     setCanStepBack(snap.canStepBack);
     setVfsFiles(snap.vfsFiles);
+    if (snap.writtenFiles) keptFilesRef.current?.wrote(snap.writtenFiles);
+    if (snap.refusedFiles && programLoadedRef.current) keptFilesRef.current?.refused(snap.refusedFiles);
     setSavedStates(snap.savedStates);
     if (snap.stdoutDelta) appendStdout(snap.stdoutDelta);
     if (snap.stderrDelta) appendStderr(snap.stderrDelta);
@@ -607,6 +612,7 @@ export function useEmulator(start = true): EmulatorState {
       // Run) can await it. Only the editor's assemble marks that button busy;
       // a terminal build did not come from it.
       if (surfaceErrors) setIsAssembling(true);
+      const filesReady = keptFilesRef.current?.ready();
       const isReplaced = watchMachine();
       return replaceMachine(backend, () => backend.assemble(source, args))
         .then(async ({ result }): Promise<AssembleOutcome> => {
@@ -676,6 +682,7 @@ export function useEmulator(start = true): EmulatorState {
             }),
           );
           const layout = await backend.frameLayout().catch(() => null);
+          await filesReady;
           if (isReplaced()) return REPLACED;
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
@@ -848,6 +855,8 @@ export function useEmulator(start = true): EmulatorState {
       const { source, args, workspace, forTool } = program;
       const { success } = await assembleWith(source, args, !forTool, workspace);
       if (!success) return false;
+      // Already here: the student's files are not on this machine, so nothing it writes may go into the folder.
+      keptFilesRef.current?.older();
       // A terminal build runs past gdb's breakpoints, and this program is one they were set in.
       if (forTool) {
         const isGone = watchMachine();
@@ -864,6 +873,7 @@ export function useEmulator(start = true): EmulatorState {
     // Any error banner but the save's own describes a run it never took.
     const { ok } = await replaceMachine(backend, () => backend.loadState(name));
     if (!ok || isReplaced()) return false;
+    keptFilesRef.current?.older();
     setError(save?.fault?.error ?? null);
     setErrorCard(save?.fault?.card ?? null);
     setAssemblyErrors(save?.fault?.lines ?? []);
@@ -1108,16 +1118,20 @@ export function useEmulator(start = true): EmulatorState {
     setStepCount(0);
     markProgramLoaded(false);
     resetReplayHistory();
-    void replaceMachine(backend, () => backend.reset());
+    // Not before: the answer brings what the program wrote last.
+    void replaceMachine(backend, () => backend.reset()).then(() => keptFilesRef.current?.ended());
   }, [clearScrollback, setCurrentLine, resetReplayHistory, markProgramLoaded, move, replaceMachine]);
 
   const restoreBookmark = useCallback(
-    async (params: {
-      source: string;
-      args?: string;
-      stdin?: string;
-      stepCount: number;
-    }): Promise<{ success: boolean; stepped: number }> => {
+    async (
+      params: {
+        source: string;
+        args?: string;
+        stdin?: string;
+        stepCount: number;
+      },
+      applySeeds?: () => void,
+    ): Promise<{ success: boolean; stepped: number }> => {
       const backend = backendRef.current;
       if (!backend) return { success: false, stepped: 0 };
       resetReplayHistory();
@@ -1135,6 +1149,8 @@ export function useEmulator(start = true): EmulatorState {
       // or leaving the page ended, as when a worker is gone.
       if (outcome === REPLACED) return new Promise(() => {});
       if (!outcome.success) return { success: false, stepped: 0 };
+      applySeeds?.();
+      keptFilesRef.current?.older();
       // The persisted count is untrusted (an imported bundle passes a
       // bare typeof check); clamp it to the same ceiling run() uses.
       const target = Math.min(Math.max(0, Math.floor(params.stepCount)), 1_000_000);
@@ -1236,6 +1252,7 @@ export function useEmulator(start = true): EmulatorState {
       exitCode,
       hostedMode,
       vfsFiles,
+      keptFilesRef,
       assemble,
       assembleForTool,
       step,
@@ -1269,6 +1286,7 @@ export function useEmulator(start = true): EmulatorState {
       setWindowSize,
       lint,
       uploadVfsFile,
+      putFilesBack,
       readVfsFile,
       deleteVfsFile,
       resolveLabel,
@@ -1296,7 +1314,7 @@ export function useEmulator(start = true): EmulatorState {
       savedStates, assemble, assembleForTool, step, stepBack, saveState, loadState,
       deleteState, run, runUntil, onMove, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
-      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand, tryBuild, watchMachine,
+      pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, putFilesBack, readVfsFile, deleteVfsFile, resolveLabel, m4Expand, tryBuild, watchMachine,
       setBreakpointAddress, clearBreakpointAddress, resolveBreakpointAddr, gdbLabels, restoreBookmark,
       clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
     ],

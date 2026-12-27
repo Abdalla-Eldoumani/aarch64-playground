@@ -68,7 +68,7 @@ steps in [Run it locally](#run-it-locally).
   input always gives the same run.
 - Only some system calls exist (`read`, `write`, `openat`, `close`, `lseek`,
   `exit`, and a few that terminal programs use). Files live in a small virtual
-  filesystem in the browser: at most 16 files and 4 MiB.
+  filesystem in the browser: at most 32 files and 4 MiB.
 - The m4 pass handles `define`, macros with arguments, and `undefine`, line
   by line, and refuses `ifdef`, `ifelse`, and `forloop`. A program that uses
   `dnl`, `divert`, `undivert`, `divnum`, `changecom`, or m4 quotes, and that
@@ -445,10 +445,33 @@ m4 on each.
     the server does not have, count as there; the server's other folders do not.
     Opening a folder itself, such as `.`, returns -2 here and a file descriptor
     on the server.
-  - A file the program writes itself lasts here only until the next link or run
-    (Run, `gcc` without `-c`, or `./program`), which starts the machine again
-    with only your uploaded files, an example's own files, and the files you
-    made in the terminal pane with `>`, `cp` or `mv`; on the server it stays.
+  - A file a program writes stays for every later run in the playground, as in
+    your folder on the server, until `rm` removes it in the terminal pane, but
+    only 16 stay, 1 MiB together: the ones written, copied or moved last. Your
+    own uploads do not count among them. A file that grows past 1 MiB stays as
+    it was when it last fit, which can be in the middle of a run. The console
+    names each file that is not kept, and why. A lesson, an exercise and **run
+    checks** start without the files programs wrote.
+  - A program works on a copy of the files, made when it is built. What it
+    writes goes into your folder only while the file there is still the one it
+    started with. When a program in another tab has written to it since, that
+    one stays, and the console says that this run's is not kept. On the server
+    both write to the file itself, and with `O_APPEND` it holds what each added.
+  - A run waits at most a second for the browser to hand out the files earlier
+    runs wrote, and has room for 32 files, 4 MiB together, your own first. The
+    console names each file it starts without, and what the run writes under
+    such a name is not kept.
+  - When the browser's storage is full or closed to the page, files last until
+    you leave or reload the page. The console names them.
+  - Once you load a save or a bookmark, nothing the program writes is kept until
+    the next build, since a later run may have written more, and `cp` and `mv`
+    leave the files programs wrote as they are. A bookmark runs its
+    program again with the files as they are now, so it can take another way
+    than it took when you made it.
+  - A file you uploaded, an example's own file, one you made in the terminal
+    pane with `>`, and a copy of any of these come back for each run as you put
+    them there, whatever a program wrote over them; on the server that stays
+    written over.
   - When you `rm` or `mv` a file that a program has open, its next write makes
     the old name again here, without what was in the file; on the server the
     name stays gone.
@@ -556,8 +579,9 @@ start with [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). Every doc is listed in
 
 The site has no accounts and asks for no personal data. Vercel Web Analytics
 and Speed Insights count page views in aggregate; they set no cookies. Your
-programs, uploaded files, and arguments stay in your browser's localStorage and
-IndexedDB, and clearing the site's data deletes them.
+programs, uploaded files, the files your programs write, and arguments stay in
+your browser's localStorage and IndexedDB, and clearing the site's data deletes
+them.
 
 ## Reporting a problem
 

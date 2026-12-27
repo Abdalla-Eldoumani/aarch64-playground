@@ -104,7 +104,9 @@ function stoppedAt(source: string, line: number | null, stdin?: string) {
     applySeeds: vi.fn(),
     workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
+    copyVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
+    writtenRef: { current: null },
     driveForeground: vi.fn(async () => 0),
     built: new Map(),
   });
@@ -358,7 +360,9 @@ describe("gdb-lite bt and info frame with no frame", () => {
       applySeeds: vi.fn(),
       workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
+      copyVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
+      writtenRef: { current: null },
       driveForeground: vi.fn(async () => 0),
       built: new Map(),
     });

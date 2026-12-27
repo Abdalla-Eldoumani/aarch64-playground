@@ -1085,8 +1085,31 @@ impl Emulator {
     /// Returns false when the upload would breach a VFS wall (per-file,
     /// whole-VFS, or file count); the web guards use matching caps.
     pub fn upload_vfs_file(&mut self, path: &str, data: &[u8]) -> bool {
-        self.cpu
-            .upload_vfs_file(path.to_string(), data.to_vec())
+        let fits = self.cpu.upload_vfs_file(path.to_string(), data.to_vec());
+        if !fits {
+            self.cpu.file_log.refused.push(path.to_string());
+        }
+        fits
+    }
+
+    /// The files sent since the last call that there was no room for. None of
+    /// them is here in part: what was under the name stays as it was.
+    pub fn take_refused_files(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.cpu.file_log.refused)
+    }
+
+    /// Put back a file the page holds a copy of. Refused once the program has
+    /// taken a step: it may have written to the file since the copy was made.
+    pub fn put_back_vfs_file(&mut self, path: &str, data: &[u8]) -> bool {
+        self.cpu.steps_taken() == 0 && self.upload_vfs_file(path, data)
+    }
+
+    /// The files the program has made or changed since the last call. What a
+    /// step back or a restored save puts back does not count: the next run
+    /// gets a file as the program last wrote it.
+    pub fn take_changed_files(&mut self) -> Vec<String> {
+        let changed = std::mem::take(&mut self.cpu.file_log.changed);
+        changed.into_iter().filter(|path| self.cpu.vfs.contains_key(path)).collect()
     }
 
     /// Names of every file currently in the virtual filesystem.
@@ -1106,7 +1129,7 @@ impl Emulator {
     /// Remove a VFS file. Returns `true` when an entry actually went
     /// away. No-ops if the path was never registered.
     pub fn delete_vfs_file(&mut self, path: &str) -> bool {
-        self.cpu.vfs.remove(path).is_some()
+        self.cpu.delete_vfs_file(path)
     }
 
     /// Resolve a label name to its absolute address. Powers

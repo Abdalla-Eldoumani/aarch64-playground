@@ -308,7 +308,16 @@ export function EmbeddableCore({
 
   // Input seeds and the working file set: what the machine needs on it that
   // is not the program text, and the record assemble's reset restores from.
-  const { applySeeds, stageVfsFile, removeVfsFile, seedFromPayload, workingFiles } = useWorkingSet({
+  const {
+    applySeeds,
+    writtenRef,
+    stageVfsFile,
+    copyVfsFile,
+    removeVfsFile,
+    seedFromPayload,
+    workingFiles,
+    readHome,
+  } = useWorkingSet({
     isHome: chrome === "full",
     startStdin,
     machine: emuRef,
@@ -982,8 +991,11 @@ export function EmbeddableCore({
         withTheirs={withTheirs}
         applySeeds={applySeeds}
         stageVfsFile={stageVfsFile}
+        copyVfsFile={copyVfsFile}
         removeVfsFile={removeVfsFile}
         workingFiles={workingFiles}
+        readHome={readHome}
+        writtenRef={writtenRef}
         fromShare={fromShare}
         onOpenCommandPalette={onOpenCommandPalette}
         onOpenShortcutsHelp={onOpenShortcutsHelp}

@@ -1,70 +1,19 @@
 // The persistence contract: silent degradation without IndexedDB, a
 // roundtrip through it when present, shape-checking on the way out, and the
-// over-cap skip. The stub below implements exactly the IDB surface the
-// module touches (open -> transaction -> objectStore -> get/put), backed by
-// a plain Map, so the tests pin behavior without a fake-IDB dependency.
+// over-cap skip.
 import { afterEach, describe, expect, it } from "vitest";
 import { MAX_VFS_BYTES } from "@/lib/playground/upload-guard";
 import { loadPersistedVfs, savePersistedVfs, workingSetBytes } from "@/lib/playground/vfs-persist";
+import { installIdbStub, removeIdbStub } from "@/lib/test/playground/helpers/idb-stub";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-type Handler = (() => void) | null;
-
-function installIdbStub(backing: Map<string, unknown>) {
-  const makeRequest = <T,>(produce: () => T) => {
-    const request: {
-      result: T | undefined;
-      onsuccess: Handler;
-      onerror: Handler;
-    } = { result: undefined, onsuccess: null, onerror: null };
-    queueMicrotask(() => {
-      request.result = produce();
-      request.onsuccess?.();
-    });
-    return request;
-  };
-  const store = {
-    get: (key: string) => makeRequest(() => backing.get(key)),
-    put: (value: unknown, key: string) => makeRequest(() => void backing.set(key, value)),
-  };
-  const db = {
-    objectStoreNames: { contains: () => true },
-    transaction: () => {
-      const tx: { oncomplete: Handler; onerror: Handler; onabort: Handler; objectStore: () => typeof store } = {
-        oncomplete: null,
-        onerror: null,
-        onabort: null,
-        objectStore: () => store,
-      };
-      // Complete after the put's microtask has landed.
-      queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()));
-      return tx;
-    },
-    close: () => {},
-  };
-  const open = () => {
-    const request: { result: typeof db; onupgradeneeded: Handler; onsuccess: Handler; onerror: Handler; onblocked: Handler } = {
-      result: db,
-      onupgradeneeded: null,
-      onsuccess: null,
-      onerror: null,
-      onblocked: null,
-    };
-    queueMicrotask(() => request.onsuccess?.());
-    return request;
-  };
-  (globalThis as Record<string, unknown>).indexedDB = { open };
-}
-
-afterEach(() => {
-  delete (globalThis as Record<string, unknown>).indexedDB;
-});
+afterEach(removeIdbStub);
 
 describe("vfs persistence", () => {
   it("degrades to session-only when IndexedDB is absent", async () => {
     expect(await loadPersistedVfs()).toBeNull();
-    await expect(savePersistedVfs({ "a.txt": bytes("1") })).resolves.toBeUndefined();
+    await expect(savePersistedVfs({ "a.txt": bytes("1") })).resolves.toBe("refused");
   });
 
   it("roundtrips the working set through the store", async () => {
@@ -108,12 +57,34 @@ describe("vfs persistence", () => {
   it("skips an over-cap save and keeps the previous copy", async () => {
     const backing = new Map<string, unknown>();
     installIdbStub(backing);
-    await savePersistedVfs({ "keep.txt": bytes("safe") });
+    expect(await savePersistedVfs({ "keep.txt": bytes("safe") })).toBe("stored");
     // One byte past the live VFS cap must not replace the stored set.
     const oversized = { "huge.bin": new Uint8Array(MAX_VFS_BYTES + 1) };
     expect(workingSetBytes(oversized)).toBeGreaterThan(MAX_VFS_BYTES);
-    await savePersistedVfs(oversized);
+    expect(await savePersistedVfs(oversized)).toBe("over");
     expect(await loadPersistedVfs()).toEqual({ "keep.txt": bytes("safe") });
+  });
+
+  it("takes only what this tab changed, so another tab's files stay", async () => {
+    installIdbStub(new Map());
+    const mine = { "a.txt": bytes("mine"), "both.txt": bytes("1") };
+    expect(await savePersistedVfs(mine)).toBe("stored");
+    // Another tab, opened before, knows of none of them.
+    expect(await savePersistedVfs({ "b.bin": new Uint8Array([0xff]) })).toBe("stored");
+    expect(await savePersistedVfs({ "b.bin": new Uint8Array([0xff]), "both.txt": bytes("2") }, { "b.bin": new Uint8Array() })).toBe("stored");
+    const { "a.txt": _, ...rest } = mine;
+    expect(await savePersistedVfs(rest, mine)).toBe("stored");
+    expect(await loadPersistedVfs()).toEqual({ "b.bin": new Uint8Array([0xff]), "both.txt": bytes("2") });
+    // Together with the other tab's it is too much, and nothing changes.
+    expect(await savePersistedVfs({ "huge.bin": new Uint8Array(MAX_VFS_BYTES - 10) })).toBe("over");
+    expect(Object.keys((await loadPersistedVfs()) ?? {}).sort()).toEqual(["b.bin", "both.txt"]);
+  });
+
+  it("says when the store does not take it", async () => {
+    const backing = new Map<string, unknown>();
+    installIdbStub(backing, undefined, () => true);
+    expect(await savePersistedVfs({ "a.txt": bytes("1") })).toBe("refused");
+    expect(backing.size).toBe(0);
   });
 
   it("measures the set in utf-8 bytes, names included", () => {

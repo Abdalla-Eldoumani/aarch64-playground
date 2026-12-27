@@ -16,6 +16,7 @@ import {
   type Workspace,
 } from "@/lib/playground/file-map";
 import { validateStdin } from "@/lib/playground/upload-guard";
+import type { WrittenFiles } from "@/lib/playground/use-working-set";
 import type { AssembleResultPayload } from "@/lib/worker/protocol";
 
 /**
@@ -74,7 +75,10 @@ export type TerminalContextDeps = {
   /** The playground's working-set write paths, so a terminal redirect or an
    *  `rm` lands in the same persisted map an upload does. */
   stageVfsFile: (path: string, body: string | Uint8Array) => void;
-  removeVfsFile: (path: string) => Promise<boolean>;
+  copyVfsFile: (from: string, to: string, data: Uint8Array, isMoved?: boolean) => void;
+  removeVfsFile: (path: string, isMoved?: boolean) => Promise<boolean>;
+  /** The files programs wrote, and the rule for them. */
+  writtenRef: RefObject<WrittenFiles | null>;
   /** The shared foreground drive, for an interactive `./name` run. */
   driveForeground: (io: TerminalProgramIO) => Promise<number | null>;
   /** `gcc -o name` writes this registry and `./name` reads it; it outlives
@@ -171,8 +175,16 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
   };
   // An assemble of the page's and a reset empty the machine's folder, before the
   // hub says so. While no program is in it, or another than the one this command
-  // found, the files are the kept ones: a student's must not read as empty.
-  const kept = () => (machine.current.programLoaded && !isTaken() ? {} : deps.workingFiles());
+  // found, the files are the kept ones: a student's must not read as empty. Nor
+  // as they were at a loaded save.
+  const whyNot = (path: string, isMoved = false) => deps.writtenRef.current?.whyNot(path, isMoved) ?? null;
+  const kept = () =>
+    machine.current.programLoaded && !isTaken() && !deps.writtenRef.current?.isOlder() ? {} : deps.workingFiles();
+  const read = async (path: string) => {
+    const bytes = await machine.current.readVfsFile(path);
+    // An empty file is there, and one that is not reads as empty.
+    return bytes.length === 0 && !machine.current.vfsFiles.includes(path) ? undefined : bytes;
+  };
   // The hub is a render behind the machine, and further behind on a slow
   // computer, so what a run printed is in the first hub made after its end.
   const runToHalt = async () => {
@@ -226,10 +238,12 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       now.startsWith(before) ? now.slice(before.length) : now;
     // The tool assemble keeps the editor's error markers clean and returns
     // the verdict directly, but wipes the home directory, so the working set
-    // goes back whatever the outcome. The emulator adds argv[0] itself, so
-    // passing args[0] too would double the program name.
+    // goes back whatever the outcome, unless another assemble or a reset came
+    // between (a failure with nothing to say): the machine is that one's then.
+    // The emulator adds argv[0] itself, so passing args[0] too would double the
+    // program name.
     const verdict = await assemble(args.slice(1));
-    applySeeds();
+    if (verdict.success || verdict.error) applySeeds();
     if (!verdict.success) {
       // The verdict is the only carrier of the assemble error here;
       // dropping it left the student with a bare "[no exit]" line.
@@ -293,21 +307,31 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     listVfs: () => [...new Set([...machine.current.vfsFiles, ...Object.keys(kept())])].sort(),
     readVfs: async (path: string) => {
       const files = kept();
-      if (Object.hasOwn(files, path)) return files[path];
-      const bytes = await machine.current.readVfsFile(path);
-      if (bytes.length === 0 && !machine.current.vfsFiles.includes(path)) {
-        return undefined; // distinguish missing from empty
-      }
-      return bytes;
+      return Object.hasOwn(files, path) ? files[path] : read(path);
+    },
+    whyNot: (path, isMoved) => (Object.hasOwn(kept(), path) ? null : whyNot(path, isMoved)),
+    copyVfs: async (from, to, isMoved) => {
+      const files = kept();
+      const isTheirs = Object.hasOwn(files, from);
+      const bytes = isTheirs ? files[from] : await read(from);
+      if (!bytes) return "no such file in vfs";
+      // Asked with the bytes at hand: a save may have been loaded meanwhile.
+      const why = isTheirs ? null : whyNot(from, isMoved);
+      if (why) return why;
+      deps.copyVfsFile(from, to, bytes, isMoved);
+      deps.built.delete(to);
+      if (isMoved) await deps.removeVfsFile(from, true);
+      if ((await machine.current.readVfsFile(to)).length === bytes.length) return null;
+      return `${to} is in your folder now, but not there for this run: a program has room for 32 files, 4 MiB together`;
     },
     writeVfs: (path: string, body: string | Uint8Array) => {
       deps.stageVfsFile(path, body);
       // Here and not at the next command: the file list is a render behind.
       deps.built.delete(path);
     },
-    deleteVfs: async (path: string) => {
+    deleteVfs: async (path: string, isMoved = false) => {
       const isKept = Object.hasOwn(kept(), path);
-      return (await deps.removeVfsFile(path)) || isKept;
+      return (await deps.removeVfsFile(path, isMoved)) || isKept;
     },
     // The editor's program: the same run shape as a compiled executable,
     // over the live workspace (main plus any extra files, exactly what

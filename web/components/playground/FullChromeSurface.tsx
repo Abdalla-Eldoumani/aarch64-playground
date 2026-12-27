@@ -8,6 +8,7 @@ import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-b
 import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
+import { keepWrittenFiles } from "@/lib/playground/written-files";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
@@ -17,6 +18,7 @@ import { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import type { WorkingSet } from "@/lib/playground/use-working-set";
 import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
+import { useUnsavedNotice } from "@/lib/playground/use-unsaved-notice";
 import type { Built } from "@/lib/terminal/build";
 import { getImportTarget } from "@/lib/hooks/use-import-target";
 import { Editor } from "@/components/playground/lazy-editor";
@@ -127,8 +129,11 @@ export interface FullChromeSurfaceProps {
   withTheirs: WithTheirs;
   applySeeds: WorkingSet["applySeeds"];
   stageVfsFile: WorkingSet["stageVfsFile"];
+  copyVfsFile: WorkingSet["copyVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
   workingFiles: WorkingSet["workingFiles"];
+  readHome: WorkingSet["readHome"];
+  writtenRef: WorkingSet["writtenRef"];
   /** A share-link boot: raises the banner over the header band. */
   fromShare?: boolean;
   onOpenCommandPalette?: () => void;
@@ -178,8 +183,11 @@ export function FullChromeSurface({
   withTheirs,
   applySeeds,
   stageVfsFile,
+  copyVfsFile,
   removeVfsFile,
   workingFiles,
+  readHome,
+  writtenRef,
   fromShare,
   onOpenCommandPalette,
   onOpenShortcutsHelp,
@@ -289,6 +297,29 @@ export function FullChromeSurface({
     const program = programFromBackup();
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
+  useUnsavedNotice(
+    source,
+    extraFiles,
+    assembledLayout,
+    openProgram,
+    useCallback(
+      () =>
+        toast.error("The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it."),
+      [toast],
+    ),
+  );
+  // What programs write is kept for the next run.
+  const { keptFilesRef } = emu;
+  const [notKept, setNotKept] = useState("");
+  useEffect(() => {
+    const files = keepWrittenFiles(emuRef, workingFiles, readHome, setNotKept);
+    writtenRef.current = files;
+    keptFilesRef.current = files;
+    return () => {
+      writtenRef.current = null;
+      keptFilesRef.current = null;
+    };
+  }, [emuRef, workingFiles, readHome, writtenRef, keptFilesRef]);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.
@@ -481,11 +512,13 @@ export function FullChromeSurface({
         applySeeds,
         workingFiles,
         stageVfsFile,
+        copyVfsFile,
         removeVfsFile,
+        writtenRef,
         driveForeground,
         built: terminalBuilt,
       }),
-    [stageVfsFile, removeVfsFile, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef, pinAssembledLayout],
+    [stageVfsFile, copyVfsFile, removeVfsFile, writtenRef, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef, pinAssembledLayout],
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----
@@ -655,8 +688,10 @@ export function FullChromeSurface({
     setChecks,
     argsText,
     loadProgramWithConfirm,
+    applySeeds,
     stageVfsFile,
     workingFiles,
+    notKept,
     delivery,
     fpValue,
     frameSlots,
@@ -712,15 +747,21 @@ export function FullChromeSurface({
   // The bug-report snapshot, gathered when its dialog opens rather than per
   // render: it reads memory and the virtual files out of the machine, which
   // the toolbar must not have to hold. Lines the machine reports count in the
-  // assembled layout; the program it carries is the one on screen.
-  const buildDiagnostic = () =>
-    collectDiagnostic({
-      machine: emuRef.current,
+  // assembled layout; the program it carries is the one on screen. A student
+  // sends it to someone, so of the files on the machine it names their own and
+  // the ones this run wrote, and none that an earlier program left there.
+  const buildDiagnostic = () => {
+    const machine = emuRef.current;
+    const isTheirs = (name: string) => Object.hasOwn(workingFiles(), name);
+    const isThisRuns = (name: string) => machine.programLoaded && writtenRef.current?.isThisRuns(name);
+    return collectDiagnostic({
+      machine: { ...machine, vfsFiles: machine.vfsFiles.filter((name) => isTheirs(name) || isThisRuns(name)) },
       workspace: { main: source, extras: extraFiles },
       assembled: assembledLayout,
       args: argsText,
       userAgent: navigator.userAgent,
     });
+  };
 
   // The tools' actions, shared by the header band and, in a short window,
   // the run row that carries the tools instead.

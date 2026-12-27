@@ -113,14 +113,17 @@ vi.mock("@xterm/addon-fit", () => ({
 
 import { TerminalPane } from "@/components/panels/TerminalPane";
 import type { DispatchContext, TerminalProgramIO } from "@/lib/terminal/dispatch";
+import { copyVfs } from "@/lib/test/terminal/helpers/copy-vfs";
 
 function makeContext(overrides: Partial<DispatchContext> = {}): DispatchContext {
-  return {
+  const ctx: DispatchContext = {
     vfs: new Map<string, string>(),
     listVfs: vi.fn(() => ["a.txt"]),
     readVfs: vi.fn(async () => "file body\n"),
     writeVfs: vi.fn(),
     deleteVfs: vi.fn(async () => true),
+    copyVfs: copyVfs(() => ctx),
+    whyNot: () => null,
     runProgram: vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 })),
     step: vi.fn(async () => ({ halted: false, line: 1 })),
     runUntilBreak: vi.fn(async () => ({ halted: true, hit_breakpoint: false })),
@@ -145,6 +148,7 @@ function makeContext(overrides: Partial<DispatchContext> = {}): DispatchContext 
     reset: vi.fn(async () => {}),
     ...overrides,
   };
+  return ctx;
 }
 
 beforeEach(() => {

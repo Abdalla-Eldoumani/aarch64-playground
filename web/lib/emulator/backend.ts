@@ -6,6 +6,7 @@ import {
   type EmulatorInstance,
 } from "@/lib/emulator/emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
@@ -69,6 +70,7 @@ export interface EmulatorBackend {
   loadState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
   deleteState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }>;
   uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot>;
+  putFilesBack(files: WrittenFile[]): Promise<StateSnapshot>;
   readVfsFile(path: string): Promise<Uint8Array>;
   deleteVfsFile(path: string): Promise<{ removed: boolean; snapshot: StateSnapshot }>;
   resolveLabel(name: string): Promise<number | null>;
@@ -129,11 +131,14 @@ class MainThreadBackend implements EmulatorBackend {
   ): Promise<{ result: AssembleResultPayload; snapshot: StateSnapshot }> {
     this.runEpoch++;
     const emu = this.requireEmu();
+    // Taken now, as by all that replaces the machine: the assemble clears the
+    // files a stopped run just wrote.
+    const written = emu.takeWrittenFiles();
     const result = args.length > 0
       ? emu.assembleAndLoadWithArgs(source, args)
       : emu.assembleAndLoad(source);
     this.frame++;
-    return this.notifyAndReturn({ result, snapshot: this.snapshot() });
+    return this.notifyAndReturn({ result, snapshot: this.snapshot(written) });
   }
 
   async step(): Promise<{ stepResult: StepResultPayload; snapshot: StateSnapshot }> {
@@ -154,6 +159,7 @@ class MainThreadBackend implements EmulatorBackend {
   async stepBack(): Promise<{ stepResult: StepResultPayload; snapshot: StateSnapshot }> {
     this.runEpoch++;
     const emu = this.requireEmu();
+    const written = emu.takeWrittenFiles();
     const raw = emu.stepBack();
     const stepResult: StepResultPayload = {
       pc: raw.pc,
@@ -164,7 +170,7 @@ class MainThreadBackend implements EmulatorBackend {
       exitCode: raw.exitCode,
     };
     this.frame++;
-    return this.notifyAndReturn({ stepResult, snapshot: this.snapshot() });
+    return this.notifyAndReturn({ stepResult, snapshot: this.snapshot(written) });
   }
 
   async runUntilBreak(
@@ -206,9 +212,11 @@ class MainThreadBackend implements EmulatorBackend {
 
   async reset(): Promise<StateSnapshot> {
     this.runEpoch++;
-    this.requireEmu().reset();
+    const emu = this.requireEmu();
+    const written = emu.takeWrittenFiles();
+    emu.reset();
     this.frame++;
-    return this.notifyAndReturn(this.snapshot());
+    return this.notifyAndReturn(this.snapshot(written));
   }
 
   async pushStdin(text: string, interactive = false): Promise<StateSnapshot> {
@@ -266,9 +274,11 @@ class MainThreadBackend implements EmulatorBackend {
 
   async loadState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }> {
     this.runEpoch++;
-    const ok = this.requireEmu().loadState(name);
+    const emu = this.requireEmu();
+    const written = emu.takeWrittenFiles();
+    const ok = emu.loadState(name);
     if (ok) this.frame++;
-    return this.notifyAndReturn({ ok, snapshot: this.snapshot() });
+    return this.notifyAndReturn({ ok, snapshot: this.snapshot(written) });
   }
 
   async deleteState(name: string): Promise<{ ok: boolean; snapshot: StateSnapshot }> {
@@ -278,6 +288,11 @@ class MainThreadBackend implements EmulatorBackend {
 
   async uploadVfsFile(path: string, data: Uint8Array): Promise<StateSnapshot> {
     this.requireEmu().uploadVfsFile(path, data);
+    return this.notifyAndReturn(this.snapshot());
+  }
+
+  async putFilesBack(files: WrittenFile[]): Promise<StateSnapshot> {
+    this.requireEmu().putFilesBack(files);
     return this.notifyAndReturn(this.snapshot());
   }
 
@@ -346,10 +361,11 @@ class MainThreadBackend implements EmulatorBackend {
     return this.emu;
   }
 
-  private snapshot(): StateSnapshot {
+  private snapshot(written = this.emu?.takeWrittenFiles() ?? []): StateSnapshot {
     if (!this.emu) {
       return emptyStateSnapshot(this.frame);
     }
+    const refused = this.emu.takeRefusedFiles();
     const regs = this.emu.getAllRegisters();
     // Feature-detected display counters: null on an older wasm build, and
     // the key then stays off the snapshot so the hub skips the unprint.
@@ -380,6 +396,8 @@ class MainThreadBackend implements EmulatorBackend {
       ...(frames ? { frames } : {}),
       ...(callCard ? { callCard } : {}),
       vfsFiles: this.emu.listVfsFiles(),
+      ...(written.length ? { writtenFiles: written } : {}),
+      ...(refused.length ? { refusedFiles: refused } : {}),
       savedStates: this.emu.listStates(),
       wantsTerminal: this.emu.wantsTerminal(),
       externalCall: this.emu.hostCallContext(),

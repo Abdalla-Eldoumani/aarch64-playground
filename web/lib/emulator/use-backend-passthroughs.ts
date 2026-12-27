@@ -3,6 +3,7 @@
 import { useCallback, type RefObject } from "react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { AssembleResultPayload, StateSnapshot } from "@/lib/worker/protocol";
 
 export interface BackendPassthroughs {
@@ -14,6 +15,7 @@ export interface BackendPassthroughs {
   setWindowSize: (cols: number, rows: number) => void;
   lint: (source: string) => Promise<LintWarning[]>;
   uploadVfsFile: (path: string, data: Uint8Array) => void;
+  putFilesBack: (files: WrittenFile[]) => void;
   readVfsFile: (path: string) => Promise<Uint8Array>;
   readMemory: (addr: number, len: number) => Promise<Uint8Array>;
   deleteVfsFile: (path: string) => Promise<boolean>;
@@ -103,6 +105,11 @@ export function useBackendPassthroughs(
     [backendRef],
   );
 
+  const putFilesBack = useCallback(
+    (files: WrittenFile[]) => void backendRef.current?.putFilesBack(files),
+    [backendRef],
+  );
+
   const readVfsFile = useCallback(
     async (path: string) => {
       const backend = backendRef.current;
@@ -178,6 +185,7 @@ export function useBackendPassthroughs(
     setWindowSize,
     lint,
     uploadVfsFile,
+    putFilesBack,
     readVfsFile,
     readMemory,
     deleteVfsFile,

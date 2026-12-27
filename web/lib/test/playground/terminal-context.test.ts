@@ -12,6 +12,7 @@ import {
   type TerminalContextDeps,
 } from "@/lib/playground/terminal-context";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
+import type { WrittenFiles } from "@/lib/playground/use-working-set";
 import { dispatchCommand } from "@/lib/terminal/dispatch";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -38,7 +39,9 @@ function setup(
     applySeeds: vi.fn(),
     workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
+    copyVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
+    writtenRef: { current: null },
     driveForeground: vi.fn(async () => 0),
     built: new Map(),
     ...depOverrides,
@@ -329,7 +332,7 @@ describe("the VFS surface", () => {
     expect(ctx.listVfs()).toEqual(["f1.s"]);
     expect(await ctx.readVfs("f1.s")).toBe(source);
     expect(await ctx.deleteVfs("f1.s")).toBe(true);
-    expect(removeVfsFile).toHaveBeenCalledWith("f1.s");
+    expect(removeVfsFile).toHaveBeenCalledWith("f1.s", false);
     hub.programLoaded = true;
     hub.vfsFiles = ["out.txt"];
     expect(ctx.listVfs()).toEqual(["out.txt"]);
@@ -342,7 +345,10 @@ describe("the VFS surface", () => {
     ctx.writeVfs("lab5.s", "mov x0, 0\n");
     expect(deps.stageVfsFile).toHaveBeenCalledWith("lab5.s", "mov x0, 0\n");
     expect(await ctx.deleteVfs("lab5.s")).toBe(false);
-    expect(remove).toHaveBeenCalledWith("lab5.s");
+    expect(remove).toHaveBeenCalledWith("lab5.s", false);
+    // What gcc makes takes an empty file's name, and not the one another tab has filled.
+    await ctx.deleteVfs("lab5.o", true);
+    expect(remove).toHaveBeenLastCalledWith("lab5.o", true);
   });
 });
 
@@ -458,6 +464,13 @@ describe("gcc's assemble channel", () => {
       errors: ["line 7: expected register"],
     });
     expect(deps.applySeeds).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts nothing on a machine that another assemble or a reset has by now", async () => {
+    const { hub, deps, ctx } = setup();
+    hub.assembleForTool = failedAssemble(null, null);
+    await ctx.runProgram(["./program"]);
+    expect(deps.applySeeds).not.toHaveBeenCalled();
   });
 
   it("hands on the warning for a text after a `;`, whether it builds or not", async () => {
@@ -688,6 +701,52 @@ describe("the context itself", () => {
     expect(createTerminalContext(deps).built).toBe(built);
   });
 
+  it("copies a program's file byte for byte, and moves it", async () => {
+    const bytes = new Uint8Array([0, 255, 128, 10]);
+    const { deps, ctx } = setup({ programLoaded: true, vfsFiles: ["best.sav"], readVfsFile: vi.fn(async () => bytes) });
+    expect(await ctx.copyVfs("best.sav", "old.sav", false)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("best.sav", "old.sav", bytes, false);
+    expect(deps.removeVfsFile).not.toHaveBeenCalled();
+    expect(await ctx.copyVfs("best.sav", "old.sav", true)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("best.sav", "old.sav", bytes, true);
+    expect(deps.removeVfsFile).toHaveBeenCalledWith("best.sav", true);
+    expect(await setup({ programLoaded: true, vfsFiles: [] }).ctx.copyVfs("gone.sav", "old.sav", true)).toBe("no such file in vfs");
+  });
+
+  it("says when the machine has no room for the copy", async () => {
+    const readVfsFile = vi.fn(async (name: string) => new Uint8Array(name === "mine.txt" ? 3 : 0));
+    const { deps, ctx } = setup({ programLoaded: true, vfsFiles: ["mine.txt"], readVfsFile });
+    expect(await ctx.copyVfs("mine.txt", "b.txt", false)).toMatch(/^b\.txt is in your folder now, but not there for this run/);
+    expect(deps.copyVfsFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("copies nothing of a loaded save, and of the student's own files the one in the folder", async () => {
+    const enc = (text: string) => new TextEncoder().encode(text);
+    let isOlder = true;
+    const whyNot = vi.fn(() => (isOlder ? "from the save" : null));
+    const { deps, ctx } = setup(
+      {
+        programLoaded: true,
+        vfsFiles: ["log.txt", "mine.txt"],
+        readVfsFile: vi.fn(async (name: string) => enc(name === "b.txt" && isOlder ? "as it is now" : "x")),
+      },
+      {
+        workingFiles: () => ({ "mine.txt": enc("as it is now") }),
+        writtenRef: { current: { isOlder: () => isOlder, whyNot } as unknown as WrittenFiles },
+      },
+    );
+    expect([await ctx.copyVfs("log.txt", "b.txt", true), ctx.whyNot("log.txt", true)]).toEqual(["from the save", "from the save"]);
+    expect([deps.copyVfsFile, deps.stageVfsFile, deps.removeVfsFile].map((call) => vi.mocked(call).mock.calls)).toEqual([[], [], []]);
+    expect(await ctx.readVfs("log.txt")).toEqual(enc("x"));
+    expect([await ctx.readVfs("mine.txt"), ctx.whyNot("mine.txt")]).toEqual([enc("as it is now"), null]);
+    expect(await ctx.copyVfs("mine.txt", "b.txt", false)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenLastCalledWith("mine.txt", "b.txt", enc("as it is now"), false);
+    isOlder = false;
+    expect(await ctx.readVfs("mine.txt")).toEqual(enc("x"));
+    expect(await ctx.copyVfs("log.txt", "b.txt", false)).toBeNull();
+    expect(deps.copyVfsFile).toHaveBeenCalledTimes(2);
+  });
+
   it("reads through the ref, so a rebuilt hub is visible to an old context", async () => {
     const hub = makeHub({ pc: 0x400000 });
     const machine = { current: hub };
@@ -698,7 +757,9 @@ describe("the context itself", () => {
       applySeeds: vi.fn(),
       workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
+      copyVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
+      writtenRef: { current: null },
       driveForeground: vi.fn(async () => null),
       built: new Map(),
     });
