@@ -115,7 +115,8 @@ that is full, the menu drops one program at a time without asking: first copies,
 then versions and unchanged examples, then your older tries of an example you
 changed again since, then your oldest program. The one it listed last stays.
 When there is no room even so, the playground asks before it replaces
-what you have open.
+what you have open. A notice says when the program on screen is not saved:
+export it to keep it.
 
 ## Share a program
 
@@ -138,6 +139,10 @@ that reopens the program. A file an earlier run left there is not in it.
   `./program`) and a small `gdb`. The terminal keeps the keyboard while it has
   focus, so press `Ctrl+M`, then `Tab`, to move out of it. See
   [terminal.md](terminal.md).
+- **upload file** in the **console** tab adds a file your program can open, byte
+  for byte as it was. A file your program writes is listed there too, and its
+  later runs find it, until you remove it with `rm` in the terminal.
+  [terminal.md](terminal.md#filesystem) says which files stay.
 - The **watches** tab evaluates expressions such as `x0`, `*x0`, and
   `[fp, score1_s]` each time the program stops. A `.data` label takes an
   index when a `.byte`, `.hword`, `.word`, or `.dword` line

@@ -80,6 +80,16 @@ describe("vfs persistence", () => {
     expect(Object.keys((await loadPersistedVfs()) ?? {}).sort()).toEqual(["b.bin", "both.txt"]);
   });
 
+  it("does not bring back what another tab removed", async () => {
+    installIdbStub(new Map());
+    const both = { "a.txt": bytes("1"), "b.txt": bytes("2") };
+    await savePersistedVfs(both);
+    // Two tabs have read the set. One removes a file, and the other, which still has it, takes an upload.
+    await savePersistedVfs({ "b.txt": both["b.txt"] }, both);
+    await savePersistedVfs({ ...both, "c.txt": bytes("3") }, both);
+    expect(Object.keys((await loadPersistedVfs()) ?? {}).sort()).toEqual(["b.txt", "c.txt"]);
+  });
+
   it("says when the store does not take it", async () => {
     const backing = new Map<string, unknown>();
     installIdbStub(backing, undefined, () => true);

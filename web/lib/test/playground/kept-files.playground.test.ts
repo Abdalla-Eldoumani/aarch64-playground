@@ -14,6 +14,7 @@ import path from "node:path";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { escapeRegExp } from "@/lib/asm/escape-regexp";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import { createTerminalContext, type TerminalContextDeps } from "@/lib/playground/terminal-context";
 import { useWorkingSet } from "@/lib/playground/use-working-set";
@@ -416,7 +417,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
     const words = one([[one(KEPT)], [one(OWN)], [one(KEPT), one(OWN), "none.dat"], ["*.txt", one(KEPT)], ["n*.dat"]]);
     const seen = new Set([...machineBefore.keys(), ...(tab.isLoaded && !tab.isOlder ? [] : Object.keys(wasOwn))]);
     const asked = words.flatMap((word) => {
-      const fit = [...seen].filter((name) => new RegExp(`^${word.replace(".", "\\.").replace("*", ".*")}$`).test(name));
+      const fit = [...seen].filter((name) => new RegExp(`^${escapeRegExp(word).replaceAll("\\*", ".*")}$`).test(name));
       return fit.length > 0 ? fit : [word];
     });
     const said = await command(`rm ${words.join(" ")}`);
