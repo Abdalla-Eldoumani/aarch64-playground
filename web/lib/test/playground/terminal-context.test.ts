@@ -575,12 +575,23 @@ describe("the context itself", () => {
     expect(await setup({ programLoaded: true, vfsFiles: [] }).ctx.copyVfs("gone.sav", "old.sav", true)).toBe("no such file in vfs");
   });
 
+  it("says when the machine has no room for the copy", async () => {
+    const readVfsFile = vi.fn(async (name: string) => new Uint8Array(name === "mine.txt" ? 3 : 0));
+    const { deps, ctx } = setup({ programLoaded: true, vfsFiles: ["mine.txt"], readVfsFile });
+    expect(await ctx.copyVfs("mine.txt", "b.txt", false)).toMatch(/^b\.txt is in your folder now, but not there for this run/);
+    expect(deps.copyVfsFile).toHaveBeenCalledTimes(1);
+  });
+
   it("copies nothing of a loaded save, and of the student's own files the one in the folder", async () => {
     const enc = (text: string) => new TextEncoder().encode(text);
     let isOlder = true;
     const whyNot = vi.fn(() => (isOlder ? "from the save" : null));
     const { deps, ctx } = setup(
-      { programLoaded: true, vfsFiles: ["log.txt", "mine.txt"], readVfsFile: vi.fn(async () => new Uint8Array([120])) },
+      {
+        programLoaded: true,
+        vfsFiles: ["log.txt", "mine.txt"],
+        readVfsFile: vi.fn(async (name: string) => enc(name === "b.txt" && isOlder ? "as it is now" : "x")),
+      },
       {
         workingFiles: () => ({ "mine.txt": enc("as it is now") }),
         writtenRef: { current: { isOlder: () => isOlder, whyNot } as unknown as WrittenFiles },
