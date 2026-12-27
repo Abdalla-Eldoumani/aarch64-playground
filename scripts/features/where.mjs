@@ -132,7 +132,9 @@ export async function clickMargin(page, line) {
     return page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
   }
   const number = page.locator(".monaco-editor .line-numbers", { hasText: new RegExp(`^${line}$`) }).first();
-  const box = await number.boundingBox();
+  // The editor draws its numbers anew when a mark moves, and one just taken out of the page has no place.
+  let box;
+  for (let n = 0; !(box = await number.boundingBox()) && n < 40; n++) await page.waitForTimeout(50);
   await page.mouse.click(box.x - 8, box.y + box.height / 2);
 }
 export async function breakpoints(page) {
