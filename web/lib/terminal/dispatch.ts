@@ -170,6 +170,14 @@ export interface TerminalProgramIO {
   altScreen?(): boolean;
 }
 
+interface ProgramRun {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  /** Where the editor's breakpoint is that stopped it, such as "on line 4". */
+  dot?: string;
+}
+
 /**
  * Hooks the terminal needs from the surrounding playground: VFS, the
  * emulator backend, register reads, and a label resolver. Tests pass in
@@ -191,7 +199,7 @@ export interface DispatchContext {
     args: string[],
     stdin?: string,
     io?: TerminalProgramIO,
-  ): Promise<{ stdout: string; stderr: string; exitCode: number | null }>;
+  ): Promise<ProgramRun>;
   step(): Promise<{ halted: boolean; line: number | null }>;
   runUntilBreak(): Promise<{ halted: boolean; hit_breakpoint: boolean }>;
   /** `ni` (over the call on this line), `finish` (out of this function), and
@@ -249,7 +257,7 @@ export interface DispatchContext {
     stdin?: string,
     io?: TerminalProgramIO,
     workspace?: Workspace,
-  ): Promise<{ stdout: string; stderr: string; exitCode: number | null }>;
+  ): Promise<ProgramRun>;
   /** The programs and object files gcc and as made, by name, for the pane's
    *  life. They are no files of the VFS, so nothing saves or shares them. */
   built: Map<string, Built>;
@@ -571,6 +579,9 @@ export async function dispatchCommand(
     if (result.stderr) lines.push(...result.stderr.split("\n").map((l) => `stderr: ${l}`));
     if (result.exitCode != null) lines.push(`[exit ${result.exitCode}]`);
     else lines.push("[no exit: the program did not finish]");
+    if (result.dot) {
+      lines.push(`it stopped at the breakpoint ${result.dot} in the editor. gdb c goes on; take the dot away there to run through`);
+    }
     return {
       status: result.exitCode === 0 ? "ok" : "err",
       lines,
