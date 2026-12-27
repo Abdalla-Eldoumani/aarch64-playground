@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { decodeLaunch, type HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import { describeTarget, type ImportTarget } from "@/lib/hooks/use-import-target";
@@ -280,7 +281,9 @@ export function useWorkspaceImport({
         source.trim() !== "" && source !== loadedSourceRef.current && source !== payload.source;
       const cost = { edited: edited && "main.asm", checks: checks.length, fits: fits(payload) };
       if (!mayLoad(payload.label ?? "this program", cost)) return false;
-      loadProgram(payload);
+      // On screen before the next key: one typed into the code that is going
+      // would put that code back, beside the new program's files.
+      flushSync(() => loadProgram(payload));
       return true;
     },
     [source, checks, loadProgram, fits],
