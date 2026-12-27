@@ -7,7 +7,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 
 const persistMock = vi.hoisted(() => ({
   loadPersistedVfs: vi.fn(async (): Promise<Record<string, Uint8Array> | null> => null),
-  savePersistedVfs: vi.fn(async (): Promise<"stored" | "refused" | "over"> => "stored"),
+  savePersistedVfs: vi.fn(async (..._: Record<string, Uint8Array>[]): Promise<"stored" | "refused" | "over"> => "stored"),
 }));
 vi.mock("@/lib/playground/vfs-persist", () => persistMock);
 
@@ -166,6 +166,10 @@ describe("the files programs wrote", () => {
     expect(put).toHaveBeenLastCalledWith("mine.txt", data, undefined);
     act(() => set().copyVfsFile("best.sav", "old.sav", data, true));
     expect(put).toHaveBeenLastCalledWith("old.sav", data, "best.sav");
+    // The old name's place first: a full machine has no room for both.
+    const [gone, came] = [machine.deleteVfsFile, machine.uploadVfsFile].map((call) => vi.mocked(call).mock);
+    expect([gone.lastCall, came.lastCall]).toEqual([["best.sav"], ["old.sav", data]]);
+    expect(gone.invocationCallOrder.at(-1)).toBeLessThan(came.invocationCallOrder.at(-1)!);
     act(() => set().copyVfsFile("best.sav", "mine.txt", data));
     expect(vi.mocked(machine.uploadVfsFile).mock.lastCall).toEqual(["mine.txt", data]);
     expect(set().workingFiles()).toEqual({});
@@ -353,24 +357,24 @@ describe("the user write paths", () => {
 });
 
 describe("mirroring to the store", () => {
-  it("writes the whole working set after every home-surface write", async () => {
+  it("writes the working set after every home-surface write, beside what the store had of it", async () => {
     const { set } = setup({ isHome: true });
     act(() => set().stageVfsFile("a.txt", "1"));
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "a.txt": bytes("1") }),
+      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "a.txt": bytes("1") }, {}),
     );
     act(() => set().stageVfsFile("b.txt", "2"));
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({
-        "a.txt": bytes("1"),
-        "b.txt": bytes("2"),
-      }),
+      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith(
+        { "a.txt": bytes("1"), "b.txt": bytes("2") },
+        { "a.txt": bytes("1") },
+      ),
     );
     await act(async () => {
       await set().removeVfsFile("a.txt");
     });
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "b.txt": bytes("2") }),
+      expect(persistMock.savePersistedVfs).toHaveBeenLastCalledWith({ "b.txt": bytes("2") }, { "a.txt": bytes("1"), "b.txt": bytes("2") }),
     );
   });
 
@@ -436,7 +440,7 @@ describe("rehydrating the home directory", () => {
     expect(persistMock.savePersistedVfs).not.toHaveBeenCalled();
     await act(async () => resolveRead({ "input.txt": bytes("mine") }));
     await waitFor(() => expect(persistMock.savePersistedVfs).toHaveBeenCalled());
-    expect(persistMock.savePersistedVfs.mock.calls).toEqual([[{ "input.txt": bytes("mine") }]]);
+    expect(persistMock.savePersistedVfs.mock.calls).toEqual([[{ "input.txt": bytes("mine") }, { "input.txt": bytes("mine") }]]);
   });
 
   it("still stores a held write when the store is empty or unavailable", async () => {
@@ -448,7 +452,7 @@ describe("rehydrating the home directory", () => {
       await act(async () => resolveRead(stored));
       await waitFor(() =>
         expect(persistMock.savePersistedVfs.mock.calls).toEqual([
-          [{ "numbers.txt": bytes("1 2 3\n") }],
+          [{ "numbers.txt": bytes("1 2 3\n") }, {}],
         ]),
       );
     }
