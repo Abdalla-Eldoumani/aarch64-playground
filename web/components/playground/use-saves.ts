@@ -1,8 +1,7 @@
 "use client";
 
 import { useRef, type RefObject } from "react";
-import { parseArgs } from "@/lib/playground/args";
-import { MAIN_FILE, planBreakpointRemap, resolveLine, sameWorkspace, type Workspace } from "@/lib/playground/file-map";
+import { planBreakpointRemap, sameWorkspace, type Workspace } from "@/lib/playground/file-map";
 import type { OpenProgram } from "@/lib/playground/recent-programs";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
@@ -13,6 +12,7 @@ import type { useToast } from "@/components/ui/Toast";
 
 /** What the page adds to a save, whose machine, text and console are the hub's. */
 interface SavedPage {
+  /** What the editor gets back. */
   workspace: Workspace;
   /** The same program as a recent entry holds it. */
   open: OpenProgram;
@@ -22,28 +22,33 @@ interface SavedPage {
   breakpoints: number[];
   checks: ProgramCheck[];
   ownedFrom: number | null;
+  /** What the machine's lines count in, and what a run press compares the page with. */
+  layout: Workspace;
+  loaded: ReturnType<typeof useFullChromeRun>["loadedRef"]["current"];
 }
-
-/** The args as a line that `parseArgs` splits back into them. Here and not beside it, since every page has that module. */
-const formatArgs = (args: string[]) =>
-  args.map((arg) => (/^[^\s"'\\]+$/.test(arg) ? arg : `"${arg.replace(/["\\]/g, "\\$&")}"`)).join(" ");
 
 /**
  * The acts of the saves panel. Going back to a save shows the text its program
- * was built from, brought in the way every other load is. Where the editor
- * holds that text already, nothing in it moves, its breakpoints included.
+ * was built from, brought in the way every other load is. A program that the
+ * terminal built has its text in the terminal's files, which may be what m4
+ * made of the code in the editor, so its save brings back what the editor held.
+ * Where the editor holds it already, nothing in it moves, its breakpoints
+ * included.
  */
 export function useSaves({
   emu,
   emuRef,
   source,
+  sourceRef,
   extraFiles,
+  extraFilesRef,
   activeFile,
   argsText,
-  setArgsText,
+  restoreArgs,
   checks,
   openProgram,
   openSaved,
+  assembledLayout,
   pinAssembledLayout,
   setActiveFile,
   tabStaysRef,
@@ -56,22 +61,25 @@ export function useSaves({
   | "emu"
   | "emuRef"
   | "source"
+  | "sourceRef"
   | "extraFiles"
+  | "extraFilesRef"
   | "activeFile"
   | "argsText"
-  | "setArgsText"
   | "checks"
   | "openProgram"
+  | "assembledLayout"
   | "pinAssembledLayout"
   | "setActiveFile"
 > &
-  Pick<ReturnType<typeof useWorkspaceImport>, "openSaved"> &
+  Pick<ReturnType<typeof useWorkspaceImport>, "openSaved" | "restoreArgs"> &
   Pick<ReturnType<typeof useFullChromeRun>, "loadedRef"> &
   Pick<ReturnType<typeof useTerminalDrive>, "terminalOwnedFrom" | "setTerminalOwnedFrom"> & {
     tabStaysRef: RefObject<boolean>;
     toast: ReturnType<typeof useToast>;
   }) {
   const pagesRef = useRef(new Map<string, SavedPage>());
+  const pressRef = useRef(0);
 
   const onSaveState = (name: string) => {
     const program = emu.programLoaded ? emu.saveState(name) : null;
@@ -79,47 +87,56 @@ export function useSaves({
       toast.show("assemble the program first. a save holds where it stands");
       return;
     }
-    const { workspace } = program;
-    const { main, extras } = workspace;
-    // By name: the tabs can have changed since the assemble. Files that the
-    // terminal built together have no main.asm, so theirs is the one it stands in.
-    const tab = extras.findIndex((file) => file.name === extraFiles[activeFile]?.name);
+    const here = { main: source, extras: extraFiles };
+    const loaded = loadedRef.current;
+    const workspace = program.forTool ? here : program.workspace;
+    const args = program.forTool || !loaded ? argsText : loaded.args;
     // The dots are on the lines of the text as it is now.
-    const moved = planBreakpointRemap(emu.breakpoints, { main: source, extras: extraFiles }, workspace);
-    const isTyped = JSON.stringify(parseArgs(argsText)) === JSON.stringify(program.args);
+    const moved = planBreakpointRemap(emu.breakpoints, here, workspace);
     pagesRef.current.set(name, {
       workspace,
-      open: openProgram(extras, main),
-      args: isTyped ? argsText : formatArgs(program.args),
-      tab: tab === MAIN_FILE && !main ? resolveLine(emu.currentLine ?? 2, main, extras).file : tab,
+      open: { ...openProgram(workspace.extras, workspace.main), args },
+      args,
+      // By name: the tabs can have changed since the assemble. Not found is main.asm's -1.
+      tab: workspace.extras.findIndex((file) => file.name === extraFiles[activeFile]?.name),
       isAtStart: emu.stepCount === 0,
       breakpoints: [...emu.breakpoints].flatMap((line) => (moved ? (moved.get(line) ?? []) : line)),
       checks,
       ownedFrom: terminalOwnedFrom,
+      layout: assembledLayout ?? here,
+      loaded: program.forTool ? loaded : { workspace, args },
     });
   };
 
   const onLoadState = async (name: string) => {
     const page = pagesRef.current.get(name);
     if (!page) return;
-    const { workspace, args } = page;
+    const { workspace, args, layout } = page;
     const isShown = sameWorkspace(workspace, { main: source, extras: extraFiles });
     if (!isShown) {
-      if (!openSaved({ ...page.open, args }, name, page.checks)) return;
+      const areHeld = [...pagesRef.current.values()].some((other) => other.checks === checks);
+      if (!openSaved(page.open, name, page.checks, areHeld)) return;
       setActiveFile(page.tab);
       tabStaysRef.current = !page.isAtStart;
     }
-    setArgsText(args);
+    restoreArgs(workspace.main, args);
     // Before the hub assembles it: every line it reports counts in this one.
-    pinAssembledLayout(workspace.main, workspace.extras);
-    if (!(await emu.loadState(name))) {
-      tabStaysRef.current = false;
+    pinAssembledLayout(layout.main, layout.extras);
+    const press = ++pressRef.current;
+    const isBack = await emu.loadState(name);
+    // The dots come with the text, also where a second press took this load's place.
+    if (!isShown && sameWorkspace(workspace, { main: sourceRef.current, extras: extraFilesRef.current })) {
+      for (const line of page.breakpoints) {
+        if (!emuRef.current.breakpoints.has(line)) emuRef.current.toggleBreakpoint(line);
+      }
+    }
+    if (!isBack) {
+      if (press === pressRef.current) tabStaysRef.current = false;
       return;
     }
     // A run press carries on from here instead of starting over.
-    loadedRef.current = { workspace, args };
+    loadedRef.current = page.loaded;
     setTerminalOwnedFrom(page.ownedFrom);
-    if (!isShown) for (const line of page.breakpoints) emuRef.current.toggleBreakpoint(line);
   };
 
   const onDeleteState = (name: string) => {

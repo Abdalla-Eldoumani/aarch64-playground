@@ -288,12 +288,12 @@ export function useWorkspaceImport({
 
   // A link, Back to one, or a save replaces edits without asking, since
   // recents has them. Only what would be gone for good asks: a program there
-  // is no room to keep, and checks the student wrote and `payload` has not.
+  // is no room to keep, and checks the student wrote that no save holds.
   const mayOpen = useCallback(
-    (payload: HandoffPayload) =>
+    (payload: HandoffPayload, areHeld = false) =>
       mayLoad(payload.label ?? "this program", {
         edited: false,
-        checks: checks === loadedChecksRef.current || checks === payload.checks ? 0 : checks.length,
+        checks: areHeld || checks === loadedChecksRef.current ? 0 : checks.length,
         fits: fits(payload),
       }),
     [checks, fits],
@@ -303,7 +303,7 @@ export function useWorkspaceImport({
   // saw with this main.asm, which another entry may share, so this entry's
   // args are written there first.
   const restoreArgs = useCallback(
-    ({ source: body, args }: ReturnType<typeof payloadOf>) => {
+    (body: string, args: string) => {
       saveArgs(body, args);
       setArgsText(args);
     },
@@ -312,26 +312,26 @@ export function useWorkspaceImport({
   const openRecent = useCallback(
     (entry: RecentEntry) => {
       const payload = payloadOf(entry);
-      if (loadProgramWithConfirm(payload)) restoreArgs(payload);
+      if (loadProgramWithConfirm(payload)) restoreArgs(payload.source, payload.args);
     },
     [loadProgramWithConfirm, restoreArgs],
   );
   // The program of a save, with the checks it had there. The checks stay out of
   // the load itself, which would bring their tab forward.
   const openSaved = useCallback(
-    (program: OpenProgram, name: string, itsChecks: ProgramCheck[]): boolean => {
+    (program: OpenProgram, name: string, itsChecks: ProgramCheck[], areHeld: boolean): boolean => {
       const payload = { ...payloadOf(program), label: name };
-      if (!mayOpen({ ...payload, checks: itsChecks })) return false;
+      if (!mayOpen(payload, areHeld)) return false;
       const open = openProgram();
-      if (!open.site && leavesBehind(open, payload)) {
+      // Not where the student let the code go for want of room.
+      if (!open.site && leavesBehind(open, payload) && fits(payload, open)) {
         toast.show(`went back to ${name}. the code that was here is under "recent"`, onPhone);
       }
       loadProgram(payload, true);
-      restoreArgs(payload);
       setChecks(itsChecks);
       return true;
     },
-    [mayOpen, openProgram, loadProgram, restoreArgs, setChecks, toast, onPhone],
+    [mayOpen, openProgram, fits, loadProgram, setChecks, toast, onPhone],
   );
   return {
     noteLoaded,
@@ -346,5 +346,6 @@ export function useWorkspaceImport({
     mayOpen,
     openRecent,
     openSaved,
+    restoreArgs,
   };
 }
