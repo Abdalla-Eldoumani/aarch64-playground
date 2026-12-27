@@ -336,6 +336,8 @@ describe("checkExercise comment stripping and token edges", () => {
     };
     const fact = (line: string) => checkExercise(inFact, snap(), `    ret ; fact: nop ; ${line}\n`).structural[0].pass;
     expect(fact("add x0, x0, x0 ; in place of a mul")).toBe(true);
+    // Behind a note there is nothing else.
+    expect(fact("add x0, x0, x0 ; twice ; mul x0, x0, x0")).toBe(true);
     expect(fact("mul x0, x0, x0")).toBe(false);
   });
 
