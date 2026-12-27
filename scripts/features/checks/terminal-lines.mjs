@@ -56,11 +56,14 @@ export default (check) => {
     };
     await page.keyboard.type(LONG, { delay: 4 });
     await ends(LONG, "the line");
-    for (let left = LONG.length - 40; left > 0; left -= 40) {
-      for (let n = 0; n < 40; n++) await page.keyboard.press("Backspace");
+    let left = LONG.length;
+    // So many that none of them leaves a space at the end, which would not show.
+    for (const taken of [43, 40, 40, 40, 40, 40, 40]) {
+      for (let n = 0; n < taken; n++) await page.keyboard.press("Backspace");
+      left -= taken;
       await ends(LONG.slice(0, left), `its first ${left} letters`);
     }
-    await page.keyboard.type(LONG.slice(LONG.length % 40), { delay: 4 });
+    await page.keyboard.type(LONG.slice(left), { delay: 4 });
     await ends(LONG, "the line, whole again");
     await page.keyboard.press("Enter");
     await until(() => screen(at), (t) => t.endsWith("$"), "it is run", "the prompt");
