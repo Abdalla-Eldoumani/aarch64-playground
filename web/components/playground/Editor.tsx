@@ -520,7 +520,10 @@ export function Editor({
       file
         .text()
         .then((text) =>
-          onDropFile && validateSource(text) === null ? onDropFile(text, file.name) : handleChange(text),
+          // Committed at once, as what is typed is: the next key goes into this text.
+          flushSync(() =>
+            onDropFile && validateSource(text) === null ? onDropFile(text, file.name) : handleChange(text),
+          ),
         )
         .catch(() => {
           toast.error("could not read the dropped file. drop it again, or paste its contents into the editor");
