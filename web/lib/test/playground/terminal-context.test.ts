@@ -296,7 +296,7 @@ describe("the VFS surface", () => {
     expect(ctx.listVfs()).toEqual(["f1.s"]);
     expect(await ctx.readVfs("f1.s")).toBe(SOURCE);
     expect(await ctx.deleteVfs("f1.s")).toBe(true);
-    expect(removeVfsFile).toHaveBeenCalledWith("f1.s");
+    expect(removeVfsFile).toHaveBeenCalledWith("f1.s", false);
     hub.programLoaded = true;
     hub.vfsFiles = ["out.txt"];
     expect(ctx.listVfs()).toEqual(["out.txt"]);
@@ -309,7 +309,10 @@ describe("the VFS surface", () => {
     ctx.writeVfs("lab5.s", "mov x0, 0\n");
     expect(deps.stageVfsFile).toHaveBeenCalledWith("lab5.s", "mov x0, 0\n");
     expect(await ctx.deleteVfs("lab5.s")).toBe(false);
-    expect(remove).toHaveBeenCalledWith("lab5.s");
+    expect(remove).toHaveBeenCalledWith("lab5.s", false);
+    // What gcc makes takes an empty file's name, and not the one another tab has filled.
+    await ctx.deleteVfs("lab5.o", true);
+    expect(remove).toHaveBeenLastCalledWith("lab5.o", true);
   });
 });
 
