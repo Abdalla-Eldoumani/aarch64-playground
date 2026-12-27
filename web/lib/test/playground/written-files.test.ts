@@ -368,6 +368,13 @@ describe("the files programs write", () => {
     expect(a.remove("log.txt", moved, true)).toBe(true);
     await a.ready();
     expect(await b.nextRun()).toHaveProperty(["log.txt"], "xx");
+    // The same when both names go in at once.
+    await a.nextRun();
+    b.write("log.txt", "xxx");
+    await b.ready();
+    a.put("new.txt", bytes("xx"), "log.txt");
+    await vi.waitFor(() => expect([a.why(), a.lost()]).toEqual(["still in your folder", "log.txt"]));
+    expect(await b.nextRun()).toEqual({ "log.txt": "xxx", "old.txt": "x", "new.txt": "xx" });
     expect(a.put("large", new Uint8Array(MIB + 1))).toBe(false);
   });
 
