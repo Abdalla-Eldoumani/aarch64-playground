@@ -60,18 +60,17 @@ const ROUTES = [
     // CI's build grew by more, 217.05 -> 217.97 kB. Raised 249 B (2026-12-25)
     // for the warning about a text after a `;`: 217,852 -> 218,101 B locally.
     // Raised 253 B (2026-12-25) for a check that ends when its program changes:
-    // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI. Raised 628 B
-    // (2026-12-26) for the files programs write: what a snapshot carries of
-    // them, how they go back on the machine, and which had no room there:
-    // 218,478 -> 219,106 B locally. Raised 123 B
+    // 218,101 -> 218,354 B locally, 218.09 -> 218.33 kB in CI. Raised 123 B
     // (2026-12-26) for a student's files kept as bytes: 218,463 -> 218,586 B
     // locally. Raised 68 B (2026-12-27) for a backspace that takes a whole
     // letter, in the file of the console's plain text, and a count of gdb's
     // instruction steps, which the hub's run keeps: 218,586 -> 218,654 B
     // locally. Raised 423 B (2026-12-27) for a save that brings its program
     // back: the hub assembles it again and holds its console.
-    // 218,646 -> 219,069 B locally.
-    limit: 219_755,
+    // 218,646 -> 219,069 B locally. Raised 688 B (2026-12-27) for the files
+    // programs write: what a snapshot carries of them, how they go back on the
+    // machine, and which had no room there: 219,093 -> 219,781 B locally.
+    limit: 219_815,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -97,13 +96,12 @@ const ROUTES = [
     // Raised 261 B (2026-12-25) for the same warning as above: 233,397 ->
     // 233,658 B locally. Raised 240 B (2026-12-25) for the end of a check, as
     // above: 233,658 -> 233,898 B locally, 233.63 -> 233.87 kB in CI. Raised
-    // 637 B (2026-12-26) for the same files as above: 234,027 -> 234,664 B
-    // locally. Raised
     // 123 B (2026-12-26) for the same files as above: 234,007 -> 234,130 B
     // locally. Raised 68 B (2026-12-27) for the same two: 234,130 -> 234,198 B
     // locally. Raised 431 B (2026-12-27) for the same save as above:
-    // 234,191 -> 234,622 B locally.
-    limit: 235_340,
+    // 234,191 -> 234,622 B locally. Raised 699 B (2026-12-27) for the same files
+    // programs write as above: 234,652 -> 235,351 B locally.
+    limit: 235_402,
   },
 ];
 
