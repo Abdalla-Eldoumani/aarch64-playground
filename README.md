@@ -462,6 +462,9 @@ m4 on each.
     `O_CREAT|O_EXCL` on `./` returns -21, not -17.
   - A program that asks whether its output is a terminal is told yes here, even
     under `> file` in the terminal pane.
+  - `<` and `>` in the terminal pane carry only text: the program, or the file,
+    gets other bytes in place of those that are not UTF-8, and a note says so.
+    Open or write such a file by its name, which keeps every byte.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), and each section holds
   at most 1 MiB. `time` returns a fixed value and `getrandom` the same bytes on
