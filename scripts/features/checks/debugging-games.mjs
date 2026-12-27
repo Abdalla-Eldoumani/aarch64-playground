@@ -249,9 +249,11 @@ export default (check) => {
       await is(() => where.markedLine(page), null, "a marked line in part a");
     }
     await where.removeFile(page, "c.asm");
-    await where.shell(page, "gcc part.s -o part");
+    await where.shell(page, "gcc part.s -o again");
+    await has(() => where.shellText(page), /-o again\s+\$\s*$/, "part c is built again");
+    const steps = await where.steps(page);
     await where.press(page, "step");
-    await is(() => where.steps(page), 1, "its step");
+    await is(() => where.steps(page), steps + 1, "its step");
     for (const name of ["main.asm", "b.asm"]) {
       await where.openFile(page, name);
       await is(() => where.markedLine(page), null, `a marked line in ${name}, which is another part`);
@@ -271,7 +273,7 @@ export default (check) => {
     await where.press(page, "run");
     await has(() => where.inFront(page), "term", "the view that run brings");
     await where.view(page, "stack");
-    await holds(async () => isLate && (await where.enabled(page, "run")), "it has ended behind the stack");
+    await holds(async () => isLate && (await where.steps(page)) > 4000 && (await where.enabled(page, "run")), "it has ended behind the stack");
     await where.view(page, "terminal");
     await has(() => where.shellText(page), /line 700 of a program that prints much\s+\[exit 0\]\s+\$\s*$/, "the last rows");
   });
