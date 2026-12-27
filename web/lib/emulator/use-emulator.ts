@@ -1277,6 +1277,7 @@ export function useEmulator(start = true): EmulatorState {
       watchMachine,
       setBreakpointAddress,
       clearBreakpointAddress,
+      resolveBreakpointAddr,
       gdbLabels,
       restoreBookmark,
       clearConsole,
@@ -1296,7 +1297,7 @@ export function useEmulator(start = true): EmulatorState {
       deleteState, run, runUntil, onMove, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       pushStdin, stdinGiven, closeStdin, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand, tryBuild, watchMachine,
-      setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
+      setBreakpointAddress, clearBreakpointAddress, resolveBreakpointAddr, gdbLabels, restoreBookmark,
       clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
     ],
   );

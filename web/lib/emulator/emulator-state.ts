@@ -273,6 +273,8 @@ export interface EmulatorState {
   setBreakpointAddress: (addr: number) => Promise<void>;
   /** Leaves the stop when a gutter dot is on the same instruction. */
   clearBreakpointAddress: (addr: number) => Promise<void>;
+  /** The instruction that a dot on this line of the editor's stops at. */
+  resolveBreakpointAddr: (line: number) => number | null;
   /** Where the terminal keeps `gdb b`'s breakpoints for this machine; the
    *  editor's assemble sets them again and loading a program clears them. */
   gdbLabels: RefObject<GdbLabels | null>;
