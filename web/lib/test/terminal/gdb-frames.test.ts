@@ -100,6 +100,7 @@ function stoppedAt(source: string, line: number | null, stdin?: string) {
   const ctx = createTerminalContext({
     machine: { current: hub },
     workspace: () => ({ main: source, extras: [] }),
+    pinLayout: vi.fn(),
     applySeeds: vi.fn(),
     workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
@@ -353,6 +354,7 @@ describe("gdb-lite bt and info frame with no frame", () => {
     const ctx = createTerminalContext({
       machine: { current: makeHub() },
       workspace: () => ({ main: "", extras: [] }),
+      pinLayout: vi.fn(),
       applySeeds: vi.fn(),
       workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
