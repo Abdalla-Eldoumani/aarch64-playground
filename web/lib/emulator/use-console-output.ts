@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
+import type { KeptFiles } from "@/lib/emulator/emulator-state";
 
 /** Retained console scrollback. The panel renders the whole string as one
  *  text node, so an unbounded buffer turns a print-happy runaway into
@@ -112,6 +113,8 @@ export interface ConsoleOutput {
  */
 export function useConsoleOutput(
   backendRef: RefObject<EmulatorBackend | null>,
+  /** What the page says of files stands in the console too. */
+  keptFilesRef: RefObject<Pick<KeptFiles, "cleared"> | null>,
 ): ConsoleOutput {
   const [stdout, setStdout] = useState("");
   const [stderr, setStderr] = useState("");
@@ -214,7 +217,8 @@ export function useConsoleOutput(
       write(stream, "");
     }
     setNotes((notesRef.current = []));
-  }, [write]);
+    keptFilesRef.current?.cleared();
+  }, [keptFilesRef, write]);
 
   // What is held is what the caps above let the console keep, never more.
   const holdScrollback = useCallback(() => {

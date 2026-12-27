@@ -287,7 +287,7 @@ export function useEmulator(start = true): EmulatorState {
     holdScrollback,
     clearConsole,
     setOutputTap,
-  } = useConsoleOutput(backendRef);
+  } = useConsoleOutput(backendRef, keptFilesRef);
   const {
     pushStdin: pushStdinToBackend,
     closeStdin: closeStdinInBackend,
@@ -844,6 +844,8 @@ export function useEmulator(start = true): EmulatorState {
       const { source, args, workspace, forTool } = program;
       const { success } = await assembleWith(source, args, !forTool, workspace);
       if (!success) return false;
+      // Already here: the student's files are not on this machine, so nothing it writes may go into the folder.
+      keptFilesRef.current?.older();
       // A terminal build runs past gdb's breakpoints, and this program is one they were set in.
       if (forTool) {
         const isGone = watchMachine();
