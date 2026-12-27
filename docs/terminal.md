@@ -166,8 +166,8 @@ rest.
 | --- | --- |
 | `gdb help` | Show the gdb-lite command list. |
 | `gdb n [N]`, `gdb s [N]` | Step one source line, which is what gdb's `next` and `step` mean in a program built with `gcc -g`. gdb's own `next` can instead run on past a label it reaches after a call (it takes the label for a new function), and at the `ret` of a comparator `qsort` calls both stop inside the library; gdb-lite stops on the label's line and on the program's next line. `n` runs a call on the line in one go; `s` stops at the first instruction of a call to the program's own code, and runs a library call such as `printf` whole. A line is an editor line, so an m4 macro that becomes two instructions, or `ldr x0, label`, is one step; where the pc has no line (inside a library call) they step as `ni` does. After `main`'s last line they stop once at its return, as gdb does, and the next one ends the program. `N` steps N lines and stops sooner at a breakpoint, an input wait or the end of the program; each stop prints where it stopped (`reached line 27`, `stopped at the breakpoint on line 18`, `the program exited with code 0`). A count of 0 or less does not move and says where; anything but a whole number is refused. On the course server `n` and `s` step by line only in a program built with `-g`, and without it they run to the end of the function, so the first `n` or `s` after a `gcc` line without `-g` says so, once a session. |
-| `gdb si` | Step one instruction. |
-| `gdb ni` | Step over: run the call on this line in one go and stop on the next line. On any other instruction it steps one instruction. |
+| `gdb si [N]` | Step one instruction, or N, into a call and through the library code of one such as `printf`. With a number it stops sooner as `n N` does and prints where (`reached line 27`, or `reached 0xffff0020 in scanf` inside a library call), and past 1,000,000 steps it pauses as **run** does. **back** takes the steps back one at a time. |
+| `gdb ni [N]` | Step over, once or N times: run the call on this line in one go and stop on the next line. On any other instruction it steps one instruction. |
 | `gdb finish` | Step out: run until this function returns to its caller. Out of `main`, it runs to the end of the program. |
 | `gdb c` | Continue to halt or breakpoint. |
 | `gdb b <label>` | Set a breakpoint at a label (resolved via the linker symbol table) and print its number, as gdb does (`breakpoint 1 at 0x0000000000400000 (quit)`); numbers are never given twice. Like gdb, it stays across a reset: the next assemble from the editor finds the label again in the program and sets it there. When the label is gone, the next `gdb` command says `gdb: error in re-setting breakpoint N: unknown label 'quit'`. A terminal build (`gcc`, `./name`) runs past it. Taking the last gutter dot off its instruction deletes it, as gdb's `clear` deletes every breakpoint on a line. |
@@ -192,6 +192,8 @@ ending with `svc`) and left frames on the stack, and `c`, `n`, `s`, `si`,
 nothing. A program stopped by a fault has not finished: its stack stays.
 
 `si` and `ni` are the instruction-level steps, and neither depends on `-g`.
+Ctrl+C stops a program that a gdb-lite command is still running, as **pause**
+does.
 
 ## Input handling
 
