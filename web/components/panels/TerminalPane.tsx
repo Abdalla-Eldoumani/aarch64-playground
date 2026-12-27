@@ -323,7 +323,6 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       if (size === 13 && at && at.cols < 80) term.options.fontSize = 12;
       fit.fit();
     };
-    fitColumns();
     // Screen readers hear the way out on entering, as they do in the editor.
     term.textarea?.setAttribute("aria-describedby", leaveHintId);
     term.attachCustomKeyEventHandler((e) => {
@@ -484,17 +483,25 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     // Refit on container resize, which the parent panel does when it
     // resizes (PanelGroup drag, mobile keyboard show/hide), and on a new
     // text size.
+    let hasSize = false;
     const refit = () => {
       // A hidden pane (the tab strip keeps a live session mounted behind
       // `display:none`) reports no layout box, and the fit addon would
       // read the computed "100%" as 100px and resize the live buffer to
       // a few columns, reflowing the running program's screen. Only fit
-      // a pane that is actually on screen.
+      // a pane that is actually on screen: one that opened behind another
+      // tab keeps xterm's 80 by 24 until then.
       const el = containerRef.current;
       if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
+      // In Safari one that opened there learns how big its letters are only in
+      // the frame that shows it.
+      if (!fit.proposeDimensions()) return void requestAnimationFrame(refit);
       try { fitColumns(); } catch { /* xterm may be torn down */ }
+      if (!hasSize) foregroundRef.current?.redraw?.();
+      hasSize = true;
     };
     refitRef.current = refit;
+    refit();
     const ro = new ResizeObserver(refit);
     ro.observe(containerRef.current);
 
