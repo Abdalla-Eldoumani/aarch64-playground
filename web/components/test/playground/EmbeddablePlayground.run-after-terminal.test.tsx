@@ -207,6 +207,11 @@ const inTerminal = () => rows().slice(1).filter((row) => !row.startsWith("$ "));
 
 const GCC = "gcc t.s -o t";
 const STOPPED = "[no exit: the program did not finish]";
+/** A dot of the editor's stops any program of the terminal's, and the terminal says which. */
+const AT_DOT = [
+  STOPPED,
+  "it stopped at the breakpoint on line 14 in the editor. gdb c goes on; take the dot away there to run through",
+];
 const T_RAN = ["terminal 77", "[exit 0]"];
 
 describe("run, after the terminal", () => {
@@ -231,10 +236,10 @@ describe("run, after the terminal", () => {
     ["gcc and gdb c to a breakpoint", [GCC, "gdb b print", "gdb c", "run"], "25", "terminal 77\n", [expect.stringMatching(/^breakpoint 1 at/)]],
     ["gcc and gdb c in a loop, twice", ["gcc -g t.s -o t", "gdb b loop", "gdb c", "run", "run"], "10", "", [expect.stringMatching(/^breakpoint 1 at/)]],
     ["the page's program at a dot, and gcc -c", ["dot", "run", "gcc -c t.s", "run"], "24", "editor 3\n", []],
-    ["./t at a dot", ["dot", GCC, "./t", "run"], "25", "", [STOPPED, ...T_RAN]],
-    ["./t at a dot and two steps", ["dot", GCC, "./t", "step", "step", "run"], "25", "", [STOPPED, ...T_RAN]],
-    ["./program at a dot", ["dot", "./program a b", "run"], "24", "", [STOPPED, "editor 3", "[exit 0]"]],
-    ["./program at a dot, twice", ["dot", "./program a b", "run", "run"], "14", "", [STOPPED, "editor 3", "[exit 0]"]],
+    ["./t at a dot", ["dot", GCC, "./t", "run"], "25", "", [...AT_DOT, ...T_RAN]],
+    ["./t at a dot and two steps", ["dot", GCC, "./t", "step", "step", "run"], "25", "", [...AT_DOT, ...T_RAN]],
+    ["./program at a dot", ["dot", "./program a b", "run"], "24", "", [...AT_DOT, "editor 3", "[exit 0]"]],
+    ["./program at a dot, twice", ["dot", "./program a b", "run", "run"], "14", "", [...AT_DOT, "editor 3", "[exit 0]"]],
     ["./long at the step limit", ["gcc long.s -o long", "./long", "run"], "1200015", "", [STOPPED, "long 400000", "[exit 0]"]],
     ["./slow paused", ["gcc slow.s -o slow", "./slow...", "pause", "run"], "96", "", [STOPPED, "slow 9", "[exit 0]"]],
     ["gdb c of long, at the step limit", ["gcc long.s -o long", "gdb c", "run"], "1200015", "long 400000\n", []],
@@ -291,7 +296,7 @@ describe("a program of the terminal's that goes on", () => {
     await does("dot", "gcc ask.s -o ask", "./ask", "stack", "run");
     expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toBe("term");
     await does("42");
-    expect([inConsole(), ...inTerminal()]).toEqual(["", STOPPED, "42", "asked 42", "[exit 0]"]);
+    expect([inConsole(), ...inTerminal()]).toEqual(["", ...AT_DOT, "42", "asked 42", "[exit 0]"]);
   }, 40_000);
 
   it("stays at a read that a step came to, and asks in the console", async () => {
@@ -299,12 +304,12 @@ describe("a program of the terminal's that goes on", () => {
     await turn(200);
     expect(steps()).toBe("20 instructions executed");
     expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toMatch(/^console/);
-    expect(inTerminal()).toEqual([STOPPED]);
+    expect(inTerminal()).toEqual(AT_DOT);
   }, 40_000);
 
   it("shows it there for gdb c too, and in the console what single steps print", async () => {
     await does("dot", GCC, "./t", "gdb c", "./t", ...Array(7).fill("step"));
-    expect([inConsole(), ...inTerminal()]).toEqual(["terminal 77\n", STOPPED, ...T_RAN, STOPPED]);
+    expect([inConsole(), ...inTerminal()]).toEqual(["terminal 77\n", ...AT_DOT, ...T_RAN, ...AT_DOT]);
   }, 40_000);
 
   it.each([["step", "run"], ["gdb c"]])("shows the next one's in the console once gcc has put it there: %s", async (...acts) => {
