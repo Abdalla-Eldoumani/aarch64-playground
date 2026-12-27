@@ -139,6 +139,12 @@ a two-instruction jump for each library function a program calls. Every error
 keeps the line number from before m4 ran, so the editor marks the line the
 student wrote.
 
+The terminal's `gcc -c` and `as` go through the same code by `try_build` in
+`lib.rs`. It leaves the machine alone and says whether a file builds, which
+names it leaves to the linker, and which it has for other files. The
+terminal's link (`web/lib/terminal/build.ts`) checks those names and assembles
+the joined files as **assemble** does.
+
 ## Encoding and decoding
 
 `encode_line` in `assembler.rs` is one large `match` on the mnemonic. Each
@@ -207,6 +213,13 @@ from the real layout.
 the jump the linker planted to a stub address at `0xFFFF_0000` and up, where
 Rust code in `emulator/src/hosted/` answers the call. Both lists are in
 [instruction-reference.md](instruction-reference.md).
+
+The machine's files go with every assemble, so on `/playground` the page keeps
+them in IndexedDB and puts copies back before the program can start: the
+student's own (`web/lib/playground/vfs-persist.ts`), each time as they were put
+there, and the ones programs wrote (`written-files.ts`). The comment at the top
+of `written-files.ts` has the one rule for when a run's file takes the place of
+the kept one.
 
 A stub reads its arguments the standard AArch64 way (AAPCS64), writes the
 result to `x0` or `d0`, and returns to `lr`. On the way back it fills every
@@ -283,6 +296,11 @@ input, the library call a paused program is inside, the memory ranges written,
 the files, the call stack as numbers (`frames`), the `printf` or `scanf` call
 the last step ran (`callCard`), and a frame counter. The register panel works
 out which vector lanes changed by comparing two snapshots itself.
+
+What the machine is doing is one value, `activity`, such as `running`,
+`waiting` for input, or `stopped` at a breakpoint. The hook moves it by the one
+table in `web/lib/emulator/activity.ts`, and the controls, the console, and the
+terminal go by it.
 
 Panels read memory through `getMemory(addr, len)`. A cached range answers at
 once; a miss fetches the bytes and redraws when they arrive. The cache clears
