@@ -441,9 +441,15 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       }
       if (/^\x1b?[\x7f\b]$/.test(data)) {
         const letter = s.handleBackspace();
+        if (!letter) return;
         // A wider letter can have left a gap at the end of the row before.
-        if (shell.running === null && letter > "\x7f") repaintInput();
-        else if (letter) term.write("\x1b[?45h\b\x1b[X\x1b[?45l");
+        if (shell.running === null && letter > "\x7f") return repaintInput();
+        term.write("\x1b[?45h\b\x1b[X\x1b[?45l", () => {
+          // In a low pane the line can begin above the screen, where no backspace goes.
+          const { active } = term.buffer;
+          const isCut = active.cursorX + active.cursorY === 0 && active.getLine(active.baseY)?.isWrapped;
+          if (isCut && shell.running === null) repaintInput();
+        });
         return;
       }
       // xterm fires both onKey and onData for the same keypress with the same
