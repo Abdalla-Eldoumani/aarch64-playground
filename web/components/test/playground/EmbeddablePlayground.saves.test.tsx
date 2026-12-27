@@ -224,7 +224,7 @@ const shown = () => {
   const { value, currentLine: marked, breakpoints, assemblyErrors } = editor();
   return {
     source: page.getSource(), files: files(), args: page.getArgs(), value, marked, breakpoints: [...breakpoints], assemblyErrors,
-    stdout, stderr, notes, stepCount, currentLine, pc, isHalted, exitCode, instructions, names: frameLayout?.names, vfsFiles, error: hub().error,
+    card: hub().errorCard?.event, stdout, stderr, notes, stepCount, currentLine, pc, isHalted, exitCode, instructions, names: frameLayout?.names, vfsFiles, error: hub().error,
   };
 };
 const toBreakpoint = async (line: number) => {
@@ -316,6 +316,21 @@ describe("a save of another program", () => {
     await load("in the helper");
     expect(files()).toEqual(HELPER);
     expect(editor().value).toBe(TWICE);
+    act(() => page.step());
+    await rest();
+    expect(editor().value).toBe(A);
+  });
+
+  it("finds that tab also when a file before it is gone, and follows the first step from the program's start", async () => {
+    const other = { name: "other.s", body: "// other.s\n        .global other\nother:  ret\n" };
+    await open({ startFiles: [other, ...HELPER] });
+    await assemble();
+    fireEvent.click(screen.getByRole("button", { name: "remove other.s" }));
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    await save("in the helper");
+    type(TWICE.replace("add ", "sub "));
+    await load("in the helper");
+    expect([files(), editor().value]).toEqual([[other, ...HELPER], TWICE]);
     act(() => page.step());
     await rest();
     expect(editor().value).toBe(A);
@@ -583,13 +598,17 @@ describe("a save of the program on screen", () => {
     expect(shown()).toEqual(then);
   });
 
-  it("brings back what had stopped it, without taking the caret there again", async () => {
-    const crash = ALONE.replace("mov     w19, 3", "ldr     x19, [x19]");
+  it.each([
+    ["ldr     x19, [x19]", undefined],
+    ["ldr     x19, [x9]", expect.any(String)],
+  ])("brings back what had stopped it, without taking the caret there again: %s", async (fault, card) => {
+    const crash = ALONE.replace("mov     w19, 3", fault);
     await open({ startSource: crash, startFiles: [] });
     await assemble();
     await run();
     const then = shown();
-    expect(then.error).toMatch(new RegExp(`^line ${lineOf(crash, "ldr     x19, [x19]")}: `));
+    expect(then.error).toMatch(new RegExp(`^line ${lineOf(crash, fault)}: `));
+    expect(then.card).toEqual(card);
     const jump = editor().focusRequest;
     await save("crash");
     await assemble();
@@ -619,6 +638,12 @@ describe("a save of the program on screen", () => {
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThan(500_000);
     expect([2 * count, 2 * count + 1]).toContain(hub().stepCount);
+    // What only paused it is not said again: a run press goes on.
+    await run();
+    expect(hub().error).toMatch(/^paused after/);
+    await save("paused");
+    await load("paused");
+    expect(hub().error).toBeNull();
   });
 
   it("holds nothing before the program is assembled, and says why", async () => {
@@ -722,7 +747,10 @@ describe("a save of a program the terminal built", () => {
   });
 
   it("moves nothing in the editor that still holds that, also when the page's own program was assembled since", async () => {
-    await open({ startSource: MACROS, startFiles: [] });
+    await open({ startSource: MACROS.replace("define(count_r, w19)\n", ""), startFiles: [] });
+    // Its steps count on from those of the page's own run.
+    await assemble();
+    await run();
     await build(2);
     const then = shown();
     await save("in gdb");
