@@ -375,6 +375,7 @@ describe("TerminalPane, one command at a time", () => {
     type("./sum");
     type("125", false);
     instances[0].keyCb!({ key: "\x7f", domEvent: { key: "Backspace" } as KeyboardEvent });
+    instances[0].dataCb!("\x7f");
     await vi.waitFor(() => expect(io).toBeDefined());
     expect(io!.typedAhead!()).toBe("12");
     expect(io!.typedAhead!()).toBe("");
