@@ -90,8 +90,13 @@ const FILES = [
 const PLACES = [["", undefined], [" without a worker", { "aarch64-playground:backend": "main" }]];
 const picked = (buffer, name = "data.bin") => ({ name, mimeType: "application/octet-stream", buffer });
 
+/** Without its spaces: where the terminal's rows end is the terminal's to say. */
+const squeezed = (text) => text.replace(/\s/g, "");
+
 export default (check) => {
   const upload = async ({ page, where }, buffer, name = "data.bin") => {
+    // One listener that stays: asked anew for each file, Firefox on Linux now and then brings no picker for the next.
+    page.on("filechooser", () => {});
     await where.uploadFile(page, picked(buffer, name));
     await has(() => where.consoleText(page), name, "the file's name in the console");
   };
@@ -136,7 +141,7 @@ export default (check) => {
     await said(at, "cp all.bin two.bin");
     await said(at, "mv two.bin data.bin");
     await has(() => said(at, "ls -l"), /256 bytes\s+all\.bin\s+256 bytes\s+data\.bin/, "the copy's size");
-    await has(async () => (await said(at, "./program")).replace(/\s/g, ""), EVERY.toString("hex"), "the bytes of the copy");
+    await has(async () => squeezed(await said(at, "./program")), EVERY.toString("hex"), "the bytes of the copy");
   });
 
   check("the terminal says so where only text can go: into a program with < and out of one with >", { since: "2.11.0", open: { source: COUNT_INPUT } }, async (at) => {
@@ -146,7 +151,7 @@ export default (check) => {
     await has(() => said(at, "./program < words.txt"), /words\.txt\s*6 characters\s*\[exit 0\]\s*$/, "a text file as the input, and no note");
     await upload(at, Buffer.from(PRINTS), "prints.s");
     await said(at, "gcc prints.s");
-    await has(() => said(at, "./a.out > raw.bin"), /note: the program printed bytes that are not text/, "bytes that are no text on their way to a file");
+    await has(async () => squeezed(await said(at, "./a.out > raw.bin")), squeezed("note: the program printed bytes that are not text"), "bytes that are no text on their way to a file");
   });
 
   check("the program's own checks read a file that is not text as it is", { since: "2.11.0", open: { source: READS } }, async (at) => {
