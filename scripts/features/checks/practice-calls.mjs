@@ -110,10 +110,18 @@ export default (check) => {
     await start(page, site, where);
     await holds(() => onScreen("running 5 hidden inputs"), "whether the first results are on screen");
     await where.toTop(page);
-    await is(top, 0, "where the student scrolled to");
+    // The page is still gliding to the results, and a browser may leave a jump out of a glide some pixels short of the
+    // top, on any page. The results are hundreds of pixels down, so being taken there still shows.
+    let before = -1;
+    const isAtRest = (y) => {
+      const isStill = y === before;
+      before = y;
+      return isStill && y < 30;
+    };
+    const stays = await until(top, isAtRest, "where the student scrolled to", "the top, at rest");
     await has(() => where.verdict(page), /8 of 8 checks/i, "the count");
     await page.waitForTimeout(600);
-    await is(top, 0, "where the page is once the results are there");
+    await is(top, stays, "where the page is once the results are there");
   });
 
   check("a register the whole program shares is told as a note, and the exercise is solved", { ...NEW, at: ["wide", "phone"], stored: stored(SHARES) }, async ({ page, site, where }) => {
