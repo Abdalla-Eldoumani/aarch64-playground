@@ -163,7 +163,9 @@ export default (check) => {
     await where.clickMargin(page, lineOf(LATE, "bl      raw"));
     for (const line of ["gcc late.s -o late", "./late"]) await where.shell(page, line);
     await has(() => where.shellText(page), "did not finish", "it stands at the breakpoint");
-    await has(() => where.shellText(page), `stopped at the editor's breakpoint on line ${lineOf(LATE, "bl      raw")}. go on with gdb c`, "the words for it");
+    // Without their spaces: where the terminal's rows end is the terminal's to say.
+    const squeezed = (text) => text.replace(/\s/g, "");
+    await has(async () => squeezed(await where.shellText(page)), squeezed(`stopped at the editor's breakpoint on line ${lineOf(LATE, "bl      raw")}. go on with gdb c`), "the words for it");
     await where.view(page, "stack");
     await where.press(page, "run");
     await holds(() => where.waiting(page), "it waits for a key");
@@ -171,6 +173,8 @@ export default (check) => {
   });
 
   check("what is typed in main.asm stays there while gdb stands in another file", { since: "2.11.0", open: { source: HELPER_MAIN, files: [{ name: "twice.s", body: HELPER_FILE }] } }, async ({ page, where }) => {
+    // One listener that stays: asked anew for each file, Firefox on Linux now and then brings no picker for the next.
+    page.on("filechooser", () => {});
     for (const [name, text] of [["m.s", HELPER_MAIN], ["t.s", HELPER_FILE]]) await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
     for (const line of ["gcc -g m.s t.s -o two", "gdb b twice", "gdb c"]) await where.shell(page, line);
     await has(() => where.source(page), "twice:", "the file it stopped in");
@@ -209,6 +213,7 @@ export default (check) => {
   check("a program of two files is marked on its line in the tab that has the file, and in no other code", { since: "2.11.0", open: { source: HELPER_MAIN, files: [{ name: "twice.s", body: HELPER_FILE }] } }, async ({ page, where }) => {
     const main = lineOf(HELPER_MAIN, "main:");
     const twice = lineOf(HELPER_FILE, "twice:");
+    page.on("filechooser", () => {});
     const upload = async () => {
       for (const [name, text] of [["m.s", HELPER_MAIN], ["t.s", HELPER_FILE]]) await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
       await where.shell(page, "gcc -g m.s t.s -o two");
@@ -238,6 +243,7 @@ export default (check) => {
 
   check("of three parts of an assignment the one that was built is marked, and none once it is closed", { since: "2.11.0", open: { source: part("a", "w19", 30), files: [{ name: "b.asm", body: part("b", "w19", 200) }, { name: "c.asm", body: part("c", "w20", 200) }] } }, async ({ page, where }) => {
     const main = lineOf(part("a", "w19", 30), "main:");
+    page.on("filechooser", () => {});
     for (const [name, text] of [["b.asm", part("b", "w19", 200)], ["c.asm", part("c", "w20", 200)]]) {
       await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
       for (const line of [`m4 ${name} > part.s`, "gcc part.s -o part"]) await where.shell(page, line);
