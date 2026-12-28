@@ -1,0 +1,193 @@
+-    nop ;
+code nop ; zzq
+-    nop ; // zzq
+-     ;
+code  ; zzq
+-     ; // zzq
+-       ;
+code    ; zzq
+-       ; // zzq
+-    mov w0, 'a' ;
+code mov w0, 'a' ; zzq
+-    mov w0, 'a' ; // zzq
+-    mov w0, ';' ;
+code mov w0, ';' ; zzq
+-    mov w0, ';' ; // zzq
+-    mov w0, '\'' ;
+code mov w0, '\'' ; zzq
+-    mov w0, '\'' ; // zzq
+-    mov w0, '\n' ;
+code mov w0, '\n' ; zzq
+-    mov w0, '\n' ; // zzq
+-    .ascii "x;y" ;
+code .ascii "x;y" ; zzq
+-    .ascii "x;y" ; // zzq
+-    .ascii "a\";b" ;
+code .ascii "a\";b" ; zzq
+-    .ascii "a\";b" ; // zzq
+-    .ascii "a'b" ;
+code .ascii "a'b" ; zzq
+-    .ascii "a'b" ; // zzq
+-    .ascii "\\" ;
+code .ascii "\\" ; zzq
+-    .ascii "\\" ; // zzq
+-    .byte '"' ;
+code .byte '"' ; zzq
+-    .byte '"' ; // zzq
+-    .ascii ";.end" ;
+code .ascii ";.end" ; zzq
+-    .ascii ";.end" ; // zzq
+-    /* c ; d */ nop ;
+code /* c ; d */ nop ; zzq
+-    /* c ; d */ nop ; // zzq
+-    nop /* c ; d */ ;
+code nop /* c ; d */ ; zzq
+-    nop /* c ; d */ ; // zzq
+-    mov sum_r, 5 ;
+code mov sum_r, 5 ; zzq
+-    mov sum_r, 5 ; // zzq
+-    mov w0, #5 ;
+code mov w0, #5 ; zzq
+-    mov w0, #5 ; // zzq
+-    none ;
+code none ; zzq
+-    none ; // zzq
+-    arg(nop) ;
+code arg(nop) ; zzq
+-    arg(nop) ; // zzq
+-    here: ;
+code here: ; zzq
+-    here: ; // zzq
+-    here: nop ;
+code here: nop ; zzq
+-    here: nop ; // zzq
+-    .text ;
+code .text ; zzq
+-    .text ; // zzq
+-    // c ;
+-    // c ; zzq
+-    // c ; // zzq
+-    # c ;
+-    # c ; zzq
+-    # c ; // zzq
+-    here: # c ;
+-    here: # c ; zzq
+-    here: # c ; // zzq
+-    /* a */ ;
+code /* a */ ; zzq
+-    /* a */ ; // zzq
+-    mov w0, 'a ;
+code mov w0, 'a ; zzq
+-    mov w0, 'a ; // zzq
+-    mov w0, '; ;
+code mov w0, '; ; zzq
+-    mov w0, '; ; // zzq
+-    nop ; 
+-    nop ;␉ 
+-    nop ;␍
+-    nop ; ␌
+-    nop ;;
+-    nop ; ; ;
+code nop ;zzq zzq
+code nop ;; zzq
+code nop ; ; ; zzq
+-    nop ;//zzq
+-    nop ; // ; zzq
+-    nop ; /* zzq */
+-    nop ; /* ; zzq */
+-    nop ; /**/
+code nop ; /* a */ zzq
+code nop ; zzq /* a */
+code nop ; zzq // zzq
+-    nop ; /* a */ // zzq
+-    nop ; # zzq
+-    nop ; # ; zzq
+-    nop ;# 5 zzq
+-    nop ; /* a */ # zzq
+code nop ; "s;t" zzq
+code nop ; ' zzq
+code nop ; don't zzq
+code nop ; it's ; zzq
+-    nop ; none
+code nop ; none zzq
+-    nop ; none none
+-    nop ; none // zzq
+code nop ; one
+code nop ; sum_r
+-    nop ; semi
+code nop ; semi zzq
+-    nop ; arg()
+code nop ; arg(zzq)
+-    nop ; arg( none )
+-    nop ; note(zzq)
+-    nop ; note(; zzq)
+-    nop ; tail()
+code nop ; tail(zzq)
+-    nop ; dnl zzq␤
+code nop ; zzq dnl zzq␤
+-    nop ; dnl ; zzq␤
+code nop ; `zzq'
+-    nop ; `'
+code nop ; `none'
+-    nop ; `// zzq'
+-    nop ; `/* zzq */'
+code nop ; `none' // zzq
+code nop ; .zzq
+code nop ; \ zzq
+code nop ; / zzq
+code nop ; @
+code nop ; (
+code nop ; ,
+code nop ; =
+code nop ; 1
+code nop ; $
+code nop ; .
+code nop ; !
+code nop ; "zzq"
+code nop ; é
+code nop ; ⍽
+code nop ; ␋
+code two
+code none two
+code arg(two)
+code lines
+-    # two
+-    // two
+-    /* two */
+-    nop semi
+code nop semi zzq
+-    nop semi // zzq
+-    nop tail()
+code nop tail(zzq)
+-    nop note(; zzq)
+-    nop dnl ; zzq␤
+code nop /* c␤ d */ ; zzq
+-    nop /* c␤ d */ ;
+-    nop /* c ; zzq␤ d */
+-    nop /* c␤ ; zzq */
+-    nop ; /* a␤*/
+-    nop ; /* zzq␤ ; zzq */
+code nop ; zzq /* a␤*/
+code arg(`nop ; zzq')
+-    arg(`nop ;')
+code arg(nop ; zzq)
+-    arg(`nop', ; zzq)
+code arg(nop,␤) ; zzq
+code nop ; zzq `a␤here:'
+code .ascii `"abc" ; zzq'
+-    .end␤nop ; zzq
+-    here: .end␤nop ; zzq
+-    .end ; zzq
+code nop ; zzq␤.end
+-    divert(-1)␤nop ; zzq␤divert
+-    changecom(`//')nop ; # zzq
+code changecom(`//')nop ; zzq
+code define(late, `nop ; zzq')␤late
+-    define(late, `nop ; zzq')
+-    define(late, `nop ;')␤late
+code define(late, nop) ; zzq
+code undefine(`none')nop ; none
+-    undefine(`two')
+code nop ; zzq␤nop ; zzq
+code mov w0, 'a';zzq
+code mov w0, /* c␤ d */ #5 ; zzq

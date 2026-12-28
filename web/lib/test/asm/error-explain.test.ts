@@ -1,18 +1,33 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { errorHoverMarkdown, explainError } from "@/lib/asm/error-explain";
+import { serverLast } from "@/lib/emulator/mistake";
 
 // The messages a broken program really produces are fed to the explainer
 // from the node emulator in error-explain.playground.test.ts. What stays
 // here are the inputs no quick program reaches (a store fault, a 1 MiB
-// string, the 10-million-step ceiling), the watch evaluator's wording, the
-// suggestion rules, and the cases that must fall through to the raw text.
+// string, the 10-million-step ceiling), and the refusals whose record says
+// it all, which must fall through.
+
+const nodeRequire = createRequire(import.meta.url);
+const { Emulator } = nodeRequire(
+  path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
+) as typeof import("@/lib/wasm-node/aarch64_emulator");
+
+/** What a student reads for one line of main that does not build. */
+function refusal(line: string): string {
+  const source = `        .text\n        .global main\nmain:   ${line}\n        ret\n`;
+  return serverLast((new Emulator().assemble_and_load(source) as { error: string }).error);
+}
+
 describe("explainError", () => {
   it("recognizes memory faults and distinguishes read from write", () => {
     const r = explainError(
-      "memory fault: the program tried to read 0x0000000000000010, which no section covers. The base register (the first one inside the brackets, or a pointer passed to a call) does not hold an address, usually because `ldr xN, label` lost its `=` (it loads the value stored at the label) or a `mov` was written where `ldr xN, =label` was meant",
+      "memory fault: the program tried to read 0x0000000000000010, which no section covers. The first register inside the brackets, or a pointer given to the call, holds no address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a `mov` was written where `ldr xN, =label` was meant",
     );
     const w = explainError(
-      "memory fault: the program tried to write 0x00000000ffff0000, which no section covers. The base register (the first one inside the brackets, or a pointer passed to a call) does not hold an address, usually because `ldr xN, label` lost its `=` (it loads the value stored at the label) or a `mov` was written where `ldr xN, =label` was meant",
+      "memory fault: the program tried to write 0x00000000ffff0000, which no section covers. The first register inside the brackets, or a pointer given to the call, holds no address: usually an `ldr xN, label` lost its `=` (it loads the value stored at the label), or a `mov` was written where `ldr xN, =label` was meant",
     );
     expect(r).not.toBeNull();
     expect(w).not.toBeNull();
@@ -28,15 +43,28 @@ describe("explainError", () => {
     expect(page!.why).toContain("an `ldr xN, label` missing its `=`");
   });
 
+  it("tells a wiped register from a missing `=`", () => {
+    const card = { event: "register 9 read on line 6", text: "Line 6 reads x9, but the printf call on line 5 overwrote it.", cause: "wiped" as const };
+    const e = explainError(`memory fault: the program tried to read 0xdeadbeefdeadbeef, which no section covers. ${card.text}`, card);
+    expect(e!.why).toBe(card.text);
+    expect(e!.fix).toContain("x19 to x28");
+    expect(e!.fix).not.toContain("label");
+  });
+
   it("offers every supported mnemonic one edit away, whatever the case", () => {
-    expect(explainError("unknown mnemonic `LDRR' -- `LDRR x0,[x1]'")!.fix).toBe(
-      "did you mean `ldr`, `ldrb` or `ldrh`?",
-    );
-    expect(explainError("unknown mnemonic `ldrsww' -- `ldrsww x0,[x1]'")!.fix).toBe("did you mean `ldrsw`?");
+    // Of those one edit away, the ones the line builds with: ldrb takes no x.
+    expect(refusal("LDRR w0, [x1]")).toContain("Did you mean `ldr`, `ldrb` or `ldrh`?");
+    expect(refusal("LDRR x0, [x1]")).toContain("Did you mean `ldr`?");
+    expect(refusal("ldrsww x0, [x1]")).toContain("Did you mean `ldrsw`?");
+    expect(refusal("bal main")).toContain("Did you mean `b`?");
+    expect(explainError(refusal("bal main"))).toBeNull();
   });
 
   it("leaves a mnemonic nothing resembles to the message's own hint", () => {
-    expect(explainError("unknown mnemonic `frobnicate' -- `frobnicate x0'")).toBeNull();
+    const message = refusal("frobnicate x0");
+    expect(message).toContain("Check the spelling, or look it up in the instruction reference.");
+    expect(message).not.toContain("Did you mean");
+    expect(explainError(message)).toBeNull();
   });
 
   it("explains an unterminated C string via .asciz", () => {
@@ -48,13 +76,11 @@ describe("explainError", () => {
   });
 
   it("recognizes an undefined symbol with its line prefix and in the watch evaluator's words", () => {
-    const prefixed = explainError(
-      "link error at line 30: `score_1_r` is not defined anywhere in this program: check the spelling against the label or the `name = value` line that defines it. m4 substitution is whole-token and case-sensitive",
-    );
-    expect(prefixed!.styleSection).toBe("naming conventions");
-    expect(explainError("unknown symbol score_1_r")!.styleSection).toBe(
-      "naming conventions",
-    );
+    // Both name the symbol themselves, so no block goes under them.
+    const message = refusal("mov x0, score_1_r");
+    expect(message).toMatch(/^There is no `score_1_r` in this program\./);
+    expect(explainError(`line 3: ${message}`)).toBeNull();
+    expect(explainError("unknown symbol score_1_r")).toBeNull();
   });
 
   it("reads past the line the run row puts in front of a message", () => {
@@ -62,13 +88,13 @@ describe("explainError", () => {
       "memory fault: the program tried to read 0x0000000000000010, which no section covers";
     expect(explainError(`line 19: ${fault}`)!.styleSection).toBe("addressing modes");
     expect(explainError(`cube.s line 3: ${fault}`)!.styleSection).toBe("addressing modes");
-    expect(explainError("line 4: unknown mnemonic `mvo' -- `mvo w0,0'")!.fix).toBe(
-      "did you mean `mov` or `mvn`?",
-    );
+    expect(explainError("line 4: unsupported m4 construct: ifdef")!.styleSection).toBe("m4 preprocessing");
   });
 
   it("recognizes a \\x escape with no hex digits", () => {
-    expect(explainError("incomplete \\xNN escape")).not.toBeNull();
+    // GNU as reads it as a zero byte, so the line builds.
+    const source = '        .data\nmsg:    .string "a\\x"\n        .text\n        .global main\nmain:   ret\n';
+    expect(new Emulator().assemble_and_load(source)).toMatchObject({ success: true });
   });
 
   it("explains the step ceiling as a runaway loop or an unsaved lr", () => {
@@ -87,12 +113,13 @@ describe("explainError", () => {
     // there is no generic fallback.
     expect(explainError("nope, just nope")).toBeNull();
     expect(explainError("empty value in this list: remove the extra comma")).toBeNull();
-    // The directive list names `.section`, which the section-directive block
-    // would otherwise claim.
+    expect(explainError(refusal("nop\n        .wrod 5"))).toBeNull();
+    // Nor does a line under a directive's refusal need a second reading of it.
     expect(
-      explainError(
-        "unknown directive `.wrod`: the directives the playground recognizes are .text, .data, .bss, .rodata, .section, .global, .globl, .type, .size, .balign, .align, .skip, .zero, .space, .string, .asciz, .ascii, .byte, .hword, .short, .word, .quad, .dword, .double, .float, .equ, and .set",
-      ),
+      explainError("junk at end of line, first unrecognized character is `h'\nexpected text in double quotes, as in `.string \"hi\"`"),
+    ).toBeNull();
+    expect(
+      explainError("missing name\nwrite the section's name, then its flags in quotes if it has any, as in `.section .rodata, \"a\"`"),
     ).toBeNull();
   });
 });
@@ -104,17 +131,14 @@ describe("errorHoverMarkdown", () => {
   const unescapedBacktick = /(^|[^\\])`/;
 
   it("escapes the backticks of GAS's quoting so no code span swallows the message", () => {
-    const message =
-      "unknown mnemonic `mvo' -- `mvo w0,0'\ncheck the spelling, or look it up in the instruction reference to see whether the playground implements it";
+    const message = "the program jumped to 0x8, where there is no code. Usually `ret'\nSegmentation fault, the playground's ceiling";
     const md = errorHoverMarkdown(message);
     const [bold, ...rest] = md.split("\n\n");
-    expect(bold).toContain(
-      "**unknown mnemonic \\`mvo\\' \\-\\- \\`mvo w0\\,0\\'\\\ncheck the spelling\\,",
-    );
+    expect(bold).toContain("Usually \\`ret\\'\\\nSegmentation fault\\,");
     expect(bold).not.toMatch(unescapedBacktick);
     expect(unescape(bold.slice(2, -2))).toBe(message);
     // The teaching block after it keeps its own code spans.
-    expect(rest).toContain("*fix:* did you mean `mov` or `mvn`?");
+    expect(rest.join("\n")).toContain("so its `ret` jumps back into the middle of itself");
   });
 
   it("links the matching style guide section, and none for a general error", () => {

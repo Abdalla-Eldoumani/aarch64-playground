@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { loadAutoSavedBuffer } from "@/lib/playground/auto-save";
+import { loadAutoSavedBuffer } from "@/lib/playground/safe-storage";
 
 /**
  * The copy button hands over the autosaved program and the error, but no

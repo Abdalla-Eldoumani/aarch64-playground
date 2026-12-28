@@ -1,12 +1,16 @@
 import type { RefObject } from "react";
+import type { Activity, Move } from "@/lib/emulator/activity";
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
+import type { Mistake } from "@/lib/emulator/mistake";
 import type { ReplayFrame } from "@/lib/emulator/replay";
+import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
-import type { Workspace } from "@/lib/playground/file-map";
-import type { ExternalCall } from "@/lib/worker/protocol";
+import type { ProgramFiles, Workspace } from "@/lib/playground/file-map";
+import type { AssembleResultPayload, ExternalCall } from "@/lib/worker/protocol";
 
 /**
  * What the emulator hub hands the playground, panels, terminal, and tests. A
@@ -16,9 +20,9 @@ import type { ExternalCall } from "@/lib/worker/protocol";
 
 /** What a run with a goal runs until: "over" the call on this line (or
  *  just this instruction), "out" of this function, an editor line (run to
- *  cursor), or gdb's n ("next": off this editor line, over a call) and s
- *  ("step": off it, into a call to the program's own code). */
-export type StepTarget = "over" | "out" | "next" | "step" | number;
+ *  cursor), or gdb's n ("next": off this editor line, over a call), s
+ *  ("step": off it, into a call to the program's own code) and si N. */
+export type StepTarget = "over" | "out" | "next" | "step" | "instruction" | number;
 
 /** The same three as the controls name them: run to cursor is the caret's
  *  line in main.asm, which only the shell knows. */
@@ -30,6 +34,8 @@ export type RegView = "x" | "d" | "v";
 export interface AssemblyError {
   line: number;
   message: string;
+  /** The refusal `message` words: the word to mark on the line, and the fix. */
+  mistake?: Mistake;
   /** The frames' card a runtime error carries, for the editor's hover. */
   card?: ReturnCard;
 }
@@ -52,8 +58,37 @@ export type LintWarning = AssemblyError | FrameCheckRow;
  *  flushed through React yet. */
 export interface AssembleOutcome {
   success: boolean;
+  /** The refusal as a terminal prints it, the server's words first. */
   error: string | null;
   errorLine: number | null;
+}
+
+/** What the full playground does with the files programs write. It is told
+ *  what becomes of the machine's files, in the order it happens. */
+export interface KeptFiles {
+  /** The program wrote them; each is as it is now. */
+  wrote: (files: WrittenFile[]) => void;
+  /** The machine had no room for them. */
+  refused: (names: string[]) => void;
+  /** The machine shows an older moment than the files kept: a loaded save, or
+   *  a bookmark from its first step on. */
+  older: () => void;
+  /** A reset took the program and its files away. */
+  ended: () => void;
+  /** The console was cleared, and with it what it said of them. */
+  cleared: () => void;
+  /** Resolves once the page holds the files the next run finds, or has
+   *  waited long enough for the browser's store. */
+  ready: () => Promise<void>;
+}
+
+/** What an assemble was given: the files joined, and as they are in the tabs. */
+export interface AssembledProgram {
+  source: string;
+  args: string[];
+  workspace: ProgramFiles;
+  /** Built by the terminal, whose files are not the editor's. */
+  forTool: boolean;
 }
 
 export interface EmulatorState {
@@ -71,6 +106,8 @@ export interface EmulatorState {
   nzcv: number;
   changedRegs: Set<number>;
   changedFpRegs: Set<number>;
+  /** What the machine is doing. `isRunning` and `blocked` are read off it. */
+  activity: Activity;
   isRunning: boolean;
   /** True while an assemble is in flight. The FIRST assemble also fetches
    *  and compiles the wasm inside the worker, which can take visible time
@@ -136,6 +173,7 @@ export interface EmulatorState {
   /** Plain-language notes about the run, shown under the output: today, a
    *  caller-saved register read after a library call overwrote it. */
   notes: string[];
+  /** The program stands at a read, whether or not its input lets it go on. */
   blocked: boolean;
   /** True once the running program put the terminal in raw mode; the
    *  terminal pane takes over I/O and the console stays quiet. */
@@ -146,6 +184,9 @@ export interface EmulatorState {
   exitCode: number | null;
   hostedMode: boolean;
   vfsFiles: string[];
+  /** Filled in by the full playground. A program counts as loaded only once
+   *  `ready` has resolved, so no run starts before its files can be there. */
+  keptFilesRef: RefObject<KeptFiles | null>;
   /** Resolves true on a successful assemble, false on any failure, so
    *  callers can chain work (input seeding, run) on a loaded program.
    *  `workspace` is the files `source` joins, when it joins more than one:
@@ -157,26 +198,39 @@ export interface EmulatorState {
   assembleForTool: (
     source: string,
     args?: string[],
-    workspace?: Workspace,
+    workspace?: ProgramFiles,
   ) => Promise<AssembleOutcome>;
   step: () => void;
   stepBack: () => void;
   canStepBack: boolean;
   stepCount: number;
   savedStates: string[];
-  saveState: (name: string) => void;
-  loadState: (name: string) => void;
+  /** Answers with the program the save is of, null when none is loaded. */
+  saveState: (name: string) => AssembledProgram | null;
+  /** Machine, console and step count go back to the save. When the machine
+   *  holds another program, the save's own is assembled first, so lines,
+   *  labels and breakpoints are its own too. False when there is no such save
+   *  or something else took the machine meanwhile. */
+  loadState: (name: string) => Promise<boolean>;
   deleteState: (name: string) => void;
-  run: () => void;
+  /** Resolves once the program has stopped, for whatever reason. Null when
+   *  there is nothing to run: no program is loaded, or it is over. */
+  run: () => Promise<string | null> | null;
   /** Step over, step out, run to cursor, or `lines` editor lines of gdb's n
    *  or s (stopping sooner at a breakpoint, an input wait or the end), at run
    *  speed. Resolves to the words for why it stopped (also `stopReason`), null
    *  when there is nothing to say; a stop that is the program's own bug lands
    *  in `error`. */
   runUntil: (target: StepTarget, lines?: number) => Promise<string | null>;
+  /** The listener hears of each move of `activity` at once: of a run before the machine does. */
+  onMove: (listener: ((by: Move) => void) | null) => void;
   /** Why the last step over, step out or run to cursor stopped, until the
    *  machine moves again. */
   stopReason: string | null;
+  /** The texts after a `;` in each file of the last assemble. */
+  semicolons: FileMarks[];
+  /** What the last assemble noted in the console, for a screen reader. */
+  assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
   toggleBreakpoint: (line: number) => void;
@@ -205,9 +259,9 @@ export interface EmulatorState {
    *  100 KiB): the machine drops input once a read consumes it, and a bug
    *  report needs what the program was given. */
   stdinGiven: () => string;
-  /** Continue a run that stopped at a read once the console answers it. A
-   *  step that reached a read waits for the next step instead, and the
-   *  terminal resumes its own sessions. */
+  /** Go on with a run whose read has its input: whoever answers a waiting
+   *  program asks for it. A step that reached a read waits for the next step
+   *  instead, and input sent while a run is on needs no asking. */
   resumeAfterInput: () => void;
   /** Pause/resume the step-back snapshot ring (terminal sessions). */
   setSnapshotsPaused: (paused: boolean) => void;
@@ -221,6 +275,10 @@ export interface EmulatorState {
   /** Signal end-of-input (ctrl-d): getchar sees EOF, scanf finishes. */
   closeStdin: () => void;
   uploadVfsFile: (path: string, data: Uint8Array) => void;
+  /** Puts copies the page held on the machine, all in one message. A machine
+   *  whose program has taken a step refuses them: the program may have written
+   *  to the files since. */
+  putFilesBack: (files: WrittenFile[]) => void;
   readVfsFile: (path: string) => Promise<Uint8Array>;
   deleteVfsFile: (path: string) => Promise<boolean>;
   resolveLabel: (name: string) => Promise<number | null>;
@@ -230,24 +288,36 @@ export interface EmulatorState {
   lint: (source: string) => Promise<LintWarning[]>;
   /** Standalone m4 pass for the terminal; null when the WASM predates it. */
   m4Expand: (source: string) => Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null>;
+  /** Whether a source builds, as a program or as an `object` file, with the
+   *  machine left as it is: a run goes on meanwhile. */
+  tryBuild: (source: string, object: boolean) => Promise<AssembleResultPayload>;
+  /** From here on: whether an assemble, a reset or a load has put another
+   *  machine in place. Known at once, where the state is a render behind. */
+  watchMachine: () => () => boolean;
   /** Address-based breakpoint setter, used by `gdb b <label>` once the
    *  label resolves. The line-based `toggleBreakpoint` stays the
    *  primary path for the gutter UI. */
   setBreakpointAddress: (addr: number) => Promise<void>;
   /** Leaves the stop when a gutter dot is on the same instruction. */
   clearBreakpointAddress: (addr: number) => Promise<void>;
+  /** The instruction that a dot on this line of the editor's stops at. */
+  resolveBreakpointAddr: (line: number) => number | null;
   /** Where the terminal keeps `gdb b`'s breakpoints for this machine; the
    *  editor's assemble sets them again and loading a program clears them. */
   gdbLabels: RefObject<GdbLabels | null>;
   /** Rebuild a bookmark: assemble its source and args, queue its stdin, and
-   *  step to `stepCount`. `success` is false when the source no longer
+   *  step to `stepCount`. `applySeeds` puts its files on the machine first, as
+   *  after every assemble. `success` is false when the source no longer
    *  assembles; `stepped` is how far it got before a halt, fault, or read. */
-  restoreBookmark: (params: {
-    source: string;
-    args?: string;
-    stdin?: string;
-    stepCount: number;
-  }) => Promise<{ success: boolean; stepped: number }>;
+  restoreBookmark: (
+    params: {
+      source: string;
+      args?: string;
+      stdin?: string;
+      stepCount: number;
+    },
+    applySeeds?: () => void,
+  ) => Promise<{ success: boolean; stepped: number }>;
   clearConsole: () => void;
   /**
    * Most-recent snapshot's `(addr, len)` memory writes. Drives the

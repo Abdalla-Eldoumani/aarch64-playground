@@ -74,9 +74,9 @@ export function MobileNavDrawer({
         <MenuIcon />
       </button>
 
-      {/* Portaled to <body>: the nav's backdrop-blur makes the nav the
-          containing block for fixed descendants, which would clip the
-          full-height overlay to the nav band. */}
+      {/* Portaled to <body>: a blur or a transform on the nav would make it
+          the containing block for fixed descendants and clip the full-height
+          overlay to the nav band. */}
       {open ? (
         createPortal(
           <>

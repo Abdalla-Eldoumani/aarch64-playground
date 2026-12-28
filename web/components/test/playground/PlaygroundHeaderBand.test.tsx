@@ -22,7 +22,7 @@ function band(short: boolean) {
       importTarget={{ kind: "main" }}
       onImport={vi.fn()}
       onImportMany={vi.fn()}
-      recent={{ entries: [], clear: vi.fn() }}
+      recent={{ entries: [], open: vi.fn(), clear: vi.fn() }}
       args=""
       onArgsChange={vi.fn()}
       runMode={null}

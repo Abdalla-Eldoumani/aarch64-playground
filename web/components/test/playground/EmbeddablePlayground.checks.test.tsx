@@ -131,7 +131,9 @@ describe("checks in the full playground", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "run checks" }));
     await waitFor(() =>
-      expect(runner.runChecks).toHaveBeenCalledWith({ main: "nop", extras: [] }, SHARED, { "input.txt": "7\n" }),
+      expect(runner.runChecks).toHaveBeenCalledWith({ main: "nop", extras: [] }, SHARED, {
+        "input.txt": new TextEncoder().encode("7\n"),
+      }),
     );
   });
 
@@ -157,7 +159,8 @@ describe("checks in the full playground", () => {
     try {
       pickFirstRecent();
       expect(confirm).toHaveBeenCalledWith(
-        "Load this program? It removes your check. Checks are not saved anywhere, so you cannot get them back.",
+        "Load this program? It removes your check. Checks are not saved anywhere, so you cannot get them back. " +
+          "Press OK to load it, or Cancel to keep your check.",
       );
       expect(ref.current?.getChecks()).toEqual(SHARED);
       confirm.mockReturnValue(true);

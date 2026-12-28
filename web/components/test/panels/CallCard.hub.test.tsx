@@ -209,6 +209,36 @@ describe("the call card on the hub", () => {
     }
   });
 
+  it("takes only itself down when it cannot be drawn", async () => {
+    const m = await mounted();
+    await m.load();
+    await m.stepTo(14);
+    const state = m.hub();
+    cleanup();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = () => {
+      throw new Error("no line");
+    };
+    render(
+      <ConsolePanel
+        stdout="Enter two integers: "
+        stderr=""
+        call={<CallCard {...state} lineLabel={broken} />}
+        blocked={false}
+        exitCode={null}
+        vfsFiles={[]}
+        pushStdin={() => {}}
+        closeStdin={() => {}}
+        uploadVfsFile={() => {}}
+        clearConsole={() => {}}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("the call card view hit an error");
+    expect(screen.getByText("Enter two integers:")).toBeTruthy();
+    expect(screen.getByRole("textbox")).toBeTruthy();
+    spy.mockRestore();
+  });
+
   it("is hidden while a run goes", async () => {
     const m = await mounted();
     await m.load();

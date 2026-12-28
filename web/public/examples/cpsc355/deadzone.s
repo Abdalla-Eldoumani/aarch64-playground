@@ -7,7 +7,7 @@
 //
 // how to play: any key past the title, w/s picks a menu item, enter starts.
 // wasd moves and the gun aims itself; space bombs, f freezes, 1/2/3 take an
-// upgrade, p pauses, q quits, r restarts.  Scores persist in data/deadzone.sav.
+// upgrade, p pauses, q quits, r restarts.  Scores persist in deadzone.sav.
 
 // game_state stays in w19 for the whole run. player_died skips the x19
 // restore so the game-over state survives the return, and both collision

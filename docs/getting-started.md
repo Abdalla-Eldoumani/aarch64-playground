@@ -94,6 +94,30 @@ onward. The program still gets `./program` as `argv[0]`, the way Linux runs
 it, so `argc` is 1 when the box is empty. The box remembers what you typed for
 each program.
 
+## Get an earlier program back
+
+What you type is saved in your browser as you go. When something takes the
+place of the program you have open (an example, a link, a dropped or imported
+file, another recent program), the playground first puts yours in the
+**recent...** menu: `main.asm`, every file beside it, and the args. Pick it
+there to have all of it back. Removing a file puts the program there too, with
+the file still in it.
+
+The menu names each program by the first comment line of its `main.asm`, so
+start your programs with one. A program that something replaced stays there
+however many you open after it, as long as the browser has room. Beside those
+the menu holds ten more: the versions you assembled since, and examples you
+left as they were. **clear history** empties it, and asks first when it holds
+a program that something replaced.
+
+A browser gives a site a few megabytes, room for hundreds of programs. When
+that is full, the menu drops one program at a time without asking: first copies,
+then versions and unchanged examples, then your older tries of an example you
+changed again since, then your oldest program. The one it listed last stays.
+When there is no room even so, the playground asks before it replaces
+what you have open. A notice says when the program on screen is not saved:
+export it to keep it.
+
 ## Share a program
 
 Press **share**. The dialog shows a link with the whole program compressed
@@ -103,8 +127,9 @@ alone. Opening the link loads the program into the editor, with any checks in
 the **checks** tab, and nothing is sent to a server.
 
 When a program misbehaves and you want help, press **diagnostic bundle**. It
-shows a report of the program, its input and output, and the registers, stack,
-and memory, and copies it or a link that reopens the program.
+shows a report of the program, its input and output, the registers, stack, and
+memory, and the files you put there or this run wrote, and copies it or a link
+that reopens the program. A file an earlier run left there is not in it.
 
 ## Other tools in the playground
 
@@ -114,6 +139,10 @@ and memory, and copies it or a link that reopens the program.
   `./program`) and a small `gdb`. The terminal keeps the keyboard while it has
   focus, so press `Ctrl+M`, then `Tab`, to move out of it. See
   [terminal.md](terminal.md).
+- **upload file** in the **console** tab adds a file your program can open, byte
+  for byte as it was. A file your program writes is listed there too, and its
+  later runs find it, until you remove it with `rm` in the terminal.
+  [terminal.md](terminal.md#filesystem) says which files stay.
 - The **watches** tab evaluates expressions such as `x0`, `*x0`, and
   `[fp, score1_s]` each time the program stops. A `.data` label takes an
   index when a `.byte`, `.hword`, `.word`, or `.dword` line
@@ -126,14 +155,22 @@ and memory, and copies it or a link that reopens the program.
   signed and unsigned, and as an IEEE-754 float at 32 or 64 bits. Click a bit
   to flip it.
 - The **saves** tab stores the machine under a name, and bookmarks that
-  survive a reload.
+  survive a reload. A save also holds the code the program was built from, with
+  its files, args, breakpoints, checks, and console output. Loading one while the
+  editor holds other code brings all of that back, and code of yours that
+  was there goes to the **recent** list. A save of a program that `gcc` built in
+  the terminal holds the code in the editor at that moment instead, and the
+  program comes back beside it.
+  After either is loaded, the files programs wrote stay as they are until the
+  next assemble, except those you remove with `rm`.
 - The **checks** tab holds test cases for your program. A check gives the
   program stdin and args and says what it should print, and optionally the
   exit code it should end with. The program reads that stdin as if from a
   file, so a read past its end sees end of input instead of waiting, as
   `./program < file` would. **run checks** runs every check on a separate
   machine, so the program you are debugging stays where it was. Each check's
-  run can open the files in the playground's virtual filesystem, and it stops
+  run can open the files you uploaded or made in the terminal and an
+  example's own files, not the ones a program wrote, and it stops
   as unfinished after 5,000,000 steps. A check with the wrong output shows
   the first line where it differs. Spaces or tabs at the end of a line and
   newlines at the end of the output do not fail a check, but the result says
@@ -144,8 +181,8 @@ and memory, and copies it or a link that reopens the program.
   program loses them; only a share link carries them. Reloading a tab opened
   from a share link brings back the checks the link was sent with. Loading an
   example, a recent program, a bookmark, or a tutorial asks first. Opening a
-  link in the same tab, or going back to one, replaces the program, its
-  unsaved edits, and its checks without asking.
+  link in the same tab, going back to one, or loading a save asks only before
+  it removes checks you wrote.
 - The **+** beside the file tab adds more source files. They are assembled
   together with `main.asm`.
 - The register panel switches between the integer (`x`), floating-point (`d`),
@@ -191,11 +228,14 @@ and memory, and copies it or a link that reopens the program.
 - **Practice**: a coding exercise gives you a starter program and a **check**
   button. Check runs your program on the visible input and on hidden ones and
   compares the output; it never looks at a stored answer, so any correct
-  approach passes. A frame drawing pauses a program inside one function and
-  asks for its frame: the size, each named slot's offset from `fp`, and where the
-  saved `fp` and `lr` sit. Check runs the program to the pause and marks each
-  field. Your progress and answers stay in this browser; the **progress** row
-  exports them to a file and imports them on another device.
+  approach passes. It also checks that the functions you write keep their
+  caller's frame and registers, and names the function and the line when one
+  does not. An exercise you have solved stays solved. A frame drawing pauses
+  a program inside one function and asks for its frame: the size, each named
+  slot's offset from `fp`, and where the saved `fp` and `lr` sit. Check runs
+  the program to the pause and marks each field. Your progress and answers
+  stay in this browser; the **progress** row exports them to a file and
+  imports them on another device.
 - **Reference**: the list starts with the instructions the course uses, and
   a button above it shows all of them. Type a mnemonic or plain words in the
   box (`/` jumps to it): `multiply`, `load a byte`, and `x * y` all work, and

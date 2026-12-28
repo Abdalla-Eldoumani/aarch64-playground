@@ -113,6 +113,15 @@ describe("Select", () => {
     expect(onSelect).toHaveBeenCalledWith("charlie");
   });
 
+  it("takes the focus when a press opens it, which Safari leaves elsewhere, so its keys work", () => {
+    renderSelect();
+    const focus = vi.spyOn(trigger(), "focus");
+    fireEvent.click(trigger());
+    expect(document.activeElement).toBe(trigger());
+    // A button half out of its pane would pull the pane along.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
   it("closes on Escape without selecting", () => {
     const onSelect = renderSelect();
     fireEvent.click(trigger());
@@ -140,6 +149,15 @@ describe("Select", () => {
       .getAllByRole("option")
       .find((option) => option.getAttribute("aria-selected") === "true");
     expect(selected?.textContent).toBe("bravo row");
+  });
+
+  // A blur as wide as the screen takes WebKit seconds to draw the first time
+  // on a computer without a graphics card, and jsdom draws nothing.
+  it("has no shadow as a sheet on a touch screen", () => {
+    renderSelect();
+    fireEvent.click(trigger());
+    const onTouch = [...screen.getByRole("listbox").classList].filter((name) => name.includes("pointer:coarse") && name.includes("shadow"));
+    expect(onTouch).toEqual(["[@media(pointer:coarse)]:[box-shadow:none]"]);
   });
 
   it("lets triggerLabel override the collapsed text without touching the listbox", () => {

@@ -7,9 +7,11 @@ sdiv_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 11 "programs/86_div_edges.c" 1
 	sdiv w0, w0, w1
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -21,9 +23,11 @@ udiv_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 18 "programs/86_div_edges.c" 1
 	udiv w0, w0, w1
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -35,9 +39,11 @@ sdiv_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 25 "programs/86_div_edges.c" 1
 	sdiv x0, x0, x1
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -49,9 +55,11 @@ udiv_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 32 "programs/86_div_edges.c" 1
 	udiv x0, x0, x1
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -63,10 +71,12 @@ srem_w:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 40 "programs/86_div_edges.c" 1
 	sdiv w2, w0, w1
 	msub w0, w2, w1, w0
 // 0 "" 2
+#NO_APP
 	str	w2, [sp, 28]
 	str	w0, [sp, 24]
 	ldr	w0, [sp, 24]
@@ -79,10 +89,12 @@ srem_x:
 	str	x1, [sp]
 	ldr	x0, [sp, 8]
 	ldr	x1, [sp]
+#APP
 // 49 "programs/86_div_edges.c" 1
 	sdiv x2, x0, x1
 	msub x0, x2, x1, x0
 // 0 "" 2
+#NO_APP
 	str	x2, [sp, 24]
 	str	x0, [sp, 16]
 	ldr	x0, [sp, 16]
@@ -95,10 +107,12 @@ sdiv_w_seen_as_x:
 	str	w1, [sp, 8]
 	ldr	w0, [sp, 12]
 	ldr	w1, [sp, 8]
+#APP
 // 60 "programs/86_div_edges.c" 1
 	mov x2, -1
 	sdiv w2, w0, w1
 // 0 "" 2
+#NO_APP
 	str	x2, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32

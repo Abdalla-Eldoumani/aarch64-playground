@@ -62,6 +62,7 @@ main:
 	ldr	d31, [x20, x22, lsl 3]
 	mov	w2, w19
 	ldr	d30, [x20, w19, sxtw 3]
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fadd d29, d31, d30
 // 0 "" 2
@@ -77,12 +78,14 @@ main:
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fnmul d25, d31, d30
 // 0 "" 2
+#NO_APP
 	fmov	x6, d26
 	fmov	x7, d25
 	fmov	x5, d27
 	fmov	x4, d28
 	fmov	x3, d29
 	mov	w1, w21
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmax d24, d31, d30
 // 0 "" 2
@@ -92,11 +95,14 @@ main:
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmaxnm d22, d31, d30
 // 0 "" 2
+#NO_APP
 	mov	x0, x23
 	add	w19, w19, 1
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fminnm d31, d31, d30
 // 0 "" 2
+#NO_APP
 	stp	d24, d23, [sp]
 	stp	d22, d31, [sp, 16]
 	bl	printf
@@ -122,6 +128,7 @@ main:
 	ldr	d30, [x20, w0, sxtw 3]
 	ldrb	w0, [x19, -1]
 	ldr	d29, [x20, w0, sxtw 3]
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fmadd d28, d31, d30, d29
 // 0 "" 2
@@ -131,11 +138,14 @@ main:
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fnmadd d26, d31, d30, d29
 // 0 "" 2
+#NO_APP
 	fmov	x3, d27
 	fmov	x4, d26
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fnmsub d31, d31, d30, d29
 // 0 "" 2
+#NO_APP
 	fmov	x2, d28
 	fmov	x5, d31
 	mov	x0, x23
@@ -151,9 +161,11 @@ main:
 	.p2align 5,,15
 .L6:
 	ldr	d31, [x20, w19, sxtw 3]
+#APP
 // 20 "programs/97_nan_zero_subnormal.c" 1
 	fsqrt d28, d31
 // 0 "" 2
+#NO_APP
 	fmov	x2, d28
 	mov	w1, w19
 	mov	x0, x21

@@ -4,6 +4,7 @@
 //! `[base, offset]` address grammar of the loads and stores.
 
 use super::*;
+use crate::registers::one_case_eq;
 
 // ---------------------------------------------------------------------------
 // operand parsing helpers
@@ -20,7 +21,7 @@ pub(super) fn split_mnemonic(line: &str) -> (&str, &str) {
     }
 }
 
-pub(super) fn split_operands(s: &str) -> Vec<&str> {
+pub(crate) fn split_operands(s: &str) -> Vec<&str> {
     // split on commas but keep bracket groups together. A brace group is
     // one operand too: TBL's register list holds commas of its own.
     let mut result = Vec::new();
@@ -48,21 +49,50 @@ pub(super) fn split_operands(s: &str) -> Vec<&str> {
         }
         i += 1;
     }
+    // What follows the last comma is an operand even when it is empty, so
+    // `ret x1,` has one too many.
     let last = s[start..].trim();
-    if !last.is_empty() {
+    if !last.is_empty() || start > 0 {
         result.push(last);
     }
     result
 }
 
+/// Whether an operand as written names the stack pointer. Needed wherever
+/// index 31's meaning depends on the chosen encoding, since parse_register
+/// cannot carry the distinction.
+pub(super) fn is_sp_name(operand: &str) -> bool {
+    let t = operand.trim();
+    one_case_eq(t, "sp") || one_case_eq(t, "wsp")
+}
+
+/// A register as nearly every line writes one, `x19` or `w9`: its number and
+/// whether it is an x. Read in place, since a program has thousands of them.
+pub(crate) fn plain_register(op: &str) -> Option<(u8, bool)> {
+    let (x, digits) = match op.as_bytes() {
+        [b'x', digits @ ..] => (true, digits),
+        [b'w', digits @ ..] => (false, digits),
+        _ => return None,
+    };
+    let number = match digits {
+        [one @ b'0'..=b'9'] => one - b'0',
+        [ten @ b'1'..=b'3', one @ b'0'..=b'9'] => (ten - b'0') * 10 + one - b'0',
+        _ => return None,
+    };
+    (number <= 30).then_some((number, x))
+}
+
 pub(super) fn parse_register(s: &str, line_num: usize) -> Result<(u8, bool), EmuError> {
     let original = s.trim();
-    let s = original.to_uppercase();
+    if let Some(plain) = plain_register(original) {
+        return Ok(plain);
+    }
     // sp/xzr/wzr/fp/lr come from the shared alias table in registers.rs so
     // the encoder and the operand recognizers cannot disagree about the set.
-    if let Some((num, sf)) = reg_alias(&s) {
+    if let Some((num, sf)) = reg_alias(original) {
         return Ok((num, sf));
     }
+    let s = original.to_uppercase();
     let (prefix, sf) = if let Some(rest) = s.strip_prefix('X') {
         (rest, true)
     } else if let Some(rest) = s.strip_prefix('W') {
@@ -75,17 +105,38 @@ pub(super) fn parse_register(s: &str, line_num: usize) -> Result<(u8, bool), Emu
     };
     let num: u8 = prefix
         .parse()
-        .map_err(|_| asm_error(line_num, &format!("invalid register: {s}")))?;
+        .map_err(|_| asm_error(line_num, &format!("expected a register here, got `{original}`")))?;
     if num > 30 {
         return asm_err(
             line_num,
             &format!(
-                "`{s}` is not a register: the general-purpose registers are x0 through \
+                "`{original}` is not a register: the general-purpose registers are x0 through \
                  x30 (or w0 through w30), plus xzr/wzr and sp"
             ),
         );
     }
     Ok((num, sf))
+}
+
+/// Whether a word names a register there is.
+pub(crate) fn is_register(word: &str) -> bool {
+    parse_register(word, 0).is_ok() || super::fp::parse_fp_register(word, 0).is_ok()
+}
+
+/// Whether a character is one of `set`. One type for every set: each type of
+/// pattern brings its own copy of every search it is used with.
+pub(crate) fn any_of(set: &'static str) -> impl Fn(char) -> bool + Copy {
+    move |c| set.contains(c)
+}
+
+/// Whether a list with a blank between its names has `name`.
+pub(crate) fn listed(names: &str, name: &str) -> bool {
+    names.as_bytes().split(|b| *b == b' ').any(|known| known == name.as_bytes())
+}
+
+/// Whether an operand is a number or a character rather than a name.
+pub(super) fn is_immediate(op: &str) -> bool {
+    op.trim_start().starts_with(|c: char| c.is_ascii_digit() || matches!(c, '#' | '-' | '\''))
 }
 
 pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError> {
@@ -107,8 +158,7 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
                 asm_error(
                     line_num,
                     &format!(
-                        "`{s}` is not a valid hex number: hex literals are 0x followed \
-                         by hex digits"
+                        "`{s}` is not a number: after 0x go the digits 0 to 9 and a to f, 16 of them at most"
                     ),
                 )
             })?
@@ -120,8 +170,7 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
                 asm_error(
                     line_num,
                     &format!(
-                        "`{s}` is not a valid binary number: binary literals are 0b \
-                         followed by 0s and 1s"
+                        "`{s}` is not a number: after 0b go only 0 and 1, 64 of them at most"
                     ),
                 )
             })?
@@ -137,8 +186,7 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
                 asm_error(
                     line_num,
                     &format!(
-                        "`{s}` is not a number the assembler can read here: write \
-                         decimal as 42, hex as 0x2a, binary as 0b101010, and a \
+                        "`{s}` is not a number the assembler can read: write it as 42, as 0x2a in hex, or a \
                          character as 'a'"
                     ),
                 )
@@ -156,17 +204,17 @@ pub(super) fn parse_immediate(s: &str, line_num: usize) -> Result<i64, EmuError>
 fn parse_char_body(body: &str, line_num: usize) -> Result<i64, EmuError> {
     use crate::frontend::lexer::{control_escape, CHAR_ESCAPE_TOO_LONG};
     match body.as_bytes() {
-        [] => Err(asm_error(line_num, "empty char literal")),
-        [b'\\'] => Err(asm_error(line_num, "dangling backslash in char literal")),
+        [] => Err(asm_error(line_num, "there is no character between the two single quotes")),
+        [b'\\'] => Err(asm_error(line_num, "a `\\` in single quotes needs a letter after it, as in `'\\n'`")),
         [b'\\', letter] => Ok(i64::from(control_escape(*letter))),
         [b'\\', ..] => Err(asm_error(line_num, CHAR_ESCAPE_TOO_LONG)),
         [byte] => Ok(i64::from(*byte)),
-        _ => Err(asm_error(line_num, "char literal must be one character")),
+        _ => Err(asm_error(line_num, "single quotes hold one character")),
     }
 }
 
 pub(super) fn parse_condition(s: &str, line_num: usize) -> Result<u8, EmuError> {
-    match condition_bits(&s.trim().to_uppercase()) {
+    match condition_bits(s.trim()) {
         Some(bits) => Ok(bits),
         None => asm_err(
             line_num,
@@ -199,19 +247,24 @@ fn condition_code_list() -> String {
 
 /// The condition operand of the instructions GAS lets carry `nv`.
 /// `CONDITIONS` leaves NV out because GAS refuses the dotless `bnv` and
-/// the cset family, but `ccmp`, `ccmn` and `fcsel` all take it, and
-/// the hardware runs condition 1111 as always, exactly like AL.
+/// the cset family, but `ccmp`, `ccmn`, `fcsel` and the four conditional
+/// selects all take it, and the hardware runs condition 1111 as always,
+/// exactly like AL.
 pub(super) fn parse_condition_allowing_nv(s: &str, line_num: usize) -> Result<u8, EmuError> {
-    if s.trim().eq_ignore_ascii_case("NV") {
+    if one_case_eq(s.trim(), "NV") {
         return Ok(0b1111);
     }
     parse_condition(s, line_num)
 }
 
-/// Look an uppercase condition spelling up in the shared table.
+pub(crate) fn is_condition(op: &str) -> bool {
+    parse_condition_allowing_nv(op, 0).is_ok()
+}
+
+/// Look a condition spelling up in the shared table.
 fn condition_bits(name: &str) -> Option<u8> {
     CONDITIONS.iter().find_map(|(primary, aliases, bits)| {
-        (*primary == name || aliases.contains(&name)).then_some(*bits)
+        std::iter::once(primary).chain(*aliases).any(|spelling| one_case_eq(name, spelling)).then_some(*bits)
     })
 }
 
@@ -219,7 +272,7 @@ fn condition_bits(name: &str) -> Option<u8> {
 /// uppercase), or None for anything else. The bare form matches only when
 /// the whole tail is a condition spelling, so `BL`, `BLR` and `BIC` never
 /// strip to one. GAS takes `b.nv` (it branches, like `b.al`) but refuses
-/// the dotless `bnv`, so NV is accepted on the dotted form only.
+/// `bnv` and `bal`, so both conditions need the dot.
 pub(super) fn bcond_condition(mn: &str) -> Option<u8> {
     if let Some(tail) = mn.strip_prefix("B.") {
         if tail == "NV" {
@@ -227,7 +280,37 @@ pub(super) fn bcond_condition(mn: &str) -> Option<u8> {
         }
         return condition_bits(tail);
     }
-    condition_bits(mn.strip_prefix('B')?)
+    condition_bits(mn.strip_prefix('B').filter(|cc| *cc != "AL")?)
+}
+
+/// Split a shift or an extend operand into its keyword and its amount. GNU
+/// as takes the letters it opens with as the keyword, so `lsl2` and
+/// `uxtw(1)` carry one too.
+pub(crate) fn split_keyword(op: &str) -> (&str, &str) {
+    let op = op.trim();
+    let end = op.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(op.len());
+    let (word, amount) = op.split_at(end);
+    (word, amount.trim())
+}
+
+/// The shifts, in `shift` field order.
+const SHIFT_KEYWORDS: [&str; 4] = ["LSL", "LSR", "ASR", "ROR"];
+
+/// The `shift` field of a shift keyword.
+pub(super) fn shift_field(word: &str) -> Option<u32> {
+    SHIFT_KEYWORDS.iter().position(|keyword| one_case_eq(word, keyword)).map(|at| at as u32)
+}
+
+/// Which bits a register of `bits` has.
+fn shift_range(amount: i64, bits: u8) -> String {
+    let kind = if bits == 64 { "an x" } else { "a w" };
+    format!("`{amount}` is too far: the bits of {kind} register go from 0 to {}", bits - 1)
+}
+
+/// The refusal of `lsl w0, w0, 40` and its kind.
+pub(super) fn shift_too_far(amount: i64, bits: u8, ln: usize) -> EmuError {
+    let words = format!("immediate value out of range 0 to {} at operand 3 -- {ECHO}", bits - 1);
+    asm_error(ln, &format!("{words}\n{}", shift_range(amount, bits)))
 }
 
 /// Parse a trailing shift-modifier operand: `lsl #3`, or the course
@@ -239,34 +322,19 @@ pub(super) fn parse_shift_modifier(
     allow_ror: bool,
     ln: usize,
 ) -> Result<(u32, u8), EmuError> {
-    let t = op.trim();
-    let upper = t.to_uppercase();
-    let (shift_bits, rest) = if let Some(r) = upper.strip_prefix("LSL") {
-        (0b00u32, r)
-    } else if let Some(r) = upper.strip_prefix("LSR") {
-        (0b01, r)
-    } else if let Some(r) = upper.strip_prefix("ASR") {
-        (0b10, r)
-    } else if let Some(r) = upper.strip_prefix("ROR") {
-        if !allow_ror {
-            return asm_err(ln, "ROR is not a valid shift for ADD/SUB/CMP/CMN");
-        }
-        (0b11, r)
-    } else {
+    let (word, amount) = split_keyword(op);
+    let Some(shift_bits) = shift_field(word) else {
         return asm_err(
             ln,
-            &format!("expected a shift modifier like `lsl #3` as the last operand, got `{t}`"),
+            &format!("expected a shift modifier like `lsl #3` as the last operand, got `{}`", op.trim()),
         );
     };
-    let amt = parse_immediate(rest.trim(), ln)?;
+    if shift_bits == 0b11 && !allow_ror {
+        return asm_err(ln, "ROR is not a valid shift for ADD/SUB/CMP/CMN");
+    }
+    let amt = parse_immediate(amount, ln)?;
     if !(0..reg_size as i64).contains(&amt) {
-        return asm_err(
-            ln,
-            &format!(
-                "shift amount {amt} is out of range for a {reg_size}-bit register (valid: 0-{})",
-                reg_size - 1
-            ),
-        );
+        return asm_err(ln, &shift_range(amt, reg_size));
     }
     Ok((shift_bits, amt as u8))
 }
@@ -295,17 +363,9 @@ const EXTEND_KEYWORDS: [(&str, u32); 8] = [
 /// sxtw` to the same word as the `w2` spelling, so refusing it would
 /// reject source the course toolchain accepts.
 pub(super) fn parse_extend_modifier(op: &str) -> Option<(u32, &str)> {
-    let t = op.trim();
-    let upper = t.to_ascii_uppercase();
-    for (keyword, option) in EXTEND_KEYWORDS {
-        let Some(rest) = upper.strip_prefix(keyword) else {
-            continue;
-        };
-        if rest.is_empty() || rest.starts_with([' ', '\t', '#']) {
-            return Some((option, &t[keyword.len()..]));
-        }
-    }
-    None
+    let (word, amount) = split_keyword(op);
+    let (_, option) = EXTEND_KEYWORDS.iter().find(|(keyword, _)| one_case_eq(word, keyword))?;
+    Some((*option, amount))
 }
 
 #[derive(Debug)]
@@ -340,24 +400,21 @@ pub(super) enum AddressingMode {
     },
 }
 
-fn looks_like_register(s: &str) -> bool {
+pub(super) fn looks_like_register(s: &str) -> bool {
     let s = s.trim();
     if s.is_empty() {
         return false;
     }
-    let lower = s.to_ascii_lowercase();
-    if reg_alias(&lower).is_some() {
+    if plain_register(s).is_some() || reg_alias(s).is_some() {
         return true;
     }
+    let lower = s.to_ascii_lowercase();
     // Looser than `parse_register` on purpose: an out-of-range `x99` or a
     // SIMD&FP name like `q0` must still read as a register, so it reaches
     // `parse_register` for the real complaint instead of being taken for
     // an immediate offset.
     for prefix in ["x", "w", "b", "h", "s", "d", "q", "v"] {
         if let Some(rest) = lower.strip_prefix(prefix) {
-            if rest == "zr" {
-                return true;
-            }
             if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
                 return true;
             }
@@ -511,7 +568,7 @@ fn parse_reg_offset(src: &str, parts: &[Seg], ln: usize) -> Result<AddressingMod
         if !rm_is_x {
             return asm_err(
                 ln,
-                "a W index register needs an extend keyword: write [Xn, Wm, uxtw] or [Xn, Wm, sxtw]",
+                "a w index is widened with sxtw, or with uxtw when it is never below 0, as in `[x1, w2, sxtw 2]`",
             );
         }
         return Ok(AddressingMode::RegOffset {
@@ -521,39 +578,37 @@ fn parse_reg_offset(src: &str, parts: &[Seg], ln: usize) -> Result<AddressingMod
             shift_amount: None,
         });
     }
-    // The keyword is taken off the raw text rather than off the first
-    // token: `split_extend_keyword` reads it as everything up to the
-    // first whitespace, punctuation included, so `lsl,` is one bad
-    // keyword and is reported as one. Slicing at the token boundary
-    // instead would rename that complaint.
     let modifier = parts[2].text(src).trim();
-    let (keyword, shift_str) = split_extend_keyword(modifier);
-    let keyword_lower = keyword.to_ascii_lowercase();
-    let Some((_, option, needs_x)) = LDST_EXTENDS
-        .iter()
-        .find(|(kw, _, _)| *kw == keyword_lower.as_str())
+    let (keyword, shift_str) = split_keyword(modifier);
+    let Some(&(keyword, option, needs_x)) =
+        LDST_EXTENDS.iter().find(|(name, _, _)| one_case_eq(keyword, name))
     else {
-        return asm_err(ln, &format!("bad extend/shift keyword: {keyword}"));
+        return asm_err(
+            ln,
+            &format!(
+                "`{modifier}` is too much for an address: it takes a register and at most one index, as in \
+                 `[x1, x2, lsl 3]`"
+            ),
+        );
     };
-    let (option, needs_x) = (*option, *needs_x);
     // UXTX is the architecture's name for option 011, but GNU as takes
     // only the LSL spelling of it in an address.
-    if keyword_lower == "uxtx" {
-        return asm_err(ln, "an address cannot use uxtx: write lsl, as in [x0, x1, lsl #3]");
+    if keyword == "uxtx" {
+        return asm_err(ln, "an address takes no uxtx, but lsl, as in `[x0, x1, lsl 3]`");
     }
     // Require the extend keyword to match the Rm width ARM-spec rules:
     // UXTW/SXTW only make sense with Wm; LSL/SXTX with Xm. The table's
     // third column is that rule.
     if !needs_x && rm_is_x {
-        return asm_err(ln, "UXTW/SXTW require a W index register");
+        return asm_err(ln, "sxtw and uxtw widen a w register, and this index is an x one, as in `[x1, x2, lsl 3]`");
     }
     if needs_x && !rm_is_x {
-        return asm_err(ln, "LSL/SXTX require an X index register");
+        return asm_err(ln, "a w index is widened with sxtw, or with uxtw when it is never below 0, as in `[x1, w2, sxtw 2]`");
     }
-    let shift_amount = if shift_str.trim().is_empty() {
+    let shift_amount = if shift_str.is_empty() {
         // An extend may leave its amount out; a shift may not.
         if option == 0b011 {
-            return asm_err(ln, "lsl needs its amount: write lsl #0, or the scale, as in lsl #3");
+            return asm_err(ln, "after `lsl` goes how far to shift, as in `lsl 3`");
         }
         None
     } else {
@@ -565,16 +620,6 @@ fn parse_reg_offset(src: &str, parts: &[Seg], ln: usize) -> Result<AddressingMod
         option,
         shift_amount,
     })
-}
-
-fn split_extend_keyword(s: &str) -> (&str, &str) {
-    // Keyword then optional `#imm`. The keyword is the first whitespace-
-    // delimited token; anything after is the shift amount.
-    let s = s.trim();
-    match s.find(|c: char| c.is_whitespace()) {
-        Some(p) => (&s[..p], &s[p..]),
-        None => (s, ""),
-    }
 }
 
 /// Parse a load/store address operand.
@@ -600,7 +645,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     if toks.last().is_some_and(|t| t.kind == TokKind::Bang) {
         let n = toks.len();
         if n < 3 || toks[0].kind != TokKind::LBracket || toks[n - 2].kind != TokKind::RBracket {
-            return asm_err(ln, "expected [Xn, #imm]!");
+            return asm_err(ln, "a `!` goes right after an address with its number inside: `[sp, -16]!` moves sp before the access, and `[sp], 16` after it");
         }
         let parts = comma_segments(&toks, toks[0].end, toks[n - 2].start, 2);
         let (rn, _) = parse_register(parts[0].text(s), ln)?;
@@ -617,10 +662,11 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     }
 
     if !toks.first().is_some_and(|t| t.kind == TokKind::LBracket) {
-        return asm_err(ln, "expected [ for addressing mode");
+        let goes_on = s.split(',').next().is_some_and(|first| first.trim().contains(char::is_whitespace));
+        return asm_err(ln, if goes_on { "unexpected tokens after expression" } else { "expected [ for addressing mode" });
     }
     let Some(close) = toks.iter().position(|t| t.kind == TokKind::RBracket) else {
-        return asm_err(ln, "invalid addressing mode");
+        return asm_err(ln, "the address is not closed: it goes as in `[sp, 16]`, `[sp, -16]!` or `[sp], 16`");
     };
     let (inner_lo, inner_hi) = (toks[0].end, toks[close].start);
 
@@ -630,7 +676,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
     if let Some(first_after) = toks.get(close + 1) {
         let (rn, _) = parse_register(s[inner_lo..inner_hi].trim(), ln)?;
         if first_after.kind != TokKind::Comma {
-            return asm_err(ln, "post-index needs a comma: [Xn], #imm");
+            return asm_err(ln, "a comma goes after the `]`, as in `[sp], 16`");
         }
         let from = first_after.end;
         let offset = parse_immediate(s[from..].trim(), ln)?;
@@ -656,10 +702,7 @@ pub(super) fn parse_addressing_mode(s: &str, ln: usize) -> Result<AddressingMode
         // A plain splitn DROPS anything past the second comma, so
         // `[x0, #8, #9]` encodes as `[x0, #8]` with no message.
         if parts.len() > 2 {
-            return asm_err(
-                ln,
-                "unexpected third operand in the address: the immediate form is [Xn, #imm]",
-            );
+            return asm_err(ln, "an address takes one number after its register, as in `[x1, 8]`");
         }
         let offset = parse_immediate(parts[1].text(s), ln)?;
         return Ok(AddressingMode::Immediate {
@@ -721,7 +764,7 @@ mod tests {
     fn char_literal_escape_is_one_letter_like_gas() {
         assert_eq!(assemble("MOV W0, '\\0'").unwrap(), assemble("MOV W0, #48").unwrap());
         assert_eq!(assemble("MOV W0, '\\v'").unwrap(), assemble("MOV W0, #0x76").unwrap());
-        rejects(assemble("MOV W0, '\\x41'"), "write any other code as a number");
+        rejects(assemble("MOV W0, '\\x41'"), "write any other character by its number");
     }
 
     #[test]
@@ -763,22 +806,20 @@ mod tests {
 
     #[test]
     fn a_register_number_past_the_file_names_the_register_file() {
-        // The web layer picks its register teaching block off this wording,
-        // so a reworded message there silently stops explaining itself.
         let labels: HashMap<String, u64> = HashMap::new();
         let msg = match encode_line("ldr x1, [x99, #8]", 0, &labels, 1) {
             Err(EmuError::AssemblyError { message, .. }) => message,
             other => panic!("expected an assembly error, got {other:?}"),
         };
-        assert!(msg.contains("is not a register"), "message was: {msg}");
-        assert!(msg.contains("x0 through x30"), "message was: {msg}");
+        assert!(msg.contains("There is no register called `x99`"), "message was: {msg}");
+        assert!(msg.contains("x0 to x30"), "message was: {msg}");
 
         let msg = match encode_line("fadd d0, d1, d99", 0, &labels, 1) {
             Err(EmuError::AssemblyError { message, .. }) => message,
             other => panic!("expected an assembly error, got {other:?}"),
         };
         assert!(
-            msg.contains("is not a floating-point register"),
+            msg.contains("There is no register called `d99`"),
             "message was: {msg}"
         );
     }
@@ -873,7 +914,7 @@ mod tests {
         // has to reach `parse_register` to be told it is out of range,
         // rather than being silently read as an immediate offset.
         assert!(looks_like_register("x99"));
-        rejects(parse_register("x99", 1), "`X99` is not a register");
+        rejects(parse_register("x99", 1), "`x99` is not a register");
         assert!(!looks_like_register("pc"));
         assert!(!looks_like_register("lsl"));
     }

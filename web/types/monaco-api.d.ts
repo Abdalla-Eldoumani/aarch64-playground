@@ -14,3 +14,5 @@ declare module "monaco-editor/platform/registry/common/platform" {
 declare module "monaco-editor/platform/theme/common/colorUtils" {
   export const Extensions: { ColorContribution: string };
 }
+// The suggestion list, loaded by its own path for its side effect.
+declare module "monaco-editor/editor/contrib/suggest/browser/suggestController";

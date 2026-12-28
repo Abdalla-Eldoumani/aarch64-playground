@@ -4,12 +4,13 @@
 // drops, or reorders a feature fails here instead of changing the editor, so a
 // new feature is either listed or left out by name.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const FEATURES = join(here, "../../../node_modules/monaco-editor/esm/vs/features");
+const MONACO = join(here, "../../../node_modules/monaco-editor/esm/vs");
+const FEATURES = join(MONACO, "features");
 const SUBJECT = join(here, "../../playground/monaco-features.ts");
 
 /** The files a monaco entry imports for their side effects, in order. */
@@ -34,6 +35,32 @@ function registerAllOrder(): string[] {
   );
 }
 
+const sources = new Map<string, string>();
+function sourceOf(file: string): string {
+  const source = sources.get(file) ?? readFileSync(file, "utf8");
+  sources.set(file, source);
+  return source;
+}
+
+/** The files that register an editor contribution, among all the given ones bring in. */
+function contributionsOf(entries: string[]): string[] {
+  const seen = new Set(entries);
+  for (const file of seen) {
+    for (const [, target] of sourceOf(file).matchAll(/^(?:import|export) (?:[^'";]*? from )?'(\.[^']+\.js)'/gm)) {
+      seen.add(normalize(join(dirname(file), target)));
+    }
+  }
+  return [...seen]
+    .filter((file) => sourceOf(file).includes("registerEditorContribution("))
+    .map((file) => relative(MONACO, file).replaceAll("\\", "/"));
+}
+
+// Worked out here and not in the test: reading monaco's files can take longer
+// on a busy machine than a test may.
+const LISTED = [...readFileSync(SUBJECT, "utf8").matchAll(/"monaco-editor\/([^"]+)"/g)].map((m) => join(MONACO, `${m[1]}.js`));
+const KEPT = contributionsOf(LISTED);
+const EVERY = contributionsOf([join(FEATURES, "register.all.js")]);
+
 // Features the editor leaves out on purpose, each with nothing in this app
 // that draws it. The editor never imports register.all, so a feature dropped
 // here is gone from the bundle, not just from the list.
@@ -49,5 +76,13 @@ describe("monaco feature list", () => {
     // A left-out name monaco no longer has would hide a typo in this list.
     for (const name of LEFT_OUT) expect(order).toContain(name);
     expect(listed).toEqual(order.filter((name) => !LEFT_OUT.includes(name)));
+  });
+
+  it("loses nothing with the left-out feature but that feature", () => {
+    // Leaving one out also drops whatever only it brings in. The suggestion
+    // list went that way, and no order or name above could show it.
+    expect(EVERY.filter((file) => !KEPT.includes(file))).toEqual([
+      "editor/contrib/inlineCompletions/browser/inlineCompletions.contribution.js",
+    ]);
   });
 });

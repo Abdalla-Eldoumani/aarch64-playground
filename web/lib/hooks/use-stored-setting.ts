@@ -41,8 +41,13 @@ export function subscribeStored(key: string, callback: (value: string | null) =>
 export function writeStored(key: string, value: string): boolean {
   if (typeof window === "undefined") return false;
   const saved = safeSetItem(key, value);
-  window.dispatchEvent(new StorageEvent(CHANGED_EVENT, { key, newValue: value }));
+  tellStored(key, value);
   return saved;
+}
+
+/** Says in this tab that `key` holds `value` now, for a write made some other way. */
+export function tellStored(key: string, value: string): void {
+  window.dispatchEvent(new StorageEvent(CHANGED_EVENT, { key, newValue: value }));
 }
 
 /**

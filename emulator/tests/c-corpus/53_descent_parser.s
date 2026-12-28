@@ -1,5 +1,19 @@
 	.arch armv8-a
 	.text
+	.local	pos
+	.comm	pos,8,8
+	.local	start
+	.comm	start,8,8
+	.local	fail
+	.comm	fail,8,8
+	.local	where
+	.comm	where,4,4
+	.local	depth
+	.comm	depth,4,4
+	.local	max_depth
+	.comm	max_depth,4,4
+	.local	buf
+	.comm	buf,16384,8
 	.align	2
 oops:
 	sub	sp, sp, #16
@@ -1121,26 +1135,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-pos:
-	.skip 8
-	.balign 8
-start:
-	.skip 8
-	.balign 8
-fail:
-	.skip 8
-	.balign 4
-where:
-	.skip 4
-	.balign 4
-depth:
-	.skip 4
-	.balign 4
-max_depth:
-	.skip 4
-	.balign 8
-buf:
-	.skip 16384

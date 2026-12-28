@@ -51,6 +51,7 @@ function props(over: Partial<EmbedLayoutProps> = {}): EmbedLayoutProps {
     onStepBack: vi.fn(),
     onRunUntil: vi.fn(),
     stopReason: null,
+    assembleSaid: null,
     onCheck: vi.fn(),
     runStatus: STATUS,
     hasOutput: false,
@@ -296,6 +297,9 @@ describe("EmbedLayout's step over, step out and run to cursor", () => {
     rerender(<EmbedLayout {...props({ stopReason: "reached line 43", error: "memory fault" })} />);
     expect(stopLine()).toEqual([line]);
     expect(line.textContent).toBe("");
+    rerender(<EmbedLayout {...props({ assembleSaid: "Line 3: the text after ;" })} />);
+    expect(stopLine()).toEqual([line]);
+    expect([line.textContent, line.className]).toEqual(["Line 3: the text after ;", "sr-only"]);
   });
 
   // A repeat comes from the hub with a no-break space flipped on its end,

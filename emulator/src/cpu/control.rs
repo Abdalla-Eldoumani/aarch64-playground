@@ -3,6 +3,7 @@
 //! changed registers and a halt.
 
 use super::*;
+use crate::snapshot::ProgramFacts;
 
 impl Cpu {
     /// Run until breakpoint, halt, error, or max_steps reached.
@@ -19,7 +20,7 @@ impl Cpu {
         let astray = self.frames.bad_return().step;
         let work_start = self.mem.host_work();
         let mut steps: u32 = 0;
-        let (mut reached, mut bad_return, mut worked) = (false, false, false);
+        let (mut reached, mut bad_return, mut handed_back) = (false, false, false);
 
         while steps < max_steps && !self.halted && !self.blocked {
             let pc = self.regs.read_pc();
@@ -56,14 +57,12 @@ impl Cpu {
             // `take_pending_sleep_ns`). Breaking on the OUTCOME rather
             // than on the pending flag means a runner that ignores the
             // pause still makes progress on the next call.
-            if matches!(result.outcome, StepOutcome::Sleeping(_)) {
-                break;
-            }
+            handed_back = matches!(result.outcome, StepOutcome::Sleeping(_));
             // One library call can walk megabytes in a single step, so a
             // step count alone does not bound how long this call holds the
             // host from reading Pause and Reset.
-            worked = self.mem.host_work().saturating_sub(work_start) >= MAX_HOST_WORK_PER_RUN;
-            if worked {
+            handed_back |= self.mem.host_work().saturating_sub(work_start) >= MAX_HOST_WORK_PER_RUN;
+            if handed_back {
                 break;
             }
         }
@@ -74,10 +73,11 @@ impl Cpu {
         let landed = reached && until.range.is_some() && self.breakpoints.contains(&pc);
         // Both backends drive a run as a series of max_steps chunks, and the
         // first-step resume exemption above would silently skip a breakpoint
-        // sitting exactly on a chunk boundary. If the budget (not a halt or
-        // a stall) ended this call while PC rests on a breakpoint, report the
-        // hit now, before the next chunk's first step would step past it.
-        let at_cap = (steps >= max_steps || worked) && !self.halted && !self.blocked && !reached && !bad_return;
+        // sitting exactly on a chunk boundary. If the budget or a sleep (not
+        // a halt or a stall) ended this call while PC rests on a breakpoint,
+        // report the hit now, before the next chunk's first step would step
+        // past it.
+        let at_cap = (steps >= max_steps || handed_back) && !self.halted && !self.blocked && !reached && !bad_return;
         Ok(RunResult {
             pc,
             halted: self.halted,
@@ -170,8 +170,8 @@ impl Cpu {
         self.blocked = false;
         self.exit_code = None;
         self.vfs.clear();
+        self.file_log = Default::default();
         self.open_files.clear();
-        self.next_fd = 3;
         self.rand_state = crate::hosted::libc::RandState::default();
         self.term = TermState::default();
         self.heap = crate::hosted::heap::HeapState::default();
@@ -203,6 +203,12 @@ impl Cpu {
     /// program is loaded. See the fall-through guard in `step`.
     pub fn text_end(&self) -> Option<u64> {
         self.text_end
+    }
+
+    /// Where the program's own last instruction was: after a jump out of the
+    /// program, the `ret` or `br` that made it.
+    pub fn last_program_pc(&self) -> u64 {
+        self.last_program_pc
     }
 
     /// Steps taken since the last load or reset, as the step ceiling counts
@@ -250,7 +256,6 @@ impl Cpu {
             stdin_closed: self.stdin_closed,
             vfs: self.vfs.clone(),
             open_files: self.open_files.clone(),
-            next_fd: self.next_fd,
             rand_state: self.rand_state,
             term: self.term,
             heap: self.heap.clone(),
@@ -264,22 +269,27 @@ impl Cpu {
             last_program_pc: self.last_program_pc,
             call: Some(self.last_call.clone()),
         };
-        self.snapshots.save_named(name, snap);
+        let program = ProgramFacts {
+            text_end: self.text_end,
+            symbols: self.symbols.clone(),
+            trampoline_base: self.trampoline_base,
+            trampoline_names: self.trampoline_names.clone(),
+            clobber_noted: self.clobber_noted,
+        };
+        self.snapshots.save_named(name, snap, program);
     }
 
-    /// Restore everything `snap` holds except registers, memory, the heap
-    /// and the call stack, which go back to the caller to apply the way
-    /// their form needs.
-    fn restore_from<R, M, H, F>(&mut self, snap: Snapshot<R, M, H, F>) -> (R, M, H, F) {
+    /// Restore everything `snap` holds except registers, memory, the heap,
+    /// the call stack and the virtual files, which go back to the caller to
+    /// apply the way their form needs.
+    fn restore_from<R, M, H, F, V>(&mut self, snap: Snapshot<R, M, H, F, V>) -> (R, M, H, F, V) {
         self.halted = snap.halted;
         self.blocked = snap.blocked;
         self.exit_code = snap.exit_code;
         self.stdin = snap.stdin;
         self.stdin_segments = snap.stdin_segments;
         self.stdin_closed = snap.stdin_closed;
-        self.vfs = snap.vfs;
         self.open_files = snap.open_files;
-        self.next_fd = snap.next_fd;
         self.rand_state = snap.rand_state;
         self.term = snap.term;
         self.strtok_save = snap.strtok_save;
@@ -298,16 +308,16 @@ impl Cpu {
         self.pending_sleep_ns = None;
         self.changed_regs.clear();
         self.changed_fprs.clear();
-        (snap.regs, snap.mem, snap.heap, snap.frames)
+        (snap.regs, snap.mem, snap.heap, snap.frames, snap.vfs)
     }
 
     /// Restore a previously saved state by name. Returns `true` when a
     /// save existed and was applied.
     pub fn load_state(&mut self, name: &str) -> bool {
-        let Some(snap) = self.snapshots.load_named(name) else {
+        let Some((snap, program)) = self.snapshots.load_named(name) else {
             return false;
         };
-        (self.regs, self.mem, self.heap, self.frames) = self.restore_from(snap);
+        (self.regs, self.mem, self.heap, self.frames, self.vfs) = self.restore_from(snap);
         // The ring still holds frames recorded AFTER this save was taken,
         // so every one of them lies in the restored machine's future:
         // stepping back into one would move the program FORWARD past the
@@ -319,6 +329,14 @@ impl Cpu {
         // step budget stays deliberately (see MAX_TOTAL_STEPS): clearing it
         // here would let a save/restore loop hop past the runaway wall.
         self.abort_message = None;
+        // Another program may have been loaded since the save.
+        ProgramFacts {
+            text_end: self.text_end,
+            symbols: self.symbols,
+            trampoline_base: self.trampoline_base,
+            trampoline_names: self.trampoline_names,
+            clobber_noted: self.clobber_noted,
+        } = program;
         true
     }
 
@@ -356,11 +374,12 @@ impl Cpu {
         // Bounded: each backward step refunds what its forward step charged,
         // and the ring holds at most its capacity.
         self.steps_total = snap.steps_total;
-        let (regs, mem, heap, frames) = self.restore_from(*snap);
+        let (regs, mem, heap, frames, files) = self.restore_from(*snap);
         self.regs.undo(regs);
         self.mem.undo(mem);
         self.heap.undo(heap);
         self.frames.undo(frames);
+        files.undo(&mut self.vfs);
         self.abort_message = None;
         if self.halted {
             match self.exit_code {

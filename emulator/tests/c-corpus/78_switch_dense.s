@@ -1,5 +1,7 @@
 	.arch armv8-a
 	.text
+	.local	vzero
+	.comm	vzero,4,4
 	.align	2
 mix:
 	sub	sp, sp, #16
@@ -2008,8 +2010,3 @@ main:
 	.text
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 4
-vzero:
-	.skip 4

@@ -23,6 +23,7 @@ use crate::errors::EmuError;
 use crate::registers::{reg_alias, Condition, CONDITIONS};
 
 mod operands;
+mod shapes;
 mod arith;
 mod bitwise;
 mod fp;
@@ -32,6 +33,7 @@ mod simd_float;
 mod load_store;
 mod branch;
 
+pub(crate) use operands::{any_of, is_condition, is_register, listed, plain_register, split_keyword, split_operands};
 use operands::*;
 use arith::*;
 use bitwise::*;
@@ -40,6 +42,8 @@ use simd::*;
 use simd_integer::*;
 use simd_float::*;
 use load_store::*;
+pub(crate) use shapes::{check_line, is_branch, is_modifier, Named};
+use shapes::NO_NAME;
 use branch::*;
 
 /// Assemble ARM64 source text into a vector of 32-bit instruction words.
@@ -96,22 +100,17 @@ pub fn assemble_expanded(source: &str) -> Result<Vec<u32>, EmuError> {
         }
         let (label, rest) = split_label(trimmed);
         if let Some(label) = label {
-            let name = label.to_lowercase();
+            let name = label.to_string();
             if name.is_empty() {
                 return asm_err(*line_num, "empty label");
             }
-            // GAS rejects a redefined label; a last-wins insert sends
-            // branches to whichever copy comes later.
-            if labels.contains_key(&name) {
-                return asm_err(
-                    *line_num,
-                    &format!(
-                        "label `{name}` is already defined. Give each label a \
-                         unique name (labels are file-wide, not per-function)"
-                    ),
-                );
+            // GAS rejects a redefined label, except at the same place; a
+            // last-wins insert sends branches to whichever copy comes later.
+            let at = instr_count * 4;
+            if labels.insert(name, at).is_some_and(|other| other != at) {
+                let first = lines.iter().find(|(_, line)| split_label(line.trim()).0 == Some(label));
+                return Err(defined_twice(*line_num, label, first.map_or(0, |(line, _)| *line)));
             }
-            labels.insert(name, instr_count * 4);
         }
         // A same-line `label: instr` still carries an instruction.
         if !rest.is_empty() {
@@ -181,14 +180,15 @@ fn preprocess(source: &str) -> Vec<(usize, String)> {
 
 /// Public entry point for encoding a single assembly line against an
 /// absolute-address symbol table. Used by the hosted pipeline (see
-/// `frontend::pipeline`) which walks `.text` instructions one at a time.
+/// `frontend::pipeline`) which walks `.text` instructions one at a time and
+/// has run `check_line` on each as it was written.
 pub fn encode_line_absolute(
     line: &str,
     pc: u64,
     labels: &HashMap<String, u64>,
     line_num: usize,
 ) -> Result<u32, EmuError> {
-    encode_line(line, pc, labels, line_num)
+    encode_checked(line, pc, labels, line_num)
 }
 
 /// Every mnemonic `encode_line`'s dispatch accepts, spelled the way the arms
@@ -206,17 +206,17 @@ pub const SUPPORTED_MNEMONICS: &[&str] = &[
     // arithmetic immediate / register
     "ADD", "ADDS", "SUB", "SUBS",
     // arithmetic with carry (register only)
-    "ADC", "ADCS", "SBC", "SBCS",
+    "ADC", "ADCS", "SBC", "SBCS", "NGC", "NGCS",
     // compare (aliases) and the conditional compares
     "CMP", "CMN", "CCMP", "CCMN",
     // logical
-    "AND", "ANDS", "ORR", "EOR", "BIC", "ORN", "EON", "MVN", "TST",
+    "AND", "ANDS", "ORR", "EOR", "BIC", "BICS", "ORN", "EON", "MVN", "TST",
     // shifts, rotate, and the funnel shift
-    "LSL", "LSR", "ASR", "ROR", "EXTR",
+    "LSL", "LSR", "ASR", "ROR", "LSLV", "LSRV", "ASRV", "RORV", "EXTR",
     // sign / zero extension
     "SXTB", "SXTH", "SXTW", "UXTB", "UXTH", "UXTW",
     // bitfield extract / insert
-    "UBFX", "SBFX", "BFI", "BFXIL", "UBFIZ", "SBFIZ",
+    "UBFX", "SBFX", "BFI", "BFC", "BFXIL", "UBFIZ", "SBFIZ",
     // bit and byte reversal, leading-bit counts
     "CLZ", "CLS", "RBIT", "REV", "REV16", "REV32",
     // multiply / divide
@@ -225,8 +225,9 @@ pub const SUPPORTED_MNEMONICS: &[&str] = &[
     "SMADDL", "SMSUBL", "UMADDL", "UMSUBL", "SMNEGL", "UMNEGL",
     // memory
     "LDR", "STR", "LDRB", "STRB", "LDRH", "STRH", "LDRSB", "LDRSH", "LDRSW",
-    // the unscaled spellings, and the no-allocate pairs (SIMD&FP registers only)
-    "LDUR", "STUR", "LDNP", "STNP",
+    // the unscaled spellings, and the no-allocate pairs
+    "LDUR", "STUR", "LDURB", "STURB", "LDURH", "STURH", "LDURSB", "LDURSH", "LDURSW",
+    "LDNP", "STNP",
     // floating-point
     "FADD", "FSUB", "FMUL", "FDIV", "FNMUL", "FMOV", "FNEG", "FABS", "FSQRT", "FCMP", "FCMPE",
     "FCCMP", "FCCMPE",
@@ -309,7 +310,7 @@ pub const SUPPORTED_MNEMONICS: &[&str] = &[
     "B.LT", "BLT",
     "B.GT", "BGT",
     "B.LE", "BLE",
-    "B.AL", "BAL",
+    "B.AL",
     "B.NV",
     // compare/test and branch
     "CBZ", "CBNZ", "TBZ", "TBNZ",
@@ -325,7 +326,43 @@ fn encode_line(
     labels: &HashMap<String, u64>,
     line_num: usize,
 ) -> Result<u32, EmuError> {
+    // No line of a bare program sets a number's name, so a name is a label.
+    let named = |op: &str| {
+        let is_name = op.starts_with(|c| is_word(c) && !c.is_ascii_digit()) && op.chars().all(is_word);
+        (is_name && !labels.contains_key(op)).then(|| Named::Unknown(op.to_string()))
+    };
+    check_line(line, &named, line_num)?;
+    encode_checked(line, pc, labels, line_num)
+}
+
+fn encode_checked(
+    line: &str,
+    pc: u64,
+    labels: &HashMap<String, u64>,
+    line_num: usize,
+) -> Result<u32, EmuError> {
     let (mnemonic, operands) = split_mnemonic(line);
+    encode_operands(mnemonic, operands, pc, labels, line_num).map_err(|mut e| {
+        // An encoder that has GAS's words leaves the line to be quoted here.
+        if let EmuError::AssemblyError { message, .. } = &mut e {
+            if message.contains(ECHO) {
+                *message = message.replacen(ECHO, &format!("`{}'", gas_echo(mnemonic, operands)), 1);
+            }
+        }
+        e
+    })
+}
+
+/// Where an encoder's refusal quotes the line back, as GAS does.
+const ECHO: &str = "`...'";
+
+fn encode_operands(
+    mnemonic: &str,
+    operands: &str,
+    pc: u64,
+    labels: &HashMap<String, u64>,
+    line_num: usize,
+) -> Result<u32, EmuError> {
     let mn = mnemonic.to_uppercase();
     let ops: Vec<&str> = if operands.is_empty() {
         vec![]
@@ -372,6 +409,8 @@ fn encode_line(
         "ADCS" => encode_carry(&ops, false, true, line_num),
         "SBC" => encode_carry(&ops, true, false, line_num),
         "SBCS" => encode_carry(&ops, true, true, line_num),
+        "NGC" => encode_ngc(&ops, false, line_num),
+        "NGCS" => encode_ngc(&ops, true, line_num),
 
         // -- compare (aliases) --
         "CMP" => encode_cmp(&ops, 1, line_num),
@@ -385,6 +424,7 @@ fn encode_line(
         "ORR" => encode_orr(&ops, line_num),
         "EOR" => encode_log_dispatch(&ops, 0b10, line_num),
         "BIC" => encode_bic(&ops, line_num),
+        "BICS" => encode_log_reg(&ops, 0b11, true, line_num),
         "ORN" => encode_log_reg(&ops, 0b01, true, line_num),
         "EON" => encode_log_reg(&ops, 0b10, true, line_num),
         "MVN" => encode_mvn(&ops, line_num),
@@ -395,6 +435,10 @@ fn encode_line(
         "LSR" => encode_shift(&ops, 1, line_num),
         "ASR" => encode_shift(&ops, 2, line_num),
         "ROR" => encode_ror(&ops, line_num),
+        "LSLV" => encode_shift_by_register(&ops, 0, line_num),
+        "LSRV" => encode_shift_by_register(&ops, 1, line_num),
+        "ASRV" => encode_shift_by_register(&ops, 2, line_num),
+        "RORV" => encode_shift_by_register(&ops, 3, line_num),
         "EXTR" => encode_extr(&ops, line_num),
 
         // -- sign / zero extension (SBFM / UBFM extract-and-extend aliases) --
@@ -409,6 +453,7 @@ fn encode_line(
         "UBFX" => encode_bitfield_alias(&ops, "UBFX", 0b10, BitfieldForm::Extract, line_num),
         "SBFX" => encode_bitfield_alias(&ops, "SBFX", 0b00, BitfieldForm::Extract, line_num),
         "BFI"  => encode_bitfield_alias(&ops, "BFI",  0b01, BitfieldForm::Insert,  line_num),
+        "BFC" => encode_bfc(&ops, line_num),
         "BFXIL" => encode_bitfield_alias(&ops, "BFXIL", 0b01, BitfieldForm::Extract, line_num),
         "UBFIZ" => encode_bitfield_alias(&ops, "UBFIZ", 0b10, BitfieldForm::Insert,  line_num),
         "SBFIZ" => encode_bitfield_alias(&ops, "SBFIZ", 0b00, BitfieldForm::Insert,  line_num),
@@ -428,14 +473,14 @@ fn encode_line(
         "MADD" => encode_mul_accumulate(&ops, false, line_num),
         "MSUB" => encode_mul_accumulate(&ops, true, line_num),
         "MNEG" => encode_mneg(&ops, line_num),
-        "SMULL" => encode_mul_wide(&ops, 0b001, true, 0, false, line_num),
-        "UMULL" => encode_mul_wide(&ops, 0b101, true, 0, false, line_num),
-        "SMULH" => encode_mul_wide(&ops, 0b010, false, 0, false, line_num),
-        "UMULH" => encode_mul_wide(&ops, 0b110, false, 0, false, line_num),
-        "SMADDL" => encode_mul_wide(&ops, 0b001, true, 0, true, line_num),
-        "SMSUBL" => encode_mul_wide(&ops, 0b001, true, 1, true, line_num),
-        "UMADDL" => encode_mul_wide(&ops, 0b101, true, 0, true, line_num),
-        "UMSUBL" => encode_mul_wide(&ops, 0b101, true, 1, true, line_num),
+        "SMULL" => encode_mul_wide(&ops, 0b001, 0, false, line_num),
+        "UMULL" => encode_mul_wide(&ops, 0b101, 0, false, line_num),
+        "SMULH" => encode_mul_wide(&ops, 0b010, 0, false, line_num),
+        "UMULH" => encode_mul_wide(&ops, 0b110, 0, false, line_num),
+        "SMADDL" => encode_mul_wide(&ops, 0b001, 0, true, line_num),
+        "SMSUBL" => encode_mul_wide(&ops, 0b001, 1, true, line_num),
+        "UMADDL" => encode_mul_wide(&ops, 0b101, 0, true, line_num),
+        "UMSUBL" => encode_mul_wide(&ops, 0b101, 1, true, line_num),
         "SMNEGL" => encode_mneg_wide(&ops, 0b001, line_num),
         "UMNEGL" => encode_mneg_wide(&ops, 0b101, line_num),
         "NEG" => encode_neg(&ops, false, line_num),
@@ -453,6 +498,13 @@ fn encode_line(
         "LDRSW" => encode_ldrs(&ops, 0b10, line_num),
         "LDUR" => encode_ldur_stur(&ops, 1, line_num),
         "STUR" => encode_ldur_stur(&ops, 0, line_num),
+        "LDURB" => encode_unscaled(&ops, 0b00, 0b01, line_num),
+        "STURB" => encode_unscaled(&ops, 0b00, 0b00, line_num),
+        "LDURH" => encode_unscaled(&ops, 0b01, 0b01, line_num),
+        "STURH" => encode_unscaled(&ops, 0b01, 0b00, line_num),
+        "LDURSB" => encode_unscaled(&ops, 0b00, 0b10, line_num),
+        "LDURSH" => encode_unscaled(&ops, 0b01, 0b10, line_num),
+        "LDURSW" => encode_unscaled(&ops, 0b10, 0b10, line_num),
 
         // -- floating-point --
         "FADD" => encode_fp_binary(&ops, "fadd", line_num),
@@ -592,34 +644,170 @@ fn encode_line(
     }
 }
 
-/// The tail every unknown-mnemonic complaint carries. A name the
-/// dispatch has no arm for is either a typo or an instruction the
-/// playground does not implement, and the student cannot tell which.
-const UNKNOWN_MNEMONIC_HINT: &str =
-    "check the spelling, or look it up in the instruction reference to see \
-     whether the playground implements it";
-
-/// GAS's complaint about a mnemonic it does not know. GAS lowercases the
-/// name and echoes the line with the spaces after its commas squeezed out;
-/// the first line repeats it exactly so it reads the same here as on the
-/// course servers. The nearest supported spellings are the web explainer's
-/// to add: the name table would cost the wasm about 2 KB compressed, and
-/// nothing else in it needs one.
+/// GAS's complaint about a mnemonic it does not know, then the playground's.
+/// GAS lowercases the name and echoes the line with the spaces after its
+/// commas squeezed out; the first line repeats it exactly so it reads the same
+/// here as on the course servers. A name the dispatch has no arm for is either
+/// a typo or an instruction the playground does not implement; `mistake` looks
+/// for the name a typo stands for.
 fn unknown_mnemonic(mnemonic: &str, operands: &str, ln: usize) -> EmuError {
     let echo = gas_echo(mnemonic, operands);
-    let mnemonic = mnemonic.to_ascii_lowercase();
-    asm_error(ln, &format!("unknown mnemonic `{mnemonic}' -- `{echo}'\n{UNKNOWN_MNEMONIC_HINT}"))
+    // GAS reads the name up to the first mark: `printf(x0)` is a `printf`.
+    let name = gas_name(mnemonic);
+    let end = mnemonic.find(|c: char| !(is_word(c) || matches!(c, ':' | '-')));
+    let (mut word, mark) = mnemonic.split_at(end.unwrap_or(mnemonic.len()));
+    let mut words = format!("unknown mnemonic `{name}' -- `{echo}'\n");
+    let advice = if mark == "," && is_mnemonic(&name) {
+        words = format!("unexpected comma after the mnemonic name `{name}' -- `{echo}'\n");
+        "no comma goes after the instruction's name".to_string()
+    } else if operands.starts_with("==") {
+        words.clear(); // `COUNT == 8`, which GAS takes
+        "a name gets its value with one `=`".to_string()
+    } else if name == "define" && operands.starts_with('(') {
+        "a `define` needs its bracket right after it, with no blank between".to_string()
+    } else {
+        if is_mnemonic(&name) {
+            word = mnemonic.trim_end_matches(','); // `b,lt loop`: there is a `b`
+        }
+        if is_mnemonic(&name) || listed(KNOWN_TO_GAS, &name) {
+            words.clear(); // GAS has other words for one of these
+        }
+        format!(
+            "There is no instruction called `{word}` here. Check the spelling, or look it up in the instruction \
+             reference"
+        )
+    };
+    asm_error(ln, &format!("{words}{advice}"))
 }
 
-/// A line as GAS quotes it back after an error: the mnemonic lowercased,
-/// the spaces after its commas squeezed out.
-fn gas_echo(mnemonic: &str, operands: &str) -> String {
-    let mnemonic = mnemonic.to_ascii_lowercase();
-    if operands.is_empty() {
-        return mnemonic;
+/// Instructions GAS knows and the playground does not, as far as a slip of one
+/// letter in an everyday name reaches them, and the best known others.
+const KNOWN_TO_GAS: &str = "mova sel movs nand orrs nor eors psel nands movt bfcvt cadd subr sdivr udivr msb mad lslr \
+     lsrr asrr asrd bfadd bfsub fsubr bfmul fdivr fcvtx addg subg cmpp stg sb subp ldar ldg ldtr ldxr sttr stlr stxr \
+     ldxp swp stgp stxp ctz ldarb ldtrb ldxrb ldrab sttrb stlrb stxrb ldarh ldtrh ldxrh sttrh stlrh stxrh ldtrsw \
+     ldtrsb ldtrsh subps fjcvtzs cfp cpp ic setp msr andv orv eorv fadda faddv tsb hvc smc fcadd mrs cas ldadd dmb dsb \
+     isb wfi wfe sev yield hint eret hlt prfm crc32b crc32w crc32x";
+
+/// The name GAS reads at the start of a statement, as its messages have it: in
+/// small letters, and cut short past 30.
+fn gas_name(word: &str) -> String {
+    let end = word.find(|c| !is_word(c)).unwrap_or(word.len());
+    let name = word[..end].to_ascii_lowercase();
+    if name.len() > 30 { format!("{}...", &name[..28]) } else { name }
+}
+
+/// Whether an instruction has this name here.
+pub(crate) fn is_mnemonic(word: &str) -> bool {
+    !word.is_empty() && SUPPORTED_MNEMONICS.iter().any(|name| name.eq_ignore_ascii_case(word))
+}
+
+/// The refusal of a line whose first word is no instruction, which GAS gives
+/// in any section.
+pub(crate) fn check_mnemonic(line: &str, ln: usize) -> Result<(), EmuError> {
+    let (mnemonic, operands) = split_mnemonic(line);
+    if is_mnemonic(mnemonic) {
+        return Ok(());
     }
-    let squeezed: Vec<&str> = operands.split(',').map(str::trim).collect();
-    format!("{mnemonic} {}", squeezed.join(","))
+    Err(unknown_mnemonic(mnemonic, operands, ln))
+}
+
+/// A line as GAS quotes it back after an error: the mnemonic lowercased, no
+/// space left but one between two words, a character as its number.
+fn gas_echo(mnemonic: &str, operands: &str) -> String {
+    let name = mnemonic.find(|c| !is_word(c)).unwrap_or(mnemonic.len());
+    let mut echo = mnemonic[..name].to_ascii_lowercase() + &mnemonic[name..];
+    let mut rest = operands.trim();
+    if !rest.is_empty() {
+        echo.push(' ');
+    }
+    while let Some(c) = rest.chars().next() {
+        if c == '\'' {
+            if let Ok((value, len)) = crate::frontend::lexer::parse_char_literal(rest, 0) {
+                echo.push_str(&value.to_string());
+                rest = &rest[len..];
+                continue;
+            }
+        }
+        // Text in quotes keeps its blanks.
+        let quoted = if c == '"' { rest[1..].find('"').map(|end| end + 2) } else { None };
+        let (text, after) = rest.split_at(quoted.unwrap_or(c.len_utf8()));
+        rest = after;
+        if !c.is_whitespace() {
+            echo.push_str(text);
+            continue;
+        }
+        rest = rest.trim_start();
+        if echo.ends_with(is_word) && rest.starts_with(|c| is_word(c) || matches!(c, '"' | '\'')) {
+            echo.push(' ');
+        }
+    }
+    echo
+}
+
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$')
+}
+
+/// A text cut into its words and what stands between them.
+fn pieces(mut text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    while let Some(first) = text.chars().next() {
+        let end = text.find(|c| is_word(c) != is_word(first)).unwrap_or(text.len());
+        out.push(&text[..end]);
+        text = &text[end..];
+    }
+    out
+}
+
+/// A refusal with the line as it was `written`, which is how GAS quotes it.
+/// By the time a line is checked, a `.req` name in it is a register and `1b`
+/// a label with a name (`named`), and by the time it is `encoded` an equate
+/// is a number.
+pub(crate) fn quote_as_written(mut error: EmuError, encoded: &str, named: &str, written: &str) -> EmuError {
+    if let EmuError::AssemblyError { message, .. } = &mut error {
+        let echo = |line| {
+            let (mnemonic, operands) = split_mnemonic(line);
+            gas_echo(mnemonic, operands)
+        };
+        *message = message.replace(&echo(encoded), &echo(written));
+        let (named, written) = (pieces(named), pieces(written));
+        // A `.req` name can stand for several words, and then none match up.
+        if named != written && named.len() == written.len() {
+            let advice = message.find('\n').unwrap_or(message.len());
+            let mut said = message[..advice].to_string();
+            for piece in pieces(&message[advice..]) {
+                let at = named.iter().position(|name| *name == piece);
+                said.push_str(at.map_or(piece, |i| written[i]));
+            }
+            *message = said;
+        }
+    }
+    error
+}
+
+/// GAS's refusal of an operand: its words, the line it quotes back, and the
+/// playground's advice on a line of its own.
+fn gas_refusal(ln: usize, words: &str, mnemonic: &str, ops: &[&str], advice: &str) -> EmuError {
+    asm_error(ln, &format!("{words} -- `{}'\n{advice}", gas_echo(mnemonic, &ops.join(","))))
+}
+
+/// The refusal of an `ldr d0, =value` whose value GAS cannot put in the
+/// literal pool.
+pub(crate) fn no_constant(line: &str, ln: usize) -> EmuError {
+    let (mnemonic, operands) = split_mnemonic(line);
+    let ops = split_operands(operands);
+    if let [to, value] = ops[..] {
+        let number = value.trim_start_matches(['=', ' ']);
+        if number.parse::<f64>().is_ok_and(|n| n.fract() != 0.0) {
+            let size = if to.starts_with(['s', 'S']) { ".float" } else { ".double" };
+            let advice =
+                format!("`=` takes no number with a point: it goes in .data, as in `num: {size} {number}`, and `ldr` loads it from there");
+            return gas_refusal(ln, "unexpected characters following instruction at operand 2", mnemonic, &ops, &advice);
+        }
+    }
+    let advice = "after the `=` goes a number the assembler knows on this line, or a label with a number added at \
+         most: each address goes into a free x register, and the arithmetic is done there";
+    gas_refusal(ln, "constant expression expected at operand 2", mnemonic, &ops, advice)
 }
 
 /// A branch, address, literal-pool constant, or data slot naming a label
@@ -627,13 +815,39 @@ fn gas_echo(mnemonic: &str, operands: &str) -> String {
 /// with the first line below. A label line that lost its `:` reads as an
 /// instruction, so the guidance names both causes.
 pub(crate) fn undefined_label(ln: usize, target: &str) -> EmuError {
+    // An address or a shift where the label goes is no name to look for.
+    if target.contains([' ', '[']) {
+        return asm_error(ln, &format!("`{target}` is not a label, which is the name of a line, such as `loop`"));
+    }
     asm_error(
         ln,
         &format!(
-            "undefined reference to `{target}'\nno line defines `{target}:`: check the \
-             spelling, and check that the label line ends with a `:`"
+            "undefined reference to `{target}'\nThere is no `{target}` in this program. Check the spelling, and \
+             that the line it names starts with `{target}:`"
         ),
     )
+}
+
+/// GAS rejects a redefined label; a last-wins insert would send branches to
+/// whichever copy comes later. The first line is its wording, quotes included.
+pub(crate) fn defined_twice(ln: usize, name: &str, first: usize) -> EmuError {
+    asm_error(
+        ln,
+        &format!(
+            "symbol `{name}' is already defined\n`{name}` first appears on line {first}, and a name stands for one \
+             line of the whole program: give this one another name"
+        ),
+    )
+}
+
+/// A name nothing defines in the number an instruction takes, or after a lone
+/// `/`, which GAS takes for a division.
+pub(crate) fn undefined_symbol(ln: usize, name: &str, number: &str) -> EmuError {
+    let words = match number.find(name) {
+        Some(at) if number[..at].trim_end().ends_with('/') => "invalid operands (*ABS* and *UND* sections) for `/'".to_string(),
+        _ => format!("undefined symbol {name} used as an immediate value"),
+    };
+    asm_error(ln, &format!("{words}\n{}", NO_NAME.replace("{a}", name)))
 }
 
 /// A selector the dispatch cannot produce reached an encoder. No source
@@ -694,14 +908,14 @@ mod tests {
 
     #[test]
     fn a_bare_program_with_no_start_label_is_refused_at_line_0() {
-        let no_main = "no line defines `main:`";
+        let no_main = "no line here is called that";
         for (source, fragment) in [
             ("", no_main),
             ("mov x0, 1\n", no_main),
             ("// _start:\nmov x0, 1\n", no_main),
             ("mov x0, 1 ; _start:\n", no_main),
             ("/* _start: */\nmov x0, 1\n", no_main),
-            ("main: mov x0, 1\n", "`main:` is here but not global"),
+            ("main: mov x0, 1\n", "`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it"),
         ] {
             rejects(assemble_bare(source), fragment);
             assert!(matches!(assemble_bare(source), Err(EmuError::LinkError { line: 0, .. })), "{source:?}");
@@ -911,7 +1125,8 @@ svc 0").unwrap();
         );
 
         // Conditional branches never reach the match: they are peeled off
-        // ahead of it, both spellings of every primary and alias.
+        // ahead of it, both spellings of every primary and alias but AL's,
+        // which needs its dot.
         for (primary, aliases, _) in CONDITIONS {
             for cc in std::iter::once(primary).chain(aliases.iter()) {
                 arms.insert(format!("B.{cc}"));
@@ -919,6 +1134,7 @@ svc 0").unwrap();
             }
         }
         arms.insert("B.NV".to_string());
+        arms.remove("BAL");
 
         let listed: std::collections::BTreeSet<String> =
             SUPPORTED_MNEMONICS.iter().map(|m| (*m).to_string()).collect();
@@ -955,6 +1171,7 @@ svc 0").unwrap();
             }
         }
         expected.insert("B.NV".to_string());
+        expected.remove("BAL");
         let listed: std::collections::BTreeSet<String> = SUPPORTED_MNEMONICS
             .iter()
             .filter(|m| bcond_condition(m).is_some())

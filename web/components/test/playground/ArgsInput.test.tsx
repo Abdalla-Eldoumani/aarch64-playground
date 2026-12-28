@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { ArgsInput } from "@/components/playground/ArgsInput";
-import { hashString } from "@/lib/playground/auto-save";
+import { hashString } from "@/lib/playground/recent-programs";
 import { MAX_ARGS_CHARS } from "@/lib/playground/upload-guard";
 
 afterEach(() => {

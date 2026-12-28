@@ -1,12 +1,15 @@
-// Pins what the Monaco editor does once it mounts: the lint squiggle at page
+// Pins what the Monaco editor does once it mounts: how soon a key's text comes
+// back to it (its wrapper overwrites newer text with a value that lags, which
+// lost letters on a slow computer), which changes it calls typed (the only
+// ones saved when the page is left), the lint squiggle at page
 // load (the first lint of the default program often lands while Monaco is
 // still loading, and those warnings must still reach the model once the
 // editor mounts, not wait for the next edit), the site theme it follows,
 // when it wraps long lines, how its hover cards and colour swatches draw,
 // and when the hover card fetches its C line.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useEffect, useRef } from "react";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { useEffect, useRef, useState } from "react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { Editor } from "@/components/playground/Editor";
 
 type HoverProvider = {
@@ -27,10 +30,17 @@ const fake = vi.hoisted(() => {
     holdMount: false,
     mount: null as null | (() => void),
     definedThemes: [] as string[],
+    /** The text the editor holds, and what was done to it, in order. */
+    text: "",
+    log: [] as string[],
+    /** How far down it is scrolled, a line a pixel. */
+    top: 0,
   };
   const model = { getLineCount: () => 3, getLineMaxColumn: () => 12 };
   const editor = {
     getModel: () => model,
+    getValue: () => state.text,
+    pushUndoStop: () => void state.log.push("undo stop"),
     getDomNode: () => null,
     onDidChangeCursorPosition: vi.fn(),
     addCommand: vi.fn(),
@@ -40,8 +50,10 @@ const fake = vi.hoisted(() => {
     onDidDispose: vi.fn(),
     deltaDecorations: vi.fn((_old: string[], _next: { options: { className?: string } }[]) => [] as string[]),
     layout: vi.fn(),
-    revealLine: vi.fn(),
-    revealLineInCenter: vi.fn(),
+    revealLine: vi.fn((line: number) => void (state.top = line)),
+    revealLineInCenter: vi.fn((line: number) => void (state.top = line)),
+    getScrollTop: () => state.top,
+    render: vi.fn(),
     setPosition: vi.fn(),
     focus: vi.fn(),
   };
@@ -49,7 +61,7 @@ const fake = vi.hoisted(() => {
     languages: {
       register: vi.fn(),
       setLanguageConfiguration: vi.fn(),
-      setMonarchTokensProvider: vi.fn(),
+      setTokensProvider: vi.fn(),
       registerCompletionItemProvider: vi.fn(),
       registerHoverProvider: (_id: string, provider: HoverProvider) => {
         state.hover = provider;
@@ -64,9 +76,22 @@ const fake = vi.hoisted(() => {
     MarkerSeverity: { Warning: 4 },
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
     KeyMod: { CtrlCmd: 2048, Shift: 1024 },
-    Range: class {},
+    Range: class {
+      args: number[];
+      constructor(...args: number[]) {
+        this.args = args;
+      }
+    },
   };
-  return { state, model, editor, monaco, options: null as null | Record<string, unknown> };
+  return {
+    state,
+    model,
+    editor,
+    monaco,
+    options: null as null | Record<string, unknown>,
+    value: "",
+    type: null as null | ((text: string, isFlush?: boolean) => void),
+  };
 });
 
 // The factory runs when the module is first imported, so the flag says when
@@ -88,12 +113,27 @@ vi.mock("monaco-editor/platform/theme/common/colorUtils", () => ({
 vi.mock("@monaco-editor/react", () => ({
   loader: { config: vi.fn() },
   default: function MonacoStub({
+    value,
+    onChange,
     onMount,
     options,
   }: {
+    value: string;
+    onChange: (text: string, event: { isFlush: boolean }) => void;
     onMount: (editor: unknown, monaco: unknown) => void;
     options: Record<string, unknown>;
   }) {
+    fake.value = value;
+    fake.type = (text, isFlush = false) => {
+      fake.state.log.push(`typed ${text}`);
+      fake.state.text = text;
+      onChange(text, { isFlush });
+    };
+    // As the real one puts in a text that is not its own.
+    useEffect(() => {
+      if (fake.state.text !== value) fake.state.log.push(`set ${value}`);
+      fake.state.text = value;
+    }, [value]);
     fake.options = options;
     // The real component keeps the first onMount and calls it once.
     const firstOnMount = useRef(onMount);
@@ -115,6 +155,62 @@ const base = {
   assemblyErrors: [],
 };
 
+describe("Editor typing", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("has a key's text back before the next key can land", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    function Program() {
+      const [source, setSource] = useState("main:");
+      return <Editor {...base} value={source} onChange={setSource} />;
+    }
+    render(<Program />);
+    await waitFor(() => expect(fake.value).toBe("main:"));
+    // As a key arrives in a browser: outside act, which would commit it by itself.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    fake.type!("main: ret");
+    vi.unstubAllGlobals();
+    expect(fake.value).toBe("main: ret");
+  });
+
+  it("ends the undo step of the word typed last before a text is set from outside, and not at a key", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    let load = (_: string) => {};
+    function Program() {
+      const [source, setSource] = useState("main:");
+      load = setSource;
+      return <Editor {...base} value={source} onChange={setSource} />;
+    }
+    fake.state.text = "";
+    render(<Program />);
+    // In the editor, not only on its way there: typed before that, the text would be set over the word.
+    await waitFor(() => expect(fake.state.text).toBe("main:"));
+    fake.state.log = [];
+    act(() => fake.type!("main: r"));
+    act(() => fake.type!("main: ret"));
+    act(() => load("// an example"));
+    expect(fake.state.log).toEqual(["typed main: r", "typed main: ret", "undo stop", "set // an example"]);
+  });
+
+  it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const onChange = vi.fn();
+    const { container } = render(<Editor {...base} onChange={onChange} />);
+    await waitFor(() => expect(fake.value).toBe(base.value));
+    fake.type!("main: ret");
+    fake.type!("another program", true);
+    fireEvent.drop(container.firstElementChild!, { dataTransfer: { files: [new File(["// dropped"], "mine.s")] } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
+    expect(onChange.mock.calls.map(([text, typed]) => [text, Boolean(typed)])).toEqual([
+      ["main: ret", true],
+      ["another program", false],
+      ["// dropped", false],
+    ]);
+  });
+});
+
 describe("Editor lint markers", () => {
   afterEach(() => {
     cleanup();
@@ -131,6 +227,58 @@ describe("Editor lint markers", () => {
         expect.objectContaining({ startLineNumber: 2, endColumn: 12, message: "x0 is never read" }),
       ]),
     );
+  });
+
+  it("marks a text after a `;` as a warning, and no longer once its line is mended", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "main: nop ; one // two\n  nop ; three";
+    const marks = [{ line: 1, column: 11, end: 16 }, { line: 2, column: 7, end: 14 }];
+    const props = { ...base, lintWarnings: [], semicolons: { file: null, text: value, marks } };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const mark = (startLineNumber: number, startColumn: number, endColumn: number) => ({
+      severity: 4,
+      message: "The text after `;` is only a comment here, but code to the server. Write the comment with `//`.",
+      startLineNumber,
+      startColumn,
+      endLineNumber: startLineNumber,
+      endColumn,
+    });
+    const shown = () => expect(fake.monaco.editor.setModelMarkers);
+    // The marks are there once Monaco is.
+    await waitFor(() => shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(1, 11, 16), mark(2, 7, 14)]));
+    rerender(<Editor {...props} value={"new:\nmain: nop // one // two\n  nop ; three"} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", [mark(3, 7, 14)]);
+    // The next assemble found none.
+    rerender(<Editor {...props} value={value} semicolons={undefined} />);
+    shown().toHaveBeenLastCalledWith(fake.model, "semicolon", []);
+  });
+
+  it("puts the error first where the `;` is the word at fault", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const value = "add w0, w0; w2\nnop ; one";
+    const marks = [{ line: 1, column: 11, end: 15 }, { line: 2, column: 5, end: 10 }];
+    // The mistake counts its line in all files, the error in this one.
+    const mistake = { line: 7, column: 11, length: 1, what: "A `;` ends the statement: a comma goes there." };
+    const props = { ...base, semicolons: { file: "sum.s", text: value, marks }, assemblyErrors: [{ line: 1, message: mistake.what, mistake }] };
+    const { rerender } = render(<Editor {...props} value={value} />);
+    const markers = () =>
+      fake.monaco.editor.setModelMarkers.mock.calls
+        .findLast(([, owner]) => owner === "semicolon")?.[2]
+        .map((mark: { startLineNumber: number; startColumn: number }) => [mark.startLineNumber, mark.startColumn]);
+    // Monaco shows a marker's card above the error's, so the text after this `;` has none.
+    await waitFor(() => expect(markers()).toEqual([[2, 5]]));
+    const drawn = () =>
+      (fake.editor.deltaDecorations.mock.calls.at(-1)![1] as unknown as {
+        range: { args: number[] };
+        options: { className: string; hoverMessage: { value: string } };
+      }[]).map(({ range, options }) => [options.className, ...range.args, options.hoverMessage.value.slice(0, 18)]);
+    // The `;` itself is left to the error.
+    expect(drawn()).toEqual([["squiggly-warning", 1, 12, 1, 15, "The text after `;`"]]);
+    // It moves with its line, as the markers do, and is gone once that is mended.
+    rerender(<Editor {...props} value={`ret\n${value}`} />);
+    expect([markers(), drawn()]).toEqual([[[3, 5]], [["squiggly-warning", 2, 12, 2, 15, "The text after `;`"]]]);
+    rerender(<Editor {...props} value={value.replace("; w2", ", w2")} />);
+    expect([markers(), drawn()]).toEqual([[[2, 5]], []]);
   });
 
   it("words a frame check finding into a warning on its line", async () => {
@@ -281,6 +429,48 @@ describe("Editor before Monaco has loaded", () => {
     expect(fake.editor.focus).toHaveBeenCalledTimes(1);
     const painted = fake.editor.deltaDecorations.mock.calls.at(-1)![1];
     expect(painted.filter((d) => d.options.className === "error-line-highlight")).toHaveLength(1);
+  });
+
+  it("underlines the word at fault, and only the line when there is no word", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const mistake = { line: 2, column: 9, length: 3, what: "There is no instruction called `mvo`." };
+    const errors = [{ line: 2, message: mistake.what, mistake }];
+    const { rerender } = render(<Editor {...base} assemblyErrors={errors} />);
+    const marks = () => fake.editor.deltaDecorations.mock.calls.at(-1)![1].map((d) => d.options.className);
+    await waitFor(() => expect(marks()).toEqual(["error-line-highlight", "squiggly-error"]));
+    const word = fake.editor.deltaDecorations.mock.calls.at(-1)![1][1] as unknown as { range: object };
+    expect(word.range).toMatchObject({ args: [2, 9, 2, 12] });
+
+    rerender(<Editor {...base} assemblyErrors={[{ line: 2, message: "memory fault" }]} />);
+    expect(marks()).toEqual(["error-line-highlight"]);
+  });
+
+  it("draws the whole editor anew once, in the frame after a line is scrolled into view", async () => {
+    const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    fake.state.top = 0;
+    const view = render(<Editor {...base} />);
+    await waitFor(() => expect(fake.editor.deltaDecorations).toHaveBeenCalled());
+    await frame();
+    view.rerender(<Editor {...base} value="nop\nmov" />);
+    await frame();
+    expect(fake.editor.render).not.toHaveBeenCalled();
+    // A fault: the program stands at the line, and the page jumps to it, which moves nothing more.
+    view.rerender(<Editor {...base} value="nop\nmov" currentLine={2} focusRequest={{ line: 2, nonce: 1 }} />);
+    expect(fake.editor.revealLine).toHaveBeenCalledWith(2);
+    expect(fake.editor.revealLineInCenter).toHaveBeenCalledWith(2);
+    expect(fake.editor.render).not.toHaveBeenCalled();
+    await frame();
+    await frame();
+    // A jump to where it stands already.
+    view.rerender(<Editor {...base} value="nop\nmov" currentLine={2} focusRequest={{ line: 2, nonce: 2 }} />);
+    await frame();
+    await frame();
+    expect(fake.editor.render.mock.calls).toEqual([[true]]);
+    // Two steps, and the page left in the same frame.
+    for (const line of [1, 3]) view.rerender(<Editor {...base} value="nop\nmov" currentLine={line} focusRequest={{ line: 2, nonce: 2 }} />);
+    view.unmount();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(fake.editor.render).toHaveBeenCalledTimes(1);
   });
 
   // The touch editor's rule: a remount never steals the focus.

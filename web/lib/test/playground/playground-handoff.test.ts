@@ -381,7 +381,7 @@ describe("fetchExample", () => {
 
   it("rejects a helper file name outside the file-name shape before fetching it", async () => {
     // The name is pasted into the fetch path and then into combineSources'
-    // `// ---- name ----` marker, so it is checked like any other untrusted
+    // `# 1 "name"` marker, so it is checked like any other untrusted
     // name, and checked before a request goes out.
     const calls = stubFetch({ "/examples/cpsc355/basics.s": "mov x0, 1\n" });
     const basics = exampleFor("basics")!;

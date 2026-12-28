@@ -120,16 +120,14 @@ fn parse_vec_imm_shift(s: &str, ln: usize) -> Result<(u8, bool), EmuError> {
     let text = s.trim().to_ascii_lowercase();
     let (keyword, amount) = text
         .split_once(char::is_whitespace)
-        .ok_or_else(|| asm_error(ln, &format!("`{}` is not a shift: write `lsl #8`", s.trim())))?;
+        .ok_or_else(|| asm_error(ln, &format!("`{}` is not a shift, as in `lsl #8`", s.trim())))?;
     let msl = match keyword {
         "lsl" => false,
         "msl" => true,
         _ => return asm_err(ln, &format!("`{keyword}` is not a vector immediate shift: use lsl or msl")),
     };
-    let amount = amount.trim().trim_start_matches('#').trim();
-    let bits: u8 = amount
-        .parse()
-        .map_err(|_| asm_error(ln, &format!("`{amount}` is not a shift amount")))?;
+    let bits = u8::try_from(parse_immediate(amount, ln)?)
+        .map_err(|_| asm_error(ln, &format!("`{}` is not a shift amount", amount.trim())))?;
     Ok((bits, msl))
 }
 
@@ -200,14 +198,11 @@ pub(super) fn encode_simd_mod_imm(ops: &[&str], op: SimdImmOp, ln: usize) -> Res
         // gcc writes a byte with its top bit set sign-extended to 64 bits
         // (0xffffffffffffffe0 for 0xe0), and GAS takes it as that byte.
         if !(-128..=255).contains(&(value as i64)) {
-            return asm_err(
-                ln,
-                &format!(
-                    "immediate value out of range -128 to 255 at operand 2 -- `{}'\n{name} \
-                     puts one byte in each element, so the value must fit in 8 bits: -128 to 255",
-                    gas_echo(name, &ops.join(","))
-                ),
+            let advice = format!(
+                "{name} puts one byte in each element, so the value must fit in 8 bits: -128 to 255"
             );
+            let words = "immediate value out of range -128 to 255 at operand 2";
+            return Err(gas_refusal(ln, words, name, ops, &advice));
         }
         value as u8
     };
@@ -271,6 +266,9 @@ pub(super) fn encode_simd_dup(ops: &[&str], ln: usize) -> Result<u32, EmuError> 
         return Ok(simd_copy_word(false, false, true, src.imm5(), 0b0000, src.idx, dest.idx));
     }
     let dest = parse_vec_arrangement(ops[0], ln)?;
+    if dest.esize == 8 && !dest.q {
+        return Err(gas_refusal(ln, "operand mismatch", "dup", ops, "dup fills two lanes or more, and 1d is one: write 2d"));
+    }
     if parse_vec_operand(ops[1]).is_some() {
         let (src, _) = parse_vec_lane(ops[1], ln)?;
         if src.esize != dest.esize {

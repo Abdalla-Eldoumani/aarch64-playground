@@ -1,5 +1,12 @@
+import { createRequire } from "node:module";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dispatchCommand, fitTable, parseCommandLine, type DispatchContext, type GdbBuild } from "@/lib/terminal/dispatch";
+import { copyVfs } from "@/lib/test/terminal/helpers/copy-vfs";
+
+const { Emulator } = createRequire(import.meta.url)(
+  path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js"),
+) as typeof import("@/lib/wasm-node/aarch64_emulator");
 
 describe("parseCommandLine", () => {
   it("splits cmd and args on whitespace", () => {
@@ -48,11 +55,14 @@ describe("parseCommandLine", () => {
 afterEach(() => vi.restoreAllMocks());
 
 function makeCtx(over: Partial<DispatchContext> = {}): DispatchContext {
-  return {
+  const ctx: DispatchContext = {
+    copyVfs: copyVfs(() => ctx),
+    whyNot: () => null,
     m4Expand: async (source: string) => ({ success: true, text: source }),
+    compileSource: async () => ({ success: true, errors: [], needs: [], offers: [] }),
     assembleSource: async () => ({ success: true, errors: [] }),
     runSource: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
-    executables: new Map<string, string>(),
+    built: new Map(),
     vfs: new Map<string, string>(),
     listVfs: () => [],
     readVfs: (_p: string) => undefined,
@@ -77,6 +87,7 @@ function makeCtx(over: Partial<DispatchContext> = {}): DispatchContext {
     reset: async () => {},
     ...over,
   };
+  return ctx;
 }
 
 describe("dispatchCommand", () => {
@@ -118,7 +129,7 @@ describe("dispatchCommand", () => {
   });
 
   it("cp copies a file in the VFS", async () => {
-    let dst = "";
+    let dst: string | Uint8Array = "";
     const ctx = makeCtx({
       readVfs: (p) => (p === "src.txt" ? "payload" : undefined),
       writeVfs: (p, body) => {
@@ -144,7 +155,7 @@ describe("dispatchCommand", () => {
   });
 
   it("mv renames a file by copy + delete", async () => {
-    const writes: Array<[string, string]> = [];
+    const writes: Array<[string, string | Uint8Array]> = [];
     const removed: string[] = [];
     const ctx = makeCtx({
       readVfs: (p) => (p === "old.txt" ? "body" : undefined),
@@ -158,6 +169,30 @@ describe("dispatchCommand", () => {
     expect(r.status).toBe("ok");
     expect(writes).toEqual([["new.txt", "body"]]);
     expect(removed).toEqual(["old.txt"]);
+  });
+
+  it("copies nothing the machine has of a loaded save, by cp, mv or a redirect, and says why", async () => {
+    const writes: string[] = [];
+    const ran = vi.fn(async () => ({ stdout: "out", stderr: "", exitCode: 0 }));
+    const why = "this one is from the save";
+    const ctx = makeCtx({
+      listVfs: () => ["log.txt", "mine.txt"],
+      readVfs: () => "text",
+      writeVfs: (name) => void writes.push(name),
+      whyNot: (name) => (name === "log.txt" ? why : null),
+      copyVfs: async (from) => (from === "log.txt" ? why : null),
+      runProgram: ran,
+    });
+    for (const line of ["cp log.txt b.txt", "mv log.txt b.txt", "m4 log.txt > b.txt"]) {
+      expect(await dispatchCommand(line, ctx)).toMatchObject({ status: "err", lines: [`${line.split(" ")[0]}: log.txt: ${why}`] });
+    }
+    expect((await dispatchCommand("./program < log.txt > b.txt", ctx)).lines).toEqual([`./program: log.txt: ${why}`]);
+    expect([writes, ran.mock.calls]).toEqual([[], []]);
+    // Looking is no copy, and the student's own go on as ever.
+    for (const line of ["cat log.txt", "m4 log.txt", "./program < log.txt", "m4 mine.txt > b.txt"]) {
+      expect((await dispatchCommand(line, ctx)).status).toBe("ok");
+    }
+    expect(writes).toEqual(["b.txt"]);
   });
 
   it("./program runs the loaded program with args", async () => {
@@ -189,7 +224,7 @@ describe("dispatchCommand", () => {
   });
 
   it("./program > file writes stdout to the VFS file", async () => {
-    let written: [string, string] | null = null;
+    let written: [string, string | Uint8Array] | null = null;
     const ctx = makeCtx({
       writeVfs: (p, b) => {
         written = [p, b];
@@ -305,7 +340,7 @@ describe("dispatchCommand", () => {
 describe("the course toolchain", () => {
   it("m4 expands a vfs file to stdout, or into a redirect target", async () => {
     const files = new Map([["calc.asm", "define(a, x19)\nmov a, 4\n"]]);
-    const writes: Array<[string, string]> = [];
+    const writes: Array<[string, string | Uint8Array]> = [];
     const ctx = makeCtx({
       readVfs: (p) => files.get(p),
       writeVfs: (p, b) => void writes.push([p, b]),
@@ -343,11 +378,11 @@ describe("the course toolchain", () => {
 
   it("gcc assembles a .s file into a named executable that ./name runs", async () => {
     const files = new Map([["calc.s", "mov x0, 7\nsvc 0\n"]]);
-    const executables = new Map<string, string>();
+    const built: DispatchContext["built"] = new Map();
     const ran: string[] = [];
     const ctx = makeCtx({
       readVfs: (p) => files.get(p),
-      executables,
+      built,
       assembleSource: async () => ({ success: true, errors: [] }),
       runSource: async (source, args) => {
         ran.push(`${args.join(" ")}::${source}`);
@@ -357,7 +392,7 @@ describe("the course toolchain", () => {
     const build = await dispatchCommand("gcc calc.s -o calc", ctx);
     expect(build.status).toBe("ok");
     expect(build.lines).toEqual([]);
-    expect(executables.get("calc")).toBe("mov x0, 7\nsvc 0\n");
+    expect(built.get("calc")?.files).toEqual([{ name: "calc.s", body: "mov x0, 7\nsvc 0\n" }]);
 
     const run = await dispatchCommand("./calc 1 2", ctx);
     expect(run.status).toBe("ok");
@@ -373,27 +408,51 @@ describe("the course toolchain", () => {
   });
 
   it("gcc surfaces assembler errors gcc-style and registers nothing", async () => {
-    const executables = new Map<string, string>();
+    const built: DispatchContext["built"] = new Map();
     const ctx = makeCtx({
       readVfs: () => "movq x0, 7\n",
-      executables,
+      built,
       assembleSource: async () => ({ success: false, errors: ["line 1: unknown mnemonic `MOVQ`: check the spelling, or look it up in the instruction reference to see whether the playground implements it"] }),
     });
     const r = await dispatchCommand("gcc bad.s -o bad", ctx);
     expect(r.status).toBe("err");
     expect(r.lines[0]).toBe("bad.s: line 1: unknown mnemonic `MOVQ`: check the spelling, or look it up in the instruction reference to see whether the playground implements it");
-    expect(executables.size).toBe(0);
+    expect(built.size).toBe(0);
+  });
+
+  it("gcc prints the warning for a text after a `;` under its own messages", async () => {
+    const note = "Line 1: the text after ; is only a comment here";
+    const said = "p.s: line 1: the text after ; is only a comment here";
+    for (const [errors, status, lines] of [[[], "ok", [said]], [["line 2: no"], "err", ["p.s: line 2: no", said]]] as const) {
+      const ctx = makeCtx({
+        readVfs: () => "nop ; one\n",
+        compileSource: async () => ({ success: errors.length === 0, errors: [...errors], note, needs: [], offers: [] }),
+      });
+      expect(await dispatchCommand("gcc p.s", ctx)).toMatchObject({ status, lines });
+    }
+  });
+
+  it.each(["&&", "||", "|", ";", "&"])("gcc says that a line holds one command when it meets a `%s`", async (joint) => {
+    const built: DispatchContext["built"] = new Map();
+    const ctx = makeCtx({ readVfs: () => "mov x0, 7\n", built });
+    const said = `gcc: one command goes on a line here, without \`${joint}\`: type what comes after it on the next line`;
+    expect(await dispatchCommand(`gcc a.s -o prod ${joint} ./prod`, ctx)).toEqual({ status: "err", lines: [said] });
+    if (joint === ";") expect((await dispatchCommand("gcc a.s -o prod; ./prod", ctx)).lines).toEqual([said]);
+    expect(built.size).toBe(0);
+    // Quoted it is a name.
+    await dispatchCommand(`gcc a.s -o "${joint}"`, ctx);
+    expect([...built.keys()]).toEqual([joint]);
   });
 
   it("gcc defaults the output name to a.out", async () => {
-    const executables = new Map<string, string>();
+    const built: DispatchContext["built"] = new Map();
     const ctx = makeCtx({
       readVfs: () => "mov x0, 0\n",
-      executables,
+      built,
       assembleSource: async () => ({ success: true, errors: [] }),
     });
     await dispatchCommand("gcc prog.s", ctx);
-    expect(executables.has("a.out")).toBe(true);
+    expect(built.has("a.out")).toBe(true);
   });
 
   it("running an unbuilt executable explains the gcc step", async () => {
@@ -405,10 +464,9 @@ describe("the course toolchain", () => {
 
 // A Map-backed VFS context so multi-command chains observe each other's
 // writes, the way the real pane does across a session.
-function vfsCtx(seed: Record<string, string>, over: Partial<DispatchContext> = {}) {
+function vfsCtx(seed: Record<string, string | Uint8Array>, over: Partial<DispatchContext> = {}) {
   const files = new Map(Object.entries(seed));
   const ctx = makeCtx({
-    vfs: files,
     listVfs: () => [...files.keys()],
     readVfs: (p) => files.get(p),
     writeVfs: (p, b) => void files.set(p, b),
@@ -445,11 +503,196 @@ describe("file command chains over one VFS", () => {
     expect(files.get("a.txt")).toBe("body");
   });
 
+  it("./out.txt is out.txt, the name a program's ./out.txt is kept under", async () => {
+    const { ctx, files } = vfsCtx({ "out.txt": "3 rows", "./old.txt": "kept" });
+    expect((await dispatchCommand("cat ./out.txt", ctx)).lines).toEqual(["3 rows"]);
+    expect((await dispatchCommand("mv ./out.txt out.txt", ctx)).status).toBe("err");
+    expect((await dispatchCommand("cp ./out.txt ./old.txt", ctx)).status).toBe("ok");
+    expect(files.get("./old.txt")).toBe("3 rows");
+    const run = vi.fn(async () => ({ stdout: "4 rows", stderr: "", exitCode: 0 }));
+    await dispatchCommand("./program ./out.txt < ./out.txt > ./out.txt", { ...ctx, runProgram: run });
+    expect(run).toHaveBeenCalledWith(["./program", "./out.txt"], "3 rows", undefined);
+    expect(files.get("out.txt")).toBe("4 rows");
+    expect((await dispatchCommand("rm ./out.txt", ctx)).status).toBe("ok");
+    expect([...files.keys()]).toEqual(["./old.txt"]);
+  });
+
+  it("a file made as ./a.txt is a.txt to every later command", async () => {
+    const { ctx, files } = vfsCtx({}, { runProgram: async () => ({ stdout: "4 rows", stderr: "", exitCode: 0 }) });
+    await dispatchCommand("./program > ./a.txt", ctx);
+    expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["4 rows"]);
+    expect((await dispatchCommand("ls", ctx)).lines).toEqual(["a.txt"]);
+    await dispatchCommand("mv a.txt ./b.txt", ctx);
+    expect([...files.keys()]).toEqual(["b.txt"]);
+  });
+
+  it("cat a.txt reads what a program wrote to a.txt after cp x.txt ./a.txt", async () => {
+    const machine = new Emulator();
+    const staged = new Map<string, string | Uint8Array>();
+    const upload = (body: string | Uint8Array, name: string) =>
+      machine.upload_vfs_file(name, typeof body === "string" ? new TextEncoder().encode(body) : body);
+    const ctx = makeCtx({
+      listVfs: () => machine.list_vfs_files(),
+      readVfs: (p) => (machine.list_vfs_files().includes(p) ? machine.read_vfs_file(p) : undefined),
+      writeVfs: (p, b) => {
+        staged.set(p, b);
+        upload(b, p);
+      },
+      // As the pane does, a run starts the machine again and puts the pane's files back.
+      runProgram: async () => {
+        machine.assemble_and_load(`        .data
+name:   .string "a.txt"
+text:   .ascii  "new"
+        .text
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =name
+        mov     w2, 01101               // O_WRONLY | O_CREAT | O_TRUNC
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =text
+        mov     x2, 3
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        mov     x8, 93
+        svc     0
+`);
+        staged.forEach(upload);
+        machine.run_until_break(1000);
+        return { stdout: "", stderr: "", exitCode: 0 };
+      },
+    });
+    ctx.writeVfs("x.txt", "old");
+    await dispatchCommand("cp x.txt ./a.txt", ctx);
+    await dispatchCommand("./program", ctx);
+    expect((await dispatchCommand("cat a.txt", ctx)).lines).toEqual(["new"]);
+    expect((await dispatchCommand("cat ./a.txt", ctx)).lines).toEqual(["new"]);
+  });
+
+  // A double, whose bytes no text gives back.
+  const DOUBLE = new Uint8Array([0x9a, 0x99, 0x99, 0x99, 0x99, 0x99, 0xb9, 0x3f]);
+
+  it("cp and mv hand on the bytes of a file that is not text, and ls -l counts them", async () => {
+    const { ctx, files } = vfsCtx({ "data.bin": DOUBLE });
+    await dispatchCommand("cp data.bin two.bin", ctx);
+    await dispatchCommand("mv two.bin three.bin", ctx);
+    expect(files.get("three.bin")).toEqual(DOUBLE);
+    expect((await dispatchCommand("ls -l", ctx)).lines).toEqual(["     8 bytes  data.bin", "     8 bytes  three.bin"]);
+  });
+
+  it("cat, m4 and gcc read a file's bytes as text, and gcc takes no empty file for one it would write over", async () => {
+    const source = "\ufeffmain:   ret\n";
+    const { ctx, files } = vfsCtx({ "a.s": new TextEncoder().encode(source), "a.out": new Uint8Array() });
+    expect((await dispatchCommand("cat a.s", ctx)).lines).toEqual(["main:   ret", ""]);
+    expect((await dispatchCommand("m4 a.s", ctx)).lines).toEqual(["main:   ret", ""]);
+    expect(await dispatchCommand("gcc a.s", ctx)).toEqual({ status: "ok", lines: [] });
+    expect(ctx.built.get("a.out")?.files).toEqual([{ name: "a.s", body: "main:   ret\n" }]);
+    expect(files.has("a.out")).toBe(false);
+  });
+
+  it("says so when bytes that are not text go through < or >", async () => {
+    const run = vi.fn(async () => ({ stdout: "\ufffd", stderr: "", exitCode: 0 }));
+    const { ctx } = vfsCtx({ "data.bin": DOUBLE, "bom.txt": new Uint8Array([0xef, 0xbb, 0xbf, 0x37]) }, { runProgram: run });
+    expect((await dispatchCommand("./program < data.bin", ctx)).lines[0]).toMatch(/^note: data\.bin is not text/);
+    expect((await dispatchCommand("./program < bom.txt > out.bin", ctx)).lines).toEqual([
+      expect.stringMatching(/^note: the program printed bytes that are not text.*out\.bin/),
+      "[exit 0]",
+    ]);
+    // The mark is text, and one of the file's bytes.
+    expect(run).toHaveBeenLastCalledWith(["./program"], "\ufeff7", undefined);
+  });
+
   it("rm on a missing file reports an error", async () => {
     const { ctx } = vfsCtx({});
     const r = await dispatchCommand("rm ghost.txt", ctx);
     expect(r.status).toBe("err");
     expect(r.lines[0]).toBe("rm: ghost.txt: no such file in vfs");
+  });
+
+  it("rm removes each name it is given, and says which are not there", async () => {
+    const { ctx, files } = vfsCtx({ "a.txt": "1", "b.txt": "2", "c.txt": "3", "-x": "4", "keep.txt": "5" });
+    ctx.built.set("prog", { files: [], plain: null });
+    expect(await dispatchCommand("rm a.txt nope b.txt prog ./gone c.txt ./-x", ctx)).toEqual({
+      status: "err",
+      lines: ["rm: nope: no such file in vfs", "rm: gone: no such file in vfs"],
+    });
+    expect([[...files.keys()], ctx.built.size]).toEqual([["keep.txt"], 0]);
+    expect(await dispatchCommand("rm -f nope keep.txt", ctx)).toEqual({ status: "ok", lines: [] });
+    expect(files.size).toBe(0);
+    expect(await dispatchCommand("rm -f", ctx)).toEqual({ status: "ok", lines: [] });
+  });
+
+  it("a * in a name stands for the files that fit it, for rm, cat and ls too", async () => {
+    const { ctx, files } = vfsCtx({ "a.o": "1", "b.o": "2", "b.s": "3" });
+    expect((await dispatchCommand("ls *.o", ctx)).lines).toEqual(["a.o", "b.o"]);
+    expect((await dispatchCommand("cat b.*", ctx)).lines).toEqual(["23"]);
+    expect((await dispatchCommand("rm *.o", ctx)).status).toBe("ok");
+    expect([...files.keys()]).toEqual(["b.s"]);
+    expect((await dispatchCommand("rm *.o", ctx)).lines).toEqual(["rm: *.o: no such file in vfs"]);
+  });
+
+  it("a * takes nothing out of a folder that the name does not name", async () => {
+    const { ctx, files } = vfsCtx({ "lab.s": "1", "backup/lab.s": "2", "backup/old/lab.s": "3", "out/a.txt": "4" });
+    await dispatchCommand("rm *.s", ctx);
+    expect([...files.keys()]).toEqual(["backup/lab.s", "backup/old/lab.s", "out/a.txt"]);
+    await dispatchCommand("rm *", ctx);
+    expect(files.size).toBe(3);
+    files.set("backup/.keep.s", "5");
+    await dispatchCommand("rm backup/*", ctx);
+    expect([...files.keys()]).toEqual(["backup/old/lab.s", "out/a.txt", "backup/.keep.s"]);
+    expect((await dispatchCommand("ls backup/.*", ctx)).lines).toEqual(["backup/.keep.s"]);
+  });
+
+  it("cat prints its files one after the other, and goes on after one that is not there", async () => {
+    const { ctx } = vfsCtx({ "a.txt": "1\n2\n", "b.txt": "3" });
+    ctx.built.set("prog", { files: [], plain: null });
+    expect((await dispatchCommand("cat a.txt b.txt", ctx)).lines).toEqual(["1", "2", "3"]);
+    expect(await dispatchCommand("cat a.txt nope prog b.txt", ctx)).toEqual({
+      status: "err",
+      lines: ["1", "2", "cat: nope: no such file in vfs", "cat: prog: is machine code, not text", "3"],
+    });
+  });
+
+  it("ls takes names, folders and -a, and says what is not there", async () => {
+    const { ctx } = vfsCtx({ "a.txt": "1", "b.txt": "22", "out/c.txt": "333" });
+    expect(await dispatchCommand("ls b.txt nope", ctx)).toEqual({ status: "err", lines: ["ls: nope: no such file in vfs", "b.txt"] });
+    for (const folder of ["out", "out/", "./out"]) expect((await dispatchCommand(`ls ${folder}`, ctx)).lines).toEqual(["out/c.txt"]);
+    for (const all of ["ls .", "ls ./", "ls -a"]) expect((await dispatchCommand(all, ctx)).lines).toHaveLength(3);
+    for (const long of ["-la", "-lh"]) expect((await dispatchCommand(`ls ${long} b.txt`, ctx)).lines).toEqual(["     2 bytes  b.txt"]);
+    expect((await dispatchCommand("ls -1", ctx)).lines).toHaveLength(3);
+  });
+
+  // Each of these did a part of its line and dropped the rest without a word.
+  it.each([
+    ["cp a b c", "cp: one file at a time here: cp <src> <dst>"],
+    ["mv a b c", "mv: one file at a time here: mv <old> <new>"],
+    ["m4 a b > c", "m4: one file at a time here: m4 <file> [> out.s]"],
+    ["cp -r a c", "cp: there is no option -r here"],
+    ["rm -r a", "rm: there is no option -r here"],
+    ["cat -n a", "cat: there is no option -n here"],
+    ["ls -t", "ls: there is no option -t here"],
+    ["rm a && cat b", "rm: one command goes on a line here, without `&&`: type what comes after it on the next line"],
+    ["m4 a > c && gcc c", "m4: one command goes on a line here, without `&&`: type what comes after it on the next line"],
+    ["cat a; rm b", "cat: one command goes on a line here, without `;`: type what comes after it on the next line"],
+    ["m4 a > c; gcc c", "m4: one command goes on a line here, without `;`: type what comes after it on the next line"],
+    ["cat a > c", "cat: > keeps what a program or m4 prints, and nothing else here. c is not written"],
+    ["upload a", "upload: does not take 'a'"],
+    ["clear a", "clear: does not take 'a'"],
+    ["reset a", "reset: does not take 'a'"],
+    ["gdb finish 2", "gdb: finish does not take '2' here"],
+    ["gdb c 2", "gdb: c does not take '2' here"],
+    ["gdb b main top", "gdb: b main does not take 'top' here"],
+    ["gdb p $x0 $x1", "gdb: p $x0 does not take '$x1' here"],
+    ["gdb info registers x0", "gdb: info registers does not take 'x0' here"],
+    ["gdb x/2gx $sp 4", "gdb: x/2gx $sp does not take '4' here"],
+  ])("%s says what is not done, and does nothing", async (line, said) => {
+    const { ctx, files } = vfsCtx({ a: "1", b: "2" }, { reset: vi.fn(), step: vi.fn(), runUntilBreak: vi.fn() });
+    expect(await dispatchCommand(line, ctx)).toEqual({ status: "err", lines: [said] });
+    expect(Object.fromEntries(files)).toEqual({ a: "1", b: "2" });
+    for (const act of [ctx.reset, ctx.step, ctx.runUntilBreak]) expect(act).not.toHaveBeenCalled();
   });
 
   it("cp, mv, rm, and cat report missing operands as usage errors", async () => {
@@ -471,6 +714,13 @@ describe("file command chains over one VFS", () => {
 });
 
 describe("redirection semantics", () => {
+  it("takes the name in one word with the sign, as a shell does", () => {
+    expect(parseCommandLine("m4 a.asm >b.s")).toMatchObject({ args: ["a.asm"], stdoutTo: "b.s" });
+    expect(parseCommandLine("./prog x <in.txt >out.txt")).toMatchObject({ args: ["x"], stdinFrom: "in.txt", stdoutTo: "out.txt" });
+    const words = ["a>b", ">>", "d", ">&2", "<-", ">|o"];
+    expect(parseCommandLine(`./prog '>b' \\>c ${words.join(" ")}`)).toMatchObject({ args: [">b", ">c", ...words], stdoutTo: undefined });
+  });
+
   it("reading and writing the same file overwrites it after the run", async () => {
     const { ctx, files } = vfsCtx(
       { "notes.txt": "before" },
@@ -759,11 +1009,35 @@ describe("toolchain edges", () => {
     expect(r.lines[0]).toBe("as: no input files");
   });
 
-  it("gcc rejects more than one input file", async () => {
-    const { ctx } = vfsCtx({ "a.s": "ret\n", "b.s": "ret\n" });
-    const r = await dispatchCommand("gcc a.s b.s -o both", ctx);
-    expect(r.status).toBe("err");
-    expect(r.lines[0]).toBe("gcc: one input file at a time in the playground");
+  it.each([
+    ["gcc x.s -o ./x3", "x3", "./x3"],
+    ["gcc x.s -o ././x3", "x3", "./x3"],
+    ["gcc x.s -o ./x3", "x3", "././x3"],
+    ["gcc x.s -o x3", "x3", ".//x3"],
+    ["gcc -o ./x3 ./x.s", "x3", "./x3"],
+    ["gcc x.s -o x3", "x3", "./x3"],
+    ["gcc x.s -ox3", "x3", "./x3"],
+    ["gcc x.s", "a.out", "./a.out"],
+    ["gcc x.s -o ../x3", "../x3", "./../x3"],
+  ])("%s builds %s, which %s runs", async (line, name, run) => {
+    const { ctx, files } = vfsCtx({ "x.s": "ret\n" }, { runSource: async (source) => ({ stdout: source, stderr: "", exitCode: 0 }) });
+    expect(await dispatchCommand(line, ctx)).toEqual({ status: "ok", lines: [] });
+    expect([...ctx.built.keys()]).toEqual([name]);
+    expect((await dispatchCommand(run, ctx)).lines).toEqual(["ret", "[exit 0]"]);
+    expect([...files]).toEqual([["x.s", "ret\n"]]);
+  });
+
+  it("gcc -o ./x3 builds x3 beside a file saved earlier as ./x3", async () => {
+    const { ctx, files } = vfsCtx({ "x.s": "ret\n", "./x3": "kept" });
+    await dispatchCommand("gcc x.s -o ./x3", ctx);
+    expect((await dispatchCommand("./x3", ctx)).lines).toEqual(["[exit 0]"]);
+    expect(files.get("./x3")).toBe("kept");
+  });
+
+  it("././program is ./program, the editor's program", async () => {
+    const runProgram = vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+    expect((await dispatchCommand("././program 5", makeCtx({ runProgram }))).status).toBe("ok");
+    expect(runProgram).toHaveBeenCalledWith(["./program", "5"], undefined, undefined);
   });
 
   it("m4 without an operand and with a missing file both fail clearly", async () => {
@@ -834,6 +1108,26 @@ describe("gdb n and s", () => {
       "gdb: s takes a number of lines, such as s 3, not '1 2'",
     ]);
     expect(runUntil).not.toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  // Without a count si and ni are the Step and Step over buttons.
+  it("give si and ni a count of instructions too, and answer a bad one", async () => {
+    const { ctx, runUntil, step } = stepper("reached line 27");
+    for (const command of ["gdb si 5", "gdb ni 3", "gdb si 1"]) {
+      expect(await dispatchCommand(command, ctx)).toEqual({ status: "ok", lines: ["reached line 27"] });
+    }
+    expect(runUntil.mock.calls).toEqual([["instruction", 5], ["over", 3], ["instruction", 1]]);
+    for (const command of ["gdb si 0", "gdb si -2", "gdb ni 0"]) {
+      expect(await dispatchCommand(command, ctx)).toEqual({ status: "ok", lines: ["at line 26"] });
+    }
+    for (const [command, count] of [["si", "x"], ["si", "5 6"], ["ni", "1.5"]]) {
+      expect(await dispatchCommand(`gdb ${command} ${count}`, ctx)).toEqual({
+        status: "err",
+        lines: [`gdb: ${command} takes a number of instructions, such as ${command} 3, not '${count}'`],
+      });
+    }
+    expect(runUntil).toHaveBeenCalledTimes(3);
     expect(step).not.toHaveBeenCalled();
   });
 

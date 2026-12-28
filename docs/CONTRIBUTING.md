@@ -44,8 +44,8 @@ If a rebuilt emulator does not show up, stop the dev server, delete
   - `public/examples/`: the example programs in the playground's menu.
 - `scripts/`: the deploy build and the service worker's file list, the
   emulator watcher `npm run dev:all` runs, the corpus check, the header check,
-  the dependency audit, the size budget, the browser smoke tests, and the
-  parity sweep.
+  the dependency audit, the size budget, the browser smoke tests, the
+  feature checks (`features/`), and the parity sweep.
 - `docs/`: these docs.
 - `tools/`: small course helpers. Nothing there ships or runs in CI.
 
@@ -129,9 +129,56 @@ AGPL-3.0, the project's license.
 4. Wire it into `EmbeddablePlayground.tsx` or `FullChromeSurface.tsx`, using an
    existing panel slot so the desktop and phone layouts both pick it up.
 5. Add a row to [features.md](features.md).
+6. Add its check, as [Feature checks](#feature-checks) describes.
 
 A feature that reads a URL parameter, an upload, or pasted data also needs a
 validator in the same pull request. See [security.md](security.md).
+
+## Feature checks
+
+`scripts/features/` opens the built site in a browser and does what a student
+does there, one feature at a time: assemble, step, type, import, share, solve
+an exercise, search. Where a phone or a tablet works differently, the check
+runs at that size too. CI runs every check in Chromium, WebKit, and Firefox on
+each pull request into `main`.
+
+Run them from `web/` against a production build, never the dev server:
+
+```bash
+npx playwright install chromium
+npm run build
+npm run start
+```
+
+When the server prints `Ready`, run the checks in a second terminal, also from
+`web/`:
+
+```bash
+npm run features
+```
+
+To run only some of them, name files of `scripts/features/checks/`, or give
+words from the checks you want:
+
+```bash
+npm run features -- running machine
+ONLY="step over" npm run features
+```
+
+`BROWSER=webkit` or `BROWSER=firefox` runs them in that browser, once
+`npx playwright install` has fetched it, and `OUT=<folder>` keeps a picture of
+each failure. The comment at the top of `run.mjs` lists the other settings.
+
+- `where.mjs` is the only file that knows where things are on the site. The
+  checks ask it to press, open, and read. When a change moves or renames
+  something, update the function that finds it in the same pull request, and
+  leave the checks as they are. A function there does only what a visitor can:
+  it clicks, types, presses keys, and reads what is on the screen.
+- A new feature comes with its check, in a new file under `checks/`. Add the
+  file's name to one of the WebKit parts of the `features` job in
+  `.github/workflows/check.yml`; a test fails until you do.
+- The checks that are there say what students can already do, so do not change
+  or remove one to make a pull request pass.
 
 ## Code style
 

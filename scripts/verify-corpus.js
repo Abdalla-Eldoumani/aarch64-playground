@@ -121,12 +121,12 @@ function assemblyTargets() {
 
 // Mirrors combineSources in web/lib/playground/file-map.ts: main stays
 // byte-for-byte first so line numbers still point at the editor buffer,
-// then each helper behind its `// ---- name ----` boundary comment.
+// then each helper behind its `# 1 "name"` boundary comment.
 function combineSources(main, extras) {
   if (extras.length === 0) return main;
   const parts = [main];
   for (const f of extras) {
-    parts.push(`// ---- ${f.name} ----`);
+    parts.push(`# 1 "${f.name}"`);
     parts.push(f.body);
   }
   return parts.join("\n");

@@ -204,13 +204,15 @@ fn load_sections_places_rodata_at_rodata_base() {
 fn load_sections_reserve_leaves_zeros_in_bss() {
     use crate::frontend::parser::parse;
     let mut cpu = Cpu::new();
-    // .skip 40 plus a .byte after so we verify the reserve's length.
-    let prog = parse(".bss\n.skip 40\n.byte 0xff\n").unwrap();
+    // The .byte after the .skip shows how far the reserve goes. It is in
+    // .data, since .bss takes no value.
+    let prog = parse(".bss\n.skip 40\n.data\n.skip 40\n.byte 0xff\n").unwrap();
     cpu.load_sections(&prog).unwrap();
-    // First 40 bytes should still be zero; byte 40 should be 0xff.
-    let head = cpu.mem.read_bytes(BSS_BASE, 40).unwrap();
-    assert!(head.iter().all(|&b| b == 0));
-    let marker = cpu.mem.read_bytes(BSS_BASE + 40, 1).unwrap();
+    for base in [BSS_BASE, DATA_BASE] {
+        let head = cpu.mem.read_bytes(base, 40).unwrap();
+        assert!(head.iter().all(|&b| b == 0));
+    }
+    let marker = cpu.mem.read_bytes(DATA_BASE + 40, 1).unwrap();
     assert_eq!(marker, vec![0xff]);
 }
 
@@ -512,8 +514,7 @@ fn reset_clears_hosted_state() {
     cpu.exit_code = Some(7);
     cpu.vfs.insert("a.txt".into(), b"data".to_vec());
     cpu.open_files
-        .insert(3, OpenFile { path: "a.txt".into(), offset: 0, writable: false });
-    cpu.next_fd = 42;
+        .insert(3, OpenFile { path: "a.txt".into(), offset: 0, readable: true, writable: false, append: false });
     cpu.reset();
     assert!(cpu.stdout.is_empty());
     assert!(cpu.stderr.is_empty());
@@ -522,7 +523,6 @@ fn reset_clears_hosted_state() {
     assert!(cpu.exit_code.is_none());
     assert!(cpu.vfs.is_empty());
     assert!(cpu.open_files.is_empty());
-    assert_eq!(cpu.next_fd, 3);
 }
 
 #[test]
@@ -790,6 +790,129 @@ fn restoring_a_save_drops_the_step_back_history() {
     assert_eq!(cpu.regs.read_gpr(3, true), 0, "no future write survives");
 }
 
+/// Prints 6, 4 and 2 through a function of its own and a library call, and
+/// exits with 7.
+const DOUBLES: &str = r#"
+fmt:    .string "%d "
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -32]!
+        mov     x29, sp
+        str     x19, [sp, 16]
+        mov     w19, 3
+next:   mov     w0, w19
+        bl      twice
+        mov     w1, w0
+        ldr     x0, =fmt
+        bl      printf
+        sub     w19, w19, 1
+        cbnz    w19, next
+        mov     w0, 7
+        ldr     x19, [sp, 16]
+        ldp     x29, x30, [sp], 32
+        ret
+twice:  add     w0, w0, w0
+        ret
+"#;
+
+/// A program with no `ret`.
+const NO_RET: &str = "
+        .text
+        .balign 4
+        .global main
+main:   mov     w0, 1
+        mov     w1, 2
+        mov     w2, 3
+";
+
+#[test]
+fn a_save_runs_on_as_its_own_program_after_another_was_loaded() {
+    /// Every step to the end: where it stood, the library call it was in, how
+    /// deep the calls were, and what it said.
+    fn to_the_end(cpu: &mut Cpu) -> Vec<(u64, Option<String>, u64, Option<String>)> {
+        let mut steps = Vec::new();
+        while !cpu.halted {
+            let pc = cpu.regs.read_pc();
+            let call = cpu.host_call_name(pc).map(str::to_string);
+            let said = cpu.step().unwrap().error;
+            steps.push((pc, call, cpu.frames.depth(), said));
+        }
+        steps
+    }
+    let facts = |cpu: &Cpu| (cpu.text_end, ["main", "twice", "far"].map(|name| cpu.resolve_label(name)));
+    // Longer than DOUBLES, with other calls and `twice` in another place.
+    let long = format!(
+        "        .text\n        .balign 4\n        .global main\ntwice:  ret\nmain:   {}\n        bl      rand\n        bl      printf\nfar:    ret\n",
+        "nop\n".repeat(40),
+    );
+    let short = "        .text\n        .balign 4\n        .global main\nmain:   mov     w0, 1\n        ret\n";
+    for (source, end) in [(DOUBLES, None), (NO_RET, Some("execution ran past the last instruction"))] {
+        for other in [Some(short), Some(long.as_str()), None] {
+            let mut cpu = load_hosted(source);
+            cpu.step().unwrap();
+            cpu.save_state("one step in");
+            let known = facts(&cpu);
+            let steps = to_the_end(&mut cpu);
+            let said = steps.last().and_then(|step| step.3.as_deref());
+            assert_eq!(said.map(|said| said.split(" of the program").next().unwrap()), end);
+
+            cpu.reset();
+            match other {
+                Some(other) => {
+                    let image = crate::frontend::pipeline::assemble_hosted(other, &cpu.host).expect("assembles");
+                    cpu.load_linked_image(&image).expect("loads");
+                }
+                None => cpu.load_program(&[encode_movz(0, 1, 0), encode_svc(0)]),
+            }
+            cpu.step().unwrap();
+            assert!(cpu.load_state("one step in"));
+            assert_eq!(facts(&cpu), known, "after {other:?}");
+            assert_eq!(to_the_end(&mut cpu), steps, "after {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_restored_run_is_told_again_of_a_register_it_lost_since_the_save() {
+    let lose = |n: u32| format!(
+        "        .data\nfmt:    .string \"%d \"\n        .text\n        .balign 4\n        .global main\n\
+         main:   stp     x29, x30, [sp, -16]!\n        mov     x9, {n}\n        ldr     x0, =fmt\n        mov     w1, 1\n        bl      printf\n        \
+         add     x9, x9, 1\n        mov     w0, 0\n        ldp     x29, x30, [sp], 16\n        ret\n"
+    );
+    let noted = |cpu: &mut Cpu| {
+        cpu.run_until_break(1_000).unwrap();
+        cpu.take_clobber_notes().first().copied()
+    };
+    let mut cpu = load_hosted(&lose(1));
+    cpu.save_state("before");
+    assert_eq!(noted(&mut cpu), Some(9));
+    cpu.save_state("after");
+    // The console's notes go back with the save, so the run brings them again.
+    assert!(cpu.load_state("before"));
+    assert_eq!(noted(&mut cpu), Some(9), "in the same program");
+    // Another program that lost x9 too.
+    cpu.reset();
+    let image = crate::frontend::pipeline::assemble_hosted(&lose(2), &cpu.host).expect("assembles");
+    cpu.load_linked_image(&image).expect("loads");
+    assert_eq!(noted(&mut cpu), Some(9));
+    assert!(cpu.load_state("before"));
+    assert_eq!(noted(&mut cpu), Some(9), "after another program");
+    // One saved with its note is not told twice.
+    cpu.reset();
+    assert!(cpu.load_state("after"));
+    assert_eq!(noted(&mut cpu), None);
+}
+
+#[test]
+fn a_bare_program_has_no_labels_of_the_program_before_it() {
+    let mut cpu = load_hosted(DOUBLES);
+    assert!(cpu.resolve_label("twice").is_some());
+    cpu.reset();
+    cpu.load_program(&[encode_movz(0, 1, 0), encode_svc(0)]);
+    assert_eq!(cpu.resolve_label("twice"), None);
+}
+
 #[test]
 fn an_ignored_sleep_never_stalls_the_machine() {
     use crate::hosted::{HostContext, HostOutcome};
@@ -848,7 +971,7 @@ fn bulk_stub_work_is_charged_against_the_step_budget() {
     // its own workload per step and the runaway wall never sees it.
     fn fills_a_page(ctx: &mut HostContext<'_>) -> Result<HostOutcome, crate::errors::EmuError> {
         for i in 0..4096u64 {
-            ctx.mem.write_u8(0x1000_0000 + i, 0xAB)?;
+            ctx.mem.write_u8(DATA_BASE + i, 0xAB)?;
         }
         Ok(HostOutcome::Continue)
     }
@@ -998,9 +1121,7 @@ fn the_memory_cap_message_reads_in_full_and_quotes_the_layout_sizes() {
     assert_eq!(
         MEMORY_CAP_MESSAGE,
         "stopped: the program asked for more memory than the playground gives it (8 MiB of \
-         stack and 16 MiB of heap). Check for a loop that stores past the end of an array, a \
-         malloc inside a loop with no free, or a frame size computed from a value that was \
-         never initialized"
+         stack and 16 MiB of heap)"
     );
     // The text spells the sizes out rather than formatting them, so this keeps it true.
     use crate::hosted::heap::{HEAP_BASE, HEAP_LIMIT};
@@ -1026,7 +1147,7 @@ fn syscall_write_past_page_cap_aborts_calmly() {
     }
     cpu.regs.write_gpr(8, true, 63); // SYS_READ
     cpu.regs.write_gpr(0, true, 0); // fd 0 (stdin)
-    cpu.regs.write_gpr(1, true, 0x2000_0000); // unmapped buffer at the cap
+    cpu.regs.write_gpr(1, true, crate::layout::HEAP_BASE); // unmapped buffer at the cap
     cpu.regs.write_gpr(2, true, 4); // count
     let r = cpu.step().unwrap();
     assert!(r.halted, "a cap hit in a syscall must halt");
@@ -1381,6 +1502,33 @@ fn a_run_hands_back_once_its_library_calls_have_done_a_run_of_work() {
             over.push(format!("malloc and free over {holes} holes: {rounds} rounds, halted {}", r.halted));
         }
     }
+    // fopen compares its path with the name of every file.
+    let folders = "../".repeat(1364);
+    let per_round = 16 * (folders.len() as u64 + 1);
+    let mut cpu = load_hosted(&library_loop("", 16, 4 * LIMIT / per_round, "", "ldr x0, =path\n ldr x1, =mode\n bl fopen"));
+    cpu.snapshots_paused = true;
+    for name in 'a'..='p' {
+        cpu.vfs.insert(format!("{folders}{name}"), Vec::new());
+    }
+    let r = cpu.run_until_break(u32::MAX).unwrap();
+    let rounds = cpu.regs.read_gpr(20, true);
+    if r.halted || rounds * per_round > LIMIT + per_round {
+        over.push(format!("fopen beside 16 long names: {rounds} calls, halted {}", r.halted));
+    }
+    // And each part of its path, one folder deeper at a time.
+    let folders = "a/".repeat(256);
+    let per_round = 128 * 16 * (folders.len() as u64 + 1);
+    let deep = format!("deep: .asciz \"{}\"", &folders[..255]);
+    let mut cpu = load_hosted(&library_loop(&deep, 16, 4 * LIMIT / per_round, "", "ldr x0, =deep\n ldr x1, =mode\n bl fopen"));
+    cpu.snapshots_paused = true;
+    for name in 'a'..='p' {
+        cpu.vfs.insert(format!("{folders}{name}"), Vec::new());
+    }
+    let r = cpu.run_until_break(u32::MAX).unwrap();
+    let rounds = cpu.regs.read_gpr(20, true);
+    if r.halted || rounds * per_round > LIMIT + per_round {
+        over.push(format!("fopen of a deep path beside 16 deep names: {rounds} calls, halted {}", r.halted));
+    }
     assert!(over.is_empty(), "one run did over {LIMIT} units of library work: {over:#?}");
 }
 
@@ -1427,4 +1575,94 @@ fn string_and_file_calls_take_time_in_step_with_what_they_read() {
         }
     }
     assert!(slow.is_empty(), "over {budget:?}: {slow:#?}");
+}
+
+/// Opens f.txt (O_RDWR|O_CREAT|O_APPEND) and adds a g to it.
+const ADD_G: &str = r#"
+path:   .string "f.txt"
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =path
+        mov     w2, 02102
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        mov     w19, w0
+        str     x30, [sp, -16]!
+        mov     w9, 'g'
+        strb    w9, [sp, 8]
+        add     x1, sp, 8
+        mov     x2, 1
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ldr     x30, [sp], 16
+        ret
+"#;
+
+/// Steps until f.txt is what `now` says; None is no such file.
+fn step_until(cpu: &mut Cpu, now: Option<&[u8]>) {
+    while cpu.vfs.get("f.txt").map(Vec::as_slice) != now {
+        assert!(!cpu.halted, "f.txt was never {now:?}");
+        cpu.step().unwrap();
+    }
+}
+
+#[test]
+fn stepping_back_undoes_an_upload_or_a_removal_made_after_the_step() {
+    let file = |cpu: &Cpu| cpu.vfs.get("f.txt").cloned();
+    for replaced in [None, Some(b"new".to_vec()), Some(vec![7; MAX_SNAPSHOT_SIDE_BYTES])] {
+        let mut cpu = load_hosted(ADD_G);
+        assert!(cpu.upload_vfs_file("f.txt".into(), b"abcdef".to_vec()));
+        step_until(&mut cpu, Some(b"abcdefg"));
+        match &replaced {
+            Some(data) => assert!(cpu.upload_vfs_file("f.txt".into(), data.clone())),
+            None => assert!(cpu.delete_vfs_file("f.txt")),
+        }
+        cpu.step().unwrap();
+        cpu.step_back();
+        assert_eq!(file(&cpu), replaced, "the step after it left the file alone");
+        cpu.step_back();
+        assert_eq!(file(&cpu), Some(b"abcdef".to_vec()));
+    }
+    // More than a frame may hold ends the history, as a step's own change does.
+    let mut cpu = load_hosted(ADD_G);
+    cpu.step().unwrap();
+    assert!(cpu.upload_vfs_file("f.txt".into(), vec![7; MAX_SNAPSHOT_SIDE_BYTES + 1]));
+    assert!(cpu.can_step_back());
+    assert!(cpu.delete_vfs_file("f.txt"));
+    assert!(!cpu.can_step_back());
+}
+
+#[test]
+fn stepping_back_leaves_what_an_unrecorded_run_wrote() {
+    let mut cpu = load_hosted(ADD_G);
+    cpu.snapshots_paused = true;
+    step_until(&mut cpu, Some(b"g"));
+    cpu.snapshots_paused = false;
+    cpu.step().unwrap();
+    cpu.step_back();
+    assert_eq!(cpu.vfs["f.txt"], b"g");
+}
+
+#[test]
+fn an_empty_file_the_program_makes_is_told_and_goes_with_a_step_back() {
+    let mut cpu = load_hosted(ADD_G);
+    step_until(&mut cpu, Some(b""));
+    assert_eq!(cpu.file_log.changed, ["f.txt"]);
+    cpu.step_back();
+    assert!(cpu.vfs.is_empty());
+}
+
+#[test]
+fn a_loaded_save_brings_its_files() {
+    let mut cpu = load_hosted(ADD_G);
+    step_until(&mut cpu, Some(b""));
+    cpu.save_state("opened");
+    step_until(&mut cpu, Some(b"g"));
+    assert!(cpu.upload_vfs_file("later.txt".into(), b"x".to_vec()));
+    assert!(cpu.load_state("opened"));
+    assert_eq!(cpu.vfs, [("f.txt".to_string(), Vec::new())].into());
+    step_until(&mut cpu, Some(b"g"));
 }

@@ -74,114 +74,146 @@ uq8:
 	.align	2
 	.p2align 5,,15
 fcvtns_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtns w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtns_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtns x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtas_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtas w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtas_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtas x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtms_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtms w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtms_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtms x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtps_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtps w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtps_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtps x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtnu_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtnu w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtnu_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtnu x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtau_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtau w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtau_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtau x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtmu_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtmu w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtmu_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtmu x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtpu_w:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtpu w0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 fcvtpu_x:
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtpu x0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.section .rodata
 	.align	3

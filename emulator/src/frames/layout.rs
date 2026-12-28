@@ -164,7 +164,7 @@ pub fn frame_layout(source: &str, image: &LinkedImage, mem: &Memory) -> FrameLay
     // order inside .text; then main, wherever it falls.
     let mut starts: Vec<(u64, String)> = Vec::new();
     if let Ok(expanded) = m4::expand(source) {
-        for segment in split_functions(&expanded.text) {
+        for segment in split_functions(&expanded) {
             if let Some(&at) = image.symbols.get(&segment.name).filter(in_text) {
                 if starts.last().is_none_or(|last| last.0 < at) {
                     starts.push((at, segment.name));

@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { createRequire, registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
-import { realErrors } from "./smoke-noise.mjs";
+import { editorWorkerReport, realErrors } from "./smoke-noise.mjs";
 
 // Playwright resolves from web/node_modules wherever node was invoked.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -101,6 +101,7 @@ page.on("pageerror", (e) => errors.push(`page error: ${e.message}`));
 page.on("console", (msg) => {
   if (msg.type() === "error") errors.push(`console: ${msg.text()} ${msg.location().url}`);
 });
+const workerReport = editorWorkerReport(page);
 
 try {
   // The register value as the panel shows it, hex or decimal.
@@ -189,6 +190,7 @@ try {
 } catch (error) {
   expect(false, `the run reached its end (${error instanceof Error ? error.message : error})`);
 } finally {
+  await workerReport();
   const real = realErrors(errors);
   expect(real.length === 0, `no console or page errors${real.length ? `:\n  ${real.join("\n  ")}` : ""}`);
   await browser.close();

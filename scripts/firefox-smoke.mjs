@@ -8,7 +8,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { realErrors } from "./smoke-noise.mjs";
+import { editorWorkerReport, realErrors } from "./smoke-noise.mjs";
 
 // Resolve playwright from web/node_modules regardless of where node was invoked.
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -31,6 +31,7 @@ page.on("pageerror", (e) => errors.push(`page error: ${e.message}`));
 page.on("console", (msg) => {
   if (msg.type() === "error") errors.push(`console: ${msg.text()}`);
 });
+const workerReport = editorWorkerReport(page);
 
 const res = await page.goto(url.href);
 if (!res || !res.ok()) {
@@ -73,6 +74,7 @@ const swCount = await page.evaluate(async () => {
 });
 
 console.log(`firefox: editor ok, headers ok, sw count = ${swCount}`);
+await workerReport();
 if (errors.length > 0) {
   console.error("console / page errors:");
   for (const e of errors) console.error(`  ${e}`);

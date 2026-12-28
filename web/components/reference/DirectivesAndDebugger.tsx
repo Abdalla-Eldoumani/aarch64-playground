@@ -20,6 +20,8 @@ const sectionsMarkdown = [
   "|---|---|---|",
   ...DATA_DIRECTIVES.map((d) => `| \`${d.directive}\` | ${d.bytes} | \`${d.example}\` |`),
   "",
+  "`.int` and `.long` are other names for `.word`. `.fill 10, 4, 1` repeats a 4-byte 1 ten times. `.comm total, 8` and `.lcomm total, 8` set aside 8 zeroed bytes named `total` without a `.bss` line; `.comm` shares the name with the program's other files.",
+  "",
   "A `.float` or `.double` value is written with a `0r` prefix. `.balign 4` pads until the address is a multiple of 4, and `.align 4` pads until it is a multiple of 2^4 = 16. Put `.balign 4` before every function and before a `.word` that follows strings. A value wider than a byte is stored little-endian: its lowest byte sits at the lowest address.",
 ].join("\n");
 
@@ -27,8 +29,9 @@ const namesMarkdown = [
   "- `define(count_r, w19)` tells m4 to replace every later `count_r` with `w19` before the assembler sees the file, and `define(SIZE, 40)` names a constant the same way. m4 replaces a name inside strings too.",
   "- A macro can take arguments, written `$1`, `$2` and so on in its body. After ``define(square, `mul $1, $1, $1')``, the line `square(w9)` becomes `mul w9, w9, w9`. The backquote and the apostrophe around the body keep its commas from splitting it.",
   "- `sum_s = 16` gives the assembler a constant and takes no memory. Frame offsets and frame sizes are written this way, such as `alloc = -(16 + 8) & -16`.",
-  "- `.global main` makes a label visible outside its file, so the linker can find it from other files and from the start-up code that calls `main`.",
+  "- `.global main` makes a label visible outside its file, so the linker can find it from other files and from the start-up code that calls `main`. `.global first, second` marks two at once. `.extern helper` says that another file defines `helper`; the assembler takes the line and needs none.",
   "- `ldr x0, =fmt` puts the address of the label `fmt` in `x0`; a second load reads the value stored there.",
+  "- `.end` ends the file: the assembler reads nothing below it.",
 ].join("\n");
 
 const debuggerMarkdown = [

@@ -1,0 +1,102 @@
+# Which texts scanf answers at once on the course server and which it waits on, read by number_reading.rs.
+# MODE|FORMAT|INPUT|OUTPUT, as in number-reading.txt, but the input stays open after the text: OUTPUT is what
+# the program had printed 1.2 s later, so an empty one is a scanf still waiting for more.
+# 2026-12-23, glibc 2.43 and gcc 16.2.1. glibc 2.39 never looks at the brackets after nan, so it does not wait there.
+# Captured, never edited by hand.
+# a line, with Enter
+s|%lf|1.5\n|ret=1 bits=3ff8000000000000 rest=[\n
+s|%lf|n\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|in\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|i\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|na\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|infin\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|-n\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|-i\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|+n\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|nan(\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|nan(1\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|infi\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|infinit\n|ret=0 bits=5555555555555555 rest=[
+s|%lf|inf\n|ret=1 bits=7ff0000000000000 rest=[\n
+s|%lf|nan\n|ret=1 bits=7ff8000000000000 rest=[\n
+s|%lf|nan(1)\n|ret=1 bits=7ff8000000000001 rest=[\n
+s|%lf|nan(1 2)\n|ret=0 bits=5555555555555555 rest=[2)\n
+s|%lf|infinity\n|ret=1 bits=7ff0000000000000 rest=[\n
+s|%lf|q\n|ret=0 bits=5555555555555555 rest=[q\n
+s|%lf|\n|
+s|%lf|5\n|ret=1 bits=4014000000000000 rest=[\n
+s|%3lf|0x1\n|ret=1 bits=3ff0000000000000 rest=[\n
+s|%10lf|0x\n|ret=0 bits=5555555555555555 rest=[\n
+s|%4lf|0x1p\n|ret=0 bits=5555555555555555 rest=[\n
+s|%2lf|n\n|ret=0 bits=5555555555555555 rest=[
+s|%f|n\n|ret=0 bits=5555555555555555 rest=[
+s|%f|nan(1)\n|ret=1 bits=555555557fc00001 rest=[\n
+s|%d|  \n|
+s|%d|abc\n|ret=0 bits=5555555555555555 rest=[abc\n
+s|%d|-\n|ret=0 bits=5555555555555555 rest=[\n
+s|%2d|-\n|ret=0 bits=5555555555555555 rest=[\n
+s|%i|0x1\n|ret=1 bits=5555555500000001 rest=[\n
+s|%i|01\n|ret=1 bits=5555555500000001 rest=[\n
+s|%2i|0x\n|ret=0 bits=5555555555555555 rest=[\n
+s|%3i|0x\n|ret=0 bits=5555555555555555 rest=[\n
+s|%1i|0\n|ret=1 bits=5555555500000000 rest=[\n
+s|%2x|0x\n|ret=0 bits=5555555555555555 rest=[\n
+s|%3x|0x\n|ret=0 bits=5555555555555555 rest=[\n
+t|%lf|n\n|ret=0 bits=5555555555555555 
+t|%lf|5\n|ret=1 bits=4014000000000000 
+t|%lf|in 5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n
+t|%lf|infinity 5\n|ret=1 bits=7ff0000000000000 ret=1 bits=4014000000000000 rest=[\n
+# no Enter yet
+s|%lf|1|
+s|%lf|1.5|
+s|%lf|1e|
+s|%lf|.|
+s|%lf|-|
+s|%lf|-5|
+s|%lf|0|
+s|%lf|0x|
+s|%lf|0x1p|
+s|%lf|0x1p3|
+s|%lf|abc|ret=0 bits=5555555555555555 rest=[abc
+s|%lf|i|
+s|%lf|in|
+s|%lf|inx|ret=0 bits=5555555555555555 rest=[
+s|%lf|inf|
+s|%lf|infx|ret=1 bits=7ff0000000000000 rest=[x
+s|%lf|infi|
+s|%lf|infinit|
+s|%lf|infinity|ret=1 bits=7ff0000000000000 rest=[
+s|%lf|-infinity|ret=1 bits=fff0000000000000 rest=[
+s|%lf|n|
+s|%lf|na|
+s|%lf|nan|
+s|%lf|nanx|ret=1 bits=7ff8000000000000 rest=[x
+s|%lf|nan(|
+s|%lf|nan(1|
+s|%lf|nan(1\t|ret=0 bits=5555555555555555 rest=[
+s|%lf|nan(1)|ret=1 bits=7ff8000000000001 rest=[
+s|%lf|-nan(1)|ret=1 bits=fff8000000000001 rest=[
+s|%lf|nan()|ret=1 bits=7ff8000000000000 rest=[
+s|%2lf|in|ret=0 bits=5555555555555555 rest=[
+s|%3lf|inf|ret=1 bits=7ff0000000000000 rest=[
+s|%3lf|nan|ret=1 bits=7ff8000000000000 rest=[
+s|%3lf|1.5|ret=1 bits=3ff8000000000000 rest=[
+s|%4lf|nan(|ret=0 bits=5555555555555555 rest=[
+s|%6lf|nan(1)|ret=1 bits=7ff8000000000001 rest=[
+s|%8lf|infinity|ret=1 bits=7ff0000000000000 rest=[
+s|%f|nan(1)|ret=1 bits=555555557fc00001 rest=[
+s|%f|infinity|ret=1 bits=555555557f800000 rest=[
+s|%d|-|
+s|%d|5|
+s|%2d|12|
+s|%5d|12345|
+s|%1d|-|
+s|%1i|0|
+s|%3i|0x1|
+s|%i|0|
+s|%i|0x|
+s|%i|08|ret=1 bits=5555555500000000 rest=[8
+s|%x|-|
+s|%2x|0x|ret=0 bits=5555555555555555 rest=[
+t|%lf|infinity|ret=1 bits=7ff0000000000000 
+t|%lf|nan(1)|ret=1 bits=7ff8000000000001 

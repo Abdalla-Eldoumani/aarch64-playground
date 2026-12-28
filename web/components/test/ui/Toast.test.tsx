@@ -52,6 +52,12 @@ describe("Toast", () => {
     expect(iconInk(await toastBar((t) => t.error("boom"), "boom"))).toBe("var(--danger)");
   });
 
+  test("a low one keeps clear of the bottom rows, and only that one", async () => {
+    expect((await toastBar((t) => t.show("removed a.s", true), "removed a.s")).style.marginBottom).toBe("10rem");
+    cleanup();
+    expect((await toastBar((t) => t.show("removed b.s"), "removed b.s")).style.marginBottom).toBe("");
+  });
+
   test("an info toast draws no icon", async () => {
     expect(iconInk(await toastBar((t) => t.info("loading"), "loading"))).toBeNull();
   });

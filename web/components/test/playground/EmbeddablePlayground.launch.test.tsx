@@ -240,6 +240,17 @@ describe("the run-mode control's presence", () => {
     expect(runModeGroup()).toBeNull();
   });
 
+  it("runs a stopped program on without changing the tab when it reads its keys in the terminal", async () => {
+    const hub: Hub = makeHub({ activity: "stopped", programLoaded: true, wantsTerminal: true });
+    useEmulatorMock.mockReturnValue(hub);
+    mount(createRef<EmbeddablePlaygroundHandle>());
+    fireEvent.click(screen.getByRole("tab", { name: "watches" }));
+    fireEvent.click(screen.getByRole("button", { name: "run" }));
+    // No terminal is on the page, so there is no session to wait for.
+    expect(hub.run).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("tab", { name: "watches" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("is disabled while a program is running in the terminal pane", async () => {
     const hub: Hub = makeHub({ blocked: true });
     useEmulatorMock.mockReturnValue(hub);

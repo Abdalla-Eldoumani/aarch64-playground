@@ -60,6 +60,30 @@ describe("useZoom", () => {
     expect(result.current.scale).toBe(1);
   });
 
+  test("the first render matches the server's, whatever is stored", () => {
+    window.localStorage.setItem("aarch64-playground:zoom:editor", "1.2");
+    const scales: number[] = [];
+    renderHook(() => scales.push(useZoom("editor").scale));
+    expect(scales[0]).toBe(1);
+    expect(scales.at(-1)).toBe(1.2);
+  });
+
+  test("Ctrl and the wheel zoom the panel, and the page does not zoom with it", () => {
+    const panel = { current: document.createElement("div") };
+    const { result } = renderHook(() => useZoom("editor", panel));
+    const turn = (init: WheelEventInit) => {
+      const event = new WheelEvent("wheel", { cancelable: true, ...init });
+      act(() => void panel.current.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    expect(turn({ deltaY: 120 })).toBe(false);
+    expect(result.current.scale).toBe(1);
+    expect(turn({ deltaY: -120, ctrlKey: true })).toBe(true);
+    expect(result.current.scale).toBe(1.1);
+    expect(turn({ deltaY: 120, ctrlKey: true })).toBe(true);
+    expect(result.current.scale).toBe(1);
+  });
+
   test("style spread includes the --font-scale CSS var", () => {
     const { result } = renderHook(() => useZoom("editor"));
     act(() => result.current.setScale(1.4));

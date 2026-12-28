@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { ScrollingPre } from "@/components/ui/ScrollingPre";
-import { KIND_CLASS, tokenizeLine, type Token } from "@/lib/asm/highlight-arm64";
+import { KIND_CLASS, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
 
 export interface CodeBlockProps {
   /** The source to render, read-only. */
@@ -30,7 +30,7 @@ export function CodeBlock({
   const lines = code.replace(/\n$/, "").split("\n");
   const tokenizedLines =
     language === "arm64"
-      ? lines.map(tokenizeLine)
+      ? tokenizeLines(lines)
       : lines.map((line): Token[] => [{ text: line, kind: "text" }]);
 
   const [copied, setCopied] = useState(false);

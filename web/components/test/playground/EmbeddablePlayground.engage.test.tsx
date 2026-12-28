@@ -4,7 +4,9 @@
 // the focus to whichever live control shares the pressed one's name.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: () => <div data-testid="editor" />,
@@ -13,6 +15,7 @@ vi.mock("@/components/playground/lazy-editor", () => ({
 const useEmulatorMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/emulator/use-emulator", () => ({ useEmulator: useEmulatorMock }));
 
+import { EARLY_PRESS_SCRIPT } from "@/lib/playground/early-press";
 import { EmbeddablePlayground } from "@/components/playground/EmbeddablePlayground";
 import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
 
@@ -31,6 +34,47 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   window.localStorage.clear();
+});
+
+describe("a press on the server's HTML, before React answers", () => {
+  it("is made again once the program is awake, each once and in order, and one React answers is not", async () => {
+    new Function(EARLY_PRESS_SCRIPT)();
+    const program = <EmbeddablePlayground chrome="embed" startSource={SRC} staticEditor readOnly />;
+    const page = document.body.appendChild(document.createElement("div"));
+    page.innerHTML = renderToString(program);
+    const press = (name: string) => within(side()).getByRole("button", { name }).click();
+    press("registers");
+    press("stack");
+    press("stack");
+    expect(window.earlyPresses).toHaveLength(2);
+    const root = await act(async () => hydrateRoot(page, program));
+    await waitFor(() =>
+      expect(within(side()).getByRole("button", { name: "stack" }).getAttribute("aria-pressed")).toBe("true"),
+    );
+    act(() => press("registers"));
+    expect(window.earlyPresses).toEqual([]);
+    act(() => root.unmount());
+    page.remove();
+  });
+
+  it("is made again in every program it was made in, whichever wakes first", async () => {
+    new Function(EARLY_PRESS_SCRIPT)();
+    const program = <EmbeddablePlayground chrome="embed" startSource={SRC} staticEditor readOnly />;
+    const lesson = [<div key="a">{program}</div>, <div key="b">{program}</div>];
+    const page = document.body.appendChild(document.createElement("div"));
+    page.innerHTML = renderToString(lesson);
+    const runs = within(page).getAllByRole("button", { name: "run" });
+    const heard = runs.map((run) => {
+      const listener = vi.fn();
+      run.addEventListener("click", listener);
+      run.click();
+      return listener;
+    });
+    const root = await act(async () => hydrateRoot(page, lesson));
+    await waitFor(() => expect(heard.map((listener) => listener.mock.calls.length)).toEqual([2, 2]));
+    act(() => root.unmount());
+    page.remove();
+  });
 });
 
 describe("the press and the focus that engage a frame", () => {

@@ -65,7 +65,7 @@ describe("share hash p2", () => {
   });
 
   it("refuses a link whose file name would write its own assembly line", () => {
-    // combineSources puts the name inside a `// ---- name ----` marker, so
+    // combineSources puts the name inside a `# 1 "name"` marker, so
     // everything past a newline in it reaches the linker as program text.
     // A name like this is hand-crafted, not a paste mangle, so the whole
     // payload is refused rather than loaded minus its helpers.
@@ -81,7 +81,7 @@ describe("share hash p2", () => {
   it("stores a whitespace-padded name trimmed, never with the padding", () => {
     // validateFileName trims before its shape check, so an untrimmed store
     // validates "\nret.s\n" as ret.s and hands the newlines to the
-    // `// ---- name ----` boundary comment as program text.
+    // `# 1 "name"` boundary comment as program text.
     const padded = `#p2=${LZString.compressToEncodedURIComponent(
       JSON.stringify({
         source: "ret\n",

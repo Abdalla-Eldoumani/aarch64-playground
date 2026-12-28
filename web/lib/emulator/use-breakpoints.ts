@@ -4,6 +4,7 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import { isEmptyLineMap, lineToAddrFromMap, type LineMap } from "@/lib/emulator/line-map";
 import { sourceLineToInstrIndex } from "@/lib/emulator/source-lines";
+import type { ProgramFiles } from "@/lib/playground/file-map";
 
 export interface Breakpoints {
   /** The gutter lines carrying a dot. */
@@ -56,13 +57,13 @@ export interface GdbLabels {
 export function useBreakpoints({
   backendRef,
   lineMapRef,
-  sourceRef,
+  programRef,
   programLoadedRef,
   codeBase,
 }: {
   backendRef: RefObject<EmulatorBackend | null>;
   lineMapRef: RefObject<LineMap>;
-  sourceRef: RefObject<string>;
+  programRef: RefObject<{ source: string; workspace: ProgramFiles }>;
   programLoadedRef: RefObject<boolean>;
   codeBase: number;
 }): Breakpoints {
@@ -79,20 +80,32 @@ export function useBreakpoints({
     setBreakpoints(next);
   }, []);
 
+  /** An editor line as the machine's program counts it, null when the terminal
+   *  built that program and it has no such file. */
+  const inProgram = useCallback(
+    (line: number) => {
+      const { toProgram } = programRef.current.workspace;
+      return toProgram ? toProgram(line) : line;
+    },
+    [programRef],
+  );
+
   // Resolve an editor line to an instruction address via the
   // authoritative reverse map: a breakpoint on a label, blank, or
   // comment line lands on the next real instruction. Fall back to index
   // counting only when the map is empty (bare-metal, already 1:1).
   const resolveBreakpointAddr = useCallback(
-    (line: number): number | null => {
+    (editorLine: number): number | null => {
+      const line = inProgram(editorLine);
+      if (line === null) return null;
       const map = lineMapRef.current;
       if (!isEmptyLineMap(map)) {
         return lineToAddrFromMap(line, map);
       }
-      const instrIndex = sourceLineToInstrIndex(line, sourceRef.current);
+      const instrIndex = sourceLineToInstrIndex(line, programRef.current.source);
       return instrIndex === null ? null : codeBase + instrIndex * 4;
     },
-    [codeBase, lineMapRef, sourceRef],
+    [codeBase, inProgram, lineMapRef, programRef],
   );
 
   const toggleBreakpoint = useCallback(
@@ -103,9 +116,10 @@ export function useBreakpoints({
       const addr = resolveBreakpointAddr(line);
       if (addr === null) {
         // With a program loaded, a line that resolves nowhere cannot stop
-        // anything. Before one is, nothing resolves yet: the dot is the
-        // student's intent, and the assemble's re-key arms or drops it.
-        if (programLoadedRef.current) return;
+        // anything. Before one is, or in a file the terminal's program does
+        // not have, nothing resolves yet: the dot is the student's intent, and
+        // the assemble's re-key arms or drops it.
+        if (programLoadedRef.current && inProgram(line) !== null) return;
         if (!next.delete(line)) next.add(line);
         commit(next);
         return;
@@ -132,7 +146,7 @@ export function useBreakpoints({
       }
       commit(next);
     },
-    [backendRef, resolveBreakpointAddr, programLoadedRef, commit],
+    [backendRef, inProgram, resolveBreakpointAddr, programLoadedRef, commit],
   );
 
   /** Re-number the gutter lines without touching the CPU: the armed
@@ -200,10 +214,16 @@ export function useBreakpoints({
       const survivors = new Set<number>();
       const dropped: number[] = [];
       for (const line of linesRef.current) {
+        const at = inProgram(line);
+        if (at === null) {
+          // It waits for a program that has its file.
+          survivors.add(line);
+          continue;
+        }
         const addr = mapped
-          ? lineToAddrFromMap(line, map)
+          ? lineToAddrFromMap(at, map)
           : (() => {
-              const idx = sourceLineToInstrIndex(line, source);
+              const idx = sourceLineToInstrIndex(at, source);
               return idx === null ? null : base + idx * 4;
             })();
         if (addr === null) {
@@ -220,7 +240,7 @@ export function useBreakpoints({
       commit(survivors);
       return dropped.sort((a, b) => a - b);
     },
-    [backendRef, commit],
+    [backendRef, commit, inProgram],
   );
 
   return {

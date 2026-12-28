@@ -381,11 +381,11 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
     inherit: true,
     rules: [
       { token: "keyword", foreground: ink(t["syntax-keyword"]), fontStyle: "bold" },
-      { token: "variable", foreground: ink(t["syntax-register"]) },
+      { token: "register", foreground: ink(t["syntax-register"]) },
       { token: "number", foreground: ink(t["syntax-number"]) },
-      { token: "number.hex", foreground: ink(t["syntax-number"]) },
+      { token: "string", foreground: ink(t["syntax-string"]) },
       { token: "comment", foreground: ink(t["syntax-comment"]), fontStyle: "italic" },
-      { token: "type.identifier", foreground: ink(t["syntax-label"]) },
+      { token: "label", foreground: ink(t["syntax-label"]) },
     ],
     colors,
   };

@@ -39,6 +39,18 @@ describe("SiteNav", () => {
     }
   });
 
+  // Nothing scrolls under the bar. A blur behind it takes WebKit up to a second
+  // of the first frame on a computer without a graphics card.
+  it("is opaque and blurs nothing, in both variants", () => {
+    for (const variant of ["full", "slim"] as const) {
+      render(<SiteNav variant={variant} />);
+      const classes = screen.getByRole("navigation", { name: "primary" }).className;
+      expect(classes).toContain("bg-[var(--bg-base)]");
+      expect(classes).not.toMatch(/blur|filter/);
+      cleanup();
+    }
+  });
+
   it("full variant carries the label, the Open playground link, the routes, and marks the active route", () => {
     render(<SiteNav variant="full" />);
 

@@ -4,40 +4,35 @@
 // take the playground down.
 
 import { MAX_VFS_BYTES } from "@/lib/playground/upload-guard";
+import { openDb, STORE } from "@/lib/playground/vfs-db";
 
-const DB_NAME = "aarch64-playground";
-const DB_VERSION = 1;
-const STORE = "vfs";
+/** The files as text, which is all that 2.10.0 and before wrote. A tab still
+ *  open on one of those takes no set with anything else in it, and would then
+ *  store its own files over the student's. */
 const KEY = "working-set";
+/** The same files' bytes, which text loses where they are not UTF-8. */
+const BYTES_KEY = "working-set-bytes";
 
-/** UTF-8 size of the whole working set; the persistence cap is the same
- *  cap the live VFS enforces, so persistence never widens what fits. */
-export function workingSetBytes(files: Record<string, string>): number {
+/** Size of the whole working set; the persistence cap is the same cap the
+ *  live VFS enforces, so persistence never widens what fits. */
+export function workingSetBytes(files: Record<string, Uint8Array>): number {
   let total = 0;
-  for (const [name, body] of Object.entries(files)) {
-    total += name.length + new TextEncoder().encode(body).byteLength;
-  }
+  for (const [name, body] of Object.entries(files)) total += name.length + body.byteLength;
   return total;
 }
 
-function openDb(): Promise<IDBDatabase | null> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  return new Promise((resolve) => {
-    let request: IDBOpenDBRequest;
-    try {
-      request = indexedDB.open(DB_NAME, DB_VERSION);
-    } catch {
-      resolve(null);
-      return;
-    }
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => resolve(null);
-    request.onblocked = () => resolve(null);
-  });
+const decode = (data: Uint8Array) => new TextDecoder().decode(data);
+
+/** Each file as its bytes: the ones in `kept` where they still stand for the
+ *  text, which an older tab may have written since. */
+function asBytes(texts: Record<string, string>, kept: unknown): Record<string, Uint8Array> {
+  const enc = new TextEncoder();
+  return Object.fromEntries(
+    Object.entries(texts).map(([name, text]) => {
+      const bytes = (kept as Record<string, unknown> | undefined)?.[name];
+      return [name, bytes instanceof Uint8Array && decode(bytes) === text ? bytes : enc.encode(text)];
+    }),
+  );
 }
 
 function isWorkingSet(value: unknown): value is Record<string, string> {
@@ -49,55 +44,72 @@ function isWorkingSet(value: unknown): value is Record<string, string> {
   );
 }
 
+/** Hands over the set in `store`, or null when there is none or it fails the shape check. */
+function readSet(store: IDBObjectStore, got: (files: Record<string, Uint8Array> | null) => void): void {
+  const kept = store.get(BYTES_KEY);
+  // Asked last, so it is answered last.
+  const texts = store.get(KEY);
+  texts.onsuccess = () => got(isWorkingSet(texts.result) ? asBytes(texts.result, kept.result) : null);
+}
+
 /** The persisted working set, or null when none exists (first visit,
  *  storage unavailable, or a payload that fails the shape check). */
-export async function loadPersistedVfs(): Promise<Record<string, string> | null> {
+export async function loadPersistedVfs(): Promise<Record<string, Uint8Array> | null> {
   const db = await openDb();
   if (!db) return null;
   return new Promise((resolve) => {
-    try {
-      const request = db.transaction(STORE, "readonly").objectStore(STORE).get(KEY);
-      request.onsuccess = () => {
-        db.close();
-        resolve(isWorkingSet(request.result) ? request.result : null);
-      };
-      request.onerror = () => {
-        db.close();
-        resolve(null);
-      };
-    } catch {
+    let files: Record<string, Uint8Array> | null = null;
+    const done = () => {
       db.close();
-      resolve(null);
+      resolve(files);
+    };
+    try {
+      const tx = db.transaction(STORE, "readonly");
+      readSet(tx.objectStore(STORE), (read) => (files = read));
+      tx.oncomplete = tx.onerror = tx.onabort = done;
+    } catch {
+      done();
     }
   });
 }
 
-/** Persist the working set. An over-cap set is skipped (the previous
- *  persisted copy stays) rather than truncated: silently dropping some of
- *  a student's files would be worse than keeping yesterday's whole set. */
-export async function savePersistedVfs(files: Record<string, string>): Promise<void> {
-  if (workingSetBytes(files) > MAX_VFS_BYTES) return;
+/** Persist what this tab changed in the working set since it was `known`, as
+ *  this tab last read or stored it, and say what became of it: the files
+ *  another tab has put there stay. An over-cap set is skipped (the previous
+ *  persisted copy stays) rather than truncated: dropping some of a student's
+ *  files would be worse than keeping yesterday's whole set. */
+export async function savePersistedVfs(
+  files: Record<string, Uint8Array>,
+  known: Record<string, Uint8Array> = {},
+): Promise<"stored" | "refused" | "over"> {
   const db = await openDb();
-  if (!db) return;
+  if (!db) return "refused";
   return new Promise((resolve) => {
+    let outcome: "stored" | "over" = "stored";
+    const done = (said: "stored" | "refused" | "over") => {
+      db.close();
+      resolve(said);
+    };
     try {
       const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(files, KEY);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-      tx.onabort = () => {
-        db.close();
-        resolve();
-      };
+      const store = tx.objectStore(STORE);
+      readSet(store, (there) => {
+        const isChanged = ([name]: [string, Uint8Array]) => files[name] !== known[name];
+        const next = Object.fromEntries([
+          ...Object.entries(there ?? {}).filter((file) => !isChanged(file)),
+          ...Object.entries(files).filter(isChanged),
+        ]);
+        if (workingSetBytes(next) > MAX_VFS_BYTES) {
+          outcome = "over";
+          return;
+        }
+        store.put(Object.fromEntries(Object.entries(next).map(([name, body]) => [name, decode(body)])), KEY);
+        store.put(next, BYTES_KEY);
+      });
+      tx.oncomplete = () => done(outcome);
+      tx.onerror = tx.onabort = () => done("refused");
     } catch {
-      db.close();
-      resolve();
+      done("refused");
     }
   });
 }

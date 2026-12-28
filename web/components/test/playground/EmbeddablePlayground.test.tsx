@@ -862,10 +862,7 @@ describe("loadProgram", () => {
     // A fresh program starts on a fresh machine: no registers, console,
     // or files from the previous program may survive the load.
     expect(hub.reset).toHaveBeenCalledTimes(1);
-    expect(hub.uploadVfsFile).toHaveBeenCalledWith(
-      "input.txt",
-      new TextEncoder().encode("data\n"),
-    );
+    expect(hub.putFilesBack).toHaveBeenCalledWith([["input.txt", new TextEncoder().encode("data\n")]]);
     expect(ref.current!.getSource()).toBe("new prog");
     expect(ref.current!.getArgs()).toBe("./prog a b");
     // stdin is not sent yet: assembling clears the queue, so it is sent after
@@ -889,13 +886,10 @@ describe("loadProgram", () => {
         vfs: { "f.txt": "x" },
       }),
     );
-    (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mockClear();
+    vi.mocked(hub.putFilesBack).mockClear();
     act(() => ref.current!.assemble());
     await waitFor(() => expect(hub.pushStdin).toHaveBeenCalledWith("in\n"));
-    expect(hub.uploadVfsFile).toHaveBeenCalledWith(
-      "f.txt",
-      new TextEncoder().encode("x"),
-    );
+    expect(hub.putFilesBack).toHaveBeenCalledWith([["f.txt", new TextEncoder().encode("x")]]);
     // They arrive after the assemble finishes, on the freshly reset machine.
     expect(
       (hub.assemble as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0],
@@ -958,7 +952,7 @@ describe("loading a program from recents and the tutorial", () => {
       .find((option) => option.textContent !== "clear history");
     expect(entry).toBeDefined();
     (hub.reset as ReturnType<typeof vi.fn>).mockClear();
-    (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mockClear();
+    vi.mocked(hub.putFilesBack).mockClear();
     fireEvent.pointerDown(entry!);
     // Loading a recent is a full program load, not a text swap: fresh
     // machine, recalled source, no args carried over.
@@ -970,9 +964,7 @@ describe("loading a program from recents and the tutorial", () => {
     act(() => ref.current!.assemble());
     await waitFor(() => expect(hub.assemble).toHaveBeenCalled());
     expect(hub.pushStdin).not.toHaveBeenCalled();
-    const uploaded = (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mock.calls.map(
-      (call) => call[0] as string,
-    );
+    const uploaded = vi.mocked(hub.putFilesBack).mock.calls.flatMap(([files]) => files.map(([name]) => name));
     expect(uploaded).toContain("stale.txt");
   });
 
@@ -1092,8 +1084,9 @@ describe("terminal context", () => {
     // false and report the output from before the run.
     let phase: "idle" | "running" | "done" = "idle";
     const assemble = vi.fn(async () => true);
-    const run = vi.fn(() => {
+    const run = vi.fn(async () => {
       phase = "running";
+      return null;
     });
     useEmulatorMock.mockImplementation(() => ({
       ...makeHub(),
@@ -1153,6 +1146,31 @@ describe("terminal context", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the phone playground's view", () => {
+  function setSize(width: number, height: number): void {
+    Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+    Object.defineProperty(window, "innerHeight", { value: height, configurable: true, writable: true });
+    window.dispatchEvent(new Event("resize"));
+  }
+
+  afterEach(() => setSize(1024, 768));
+
+  it.each([
+    ["goes to the console when a run ends the program", "running", "console"],
+    ["stays when a bookmark's own steps end it", "restoring", "more"],
+  ] as const)("%s", async (_, activity, shown) => {
+    setSize(390, 844);
+    const program = { programLoaded: true, stdout: "hi", stepCount: 9 };
+    useEmulatorMock.mockReturnValue(makeHub({ ...program, activity, isRunning: true }));
+    const view = () => <EmbeddablePlayground chrome="full" startSource="b ." />;
+    const { rerender } = render(view());
+    fireEvent.click(await screen.findByRole("tab", { name: "more" }));
+    useEmulatorMock.mockReturnValue(makeHub({ ...program, isHalted: true }));
+    rerender(view());
+    expect(screen.getByRole("tab", { selected: true }).textContent).toContain(shown);
   });
 });
 

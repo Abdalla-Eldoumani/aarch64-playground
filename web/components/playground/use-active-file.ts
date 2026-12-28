@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   breakpointsForFile,
   combinedLineFor,
@@ -29,6 +29,8 @@ export function useActiveFile({
   setActiveFile,
   lintWarnings,
   assembledLayout,
+  fileBeforeUndo,
+  tabStaysRef,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
@@ -42,21 +44,27 @@ export function useActiveFile({
   | "setActiveFile"
   | "lintWarnings"
   | "assembledLayout"
->) {
+> & {
+  fileBeforeUndo: (text: string) => boolean;
+  /** Up while a loaded save is on its way in with the tab it was made on. */
+  tabStaysRef: RefObject<boolean>;
+}) {
   // Editor wiring: main buffer vs an extra file tab.
   const isMain = activeFile === -1;
   const editorValue = isMain ? source : extraFiles[activeFile]?.body ?? "";
   const onEditorChange = useCallback(
-    (next: string) => {
+    (next: string, typed?: boolean, undone?: boolean) => {
+      const how = undone ? "undone" : typed;
       if (isMain) {
-        setSource(next);
+        setSource(next, undone && !fileBeforeUndo(next) ? "held" : how);
       } else {
         setExtraFiles(
           extraFiles.map((f, i) => (i === activeFile ? { ...f, body: next } : f)),
+          how,
         );
       }
     },
-    [isMain, activeFile, extraFiles, setExtraFiles, setSource],
+    [isMain, activeFile, extraFiles, setExtraFiles, setSource, fileBeforeUndo],
   );
   // Machine-produced lines resolve against the ASSEMBLED workspace; only the
   // gutter (which the student clicks in the buffer on screen) uses the live
@@ -80,14 +88,22 @@ export function useActiveFile({
   // buffer at a time, so markers, the current-line highlight, and gutter
   // breakpoints each translate to the active file's local lines (and hide
   // when they belong to another file).
+  // An error's line counts in the files of the moment it came: a build in the
+  // terminal pins the ones on screen anew and leaves the editor's errors.
+  const [errorsIn, setErrorsIn] = useState({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
+  if (errorsIn.of !== emu.assemblyErrors) {
+    setErrorsIn({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
+  }
   const activeErrors = useMemo(
-    () => diagnosticsForFile(emu.assemblyErrors, machineMain, machineExtras, activeFile),
-    [emu.assemblyErrors, machineMain, machineExtras, activeFile],
+    () => diagnosticsForFile(errorsIn.of, errorsIn.main, errorsIn.extras, activeFile),
+    [errorsIn, activeFile],
   );
   const activeLint = useMemo(
     () => diagnosticsForFile(lintWarnings, source, extraFiles, activeFile),
     [lintWarnings, source, extraFiles, activeFile],
   );
+  const activeName = isMain ? null : extraFiles[activeFile]?.name;
+  const activeSemicolons = emu.semicolons.find(({ file }) => file === activeName);
   const activeCurrentLine = useMemo(() => {
     if (emu.currentLine == null) return null;
     const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
@@ -100,11 +116,20 @@ export function useActiveFile({
   // tab picked while paused stays picked.
   const executing = emu.stepCount > 0 && !emu.isRunning;
   useEffect(() => {
-    if (emu.currentLine == null || !executing) return;
-    const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
+    if (!executing) return;
+    const stays = tabStaysRef.current;
+    tabStaysRef.current = false;
+    if (emu.currentLine == null || stays) return;
+    // The live text comes through its refs: a letter typed moves no program, so
+    // it moves no tab.
+    const loc = resolveLine(
+      emu.currentLine,
+      assembledLayout?.main ?? sourceRef.current,
+      assembledLayout?.extras ?? extraFilesRef.current,
+    );
     if (loc.file !== MAIN_FILE && extraFilesRef.current[loc.file]?.name !== loc.name) return;
     setActiveFile(loc.file);
-  }, [emu.currentLine, executing, machineMain, machineExtras, setActiveFile, extraFilesRef]);
+  }, [emu.currentLine, executing, assembledLayout?.main, assembledLayout?.extras, setActiveFile, sourceRef, extraFilesRef, tabStaysRef]);
   const activeBreakpoints = useMemo(
     () => breakpointsForFile(emu.breakpoints, source, extraFiles, activeFile),
     [emu.breakpoints, source, extraFiles, activeFile],
@@ -152,8 +177,8 @@ export function useActiveFile({
   // Controls shows the first error as plain text, led by its line (and its
   // file once helpers are open).
   const controlsError = useMemo(
-    () => errorWithLocation(emu.error, emu.assemblyErrors[0], machineMain, machineExtras),
-    [emu.error, emu.assemblyErrors, machineMain, machineExtras],
+    () => errorWithLocation(emu.error, errorsIn.of[0], errorsIn.main, errorsIn.extras),
+    [emu.error, errorsIn],
   );
   return {
     isMain,
@@ -162,6 +187,7 @@ export function useActiveFile({
     decodeSource,
     activeErrors,
     activeLint,
+    activeSemicolons,
     activeCurrentLine,
     executing,
     activeBreakpoints,

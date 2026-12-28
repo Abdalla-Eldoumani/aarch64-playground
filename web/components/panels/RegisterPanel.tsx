@@ -449,7 +449,8 @@ export function RegisterPanel({
   const speech =
     running || !pending?.speech ? "" : `${pending.speech}${pending.id % 2 ? "\u00a0" : ""}`;
 
-  const zoom = useZoom("registers");
+  const panelRef = useRef<HTMLDivElement>(null);
+  const zoom = useZoom("registers", panelRef);
 
   // After printf or scanf the caller-saved registers read 0xdeadbeef... and
   // N, Z and V come up set, which looks like a bug. The marker is the
@@ -537,15 +538,10 @@ export function RegisterPanel({
 
   return (
     <div
+      ref={panelRef}
       // `relative` keeps the sr-only text below inside the panel's box.
       className="relative flex h-full min-h-0 flex-col"
       style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
-      onWheel={(e) => {
-        if (!e.ctrlKey) return;
-        e.preventDefault();
-        if (e.deltaY < 0) zoom.zoomIn();
-        else zoom.zoomOut();
-      }}
       // A finger anywhere on the panel may be dragging the host's pane.
       onTouchMove={markUserScroll}
     >

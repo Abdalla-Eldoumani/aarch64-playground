@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { useZoom } from "@/lib/hooks/use-zoom";
 import { useStoredSetting } from "@/lib/hooks/use-stored-setting";
 import { ZoomControl } from "@/components/ui/ZoomControl";
@@ -30,7 +31,8 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
   const parsedSp = parseInt(sp, 16);
   const spVal = Number.isNaN(parsedSp) ? STACK_BASE : parsedSp;
   const data = getMemory(spVal, BYTES_TO_SHOW);
-  const zoom = useZoom("stack");
+  const panelRef = useRef<HTMLDivElement>(null);
+  const zoom = useZoom("stack", panelRef);
 
   const [width, saveWidth] = useStoredSetting<SlotWidth>(WIDTH_KEY, (raw) => (raw === "4" ? 4 : 8));
   const pickWidth = (next: SlotWidth) => saveWidth(String(next));
@@ -41,14 +43,9 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
 
   return (
     <div
+      ref={panelRef}
       className="p-3"
       style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
-      onWheel={(e) => {
-        if (!e.ctrlKey) return;
-        e.preventDefault();
-        if (e.deltaY < 0) zoom.zoomIn();
-        else zoom.zoomOut();
-      }}
     >
       <div className="flex items-center flex-wrap gap-2 mb-2">
         <span className="text-[var(--text-secondary)] text-[12px] uppercase tracking-wider">

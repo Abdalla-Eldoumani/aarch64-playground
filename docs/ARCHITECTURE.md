@@ -43,7 +43,7 @@ one kind of instruction or one job. All paths below are under
 | How a word decodes | `decoder/`, one file per instruction class (`data_processing.rs`, `load_store.rs`, `branch.rs`, `fp.rs`, `simd.rs`, `simd_fp.rs`) |
 | What an instruction does | `executor/`, with the decoder's class names; the flag helpers are in `executor.rs` |
 | The list of accepted mnemonics | `SUPPORTED_MNEMONICS` in `assembler.rs`, kept equal to [instruction-reference.md](instruction-reference.md) by a test |
-| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `expr.rs`, `sections.rs`, `pipeline.rs` |
+| m4, labels, directives, and linking | `frontend/`: `m4.rs`, `m4_gnu.rs`, `lexer.rs`, `parser.rs`, `directives.rs` (one table, a row for each directive), `expr.rs`, `names.rs` (what each `NAME = expr` is worth on each line), `sections.rs`, `semicolons.rs` (which lines have a text after a `;`), `pipeline.rs` |
 | A library function such as `printf` or `malloc` | `hosted/`, one file per family: `printf.rs`, `scanf.rs`, `libc.rs`, `stdio.rs`, `heap.rs`, `math.rs`, `ctype.rs`, `callback.rs` |
 | A system call or the virtual files | `hosted/syscalls.rs` |
 | The step loop and the memory layout | `cpu.rs`, with the fixed address map in `layout.rs`; loading in `cpu/loader.rs`, the limits in `cpu/bounds.rs`, input and output in `cpu/system.rs`, breakpoints, step back, and the runs behind step over, step out, and run to cursor (`run_until`) in `cpu/control.rs` |
@@ -131,12 +131,19 @@ so prompts, starters, and answers stay off the index pages.
 </picture>
 
 The pipeline runs m4 (`m4.rs`, which hands a program it cannot run line by
-line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups the lines by
-section, and links (`pipeline.rs`). Linking places the labels, resolves
-forward references in two passes, builds the pool that `ldr xN, =label` loads
-from, and plants a two-instruction jump for each library function a program
-calls. Every error keeps the line number from before m4 ran, so the editor
-marks the line the student wrote.
+line to `m4_gnu.rs`, GNU m4's own order), the lexer, and the parser, groups
+the lines by section, and links (`pipeline.rs`). Linking places the labels,
+and places them again while a size waits for a name further down. Then it
+writes the bytes, builds the pool that `ldr xN, =label` loads from, and plants
+a two-instruction jump for each library function a program calls. Every error
+keeps the line number from before m4 ran, so the editor marks the line the
+student wrote.
+
+The terminal's `gcc -c` and `as` go through the same code by `try_build` in
+`lib.rs`. It leaves the machine alone and says whether a file builds, which
+names it leaves to the linker, and which it has for other files. The
+terminal's link (`web/lib/terminal/build.ts`) checks those names and assembles
+the joined files as **assemble** does.
 
 ## Encoding and decoding
 
@@ -152,7 +159,7 @@ in a table in `decoder/simd.rs` or `decoder/simd_fp.rs`.
 
 Facts that more than one module needs have one home and a test that walks
 them: the condition codes and the register aliases (`sp`, `xzr`, `fp`, `lr`)
-in `registers.rs`; the directive names in `parser.rs`; the load and store
+in `registers.rs`; the directives in `frontend/directives.rs`; the load and store
 extend keywords, access sizes, and scalar floating-point opcodes in
 `decoder.rs`; and every SIMD encoding class in `decoder/simd.rs`,
 `decoder/simd_fp.rs`, and `decoder/load_store.rs`. The SIMD tables serve both
@@ -176,18 +183,24 @@ so the program stops on it instead of running some other instruction.
 </picture>
 
 Memory is a `HashMap<u64, Rc<Vec<u8>>>` of 4 KiB pages. The first write to an
-address maps its page. A named save shares pages with the live machine, and a
-page is copied only when it is written while a save still holds it. Step back
-does not copy pages at all: each step logs the bytes its writes replaced.
+address maps its page, and `malloc` maps a block's pages when it hands the
+block out. A load from a page nothing has mapped stops the program, except in a
+data section's own pages, which read as zeros. A named save shares pages with
+the live machine, and a page is copied only when it is written while a save
+still holds it. Step back does not copy pages at all: each step logs the bytes
+its writes replaced.
 
 Unaligned loads and stores work, as they do for Linux programs. Two alignment
 rules stop the program with the bus error Linux gives: a load or store through
 `sp`, or a library call, while `sp` is not a multiple of 16, and a jump to an
 address that is not a multiple of 4, where no instruction can start. A load or
-store in the first page (a null pointer) stops it with a segmentation fault, and
-so does a store into the program's own code. A library call's store stops there
-too, and also in the host stub window just under 4 GiB; a system call given
-such a buffer writes as before, since Linux fails that call with an error.
+store in the first page (a null pointer) stops it with a segmentation fault. So
+does any store, a library call's included, into `.text`, `.rodata` or outside
+the program's sections, heap and stack, and any jump outside `.text` and
+`.rodata`. A store just outside that memory may still land, because the course
+server keeps the linker's and the C library's own bytes there
+(`layout::writable`). A system call told to store where a store would fault
+returns -14 (`EFAULT`), as on Linux, and the program runs on.
 
 The `memoryMap` export in `lib.rs` lists the address bands, built from the
 same constants the loader uses, so the memory panel's labels cannot drift
@@ -195,11 +208,18 @@ from the real layout.
 
 ## Library calls and system calls
 
-`svc #0` reads the system call number from `x8` and runs it in
+`svc` reads the system call number from `x8` and runs it in
 `emulator/src/hosted/syscalls.rs`. A `bl` to a library function goes through
 the jump the linker planted to a stub address at `0xFFFF_0000` and up, where
 Rust code in `emulator/src/hosted/` answers the call. Both lists are in
 [instruction-reference.md](instruction-reference.md).
+
+An assemble empties the machine's files, so on `/playground` the page keeps
+them in IndexedDB and puts copies back before the program can start: the
+student's own (`web/lib/playground/vfs-persist.ts`), each time as they were put
+there, and the ones programs wrote (`written-files.ts`). The comment at the top
+of `written-files.ts` has the one rule for when a run's file takes the place of
+the kept one.
 
 A stub reads its arguments the standard AArch64 way (AAPCS64), writes the
 result to `x0` or `d0`, and returns to `lr`. On the way back it fills every
@@ -219,15 +239,16 @@ while the program runs, because one jump serves every call to that function.
 
 The site runs programs from strangers, so the emulator enforces its limits
 itself, however the program arrived: at most 10 million instructions per run,
-32 MiB of mapped memory, an 8 MiB stack, and 4 MiB of output. Assembling has
+an 8 MiB stack, a 16 MiB heap, and 4 MiB of output. Assembling has
 its own: m4 stops once the text its rounds build, over the whole source,
 passes 32 MiB (in GNU m4's order, on the same budget, 1 KiB for each macro
 call plus the text it builds or, when longer, the body it reads, and 8 bytes
 for each token read), and filled `.space` and `.skip` lines are refused at
 the line that would take a section past its 1 MiB window. Each one stops
-the program with a plain message, never a crash. Three more caps keep the tab answering
-without stopping the program: the check that runs when a program loads keeps
-at most 1,000 macro warnings, a run hands control back to the page once its
+the program with a plain message, never a crash, except the heap's, where
+`malloc` returns NULL. Three more caps keep the tab answering without
+stopping the program: the check that runs when a program loads keeps
+at most 1,000 warnings, a run hands control back to the page once its
 library calls have done 16 MiB of work, and step back's records of large
 writes share 32 MiB. [security.md](security.md) lists them all.
 
@@ -239,18 +260,31 @@ writes share 32 MiB. [security.md](security.md) lists them all.
 </picture>
 
 Each step records a frame in a ring of the last 128 steps: what the step
-changed in the registers, memory, the heap, and the call stack, and the state
-of input and files. **back** undoes the newest frame. The ring stops recording, and clears,
-while a terminal program has the keyboard in raw mode or runs live in the
-terminal pane, and once a frame's input and file state passes 4 KiB (the
-`qsort` and `bsearch` calls in flight count toward it), so step back never
+changed in the registers, memory, the heap, the call stack, and the files, and
+the state of input. **back** undoes the newest frame. The ring stops recording,
+and clears, while a terminal program has the keyboard in raw mode or runs live
+in the terminal pane, once a frame's input state passes 4 KiB (the paths of open
+files and the `qsort` and `bsearch` calls in flight count toward it), and at a
+step that writes over more than 4 KiB of a file, so step back never
 jumps over steps it did not record. A frame whose memory record passes 64 KiB,
 a step such as a `memset` over a large buffer, counts against a 32 MiB budget
 the ring's large records share. Past it the oldest frames go, so step back
 reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
-the restored frame had printed. Named save states live beside the ring, so
-stepping never pushes one out.
+the restored frame had printed. Input sent after a step goes into that step's
+frame too, so **back** never drops a line that was typed. Named save states live
+beside the ring, so stepping never pushes one out. Each also holds where its
+program ends, its labels, and the library calls it links, so it runs on as that
+program after another one was assembled.
+
+The page keeps the rest of a save: the hub the files its program was built from
+and the console, `use-saves.ts` the args, the open tab, the breakpoints, and the
+checks. When the editor holds other code, loading a save puts its program there
+the way every other load does. A program the terminal built has its files there
+and not in the editor, so its save holds the code the editor had at that moment.
+When the machine holds another program, the save's own is assembled first, which
+gives the line map, the machine code list, and the frame layout, and then the
+machine goes back.
 
 ## Keeping the page in step
 
@@ -262,6 +296,11 @@ input, the library call a paused program is inside, the memory ranges written,
 the files, the call stack as numbers (`frames`), the `printf` or `scanf` call
 the last step ran (`callCard`), and a frame counter. The register panel works
 out which vector lanes changed by comparing two snapshots itself.
+
+What the machine is doing is one value, `activity`, such as `running`,
+`waiting` for input, or `stopped` at a breakpoint. `use-emulator.ts` moves it by
+the one table in `web/lib/emulator/activity.ts`, and the controls, the console,
+and the terminal go by it.
 
 Panels read memory through `getMemory(addr, len)`. A cached range answers at
 once; a miss fetches the bytes and redraws when they arrive. The cache clears
@@ -360,6 +399,11 @@ Then come one row per drawn frame (`main` and the innermost 63), the
 callee-saved registers a returning call left changed, and the call tree. The
 backend puts these numbers in the `StateSnapshot`'s `frames` field.
 `frame_layout()` and `frame_names()` cross once per assemble.
+The exercise checker's runs ask at every call and return with `frames(true)`,
+which sends only a few of the drawn frames' rows: `main`, its own call (not
+drawn past 64 calls, so not sent there), the innermost one, and any other with
+`sp` off 16 or a saved word written over. It leaves out the chain and the call
+tree.
 
 `web/lib/emulator/frame-data.ts` reads these exports and passes the numbers
 on raw. `stack-frames.ts` decodes them, together with the stack's bytes read
@@ -380,13 +424,26 @@ draws the frames as they stood at that step.
 
 ## Where errors show
 
-- An assembly error marks the line in the editor and appears under the
-  controls.
+- A program that does not build has the word at fault underlined in the
+  editor, on a tinted line, and one message under the controls: what is wrong
+  and what goes there, then the server's own words where they are known. All of
+  it is one record, made in `mistake.rs`. The passes stop at the first error
+  each of them finds, so it looks for the one the server prints first, finds
+  the word on the line as the student wrote it, and for a name nothing defines
+  offers the nearest ones that are there. A fix is one word for the word at
+  fault, and only when the whole program builds with it and with no other. The
+  terminal pane prints the same record with the server's words first, as gcc
+  does.
 - A runtime error, such as an unknown instruction, a bad memory access, a
-  misaligned `sp`, or a stack overflow, stops the program and appears under
-  the controls.
+  misaligned `sp`, or a stack overflow, stops the program, marks the line and
+  appears under the controls. `error-explain.ts` adds a cause and a fix to it.
 - If the wasm fails to load, the playground shows the error in place of the
   loading screen.
+- A file that a page loads on demand, the emulator's worker and wasm included,
+  and that does not come is asked for again after 1, 3 and 6 seconds
+  (`web/lib/until-it-comes.ts`). Only then does the panel or the page that
+  needs it show an error. When the server answers 404 the error comes at once,
+  except for the worker's script, whose address the browser does not tell.
 - A page that throws while drawing shows `web/app/error.tsx` (or
   `global-error.tsx` when the root layout fails), with a retry button and a
   short report to copy.

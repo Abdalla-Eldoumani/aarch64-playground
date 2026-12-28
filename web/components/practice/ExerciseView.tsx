@@ -7,7 +7,7 @@
  * a reference solution.
  */
 
-import { useCallback, useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { buildShareHash } from "@/lib/playground/share";
 import { parseArgs } from "@/lib/playground/args";
 import type {
@@ -18,7 +18,6 @@ import type {
 } from "@/lib/content/exercise-schema";
 import {
   checkExercise,
-  checkHiddenCase,
   type CheckResult,
   type HiddenCaseCheck,
   type StructuralCheck,
@@ -26,6 +25,7 @@ import {
 import { markSolved } from "@/lib/playground/solved-state";
 import { clearAnswer, readAnswer, saveAnswer } from "@/lib/playground/exercise-answers";
 import { validateStdin } from "@/lib/playground/upload-guard";
+import { useOnLeave } from "@/lib/hooks/use-on-leave";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { Callout } from "@/components/ui/Callout";
 import { CheckSquare } from "@/components/ui/CheckSquare";
@@ -63,6 +63,10 @@ function openingSource(slug: string, starter: string): string {
   const saved = readAnswer(slug);
   return saved?.kind === "write" ? saved.source : starter;
 }
+
+/** A line of the results that is neither passed nor failed. */
+const RESULT_NOTE_CLASS =
+  "border-b border-[var(--border)] px-4 py-2.5 font-mono text-[13px] leading-snug text-[var(--text-secondary)] last:border-b-0";
 
 const CRITERION_CODE =
   "rounded-[var(--radius-control)] bg-[var(--bg-elevated)] px-1 py-0.5 font-mono text-[max(0.9em,12px)] text-[var(--text-primary)]";
@@ -202,23 +206,54 @@ function hiddenMiss(check: HiddenCaseCheck): string {
   }
 }
 
+/** The earlier hidden case that failed on the very same broken rule, or -1: its words are said once. */
+function sameRuleAs(checks: HiddenCaseCheck[], index: number): number {
+  const { miss, detail } = checks[index];
+  const first = checks.findIndex((check) => check.miss === miss && check.detail === detail);
+  return miss === "calls" && first < index ? first : -1;
+}
+
 /** Where the hidden cases stand for the current check. */
 type HiddenState =
   | { status: "idle" }
   | { status: "waiting" }
   | { status: "running" }
   | { status: "failed" }
-  | { status: "done"; checks: HiddenCaseCheck[] };
+  | { status: "done"; checks: HiddenCaseCheck[]; shared: SharedRegister[] };
 
-async function runHiddenCases(source: string, cases: HiddenCase[]): Promise<HiddenCaseCheck[]> {
-  const { runHeadless, withHeadlessMachine } = await import("@/lib/emulator/headless-run");
+/** A register the whole program uses as one variable, and the note that says so. */
+type SharedRegister = [register: number, note: string];
+
+const NOTHING_SHARED: readonly number[] = [];
+
+/**
+ * Every hidden case graded, and the registers the program shares between its
+ * functions. Those are told only when every case passes: a function that
+ * destroys what its caller needs leaves a register that reads like a shared
+ * one, and only right results tell the two apart.
+ */
+async function runHiddenCases(
+  source: string,
+  cases: HiddenCase[],
+  signal: AbortSignal,
+): Promise<{ checks: HiddenCaseCheck[]; shared: SharedRegister[] }> {
+  const [{ runHeadless, withHeadlessMachine }, { checkHiddenCase, frameNoteText }] = await Promise.all([
+    import("@/lib/emulator/headless-run"),
+    import("@/lib/content/hidden-checker"),
+  ]);
   return withHeadlessMachine(async (machine) => {
     const checks: HiddenCaseCheck[] = [];
+    const shared = new Map<number, string>();
     for (const testCase of cases) {
-      const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin);
+      const outcome = await runHeadless(machine, source, parseArgs(testCase.args ?? ""), testCase.stdin, {}, true, undefined, signal);
       checks.push(checkHiddenCase(testCase, outcome));
+      for (const note of outcome.frameNotes) {
+        const { register } = note;
+        if (register !== undefined && !shared.has(register)) shared.set(register, frameNoteText(note));
+      }
     }
-    return checks;
+    // Where every case passes, each note is of a shared register: any other fails its case.
+    return { checks, shared: checks.every((check) => check.pass) ? [...shared] : [] };
   });
 }
 
@@ -258,17 +293,21 @@ export function ExerciseView({
   // cannot mismatch the hydrated DOM.
   const [startSource] = useState(() => openingSource(exercise.slug, exercise.starter));
   const lastSavedRef = useRef(startSource);
-  const pendingRef = useRef<string | null>(null);
+  // What the student typed and no save has taken yet.
+  const typedRef = useRef<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The registers the last check found this source sharing: another source may lose the same ones.
+  const [sharedNow, setSharedNow] = useState(NOTHING_SHARED);
 
   const persist = useCallback(
     (next: string) => {
       if (next === lastSavedRef.current) return;
-      lastSavedRef.current = next;
       // An untouched buffer is nothing to remember, and a student back at the
       // starter has asked for the slot to be empty.
       if (next === exercise.starter) clearAnswer(exercise.slug);
       else saveAnswer(exercise.slug, { kind: "write", source: next });
+      // Noted last: Firefox can cut a closing tab off at the write, and the next leave event must still save it.
+      lastSavedRef.current = next;
     },
     [exercise.slug, exercise.starter],
   );
@@ -276,47 +315,56 @@ export function ExerciseView({
   // Debounced through refs rather than state: a keystroke that re-rendered
   // this view would re-render the prompt and the whole specification table.
   const handleSourceChange = useCallback(
-    (next: string) => {
-      pendingRef.current = next;
+    (next: string, typed: boolean) => {
+      setSharedNow(NOTHING_SHARED);
+      if (typed) typedRef.current = next;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
-        saveTimerRef.current = null;
-        pendingRef.current = null;
         persist(next);
+        typedRef.current = null;
       }, ANSWER_SAVE_DEBOUNCE_MS);
     },
     [persist],
   );
 
-  // Leaving mid-edit must not cost the student the debounce window.
-  useEffect(
-    () => () => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      if (pendingRef.current !== null) persist(pendingRef.current);
-    },
-    [persist],
+  // Leaving mid-edit must not cost the student the debounce window. A file
+  // dropped on the editor is no edit: the saved answer it would replace stays.
+  useOnLeave(
+    useCallback(() => {
+      if (typedRef.current !== null) persist(typedRef.current);
+    }, [persist]),
   );
+  useEffect(() => () => clearTimeout(saveTimerRef.current ?? undefined), []);
 
   const restoreStarter = useCallback(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = null;
-    pendingRef.current = null;
+    typedRef.current = null;
     lastSavedRef.current = exercise.starter;
     clearAnswer(exercise.slug);
     embedRef.current?.loadSource(exercise.starter);
   }, [exercise.slug, exercise.starter]);
 
   const [hidden, setHidden] = useState<HiddenState>({ status: "idle" });
-  const hiddenBusyRef = useRef(false);
   const hiddenCases = exercise.hiddenCases ?? [];
   const resultsRef = useRef<HTMLDivElement>(null);
   // Bumped by every check press, so the panel scrolls into view only in
   // answer to one, never on a render of its own.
   const [checkCount, setCheckCount] = useState(0);
+  // Where the page was last sent, how near it has come, and whether the
+  // student has scrolled since the press.
+  const viewRef = useRef({ goal: 0, near: 0, moved: false });
 
-  const handleCheck = (snapshot: EmbeddableState): void => {
-    // A second press while the hidden cases run would share their machine.
-    if (hiddenBusyRef.current) return;
+  const handleCheckStart = (signal: AbortSignal): void => {
+    viewRef.current = { goal: window.scrollY, near: 0, moved: false };
+    // Ended before its verdict: the page is as it was before any check. The
+    // hidden inputs show only below a result.
+    signal.addEventListener("abort", () => {
+      setResult(null);
+      setSharedNow(NOTHING_SHARED);
+    });
+  };
+
+  const handleCheck = async (snapshot: EmbeddableState, signal: AbortSignal): Promise<void> => {
     // Read the LIVE editor source so structural checks run on what the student
     // wrote, falling back to the starter before the embed has registered.
     const source = embedRef.current?.getSource() ?? exercise.starter;
@@ -333,29 +381,57 @@ export function ExerciseView({
       setHidden({ status: "waiting" });
       return;
     }
-    hiddenBusyRef.current = true;
     setHidden({ status: "running" });
-    runHiddenCases(source, hiddenCases)
-      .then((checks) => {
-        setHidden({ status: "done", checks });
-        setCheckCount((n) => n + 1);
-        if (checks.every((check) => check.pass)) markSolved(exercise.slug);
-      })
-      .catch(() => setHidden({ status: "failed" }))
-      .finally(() => {
-        hiddenBusyRef.current = false;
-      });
+    try {
+      const { checks, shared } = await runHiddenCases(source, hiddenCases, signal);
+      if (signal.aborted) return;
+      setHidden({ status: "done", checks, shared });
+      setSharedNow(shared.map(([register]) => register));
+      setCheckCount((n) => n + 1);
+      if (checks.every((check) => check.pass)) markSolved(exercise.slug);
+    } catch {
+      if (!signal.aborted) setHidden({ status: "failed" });
+    }
   };
 
   useEffect(() => {
-    if (checkCount === 0) return;
+    const onScroll = (): void => {
+      const view = viewRef.current;
+      const off = Math.abs(window.scrollY - view.goal);
+      // On its way there the page only comes nearer: any other move is the student's.
+      if (off > view.near + 1) view.moved = true;
+      view.near = Math.min(view.near, off);
+    };
+    // Safari goes on its way there through a turn of the wheel, which then moves nothing.
+    const onWheel = (): void => {
+      if (viewRef.current.near > 1) viewRef.current.moved = true;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+
+  // Before the next scroll event, which a page grown shorter can bring by itself.
+  useLayoutEffect(() => {
     const panel = resultsRef.current;
-    if (panel && typeof panel.scrollIntoView === "function") {
-      panel.scrollIntoView({ block: "nearest", behavior: prefersReducedMotion() ? "auto" : "smooth" });
-    }
+    const view = viewRef.current;
+    if (checkCount === 0 || view.moved || typeof panel?.scrollIntoView !== "function") return;
+    const from = window.scrollY;
+    // Straight there first, which tells where that is.
+    panel.scrollIntoView({ block: "nearest", behavior: "instant" });
+    view.goal = window.scrollY;
+    view.near = 0;
+    if (view.goal === from || prefersReducedMotion()) return;
+    window.scrollTo({ top: from, behavior: "instant" });
+    view.near = Math.abs(view.goal - from);
+    panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [checkCount]);
 
   const hiddenChecks = hidden.status === "done" ? hidden.checks : [];
+  const shared = hidden.status === "done" ? hidden.shared : [];
   const allChecks = result ? [...result.results, ...result.structural, ...hiddenChecks] : [];
   const passingCount = allChecks.filter((check) => check.pass).length;
   const allPass =
@@ -434,7 +510,9 @@ export function ExerciseView({
             showArgs={Boolean(exercise.args)}
             readOnly={false}
             onSourceChange={handleSourceChange}
+            onCheckStart={handleCheckStart}
             onCheck={handleCheck}
+            sharedRegisters={sharedNow}
           />
         </div>
 
@@ -496,7 +574,7 @@ export function ExerciseView({
                 </div>
               ))}
               {hidden.status !== "idle" && hidden.status !== "done" && (
-                <p className="border-b border-[var(--border)] px-4 py-2.5 font-mono text-[13px] leading-snug text-[var(--text-secondary)] last:border-b-0">
+                <p className={RESULT_NOTE_CLASS}>
                   {hidden.status === "running" && `running ${hiddenCases.length} hidden inputs...`}
                   {hidden.status === "waiting" &&
                     `${hiddenCases.length} hidden inputs run once the checks above pass`}
@@ -519,11 +597,19 @@ export function ExerciseView({
                     {!check.pass && (
                       <span className="text-[var(--danger)]">
                         {" "}
-                        ({caseInput(hiddenCases[index])}): {hiddenMiss(check)}
+                        ({caseInput(hiddenCases[index])}):{" "}
+                        {sameRuleAs(hiddenChecks, index) < 0
+                          ? hiddenMiss(check)
+                          : `it breaks the same rule as hidden input ${sameRuleAs(hiddenChecks, index) + 1}`}
                       </span>
                     )}
                   </span>
                 </div>
+              ))}
+              {shared.map(([register, note]) => (
+                <p key={register} className={RESULT_NOTE_CLASS}>
+                  note: {note}
+                </p>
               ))}
               {allPass && (
                 <div className="flex items-center gap-3 px-4 py-2.5">

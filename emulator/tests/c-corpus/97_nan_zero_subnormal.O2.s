@@ -18,100 +18,128 @@ fbits:
 	.align	2
 	.p2align 5,,15
 add:
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fadd d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 sub:
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fsub d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 mul:
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fmul d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 dvd:
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fdiv d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 nmul:
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fnmul d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 max:
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmax d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 min:
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmin d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 maxnm:
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmaxnm d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 minnm:
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fminnm d0, d0, d1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 madd:
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fmadd d0, d0, d1, d2
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 msub:
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fmsub d0, d0, d1, d2
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 nmadd:
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fnmadd d0, d0, d1, d2
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 nmsub:
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fnmsub d0, d0, d1, d2
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 root:
+#APP
 // 20 "programs/97_nan_zero_subnormal.c" 1
 	fsqrt d0, d0
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15

@@ -1,11 +1,11 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { combineSources, type SourceFile } from "@/lib/playground/file-map";
 
 // Re-exported so the tab strip stays the one import site for the
-// multi-file workspace pieces; the model itself lives in lib, and the
-// persisted state behind the strip lives in lib/hooks/use-source-files.
+// multi-file workspace pieces; the model itself lives in lib, and
+// lib/playground/auto-save keeps the files with the program.
 export { combineSources, type SourceFile };
 
 export interface MultiFileTabsProps {
@@ -16,9 +16,6 @@ export interface MultiFileTabsProps {
   onAdd: (name: string) => void;
   onRemove: (idx: number) => void;
   onRename: (idx: number, name: string) => void;
-  /** Helper files the last strip replacement discarded; 0 hides the offer. */
-  backupCount?: number;
-  onRestoreBackup?: () => void;
 }
 
 /**
@@ -32,12 +29,18 @@ export function MultiFileTabs({
   onAdd,
   onRemove,
   onRename,
-  backupCount = 0,
-  onRestoreBackup,
 }: MultiFileTabsProps) {
   const [pending, setPending] = useState("");
   const tabRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const nameInputRef = useRef<HTMLInputElement>(null);
+  // A remove button goes with its file: the open file's tab takes the focus it had.
+  const removingRef = useRef(false);
+  useEffect(() => {
+    if (removingRef.current && document.activeElement === document.body) {
+      tabRefs.current[activeIndex]?.focus({ preventScroll: true });
+    }
+    removingRef.current = false;
+  }, [files, activeIndex]);
 
   function promptRename(idx: number, current: string) {
     const next = window.prompt("rename file", current);
@@ -61,8 +64,8 @@ export function MultiFileTabs({
 
   return (
     // A labelled group, not a `tablist`: the strip's children include the
-    // label, remove buttons, the new-file form, and the restore offer, and a
-    // tablist may hold only tabs (axe aria-required-children). The active
+    // label, remove buttons, and the new-file form, and a tablist may hold
+    // only tabs (axe aria-required-children). The active
     // file is stated with `aria-current`, which carries the same not-by-
     // color-alone fact without the tab contract.
     <div
@@ -121,7 +124,10 @@ export function MultiFileTabs({
           </button>
           <button
             type="button"
-            onClick={() => onRemove(i)}
+            onClick={() => {
+              removingRef.current = true;
+              onRemove(i);
+            }}
             aria-label={`remove ${f.name}`}
             className="touch-target inline-flex items-center justify-center min-w-[24px] min-h-[24px] px-1 text-[var(--text-secondary)] hover:text-[var(--danger)]"
           >
@@ -165,16 +171,6 @@ export function MultiFileTabs({
           +
         </button>
       </form>
-      {backupCount > 0 && onRestoreBackup && (
-        <button
-          type="button"
-          onClick={onRestoreBackup}
-          className="touch-target ml-1 rounded px-2 py-0.5 text-[var(--cyan)] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
-        >
-          {/* Removed or replaced by a program load: the word covers both. */}
-          restore {backupCount} file{backupCount === 1 ? "" : "s"}
-        </button>
-      )}
     </div>
   );
 }

@@ -9,10 +9,10 @@ import type { WriteExercise } from "@/lib/content/exercise-schema";
 import { loadAllExercises } from "@/lib/content/exercises";
 import {
   checkExercise,
-  checkHiddenCase,
   type CheckerSnapshot,
   type HiddenMiss,
 } from "@/lib/content/exercise-checker";
+import { checkHiddenCase } from "@/lib/content/hidden-checker";
 import { EmulatorInstance } from "@/lib/emulator/emulator";
 import { runHeadless } from "@/lib/emulator/headless-run";
 import { parseArgs } from "@/lib/playground/args";

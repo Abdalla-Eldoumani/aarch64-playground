@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  FRAME_NOTES_COUNT,
   checkExercise,
-  checkHiddenCase,
-  frameNoteText,
   type CheckerSnapshot,
   type HiddenRunOutcome,
 } from "@/lib/content/exercise-checker";
 import type { Acceptance, HiddenCase } from "@/lib/content/exercise-schema";
+import { checkHiddenCase, frameNoteText } from "@/lib/content/hidden-checker";
 
 // Plain mock snapshots: no wasm, no React. Every register defaults to zero and
 // each case overrides only what it exercises.
@@ -115,6 +113,42 @@ describe("checkExercise structural assertions", () => {
       structural: [{ kind: "uses-instruction", mnemonic: "sub" }],
     };
     expect(checkExercise(acc, snap(), "    subs x0, x0, 1\n").structural[0].pass).toBe(false);
+  });
+
+  const uses = (mnemonic: string, source: string) =>
+    checkExercise({ results: [{ kind: "exit", equals: 0 }], structural: [{ kind: "uses-instruction", mnemonic }] }, snap(), source)
+      .structural[0].pass;
+
+  it("takes any one of the instructions a rule names", () => {
+    expect(uses("sub or subs", "    sub x0, x0, 1\n")).toBe(true);
+    expect(uses("sub or subs", "    subs x0, x0, 1\n")).toBe(true);
+    expect(uses("sub or subs", "    add x0, x0, 1\n")).toBe(false);
+  });
+
+  it.each([
+    ["two values through a pointer", "stp     w11, w10, [x9]", true],
+    ["two through a name for one", "stp b_r, a_r, [base_r], 8", true],
+    ["the frame's record", "stp     fp, lr, [sp, -16]!", false],
+    ["registers saved in the frame", "stp x19, x20, [ fp, 16]", false],
+    ["... by its number", "stp\tx19, x20, [x29, 16]", false],
+    ["... by another name", "define(frame, x29)\n    stp x19, x20, [frame, 16]", false],
+    ["... by a name for that name", "define(`frame', `fp')\ndefine(mine, frame)\n    stp x19, x20, [mine, 16]", false],
+    ["... by a name the assembler knows", "frame .req x29\n    stp x19, x20, [frame, 16]", false],
+    ["two through a pointer beside another name for fp", "define(frame, x29)\ndefine(base_r, x19)\n    stp w9, w10, [base_r]", true],
+  ])("counts a stp beside str when it stores %s: %s", (_, line, expected) => {
+    expect(uses("str or stp", `    ${line}\n    ret\n`)).toBe(expected);
+    // Asked for alone, any stp will do: that is how an exercise asks for a frame.
+    expect(uses("stp", `    ${line}\n    ret\n`)).toBe(true);
+  });
+
+  it("knows a name given above the function a rule looks in", () => {
+    const acceptance: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "uses-instruction", mnemonic: "str or stp", in: "fill" }],
+    };
+    const fill = (base: string) => `define(frame, x29)\nfill:\n    stp x19, x20, [${base}, 16]\n    ret\n`;
+    expect(checkExercise(acceptance, snap(), fill("frame")).structural[0].pass).toBe(false);
+    expect(checkExercise(acceptance, snap(), fill("x9")).structural[0].pass).toBe(true);
   });
 
   it("fails forbids-literal when the number is used in real code", () => {
@@ -279,6 +313,15 @@ describe("checkExercise comment stripping and token edges", () => {
     expect(checkExercise(noExample, snap(), source).structural[0].pass).toBe(false);
     const commentOnly = "        ret // see http://example\n";
     expect(checkExercise(noExample, snap(), commentOnly).structural[0].pass).toBe(true);
+  });
+
+  it("reads a # line as a comment, and a # after a mnemonic as a number", () => {
+    const no7: Acceptance = {
+      results: [{ kind: "exit", equals: 0 }],
+      structural: [{ kind: "forbids-literal", value: 7 }],
+    };
+    expect(checkExercise(no7, snap(), "# 7 rows\nmain: # 7 more\n    ret\n").structural[0].pass).toBe(true);
+    expect(checkExercise(no7, snap(), "main: mov x0, #7\n").structural[0].pass).toBe(false);
   });
 
   it("catches a forbidden number written in hex", () => {
@@ -466,38 +509,51 @@ describe("checkHiddenCase", () => {
   });
 
   // A call made with sp off a multiple of 16, the note the run makes for it.
-  const noted = run({ frameNotes: [{ kind: "sp", fn: "bump", line: 24 }] });
+  const misaligned = { kind: "sp", fn: "bump", line: 24, by: "main" } as const;
+  // x19 changed by a call, in a program that shares it.
+  const shared = { kind: "callee", fn: "tick", line: 30, register: 19, shared: true } as const;
 
-  it("leaves the frame notes out of pass and fail until the switch is turned on", () => {
-    expect(FRAME_NOTES_COUNT).toBe(false);
-    expect(checkHiddenCase(testCase, noted)).toEqual({ pass: true, miss: null, detail: "" });
-  });
-
-  it("fails a case for its frame notes once the switch is on, after every other cause, in the first note's words", () => {
-    expect(checkHiddenCase(testCase, noted, true)).toEqual({
+  it("fails a case for a stack rule a call broke, after every other cause, in the first note's words", () => {
+    const noted = run({ frameNotes: [misaligned, { ...misaligned, line: 40 }] });
+    expect(checkHiddenCase(testCase, noted)).toEqual({
       pass: false,
       miss: "calls",
-      detail: "line 24 calls bump with sp not a multiple of 16",
+      detail: "line 24 in main calls bump with sp not a multiple of 16",
     });
-    expect(checkHiddenCase(testCase, run(), true).pass).toBe(true);
-    expect(checkHiddenCase(testCase, { ...noted, frameIntact: false }, true).miss).toBe("frame");
+    expect(checkHiddenCase(testCase, { ...noted, frameIntact: false }).miss).toBe("frame");
+    expect(checkHiddenCase(testCase, { ...noted, stdout: "24\n" }).miss).toBe("stdout");
+  });
+
+  it("passes a case whose only notes are of shared registers, and still finds a broken rule behind one", () => {
+    expect(checkHiddenCase(testCase, run({ frameNotes: [shared] }))).toEqual({ pass: true, miss: null, detail: "" });
+    expect(checkHiddenCase(testCase, run({ frameNotes: [shared, misaligned] })).detail).toContain("calls bump");
   });
 });
 
 describe("frameNoteText", () => {
   it("names each call by its line and the function it entered", () => {
-    expect(frameNoteText({ kind: "sp", fn: "0x00400034", line: 22 })).toBe(
-      "line 22 calls 0x00400034 with sp not a multiple of 16",
+    expect(frameNoteText({ kind: "sp", fn: "0x00400034", line: 22, by: "main" })).toBe(
+      "line 22 in main calls 0x00400034 with sp not a multiple of 16",
     );
-    expect(frameNoteText({ kind: "fp", fn: "main", line: null, at: 28 })).toBe("line 28 writes over the saved fp of main");
-    expect(frameNoteText({ kind: "lr", fn: "tidy", line: 53, at: 20 })).toBe(
-      "line 20 writes over the saved lr of the call to tidy on line 53",
+    expect(frameNoteText({ kind: "fp", fn: "main", line: null, at: 28, by: "fill" })).toBe(
+      "line 28 in fill wrote over main's saved fp",
+    );
+    expect(frameNoteText({ kind: "lr", fn: "tidy", line: 53, at: 20, by: "clear" })).toBe(
+      "line 20 in clear wrote over the saved lr of tidy, called on line 53",
     );
     expect(frameNoteText({ kind: "fpChanged", fn: "set_up", line: 36 })).toBe(
-      "the call to set_up on line 36 returns with fp changed",
+      "set_up, called on line 36, changed fp and did not put it back",
     );
     expect(frameNoteText({ kind: "callee", fn: "double_it", line: 42, register: 20 })).toBe(
-      "the call to double_it on line 42 returns with x20 changed",
+      "double_it, called on line 42, changed x20 and did not put it back. " +
+        "x19 to x28 are callee-saved: a function that uses one must save it first and put it back before it returns.",
+    );
+  });
+
+  it("says a shared register does not count, in place of the rule", () => {
+    expect(frameNoteText({ kind: "callee", fn: "tick", line: 49, register: 19, shared: true })).toBe(
+      "tick, called on line 49, changed x19 and did not put it back. " +
+        "That is not counted: the whole program uses x19 as one shared variable.",
     );
   });
 });

@@ -19,15 +19,19 @@ main:
 	adrp	x0, .LC0
 	add	x0, x0, :lo12:.LC0
 	bl	printf
+#APP
 // 2 "programs/45_misaligned_sp.c" 1
 	sub sp, sp, #8
 // 0 "" 2
+#NO_APP
 	adrp	x0, .LC1
 	add	x0, x0, :lo12:.LC1
 	bl	printf
+#APP
 // 2 "programs/45_misaligned_sp.c" 1
 	add sp, sp, #8
 // 0 "" 2
+#NO_APP
 	adrp	x0, .LC2
 	add	x0, x0, :lo12:.LC2
 	bl	printf

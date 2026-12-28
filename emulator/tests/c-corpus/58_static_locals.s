@@ -682,6 +682,8 @@ main:
 	ldp	x29, x30, [sp, 16]
 	add	sp, sp, 80
 	ret
+	.local	hits.19
+	.comm	hits.19,4,4
 	.data
 	.align	2
 hits.18:
@@ -752,6 +754,16 @@ m.8:
 	.align	3
 op.7:
 	.xword	add1
+	.local	calls.6
+	.comm	calls.6,4,4
+	.local	deepest.5
+	.comm	deepest.5,4,4
+	.local	now.4
+	.comm	now.4,4,4
+	.local	hist.3
+	.comm	hist.3,4000,8
+	.local	total.2
+	.comm	total.2,4,4
 	.align	3
 d.1:
 	.word	-1717986918
@@ -761,23 +773,3 @@ big.0:
 	.xword	-9000000000000000000
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 4
-hits.19:
-	.skip 4
-	.balign 4
-calls.6:
-	.skip 4
-	.balign 4
-deepest.5:
-	.skip 4
-	.balign 4
-now.4:
-	.skip 4
-	.balign 8
-hist.3:
-	.skip 4000
-	.balign 4
-total.2:
-	.skip 4

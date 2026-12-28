@@ -359,7 +359,7 @@ body {
 
 /* =============================================================================
    SKIP LINK
-   Hidden until focused, then fixed, because the nav's blur and the debugger's
+   Hidden until focused, then fixed, because the site's bar and the debugger's
    header would paint over it in flow. z-index 100 clears the top overlay (80).
 ============================================================================= */
 .skip-link {

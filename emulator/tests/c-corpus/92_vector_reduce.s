@@ -1,5 +1,25 @@
 	.arch armv8-a
 	.text
+	.local	a32
+	.comm	a32,1024,8
+	.local	b32
+	.comm	b32,1024,8
+	.local	u32a
+	.comm	u32a,1024,8
+	.local	u32b
+	.comm	u32b,1024,8
+	.local	a16
+	.comm	a16,512,8
+	.local	b16
+	.comm	b16,512,8
+	.local	u8a
+	.comm	u8a,256,8
+	.local	u8b
+	.comm	u8b,256,8
+	.local	s8a
+	.comm	s8a,256,8
+	.local	a64
+	.comm	a64,2048,8
 	.data
 	.align	2
 seed:
@@ -966,35 +986,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-a32:
-	.skip 1024
-	.balign 8
-b32:
-	.skip 1024
-	.balign 8
-u32a:
-	.skip 1024
-	.balign 8
-u32b:
-	.skip 1024
-	.balign 8
-a16:
-	.skip 512
-	.balign 8
-b16:
-	.skip 512
-	.balign 8
-u8a:
-	.skip 256
-	.balign 8
-u8b:
-	.skip 256
-	.balign 8
-s8a:
-	.skip 256
-	.balign 8
-a64:
-	.skip 2048

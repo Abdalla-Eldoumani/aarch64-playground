@@ -65,7 +65,6 @@ LDFLAGS_FALLBACK = ["-no-pie", "-lm"]  # hosts with no static libc
 #   "drop"                  delete the line
 #   ("replace", template)   substitute the line with template.format(**match.groupdict())
 #   ("section", text)       force the section directive to the playground's spelling
-#   "comm"                  collect a .comm into a synthesized .bss block
 #   "base64"                decode a .base64 blob into .byte rows
 # First matching row wins. Lines that match nothing pass through unchanged.
 # The tables double as the documentation of what gcc emits that the
@@ -81,8 +80,6 @@ RULES = [
     ("ident",        re.compile(r"^\.ident\b"),                                "drop"),
     ("type",         re.compile(r"^\.type\b"),                                 "drop"),
     ("size",         re.compile(r"^\.size\b"),                                 "drop"),
-    ("local",        re.compile(r"^\.local\b"),                                "drop"),
-    ("comm",         re.compile(r"^\.comm\s+(?P<sym>[^,\s]+)\s*,\s*(?P<size>\d+)\s*(,\s*(?P<align>\d+))?"), "comm"),
     ("sect_rodata",  re.compile(r"^\.section\s+\.rodata"),                     ("section", ".section .rodata")),
     ("sect_text",    re.compile(r"^\.section\s+\.text"),                       ("section", ".text")),
     ("sect_data",    re.compile(r"^\.section\s+\.data"),                       ("section", ".data")),
@@ -100,7 +97,6 @@ IDENT_RULES = [
     ("hash_lo12",    re.compile(r"#:lo12:"), ":lo12:"),
 ]
 
-INLINE_ASM_MARK = re.compile(r"^\s*#\s*(APP|NO_APP)\s*$")
 QUOTED_SPAN = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 # Programs whose runtime behaviour under qemu-user differs from real
@@ -134,11 +130,8 @@ def rewrite_idents(line):
 def sanitize(text):
     """Return the playground-ready form of one gcc assembly file."""
     out = []
-    comms = []
     for raw in text.splitlines():
         line = raw.strip()
-        if INLINE_ASM_MARK.match(line):
-            continue
         handled = False
         for _, rx, action in RULES:
             m = rx.match(line)
@@ -151,9 +144,6 @@ def sanitize(text):
                 data = base64.b64decode(m.groupdict()["b"])
                 for i in range(0, len(data), 16):
                     out.append("\t.byte " + ", ".join(str(x) for x in data[i:i + 16]))
-            elif action == "comm":
-                g = m.groupdict()
-                comms.append((g["sym"], g["size"], g["align"] or "8"))
             elif isinstance(action, tuple) and action[0] == "replace":
                 out.append("\t" + rewrite_idents(action[1].format(**m.groupdict())))
             elif isinstance(action, tuple) and action[0] == "section":
@@ -161,13 +151,6 @@ def sanitize(text):
             break
         if not handled:
             out.append(rewrite_idents(raw))
-    if comms:
-        out.append("")
-        out.append("\t.bss")
-        for sym, size, align in comms:
-            out.append(f"\t.balign {align}")
-            out.append(f"{rewrite_idents(sym)}:")
-            out.append(f"\t.skip {size}")
     return "\n".join(out) + "\n"
 
 

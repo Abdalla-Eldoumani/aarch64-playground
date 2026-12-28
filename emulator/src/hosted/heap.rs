@@ -5,10 +5,12 @@
 
 use crate::errors::EmuError;
 use crate::hosted::{HostContext, HostOutcome};
+use crate::memory::PAGE_SIZE;
 
 pub use crate::layout::{HEAP_BASE, HEAP_LIMIT};
 
 const ALIGN: u64 = 16;
+const PAGE: u64 = PAGE_SIZE as u64;
 
 /// Allocator state. Lives on the `Cpu`; a named save copies it whole and
 /// a step-back frame logs a step's changes to it, so both restore the
@@ -195,12 +197,25 @@ impl HeapState {
     }
 }
 
+/// Take a block and map its pages, or answer NULL. On the servers a block
+/// nothing has written yet can be read, and new heap memory is zeros.
+fn take(ctx: &mut HostContext<'_>, size: u64) -> u64 {
+    let Some(addr) = ctx.heap.alloc(size) else { return 0 };
+    ctx.mem.note_host_work(size / PAGE);
+    let mut page = addr & !(PAGE - 1);
+    while page < addr + size.max(1) {
+        ctx.mem.map_page(page);
+        page += PAGE;
+    }
+    addr
+}
+
 /// malloc(x0 = size) -> x0 = block address, or NULL when the window is
 /// exhausted or the request is larger than the window.
 pub fn malloc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     note_free_list(ctx);
     let size = ctx.regs.read_gpr(0, true);
-    let addr = ctx.heap.alloc(size).unwrap_or(0);
+    let addr = take(ctx, size);
     ctx.regs.write_gpr(0, true, addr);
     Ok(HostOutcome::Continue)
 }
@@ -213,17 +228,13 @@ pub fn calloc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     note_free_list(ctx);
     let nmemb = ctx.regs.read_gpr(0, true);
     let size = ctx.regs.read_gpr(1, true);
-    let addr = match nmemb.checked_mul(size).and_then(|total| {
-        ctx.heap.alloc(total).map(|addr| (addr, total))
-    }) {
-        Some((addr, total)) => {
-            for i in 0..total {
-                ctx.mem.write_u8(addr.wrapping_add(i), 0)?;
-            }
-            addr
+    let total = nmemb.saturating_mul(size);
+    let addr = take(ctx, total);
+    if addr != 0 {
+        for i in 0..total {
+            ctx.mem.write_u8(addr.wrapping_add(i), 0)?;
         }
-        None => 0,
-    };
+    }
     ctx.regs.write_gpr(0, true, addr);
     Ok(HostOutcome::Continue)
 }
@@ -237,35 +248,27 @@ pub fn realloc(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     note_free_list(ctx);
     let ptr = ctx.regs.read_gpr(0, true);
     let size = ctx.regs.read_gpr(1, true);
-    if ptr == 0 {
-        let addr = ctx.heap.alloc(size).unwrap_or(0);
-        ctx.regs.write_gpr(0, true, addr);
-        return Ok(HostOutcome::Continue);
-    }
-    if size == 0 {
+    let old_size = ctx.heap.block_size(ptr).unwrap_or(0);
+    let addr = if ptr == 0 {
+        take(ctx, size)
+    } else if size == 0 || old_size == 0 {
+        // Every live block has a size, so one without stops here.
         release_or_halt(ctx, ptr, "realloc")?;
-        ctx.regs.write_gpr(0, true, 0);
-        return Ok(HostOutcome::Continue);
-    }
-    let Some(old_size) = ctx.heap.block_size(ptr) else {
-        return Err(wild_pointer(ptr, ctx.heap.reject_reason(ptr), "realloc"));
-    };
-    if size <= old_size {
-        ctx.regs.write_gpr(0, true, ptr);
-        return Ok(HostOutcome::Continue);
-    }
-    let Some(new_addr) = ctx.heap.alloc(size) else {
+        0
+    } else if size <= old_size {
+        ptr
+    } else {
         // Out of window: C keeps the original block, so the program can
         // still free what it had.
-        ctx.regs.write_gpr(0, true, 0);
-        return Ok(HostOutcome::Continue);
+        let new_addr = take(ctx, size);
+        if new_addr != 0 {
+            let bytes = ctx.mem.read_bytes(ptr, old_size as usize)?;
+            ctx.mem.write_bytes(new_addr, &bytes)?;
+            release_or_halt(ctx, ptr, "realloc")?;
+        }
+        new_addr
     };
-    for i in 0..old_size {
-        let b = ctx.mem.read_u8(ptr.wrapping_add(i))?;
-        ctx.mem.write_u8(new_addr.wrapping_add(i), b)?;
-    }
-    release_or_halt(ctx, ptr, "realloc")?;
-    ctx.regs.write_gpr(0, true, new_addr);
+    ctx.regs.write_gpr(0, true, addr);
     Ok(HostOutcome::Continue)
 }
 

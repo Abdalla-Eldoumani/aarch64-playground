@@ -25,7 +25,8 @@ const HEADING =
  * The header band's controls on a phone, where one row showed only four of
  * them. It rises from the bottom, near the thumb, and holds the site links,
  * the theme and the source link, since the phone playground drops the site
- * bar to give the code room.
+ * bar to give the code room. No shadow, as on the lists' touch sheet: over the
+ * backdrop nobody can tell.
  */
 export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -41,7 +42,7 @@ export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="anim-modal-rise fixed inset-x-0 bottom-0 z-[70] flex max-h-[85dvh] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-card)] border-t border-[var(--border-strong)] bg-[var(--bg-panel)] pt-2 pb-[calc(1rem+var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))] [box-shadow:var(--shadow-overlay)]"
+        className="anim-modal-rise fixed inset-x-0 bottom-0 z-[70] flex max-h-[85dvh] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-card)] border-t border-[var(--border-strong)] bg-[var(--bg-panel)] pt-2 pb-[calc(1rem+var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))]"
       >
         <div className="flex items-center justify-between">
           <h2 id={titleId} className="font-sans text-[15px] font-medium text-[var(--text-primary)]">

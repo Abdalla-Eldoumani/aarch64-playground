@@ -18,7 +18,8 @@ import { slotAt, type DrawnStack } from "@/lib/emulator/stack-frames";
 /** `call_card`'s layout and codes (emulator/src/lib.rs, hosted/mod.rs). */
 const HEADER = 11;
 const ROW = 13;
-/** The most bytes a record keeps of a format, a text or a string. */
+/** The most bytes a record keeps of a format, a text or a string. After a
+ *  longer format's come the conversions they leave out, letters included. */
 const KEPT = 256;
 const SCANF = 2;
 const STOPPED = 1;
@@ -58,13 +59,20 @@ export interface CallCardInput {
 
 const UTF8 = new TextDecoder();
 
-/** A format or a printed text as a C string literal writes it. */
-function literal(bytes: readonly number[], cut: boolean): string {
-  const text = UTF8.decode(Uint8Array.from(bytes)).replace(/[\\"\x00-\x1f\x7f]/g, (c) => {
+/** Bytes as the source writes them in a string: letters as they are, and an
+ *  escape for a quote, a control byte, and a byte that is no whole letter. */
+function escaped(bytes: readonly number[]): string {
+  const letters = /[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}|[\\"\x00-\x1f\x7f-\xff]/g;
+  return String.fromCharCode(...bytes).replace(letters, (c) => {
+    if (c.length > 1) return UTF8.decode(Uint8Array.from(c, (byte) => byte.charCodeAt(0)));
     const named: Record<string, string> = { "\\": "\\\\", '"': '\\"', "\n": "\\n", "\t": "\\t", "\r": "\\r" };
     return named[c] ?? `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`;
   });
-  return `"${text}${cut ? "…" : ""}"`;
+}
+
+/** A format or a printed text as a C string literal writes it. */
+function literal(bytes: readonly number[], cut: boolean): string {
+  return `"${escaped(bytes)}${cut ? "…" : ""}"`;
 }
 
 function hex(value: bigint): string {
@@ -140,7 +148,7 @@ export function callCard(numbers: readonly number[], input: CallCardInput): Call
     const label = labelLen ? UTF8.decode(Uint8Array.from(numbers.slice(names, (names += labelLen)))) : null;
     // A printf row's size is how many bytes its %s read; they follow its label.
     const read = kind === SCANF ? [] : numbers.slice(names, (names += Math.min(size, KEPT)));
-    const conv = UTF8.decode(Uint8Array.from(piece(fmt, from, to)));
+    const conv = escaped(piece(fmt, from, to));
     const arg = BigInt(argLo) | (BigInt(argHi) << 32n);
     const shown = piece(text, textFrom, textTo);
     const word = literal(shown, textTo > text.length);
@@ -170,14 +178,14 @@ export function callCard(numbers: readonly number[], input: CallCardInput): Call
     kind === SCANF
       ? failed
         ? "stopped the program before it returned"
-        : `returned ${result} in w0${result < 0 ? ": the input ended before anything was read" : ""}`
+        : `returned ${result} in w0${result < 0 ? `: the input ended before ${text.some((b) => b > 0x20) ? "there was a value to count" : "anything was read"}` : ""}`
       : failed
         ? "stopped the program, so nothing was printed"
         : `printed ${literal(text, textLen > text.length)}`;
   return {
     event: `call ${step} ${callPc}`,
     name,
-    title: `${name}(${literal(fmt, fmtLen > fmt.length)})`,
+    title: `${name}(${literal(fmt.slice(0, KEPT), fmtLen > KEPT)})`,
     line: input.lineLabel(callPc),
     rows,
     outcome,
@@ -259,14 +267,27 @@ interface ScanfArg {
 
 function scanfRow(conv: string, a: ScanfArg, input: CallCardInput): CallRow {
   const { letter } = letterOf(conv);
-  if (a.code === NO_MATCH) return { text: `${conv} stored nothing: the input ${a.word} does not fit it, so scanf stopped there`, problem: null };
-  if (a.code === NO_INPUT) return { text: `${conv} stored nothing: the input ended first`, problem: null };
+  if (a.code === NO_MATCH) {
+    // %ls keeps the plain letters before one that is no wide character.
+    const stored = a.size > 0 ? "only a part" : "nothing";
+    return { text: `${conv} stored ${stored}: the input ${a.word} does not fit it, so scanf stopped there`, problem: null };
+  }
+  // A %5c the input cut short keeps the characters it stored.
+  const cutShort = a.code === NO_INPUT && a.size > 0;
+  if (a.code === NO_INPUT && !cutShort) return { text: `${conv} stored nothing: the input ended first`, problem: null };
   if (a.code === STOPPED) return { text: `scanf stopped at ${conv}`, problem: null };
   if (a.source < 0) return { text: `${conv} read ${a.word}`, problem: null };
-  const value = letter === "s" || letter === "c" ? a.word : numberText(letter, a.stored, a.size);
+  // %o is unsigned and %p is hex; a %[...] ends in its bracket.
+  const kind = { o: "u", p: "x" }[letter] ?? letter;
+  const value = "sc]".includes(letter) ? a.word : numberText(kind, a.stored, a.size);
   const from = fromSource(a.source, 8);
   const place = placeOf(a.arg, a.label, input);
-  if (place) return { text: `${conv} stored ${value} at ${place}, the address ${from}`, problem: null };
+  if (place) {
+    return {
+      text: `${conv} stored ${value} at ${place}, the address ${from}`,
+      problem: cutShort ? "The input ended before the field was full, so scanf does not count it." : null,
+    };
+  }
   const reg = sourceName(a.source, 8);
   return {
     text: `${conv} stored ${value} at ${hex(a.arg)}, which is not one of your variables`,

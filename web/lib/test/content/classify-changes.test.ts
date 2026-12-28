@@ -10,11 +10,11 @@ import { describe, expect, it } from "vitest";
 // web/ (vitest's cwd), so it is loaded by path.
 const SCRIPT = path.join(process.cwd(), "..", ".github", "scripts", "classify-changes.js");
 const { classify } = createRequire(import.meta.url)(SCRIPT) as {
-  classify: (files: string[]) => Record<string, unknown>;
+  classify: (files: string[], base?: string) => Record<string, unknown>;
 };
 
-const NOTHING = { rust: false, static: false, web: false };
-const EVERYTHING = { rust: true, static: true, web: true };
+const NOTHING = { rust: false, static: false, web: false, build: false };
+const EVERYTHING = { rust: true, static: true, web: true, build: true };
 
 describe("the path filter", () => {
   it("runs the web jobs and not the Rust ones for a web change", () => {
@@ -23,6 +23,7 @@ describe("the path filter", () => {
       ...NOTHING,
       static: true,
       web: true,
+      build: true,
     });
   });
 
@@ -45,6 +46,7 @@ describe("the path filter", () => {
       classes: ["content"],
       ...NOTHING,
       web: true,
+      build: true,
     });
   });
 
@@ -69,6 +71,7 @@ describe("the path filter", () => {
       ...NOTHING,
       static: true,
       web: true,
+      build: true,
     });
   });
 
@@ -78,6 +81,7 @@ describe("the path filter", () => {
       ...NOTHING,
       rust: true,
       web: true,
+      build: true,
     });
     expect(classify(["emulator/tests/c-corpus/78_switch_dense.O2plain.s"]).web).toBe(true);
     expect(classify(["emulator/tests/c-corpus/01_hello.c"]).web).toBe(false);
@@ -87,6 +91,7 @@ describe("the path filter", () => {
       ...NOTHING,
       rust: true,
       web: true,
+      build: true,
     });
     expect(classify(["emulator/tests/frames.rs"]).web).toBe(false);
   });
@@ -99,6 +104,7 @@ describe("the path filter", () => {
       rust: true,
       static: true,
       web: true,
+      build: true,
     });
     expect(classify(["web/lib/playground/playground-handoff.ts"]).rust).toBe(false);
   });
@@ -111,6 +117,7 @@ describe("the path filter", () => {
       rust: true,
       static: true,
       web: true,
+      build: true,
     });
   });
 
@@ -165,6 +172,12 @@ describe("the path filter", () => {
     expect(classify([".github/scripts/check-needs.js"])).toEqual({ classes: ["workflows"], ...EVERYTHING });
   });
 
+  it("builds for the feature checks on every pull request into main", () => {
+    // check.yml's features job opens that build whatever the pull request changes.
+    expect(classify(["docs/DEPLOY.md"], "main")).toEqual({ classes: ["docs"], ...NOTHING, build: true });
+    expect(classify(["docs/DEPLOY.md"], "integration")).toEqual({ classes: ["docs"], ...NOTHING });
+  });
+
   it("runs nothing for a mobile change", () => {
     expect(classify(["mobile/app/index.tsx"])).toEqual({ classes: ["mobile"], ...NOTHING });
   });
@@ -180,15 +193,16 @@ describe("the path filter", () => {
       ...NOTHING,
       static: true,
       web: true,
+      build: true,
     });
     expect(classify([])).toEqual({ classes: [], ...NOTHING });
   });
 });
 
 describe("the path filter as the workflow runs it", () => {
-  function run(args: string[], stdin: string) {
+  function run(args: string[], stdin: string, base = "") {
     const dir = mkdtempSync(path.join(tmpdir(), "classify-"));
-    const env = { ...process.env, GITHUB_OUTPUT: path.join(dir, "out") };
+    const env = { ...process.env, GITHUB_BASE_REF: base, GITHUB_OUTPUT: path.join(dir, "out") };
     try {
       const result = spawnSync(process.execPath, [SCRIPT, ...args], { env, input: stdin, encoding: "utf8" });
       expect(result.status).toBe(0);
@@ -200,11 +214,12 @@ describe("the path filter as the workflow runs it", () => {
 
   it("reads NUL-separated paths from stdin and writes the step outputs", () => {
     expect(run([], "docs/DEPLOY.md\0emulator/tests/simd.rs\0")).toBe(
-      "classes=docs,emulator\nrust=true\nstatic=false\nweb=false\n",
+      "classes=docs,emulator\nrust=true\nstatic=false\nweb=false\nbuild=false\n",
     );
+    expect(run([], "docs/DEPLOY.md\0", "main")).toBe("classes=docs\nrust=false\nstatic=false\nweb=false\nbuild=true\n");
   });
 
   it("turns every job on with --all", () => {
-    expect(run(["--all"], "")).toBe("classes=all\nrust=true\nstatic=true\nweb=true\n");
+    expect(run(["--all"], "")).toBe("classes=all\nrust=true\nstatic=true\nweb=true\nbuild=true\n");
   });
 });

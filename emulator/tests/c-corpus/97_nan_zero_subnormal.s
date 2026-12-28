@@ -35,9 +35,11 @@ add:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fadd d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -50,9 +52,11 @@ sub:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fsub d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -65,9 +69,11 @@ mul:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fmul d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -80,9 +86,11 @@ dvd:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fdiv d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -95,9 +103,11 @@ nmul:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 15 "programs/97_nan_zero_subnormal.c" 1
 	fnmul d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -110,9 +120,11 @@ max:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmax d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -125,9 +137,11 @@ min:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmin d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -140,9 +154,11 @@ maxnm:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fmaxnm d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -155,9 +171,11 @@ minnm:
 	str	d1, [sp]
 	ldr	d31, [sp, 8]
 	ldr	d30, [sp]
+#APP
 // 16 "programs/97_nan_zero_subnormal.c" 1
 	fminnm d31, d31, d30
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31
@@ -172,9 +190,11 @@ madd:
 	ldr	d31, [sp, 24]
 	ldr	d30, [sp, 16]
 	ldr	d29, [sp, 8]
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fmadd d31, d31, d30, d29
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 40]
 	ldr	d31, [sp, 40]
 	fmov	d0, d31
@@ -189,9 +209,11 @@ msub:
 	ldr	d31, [sp, 24]
 	ldr	d30, [sp, 16]
 	ldr	d29, [sp, 8]
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fmsub d31, d31, d30, d29
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 40]
 	ldr	d31, [sp, 40]
 	fmov	d0, d31
@@ -206,9 +228,11 @@ nmadd:
 	ldr	d31, [sp, 24]
 	ldr	d30, [sp, 16]
 	ldr	d29, [sp, 8]
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fnmadd d31, d31, d30, d29
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 40]
 	ldr	d31, [sp, 40]
 	fmov	d0, d31
@@ -223,9 +247,11 @@ nmsub:
 	ldr	d31, [sp, 24]
 	ldr	d30, [sp, 16]
 	ldr	d29, [sp, 8]
+#APP
 // 19 "programs/97_nan_zero_subnormal.c" 1
 	fnmsub d31, d31, d30, d29
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 40]
 	ldr	d31, [sp, 40]
 	fmov	d0, d31
@@ -236,9 +262,11 @@ root:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 20 "programs/97_nan_zero_subnormal.c" 1
 	fsqrt d31, d31
 // 0 "" 2
+#NO_APP
 	str	d31, [sp, 24]
 	ldr	d31, [sp, 24]
 	fmov	d0, d31

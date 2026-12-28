@@ -62,8 +62,8 @@ function observe(mnemonic: string, program: string, value: number) {
 }
 
 describe("the reference's flag badges match the machine", () => {
-  it("names 15 flag setters and at least one instruction that leaves the flags alone", () => {
-    expect(REFERENCE_INSTRUCTIONS.filter((i) => i.setsFlags).length).toBe(15);
+  it("names 17 flag setters and at least one instruction that leaves the flags alone", () => {
+    expect(REFERENCE_INSTRUCTIONS.filter((i) => i.setsFlags).length).toBe(17);
     expect(REFERENCE_INSTRUCTIONS.some((i) => !i.setsFlags)).toBe(true);
   });
 

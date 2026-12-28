@@ -12,7 +12,7 @@ import { Wordmark } from "@/components/ui/Wordmark";
 import { MenuIcon } from "@/components/chrome/SiteIcons";
 import { MobileNavDrawer } from "@/components/chrome/MobileNavDrawer";
 import { useStarCount } from "@/components/chrome/StarCount";
-import type { RecentEntry } from "@/lib/playground/auto-save";
+import type { RecentEntry } from "@/lib/playground/recent-programs";
 import type { DiagnosticBundle } from "@/lib/playground/diagnostic-bundle";
 import type { SourceFile } from "@/lib/playground/file-map";
 import type { ImportTarget } from "@/lib/hooks/use-import-target";
@@ -22,8 +22,8 @@ import type {
 } from "@/lib/playground/playground-handoff";
 
 export interface PlaygroundHeaderBandProps {
-  /** Program delivery: the example dropdown and the recents dropdown both
-   *  hand a whole payload over, never a bare text swap. */
+  /** Program delivery: the example dropdown hands a whole payload over,
+   *  never a bare text swap. */
   onLoadProgram: (payload: HandoffPayload) => void;
   source: string;
   files: SourceFile[];
@@ -32,7 +32,7 @@ export interface PlaygroundHeaderBandProps {
   importTarget: ImportTarget;
   onImport: (target: ImportTarget, body: string) => void;
   onImportMany: (files: { name: string; body: string }[]) => void;
-  recent: { entries: RecentEntry[]; clear: () => void };
+  recent: { entries: RecentEntry[]; open: (entry: RecentEntry) => void; clear: () => void };
   args: string;
   onArgsChange: (next: string) => void;
   /** Null when the program has no console-or-terminal choice to make, which is
@@ -109,10 +109,10 @@ export function PlaygroundHeaderBand({
         // A recent is a program delivery, not a text swap: the machine
         // resets and the seeds clear, so the previous program's
         // registers, console, stdin, and files cannot show under the
-        // recalled source. The displaced buffer lands in recents.
-        onLoad={(body) => {
+        // recalled source. The displaced program lands in recents.
+        onLoad={(entry) => {
           setSheetOpen(false);
-          onLoadProgram({ source: body });
+          recent.open(entry);
         }}
         onClear={recent.clear}
       />

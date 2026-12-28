@@ -412,14 +412,14 @@ fn temp_convert_console_face_draws_the_same_readings_in_plain_text() {
 }
 
 /// The multi-file visualizer, joined the way the web's files strip joins it
-/// (main first, then each helper behind a `// ---- name ----` line, in the
+/// (main first, then each helper behind a `# 1 "name"` line, in the
 /// loader's order). One operation per data structure, then out through
 /// every menu, so every file assembles, links, and runs.
 #[test]
 fn dsav_visualizer_links_across_its_files_and_runs_the_menus() {
     let mut source = read("dsav.s");
     for name in example_files("dsav") {
-        source.push_str(&format!("\n// ---- {name} ----\n"));
+        source.push_str(&format!("\n# 1 \"{name}\"\n"));
         source.push_str(&read(&format!("dsav/{name}")));
     }
     // Every module is visited: a drive that skipped some once let a printf
@@ -464,7 +464,7 @@ fn dsav_visualizer_links_across_its_files_and_runs_the_menus() {
 fn deadzone_survivor_links_across_its_files_and_plays_a_timed_session() {
     let mut source = read("deadzone.s");
     for name in example_files("deadzone") {
-        source.push_str(&format!("\n// ---- {name} ----\n"));
+        source.push_str(&format!("\n# 1 \"{name}\"\n"));
         source.push_str(&read(&format!("deadzone/{name}")));
     }
     let mut cpu = Cpu::new();
@@ -568,7 +568,7 @@ fn deadzone_survivor_links_across_its_files_and_plays_a_timed_session() {
 fn flappy_links_across_its_files_draws_and_quits_on_q() {
     let mut source = read("flappy.s");
     for name in example_files("flappy") {
-        source.push_str(&format!("\n// ---- {name} ----\n"));
+        source.push_str(&format!("\n# 1 \"{name}\"\n"));
         source.push_str(&read(&format!("flappy/{name}")));
     }
     let mut cpu = Cpu::new();

@@ -239,12 +239,12 @@ main:
 });
 
 // A bad return the frame shows no cause for: the run row and the console say
-// what the crate says, word for word, and the explainer keeps its guess.
+// what the crate says, word for word, and the explainer adds nothing to it.
 describe("a ret the frame shows no cause for", () => {
   const GUESS =
-    "The base register (the first one inside the brackets, or a pointer passed to a call) does not hold " +
-    "an address, usually because `ldr xN, label` lost its `=` (it loads the value stored at the label) or " +
-    "a `mov` was written where `ldr xN, =label` was meant";
+    "Usually a `ret` read a return address that a store overwrote on the stack, or a `br`/`blr` went " +
+    "through a register holding a number instead of a code address: keep each store inside its own " +
+    "variable, and load a function's address with `ldr xN, =label`";
 
   // main pushes x19 and never pops it, so its ldp on line 13 takes fp and lr
   // from x19's 16 bytes (5, then 0) and its ret on line 14 goes to 0. Steps:
@@ -267,7 +267,7 @@ main:
 `);
     const { error, steps } = m.run();
     expect(steps).toBe(8);
-    expect(error).toBe(`memory fault: the program tried to read 0x0000000000000000, which no section covers. ${GUESS}`);
+    expect(error).toBe(`Segmentation fault\nthe program jumped to 0x0, where there is no code. ${GUESS}`);
     const card = returnCard(m.context(), m.lr());
     expect(card).toEqual({
       event: retEvent(m, 14, 8),
@@ -275,7 +275,7 @@ main:
       cause: null,
     });
     expect(faultText(error!, m.context(), m.lr(), m.pc())).toBeNull();
-    expect(explainError(error!, card)!.why).toContain("`ldr xN, label` written without its `=`");
+    expect(explainError(error!, card)).toBeNull();
     m.emu.free();
   });
 
@@ -506,7 +506,7 @@ main:
     expect(toBadReturn(m)).toMatchObject({ pc: m.lines.lineAddr(17), target: 0 });
     expect(returnCard(m.context(), m.lr())?.cause).toBeNull();
     const { error } = m.run();
-    expect(error).toMatch(/^memory fault: the program tried to read 0x0000000000000000, /);
+    expect(error).toMatch(/^Segmentation fault\nthe program jumped to 0x0, /);
     expect(faultText(error!, m.context(), m.lr(), m.pc())).toBeNull();
     m.emu.free();
   });
@@ -541,7 +541,7 @@ main:
     expect(toBadReturn(m)).toMatchObject({ pc: m.lines.lineAddr(14), target: 0x40 });
     expect(returnCard(m.context(), m.lr())?.cause).toBeNull();
     const { error } = m.run();
-    expect(error).toMatch(/^memory fault: the program tried to read 0x0000000000000040, /);
+    expect(error).toMatch(/^Segmentation fault\nthe program jumped to 0x40, /);
     expect(faultText(error!, m.context(), m.lr(), m.pc())).toBeNull();
     m.emu.free();
   });

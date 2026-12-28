@@ -45,7 +45,7 @@ const CTX: EvalContext = {
   readMemory: () => 0x48n,
   resolveSlotOffset: (name) => (name === "sum_s" ? 16n : null),
   resolveLabelAddress: (name) => (name === "nums" ? 0x420000n : null),
-  labelElementSize: (name) => (name === "nums" ? { size: 4 } : { error: "its label is not in the source" }),
+  labelElementSize: (name) => (name === "nums" ? { size: 4 } : { error: `no ${name}: line in the source` }),
 };
 
 describe("DirectivesAndDebugger", () => {

@@ -74,6 +74,10 @@ describe("formatAsm", () => {
     expect(got).toBe(`// just a comment\n;; another\n`);
   });
 
+  it("reads a # line as a comment, and a # after a mnemonic as a number", () => {
+    expect(formatAsm("# MOV x0, 1\n  MOV x0, #1\n")).toBe("# MOV x0, 1\n        mov     x0, #1\n");
+  });
+
   it("pads stacked labels sharing a line", () => {
     expect(formatAsm("a: b: mov x0, x1\n")).toBe("a:    b: mov     x0, x1\n");
     expect(formatAsm("a: b: c:\n")).toBe("a:    b:    c:\n");

@@ -1,9 +1,9 @@
 name: next start
 description: >-
   Starts web/'s production build with `next start` on port 3000 and waits
-  until /playground answers, for the browser smoke tests that follow. Needs
-  `npm run build` first. check.yml's web-build job and browser.yml both call
-  it, so the two start the same server.
+  until /playground answers, for the browser tests that follow. Needs the
+  output of `npm run build` first. check.yml's web-build and features jobs and
+  browser.yml all call it, so they start the same server.
 
 runs:
   using: composite

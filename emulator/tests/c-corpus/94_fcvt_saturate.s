@@ -190,6 +190,12 @@ via_uint:
 	fmov	s0, s31
 	add	sp, sp, 16
 	ret
+	.local	lanes
+	.comm	lanes,32,8
+	.local	lane_i
+	.comm	lane_i,32,8
+	.local	lane_u
+	.comm	lane_u,32,8
 	.align	2
 convert_lanes:
 	sub	sp, sp, #16
@@ -265,9 +271,11 @@ fcvtns_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtns w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -277,9 +285,11 @@ fcvtns_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtns x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -289,9 +299,11 @@ fcvtas_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtas w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -301,9 +313,11 @@ fcvtas_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtas x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -313,9 +327,11 @@ fcvtms_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtms w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -325,9 +341,11 @@ fcvtms_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtms x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -337,9 +355,11 @@ fcvtps_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtps w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -349,9 +369,11 @@ fcvtps_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtps x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -361,9 +383,11 @@ fcvtnu_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtnu w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -373,9 +397,11 @@ fcvtnu_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtnu x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -385,9 +411,11 @@ fcvtau_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtau w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -397,9 +425,11 @@ fcvtau_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtau x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -409,9 +439,11 @@ fcvtmu_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtmu w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -421,9 +453,11 @@ fcvtmu_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtmu x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -433,9 +467,11 @@ fcvtpu_w:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtpu w0, d31
 // 0 "" 2
+#NO_APP
 	str	w0, [sp, 28]
 	ldr	w0, [sp, 28]
 	add	sp, sp, 32
@@ -445,9 +481,11 @@ fcvtpu_x:
 	sub	sp, sp, #32
 	str	d0, [sp, 8]
 	ldr	d31, [sp, 8]
+#APP
 // 62 "programs/94_fcvt_saturate.c" 1
 	fcvtpu x0, d31
 // 0 "" 2
+#NO_APP
 	str	x0, [sp, 24]
 	ldr	x0, [sp, 24]
 	add	sp, sp, 32
@@ -838,14 +876,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-lanes:
-	.skip 32
-	.balign 8
-lane_i:
-	.skip 32
-	.balign 8
-lane_u:
-	.skip 32

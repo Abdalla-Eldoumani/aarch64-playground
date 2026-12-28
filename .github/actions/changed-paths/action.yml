@@ -14,8 +14,11 @@ outputs:
     description: '"true" when lint, typecheck, and the dependency audit should run'
     value: ${{ steps.classify.outputs.static }}
   web:
-    description: '"true" when verify-corpus, the build with its browser smoke, and the vitest shards should run'
+    description: '"true" when verify-corpus and the vitest shards should run'
     value: ${{ steps.classify.outputs.web }}
+  build:
+    description: '"true" when the build with its browser smoke should run: for the web flag, and on every pull request into main'
+    value: ${{ steps.classify.outputs.build }}
 
 runs:
   using: composite

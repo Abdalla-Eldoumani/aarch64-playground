@@ -89,6 +89,7 @@ const ADDRESSES: &[(&str, u64)] = &[
     ("__main_return", 0xffff_0430),
     ("__isoc99_scanf", 0xffff_0440),
     ("atol", 0xffff_0450),
+    ("fgetc", 0xffff_0460),
 ];
 
 #[test]
@@ -194,6 +195,7 @@ const CALLS: &[(&str, &str, &str)] = &[
     ("sincos", "fmov d0, 0.5\nldr x0, =buf\nadd x1, x0, 8", ""),
     ("__isoc99_scanf", "ldr x0, =infmt\nldr x1, =buf", "34\n"),
     ("atol", "ldr x0, =num", ""),
+    ("fgetc", "ldr x0, =stdin\nldr x0, [x0]", "q"),
 ];
 
 /// Call `name` once from main and describe the step that ran the stub:
@@ -338,6 +340,7 @@ const CALLED: &[&str] = &[
     "sincos: returned, returns nothing, x0 0xdeadbeefdeadbeef, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card []",
     "__isoc99_scanf: returned, returns x0, x0 0x1, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card [2 8 4194320 1 0 1 1 2 2 2 2 0 2 1 0 6291514 0 34 0 4 0 2 3 0 37 100 51 52 98 117 102]",
     "atol: returned, returns x0, x0 0x2a, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card []",
+    "fgetc: returned, returns x0, x0 0x71, d0 0xdeadbeefdeadbeef, changed x0-18 d0-31, card []",
 ];
 
 #[test]
@@ -415,7 +418,7 @@ const ENTRY_RUNS: &[&str] = &[
 
 /// Every name a program calls through the rows detection reads makes a `bl`
 /// to it a hosted program; the runtime's own two entries and the rows after
-/// `__isoc99_scanf` (`atol`) do not.
+/// `__isoc99_scanf` (`atol`, `fgetc`) do not.
 #[test]
 fn a_bl_to_every_callable_stub_makes_a_hosted_program() {
     let last_read = ADDRESSES.iter().position(|(name, _)| *name == "__isoc99_scanf").expect("listed");
@@ -573,7 +576,7 @@ const OWN_ATOL_RUNS: &[&str] = &[
     "hosted_main: hosted true, trampolines [\"printf\"], exit Some(0), steps 69, pc 0xffff0430, x0 0x0, error None, stdout \"0 0 907\\n\"",
     "hosted_start: hosted true, trampolines [], exit Some(0), steps 12, pc 0x400010, x0 0x0, error None, stdout \"\"",
     "bare_start: hosted false, trampolines [], exit Some(42), steps 29, pc 0x40001c, x0 0x2a, error None, stdout \"\"",
-    "bare_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main:` is here but not global, so the startup code cannot see it: add `.global main` on the line above `main:`",
+    "bare_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: `.global main` goes on the line above `main:`",
     "bare_no_exit: hosted false, trampolines [], exit None, steps 31, pc 0x40004c, x0 0x2a, error Some(\"execution ran past the last instruction of the program. main needs a `ret` (with an epilogue if it pushed one) or an exit call as its final step\"), stdout \"\"",
     "bare_prefix: hosted false, trampolines [], exit None, steps 31, pc 0x40004c, x0 0x2a, error Some(\"execution ran past the last instruction of the program. main needs a `ret` (with an epilogue if it pushed one) or an exit call as its final step\"), stdout \"\"",
 ];
@@ -633,16 +636,16 @@ const ATOL_SPELLINGS_RUNS: &[&str] = &[
     "line_block: hosted false, trampolines [], exit Some(5), steps 3, pc 0x40000c, x0 0x5, error None, stdout \"\"",
     "tail_block: hosted false, trampolines [], exit Some(5), steps 3, pc 0x40000c, x0 0x5, error None, stdout \"\"",
     "lines_block: hosted false, trampolines [], exit Some(5), steps 3, pc 0x40000c, x0 0x5, error None, stdout \"\"",
-    "block_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main:` is here but not global, so the startup code cannot see it: add `.global main` on the line above `main:`",
+    "block_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: `.global main` goes on the line above `main:`",
     "block_start_lr: hosted false, trampolines [], exit Some(0), steps 4, pc 0x400010, x0 0x0, error None, stdout \"\"",
-    "own_space_colon: hosted false, not built: link error at line 0: undefined reference to `main'\nno line defines `main:`, where every program starts: add `.global main` and then `main:` above the first instruction",
+    "own_space_colon: hosted false, not built: link error at line 0: undefined reference to `main'\nevery program starts at `main`, and no line here is called that: `.global main` and then `main:` go above the first instruction",
     "own_space_colon_start: hosted false, trampolines [], exit Some(7), steps 6, pc 0x400010, x0 0x7, error None, stdout \"\"",
-    "own_space_colon_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main:` is here but not global, so the startup code cannot see it: add `.global main` on the line above `main:`",
+    "own_space_colon_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: `.global main` goes on the line above `main:`",
     "own_tab_colon: hosted false, trampolines [], exit Some(7), steps 6, pc 0x400010, x0 0x7, error None, stdout \"\"",
-    "own_upper_space_colon: hosted false, trampolines [], exit Some(7), steps 6, pc 0x400010, x0 0x7, error None, stdout \"\"",
+    "own_upper_space_colon: hosted false, not built: assembly error at line 2: undefined reference to `atol'\nThere is no `atol` in this program. Check the spelling, and that the line it names starts with `atol:`",
     "quoted_slashes: hosted false, trampolines [], exit Some(5), steps 3, pc 0x40000c, x0 0x5, error None, stdout \"\"",
     "quoted_slashes_start_lr: hosted false, trampolines [], exit Some(0), steps 4, pc 0x400010, x0 0x0, error None, stdout \"\"",
-    "quoted_slashes_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main:` is here but not global, so the startup code cannot see it: add `.global main` on the line above `main:`",
+    "quoted_slashes_main: hosted false, not built: link error at line 0: undefined reference to `main'\n`main` is here, but the code that starts a program (gcc has its own `_start`) cannot see it: `.global main` goes on the line above `main:`",
     "quoted_semicolon: hosted false, trampolines [], exit Some(5), steps 3, pc 0x40000c, x0 0x5, error None, stdout \"\"",
 ];
 
@@ -667,7 +670,7 @@ fn a_bare_start_program_that_calls_the_librarys_atol_is_refused_as_before() {
     assert_eq!(
         load_and_run(source),
         "hosted false, not built: assembly error at line 5: undefined reference to `atol'\n\
-         no line defines `atol:`: check the spelling, and check that the label line ends with a `:`"
+         There is no `atol` in this program. Check the spelling, and that the line it names starts with `atol:`"
     );
 }
 

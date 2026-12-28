@@ -1,0 +1,760 @@
+# What scanf, atof and atoi make of a number on the course server, read by number_reading.rs.
+# MODE|FORMAT or TEXT|INPUT|OUTPUT, one run of number-reading.asm each; that file says what the modes do.
+# 2026-12-23, glibc 2.43 and gcc 16.2.1. glibc 2.39 answers 116 of these rows another way: before 2.42 a
+# mark with no digit after it (0x, 1e, 0x1p) still read as a number, and nan(...) left its brackets.
+# Captured, never edited by hand.
+# %lf and %f, the words and a few numbers
+s|%lf|inf\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|INF\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|-Infinity\n|ret=1 bits=fff0000000000000 rest=[\n]
+s|%lf|   -inf 7\n|ret=1 bits=fff0000000000000 rest=[ 7\n]
+s|%lf|infinityx\n|ret=1 bits=7ff0000000000000 rest=[x\n]
+s|%lf|inf5\n|ret=1 bits=7ff0000000000000 rest=[5\n]
+s|%lf|infin\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|in\n|ret=0 bits=5555555555555555 rest=[]
+s|%3lf|infinity\n|ret=1 bits=7ff0000000000000 rest=[inity\n]
+s|%4lf|infinity\n|ret=0 bits=5555555555555555 rest=[nity\n]
+s|%lf|nan\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|NaN\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|-nan\n|ret=1 bits=fff8000000000000 rest=[\n]
+s|%lf|nanx\n|ret=1 bits=7ff8000000000000 rest=[x\n]
+s|%lf|nan(123)\n|ret=1 bits=7ff800000000007b rest=[\n]
+s|%lf|nan(0x7b)\n|ret=1 bits=7ff800000000007b rest=[\n]
+s|%lf|nan(017)\n|ret=1 bits=7ff800000000000f rest=[\n]
+s|%lf|nan(a_Z9)\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(1 2)\n|ret=0 bits=5555555555555555 rest=[2)\n]
+s|%f|inf\n|ret=1 bits=555555557f800000 rest=[\n]
+s|%f|-nan\n|ret=1 bits=55555555ffc00000 rest=[\n]
+s|%f|nan(123)\n|ret=1 bits=555555557fc0007b rest=[\n]
+s|%lf|2.5\n|ret=1 bits=4004000000000000 rest=[\n]
+s|%lf|1.5e\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|1e5e\n|ret=1 bits=40f86a0000000000 rest=[e\n]
+s|%lf|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|-|ret=0 bits=5555555555555555 rest=[]
+s|%lf|  \n|ret=-1 bits=5555555555555555 rest=[]
+# %lf, hexadecimal
+s|%lf|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lf|0X1P3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lf|0x1P+3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lf|0x1p-3\n|ret=1 bits=3fc0000000000000 rest=[\n]
+s|%lf|-0x1p3\n|ret=1 bits=c020000000000000 rest=[\n]
+s|%lf|+0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lf|0x1.8\n|ret=1 bits=3ff8000000000000 rest=[\n]
+s|%lf|0x1.8p1\n|ret=1 bits=4008000000000000 rest=[\n]
+s|%lf|0x.8p1\n|ret=1 bits=3ff0000000000000 rest=[\n]
+s|%lf|0x.8\n|ret=1 bits=3fe0000000000000 rest=[\n]
+s|%lf|0x1.\n|ret=1 bits=3ff0000000000000 rest=[\n]
+s|%lf|0x1.p1\n|ret=1 bits=4000000000000000 rest=[\n]
+s|%lf|0x.\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|0x.p1\n|ret=0 bits=5555555555555555 rest=[p1\n]
+s|%lf|-0x.p1\n|ret=0 bits=5555555555555555 rest=[p1\n]
+s|%lf|0x..8\n|ret=0 bits=5555555555555555 rest=[.8\n]
+s|%lf|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|-0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|+0X\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|0xg\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%lf|0xp1\n|ret=0 bits=5555555555555555 rest=[p1\n]
+s|%lf|-0xp1\n|ret=0 bits=5555555555555555 rest=[p1\n]
+s|%lf|0x1p\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|0x1p+\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|0x1p-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|0x1px\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%lf|0x1p+x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%lf|0x1p+-3\n|ret=0 bits=5555555555555555 rest=[-3\n]
+s|%lf|0x1p3.5\n|ret=1 bits=4020000000000000 rest=[.5\n]
+s|%lf|0x1p3p1\n|ret=1 bits=4020000000000000 rest=[p1\n]
+s|%lf|0x1p3f\n|ret=1 bits=4020000000000000 rest=[f\n]
+s|%lf|0x1.2.3\n|ret=1 bits=3ff2000000000000 rest=[.3\n]
+s|%lf|0xabc\n|ret=1 bits=40a5780000000000 rest=[\n]
+s|%lf|0xABCDEF\n|ret=1 bits=416579bde0000000 rest=[\n]
+s|%lf|0xaBp1\n|ret=1 bits=4075600000000000 rest=[\n]
+s|%lf|0x1e5\n|ret=1 bits=407e500000000000 rest=[\n]
+s|%lf|0x1e+5\n|ret=1 bits=403e000000000000 rest=[+5\n]
+s|%lf|0xinf\n|ret=0 bits=5555555555555555 rest=[inf\n]
+s|%lf|0xnan\n|ret=0 bits=5555555555555555 rest=[nan\n]
+s|%lf|0x1g\n|ret=1 bits=3ff0000000000000 rest=[g\n]
+s|%lf|00x1\n|ret=1 bits=0000000000000000 rest=[x1\n]
+s|%lf|x1\n|ret=0 bits=5555555555555555 rest=[x1\n]
+s|%lf|0x0\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|-0x0\n|ret=1 bits=8000000000000000 rest=[\n]
+s|%lf|0x0p5\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0x0.0p1\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0x00001p4\n|ret=1 bits=4030000000000000 rest=[\n]
+s|%lf|0x1p0003\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lf|0x-1\n|ret=0 bits=5555555555555555 rest=[-1\n]
+s|%lf|-0x-1\n|ret=0 bits=5555555555555555 rest=[-1\n]
+s|%lf|0x1,5\n|ret=1 bits=3ff0000000000000 rest=[,5\n]
+s|%lf|0x 1\n|ret=0 bits=5555555555555555 rest=[ 1\n]
+s|%lf|0 x1\n|ret=1 bits=0000000000000000 rest=[ x1\n]
+s|%lf|  0x1p3 7\n|ret=1 bits=4020000000000000 rest=[ 7\n]
+s|%lf|\t0x1p3x\n|ret=1 bits=4020000000000000 rest=[x\n]
+# %lf, hexadecimal at the edges of a double
+s|%lf|0x1p1023\n|ret=1 bits=7fe0000000000000 rest=[\n]
+s|%lf|0x1p1024\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|-0x1p1024\n|ret=1 bits=fff0000000000000 rest=[\n]
+s|%lf|0x1.fffffffffffffp1023\n|ret=1 bits=7fefffffffffffff rest=[\n]
+s|%lf|0x1.fffffffffffff7p1023\n|ret=1 bits=7fefffffffffffff rest=[\n]
+s|%lf|0x1.fffffffffffff8p1023\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|0x1p-1022\n|ret=1 bits=0010000000000000 rest=[\n]
+s|%lf|0x1p-1023\n|ret=1 bits=0008000000000000 rest=[\n]
+s|%lf|0x1p-1074\n|ret=1 bits=0000000000000001 rest=[\n]
+s|%lf|0x1p-1075\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0x1.0000000000001p-1075\n|ret=1 bits=0000000000000001 rest=[\n]
+s|%lf|0x1.8p-1075\n|ret=1 bits=0000000000000001 rest=[\n]
+s|%lf|0x1p-1076\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0x1.fffffffffffffp-1023\n|ret=1 bits=0010000000000000 rest=[\n]
+s|%lf|0x1.ffffffffffffep-1023\n|ret=1 bits=000fffffffffffff rest=[\n]
+s|%lf|0x1.8p-1074\n|ret=1 bits=0000000000000002 rest=[\n]
+s|%lf|0x1.00000000000008p0\n|ret=1 bits=3ff0000000000000 rest=[\n]
+s|%lf|0x1.00000000000018p0\n|ret=1 bits=3ff0000000000002 rest=[\n]
+s|%lf|0x1.000000000000080001p0\n|ret=1 bits=3ff0000000000001 rest=[\n]
+s|%lf|0x1.000000000000080000000000000000000001p0\n|ret=1 bits=3ff0000000000001 rest=[\n]
+s|%lf|0x123456789abcdef01p0\n|ret=1 bits=43f23456789abcdf rest=[\n]
+s|%lf|0x10000000000000000000000001p0\n|ret=1 bits=4630000000000000 rest=[\n]
+s|%lf|0x100000000000008000000000001p0\n|ret=1 bits=4670000000000001 rest=[\n]
+s|%lf|0x100000000000008000000000000p0\n|ret=1 bits=4670000000000000 rest=[\n]
+s|%lf|0x1p99999999999999999999\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|0x1p-99999999999999999999\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0x0p99999999999999999999\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0x0.0000000000000000000000000000001p124\n|ret=1 bits=3ff0000000000000 rest=[\n]
+s|%lf|0x10000000000000000000000000000000p-124\n|ret=1 bits=3ff0000000000000 rest=[\n]
+# %lf, inf and nan
+s|%lf|iNfInItY\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|+inf\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|+nan\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|-NAN(7)\n|ret=1 bits=fff8000000000007 rest=[\n]
+s|%lf|nan()\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(_)\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(0b101)\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(0x)\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(08)\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(0xfffffffffffff)\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%lf|nan(0x8000000000000)\n|ret=1 bits=7ff8000000000000 rest=[\n]
+s|%lf|nan(99999999999999999999)\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%lf|nan(18446744073709551615)\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%lf|nan(-5)\n|ret=0 bits=5555555555555555 rest=[5)\n]
+s|%lf|nan(1.5)\n|ret=0 bits=5555555555555555 rest=[5)\n]
+s|%lf|nan((1))\n|ret=0 bits=5555555555555555 rest=[1))\n]
+s|%lf|nan(1)x\n|ret=1 bits=7ff8000000000001 rest=[x\n]
+s|%lf|nann\n|ret=1 bits=7ff8000000000000 rest=[n\n]
+s|%lf|n\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|na\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|-n\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|i\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|-i\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|infi\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|infinit\n|ret=0 bits=5555555555555555 rest=[]
+s|%lf|+-1\n|ret=0 bits=5555555555555555 rest=[-1\n]
+s|%lf|+-inf\n|ret=0 bits=5555555555555555 rest=[-inf\n]
+s|%lf|--inf\n|ret=0 bits=5555555555555555 rest=[-inf\n]
+s|%lf|- inf\n|ret=0 bits=5555555555555555 rest=[ inf\n]
+s|%lf|nan (1)\n|ret=1 bits=7ff8000000000000 rest=[ (1)\n]
+s|%lf|inf inity\n|ret=1 bits=7ff0000000000000 rest=[ inity\n]
+# %lf, decimal
+s|%lf|1e5\n|ret=1 bits=40f86a0000000000 rest=[\n]
+s|%lf|1E5\n|ret=1 bits=40f86a0000000000 rest=[\n]
+s|%lf|1e+5\n|ret=1 bits=40f86a0000000000 rest=[\n]
+s|%lf|1e-5\n|ret=1 bits=3ee4f8b588e368f1 rest=[\n]
+s|%lf|1e\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|1e+\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|1e-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|1ex\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%lf|1e+x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%lf|1e5.5\n|ret=1 bits=40f86a0000000000 rest=[.5\n]
+s|%lf|1.2.3\n|ret=1 bits=3ff3333333333333 rest=[.3\n]
+s|%lf|.\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|+\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|-.\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|.e1\n|ret=0 bits=5555555555555555 rest=[e1\n]
+s|%lf|+.e1\n|ret=0 bits=5555555555555555 rest=[e1\n]
+s|%lf|.5\n|ret=1 bits=3fe0000000000000 rest=[\n]
+s|%lf|5.\n|ret=1 bits=4014000000000000 rest=[\n]
+s|%lf|-0\n|ret=1 bits=8000000000000000 rest=[\n]
+s|%lf|--5\n|ret=0 bits=5555555555555555 rest=[-5\n]
+s|%lf|1,5\n|ret=1 bits=3ff0000000000000 rest=[,5\n]
+s|%lf|1_0\n|ret=1 bits=3ff0000000000000 rest=[_0\n]
+s|%lf|5-\n|ret=1 bits=4014000000000000 rest=[-\n]
+s|%lf|abc\n|ret=0 bits=5555555555555555 rest=[abc\n]
+s|%lf|1e400\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|-1e400\n|ret=1 bits=fff0000000000000 rest=[\n]
+s|%lf|1e-400\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|1d5\n|ret=1 bits=3ff0000000000000 rest=[d5\n]
+s|%lf|0e5\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|0.e1\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|00012\n|ret=1 bits=4028000000000000 rest=[\n]
+s|%lf|0e\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lf|0\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%lf|-0.0\n|ret=1 bits=8000000000000000 rest=[\n]
+s|%lf|1p3\n|ret=1 bits=3ff0000000000000 rest=[p3\n]
+s|%lf|0.1\n|ret=1 bits=3fb999999999999a rest=[\n]
+s|%lf|9007199254740993\n|ret=1 bits=4340000000000000 rest=[\n]
+s|%lf|1.7976931348623159e308\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%lf|\n|ret=-1 bits=5555555555555555 rest=[]
+s|%lf|1 e5\n|ret=1 bits=3ff0000000000000 rest=[ e5\n]
+s|%lf|1e 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+# %lf at the end of the input
+s|%lf|0x1p3|ret=1 bits=4020000000000000 rest=[]
+s|%lf|0x|ret=0 bits=5555555555555555 rest=[]
+s|%lf|-0x|ret=0 bits=5555555555555555 rest=[]
+s|%lf|0x.|ret=0 bits=5555555555555555 rest=[]
+s|%lf|0x1p|ret=0 bits=5555555555555555 rest=[]
+s|%lf|0x1p+|ret=0 bits=5555555555555555 rest=[]
+s|%lf|1e|ret=0 bits=5555555555555555 rest=[]
+s|%lf|1e+|ret=0 bits=5555555555555555 rest=[]
+s|%lf|.|ret=0 bits=5555555555555555 rest=[]
+s|%lf|+|ret=0 bits=5555555555555555 rest=[]
+s|%lf|inf|ret=1 bits=7ff0000000000000 rest=[]
+s|%lf|infi|ret=0 bits=5555555555555555 rest=[]
+s|%lf|infinity|ret=1 bits=7ff0000000000000 rest=[]
+s|%lf|nan|ret=1 bits=7ff8000000000000 rest=[]
+s|%lf|nan(|ret=0 bits=5555555555555555 rest=[]
+s|%lf|nan(1|ret=0 bits=5555555555555555 rest=[]
+s|%lf|in|ret=0 bits=5555555555555555 rest=[]
+s|%lf|5|ret=1 bits=4014000000000000 rest=[]
+s|%lf|abc|ret=0 bits=5555555555555555 rest=[abc]
+s|%lf|0|ret=1 bits=0000000000000000 rest=[]
+s|%lf||ret=-1 bits=5555555555555555 rest=[]
+# %lf with a width
+s|%1lf|0x1p3\n|ret=1 bits=0000000000000000 rest=[x1p3\n]
+s|%2lf|0x1p3\n|ret=0 bits=5555555555555555 rest=[1p3\n]
+s|%3lf|0x1p3\n|ret=1 bits=3ff0000000000000 rest=[p3\n]
+s|%4lf|0x1p3\n|ret=0 bits=5555555555555555 rest=[3\n]
+s|%5lf|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%6lf|0x1p33\n|ret=1 bits=4200000000000000 rest=[\n]
+s|%3lf|0x12\n|ret=1 bits=3ff0000000000000 rest=[2\n]
+s|%2lf|-0x1\n|ret=1 bits=8000000000000000 rest=[x1\n]
+s|%3lf|-0x1\n|ret=0 bits=5555555555555555 rest=[1\n]
+s|%4lf|-0x1\n|ret=1 bits=bff0000000000000 rest=[\n]
+s|%3lf|0x.8\n|ret=0 bits=5555555555555555 rest=[8\n]
+s|%4lf|0x.8\n|ret=1 bits=3fe0000000000000 rest=[\n]
+s|%5lf|0x1p+3\n|ret=0 bits=5555555555555555 rest=[3\n]
+s|%1lf|-5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%2lf|-5\n|ret=1 bits=c014000000000000 rest=[\n]
+s|%3lf|1.5e3\n|ret=1 bits=3ff8000000000000 rest=[e3\n]
+s|%4lf|1.5e3\n|ret=0 bits=5555555555555555 rest=[3\n]
+s|%5lf|1.5e3\n|ret=1 bits=4097700000000000 rest=[\n]
+s|%3lf|1e+5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%4lf|1e+5\n|ret=1 bits=40f86a0000000000 rest=[\n]
+s|%1lf|.5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%2lf|.5\n|ret=1 bits=3fe0000000000000 rest=[\n]
+s|%2lf|5.\n|ret=1 bits=4014000000000000 rest=[\n]
+s|%2lf|1e5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%3lf|1e5\n|ret=1 bits=40f86a0000000000 rest=[\n]
+s|%1lf|inf\n|ret=0 bits=5555555555555555 rest=[nf\n]
+s|%2lf|inf\n|ret=0 bits=5555555555555555 rest=[f\n]
+s|%3lf|inf\n|ret=1 bits=7ff0000000000000 rest=[\n]
+s|%7lf|infinity\n|ret=0 bits=5555555555555555 rest=[y\n]
+s|%8lf|infinityx\n|ret=1 bits=7ff0000000000000 rest=[x\n]
+s|%3lf|nan(1)\n|ret=1 bits=7ff8000000000000 rest=[(1)\n]
+s|%4lf|nan(1)\n|ret=0 bits=5555555555555555 rest=[1)\n]
+s|%5lf|nan(1)\n|ret=0 bits=5555555555555555 rest=[)\n]
+s|%6lf|nan(1)\n|ret=1 bits=7ff8000000000001 rest=[\n]
+s|%4lf|-inf\n|ret=1 bits=fff0000000000000 rest=[\n]
+s|%3lf|  -5.5\n|ret=1 bits=c014000000000000 rest=[5\n]
+s|%1lf|0\n|ret=1 bits=0000000000000000 rest=[\n]
+s|%2lf|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%10lf|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%2lf|0x|ret=0 bits=5555555555555555 rest=[]
+s|%3lf|0x1|ret=1 bits=3ff0000000000000 rest=[]
+s|%10lf|0x|ret=0 bits=5555555555555555 rest=[]
+s|%4lf|0x1p|ret=0 bits=5555555555555555 rest=[]
+# %f and the letters that read as it does
+s|%f|0x1p3\n|ret=1 bits=5555555541000000 rest=[\n]
+s|%f|-0x1p3\n|ret=1 bits=55555555c1000000 rest=[\n]
+s|%f|0x.p1\n|ret=0 bits=5555555555555555 rest=[p1\n]
+s|%f|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%f|0x1p\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%f|0x1p127\n|ret=1 bits=555555557f000000 rest=[\n]
+s|%f|0x1p128\n|ret=1 bits=555555557f800000 rest=[\n]
+s|%f|0x1.fffffep127\n|ret=1 bits=555555557f7fffff rest=[\n]
+s|%f|0x1.fffffefp127\n|ret=1 bits=555555557f7fffff rest=[\n]
+s|%f|0x1.ffffffp127\n|ret=1 bits=555555557f800000 rest=[\n]
+s|%f|0x1p-126\n|ret=1 bits=5555555500800000 rest=[\n]
+s|%f|0x1.fffffffp-127\n|ret=1 bits=5555555500800000 rest=[\n]
+s|%f|0x1p-149\n|ret=1 bits=5555555500000001 rest=[\n]
+s|%f|0x1p-150\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%f|0x1.8p-150\n|ret=1 bits=5555555500000001 rest=[\n]
+s|%f|0x1.000001p0\n|ret=1 bits=555555553f800000 rest=[\n]
+s|%f|0x1.000003p0\n|ret=1 bits=555555553f800002 rest=[\n]
+s|%f|0x1.000001000000001p0\n|ret=1 bits=555555553f800001 rest=[\n]
+s|%f|nan\n|ret=1 bits=555555557fc00000 rest=[\n]
+s|%f|nan(0x7b)\n|ret=1 bits=555555557fc0007b rest=[\n]
+s|%f|nan(4194304)\n|ret=1 bits=555555557fc00000 rest=[\n]
+s|%f|nan(0x3fffff)\n|ret=1 bits=555555557fffffff rest=[\n]
+s|%f|-inf\n|ret=1 bits=55555555ff800000 rest=[\n]
+s|%f|1.5\n|ret=1 bits=555555553fc00000 rest=[\n]
+s|%f|0.1\n|ret=1 bits=555555553dcccccd rest=[\n]
+s|%f|1.5e\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%f|3.4028235677973366e38\n|ret=1 bits=555555557f7fffff rest=[\n]
+s|%f|3.4028235677973362e38\n|ret=1 bits=555555557f7fffff rest=[\n]
+s|%f|1e39\n|ret=1 bits=555555557f800000 rest=[\n]
+s|%f|1e-46\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%f|1.000000059604644775390625\n|ret=1 bits=555555553f800000 rest=[\n]
+s|%f|1.00000005960464477539062500001\n|ret=1 bits=555555553f800001 rest=[\n]
+s|%e|0x1p3\n|ret=1 bits=5555555541000000 rest=[\n]
+s|%e|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%g|0x1p3\n|ret=1 bits=5555555541000000 rest=[\n]
+s|%g|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%le|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%le|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lg|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lg|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lE|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lE|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lG|0x1p3\n|ret=1 bits=4020000000000000 rest=[\n]
+s|%lG|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%F|0x1p3\n|ret=1 bits=5555555541000000 rest=[\n]
+s|%F|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%*lf|0x1p3\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%*lf|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%*f|inf5\n|ret=0 bits=5555555555555555 rest=[5\n]
+# %d
+s|%d|5\n|ret=1 bits=5555555500000005 rest=[\n]
+s|%d|-5\n|ret=1 bits=55555555fffffffb rest=[\n]
+s|%d|+5\n|ret=1 bits=5555555500000005 rest=[\n]
+s|%d|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%d|+\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%d|-x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%d|+x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%d|--5\n|ret=0 bits=5555555555555555 rest=[-5\n]
+s|%d|-+5\n|ret=0 bits=5555555555555555 rest=[+5\n]
+s|%d|+-5\n|ret=0 bits=5555555555555555 rest=[-5\n]
+s|%d|-.5\n|ret=0 bits=5555555555555555 rest=[.5\n]
+s|%d|5.7\n|ret=1 bits=5555555500000005 rest=[.7\n]
+s|%d|5x\n|ret=1 bits=5555555500000005 rest=[x\n]
+s|%d|x5\n|ret=0 bits=5555555555555555 rest=[x5\n]
+s|%d|5-\n|ret=1 bits=5555555500000005 rest=[-\n]
+s|%d|010\n|ret=1 bits=555555550000000a rest=[\n]
+s|%d|08\n|ret=1 bits=5555555500000008 rest=[\n]
+s|%d|0\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%d|00\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%d|-0\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%d|0x10\n|ret=1 bits=5555555500000000 rest=[x10\n]
+s|%d|0x\n|ret=1 bits=5555555500000000 rest=[x\n]
+s|%d|0b101\n|ret=1 bits=5555555500000000 rest=[b101\n]
+s|%d|2147483647\n|ret=1 bits=555555557fffffff rest=[\n]
+s|%d|2147483648\n|ret=1 bits=5555555580000000 rest=[\n]
+s|%d|-2147483648\n|ret=1 bits=5555555580000000 rest=[\n]
+s|%d|-2147483649\n|ret=1 bits=555555557fffffff rest=[\n]
+s|%d|4294967295\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%d|4294967296\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%d|99999999999999999999\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%d|-99999999999999999999\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%d|9223372036854775807\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%d|9223372036854775808\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%d|-9223372036854775808\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%d|1e3\n|ret=1 bits=5555555500000001 rest=[e3\n]
+s|%d|1,000\n|ret=1 bits=5555555500000001 rest=[,000\n]
+s|%d|.\n|ret=0 bits=5555555555555555 rest=[.\n]
+s|%d|inf\n|ret=0 bits=5555555555555555 rest=[inf\n]
+s|%d|nan\n|ret=0 bits=5555555555555555 rest=[nan\n]
+s|%d|\n|ret=-1 bits=5555555555555555 rest=[]
+s|%d|- 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+s|%d|-\n5\n|ret=0 bits=5555555555555555 rest=[\n5\n]
+s|%d|  -5 6\n|ret=1 bits=55555555fffffffb rest=[ 6\n]
+s|%d|-\t\n|ret=0 bits=5555555555555555 rest=[\t\n]
+s|%d|-|ret=0 bits=5555555555555555 rest=[]
+s|%d|+|ret=0 bits=5555555555555555 rest=[]
+s|%d|5|ret=1 bits=5555555500000005 rest=[]
+s|%d|-5|ret=1 bits=55555555fffffffb rest=[]
+s|%d||ret=-1 bits=5555555555555555 rest=[]
+s|%d|  |ret=-1 bits=5555555555555555 rest=[]
+s|%d|abc|ret=0 bits=5555555555555555 rest=[abc]
+s|%d|0|ret=1 bits=5555555500000000 rest=[]
+# %i
+s|%i|5\n|ret=1 bits=5555555500000005 rest=[\n]
+s|%i|-5\n|ret=1 bits=55555555fffffffb rest=[\n]
+s|%i|010\n|ret=1 bits=5555555500000008 rest=[\n]
+s|%i|-010\n|ret=1 bits=55555555fffffff8 rest=[\n]
+s|%i|08\n|ret=1 bits=5555555500000000 rest=[8\n]
+s|%i|09\n|ret=1 bits=5555555500000000 rest=[9\n]
+s|%i|017\n|ret=1 bits=555555550000000f rest=[\n]
+s|%i|0178\n|ret=1 bits=555555550000000f rest=[8\n]
+s|%i|0\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%i|00\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%i|-0\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%i|0x10\n|ret=1 bits=5555555500000010 rest=[\n]
+s|%i|0X1F\n|ret=1 bits=555555550000001f rest=[\n]
+s|%i|-0x10\n|ret=1 bits=55555555fffffff0 rest=[\n]
+s|%i|+0x10\n|ret=1 bits=5555555500000010 rest=[\n]
+s|%i|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%i|0X\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%i|-0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%i|+0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%i|0xg\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%i|0xz9\n|ret=0 bits=5555555555555555 rest=[z9\n]
+s|%i|0x-5\n|ret=0 bits=5555555555555555 rest=[-5\n]
+s|%i|0b101\n|ret=1 bits=5555555500000000 rest=[b101\n]
+s|%i|0x1p3\n|ret=1 bits=5555555500000001 rest=[p3\n]
+s|%i|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%i|-x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%i|4294967296\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%i|0xffffffff\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%i|0x1ffffffff\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%i|037777777777\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%i|0x.8\n|ret=0 bits=5555555555555555 rest=[.8\n]
+s|%i|9\n|ret=1 bits=5555555500000009 rest=[\n]
+s|%i|1x\n|ret=1 bits=5555555500000001 rest=[x\n]
+s|%i|\n|ret=-1 bits=5555555555555555 rest=[]
+s|%i|0x 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+s|%i|0 5\n|ret=1 bits=5555555500000000 rest=[ 5\n]
+s|%i|- 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+s|%i|0x|ret=0 bits=5555555555555555 rest=[]
+s|%i|0|ret=1 bits=5555555500000000 rest=[]
+s|%i|-|ret=0 bits=5555555555555555 rest=[]
+s|%i|-0x|ret=0 bits=5555555555555555 rest=[]
+s|%i|0x1|ret=1 bits=5555555500000001 rest=[]
+s|%i|01|ret=1 bits=5555555500000001 rest=[]
+# %u
+s|%u|5\n|ret=1 bits=5555555500000005 rest=[\n]
+s|%u|-5\n|ret=1 bits=55555555fffffffb rest=[\n]
+s|%u|+5\n|ret=1 bits=5555555500000005 rest=[\n]
+s|%u|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%u|-x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%u|4294967295\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%u|4294967296\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%u|-1\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%u|-4294967295\n|ret=1 bits=5555555500000001 rest=[\n]
+s|%u|-4294967297\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%u|99999999999999999999\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%u|-99999999999999999999\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%u|0x10\n|ret=1 bits=5555555500000000 rest=[x10\n]
+s|%u|010\n|ret=1 bits=555555550000000a rest=[\n]
+s|%u|5.7\n|ret=1 bits=5555555500000005 rest=[.7\n]
+s|%u|--5\n|ret=0 bits=5555555555555555 rest=[-5\n]
+s|%u|x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%u|- 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+s|%u|-|ret=0 bits=5555555555555555 rest=[]
+s|%u|5|ret=1 bits=5555555500000005 rest=[]
+# %x and %X
+s|%x|1f\n|ret=1 bits=555555550000001f rest=[\n]
+s|%x|1F\n|ret=1 bits=555555550000001f rest=[\n]
+s|%x|0x1f\n|ret=1 bits=555555550000001f rest=[\n]
+s|%x|0X1F\n|ret=1 bits=555555550000001f rest=[\n]
+s|%x|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%x|-0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%x|0xg\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%x|x5\n|ret=0 bits=5555555555555555 rest=[x5\n]
+s|%x|-1\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%x|-0x1f\n|ret=1 bits=55555555ffffffe1 rest=[\n]
+s|%x|+1f\n|ret=1 bits=555555550000001f rest=[\n]
+s|%x|+0x1f\n|ret=1 bits=555555550000001f rest=[\n]
+s|%x|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%x|-g\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%x|0\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%x|00\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%x|0x0\n|ret=1 bits=5555555500000000 rest=[\n]
+s|%x|ff\n|ret=1 bits=55555555000000ff rest=[\n]
+s|%x|fg\n|ret=1 bits=555555550000000f rest=[g\n]
+s|%x|123456789\n|ret=1 bits=5555555523456789 rest=[\n]
+s|%x|0x123456789\n|ret=1 bits=5555555523456789 rest=[\n]
+s|%x|g\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%x|ffffffffffffffffff\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%x|-ffffffffffffffffff\n|ret=1 bits=55555555ffffffff rest=[\n]
+s|%x|1p3\n|ret=1 bits=5555555500000001 rest=[p3\n]
+s|%x|0x.8\n|ret=0 bits=5555555555555555 rest=[.8\n]
+s|%x|0x-1\n|ret=0 bits=5555555555555555 rest=[-1\n]
+s|%x|0b1\n|ret=1 bits=55555555000000b1 rest=[\n]
+s|%x|00x1\n|ret=1 bits=5555555500000000 rest=[x1\n]
+s|%x|0x 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+s|%x|- 5\n|ret=0 bits=5555555555555555 rest=[ 5\n]
+s|%x|0x|ret=0 bits=5555555555555555 rest=[]
+s|%x|0|ret=1 bits=5555555500000000 rest=[]
+s|%x|-|ret=0 bits=5555555555555555 rest=[]
+s|%x|-0x|ret=0 bits=5555555555555555 rest=[]
+s|%X|0x1F\n|ret=1 bits=555555550000001f rest=[\n]
+s|%X|1f\n|ret=1 bits=555555550000001f rest=[\n]
+s|%X|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%X|-1\n|ret=1 bits=55555555ffffffff rest=[\n]
+# %ld, %li, %lu and %lx
+s|%ld|5\n|ret=1 bits=0000000000000005 rest=[\n]
+s|%ld|-5\n|ret=1 bits=fffffffffffffffb rest=[\n]
+s|%ld|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%ld|-x\n|ret=0 bits=5555555555555555 rest=[x\n]
+s|%ld|9223372036854775807\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%ld|9223372036854775808\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%ld|-9223372036854775808\n|ret=1 bits=8000000000000000 rest=[\n]
+s|%ld|-9223372036854775809\n|ret=1 bits=8000000000000000 rest=[\n]
+s|%ld|0x10\n|ret=1 bits=0000000000000000 rest=[x10\n]
+s|%ld|99999999999999999999\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%li|0x7fffffffffffffff\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%li|0xffffffffffffffff\n|ret=1 bits=7fffffffffffffff rest=[\n]
+s|%li|-0x8000000000000000\n|ret=1 bits=8000000000000000 rest=[\n]
+s|%li|010\n|ret=1 bits=0000000000000008 rest=[\n]
+s|%li|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%li|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lu|-1\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lu|18446744073709551615\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lu|18446744073709551616\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lu|-18446744073709551615\n|ret=1 bits=0000000000000001 rest=[\n]
+s|%lu|-18446744073709551616\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lu|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lx|ffffffffffffffff\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lx|1ffffffffffffffff\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lx|-1\n|ret=1 bits=ffffffffffffffff rest=[\n]
+s|%lx|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%lx|-0x1\n|ret=1 bits=ffffffffffffffff rest=[\n]
+# whole numbers with a width
+s|%1d|-5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%2d|-5\n|ret=1 bits=55555555fffffffb rest=[\n]
+s|%1d|+5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%1d|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%2d|123\n|ret=1 bits=555555550000000c rest=[3\n]
+s|%3d|-123\n|ret=1 bits=55555555fffffff4 rest=[3\n]
+s|%2d|  123\n|ret=1 bits=555555550000000c rest=[3\n]
+s|%1d|0x10\n|ret=1 bits=5555555500000000 rest=[x10\n]
+s|%2d|0x10\n|ret=1 bits=5555555500000000 rest=[x10\n]
+s|%2d|010\n|ret=1 bits=5555555500000001 rest=[0\n]
+s|%1i|0x10\n|ret=1 bits=5555555500000000 rest=[x10\n]
+s|%2i|0x10\n|ret=0 bits=5555555555555555 rest=[10\n]
+s|%3i|0x10\n|ret=1 bits=5555555500000001 rest=[0\n]
+s|%4i|0x10\n|ret=1 bits=5555555500000010 rest=[\n]
+s|%1i|-0x10\n|ret=0 bits=5555555555555555 rest=[0x10\n]
+s|%2i|-0x10\n|ret=1 bits=5555555500000000 rest=[x10\n]
+s|%3i|-0x10\n|ret=0 bits=5555555555555555 rest=[10\n]
+s|%4i|-0x10\n|ret=1 bits=55555555ffffffff rest=[0\n]
+s|%1i|010\n|ret=1 bits=5555555500000000 rest=[10\n]
+s|%2i|010\n|ret=1 bits=5555555500000001 rest=[0\n]
+s|%2i|08\n|ret=1 bits=5555555500000000 rest=[8\n]
+s|%2i|0xg\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%3i|0xg\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%1x|0x1f\n|ret=1 bits=5555555500000000 rest=[x1f\n]
+s|%2x|0x1f\n|ret=0 bits=5555555555555555 rest=[1f\n]
+s|%3x|0x1f\n|ret=1 bits=5555555500000001 rest=[f\n]
+s|%4x|0x1f\n|ret=1 bits=555555550000001f rest=[\n]
+s|%2x|-0x1f\n|ret=1 bits=5555555500000000 rest=[x1f\n]
+s|%3x|-0x1f\n|ret=0 bits=5555555555555555 rest=[1f\n]
+s|%4x|-0x1f\n|ret=1 bits=55555555ffffffff rest=[f\n]
+s|%2x|1ff\n|ret=1 bits=555555550000001f rest=[f\n]
+s|%1u|-5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%2u|-5\n|ret=1 bits=55555555fffffffb rest=[\n]
+s|%2ld|-5\n|ret=1 bits=fffffffffffffffb rest=[\n]
+s|%1ld|-5\n|ret=0 bits=5555555555555555 rest=[5\n]
+s|%1lx|0x1\n|ret=1 bits=0000000000000000 rest=[x1\n]
+s|%1d|-|ret=0 bits=5555555555555555 rest=[]
+s|%2i|0x|ret=0 bits=5555555555555555 rest=[]
+s|%3i|0x|ret=0 bits=5555555555555555 rest=[]
+s|%2x|0x|ret=0 bits=5555555555555555 rest=[]
+s|%3x|0x|ret=0 bits=5555555555555555 rest=[]
+s|%1i|0|ret=1 bits=5555555500000000 rest=[]
+s|%2d|-|ret=0 bits=5555555555555555 rest=[]
+s|%*d|-5\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%*d|-\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%*i|0x\n|ret=0 bits=5555555555555555 rest=[\n]
+s|%*x|0x1fg\n|ret=0 bits=5555555555555555 rest=[g\n]
+s|%*u|-\n|ret=0 bits=5555555555555555 rest=[\n]
+# the same call twice, as a loop makes it
+t|%lf|0x1p3 7\n|ret=1 bits=4020000000000000 ret=1 bits=401c000000000000 rest=[\n]
+t|%lf|0x 5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|0x5\n|ret=1 bits=4014000000000000 ret=-1 bits=5555555555555555 rest=[]
+t|%lf|0x.p1 5\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[p1 5\n]
+t|%lf|0x.p1\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[p1\n]
+t|%lf|1.5e 2\n|ret=0 bits=5555555555555555 ret=1 bits=4000000000000000 rest=[\n]
+t|%lf|1.5e2 3\n|ret=1 bits=4062c00000000000 ret=1 bits=4008000000000000 rest=[\n]
+t|%lf|1e5e 2\n|ret=1 bits=40f86a0000000000 ret=0 bits=5555555555555555 rest=[e 2\n]
+t|%lf|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|-\n5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|inf nan\n|ret=1 bits=7ff0000000000000 ret=1 bits=7ff8000000000000 rest=[\n]
+t|%lf|in 5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|in5\n|ret=0 bits=5555555555555555 ret=-1 bits=5555555555555555 rest=[]
+t|%lf|nan(1 2) 3\n|ret=0 bits=5555555555555555 ret=1 bits=4000000000000000 rest=[) 3\n]
+t|%lf|nan(1) 3\n|ret=1 bits=7ff8000000000001 ret=1 bits=4008000000000000 rest=[\n]
+t|%lf|infinity 5\n|ret=1 bits=7ff0000000000000 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|infinite 5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|1.2.3\n|ret=1 bits=3ff3333333333333 ret=1 bits=3fd3333333333333 rest=[\n]
+t|%lf|0x1p 5\n|ret=0 bits=5555555555555555 ret=1 bits=4014000000000000 rest=[\n]
+t|%lf|0x1px\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[x\n]
+t|%lf|abc 5\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[abc 5\n]
+t|%lf|5 -\n|ret=1 bits=4014000000000000 ret=0 bits=5555555555555555 rest=[\n]
+t|%lf|-\n|ret=0 bits=5555555555555555 ret=-1 bits=5555555555555555 rest=[]
+t|%lf|0x\n|ret=0 bits=5555555555555555 ret=-1 bits=5555555555555555 rest=[]
+t|%lf|1.5e\n|ret=0 bits=5555555555555555 ret=-1 bits=5555555555555555 rest=[]
+t|%f|0x1p3 1.5\n|ret=1 bits=5555555541000000 ret=1 bits=555555553fc00000 rest=[\n]
+t|%f|0x 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555540a00000 rest=[\n]
+t|%f|inf -inf\n|ret=1 bits=555555557f800000 ret=1 bits=55555555ff800000 rest=[\n]
+t|%d|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%d|-\n5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%d|-x 5\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[x 5\n]
+t|%d|5-3\n|ret=1 bits=5555555500000005 ret=1 bits=55555555fffffffd rest=[\n]
+t|%d|--5\n|ret=0 bits=5555555555555555 ret=1 bits=55555555fffffffb rest=[\n]
+t|%d|5.7\n|ret=1 bits=5555555500000005 ret=0 bits=5555555555555555 rest=[.7\n]
+t|%d|0x10 5\n|ret=1 bits=5555555500000000 ret=0 bits=5555555555555555 rest=[x10 5\n]
+t|%d|+ 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%d|1-2\n|ret=1 bits=5555555500000001 ret=1 bits=55555555fffffffe rest=[\n]
+t|%d|5 -\n|ret=1 bits=5555555500000005 ret=0 bits=5555555555555555 rest=[\n]
+t|%d|-\n|ret=0 bits=5555555555555555 ret=-1 bits=5555555555555555 rest=[]
+t|%d|-+5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%d|2.5 3\n|ret=1 bits=5555555500000002 ret=0 bits=5555555555555555 rest=[.5 3\n]
+t|%d|010 5\n|ret=1 bits=555555550000000a ret=1 bits=5555555500000005 rest=[\n]
+t|%i|0x 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%i|0xg 5\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[g 5\n]
+t|%i|08 5\n|ret=1 bits=5555555500000000 ret=1 bits=5555555500000008 rest=[ 5\n]
+t|%i|0x10 010\n|ret=1 bits=5555555500000010 ret=1 bits=5555555500000008 rest=[\n]
+t|%i|-0x 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%i|0x\n|ret=0 bits=5555555555555555 ret=-1 bits=5555555555555555 rest=[]
+t|%i|0x\n0x10\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000010 rest=[\n]
+t|%i|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%u|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%u|-5 5\n|ret=1 bits=55555555fffffffb ret=1 bits=5555555500000005 rest=[\n]
+t|%u|--5\n|ret=0 bits=5555555555555555 ret=1 bits=55555555fffffffb rest=[\n]
+t|%x|0x 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%x|0xg\n|ret=0 bits=5555555555555555 ret=0 bits=5555555555555555 rest=[g\n]
+t|%x|1f 0x1f\n|ret=1 bits=555555550000001f ret=1 bits=555555550000001f rest=[\n]
+t|%x|-0x 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%x|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%x|0x\n1f\n|ret=0 bits=5555555555555555 ret=1 bits=555555550000001f rest=[\n]
+t|%ld|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=0000000000000005 rest=[\n]
+t|%ld|-5 -6\n|ret=1 bits=fffffffffffffffb ret=1 bits=fffffffffffffffa rest=[\n]
+t|%2d|1234\n|ret=1 bits=555555550000000c ret=1 bits=5555555500000022 rest=[\n]
+t|%2d|-5-6\n|ret=1 bits=55555555fffffffb ret=1 bits=55555555fffffffa rest=[\n]
+t|%2d|- 5\n|ret=0 bits=5555555555555555 ret=1 bits=5555555500000005 rest=[\n]
+t|%3lf|0x1p3\n|ret=1 bits=3ff0000000000000 ret=0 bits=5555555555555555 rest=[p3\n]
+t|%3lf|1.5e3\n|ret=1 bits=3ff8000000000000 ret=0 bits=5555555555555555 rest=[e3\n]
+t|%3lf|1e5e5\n|ret=1 bits=40f86a0000000000 ret=0 bits=5555555555555555 rest=[e5\n]
+t|%3lf|infinity\n|ret=1 bits=7ff0000000000000 ret=0 bits=5555555555555555 rest=[ty\n]
+t|%3lf|nan(1)\n|ret=1 bits=7ff8000000000000 ret=0 bits=5555555555555555 rest=[(1)\n]
+t|%2lf|0x1p3\n|ret=0 bits=5555555555555555 ret=1 bits=3ff0000000000000 rest=[p3\n]
+t|%2lf|-5-6\n|ret=1 bits=c014000000000000 ret=1 bits=c018000000000000 rest=[\n]
+t|%2x|0x1f\n|ret=0 bits=5555555555555555 ret=1 bits=555555550000001f rest=[\n]
+t|%2x|1ff\n|ret=1 bits=555555550000001f ret=1 bits=555555550000000f rest=[\n]
+t|%3i|0x1f\n|ret=1 bits=5555555500000001 ret=0 bits=5555555555555555 rest=[f\n]
+t|%3i|0x1ff\n|ret=1 bits=5555555500000001 ret=0 bits=5555555555555555 rest=[ff\n]
+# atof
+a|inf||bits=7ff0000000000000
+a|-inf||bits=fff0000000000000
+a|INFINITY||bits=7ff0000000000000
+a|infin||bits=7ff0000000000000
+a|infinit||bits=7ff0000000000000
+a|infinityx||bits=7ff0000000000000
+a|in||bits=0000000000000000
+a|nan||bits=7ff8000000000000
+a|-nan||bits=fff8000000000000
+a|+nan||bits=7ff8000000000000
+a|nan(12)||bits=7ff800000000000c
+a|NaN||bits=7ff8000000000000
+a|nan(||bits=7ff8000000000000
+a|nan(12||bits=7ff8000000000000
+a|nan()||bits=7ff8000000000000
+a|nan(0x7b)||bits=7ff800000000007b
+a|nan(0b101)||bits=7ff8000000000000
+a|nan(017)||bits=7ff800000000000f
+a|nan(08)||bits=7ff8000000000000
+a|nan(a_Z)||bits=7ff8000000000000
+a|-nan(5)||bits=fff8000000000005
+a|nan(-5)||bits=7ff8000000000000
+a|nan(1)x||bits=7ff8000000000001
+a|nanx||bits=7ff8000000000000
+a|na||bits=0000000000000000
+a|nan(99999999999999999999)||bits=7fffffffffffffff
+a|0x1p3||bits=4020000000000000
+a|0X1P-3||bits=3fc0000000000000
+a|-0x1p3||bits=c020000000000000
+a|+0x1p3||bits=4020000000000000
+a|0x||bits=0000000000000000
+a|-0x||bits=8000000000000000
+a|0x.||bits=0000000000000000
+a|0x.p1||bits=0000000000000000
+a|-0x.p1||bits=8000000000000000
+a|0x1p||bits=3ff0000000000000
+a|0x1p+||bits=3ff0000000000000
+a|0x1px||bits=3ff0000000000000
+a|0x.8||bits=3fe0000000000000
+a|0x1.||bits=3ff0000000000000
+a|0x1.8p1z||bits=4008000000000000
+a|0x1.8||bits=3ff8000000000000
+a|0xfp1||bits=403e000000000000
+a|0x1p3.5||bits=4020000000000000
+a|0xg||bits=0000000000000000
+a|0xabc||bits=40a5780000000000
+a|0x1.2.3||bits=3ff2000000000000
+a|0x0||bits=0000000000000000
+a|-0x0||bits=8000000000000000
+a|00x1||bits=0000000000000000
+a|0x1p1023||bits=7fe0000000000000
+a|0x1p1024||bits=7ff0000000000000
+a|-0x1p1024||bits=fff0000000000000
+a|0x1.fffffffffffff7p1023||bits=7fefffffffffffff
+a|0x1.fffffffffffff8p1023||bits=7ff0000000000000
+a|0x1p-1022||bits=0010000000000000
+a|0x1p-1074||bits=0000000000000001
+a|0x1p-1075||bits=0000000000000000
+a|0x1.8p-1075||bits=0000000000000001
+a|0x1p-1076||bits=0000000000000000
+a|0x1.fffffffffffffp-1023||bits=0010000000000000
+a|0x1.00000000000008p0||bits=3ff0000000000000
+a|0x1.00000000000018p0||bits=3ff0000000000002
+a|0x1.000000000000080001p0||bits=3ff0000000000001
+a|0x1p99999999999999999999||bits=7ff0000000000000
+a|0x1p-99999999999999999999||bits=0000000000000000
+a|0x0p99999999999999999999||bits=0000000000000000
+a|0x100000000000008000000000001p0||bits=4670000000000001
+a|-||bits=0000000000000000
+a|+||bits=0000000000000000
+a|.||bits=0000000000000000
+a|-.||bits=0000000000000000
+a|.e1||bits=0000000000000000
+a|-.e1||bits=0000000000000000
+a|1.5e||bits=3ff8000000000000
+a|1e+||bits=3ff0000000000000
+a|1e5||bits=40f86a0000000000
+a|1E-5||bits=3ee4f8b588e368f1
+a|1.5ex||bits=3ff8000000000000
+a|-0||bits=8000000000000000
+a|-abc||bits=0000000000000000
+a|--5||bits=0000000000000000
+a|+5||bits=4014000000000000
+a|5abc||bits=4014000000000000
+a|1,5||bits=3ff0000000000000
+a|1e400||bits=7ff0000000000000
+a|-1e400||bits=fff0000000000000
+a|1e-400||bits=0000000000000000
+a|.5||bits=3fe0000000000000
+a|5.||bits=4014000000000000
+a|3.14||bits=40091eb851eb851f
+a|9007199254740993||bits=4340000000000000
+a|1.7976931348623159e308||bits=7ff0000000000000
+a|1e99999999999999999999||bits=7ff0000000000000
+a|1e-99999999999999999999||bits=0000000000000000
+a|abc||bits=0000000000000000
+a|-5||bits=c014000000000000
+a|2.5.5||bits=4004000000000000
+a|  -Inf!||bits=fff0000000000000
+a|nan(1 2)||bits=7ff8000000000000
+a|0x1p 3||bits=3ff0000000000000
+a|0x1p+ 3||bits=3ff0000000000000
+a|0x 1||bits=0000000000000000
+a| ||bits=0000000000000000
+a|||bits=0000000000000000
+a|1e 5||bits=3ff0000000000000
+a|+ 5||bits=0000000000000000
+a|- 5||bits=0000000000000000
+a|\t\n\v\f\r 5||bits=4014000000000000
+a|  0x1p3||bits=4020000000000000
+a| nan(3)||bits=7ff8000000000003
+a|5 6||bits=4014000000000000
+# atoi
+i|21||21
+i|-42abc||-42
+i|0x10||0
+i|010||10
+i|99999999999999999999||-1
+i|-99999999999999999999||0
+i|2147483647||2147483647
+i|2147483648||-2147483648
+i|-2147483649||2147483647
+i|4294967301||5
+i|9223372036854775807||-1
+i|9223372036854775808||-1
+i|-||0
+i|+||0
+i|+5||5
+i|--5||0
+i|-0||0
+i|abc||0
+i|5.9||5
+i|1e3||1
+i|  -42||-42
+i|\t\n\v\f\r 5||5
+i|- 5||0
+i|||0
+i| ||0

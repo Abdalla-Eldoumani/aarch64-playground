@@ -67,12 +67,15 @@ main:
 	ldr	w20, [x21, x0]
 	ldr	w19, [x1, 4]
 	mov	w1, w20
+#APP
 // 40 "programs/86_div_edges.c" 1
 	sdiv w0, w20, w19
 	msub w4, w0, w19, w20
 // 0 "" 2
+#NO_APP
 	mov	w2, w19
 	mov	x0, x23
+#APP
 // 11 "programs/86_div_edges.c" 1
 	sdiv w3, w20, w19
 // 0 "" 2
@@ -83,6 +86,7 @@ main:
 // 18 "programs/86_div_edges.c" 1
 	udiv w6, w20, w19
 // 0 "" 2
+#NO_APP
 	bl	printf
 	cbz	w19, .L2
 	cmp	w20, w25
@@ -123,18 +127,22 @@ main:
 	ldr	x20, [x23, x0]
 	ldr	x19, [x1, 8]
 	mov	x1, x20
+#APP
 // 49 "programs/86_div_edges.c" 1
 	sdiv x0, x20, x19
 	msub x4, x0, x19, x20
 // 0 "" 2
+#NO_APP
 	mov	x2, x19
 	mov	x0, x24
+#APP
 // 25 "programs/86_div_edges.c" 1
 	sdiv x3, x20, x19
 // 0 "" 2
 // 32 "programs/86_div_edges.c" 1
 	udiv x5, x20, x19
 // 0 "" 2
+#NO_APP
 	bl	printf
 	cbz	x19, .L5
 	mov	x0, -9223372036854775808
@@ -156,18 +164,24 @@ main:
 	mov	x4, -9223372036854775808
 	.p2align 5,,15
 .L8:
+#APP
 // 11 "programs/86_div_edges.c" 1
 	sdiv w2, w5, w0
 // 0 "" 2
+#NO_APP
 	add	x1, x1, w2, sxtw
+#APP
 // 40 "programs/86_div_edges.c" 1
 	sdiv w6, w3, w0
 	msub w2, w6, w0, w3
 // 0 "" 2
+#NO_APP
 	add	x2, x1, w2, sxtw
+#APP
 // 25 "programs/86_div_edges.c" 1
 	sdiv x1, x4, x0
 // 0 "" 2
+#NO_APP
 	add	x0, x0, 1
 	add	x1, x2, x1, asr 32
 	cmp	x0, 9

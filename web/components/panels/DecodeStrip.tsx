@@ -3,9 +3,7 @@
 import { useMemo } from "react";
 import { describeLine, extractAliases } from "@/lib/asm/explain-line";
 import { decodeFields } from "@/lib/emulator/decode-fields";
-import { REGISTER_PATTERN } from "@/lib/asm/highlight-arm64";
-
-const IS_REGISTER = new RegExp(`^${REGISTER_PATTERN}$`, "i");
+import { REGISTER_RE } from "@/lib/asm/highlight-arm64";
 
 export interface DecodeStripProps {
   /** Full source text, so the line the CPU is on can be extracted. */
@@ -60,7 +58,7 @@ export function DecodeStrip({
     const raw = source.split("\n")[currentLine - 1] ?? "";
     const full = describeLine(raw, aliases);
     if (full === null || !fieldsNameRegisters) return full === null ? null : { full, shown: full };
-    const constants = Object.fromEntries(Object.entries(aliases).filter(([, value]) => !IS_REGISTER.test(value)));
+    const constants = Object.fromEntries(Object.entries(aliases).filter(([, value]) => !REGISTER_RE.test(value)));
     return { full, shown: describeLine(raw, constants) ?? full };
   }, [source, currentLine, aliases, fieldsNameRegisters]);
 

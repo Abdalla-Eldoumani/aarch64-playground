@@ -982,10 +982,7 @@ main:
 	ldr	x21, [sp, 48]
 	add	sp, sp, 672
 	ret
+	.local	st.0
+	.comm	st.0,16,8
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-st.0:
-	.skip 16

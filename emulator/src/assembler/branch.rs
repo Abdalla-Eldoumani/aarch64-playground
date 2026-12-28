@@ -8,7 +8,8 @@ use super::*;
 /// relative). The label resolves against the absolute symbol table; for
 /// `adrp` the displacement is computed between the 4 KiB page of the
 /// instruction and the page of the target, then encoded as the 21-bit
-/// immediate the decoder shifts back left by 12.
+/// immediate the decoder shifts back left by 12. A number is an address to
+/// `adrp` and a distance from here to `adr`, as in GAS.
 pub(super) fn encode_adr(
     ops: &[&str], adrp: bool, pc: u64, labels: &HashMap<String, u64>, ln: usize,
 ) -> Result<u32, EmuError> {
@@ -17,15 +18,12 @@ pub(super) fn encode_adr(
     }
     let (rd, _) = parse_register(ops[0], ln)?;
     let target = ops[1].trim();
-    let target_addr = if target.starts_with('#')
-        || target.starts_with('-')
-        || target.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
-        parse_immediate(target, ln)? as u64
+    let target_addr = if is_immediate(target) {
+        let number = parse_immediate(target, ln)? as u64;
+        if adrp { number } else { pc.wrapping_add(number) }
     } else {
         *labels
             .get(target)
-            .or_else(|| labels.get(&target.to_lowercase()))
             .ok_or_else(|| undefined_label(ln, target))?
     };
 
@@ -126,7 +124,11 @@ pub(super) fn encode_test_branch(
     let (rt, sf) = parse_register(ops[0], ln)?;
     let bit = parse_immediate(ops[1], ln)?;
     if bit < 0 || bit > if sf { 63 } else { 31 } {
-        return asm_err(ln, "TBZ/TBNZ bit index out of range");
+        let last = if sf { 63 } else { 31 };
+        // GNU as looks at the width only once the number fits an x register.
+        let most = if (0..64).contains(&bit) { last } else { 63 };
+        let words = format!("immediate value out of range 0 to {most} at operand 2 -- {ECHO}");
+        return asm_err(ln, &format!("{words}\nthe bits of this register go from 0 to {last}, and `{bit}` is past them"));
     }
     let target = ops[2].trim();
     let offset_bytes = resolve_branch_target(target, pc, labels, ln)?;
@@ -179,17 +181,11 @@ fn resolve_branch_target(
     labels: &HashMap<String, u64>,
     ln: usize,
 ) -> Result<i64, EmuError> {
-    if target.starts_with('#')
-        || target.starts_with('-')
-        || target.chars().next().is_some_and(|c| c.is_ascii_digit())
-    {
+    if is_immediate(target) {
         parse_immediate(target, ln)
     } else {
-        // Labels in the cpsc 355 corpus are lowercase; the frontend
-        // pipeline preserves case so GCC-emitted `.L2` works. Try both.
         let addr = labels
             .get(target)
-            .or_else(|| labels.get(&target.to_lowercase()))
             .ok_or_else(|| undefined_label(ln, target))?;
         // The PC wraps at 2^64, so the distance does too.
         Ok(addr.wrapping_sub(pc) as i64)
@@ -218,8 +214,17 @@ pub(super) fn encode_svc(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
     let imm = if ops.is_empty() || ops[0].is_empty() {
         0
     } else {
-        parse_immediate(ops[0], ln)? as u16
+        parse_immediate(ops[0], ln)?
     };
+    if !(0..=0xFFFF).contains(&imm) {
+        return Err(gas_refusal(
+            ln,
+            "immediate value out of range 0 to 65535 at operand 1",
+            "svc",
+            ops,
+            "Linux ignores this number, and the usual one is 0: the system call's number goes in x8",
+        ));
+    }
     Ok(0xD400_0001 | ((imm as u32) << 5))
 }
 
@@ -238,6 +243,7 @@ pub(super) fn encode_brk(ops: &[&str], ln: usize) -> Result<u32, EmuError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::rejects;
     use crate::cpu::Cpu;
 
     #[test]
@@ -285,10 +291,11 @@ mod tests {
     #[test]
     fn b_al_assembles_as_the_always_branch() {
         let labels = HashMap::from([("target".to_string(), 8u64)]);
-        for spelling in ["b.al target", "bal target", "B.AL target"] {
+        for spelling in ["b.al target", "B.AL target"] {
             let word = encode_line(spelling, 0, &labels, 1).unwrap();
             assert_eq!(word, 0x5400_004E, "{spelling}");
         }
+        rejects(encode_line("bal target", 0, &labels, 1), "unknown mnemonic `bal' -- `bal target'");
     }
 
     #[test]

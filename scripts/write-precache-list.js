@@ -166,13 +166,32 @@ function sameFiles(list, written) {
   return written !== null && keys.every((key) => JSON.stringify(list[key]) === JSON.stringify(written[key]));
 }
 
+/** What only the worker lists and what only this build made, at most ten names a kind. */
+function differences(list, written) {
+  if (written === null) return ["it carries no list"];
+  const only = (from, other, where) => {
+    const names = from.filter((name) => !other.includes(name));
+    if (names.length === 0) return [];
+    const more = names.length > 10 ? [`  and ${names.length - 10} more`] : [];
+    return [`only in ${where}:`, ...names.slice(0, 10).map((name) => `  ${name}`), ...more];
+  };
+  // The build id is one string and the rest are lists; flat() makes each a list.
+  return ["build", "corePages", "files", "otherPages"].flatMap((key) => {
+    const [made, listed] = [[list[key]].flat(), [written[key]].flat()];
+    return [...only(listed, made, `the worker's ${key}`), ...only(made, listed, `this build's ${key}`)];
+  });
+}
+
 function main() {
   const list = collectPrecache(WEB_DIR);
   if (process.argv.includes("--check")) {
     // vercel-build.sh's second build ships the worker its first build wrote,
     // so the worker must still name this build's files.
-    if (!sameFiles(list, workerList(fs.readFileSync(OUT_FILE, "utf8")))) {
-      console.error(`public/sw.js does not list the files of build ${list.build}`);
+    const written = workerList(fs.readFileSync(OUT_FILE, "utf8"));
+    if (!sameFiles(list, written)) {
+      console.error(
+        [`public/sw.js does not list the files of build ${list.build}`, ...differences(list, written)].join("\n"),
+      );
       process.exitCode = 1;
     } else console.log(`public/sw.js lists the files of build ${list.build}`);
     return;
@@ -190,4 +209,4 @@ function main() {
 // A test loads the functions without touching the real build.
 if (require.main === module) main();
 
-module.exports = { CORE_PAGES, collectPrecache, renderWorker, workerList, sameFiles };
+module.exports = { CORE_PAGES, collectPrecache, renderWorker, workerList, sameFiles, differences };

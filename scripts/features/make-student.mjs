@@ -1,0 +1,73 @@
+// Uses the 2.10.0 site the way a student does over a term and saves what the browser keeps, for
+// checks/keeps.mjs. Run once, against 2.10.0:  SITE=http://localhost:3100 WEB=<clone>/web node make-student.mjs
+import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import * as where from "./where.mjs";
+import { ADD2, HELPER_FILE, lineOf } from "./programs.mjs";
+
+const require = createRequire(path.join(process.env.WEB, "package.json"));
+const { chromium } = require("playwright");
+const lz = require("lz-string");
+const site = process.env.SITE;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CI_ARGS?.split(" ") });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block", colorScheme: "light" });
+const page = await context.newPage();
+page.setDefaultTimeout(10000);
+const pause = (ms = 500) => page.waitForTimeout(ms);
+
+await page.goto(`${site}/playground`);
+await where.ready(page);
+await page.getByRole("dialog").getByRole("button", { name: /not now/i }).click();
+await where.loadExample(page, "find max");
+await pause();
+await where.loadExample(page, "is prime");
+await pause();
+await page.goto(`${site}/playground#p2=${lz.compressToEncodedURIComponent(JSON.stringify({ source: ADD2.replace("define(fp, x29)", "// my lab 4\ndefine(fp, x29)"), files: [{ name: "helper.s", body: HELPER_FILE }] }))}`);
+await page.reload();
+await where.ready(page);
+await page.getByRole("button", { name: "dismiss" }).click();
+await where.setArgs(page, "3 4");
+await where.pickTheme(page, "dusk");
+await where.press(page, "assemble");
+await pause();
+await where.press(page, "step");
+await where.numberBase(page, 10);
+await where.zoom(page, "registers", 1);
+await where.zoom(page, "registers", 1);
+await where.dragSplit(page, -120);
+await where.view(page, "bytes");
+await where.slotSize(page, 32);
+await where.watch(page, "x19");
+await where.watchMemory(page, "my array", "0x00600010", 16);
+await where.convert(page, "unsigned", "355");
+await where.bookmark(page, "before the bug");
+await where.shell(page, "./program > kept.txt");
+await pause(1200);
+const box = await where.tool(page, "tutorials");
+await box.getByRole("button", { name: /^next/i }).click();
+await box.getByRole("button", { name: /^next/i }).click();
+await pause();
+const step = await where.tutorialStep(page);
+await box.getByRole("button", { name: /close/i }).first().click();
+
+await page.goto(`${site}/practice/sum-to-n`);
+const frame = await where.frame(page);
+const { starter } = JSON.parse(readFileSync(path.join(process.env.WEB, "content", "exercises", "sum-to-n.json"), "utf8"));
+await where.frameType(frame, lineOf(starter, "TODO: loop"), "\n        // my own loop\n        b       test\nloop:   add     sum_r, sum_r, i_r\n        add     i_r, i_r, 1\ntest:   cmp     i_r, n_r\n        b.le    loop\n");
+await where.framePress(frame, "check");
+await page.waitForFunction(() => /8 of 8 checks/i.test(document.querySelector("main").innerText));
+await pause(800);
+await page.goto(`${site}/practice/blanks-loops`);
+await pause(800);
+await page.locator("main").getByRole("textbox").first().fill("b");
+await page.getByRole("button", { name: /check answer/i }).first().click();
+await pause();
+await page.goto(`${site}/learn/pretest-loop`);
+await where.frameSide(await where.frame(page), "stack");
+await pause();
+
+const state = await context.storageState({ indexedDB: true });
+writeFileSync(new URL("student-2.10.0.json", import.meta.url), `${JSON.stringify({ made: "2.10.0", step, state: { cookies: [], origins: state.origins } }, null, 1)}\n`);
+console.log(step, state.origins.map((o) => `${o.localStorage.length} saved values, ${o.indexedDB?.length ?? 0} databases`));
+await browser.close();

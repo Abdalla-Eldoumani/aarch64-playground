@@ -103,6 +103,17 @@ describe("TutorialRunner open and close", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
   });
+
+  it("closes its open list on the first Escape and itself on the second", () => {
+    const { onClose } = renderRunner();
+    const list = screen.getByRole("combobox");
+    fireEvent.click(list);
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(list, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("TutorialRunner step navigation", () => {

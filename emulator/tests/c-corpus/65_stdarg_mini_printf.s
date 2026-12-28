@@ -919,6 +919,10 @@ mini:
 	ldp	x29, x30, [sp]
 	add	sp, sp, 704
 	ret
+	.local	A
+	.comm	A,512,8
+	.local	B
+	.comm	B,512,8
 	.section .rodata
 	.align	3
 .LC2:
@@ -1878,11 +1882,3 @@ main:
 	ret
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-A:
-	.skip 512
-	.balign 8
-B:
-	.skip 512

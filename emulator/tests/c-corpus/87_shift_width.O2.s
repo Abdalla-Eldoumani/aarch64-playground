@@ -3,58 +3,74 @@
 	.align	2
 	.p2align 5,,15
 lsl_w:
+#APP
 // 10 "programs/87_shift_width.c" 1
 	lsl w0, w0, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 lsr_w:
+#APP
 // 17 "programs/87_shift_width.c" 1
 	lsr w0, w0, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 asr_w:
+#APP
 // 24 "programs/87_shift_width.c" 1
 	asr w0, w0, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 ror_w:
+#APP
 // 31 "programs/87_shift_width.c" 1
 	ror w0, w0, w1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 lsl_x:
+#APP
 // 38 "programs/87_shift_width.c" 1
 	lsl x0, x0, x1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 lsr_x:
+#APP
 // 45 "programs/87_shift_width.c" 1
 	lsr x0, x0, x1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 asr_x:
+#APP
 // 52 "programs/87_shift_width.c" 1
 	asr x0, x0, x1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15
 ror_x:
+#APP
 // 59 "programs/87_shift_width.c" 1
 	ror x0, x0, x1
 // 0 "" 2
+#NO_APP
 	ret
 	.align	2
 	.p2align 5,,15

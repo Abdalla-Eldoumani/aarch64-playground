@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import {
@@ -19,8 +19,9 @@ afterEach(cleanup);
 // stays on the scrollback side of that line.
 const noBackend = { current: null as EmulatorBackend | null };
 
-function mount() {
-  return renderHook(() => useConsoleOutput(noBackend));
+function mount(cleared = () => {}) {
+  const files = { current: { cleared } };
+  return renderHook(() => useConsoleOutput(noBackend, files));
 }
 
 describe("appendBoundedTracked", () => {
@@ -289,6 +290,51 @@ describe("useConsoleOutput preserved history", () => {
   });
 });
 
+describe("a console held for a save", () => {
+  it("comes back as it was, as often as it is asked for, and goes on from the save's byte", () => {
+    const { result } = mount();
+    let show = () => {};
+    act(() => {
+      result.current.appendStdout("A 6 ");
+      result.current.appendStderr("oops");
+      result.current.appendNotes(["a note"]);
+      result.current.syncSeen("stdout", 4);
+      result.current.syncSeen("stderr", 4);
+      show = result.current.holdScrollback();
+    });
+    for (const later of ["4 2 ", "of another program, longer than that", ""]) {
+      act(() => {
+        result.current.clearScrollback();
+        result.current.appendStdout(later);
+        result.current.appendNotes(["another"]);
+        // The machine went back to the save, whose output was 4 bytes long.
+        result.current.syncSeen("stdout", 4);
+        show();
+      });
+      expect([result.current.stdout, result.current.stderr, result.current.notes]).toEqual(["A 6 ", "oops", ["a note"]]);
+      act(() => {
+        result.current.appendStdout("4 ");
+        result.current.syncSeen("stdout", 6);
+      });
+      expect(result.current.stdout).toBe("A 6 4 ");
+      act(() => result.current.syncSeen("stdout", 2));
+      expect(result.current.stdout).toBe("A ");
+    }
+  });
+
+  it("holds no more than the console keeps", () => {
+    const { result } = mount();
+    let show = () => {};
+    act(() => {
+      result.current.appendStdout("x".repeat(3 * MAX_CONSOLE_CHARS));
+      show = result.current.holdScrollback();
+      result.current.clearScrollback();
+      show();
+    });
+    expect(result.current.stdout).toBe(CONSOLE_TRIM_MARKER + "x".repeat(MAX_CONSOLE_CHARS));
+  });
+});
+
 describe("notes", () => {
   it("accumulate in order, keep the newest 64, and go with the scrollback", () => {
     const { result } = mount();
@@ -302,5 +348,14 @@ describe("notes", () => {
     expect(result.current.notes[63]).toBe("n69");
     act(() => result.current.clearScrollback());
     expect(result.current.notes).toEqual([]);
+  });
+});
+
+describe("clearing the console", () => {
+  it("takes what the page said of files along", () => {
+    const cleared = vi.fn();
+    const { result } = mount(cleared);
+    act(() => result.current.clearScrollback());
+    expect(cleared).toHaveBeenCalledTimes(1);
   });
 });

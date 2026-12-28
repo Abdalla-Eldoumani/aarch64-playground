@@ -34,6 +34,26 @@ describe("the instruction finder's search", () => {
     for (const mnemonic of expected) expect(found).toContain(mnemonic);
   });
 
+  // Words that are in neither the mnemonic, its summary, nor its C.
+  it.each([
+    ["remainder", ["msub"]],
+    ["%", ["msub"]],
+    ["a % b", ["msub"]],
+    ["if equal", ["cmp", "b.cond", "cset"]],
+    ["less than", ["cmp"]],
+    ["negate", ["neg"]],
+    ["increment", ["add"]],
+    ["loop", ["b.cond"]],
+    ["call a function", ["bl"]],
+    ["push", ["stp"]],
+    ["pop", ["ldp"]],
+    ["array", ["ldr", "str"]],
+    ["load address", ["ldr", "adr", "adrp"]],
+  ])("finds what a student means by %j", (query, expected) => {
+    const found = top(query, 6);
+    for (const mnemonic of expected) expect(found).toContain(mnemonic);
+  });
+
   it("puts the plain instruction first for each example search", () => {
     expect(top("multiply", 1)).toEqual(["mul"]);
     expect(top("shift left", 1)).toEqual(["lsl"]);

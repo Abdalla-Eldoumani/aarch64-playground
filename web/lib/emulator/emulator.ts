@@ -1,16 +1,16 @@
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
+import {
+  putFilesBack,
+  takeRefusedFiles,
+  takeWrittenFiles,
+  type FileExports,
+  type WrittenFile,
+} from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
-import type { ExternalCall, RunGoal } from "@/lib/worker/protocol";
-
-export interface AssembleResult {
-  success: boolean;
-  error: string | null;
-  error_line: number | null;
-  instruction_count: number;
-}
+import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
 
 export type StepOutcome =
   | "advance"
@@ -68,12 +68,12 @@ export class EmulatorInstance {
     this.inner = inner;
   }
 
-  assembleAndLoad(source: string): AssembleResult {
-    return this.inner.assemble_and_load(source) as AssembleResult;
+  assembleAndLoad(source: string): AssembleResultPayload {
+    return this.inner.assemble_and_load(source) as AssembleResultPayload;
   }
 
-  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResult {
-    return this.inner.assemble_and_load_with_args(source, args) as AssembleResult;
+  assembleAndLoadWithArgs(source: string, args: string[]): AssembleResultPayload {
+    return this.inner.assemble_and_load_with_args(source, args) as AssembleResultPayload;
   }
 
   step(): StepResult {
@@ -198,6 +198,15 @@ export class EmulatorInstance {
     return readFrames(this.inner);
   }
 
+  /** `frames` for a run that asks at every call and return. Of the rows it
+   *  draws only main, the call it made, the innermost one, and any other with
+   *  sp off 16 or a saved word written over. The rest count as folded, and
+   *  there is no chain mark and no call tree. An older wasm build sends the
+   *  whole. */
+  frameRows(): ArrayLike<number> | null {
+    return this.inner.frames?.(true) ?? null;
+  }
+
   /** The last assemble's frame layout; null on an older wasm build. */
   frameLayout(): FrameLayoutPayload | null {
     return readFrameLayout(this.inner);
@@ -222,12 +231,24 @@ export class EmulatorInstance {
     this.inner.upload_vfs_file(path, data);
   }
 
+  putFilesBack(files: WrittenFile[]): void {
+    putFilesBack(this.inner, files);
+  }
+
   listVfsFiles(): string[] {
     return this.inner.list_vfs_files();
   }
 
   readVfsFile(path: string): Uint8Array {
     return this.inner.read_vfs_file(path);
+  }
+
+  takeWrittenFiles(): WrittenFile[] {
+    return takeWrittenFiles(this.inner);
+  }
+
+  takeRefusedFiles(): string[] {
+    return takeRefusedFiles(this.inner);
   }
 
   deleteVfsFile(path: string): boolean {
@@ -302,6 +323,10 @@ export class EmulatorInstance {
     return formatWord64(this.inner.get_register(index));
   }
 
+  setRegister(index: number, value: bigint): void {
+    this.inner.set_register(index, value);
+  }
+
   getSp(): string {
     return formatWord64(this.inner.get_sp());
   }
@@ -365,6 +390,10 @@ export class EmulatorInstance {
       | null;
   }
 
+  tryBuild(source: string, object: boolean): AssembleResultPayload {
+    return this.inner.try_build(source, object) as AssembleResultPayload;
+  }
+
   setBreakpoint(address: number): void {
     this.inner.set_breakpoint(address);
   }
@@ -425,7 +454,7 @@ interface RawRunResult {
 }
 
 // the WASM module's Emulator instance shape
-interface WasmEmulatorInstance extends FrameExports, CallCardExports {
+interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExports {
   assemble_and_load(source: string): unknown;
   assemble_and_load_with_args(source: string, args: string[]): unknown;
   step(): unknown;
@@ -440,6 +469,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports {
   reset(): void;
   get_pc(): bigint;
   get_register(index: number): bigint;
+  set_register(index: number, value: bigint): void;
   get_sp(): bigint;
   get_nzcv(): number;
   get_all_registers(): unknown;
@@ -452,6 +482,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports {
   get_vector_registers?(): string[];
   /** Optional: standalone m4 pass, present once the crate ships it. */
   m4_expand?(source: string): unknown;
+  try_build(source: string, object: boolean): unknown;
   /** Optional: external-call context for the current pc (js_name is
    *  camelCase on this one; its payload keys are not). */
   hostCallContext?(): unknown;
@@ -473,9 +504,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports {
   take_clobber_notes?(): Uint32Array;
   is_blocked(): boolean;
   get_exit_code(): bigint | number | null | undefined;
-  upload_vfs_file(path: string, data: Uint8Array): void;
   list_vfs_files(): string[];
-  read_vfs_file(path: string): Uint8Array;
   delete_vfs_file(path: string): boolean;
   resolve_label(name: string): bigint | number | null | undefined;
   take_dirty_addrs(): Uint32Array;

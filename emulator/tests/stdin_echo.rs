@@ -1,10 +1,11 @@
 //! Typed input shows in the output the way a terminal shows it ("Enter
 //! score 1: 10"), and the display counters let the page take it back on a
 //! step back. A line queued with `push_stdin_interactive` echoes whole when
-//! the first read reaches it; `push_stdin` (redirected input and the
-//! exercise checker) and raw mode echo nothing.
+//! the first read reaches it, also a read that then waits for more;
+//! `push_stdin` (redirected input and the exercise checker) and raw mode
+//! echo nothing. A step back keeps input that was already sent.
 
-use aarch64_emulator::cpu::Cpu;
+use aarch64_emulator::cpu::{Cpu, MAX_SNAPSHOT_SIDE_BYTES};
 use aarch64_emulator::frontend::pipeline::assemble_hosted;
 
 fn load(src: &str) -> Cpu {
@@ -233,6 +234,30 @@ fn a_line_typed_at_a_blocked_prompt_echoes_when_the_read_resumes() {
 }
 
 #[test]
+fn a_line_a_read_wants_more_after_shows_while_it_waits() {
+    // "%d\n" reads on to the next byte that is not blank, so the first
+    // answer does not end its scanf. A terminal has shown the line by then.
+    let mut cpu = load(&TWO_PROMPTS.replace("\"%d\"", "\"%d\\n\""));
+    cpu.run_until_break(1_000_000).expect("run");
+    assert_eq!(stdout_of(&mut cpu), "Enter score 1: ");
+    cpu.push_stdin_interactive(b"10\n");
+    for _ in 0..2 {
+        cpu.run_until_break(1_000_000).expect("run");
+        assert!(cpu.is_blocked(), "the first scanf still waits");
+    }
+    assert_eq!(stdout_of(&mut cpu), "10\n", "shown once, however often the call is tried");
+
+    // The next line lets it return, and the second scanf waits in its turn.
+    cpu.push_stdin_interactive(b"20\n");
+    cpu.run_until_break(1_000_000).expect("run");
+    assert!(cpu.is_blocked(), "the second scanf waits");
+    assert_eq!(stdout_of(&mut cpu), "Enter score 2: 20\n");
+    cpu.close_stdin();
+    run_to_halt(&mut cpu);
+    assert_eq!(stdout_of(&mut cpu), "total 30\n");
+}
+
+#[test]
 fn getchar_echoes_the_line_on_the_first_byte_only() {
     let mut cpu = load(GETCHAR_LINE);
     cpu.push_stdin_interactive(b"ab\n");
@@ -374,6 +399,38 @@ fn stepping_back_over_the_echo_replays_it_exactly_once() {
         expected,
         "the replayed transcript matches the straight run, echo included"
     );
+}
+
+#[test]
+fn input_the_student_has_sent_outlives_a_step_back() {
+    // At the first scanf's read.
+    let waiting = || {
+        let mut cpu = load(TWO_PROMPTS);
+        step_until(&mut cpu, Cpu::is_blocked);
+        cpu
+    };
+    for back in 1..=4 {
+        let mut cpu = waiting();
+        cpu.push_stdin_interactive(b"10\n");
+        cpu.push_stdin_interactive(b"20\n");
+        for _ in 0..back {
+            cpu.step_back();
+        }
+        run_to_halt(&mut cpu);
+        assert_eq!(cpu.stdout_seen(), "Enter score 1: 10\nEnter score 2: 20\ntotal 30\n".len() as u64);
+    }
+
+    // The end of the input is input too.
+    let mut cpu = waiting();
+    cpu.close_stdin();
+    cpu.step_back();
+    run_to_halt(&mut cpu);
+
+    // A paste too large for the frames ends the history and is kept.
+    let mut cpu = waiting();
+    cpu.push_stdin(format!("{}10\n20\n", " ".repeat(MAX_SNAPSHOT_SIDE_BYTES)).as_bytes());
+    assert!(!cpu.can_step_back());
+    run_to_halt(&mut cpu);
 }
 
 /// Step until `done` holds, with a bound so a broken program fails as a

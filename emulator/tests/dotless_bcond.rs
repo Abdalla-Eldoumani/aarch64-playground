@@ -54,7 +54,8 @@ fn every_condition_assembles_identically_under_both_spellings() {
     // spelling the program used, for every condition in the shared table.
     let host = Cpu::new().host;
     for (primary, aliases, _) in CONDITIONS {
-        for cc in std::iter::once(primary).chain(aliases.iter()) {
+        // GNU as has no `bal`.
+        for cc in std::iter::once(primary).chain(aliases.iter()).filter(|cc| **cc != "AL") {
             let cc = cc.to_ascii_lowercase();
             let dotted = assemble_hosted(&LOOP.replace("COND", &format!("b.{cc}")), &host)
                 .unwrap_or_else(|e| panic!("b.{cc}: {e}"));

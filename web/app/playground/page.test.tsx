@@ -28,6 +28,10 @@ const handle = vi.hoisted(() => ({
 // The last props the stub received, so boot tests can assert what start
 // buffer the page resolved without rendering the heavy surface.
 const receivedPropsRef = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+// What the page has set going before the playground's first write.
+const firstWriteRef = vi.hoisted(() => ({ current: () => {} }));
+// Has the stub show a text, as the playground shows the program it is given.
+const showRef = vi.hoisted(() => ({ current: (_: string) => {} }));
 
 vi.mock("@/components/playground/EmbeddablePlayground", async () => {
   const React = await import("react");
@@ -36,11 +40,14 @@ vi.mock("@/components/playground/EmbeddablePlayground", async () => {
       props: Record<string, unknown>,
       ref: React.ForwardedRef<unknown>,
     ) {
+      React.useLayoutEffect(() => firstWriteRef.current(), []);
       React.useEffect(() => {
         receivedPropsRef.current = props;
       });
       React.useImperativeHandle(ref, () => handle, []);
-      return null;
+      const [shown, show] = React.useState("");
+      React.useEffect(() => void (showRef.current = show), []);
+      return shown || null;
     }),
   };
 });
@@ -66,7 +73,9 @@ const toastError = () => handle.notifyError as ReturnType<typeof vi.fn>;
 
 import Home from "./page";
 import { buildShareHash } from "@/lib/playground/share";
+import { leaveRoomFor } from "@/lib/test/playground/helpers/limit-storage";
 import { encodeBundle } from "@/lib/playground/diagnostic-bundle";
+import { storeAll, writes } from "@/lib/playground/saved-work";
 
 afterEach(() => {
   cleanup();
@@ -74,6 +83,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/playground");
   window.localStorage.clear();
+  firstWriteRef.current = () => {};
+  writes.onStored = null;
 });
 
 describe("page keyboard ownership", () => {
@@ -231,6 +242,35 @@ describe("page boot and handoff", () => {
     expect(handle.loadProgram).not.toHaveBeenCalled();
   });
 
+  it("boots a saved program whose main.asm is empty as it was left, without the example", () => {
+    window.localStorage.setItem("aarch64-playground:auto-save:current", "");
+    window.localStorage.setItem("aarch64-playground:multi-files", '[{"name":"main.s","body":"main: ret"}]');
+    render(<Home />);
+    expect(receivedPropsRef.current.startSource).toBe("");
+    cleanup();
+    // Also when a link has to ask first, since there is no room to keep them.
+    window.history.replaceState({}, "", `/playground${buildShareHash({ source: "mov x9, 1" })}`);
+    leaveRoomFor(0);
+    render(<Home />);
+    vi.restoreAllMocks();
+    expect(receivedPropsRef.current).toMatchObject({ startSource: "", fromShare: false });
+  });
+
+  it.each([
+    ["the saved program itself", "", "// my saved work"],
+    ["a link's", buildShareHash({ source: "mov x9, 1" }), "mov x9, 1"],
+  ])("hands on the saved program as it read it, when it opens %s", (_, hash, opened) => {
+    window.localStorage.setItem("aarch64-playground:auto-save:current", "// my saved work");
+    window.localStorage.setItem("aarch64-playground:multi-files", '[{"name":"a.s","body":"// a"}]');
+    window.history.replaceState({}, "", `/playground${hash}`);
+    render(<Home />);
+    const { startSource, startSaved } = receivedPropsRef.current;
+    expect([startSource, startSaved]).toMatchObject([
+      opened,
+      { body: "// my saved work", files: [{ name: "a.s", body: "// a" }] },
+    ]);
+  });
+
   it("delivers an ?example= deep link with its payload through loadProgram", async () => {
     window.history.replaceState({}, "", "/playground?example=echo");
     const routes: Record<string, string> = {
@@ -352,6 +392,32 @@ describe("page boot and handoff", () => {
   });
 });
 
+describe("what the other windows hear", () => {
+  const WRITE = "aarch64-playground:auto-save:write";
+  const save = (body: string) => storeAll({ "aarch64-playground:auto-save:current": body });
+
+  it("has a name from the playground's first write to the one it makes as the page is left", () => {
+    const names: (string | null)[] = [];
+    firstWriteRef.current = () => {
+      save("// filed");
+      names.push(window.localStorage.getItem(WRITE));
+    };
+    const { unmount } = render(<Home />);
+    unmount();
+    save("// left");
+    names.push(window.localStorage.getItem(WRITE));
+    expect(names).toEqual([expect.stringMatching(/^\w{6} /), expect.stringMatching(/^\w{6} /)]);
+    expect(names[0]).not.toBe(names[1]);
+  });
+
+  it("is nothing of a page opened with ?embed=1", () => {
+    window.history.replaceState({}, "", "/playground?embed=1");
+    render(<Home />);
+    save("// elsewhere");
+    expect(window.localStorage.getItem(WRITE)).toBeNull();
+  });
+});
+
 describe("page delivery on a URL change without a remount", () => {
   // `boot` is captured once at mount, so a URL that changes underneath this
   // page (the back button, or a second share link pasted into the address
@@ -375,6 +441,19 @@ describe("page delivery on a URL change without a remount", () => {
       args: "z",
       fromShare: true,
     });
+  });
+
+  it("has the linked program on screen before the next key", async () => {
+    const { container } = render(<Home />);
+    let shown = "";
+    handle.loadProgram.mockImplementationOnce(({ source }: { source: string }) => {
+      showRef.current(source);
+      queueMicrotask(() => (shown = container.textContent ?? ""));
+    });
+    window.history.replaceState({}, "", `/playground${buildShareHash({ source: "mov x4, 9" })}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await waitFor(() => expect(handle.loadProgram).toHaveBeenCalledTimes(1));
+    expect(shown).toContain("mov x4, 9");
   });
 
   it("does not re-deliver the URL the boot already consumed", async () => {

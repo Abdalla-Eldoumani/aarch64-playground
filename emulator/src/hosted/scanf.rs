@@ -1,34 +1,22 @@
-//! scanf: `%d %i %u %x %s %c %f` with field widths honored (`%4s` writes
-//! at most 4 bytes plus NUL), and whitespace in the format matching any run
-//! of input whitespace. Pointer arguments come through the `VarargWalker`
-//! printf uses (x1..x7, then the caller's stack).
+//! scanf: `%d %i %u %x %o %p`, `%f %e %g %a`, `%s %c %[...]` and `%n`, with
+//! field widths honored (`%4s` writes at most 4 bytes plus NUL) and each
+//! number stored in the bytes its length modifier names. Pointer arguments
+//! come through the `VarargWalker` printf uses (x1..x7, then the caller's
+//! stack).
 //!
-//! When stdin runs out mid-field, scanf returns `NeedInput` without using
-//! up the partial match, and reads again from where it started once input
-//! arrives, so the student's input lands as one read. x0 returns the
-//! fields matched, or -1 when input ended before the first one.
-
-use std::cell::Cell;
+//! scanf waits where glibc would ask for a byte that is not typed yet: it
+//! returns `NeedInput` without using up the partial match, and reads again
+//! from where it started once input arrives, so the student's input lands as
+//! one read. x0 returns the fields matched, or -1 when input ended before
+//! the first one.
 
 use crate::errors::EmuError;
+use crate::hosted::libc::{float_bits, is_c_space, parse_strtol, scan_float, skip_space};
 use crate::hosted::printf::read_c_string;
 use crate::hosted::{
     ARG_NONE, CALL_NO_INPUT, CALL_NO_MATCH, CALL_OK, CALL_STOPPED, CallRecord, Conversion,
-    HostContext, HostOutcome, VarargWalker,
+    HostContext, HostOutcome, MAX_CALL_BYTES, VarargWalker,
 };
-
-/// C's isspace in the default locale: space, \t, \n, \v, \f, \r. Byte-level
-/// on purpose: Rust's Unicode `char::is_whitespace` on a raw byte treated
-/// 0xA0 (the tail of a UTF-8 NBSP) as a separator and split tokens
-/// mid-character; glibc's scanf never does.
-fn is_c_space(b: u8) -> bool {
-    b.is_ascii_whitespace() || b == 0x0B
-}
-
-/// The first byte at or after `from` that is not C whitespace.
-fn skip_space(input: &[u8], from: usize) -> usize {
-    (from..input.len()).find(|&i| !is_c_space(input[i])).unwrap_or(input.len().max(from))
-}
 
 /// The first 8 of the `size` bytes a conversion stored at `addr`, as a
 /// little-endian number, for the call card.
@@ -38,12 +26,101 @@ fn stored_at(mem: &crate::memory::Memory, addr: u64, size: u64) -> u64 {
     })
 }
 
+/// One conversion of a format.
+struct Spec {
+    conv: char,
+    /// `*`: read the field and store nothing.
+    suppress: bool,
+    /// The most bytes the field may take. This is the one overflow defense C
+    /// gives students (`%4s` on a 5-byte buffer), so it must bound the read.
+    width: usize,
+    /// How many bytes a number, or each character of a text, takes in
+    /// memory: 4 for the wide characters of `%lc`, `%ls` and `%l[`.
+    size: usize,
+    /// The bytes a `%c`, `%s` or `%[` field may hold; None for any other
+    /// letter, and for a set no `]` closes.
+    takes: Option<[bool; 256]>,
+    /// Where the format goes on.
+    end: usize,
+}
+
+impl Spec {
+    /// The conversion whose `%` is at `start`, None when the format ends
+    /// before its letter.
+    fn read(fmt: &[u8], start: usize) -> Option<Self> {
+        let mut f = start + 1;
+        let suppress = fmt.get(f) == Some(&b'*');
+        f += usize::from(suppress);
+        let mut width = 0usize;
+        while let Some(digit) = fmt.get(f).filter(|b| b.is_ascii_digit()) {
+            width = width.saturating_mul(10).saturating_add(usize::from(digit - b'0'));
+            f += 1;
+        }
+        // One modifier at most, as in glibc: `%hld` is `%h` and an unknown `l`.
+        let (size, letters) = match fmt[f..] {
+            [b'h', b'h', ..] => (1, 2),
+            [b'h', ..] => (2, 1),
+            [b'l', b'l', ..] => (16, 2),
+            [b'L', ..] => (16, 1),
+            [b'l' | b'z' | b'j' | b't', ..] => (8, 1),
+            _ => (4, 0),
+        };
+        f += letters;
+        let conv = char::from(*fmt.get(f)?);
+        let mut end = f + 1;
+        let size = match conv {
+            'p' => 8,
+            'c' | 's' | '[' => if size >= 8 { 4 } else { 1 },
+            // 16 bytes is a long double, which stays unread.
+            'a' | 'e'..='g' | 'A' | 'E'..='G' => size.max(4),
+            _ => size.min(8),
+        };
+        let takes = match conv {
+            'c' => Some([true; 256]),
+            's' => Some(std::array::from_fn(|b| !is_c_space(b as u8))),
+            '[' => scan_set(&fmt[end..]).map(|(set, close)| {
+                end += close;
+                set
+            }),
+            _ => None,
+        };
+        let width = match width {
+            0 if conv == 'c' => 1,
+            0 => usize::MAX,
+            _ => width,
+        };
+        Some(Spec { conv, suppress, width, size, takes, end })
+    }
+}
+
+/// The bytes a `%[` takes, and how far past its `[` the set ends; None when
+/// no `]` closes it. A `]` or `-` right after the `[` or `[^` is one of the
+/// bytes, and `a-z` is a range unless it runs backwards.
+fn scan_set(fmt: &[u8]) -> Option<([bool; 256], usize)> {
+    let negated = fmt.first() == Some(&b'^');
+    let first = usize::from(negated);
+    let mut set = [negated; 256];
+    let mut i = first;
+    loop {
+        let b = *fmt.get(i)?;
+        if b == b']' && i > first {
+            return Some((set, i + 1));
+        }
+        match fmt.get(i + 1) {
+            Some(&to) if b == b'-' && i > first && to != b']' && fmt[i - 1] <= to => {
+                set[usize::from(fmt[i - 1])..=usize::from(to)].fill(!negated);
+            }
+            _ => set[usize::from(b)] = !negated,
+        }
+        i += 1;
+    }
+}
+
 pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     let fmt_ptr = ctx.regs.read_gpr(0, true);
-    let fmt_bytes = read_c_string(ctx.mem, fmt_ptr, "scanf's format string")?;
-    let fmt = String::from_utf8_lossy(&fmt_bytes).into_owned();
+    let fmt = read_c_string(ctx.mem, fmt_ptr, "scanf's format string")?;
     if let Some(call) = ctx.call.as_deref_mut() {
-        call.begin(fmt.as_bytes());
+        call.begin(&fmt);
     }
 
     // Bytes read so far. Nothing leaves stdin until the call finishes, so
@@ -52,271 +129,125 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
     // Pointer args follow AAPCS64 varargs: x1..x7 then the stack spill.
     let mut walker = VarargWalker::new(1);
     let mut matched: i64 = 0;
+    // The input ended where glibc asks for another byte.
+    let mut ran_out = false;
 
-    let fmt_chars: Vec<char> = fmt.chars().collect();
-    // Where char `f` starts in the format's bytes, for the call card, found
-    // once: summing from the start per conversion made a long format's call
-    // take time in the square of its length.
-    let starts: Vec<usize> = fmt.char_indices().map(|(i, _)| i).chain([fmt.len()]).collect();
-    let at = |f: usize| starts[f];
     let mut f = 0;
-    while f < fmt_chars.len() {
-        let c = fmt_chars[f];
-        if c.is_ascii_whitespace() || c == '\x0B' {
-            // Skip any run of whitespace in the input; matches zero-or-more.
-            while in_pos < ctx.stdin.len()
-                && is_c_space(ctx.stdin[in_pos])
-            {
-                in_pos += 1;
+    while f < fmt.len() {
+        let blanks = is_c_space(fmt[f]);
+        f = skip_space(&fmt, f);
+        let spec = if fmt.get(f) == Some(&b'%') {
+            // A format that ends inside a conversion reads nothing more.
+            let Some(spec) = Spec::read(&fmt, f) else { break };
+            Some(spec)
+        } else {
+            None
+        };
+        // White space in the format reads over any run of it in the input,
+        // and so does every conversion but `%c`, `%[` and `%n`. The run ends
+        // at a byte that is not one, so a format that ends in white space
+        // waits for the next thing typed.
+        if blanks || spec.as_ref().is_some_and(|spec| !matches!(spec.conv, 'c' | '[' | 'n')) {
+            in_pos = skip_space(ctx.stdin, in_pos);
+            if in_pos == ctx.stdin.len() && !ctx.stdin_closed {
+                ran_out = true;
+                break;
             }
-            f += 1;
-            continue;
         }
-        if c != '%' {
-            // Literal character: must match exactly.
-            if in_pos >= ctx.stdin.len() {
-                return stall(ctx, in_pos, matched);
-            }
-            if ctx.stdin[in_pos] as char != c {
+        let Some(spec) = spec else {
+            // Any other character must come next in the input.
+            let Some(want) = fmt.get(f) else { break };
+            ran_out = in_pos == ctx.stdin.len();
+            if ctx.stdin.get(in_pos) != Some(want) {
                 break;
             }
             in_pos += 1;
             f += 1;
             continue;
-        }
-        let fmt_start = at(f);
-        f += 1;
-        // Optional suppression flag `*` (skip the field).
-        let suppress = f < fmt_chars.len() && fmt_chars[f] == '*';
-        if suppress {
-            f += 1;
-        }
-        // Optional maximum field width. This is the one overflow defense
-        // C gives students (`%4s` on a 5-byte buffer), so it must truly
-        // bound the read.
-        let mut width: Option<usize> = None;
-        while f < fmt_chars.len() && fmt_chars[f].is_ascii_digit() {
-            let digit = (fmt_chars[f] as usize) - ('0' as usize);
-            width = Some(width.unwrap_or(0).saturating_mul(10).saturating_add(digit));
-            f += 1;
-        }
-        // Length modifier. The store WIDTH follows it: `%d` writes a
-        // 4-byte int, `%ld` an 8-byte long; a plain `%f` stores a 4-byte
-        // float where `%lf` stores an 8-byte double. (The VALUE parse is
-        // width-agnostic; only the memory write differs.)
-        let mut long_modifier = false;
-        while f < fmt_chars.len() && matches!(fmt_chars[f], 'l' | 'h' | 'z' | 'j' | 't') {
-            if fmt_chars[f] == 'l' {
-                long_modifier = true;
-            }
-            f += 1;
-        }
-        if f >= fmt_chars.len() {
-            // Lone '%' at end of format; treat as literal.
-            break;
-        }
-        let conv = fmt_chars[f];
-        f += 1;
+        };
 
         // Pushed as a field that did not match: each way out of the match
         // below that is not one says so instead.
         if let Some(call) = ctx.call.as_deref_mut() {
-            call.push(Conversion {
-                fmt_start,
-                fmt_end: at(f),
+            let row = Conversion {
+                fmt_start: f,
+                fmt_end: spec.end,
                 source: ARG_NONE,
                 text_start: in_pos,
                 text_end: in_pos,
                 code: CALL_NO_MATCH,
                 ..Conversion::default()
-            });
+            };
+            call.push(&fmt, row);
         }
+        f = spec.end;
         walker.last = (ARG_NONE, 0);
-        let (field_from, written) = (in_pos, ctx.mem.bytes_written());
+        let written = ctx.mem.bytes_written();
+        // The field met a byte that is no wide character.
+        let mut unfit = false;
 
-        match conv {
-            '%' => {
-                if in_pos >= ctx.stdin.len() {
-                    return stall(ctx, in_pos, matched);
-                }
-                if ctx.stdin[in_pos] as char != '%' {
+        match (spec.conv, spec.takes) {
+            ('%', _) => {
+                ran_out = in_pos == ctx.stdin.len();
+                if ctx.stdin.get(in_pos) != Some(&b'%') {
                     break;
                 }
                 in_pos += 1;
             }
-            'c' => {
-                // `%Nc` reads exactly N bytes (no NUL, no whitespace skip).
-                let count = width.unwrap_or(1).max(1);
-                // saturating: a huge `%<big>c` width made `in_pos + count`
-                // wrap and then slice out of order, panicking the instance.
-                if in_pos.saturating_add(count) > ctx.stdin.len() {
-                    return stall(ctx, in_pos, matched);
-                }
-                let start = in_pos;
-                in_pos += count;
-                if !suppress {
+            ('n', _) => {
+                if !spec.suppress {
                     let ptr = walker.next_int(ctx);
-                    for (i, b) in ctx.stdin[start..in_pos].iter().enumerate() {
-                        ctx.mem.write_u8(ptr.wrapping_add(i as u64), *b)?;
-                    }
-                    matched += 1;
+                    ctx.mem.write_bytes(ptr, &(in_pos as u64).to_le_bytes()[..spec.size])?;
                 }
             }
-            'd' | 'i' => {
-                // Skip leading whitespace.
-                while in_pos < ctx.stdin.len()
-                    && is_c_space(ctx.stdin[in_pos])
-                {
-                    in_pos += 1;
+            ('c' | 's' | '[', Some(takes)) => {
+                let input = &ctx.stdin[in_pos..];
+                let mut len =
+                    input.iter().take(spec.width).take_while(|&&b| takes[usize::from(b)]).count();
+                // The C locale has no wide character past 127: `%lc` and
+                // `%ls` stop the call at such a byte, which stays read.
+                if spec.size == 4 && spec.conv != '[' {
+                    let plain = input[..len].iter().take_while(|b| b.is_ascii()).count();
+                    unfit = plain < len;
+                    len = plain;
                 }
-                let limit = width.unwrap_or(usize::MAX).max(1);
-                let end = in_pos.saturating_add(limit).min(ctx.stdin.len());
-                let complete =
-                    in_pos.saturating_add(limit) <= ctx.stdin.len() || ctx.stdin_closed;
-                let (value, consumed, stalled) =
-                    parse_signed_int(&ctx.stdin[in_pos..end], conv == 'i', complete);
-                if stalled {
-                    return stall(ctx, in_pos, matched);
-                }
-                if consumed == 0 {
+                // The field ran into the end of the input with width to
+                // spare: more of it may still arrive.
+                let short = len == input.len() && len < spec.width;
+                ran_out = short && (len == 0 || spec.conv == 'c' || !ctx.stdin_closed);
+                if (len == 0 && !unfit) || (ran_out && !ctx.stdin_closed) {
                     break;
                 }
-                in_pos += consumed;
-                if !suppress {
+                if !spec.suppress {
                     let ptr = walker.next_int(ctx);
-                    if long_modifier {
-                        ctx.mem.write_u64(ptr, value as u64)?;
-                    } else {
-                        ctx.mem.write_u32(ptr, value as u32)?;
+                    let nul: &[u8] = if spec.conv == 'c' || unfit { &[] } else { &[0] };
+                    for (i, &b) in ctx.stdin[in_pos..][..len].iter().chain(nul).enumerate() {
+                        // `%l[` steps over the place of a byte past 127.
+                        if spec.size == 1 || b.is_ascii() {
+                            let at = ptr.wrapping_add((i * spec.size) as u64);
+                            ctx.mem.write_bytes(at, &u32::from(b).to_le_bytes()[..spec.size])?;
+                        }
                     }
-                    matched += 1;
                 }
+                in_pos += len + usize::from(unfit);
+                // A `%5c` the input ends in keeps what it stored, uncounted.
+                matched += i64::from(!spec.suppress && !ran_out && !unfit);
             }
-            'u' => {
-                while in_pos < ctx.stdin.len()
-                    && is_c_space(ctx.stdin[in_pos])
-                {
-                    in_pos += 1;
-                }
-                let limit = width.unwrap_or(usize::MAX).max(1);
-                let end = in_pos.saturating_add(limit).min(ctx.stdin.len());
-                let complete =
-                    in_pos.saturating_add(limit) <= ctx.stdin.len() || ctx.stdin_closed;
-                let (value, consumed, stalled) =
-                    parse_unsigned_int(&ctx.stdin[in_pos..end], 10, complete);
-                if stalled {
-                    return stall(ctx, in_pos, matched);
-                }
-                if consumed == 0 {
+            ('d' | 'i' | 'u' | 'x' | 'X' | 'o' | 'p' | 'a' | 'e'..='g' | 'A' | 'E'..='G', _)
+                if spec.size <= 8 =>
+            {
+                let input = &ctx.stdin[in_pos..];
+                let Some((bits, read)) =
+                    read_number(input, spec.width, ctx.stdin_closed, spec.conv, spec.size == 8)
+                else {
+                    ran_out = true;
                     break;
-                }
-                in_pos += consumed;
-                if !suppress {
-                    let ptr = walker.next_int(ctx);
-                    if long_modifier {
-                        ctx.mem.write_u64(ptr, value)?;
-                    } else {
-                        ctx.mem.write_u32(ptr, value as u32)?;
-                    }
-                    matched += 1;
-                }
-            }
-            'x' | 'X' => {
-                while in_pos < ctx.stdin.len()
-                    && is_c_space(ctx.stdin[in_pos])
-                {
-                    in_pos += 1;
-                }
-                let limit = width.unwrap_or(usize::MAX).max(1);
-                let end = in_pos.saturating_add(limit).min(ctx.stdin.len());
-                let complete =
-                    in_pos.saturating_add(limit) <= ctx.stdin.len() || ctx.stdin_closed;
-                let (value, consumed, stalled) =
-                    parse_unsigned_int(&ctx.stdin[in_pos..end], 16, complete);
-                if stalled {
-                    return stall(ctx, in_pos, matched);
-                }
-                if consumed == 0 {
-                    break;
-                }
-                in_pos += consumed;
-                if !suppress {
-                    let ptr = walker.next_int(ctx);
-                    if long_modifier {
-                        ctx.mem.write_u64(ptr, value)?;
-                    } else {
-                        ctx.mem.write_u32(ptr, value as u32)?;
-                    }
-                    matched += 1;
-                }
-            }
-            's' => {
-                // Skip leading whitespace, then read until whitespace/EOF.
-                while in_pos < ctx.stdin.len()
-                    && is_c_space(ctx.stdin[in_pos])
-                {
-                    in_pos += 1;
-                }
-                if in_pos >= ctx.stdin.len() {
-                    return stall(ctx, in_pos, matched);
-                }
-                let limit = width.unwrap_or(usize::MAX).max(1);
-                let start = in_pos;
-                while in_pos < ctx.stdin.len()
-                    && in_pos - start < limit
-                    && !is_c_space(ctx.stdin[in_pos])
-                {
-                    in_pos += 1;
-                }
-                // Stall only when the token ran into the end of the buffer
-                // with field width to spare: more of it may still arrive.
-                // A width-terminated token is complete by definition.
-                if in_pos == ctx.stdin.len() && in_pos - start < limit {
-                    return stall(ctx, in_pos, matched);
-                }
-                if !suppress {
-                    let ptr = walker.next_int(ctx);
-                    for (i, b) in ctx.stdin[start..in_pos].iter().enumerate() {
-                        ctx.mem.write_u8(ptr.wrapping_add(i as u64), *b)?;
-                    }
-                    ctx.mem
-                        .write_u8(ptr.wrapping_add((in_pos - start) as u64), 0)?;
-                    matched += 1;
-                }
-            }
-            'f' | 'F' | 'e' | 'E' | 'g' | 'G' => {
-                while in_pos < ctx.stdin.len()
-                    && is_c_space(ctx.stdin[in_pos])
-                {
-                    in_pos += 1;
-                }
-                let limit = width.unwrap_or(usize::MAX).max(1);
-                let scanned = parse_float(&ctx.stdin[in_pos..], limit, ctx.stdin_closed);
-                let (value, consumed) = match scanned {
-                    None => return stall(ctx, in_pos, matched),
-                    Some(Err(read)) => {
-                        in_pos += read;
-                        break;
-                    }
-                    Some(Ok(field)) => field,
                 };
-                in_pos += consumed;
-                if !suppress {
+                in_pos += read;
+                let Some(bits) = bits else { break };
+                if !spec.suppress {
                     let ptr = walker.next_int(ctx);
-                    if long_modifier {
-                        // %lf: the pointer names a double, store 8 bytes.
-                        ctx.mem.write_u64(ptr, value.to_bits())?;
-                    } else if value.is_nan() {
-                        // A cast may drop a NaN's sign and payload; glibc
-                        // keeps the sign and the payload's low 22 bits.
-                        let bits = value.to_bits();
-                        let sign = (bits >> 32) as u32 & 0x8000_0000;
-                        ctx.mem.write_u32(ptr, sign | 0x7fc0_0000 | (bits as u32 & 0x3f_ffff))?;
-                    } else {
-                        // %f: the pointer names a float, store 4 bytes,
-                        // exactly like C's scanf.
-                        ctx.mem.write_u32(ptr, (value as f32).to_bits())?;
-                    }
+                    ctx.mem.write_bytes(ptr, &bits.to_le_bytes()[..spec.size])?;
                     matched += 1;
                 }
             }
@@ -328,302 +259,100 @@ pub fn scanf(ctx: &mut HostContext<'_>) -> Result<HostOutcome, EmuError> {
             }
         }
         if let Some(row) = ctx.call.as_deref_mut().and_then(CallRecord::current) {
-            row.code = CALL_OK;
+            row.code = match (unfit, ran_out) {
+                (true, _) => CALL_NO_MATCH,
+                (_, true) => CALL_NO_INPUT,
+                _ => CALL_OK,
+            };
             (row.source, row.arg) = walker.last;
             row.size = ctx.mem.bytes_written() - written;
             row.stored = stored_at(ctx.mem, row.arg, row.size);
-            // Every conversion but %c and %% skips the whitespace before it.
-            row.text_start =
-                if matches!(conv, 'c' | '%') { field_from } else { skip_space(ctx.stdin, field_from) };
             row.text_end = in_pos;
         }
+        if ran_out || unfit {
+            break;
+        }
+    }
+    if ran_out && !ctx.stdin_closed {
+        return Ok(HostOutcome::NeedInput);
     }
 
     if let Some(call) = ctx.call.as_deref_mut() {
-        // A field that did not match: the input word it met instead.
+        let set = call.rows.last().is_some_and(|row| call.fmt[row.fmt_end - 1] == b']');
         if let Some(row) = call.current().filter(|row| row.code == CALL_NO_MATCH) {
-            let start = skip_space(ctx.stdin, row.text_start);
-            let limit = ctx.stdin.len().min(start + 32);
-            row.text_start = start;
-            row.text_end = (start..limit).find(|&i| is_c_space(ctx.stdin[i])).unwrap_or(limit);
+            if ran_out {
+                row.code = CALL_NO_INPUT;
+            } else {
+                // The input word it met instead, as far as the card shows one,
+                // or the one letter a `%[` met.
+                let limit = ctx.stdin.len().min(row.text_start + MAX_CALL_BYTES + 1);
+                let ends = |b: u8| if set { !matches!(b, 0x80..=0xBF) } else { is_c_space(b) };
+                row.text_end = (row.text_start + 1..limit)
+                    .find(|&i| ends(ctx.stdin[i]))
+                    .unwrap_or(limit);
+            }
         }
         let read = call.rows.iter().map(|row| row.text_end).fold(in_pos, usize::max);
         call.set_text(&ctx.stdin[..read]);
     }
-    // Commit: drop the bytes we consumed.
+    // Commit: drop the bytes we consumed. The answer is an int in w0, C's EOF
+    // (-1) when the input ended before the first field.
     ctx.stdin.drain(..in_pos);
-    ctx.regs.write_gpr(0, true, matched as u64);
+    let result = if ran_out && matched == 0 { -1 } else { matched };
+    ctx.regs.write_gpr(0, false, result as u64);
     Ok(HostOutcome::Continue)
 }
 
-fn stall(
-    ctx: &mut HostContext<'_>,
-    in_pos: usize,
-    matched: i64,
-) -> Result<HostOutcome, EmuError> {
-    // With stdin closed no more input can ever arrive: finish the call
-    // with the fields that matched, or C's EOF (-1) when none did, and
-    // keep what was read (the whitespace before EOF stays read in glibc).
-    // Either is an int in w0, so x0's upper half is clear, as in glibc.
-    if ctx.stdin_closed {
-        if let Some(call) = ctx.call.as_deref_mut() {
-            if let Some(row) = call.current().filter(|row| row.code == CALL_NO_MATCH) {
-                row.code = CALL_NO_INPUT;
-            }
-            call.set_text(&ctx.stdin[..in_pos]);
-        }
-        ctx.stdin.drain(..in_pos);
-        let ret = if matched > 0 { matched } else { -1 };
-        ctx.regs.write_gpr(0, false, ret as u64);
-        return Ok(HostOutcome::Continue);
+/// One number field, read as glibc's scanf reads it: at most `width` bytes,
+/// up to the first that cannot continue the number. None stalls: glibc would
+/// ask for a byte past the queued input, and it may still arrive (once stdin
+/// is closed, that end is EOF). Otherwise the bits to store, None for a field
+/// that is no number, and the bytes read. scanf puts back only the byte it
+/// stopped at, so `-` or `0x` with no digit after it stays read.
+fn read_number(
+    input: &[u8],
+    width: usize,
+    closed: bool,
+    conv: char,
+    long: bool,
+) -> Option<(Option<u64>, usize)> {
+    let field = &input[..input.len().min(width)];
+    // What printf writes for a null pointer, in any case.
+    if conv == 'p' && width >= 5 && field.first() == Some(&b'(') {
+        let same = |(typed, want): &(&u8, &u8)| typed.to_ascii_lowercase() == **want;
+        let read = field.iter().zip(b"(nil)").take_while(same).count();
+        let ran_out = read == input.len() && read < 5;
+        return if ran_out && !closed { None } else { Some(((read == 5).then_some(0), read)) };
     }
-    Ok(HostOutcome::NeedInput)
-}
-
-/// Parse a signed integer at the start of `buf`. `flexible` lets a
-/// 0x/0X prefix switch to hex (C's `%i`). `complete` means the slice
-/// ends at a hard field boundary (a width limit), so running out of
-/// bytes finishes the token instead of stalling for more input. Returns
-/// `(value, bytes_consumed, stalled)`.
-fn parse_signed_int(buf: &[u8], flexible: bool, complete: bool) -> (i64, usize, bool) {
-    if buf.is_empty() {
-        return (0, 0, true);
-    }
-    let mut i = 0;
-    let negative = match buf[0] {
-        b'-' => {
-            i += 1;
-            true
-        }
-        b'+' => {
-            i += 1;
-            false
-        }
-        _ => false,
+    let whole = match conv {
+        'd' => Some((10, true)),
+        'i' => Some((0, true)),
+        'u' => Some((10, false)),
+        'x' | 'X' | 'p' => Some((16, false)),
+        'o' => Some((8, false)),
+        _ => None,
     };
-    let mut base = 10;
-    let mut prefixed = false;
-    if flexible
-        && i + 1 < buf.len()
-        && buf[i] == b'0'
-        && (buf[i + 1] == b'x' || buf[i + 1] == b'X')
-    {
-        base = 16;
-        prefixed = true;
-        i += 2;
-    }
-    // `start` AFTER the prefix skip: capturing it before the skip leaves
-    // `0x` inside the digits slice, and the parse then fails and stores 0
-    // while still reporting a match.
-    let start = i;
-    while i < buf.len() && is_digit_for_base(buf[i], base) {
-        i += 1;
-    }
-    if i == start {
-        // Nothing after the prefix (or no digits at all). At a soft
-        // buffer end the token may still arrive.
-        if i == buf.len() && !complete {
-            return (0, 0, true);
-        }
-        if prefixed {
-            // `0xzz`: the longest valid token is the bare `0`, exactly
-            // strtol's answer: consume sign+`0` and leave the rest.
-            return (0, start - 1, false);
-        }
-        return (0, 0, false);
-    }
-    // Stall if the digits ran into a soft end-of-buffer: a longer run
-    // might follow in the next stdin push.
-    if i == buf.len() && !complete {
-        return (0, 0, true);
-    }
-    let s = std::str::from_utf8(&buf[start..i]).unwrap_or("");
-    // The slice is nonempty valid digits, so the only possible parse
-    // failure is overflow; glibc saturates (strtol + ERANGE) and still
-    // reports the field matched.
-    let value = match i64::from_str_radix(s, base) {
-        Ok(v) => {
-            if negative {
-                -v
-            } else {
-                v
-            }
-        }
-        Err(_) => {
-            if negative {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
+    let (bits, read, ran_out) = if let Some((base, signed)) = whole {
+        let (value, used) = parse_strtol(field, base, signed);
+        let sign = usize::from(matches!(field, [b'-' | b'+', ..]));
+        // strtol leaves the x of a `0x` with no digit; scanf has read it.
+        let bare_prefix = used == sign + 1
+            && matches!(base, 0 | 16)
+            && matches!(field[sign..], [b'0', b'x' | b'X', ..]);
+        let (bits, read) = match used {
+            0 => (None, sign),
+            _ if bare_prefix => (None, used + 1),
+            _ => (Some(value), used),
+        };
+        // glibc looks at the byte after a whole number even when the width
+        // is spent, except after a `0x` that spent it.
+        (bits, read, read == input.len() && !(bare_prefix && read == width))
+    } else {
+        let scan = scan_float(field);
+        let bits = scan.taken.then(|| float_bits(&field[..scan.read], !long));
+        (bits, scan.read, scan.ran_out && input.len() < width)
     };
-    (value, i, false)
-}
-
-fn parse_unsigned_int(buf: &[u8], base: u32, complete: bool) -> (u64, usize, bool) {
-    if buf.is_empty() {
-        return (0, 0, true);
-    }
-    let mut i = 0;
-    let mut prefixed = false;
-    if base == 16
-        && buf.len() >= 2
-        && buf[0] == b'0'
-        && (buf[1] == b'x' || buf[1] == b'X')
-    {
-        prefixed = true;
-        i += 2;
-    }
-    let start = i;
-    while i < buf.len() && is_digit_for_base(buf[i], base) {
-        i += 1;
-    }
-    if i == start {
-        if i == buf.len() && !complete {
-            return (0, 0, true);
-        }
-        if prefixed {
-            // `0Xzz`: strtoul's answer is the bare `0`.
-            return (0, 1, false);
-        }
-        return (0, 0, false);
-    }
-    if i == buf.len() && !complete {
-        return (0, 0, true);
-    }
-    let s = std::str::from_utf8(&buf[start..i]).unwrap_or("");
-    // Only overflow can fail here; glibc saturates and reports a match.
-    let value = u64::from_str_radix(s, base).unwrap_or(u64::MAX);
-    (value, i, false)
-}
-
-/// One `%f` field, scanned the way glibc's scanf reads it: a sign, then
-/// `inf`/`infinity`, `nan`/`nan(chars)` in any case, or a decimal number.
-/// At most `width` bytes are read. None stalls: the field ran into the end
-/// of the queued input, and more may still arrive (once stdin is closed,
-/// that end is EOF). Ok is the value and the bytes it used. Err is a
-/// conversion error with the bytes glibc read before giving up: those stay
-/// read, so `1.5e` followed by a newline loses `1.5e`, and `in` loses the
-/// byte that broke the word too.
-fn parse_float(buf: &[u8], width: usize, closed: bool) -> Option<Result<(f64, usize), usize>> {
-    if buf.is_empty() {
-        return None;
-    }
-    let field = &buf[..buf.len().min(width)];
-    // Set when the scan asked for a byte past the field. Past the width or
-    // at EOF that byte is simply absent; past what was typed so far it may
-    // still come and change the answer.
-    let hit_end = Cell::new(false);
-    let at = |i: usize| {
-        let b = field.get(i).copied();
-        hit_end.set(hit_end.get() || b.is_none());
-        b
-    };
-    let scanned = scan_float(field, &at);
-    if hit_end.get() && !closed && width > buf.len() {
-        return None;
-    }
-    Some(scanned)
-}
-
-/// parse_float's reading of the field, with every byte fetched through
-/// `at` (None past the end).
-fn scan_float(field: &[u8], at: &dyn Fn(usize) -> Option<u8>) -> Result<(f64, usize), usize> {
-    let negative = field[0] == b'-';
-    let start = usize::from(negative || field[0] == b'+');
-    let sign = u64::from(negative) << 63;
-    match at(start) {
-        Some(b'i' | b'I') => {
-            let mut end = spell(at, start, b"inf")?;
-            if let Some(b'i' | b'I') = at(end) {
-                end = spell(at, end, b"inity")?;
-            }
-            return Ok((f64::from_bits(sign | 0x7ff0_0000_0000_0000), end));
-        }
-        Some(b'n' | b'N') => {
-            let mut end = spell(at, start, b"nan")?;
-            let mut payload = 0;
-            if at(end) == Some(b'(') {
-                let mut close = end + 1;
-                loop {
-                    match at(close) {
-                        Some(b')') => break,
-                        Some(b) if b.is_ascii_alphanumeric() || b == b'_' => close += 1,
-                        Some(_) => return Err(close + 1),
-                        None => return Err(close),
-                    }
-                }
-                payload = nan_payload(&field[end + 1..close]);
-                end = close + 1;
-            }
-            let bits = sign | 0x7ff8_0000_0000_0000 | (payload & 0x0007_ffff_ffff_ffff);
-            return Ok((f64::from_bits(bits), end));
-        }
-        _ => {}
-    }
-    // Decimal: digits with at most one '.', then an exponent once a digit
-    // has come, signed only straight after the 'e'. The first byte that
-    // fits none of that ends the field without being read.
-    let (mut dot, mut digits, mut exp, mut exp_digits) = (false, false, false, false);
-    let mut end = start;
-    while let Some(b) = at(end) {
-        match b {
-            b'0'..=b'9' if exp => exp_digits = true,
-            b'0'..=b'9' => digits = true,
-            b'.' if !dot && !exp => dot = true,
-            b'e' | b'E' if digits && !exp => exp = true,
-            b'+' | b'-' if exp && matches!(field[end - 1], b'e' | b'E') => {}
-            _ => break,
-        }
-        end += 1;
-    }
-    // glibc hands what it read to strtod and fails the field unless all
-    // of it is the number.
-    if !digits || (exp && !exp_digits) {
-        return Err(end);
-    }
-    let text = std::str::from_utf8(&field[..end]).unwrap_or("");
-    Ok((text.parse().unwrap_or(0.0), end))
-}
-
-/// Reads `word` from `i` in any case: Ok(end), or Err(bytes read), where a
-/// wrong byte counts as read and a missing one does not.
-fn spell(at: &dyn Fn(usize) -> Option<u8>, i: usize, word: &[u8]) -> Result<usize, usize> {
-    for (k, &want) in word.iter().enumerate() {
-        match at(i + k) {
-            Some(b) if b.to_ascii_lowercase() == want => {}
-            Some(_) => return Err(i + k + 1),
-            None => return Err(i + k),
-        }
-    }
-    Ok(i + word.len())
-}
-
-/// A NaN's payload, from the text inside `nan(...)`: glibc reads it as an
-/// unsigned number in C's base rules (`0x` hex, a leading 0 octal) and
-/// keeps no payload unless all of the text is that number.
-fn nan_payload(text: &[u8]) -> u64 {
-    let (digits, base) = match text {
-        [b'0', b'x' | b'X', rest @ ..] if !rest.is_empty() => (rest, 16),
-        [b'0', rest @ ..] if !rest.is_empty() => (rest, 8),
-        _ => (text, 10),
-    };
-    if digits.is_empty() || !digits.iter().all(|&b| is_digit_for_base(b, base)) {
-        return 0;
-    }
-    // Every byte is a digit, so only overflow fails, which glibc saturates.
-    let s = std::str::from_utf8(digits).unwrap_or("");
-    u64::from_str_radix(s, base).unwrap_or(u64::MAX)
-}
-
-fn is_digit_for_base(b: u8, base: u32) -> bool {
-    match base {
-        10 => b.is_ascii_digit(),
-        16 => b.is_ascii_hexdigit(),
-        8 => matches!(b, b'0'..=b'7'),
-        2 => matches!(b, b'0' | b'1'),
-        _ => false,
-    }
+    if input.is_empty() || (ran_out && !closed) { None } else { Some((bits, read)) }
 }
 
 #[cfg(test)]
@@ -840,42 +569,48 @@ mod tests {
         assert_eq!(h.mem.read_u32(0x0060_0000).unwrap(), 0x1F);
     }
 
-    #[test]
-    fn overflowing_digits_saturate_like_strtol() {
-        let (v, consumed, stalled) = parse_signed_int(b"99999999999999999999 ", false, false);
-        assert!(!stalled);
-        assert_eq!(consumed, 20);
-        assert_eq!(v, i64::MAX);
-        let (v, _, _) = parse_signed_int(b"-99999999999999999999 ", false, false);
-        assert_eq!(v, i64::MIN);
+    /// A field of any width, with stdin still open.
+    fn typed(input: &[u8], conv: char) -> Option<(Option<u64>, usize)> {
+        read_number(input, usize::MAX, false, conv, true)
     }
 
     #[test]
-    fn hex_prefix_with_no_digits_consumes_the_bare_zero() {
-        // strtol's answer for `0xzz` is 0 consuming just the `0`, leaving
-        // `xzz`, not a phantom match that eats the prefix.
-        let (v, consumed, stalled) = parse_signed_int(b"0xzz ", true, false);
-        assert!(!stalled);
-        assert_eq!((v, consumed), (0, 1));
-        let (v, consumed, _) = parse_unsigned_int(b"0Xzz ", 16, false);
-        assert_eq!((v, consumed), (0, 1));
+    fn overflowing_digits_saturate_like_strtol() {
+        assert_eq!(typed(b"99999999999999999999 ", 'd'), Some((Some(i64::MAX as u64), 20)));
+        assert_eq!(typed(b"-99999999999999999999 ", 'd'), Some((Some(i64::MIN as u64), 21)));
+    }
+
+    #[test]
+    fn a_hex_prefix_with_no_digits_fails_the_field_and_stays_read() {
+        assert_eq!(typed(b"0xzz ", 'i'), Some((None, 2)));
+        assert_eq!(typed(b"0Xzz ", 'x'), Some((None, 2)));
+        assert_eq!(typed(b"0xzz ", 'f'), Some((None, 2)));
     }
 
     #[test]
     fn a_dangling_exponent_fails_the_field_like_glibc() {
         // glibc reads `1.5e`, cannot use all of it, and fails the field;
         // the space it stopped at is left for the next read.
-        assert_eq!(parse_float(b"1.5e \n", usize::MAX, false), Some(Err(4)));
+        assert_eq!(typed(b"1.5e \n", 'f'), Some((None, 4)));
     }
 
     #[test]
     fn a_word_at_the_end_of_queued_input_waits_for_more() {
         // `inf` may still become `infinity`, and `in` may still become
         // `inf`, so open stdin stalls; closed, the end is EOF.
-        assert_eq!(parse_float(b"inf", usize::MAX, false), None);
-        assert_eq!(parse_float(b"inf", usize::MAX, true), Some(Ok((f64::INFINITY, 3))));
-        assert_eq!(parse_float(b"in", usize::MAX, false), None);
-        assert_eq!(parse_float(b"in", usize::MAX, true), Some(Err(2)));
+        let closed = |input| read_number(input, usize::MAX, true, 'f', true);
+        assert_eq!(typed(b"inf", 'f'), None);
+        assert_eq!(closed(b"inf"), Some((Some(f64::INFINITY.to_bits()), 3)));
+        assert_eq!(typed(b"in", 'f'), None);
+        assert_eq!(closed(b"in"), Some((None, 2)));
+    }
+
+    #[test]
+    fn a_word_nothing_can_change_does_not_wait() {
+        // The Enter breaks `in`, though it is the last byte queued, and the
+        // last letter of `infinity` ends it.
+        assert_eq!(typed(b"in\n", 'f'), Some((None, 3)));
+        assert_eq!(typed(b"infinity", 'f'), Some((Some(f64::INFINITY.to_bits()), 8)));
     }
 
     #[test]

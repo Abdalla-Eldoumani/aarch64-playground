@@ -72,7 +72,7 @@
     {
       "type": "callout",
       "variant": "warning",
-      "markdown": "`.text` is read-only on the servers. A store into `pass_mark` stops the program with a segmentation fault, the error Linux raises when a program touches memory in a way it is not allowed to. The playground does not enforce this yet, so a store into `.text` that runs here can still crash on the server. Keep anything you plan to change in `.data` or `.bss`."
+      "markdown": "`.text` is read-only on the servers. A store into `pass_mark` stops the program with a segmentation fault, the error Linux raises when a program touches memory in a way it is not allowed to. Keep anything you plan to change in `.data` or `.bss`."
     },
     {
       "type": "callout",

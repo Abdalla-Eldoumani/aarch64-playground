@@ -49,11 +49,12 @@ function classOf(file) {
   return rule ? rule[0] : "workflows";
 }
 
-function classify(files) {
+function classify(files, base) {
   const classes = new Set(files.map(classOf));
   const any = (pattern) => files.some((file) => pattern.test(file));
   const everything = classes.has("workflows");
   const wasm = any(WASM_INPUTS);
+  const web = everything || classes.has("web") || classes.has("content") || wasm || any(READ_BY_WEB);
   return {
     classes: [...classes].sort(),
     // cargo test and the three corpus shards
@@ -61,19 +62,21 @@ function classify(files) {
     // lint, typecheck, the dependency audit, and the toolchain pin check (all
     // a vercel-build.sh change needs); typecheck reads the wasm bundles' types
     static: everything || classes.has("web") || wasm,
-    // verify-corpus, next build + size-limit with the browser smoke on that
-    // build, and the vitest shards
-    web: everything || classes.has("web") || classes.has("content") || wasm || any(READ_BY_WEB),
+    // verify-corpus and the vitest shards
+    web,
+    // next build + size-limit with the browser smoke on that build; a pull
+    // request into main always needs it, for the feature checks
+    build: web || base === "main",
   };
 }
 
-const EVERYTHING = { classes: ["all"], rust: true, static: true, web: true };
+const EVERYTHING = { classes: ["all"], rust: true, static: true, web: true, build: true };
 
 if (require.main === module) {
   const fs = require("fs");
   const result = process.argv.includes("--all")
     ? EVERYTHING
-    : classify(fs.readFileSync(0, "utf8").split(/[\0\n]/).filter(Boolean));
+    : classify(fs.readFileSync(0, "utf8").split(/[\0\n]/).filter(Boolean), process.env.GITHUB_BASE_REF);
   const lines = Object.entries(result).map(([name, value]) => `${name}=${value}`);
   console.log(lines.join("\n"));
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n");

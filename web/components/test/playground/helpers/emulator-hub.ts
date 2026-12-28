@@ -11,7 +11,17 @@ import type { EmulatorState } from "@/lib/emulator/use-emulator";
  * let a suite pass on a branch the real hub never takes.
  */
 export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
+  // The hub reads isRunning and blocked off its activity; here a test says
+  // those, and the activity is the one that goes with them.
+  const activity: EmulatorState["activity"] = overrides.isRunning
+    ? "running"
+    : overrides.blocked
+      ? "waiting"
+      : overrides.isHalted
+        ? "ended"
+        : "idle";
   return {
+    activity,
     isLoaded: true,
     loadError: null,
     registers: Array(31).fill("0x0000000000000000") as string[],
@@ -52,6 +62,7 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     exitCode: null,
     hostedMode: false,
     vfsFiles: [],
+    keptFilesRef: { current: null },
     assemble: vi.fn(async () => true),
     assembleForTool: vi.fn(async () => ({
       success: true,
@@ -66,9 +77,12 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     saveState: vi.fn(),
     loadState: vi.fn(),
     deleteState: vi.fn(),
-    run: vi.fn(),
+    run: vi.fn(async () => null),
     runUntil: vi.fn(async () => null),
+    onMove: vi.fn(),
     stopReason: null,
+    semicolons: [],
+    assembleSaid: null,
     pause: vi.fn(),
     reset: vi.fn(),
     toggleBreakpoint: vi.fn(),
@@ -85,13 +99,17 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     setWindowSize: vi.fn(),
     closeStdin: vi.fn(),
     uploadVfsFile: vi.fn(),
+    putFilesBack: vi.fn(),
     readVfsFile: vi.fn(async () => new Uint8Array()),
     deleteVfsFile: vi.fn(async () => true),
     resolveLabel: vi.fn(async () => null),
     lint: vi.fn(async () => []),
     m4Expand: vi.fn(async () => null),
+    tryBuild: vi.fn(async () => ({ success: true, instruction_count: 0 })),
+    watchMachine: vi.fn(() => () => false),
     setBreakpointAddress: vi.fn(async () => {}),
     clearBreakpointAddress: vi.fn(async () => {}),
+    resolveBreakpointAddr: vi.fn(() => null),
     gdbLabels: { current: null },
     restoreBookmark: vi.fn(async () => ({ success: true, stepped: 0 })),
     clearConsole: vi.fn(),

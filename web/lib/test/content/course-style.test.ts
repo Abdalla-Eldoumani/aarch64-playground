@@ -17,6 +17,13 @@ const BANNED_DIRECTIVES = new Map([
   [".p2align", ".balign (a byte count) or .align (a power of two)"],
   [".equ", "m4 define() or name = expression"],
   [".set", "m4 define() or name = expression"],
+  [".long", ".word for a 4-byte value"],
+  [".int", ".word for a 4-byte value"],
+  [".fill", ".skip, or the values written out"],
+  [".comm", "a label and .skip in .bss"],
+  [".lcomm", "a label and .skip in .bss"],
+  [".extern", "nothing: a call to another file's label needs no line"],
+  [".end", "nothing: a file ends where its text does"],
 ]);
 
 /** Any of the names, read as literal text, ending at a word boundary. */

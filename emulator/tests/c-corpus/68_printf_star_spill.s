@@ -1,5 +1,9 @@
 	.arch armv8-a
 	.text
+	.local	buf
+	.comm	buf,256,8
+	.local	buf2
+	.comm	buf2,256,8
 	.section .rodata
 	.align	3
 .LC0:
@@ -769,11 +773,3 @@ main:
 	.word	1074118409
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-buf:
-	.skip 256
-	.balign 8
-buf2:
-	.skip 256

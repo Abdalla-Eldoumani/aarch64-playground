@@ -1,0 +1,35 @@
+name: install browsers
+description: >-
+  Installs the browsers that match web/'s pinned playwright, with the Ubuntu
+  packages they need. Needs web/node_modules. Every job that opens a browser
+  calls this, so none of them waits on a slow package mirror until its own
+  time is up.
+
+inputs:
+  browsers:
+    description: playwright's names for them, with a space between
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # apt gives up on a mirror that stops answering, not on one that sends
+    # 40 kB/s, which GitHub's nearest mirror did for 20 minutes. So the
+    # packages are downloaded first, with a limit, and past it from the next
+    # mirror of the runner image's list. What has arrived is kept, and dpkg is
+    # never cut off. apt runs as root, so what stops it does too.
+    - name: install ${{ inputs.browsers }}
+      shell: bash
+      working-directory: web
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        echo 'APT::Get::Download-Only "true";' > "$RUNNER_TEMP/download-only"
+        for limit in 60 120 240; do
+          if sudo env "PATH=$PATH" APT_CONFIG="$RUNNER_TEMP/download-only" timeout "$limit" npx playwright install-deps $BROWSERS; then
+            break
+          fi
+          echo "::warning::no packages for $BROWSERS after $limit s from $(head -1 /etc/apt/apt-mirrors.txt)"
+          sudo sed -i '1{$!d}' /etc/apt/apt-mirrors.txt
+        done
+        npx playwright install --with-deps $BROWSERS

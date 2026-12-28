@@ -35,6 +35,14 @@ export function safeRemoveItem(key: string): void {
   }
 }
 
+/** Where main.asm is saved. Read here because the error pages load nothing else of the playground. */
+export const KEY_CURRENT = "aarch64-playground:auto-save:current";
+
+/** Load the last-saved editor buffer, or `null` if there is none. */
+export function loadAutoSavedBuffer(): string | null {
+  return safeGetItem(KEY_CURRENT);
+}
+
 /**
  * Every localStorage key, so the practice answers (one key per exercise) can
  * all be found for an export. A broken store reads as empty.

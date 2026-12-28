@@ -3,7 +3,7 @@ name: browser
 # The browser suite every night on main. check.yml already ran Chromium on
 # each push there; this catches what breaks with no new commit (the runner
 # image and the Node 24 it carries, the system libraries playwright installs),
-# and adds Firefox, which check.yml never runs.
+# and adds the Firefox smoke, which check.yml never runs.
 on:
   schedule:
     - cron: "23 5 * * *"
@@ -55,7 +55,7 @@ jobs:
 
       - name: install wasm-pack
         if: steps.bundles.outputs.hit == 'false'
-        uses: taiki-e/install-action@4a76afe23f9e08d2d9550fb56e556444e8611d21 # v2.90.4
+        uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: wasm-pack@${{ env.WASM_PACK_VERSION }}
 
@@ -65,10 +65,10 @@ jobs:
           wasm-pack build emulator --release --target web --out-dir ../web/lib/wasm
           wasm-pack build emulator --release --target nodejs --out-dir ../web/lib/wasm-node
 
-      # The browsers that match web/'s pinned playwright.
       - name: install chromium and firefox
-        working-directory: web
-        run: npx playwright install --with-deps chromium firefox
+        uses: ./.github/actions/install-browsers
+        with:
+          browsers: chromium firefox
 
       - name: build
         working-directory: web

@@ -3,9 +3,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pickBackend } from "@/lib/emulator/backend";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { StepTarget } from "@/lib/emulator/emulator-state";
+import { combineSources } from "@/lib/playground/file-map";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
 import { dispatchCommand } from "@/lib/terminal/dispatch";
 
@@ -35,7 +37,29 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
   };
 });
 
+// Above 0, a run and its input reach the machine this many ms after they are
+// sent, in their order, as they reach a worker on a slow computer.
+const slow = vi.hoisted(() => ({ ms: 0 }));
+vi.mock("@/lib/emulator/backend", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/backend")>();
+  const late = <A extends unknown[], R>(call: (...args: A) => Promise<R>) => async (...args: A) => {
+    if (slow.ms) await new Promise((done) => setTimeout(done, slow.ms));
+    return call(...args);
+  };
+  return {
+    ...real,
+    pickBackend: () => {
+      const backend = real.pickBackend();
+      backend.runUntilBreak = late(backend.runUntilBreak.bind(backend));
+      backend.pushStdin = late(backend.pushStdin.bind(backend));
+      backend.closeStdin = late(backend.closeStdin.bind(backend));
+      return backend;
+    },
+  };
+});
+
 beforeEach(() => {
+  slow.ms = 0;
   window.localStorage.setItem("aarch64-playground:backend", "main");
 });
 
@@ -132,13 +156,69 @@ main:
         ret
 `;
 
+// The array's address waits in x9 while printf runs, and line 18 loads through it.
+const WIPED = `// keeps an address in x9 across a call
+
+define(fp, x29)
+define(lr, x30)
+
+        .data
+nums:   .dword  5, 6, 7
+
+        .text
+fmt:    .string "first: %ld\\n"
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x9, =nums
+        ldr     x0, =fmt
+        bl      printf
+        ldr     x1, [x9]
+        ldp     fp, lr, [sp], 16
+        ret
+`;
+
+// The answer to scanf picks which call wipes x9 on the way to line 24.
+const EITHER = `// one load, two ways to reach it
+        .data
+nums:   .dword  5, 6, 7
+answer: .word   0
+        .text
+ask:    .string "%d"
+even:   .string "even\\n"
+odd:    .string "odd"
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =ask
+        ldr     x1, =answer
+        bl      scanf
+        ldr     x9, =nums
+        ldr     x10, =answer
+        ldr     w10, [x10]
+        tbnz    w10, 0, isodd
+        ldr     x0, =even
+        bl      printf
+        b       load
+isodd:  ldr     x0, =odd
+        bl      puts
+load:   ldr     x1, [x9]
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+
 const paused = (goal: string) =>
   `paused after 1,000,000 steps, before the ${goal} finished. ${goal} again to go on, ` +
   "or check for a loop whose exit condition never becomes true";
 
 /** A hub with `source` assembled and run to `line`, the bl the tests step over. */
-async function stoppedAt(source: string, line: number) {
-  const view = renderHook(() => useEmulator());
+async function stoppedAt(source: string, line: number, eachRender?: (hub: ReturnType<typeof useEmulator>) => void) {
+  const view = renderHook(() => {
+    const hub = useEmulator();
+    eachRender?.(hub);
+    return hub;
+  });
   await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
   await act(async () => {
     await expect(view.result.current.assemble(source)).resolves.toBe(true);
@@ -165,11 +245,15 @@ async function gdb(view: Hub, command: string) {
       },
     },
     workspace: () => ({ main: "", extras: [] }),
+    pinLayout: vi.fn(),
     applySeeds: vi.fn(),
+    workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
+    copyVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
+    writtenRef: { current: null },
     driveForeground: vi.fn(async () => 0),
-    executables: new Map(),
+    built: new Map(),
   });
   let lines: string[] = [];
   await act(async () => {
@@ -230,6 +314,133 @@ describe("a goal run past the 1,000,000-step run chunk", () => {
     });
     await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
     expect(view.result.current.paused).toBe(false);
+  });
+
+  it("names the file of a fault in a program the terminal linked of two", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    // No file of it is main.asm, so that one is empty. The load is line 3 of
+    // its file, and line 10 of the joined source.
+    const extras = [
+      { name: "main.s", body: "        .text\n        .global main\nmain:   b       load\n" },
+      { name: "load.s", body: "        .global load\nload:   mov     x9, 0\n        ldr     x0, [x9]\n" },
+    ];
+    const ws = { main: "", extras };
+    await act(async () => {
+      await view.result.current.assembleForTool(combineSources(ws.main, ws.extras), [], ws);
+    });
+    await act(async () => {
+      await view.result.current.run();
+    });
+    expect(view.result.current.error).toMatch(/^load\.s line 3: stopped: tried to read from address 0x0/);
+  });
+
+  it("words a refusal for the student and marks its word, and gives the terminal the server's order", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    // The helper's loop is line 5 of the joined source and line 1 of its file.
+    const main = "        .text\n        .global main\nmain:   b       lopp";
+    const extras = [{ name: "count.s", body: "loop:   b       loop\n" }];
+    const source = combineSources(main, extras);
+    const what = "There is no `lopp` in this program. Did you mean `loop`, on count.s line 1?";
+    const server = "undefined reference to `lopp'";
+    await act(async () => {
+      await expect(view.result.current.assemble(source, [], { main, extras })).resolves.toBe(false);
+    });
+    expect(view.result.current.error).toBe(`${what}\n${server}`);
+    expect(view.result.current.assemblyErrors).toEqual([
+      { line: 3, message: `${what}\n${server}`, mistake: { line: 3, column: 17, length: 4, what, fix: "loop", server } },
+    ]);
+    await act(async () => {
+      await expect(view.result.current.assembleForTool(source, [], { main, extras })).resolves.toEqual({
+        success: false,
+        error: `${server}\n${what}`,
+        errorLine: 3,
+      });
+    });
+  });
+
+  it("counts a `;` that is the word at fault from the same column in the error and the warning", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    const main = "        .text\n        .global main\nmain:   ret";
+    const extras = [{ name: "sum.s", body: "        nop ; one\nsum:    add w0, w0; w2\n" }];
+    await act(async () => {
+      await expect(view.result.current.assemble(combineSources(main, extras), [], { main, extras })).resolves.toBe(false);
+    });
+    expect(view.result.current.assemblyErrors[0].mistake).toMatchObject({ line: 6, column: 19, length: 1 });
+    expect(view.result.current.semicolons[1].marks).toEqual([
+      { line: 1, column: 13, end: 18 },
+      { line: 2, column: 19, end: 23 },
+    ]);
+  });
+
+  it("blames a crash through a wiped register on the call, once", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    await act(async () => {
+      await expect(view.result.current.assemble(WIPED)).resolves.toBe(true);
+    });
+    act(() => {
+      view.result.current.run();
+    });
+    const note = /Line 18 reads x9, but the printf call on line 17 overwrote it/;
+    await waitFor(() => expect(view.result.current.error).toMatch(note));
+    expect(view.result.current.error).toMatch(/^line 18: memory fault: the program tried to read 0xdeadbeefdeadbeef, /);
+    expect(view.result.current.error).not.toContain("lost its `=`");
+    expect(view.result.current.errorCard?.cause).toBe("wiped");
+    expect(view.result.current.notes.filter((text) => note.test(text))).toHaveLength(1);
+
+    // The next program's crash is its own.
+    await act(async () => {
+      await expect(view.result.current.assemble(NULL_READ)).resolves.toBe(true);
+    });
+    act(() => {
+      view.result.current.run();
+    });
+    await waitFor(() => expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/));
+    expect(view.result.current.errorCard).toBeNull();
+  });
+
+  it("blames a call only for the crash that came with its note, never for one met again after stepping back", async () => {
+    const view = renderHook(() => useEmulator());
+    await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+    await act(async () => {
+      await expect(view.result.current.assemble(EITHER)).resolves.toBe(true);
+    });
+    const crash = async (answer: string | null) => {
+      await act(async () => {
+        if (answer !== null) view.result.current.pushStdin(answer);
+        await view.result.current.run();
+      });
+      expect(view.result.current.error).toMatch(/^line 24: memory fault/);
+      return view.result.current.error;
+    };
+    const back = async (n: number) => {
+      for (let i = 0; i < n; i++) await act(async () => view.result.current.stepBack());
+      expect(view.result.current.error).toBeNull();
+    };
+    await act(async () => {
+      await view.result.current.run();
+    });
+    expect(view.result.current.blocked).toBe(true);
+    const asked = view.result.current.stepCount;
+    // An odd answer goes through puts, on line 23.
+    expect(await crash("1\n")).toMatch(/Line 24 reads x9, but the puts call on line 23 overwrote it/);
+    await back(1);
+    expect(await crash(null)).toContain("lost its `=`");
+    // An even one goes through printf, on line 20, to the same load.
+    await back(view.result.current.stepCount - asked + 1);
+    expect(await crash("2\n")).toContain("lost its `=`");
+  });
+
+  it("gives gdb's prompt back at once from c on a program that has already crashed", async () => {
+    const view = await stoppedAt(NULL_READ, 7);
+    await gdb(view, "c");
+    expect(view.result.current.error).toMatch(/^line 7: stopped: tried to read from address 0x0/);
+    const startedAt = performance.now();
+    await gdb(view, "c");
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 
   it("goes on the same way through gdb ni", async () => {
@@ -579,6 +790,33 @@ loop:   add     sum_r, sum_r, i_r
 const ADD2 = 0x400000;
 const MAIN = 0x400014;
 
+// main reads an int with scanf (bl scanf on line 19), then adds one to it.
+const READ_ADD = `// Reads an int with scanf, then adds one to it.
+define(fp, x29)
+define(lr, x30)
+
+n_s = 16
+alloc = -(16 + 16) & -16
+dealloc = -alloc
+
+        .data
+fmt_in: .string "%d"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, alloc]!
+        mov     fp, sp
+        ldr     x0, =fmt_in
+        add     x1, fp, n_s
+        bl      scanf
+        ldr     w19, [fp, n_s]
+        add     w19, w19, 1
+        mov     w0, 0
+        ldp     fp, lr, [sp], dealloc
+        ret
+`;
+
 describe("gdb n and s, stop for stop with gdb on a -g build", () => {
   /** Each command's words, then where it left the pc. */
   async function stops(view: Hub, commands: string[]) {
@@ -711,11 +949,15 @@ describe("gdb n and s, stop for stop with gdb on a -g build", () => {
         },
       },
       workspace: () => ({ main: "", extras: [] }),
+      pinLayout: vi.fn(),
       applySeeds: vi.fn(),
+      workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
+      copyVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
+      writtenRef: { current: null },
       driveForeground: vi.fn(async () => 0),
-      executables: new Map(),
+      built: new Map(),
     });
     // Into spin, then its two lines over and over, each pass adding to w9.
     const done = dispatchCommand("gdb s 100000000", ctx);
@@ -728,6 +970,99 @@ describe("gdb n and s, stop for stop with gdb on a -g build", () => {
     await waitFor(() => expect(view.result.current.stepCount).toBeGreaterThan(10));
     expect(view.result.current.stepCount).toBeLessThan(1_000_000);
     expect(view.result.current.isRunning).toBe(false);
+  });
+});
+
+// STEPS from line 26 by hand: 26, 27, 28 and the bl on 29 are four
+// instructions, and add2 on lines 16 to 20 is five.
+describe("a count of instructions, gdb's si N and ni N", () => {
+  const at = (view: Hub) => view.result.current.pc;
+
+  it("steps that many, into a call with si and over one with ni", async () => {
+    const into = await stoppedAt(STEPS, 26);
+    expect(await gdb(into, "si 3")).toEqual(["reached line 29"]);
+    expect(at(into)).toBe(MAIN + 20);
+    expect(await gdb(into, "si 2")).toEqual(["reached line 17"]);
+    expect(at(into)).toBe(ADD2 + 4);
+    expect(into.result.current.stepCount).toBe(2 + 5);
+    const over = await stoppedAt(STEPS, 26);
+    expect(await gdb(over, "ni 5")).toEqual(["reached line 31"]);
+    expect(at(over)).toBe(MAIN + 28);
+  });
+
+  it("is taken back a step at a time", async () => {
+    const view = await stoppedAt(STEPS, 26);
+    await gdb(view, "si 5");
+    const back: number[] = [];
+    for (let k = 0; k < 5; k++) {
+      await act(async () => view.result.current.stepBack());
+      back.push(at(view));
+    }
+    expect(back).toEqual([ADD2, MAIN + 20, MAIN + 16, MAIN + 12, MAIN + 8]);
+    expect(view.result.current.stepCount).toBe(2);
+  });
+
+  it("stops sooner at a breakpoint, and goes on from it", async () => {
+    for (const command of ["si 5", "ni 5"]) {
+      const view = await stoppedAt(STEPS, 26);
+      act(() => view.result.current.toggleBreakpoint(28));
+      expect(await gdb(view, command)).toEqual(["stopped at the breakpoint on line 28"]);
+      expect(at(view)).toBe(MAIN + 16);
+      expect(await gdb(view, "si 1")).toEqual(["reached line 29"]);
+    }
+    const inside = await stoppedAt(STEPS, 26);
+    act(() => inside.result.current.toggleBreakpoint(18));
+    expect(await gdb(inside, "ni 5")).toEqual(["stopped at the breakpoint on line 18"]);
+    // One on the last instruction of the count is a stop at it, as in gdb.
+    const last = await stoppedAt(STEPS, 26);
+    act(() => last.result.current.toggleBreakpoint(28));
+    expect(await gdb(last, "si 2")).toEqual(["stopped at the breakpoint on line 28"]);
+  });
+
+  it("stops at the end of the program", async () => {
+    for (const command of ["si 100000", "ni 100000"]) {
+      const view = await stoppedAt(STEPS, 26);
+      expect(await gdb(view, command)).toEqual(["the program exited with code 0"]);
+      expect(await gdb(view, command)).toEqual(["gdb: the program has finished"]);
+    }
+  });
+
+  // From line 18: the add, the bl, two instructions on the way into scanf, and
+  // the read, which goes back to line 20.
+  it("stops at a read that waits, whose answer finishes the count", async () => {
+    const early = await stoppedAt(READ_ADD, 18);
+    expect(await gdb(early, "si 4")).toEqual([expect.stringMatching(/^reached 0x[0-9a-f]+ in scanf$/)]);
+    for (const [again, line] of [[[], 20], [["si 3"], 22]] as const) {
+      const view = await stoppedAt(READ_ADD, 18);
+      // Asked again it still waits, and the count is the new one's.
+      for (const command of ["si 5", ...again]) expect(await gdb(view, command)).toEqual(["waiting for input"]);
+      expect(view.result.current.activity).toBe("waiting");
+      act(() => {
+        view.result.current.pushStdin("41\n", true);
+        view.result.current.resumeAfterInput();
+      });
+      await waitFor(() => expect(view.result.current.stopReason).toBe(`reached line ${line}`));
+    }
+  });
+
+  it("pauses a count past 1,000,000 as a run does, and one of 1,000,000 is done", async () => {
+    const view = await stoppedAt(SPIN, 19);
+    expect(await gdb(view, "si 1000000")).toEqual(["reached line 12"]);
+    expect(view.result.current.paused).toBe(false);
+    expect(await gdb(view, "si 99999999999999999999999")).toEqual([paused("gdb si N")]);
+    expect(view.result.current.paused).toBe(true);
+    expect(view.result.current.stepCount).toBe(2 + 2_000_000);
+    // A smaller one after it is that small.
+    expect(await gdb(view, "si 5")).toEqual(["reached line 12"]);
+    expect(view.result.current.stepCount).toBe(2 + 2_000_005);
+  }, 60_000);
+
+  it("counts across a sleep, and ends on one", async () => {
+    // From line 24: ldr, mov, mov, the svc that sleeps, then b.
+    const view = await stoppedAt(DRAWS, 24);
+    expect(await gdb(view, "si 4")).toEqual(["reached line 28"]);
+    const across = await stoppedAt(DRAWS, 24);
+    expect(await gdb(across, "si 5")).toEqual(["reached line 16"]);
   });
 });
 
@@ -873,33 +1208,6 @@ main:   stp     fp, lr, [sp, -16]!
     expect(await gdb(into, "s")).toEqual(["reached line 13"]);
   });
 
-  // main reads an int with scanf (bl scanf on line 19), then adds one to it.
-  const READ_ADD = `// Reads an int with scanf, then adds one to it.
-define(fp, x29)
-define(lr, x30)
-
-n_s = 16
-alloc = -(16 + 16) & -16
-dealloc = -alloc
-
-        .data
-fmt_in: .string "%d"
-
-        .text
-        .balign 4
-        .global main
-main:   stp     fp, lr, [sp, alloc]!
-        mov     fp, sp
-        ldr     x0, =fmt_in
-        add     x1, fp, n_s
-        bl      scanf
-        ldr     w19, [fp, n_s]
-        add     w19, w19, 1
-        mov     w0, 0
-        ldp     fp, lr, [sp], dealloc
-        ret
-`;
-
   it("stops a count at a read that waits for input, and the answer finishes its lines", async () => {
     const view = await stoppedAt(READ_ADD, 18);
     expect(await gdb(view, "n 3")).toEqual(["waiting for input"]);
@@ -910,5 +1218,413 @@ main:   stp     fp, lr, [sp, alloc]!
     });
     await waitFor(() => expect(view.result.current.stopReason).toBe("reached line 21"));
     expect(BigInt(view.result.current.registers[19])).toBe(41n);
+  });
+});
+
+// Adds up the numbers it reads until the input ends: w19 holds the sum, w20
+// how many there were.
+const ADD_UP = `// Adds up the numbers it reads.
+define(fp, x29)
+define(lr, x30)
+
+n_s = 16
+alloc = -(16 + 16) & -16
+dealloc = -alloc
+
+        .data
+fmt_in: .string "%d"
+fmt_out: .string "sum = %d\\n"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, alloc]!
+        mov     fp, sp
+        mov     w19, 0
+        mov     w20, 0
+next:   ldr     x0, =fmt_in
+        add     x1, fp, n_s
+        bl      scanf
+        cmp     w0, 1
+        b.ne    done
+        ldr     w9, [fp, n_s]
+        add     w19, w19, w9
+        add     w20, w20, 1
+        b       next
+done:   ldr     x0, =fmt_out
+        mov     w1, w19
+        bl      printf
+        mov     w0, 0
+        ldp     fp, lr, [sp], dealloc
+        ret
+`;
+
+describe("input typed faster than a slow computer runs the program", () => {
+  async function waiting(eachRender?: Parameters<typeof stoppedAt>[2]) {
+    const view = await stoppedAt(ADD_UP, 19, eachRender);
+    act(() => void view.result.current.run());
+    await waitFor(() => expect(view.result.current.isRunning).toBe(false));
+    expect(view.result.current.blocked).toBe(true);
+    slow.ms = 20;
+    return view;
+  }
+  const send = (view: Hub, line: string) => {
+    view.result.current.pushStdin(line, true);
+    view.result.current.resumeAfterInput();
+  };
+
+  it("reads every line, and the end of the input behind them", async () => {
+    const view = await waiting();
+    for (const line of ["20\n", "7\n", "15\n"]) {
+      act(() => send(view, line));
+      await act(() => new Promise((done) => setTimeout(done, 5)));
+    }
+    act(() => {
+      view.result.current.closeStdin();
+      view.result.current.resumeAfterInput();
+    });
+    await waitFor(() => expect(view.result.current.isHalted).toBe(true));
+    expect(view.result.current.stdout).toContain("sum = 42\n");
+  });
+
+  it("waits or runs at every moment, on the page's own thread too", async () => {
+    const seen: string[] = [];
+    const view = await waiting((hub) => seen.push(hub.isRunning ? "runs" : hub.blocked ? "waits" : "neither"));
+    slow.ms = 0;
+    seen.length = 0;
+    for (const line of ["20\n", "7\n", "15\n"]) {
+      act(() => send(view, line));
+      await act(() => new Promise((done) => setTimeout(done, 5)));
+      expect(view.result.current.blocked).toBe(true);
+    }
+    expect(BigInt(view.result.current.registers[19])).toBe(42n);
+    expect(new Set(seen)).toEqual(new Set(["runs", "waits"]));
+  });
+
+  it("steps back after it, and leaves a step that reaches the read there", async () => {
+    const view = await waiting();
+    act(() => {
+      send(view, "20\n");
+    });
+    await act(() => new Promise((done) => setTimeout(done, 5)));
+    act(() => {
+      send(view, "22\n");
+    });
+    const read = () => BigInt(view.result.current.registers[20]);
+    await waitFor(() => expect(read()).toBe(2n));
+    await waitFor(() => expect(view.result.current.isRunning).toBe(false));
+    expect(view.result.current.blocked).toBe(true);
+    const steps = view.result.current.stepCount;
+
+    act(() => view.result.current.stepBack());
+    await waitFor(() => expect(view.result.current.stepCount).toBe(steps - 1));
+    act(() => view.result.current.step());
+    await waitFor(() => expect(view.result.current.stepCount).toBe(steps));
+    act(() => send(view, "1\n"));
+    await act(() => new Promise((done) => setTimeout(done, 60)));
+    expect(view.result.current.isRunning).toBe(false);
+    expect(view.result.current.stepCount).toBe(steps);
+    expect(read()).toBe(2n);
+  });
+});
+
+// Prints the clock, then sleeps 40 ms, for ever.
+const DRAWS = `// Draws a frame every 40 ms.
+define(fp, x29)
+define(lr, x30)
+
+        .data
+fmt:    .string "frame at %ld.%09ld\\n"
+        .balign 8
+nap:    .dword  0, 40000000
+now:    .dword  0, 0
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+frame:  mov     x0, 1
+        ldr     x1, =now
+        mov     x8, 113                     // clock_gettime
+        svc     0
+        ldr     x0, =fmt
+        ldr     x9, =now
+        ldp     x1, x2, [x9]
+        bl      printf
+        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101                     // nanosleep
+        svc     0
+        b       frame
+`;
+
+// Asks for two numbers with one scanf.
+const TWO = `// Reads two numbers at once.
+define(fp, x29)
+define(lr, x30)
+
+        .data
+fmt:    .string "%d %d"
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -32]!
+        mov     fp, sp
+        ldr     x0, =fmt
+        add     x1, fp, 16
+        add     x2, fp, 20
+        bl      scanf
+        mov     w0, 0
+        ldp     fp, lr, [sp], 32
+        ret
+`;
+
+// Wipes a megabyte from a buffer of 64 bytes: memset dies at the end of its page.
+const WIPE_PAST = `// Wipes more than its buffer holds.
+define(fp, x29)
+define(lr, x30)
+
+        .bss
+buf:    .skip   64
+
+        .text
+        .balign 4
+        .global main
+main:   stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        ldr     x0, =buf
+        mov     w1, 65
+        mov     x2, 0x100000
+        bl      memset
+        ldp     fp, lr, [sp], 16
+        ret
+`;
+
+// wipe changes x19 and does not save it; main then loads through it.
+const LOSES_X19 = `// Loses a pointer to a call.
+        .text
+        .balign 4
+        .global main
+main:   mov     x19, sp
+        bl      wipe
+        ldr     x0, [x19]
+        ret
+wipe:   mov     x19, 0
+        ret
+`;
+
+const LATER = LOSES_X19.replace("ldr     x0, [x19]", "add     x9, x19, 8\n        mov     x0, 0\n        ldr     x0, [x0]");
+
+async function loaded() {
+  const view = renderHook(() => useEmulator());
+  await waitFor(() => expect(view.result.current.isLoaded).toBe(true));
+  return { view, machine: machines[machines.length - 1] };
+}
+
+describe("a restored bookmark", () => {
+  const seen = ({ view, machine }: Awaited<ReturnType<typeof loaded>>) => {
+    const hub = view.result.current;
+    const state = {
+      steps: hub.stepCount,
+      pc: hub.pc,
+      sp: hub.sp,
+      nzcv: hub.nzcv,
+      registers: hub.registers,
+      changed: [...hub.changedRegs],
+      written: hub.dirtyAddrs,
+      notes: hub.notes,
+      noted: hub.noteRows,
+      line: hub.currentLine,
+      call: hub.externalCall,
+      stdout: hub.stdout,
+      blocked: hub.blocked,
+      halted: hub.isHalted,
+      exitCode: hub.exitCode,
+      running: hub.isRunning,
+    };
+    let back = 0;
+    for (; machine.can_step_back(); back++) machine.step_back();
+    return { ...state, back };
+  };
+
+  it("tells the page how it goes at a pace, not at each of a thousand sleeps", async () => {
+    const backend = pickBackend();
+    await backend.init();
+    await backend.assemble(DRAWS, []);
+    let told = 0;
+    backend.onSnapshot(() => told++);
+    const { runResult } = await backend.runUntilBreak(20_000, { through: true });
+    expect(runResult.steps_executed).toBe(20_000);
+    expect(told).toBeLessThan(200);
+  });
+
+  it("leaves an ordinary run to tell the page of every chunk", async () => {
+    const backend = pickBackend();
+    await backend.init();
+    await backend.assemble("        .text\n        .global main\nmain:   b       main\n", []);
+    let told = 0;
+    backend.onSnapshot(() => told++);
+    await backend.runUntilBreak(100_000);
+    // Ten chunks of 10,000 steps, and the end.
+    expect(told).toBe(11);
+  });
+
+  // Each count is past the program's stop, or on the way there: 25 steps pass
+  // the breakpoint on STEPS' loop three times, READ_ADD waits at its scanf,
+  // which TWO is given one of its two numbers for, NULL_READ and WIPE_PAST die,
+  // the second after it has written, and DRAWS sleeps on the way.
+  it.each([
+    ["a program to its end", STEPS, [1, 2, 25, 1_000]],
+    ["one that waits for input", READ_ADD, [4, 7, 8, 1_000]],
+    ["one that is past its input", READ_ADD, [7, 8, 9, 10, 11, 1_000], "7 4\n"],
+    ["one that waits for half its input", TWO, [6, 9, 1_000], "7\n"],
+    ["one that dies", NULL_READ, [1, 2, 1_000]],
+    ["one that dies halfway through a write", WIPE_PAST, [8, 9, 1_000]],
+    ["one that dies by a register a call changed", LOSES_X19, [5, 6, 1_000]],
+    ["one that dies later than it read one", LATER, [5, 6, 1_000]],
+    ["one that sleeps and draws", DRAWS, [200, 1_500]],
+  ])("leaves of %s what as many single steps leave", async (_, source, counts, stdin = "") => {
+    for (const count of counts) {
+      const stepped = await loaded();
+      const hub = () => stepped.view.result.current;
+      await act(async () => {
+        await hub().assemble(source);
+        hub().pushStdin(stdin);
+      });
+      for (let i = 0; i < count && !hub().isHalted && !hub().blocked; i++) {
+        await act(async () => hub().step());
+      }
+
+      const restored = await loaded();
+      const loop = source.split("\n").findIndex((line) => line.startsWith("loop:")) + 1;
+      if (loop) act(() => restored.view.result.current.toggleBreakpoint(loop));
+      await act(async () => {
+        const verdict = await restored.view.result.current.restoreBookmark({ source, stdin, stepCount: count });
+        expect(verdict).toEqual({ success: true, stepped: hub().stepCount });
+      });
+      expect(restored.view.result.current.replayFrames.map((stop) => stop.stepCount)).toEqual([hub().stepCount]);
+      expect(seen(restored), `${count} steps`).toEqual(seen(stepped));
+    }
+  }, 60_000);
+
+  // READ_ADD waits before the bookmark's last steps, so the restore takes two
+  // steps back and makes them again. The line comes right before each of the four.
+  it.each([0, 1, 2, 3])("loses no line sent while its last steps are made again, at moment %i", async (at) => {
+    const { view, machine } = await loaded();
+    const hub = () => view.result.current;
+    let made = 0;
+    for (const name of ["step_back", "step"] as const) {
+      const take = machine[name].bind(machine);
+      machine[name] = () => {
+        if (made++ === at) hub().pushStdin("7\n");
+        return take();
+      };
+    }
+    await act(async () => void (await hub().restoreBookmark({ source: READ_ADD, stepCount: 1_000 })));
+    expect(made).toBe(4);
+    await act(async () => void (await hub().run()));
+    expect(hub()).toMatchObject({ isHalted: true, blocked: false });
+    expect(BigInt(hub().registers[19])).toBe(8n);
+  });
+});
+
+// Adds an x to log.txt, made if there is none: 13 steps to main's ret.
+const LOG = `        .text
+path:   .string "log.txt"
+mark:   .string "x"
+        .balign 4
+        .global main
+main:   mov     w0, -100
+        ldr     x1, =path
+        mov     w2, 02101
+        mov     w3, 0644
+        mov     x8, 56
+        svc     0
+        ldr     x1, =mark
+        mov     x2, 1
+        mov     x8, 64
+        svc     0
+        mov     w0, 0
+        ret
+`;
+
+describe("what a program writes at an older moment", () => {
+  /** Five runs of LOG on a page that keeps files as the full playground does, with `first` done after one step of the first. */
+  async function fiveRuns(first: (hub: ReturnType<typeof useEmulator>) => void = () => {}) {
+    const { view } = await loaded();
+    const hub = () => view.result.current;
+    const folder = new Map<string, Uint8Array>();
+    const refused: string[] = [];
+    let isOlder = false;
+    hub().keptFilesRef.current = {
+      ready: async () => {},
+      wrote: (files) => files.forEach(([name, data]) => (isOlder ? refused.push(name) : folder.set(name, data))),
+      refused: () => {},
+      older: () => void (isOlder = true),
+      ended: () => {},
+      cleared: () => {},
+    };
+    const putBack = () => {
+      isOlder = false;
+      hub().putFilesBack([...folder]);
+    };
+    const run = async () => {
+      await act(async () => {
+        await hub().assemble(LOG);
+        putBack();
+      });
+      if (folder.size === 0) {
+        await act(async () => hub().step());
+        await act(async () => first(hub()));
+      }
+      await act(async () => void (await hub().run()));
+    };
+    const text = (data?: Uint8Array) => new TextDecoder().decode(data);
+    for (let n = 0; n < 5; n++) await run();
+    const kept = () => text(folder.get("log.txt"));
+    expect(kept()).toBe("xxxxx");
+    return { hub, putBack, run, kept, refused, onMachine: async () => text(await hub().readVfsFile("log.txt")) };
+  }
+
+  it.each([0, 1, 9, 11, 1_000])("is not kept on the way to a bookmark %i steps in, nor after it until the next assemble", async (stepCount) => {
+    const { hub, putBack, run, kept, refused, onMachine } = await fiveRuns();
+    await act(async () => void (await hub().restoreBookmark({ source: LOG, stepCount }, putBack)));
+    // The replay finds the files a run finds.
+    expect(await onMachine()).toBe(stepCount > 10 ? "xxxxxx" : "xxxxx");
+    expect(kept()).toBe("xxxxx");
+    await act(async () => hub().step());
+    await act(async () => void (await hub().run()));
+    expect(await onMachine()).toBe("xxxxxx");
+    expect([kept(), new Set(refused)]).toEqual(["xxxxx", new Set(["log.txt"])]);
+    await run();
+    expect(kept()).toBe("xxxxxx");
+  });
+
+  it("is not kept after a save of an earlier run is loaded, until the next assemble", async () => {
+    const { hub, run, kept, refused, onMachine } = await fiveRuns((first) => first.saveState("early"));
+    await act(async () => hub().loadState("early"));
+    for (let n = 0; n < 9; n++) await act(async () => hub().step());
+    expect(await onMachine()).toBe("x");
+    // Made, then written to.
+    expect([kept(), refused]).toEqual(["xxxxx", ["log.txt", "log.txt"]]);
+    await act(async () => void (await hub().run()));
+    await run();
+    expect(kept()).toBe("xxxxxx");
+  });
+
+  it("cannot be written over by a copy the page held once the program has taken a step", async () => {
+    const { hub, onMachine } = await fiveRuns();
+    await act(async () => hub().putFilesBack([["log.txt", new Uint8Array()], ["other.txt", new Uint8Array()]]));
+    expect([await onMachine(), hub().vfsFiles]).toEqual(["xxxxx", ["log.txt"]]);
+  });
+
+  it("is kept after Back, which stays within the run", async () => {
+    const { hub, kept, refused } = await fiveRuns();
+    for (let n = 0; n < 4; n++) await act(async () => hub().stepBack());
+    expect(kept()).toBe("xxxxx");
+    await act(async () => void (await hub().run()));
+    expect([kept(), refused]).toEqual(["xxxxx", []]);
   });
 });

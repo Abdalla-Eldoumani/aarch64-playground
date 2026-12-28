@@ -20,6 +20,7 @@ const SIZES: Record<string, number> = {
   rate: 8,
   fmt: 4,
   tag: 2,
+  ones: 40,
   buffer: 256,
 };
 

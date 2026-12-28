@@ -180,10 +180,7 @@ main:
 	add	sp, sp, 2240
 	add	sp, sp, 77824
 	ret
+	.local	g.0
+	.comm	g.0,400000,8
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-g.0:
-	.skip 400000

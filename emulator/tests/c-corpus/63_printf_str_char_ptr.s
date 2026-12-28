@@ -1,5 +1,7 @@
 	.arch armv8-a
 	.text
+	.local	plain
+	.comm	plain,70000,8
 	.section .rodata
 	.align	3
 .LC0:
@@ -407,8 +409,3 @@ utf8.0:
 	.byte 195, 169, 116, 195, 169, 0
 	.section	.note.GNU-stack,"",@progbits
 
-
-	.bss
-	.balign 8
-plain:
-	.skip 70000

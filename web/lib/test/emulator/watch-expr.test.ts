@@ -266,6 +266,22 @@ describe("label element size", () => {
     expect(labelElementSize(source, "arr")).toEqual({ size: 4 });
   });
 
+  it("ignores a # line, and reads the size a .fill gives", () => {
+    expect(labelElementSize("arr:\n# .byte once\n .word 7\n", "arr")).toEqual({ size: 4 });
+    expect(labelElementSize("arr: .fill 10, 4, 1\n", "arr")).toEqual({ size: 4 });
+    expect(labelElementSize('arr: .string ".fill 10, 4"\n', "arr")).toHaveProperty("error");
+    // One operand means one byte each, as `.skip` does, which names no size.
+    expect(labelElementSize("arr: .fill 10\n", "arr")).toEqual({
+      error: "no .byte, .hword, .word or .dword after its label",
+    });
+  });
+
+  it("says of a .comm name, which has no label, that there is no such line", () => {
+    for (const line of [".comm arr, 40, 4", "\t.lcomm arr,40 // ten"]) {
+      expect(labelElementSize(`${line}\n`, "arr"), line).toEqual({ error: "no arr: line in the source" });
+    }
+  });
+
   it("reads through a second label that shares the address", () => {
     expect(labelElementSize("arr:\nfirst: .dword 1, 2\n", "arr")).toEqual({ size: 8 });
   });
@@ -296,7 +312,7 @@ describe("label element size", () => {
 
   it("refuses a label an m4 macro writes", () => {
     const source = "define(table, `$1: .word 0')\ntable(arr)\n";
-    expect(labelElementSize(source, "arr")).toEqual({ error: "its label is not in the source" });
+    expect(labelElementSize(source, "arr")).toEqual({ error: "no arr: line in the source" });
   });
 
   it("refuses a label with no size directive after it", () => {
@@ -312,7 +328,7 @@ describe("label element size", () => {
       error: "its label appears twice",
     });
     expect(labelElementSize("array: .word 1\n", "arr")).toEqual({
-      error: "its label is not in the source",
+      error: "no arr: line in the source",
     });
   });
 });
