@@ -211,6 +211,9 @@ const kept = (page) =>
       }),
   );
 
+/** Without its spaces: where the terminal's rows end is the terminal's to say. */
+const squeezed = (text) => text.replace(/\s/g, "");
+
 export default (check) => {
   /** Assembles and runs what is open, and waits for this many x. */
   const runs = async (page, where, n, print = "runs") => {
@@ -367,7 +370,7 @@ export default (check) => {
     for (const n of [2, 3]) await runs(page, where, n);
     await where.openState(page, "early");
     await where.shell(page, "mv log.txt old.txt");
-    await has(async () => (await where.shellText(page)).replace(/\n/g, ""), "mv: log.txt: this one is from the save or the bookmark, and the later one stays. Assemble first", "mv");
+    await has(async () => squeezed(await where.shellText(page)), squeezed("mv: log.txt: this one is from the save or the bookmark, and the later one stays. Assemble first"), "mv");
     await page.waitForTimeout(500);
     await is(() => kept(page), { "log.txt": "xxx" }, "the files in the browser's storage");
     await runs(page, where, 4);
@@ -445,6 +448,8 @@ export default (check) => {
 
   check("a program that gcc built from several files finds its files as Run's does, and gcc touches none", { ...NEW, open: { source: tally("both.txt") } }, async ({ page, where }) => {
     const parts = { "main.s": tally("both.txt").replace("bl      printf", "bl      say"), "say.s": SAY };
+    // One listener that stays: asked anew for each file, Firefox on Linux now and then brings no picker for the next.
+    page.on("filechooser", () => {});
     for (const [name, body] of Object.entries(parts)) {
       await where.uploadFile(page, { name, mimeType: "text/plain", buffer: Buffer.from(body) });
       await has(() => where.consoleText(page), name, "the upload in the console");
