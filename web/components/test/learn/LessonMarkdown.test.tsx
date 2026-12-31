@@ -104,7 +104,7 @@ describe("LessonMarkdown", () => {
       Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => client });
     };
     const fade = (root: HTMLElement) =>
-      root.querySelector("pre")?.parentElement?.querySelector('[aria-hidden="true"].bg-gradient-to-l');
+      root.querySelector("pre")?.parentElement?.querySelector('[aria-hidden="true"].bg-fade');
     try {
       widths(600, 300);
       const wide = render(<LessonMarkdown markdown={markdown} />);
@@ -126,10 +126,9 @@ describe("LessonMarkdown", () => {
     const { container } = render(
       <LessonMarkdown markdown="see [the stack](/learn/stack) and the `mov` instruction" />,
     );
-    const controls = [container.querySelector("a"), container.querySelector('[role="note"]')];
-    for (const control of controls) {
-      expect(control?.className).toContain("focus-visible:[box-shadow:var(--ring)]");
-    }
+    // A link takes the stylesheet's outline, so it only has to leave it alone.
+    expect(container.querySelector("a")?.className).toBe("link");
+    expect(container.querySelector('[role="note"]')?.className).toContain("focus-visible:[box-shadow:var(--ring)]");
   });
 
   it("makes a register a focusable hover definition that names its role", () => {
