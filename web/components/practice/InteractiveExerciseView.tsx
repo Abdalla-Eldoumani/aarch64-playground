@@ -17,7 +17,6 @@ import { readAnswer, saveAnswer } from "@/lib/playground/exercise-answers";
 import { typedAnswerIsRight } from "@/lib/content/theory-answers";
 import { typedBeforeHydration } from "@/lib/hooks/use-typed-before-hydration";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
-import { Kicker } from "@/components/ui/Kicker";
 import { QuizBlock } from "@/components/practice/QuizBlock";
 import { PredictionBlock } from "@/components/practice/PredictionBlock";
 import { BlanksBlock } from "@/components/practice/BlanksBlock";
@@ -186,16 +185,16 @@ export function InteractiveExerciseView({
   };
 
   return (
-    <article ref={sheet} className="mx-auto w-full max-w-3xl px-6 py-10 sm:py-12">
+    <article ref={sheet} className="sheet page [&>*]:max-w-3xl">
       <div className="flex flex-col gap-5">
-        <Kicker number={sheetNumber} title="exercise" />
-        <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text-primary)] sm:text-4xl">
+        <p className="text-body font-medium text-soft">Exercise {sheetNumber}</p>
+        <h1 className="font-book text-title">
           {exercise.title}
         </h1>
         <LessonMarkdown markdown={exercise.prompt} />
         <p
           role="status"
-          className="font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)]"
+          className="text-label text-soft"
         >
           {draft.graded.length} of {total} correct
         </p>
@@ -245,9 +244,9 @@ export function InteractiveExerciseView({
                 : "smooth",
             })
           }
-          className="touch-target font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)] underline-offset-4 hover:text-[var(--text-primary)] hover:underline focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="button button-quiet"
         >
-          back to top
+          Back to top
         </button>
       </p>
     </article>
