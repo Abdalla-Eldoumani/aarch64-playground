@@ -32,18 +32,18 @@ export function OfflineBadge() {
 
   const savedAt = snapshot?.status.savedAt;
   // No answer from a worker: nothing is known to be saved.
-  let message = "offline: other pages will load once you reconnect";
+  let message = "Offline: other pages will load once you reconnect";
   if (savedAt) {
-    message = `offline: every page is saved on this device (saved ${formatSavedDate(savedAt)})`;
+    message = `Offline: every page is saved on this device (saved ${formatSavedDate(savedAt)})`;
   } else if (snapshot) {
     // Two lines at most on a 320px phone, so the badge stays a status line.
-    message = "offline: the playground works; other pages open only if saved or visited";
+    message = "Offline: the playground works; other pages open only if saved or visited";
   }
   return (
     <div
       role="status"
       aria-live="polite"
-      className="px-3 py-1 text-[12px] text-center bg-[var(--bg-sunken)] border-b border-[var(--border)] text-[var(--text-secondary)]"
+      className="bg-btn px-3 py-1 text-center text-label text-btn-ink"
     >
       {message}
     </div>
