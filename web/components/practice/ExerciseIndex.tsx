@@ -67,13 +67,13 @@ function subscribeSolvedSnapshot(callback: () => void): () => void {
 const DIFFICULTY_RANK: Record<string, number> = { intro: 0, core: 1, challenge: 2 };
 
 const ROW_CLASS =
-  "group grid min-h-[52px] grid-cols-[3.5rem_1fr] items-baseline gap-x-4 px-4 py-3 outline-none hover:bg-[var(--bg-raised)] focus-visible:[box-shadow:var(--ring)]";
+  "group grid min-h-[52px] grid-cols-[3.5rem_1fr] items-baseline gap-x-4 px-4 py-3 outline-none hover:bg-hover focus-visible:[box-shadow:var(--ring)]";
 const CHIP_CLASS =
   "inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-[var(--text-secondary)] outline-none [font:var(--type-small)] hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
 const JUMP_CLASS =
-  "touch-target inline-flex min-h-[24px] items-center rounded-[var(--radius-control)] text-[var(--cyan)] outline-none [font:var(--type-small)] underline-offset-2 hover:underline focus-visible:[box-shadow:var(--ring)] lg:hidden";
+  "touch-target mr-6 inline-flex min-h-[24px] items-center rounded-[var(--radius-control)] text-[var(--cyan)] outline-none [font:var(--type-small)] underline underline-offset-4 focus-visible:[box-shadow:var(--ring)] lg:hidden";
 const META_CLASS = "font-mono text-[12px] text-[var(--text-tertiary)]";
-const CAPTION_CLASS = "font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)]";
+const CAPTION_CLASS = "text-label font-semibold text-soft";
 
 /** A quiet placeholder card, reused for the no-exercises and no-match states. */
 function EmptyCard({ message }: { message: string }): JSX.Element {
@@ -304,8 +304,8 @@ function SideColumn({
           {groups.map((group) => (
             <li key={group.topic ?? "untagged"}>
               <h3 className={`${CAPTION_CLASS} bg-[var(--bg-sunken)] px-4 py-2`}>
-                {group.topic ? topicLabel(group.topic) : "other"}
-                <span className="ml-2 normal-case tracking-normal">· {group.rows.length}</span>
+                {group.topic ? topicLabel(group.topic) : "Other"}{" "}
+                <span className="ml-1 font-normal">{group.rows.length}</span>
               </h3>
               <ul className="divide-y divide-[var(--border)]">
                 {group.rows.map((row) => (
