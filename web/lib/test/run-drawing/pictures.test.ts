@@ -19,7 +19,7 @@ const looping = (count: number) => Array.from({ length: count }, (_, i) => 4 + (
 const RUNS: Record<string, DrawnRun> = {
   "one step": madeRun([3], { labels: ["12"], prints: [0] }),
   "a few steps": madeRun([3, 4, 5, 5, 9, 2], { labels: LABELS.slice(1), prints: [2] }),
-  // 5 characters at 306px: the ring has no room by a fraction of a pixel.
+  // 5 characters at 300px: the ring has no room by a fraction of a pixel.
   "a newest value at the edge": madeRun(looping(16), { labels: ["3 < 6"] }),
   "one line": madeRun(Array(60).fill(6), { labels: LABELS }),
   "a run that fits": madeRun(wandering(87), { labels: LABELS, prints: [3, 40, 86] }),
@@ -30,7 +30,7 @@ const RUNS: Record<string, DrawnRun> = {
   "an end without a value": madeRun([3, 4, 5, 3, 4, 3], { labels: ["1", "2", "3", "4", "5", ""] }),
   "a fault": madeRun([3, 4, 5, 6], { labels: ["1", "2", "3", ""], isStopped: true }),
 };
-const WIDTHS = [180, 306, 333.5, 480, 657, 800, 1_017.25, 1_440];
+const WIDTHS = [180, 300, 333.5, 480, 657, 800, 1_017.25, 1_440];
 
 const draw = (run: DrawnRun | null, shown: Partial<Shown> = {}, sheet: Partial<Sheet> = {}, isForced = false) =>
   seenOn(
