@@ -126,7 +126,7 @@ export function ReplayScrubber({ frames, currentStep, onSeek }: ReplayScrubberPr
       <button
         type="button"
         onClick={togglePlay}
-        className="touch-target text-[var(--cyan)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--cyan)] rounded px-1"
+        className="touch-target text-[var(--cyan)] hover:text-[var(--text-primary)] rounded px-1"
         aria-label={playing ? "stop the replay" : "replay the saved steps"}
       >
         {playing ? "stop" : "replay"}
