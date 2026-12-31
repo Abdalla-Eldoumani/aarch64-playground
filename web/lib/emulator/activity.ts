@@ -42,6 +42,8 @@ const MOVES = {
   replace: toIdle,
   /** To another step of this run. What the machine shows there says the rest. */
   seek: toIdle,
+  /** There: a read has what the run had, and goes on with its input. */
+  lands: from(["asking"], "waiting"),
   restore: from(["idle"], "restoring"),
   // How the run came back.
   waits: from(["running"], "waiting"),
