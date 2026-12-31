@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { ScrollingPre } from "@/components/ui/ScrollingPre";
-import { KIND_CLASS, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
+import { drawnAs, KIND_CLASS, tokenizeLines, type Token } from "@/lib/asm/highlight-arm64";
 
 export interface CodeBlockProps {
   /** The source to render, read-only. */
@@ -58,7 +58,7 @@ export function CodeBlock({
               className={`block min-h-5 ${lineIndex === highlightLine ? "bg-hi text-hi-ink [&>span]:text-hi-ink" : ""}`}
             >
               {tokens.map((token, tokenIndex) => (
-                <span key={tokenIndex} className={KIND_CLASS[token.kind]}>
+                <span key={tokenIndex} className={KIND_CLASS[drawnAs(token)]}>
                   {token.text}
                 </span>
               ))}
