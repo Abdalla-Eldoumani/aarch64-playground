@@ -59,14 +59,13 @@ export function Tabs({
 
   return (
     <div className={className}>
-      {/* Four labeled 44px tabs outgrow a phone, so under sm they wrap to a
-          second row: a strip that scrolled within itself hid the last tab past
-          the edge with nothing to say it was there. overflow-x-auto stays as
-          the guard against a label too long for any row. */}
+      {/* Four labelled 44px tabs outgrow a phone, so they wrap to a second row:
+          a strip that scrolled within itself hid the last tab past the edge
+          with nothing to say it was there. */}
       <div
         role="tablist"
         aria-label={label}
-        className="flex overflow-x-auto max-sm:flex-wrap"
+        className="flex flex-wrap gap-0.5"
         onKeyDown={onKeyDown}
       >
         {items.map((item) => {
@@ -84,11 +83,7 @@ export function Tabs({
               aria-controls={`${uid}-panel`}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(item.value)}
-              className={`relative shrink-0 min-h-[44px] px-4 font-sans text-[14px] font-medium transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
-                selected
-                  ? "text-[var(--cyan)] border-b-2 border-[var(--cyan)]"
-                  : "text-[var(--text-secondary)] border-b-2 border-transparent hover:text-[var(--text-primary)]"
-              }`}
+              className="tab min-h-[40px] text-body"
             >
               {item.label}
             </button>
@@ -100,7 +95,6 @@ export function Tabs({
         id={`${uid}-panel`}
         aria-labelledby={`${uid}-tab-${active}`}
         tabIndex={0}
-        className="focus:outline-none focus-visible:[box-shadow:var(--ring)]"
       >
         {children}
       </div>
