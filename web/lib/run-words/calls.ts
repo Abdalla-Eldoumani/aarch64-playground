@@ -181,14 +181,20 @@ function scanned({ run, i }: Step, name: string): string {
     const at = Number(run.held(k + 1, i));
     const stored = memory.find(({ address, length }) => address <= at && at < address + length);
     if (!stored) break;
-    const place = run.addressName(k + 1, i) || `[x${k + 1}]`;
+    const place = run.addressName(k + 1, i) || run.bracketsOf(k + 1, i) || `[x${k + 1}]`;
     const [, , size = "", letter] = conversions[k] ?? [];
     // Without its format the call has stored something, and what it is stays unsaid.
     found.push(letter ? `${place} = ${scannedValue(stored.bytes.subarray(at - stored.address), letter, size)}` : place);
   }
-  if (found.length > 0) return `${name} reads your input${text === null ? " into" : ":"} ${found.join(", ")}`;
   const { value, text: count } = readingOf(run, W0, i + 1);
-  return `${name} finds ${value === -1n ? "no more input" : "nothing that fits"} and returns ${count}`;
+  if (found.length === 0) return `${name} finds ${value === -1n ? "no more input" : "nothing that fits"} and returns ${count}`;
+  // What it answers counts also those whose address is on the stack, past x7, and those the recording has no room for.
+  const all = Math.max(Number(value), found.length);
+  for (let most = found.length; ; most--) {
+    const more = most < all ? `, and ${all - most} more place${all - most === 1 ? "" : "s"}` : "";
+    const sentence = `${name} reads your input${text === null ? " into" : ":"} ${found.slice(0, most).join(", ")}${more}`;
+    if (sentence.length <= LONGEST_SENTENCE || most === 1) return sentence;
+  }
 }
 
 /** What a conversion stored, in the type its letter and size name. */
