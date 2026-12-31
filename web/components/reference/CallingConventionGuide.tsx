@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState, type JSX, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { Kicker } from "@/components/ui/Kicker";
 import { Button } from "@/components/ui/Button";
 import { CodeBlock } from "@/components/ui/CodeBlock";
 import { OnThisPage } from "@/components/ui/OnThisPage";
@@ -291,19 +290,15 @@ function WorkedExample({
   );
 }
 
-/** One numbered section: a hidden heading for assistive tech, the kicker for the eye. */
+/** One section under its heading. */
 function Section({ id, children }: { id: SectionId; children: ReactNode }): JSX.Element {
-  const index = SECTIONS.findIndex((section) => section.id === id);
-  const { title } = SECTIONS[index];
+  const title = SECTIONS.find((section) => section.id === id)?.title;
   const anchor = callingConventionFragment(id);
   return (
     <section id={anchor} aria-labelledby={`${anchor}-title`} className="mt-4 flex scroll-mt-24 flex-col gap-6">
-      <h2 id={`${anchor}-title`} className="sr-only">
+      <h2 id={`${anchor}-title`} className="font-book text-section">
         {title}
       </h2>
-      <div aria-hidden="true">
-        <Kicker number={sectionNumber(index)} title={title} />
-      </div>
       {children}
     </section>
   );
