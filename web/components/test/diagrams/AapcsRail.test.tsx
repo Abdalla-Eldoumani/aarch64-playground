@@ -30,7 +30,7 @@ describe("AapcsRail", () => {
     const rail = screen.getByRole("complementary", {
       name: "aapcs64 register file rail",
     });
-    expect(within(rail).getByRole("heading", { name: "Registers in a call (AAPCS64)" })).toBeTruthy();
+    expect(within(rail).getByRole("heading", { name: "Register file AAPCS64" })).toBeTruthy();
     const items = within(rail).getAllByRole("listitem");
     expect(items).toHaveLength(ROWS.length);
     for (const [range, note] of ROWS) {
