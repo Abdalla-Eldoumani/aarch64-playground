@@ -245,6 +245,11 @@ impl Cpu {
     /// intentionally so a student can checkpoint, re-assemble, then
     /// restore.
     pub fn save_state(&mut self, name: impl Into<String>) {
+        self.snapshots.save_named(name, self.saved());
+    }
+
+    /// The whole machine as a named save holds it, with the program it is at.
+    pub fn saved(&self) -> (SavedState, ProgramFacts) {
         let program = ProgramFacts {
             text_end: self.text_end,
             symbols: self.symbols.clone(),
@@ -252,12 +257,7 @@ impl Cpu {
             trampoline_names: self.trampoline_names.clone(),
             clobber_noted: self.clobber_noted,
         };
-        self.snapshots.save_named(name, self.saved(), program);
-    }
-
-    /// The whole state as a named save holds it.
-    pub fn saved(&self) -> SavedState {
-        SavedState {
+        let snap = SavedState {
             regs: self.regs.clone(),
             mem: self.mem.clone(),
             halted: self.halted,
@@ -280,21 +280,21 @@ impl Cpu {
             frames: self.frames.clone(),
             last_program_pc: self.last_program_pc,
             call: Some(self.last_call.clone()),
-        }
+        };
+        (snap, program)
     }
 
-    /// Take the program back to `start`, its state as it was loaded, with the
-    /// budgets, the notes and the console of a run that has not begun. A named
-    /// restore keeps the budgets spent (`load_state`), and a page that goes to a
-    /// step by running there again and again would spend them.
-    pub fn rewind(&mut self, start: &SavedState) {
+    /// Take on `start`, a program as its load left it, whatever program was here,
+    /// with the budgets, the notes and the console of a run that has not begun. A
+    /// named restore keeps the budgets spent (`load_state`), and a page that goes to
+    /// a step by running there again and again would spend them.
+    pub fn rewind(&mut self, start: &(SavedState, ProgramFacts)) {
         self.restore_saved(start.clone());
         self.steps_total = 0;
         self.output_total = 0;
         self.refund_steps_total = 0;
         self.refund_output_total = 0;
         self.clobber_notes.clear();
-        self.clobber_noted = 0;
         self.clear_console();
     }
 
@@ -357,22 +357,14 @@ impl Cpu {
     /// Restore a previously saved state by name. Returns `true` when a
     /// save existed and was applied.
     pub fn load_state(&mut self, name: &str) -> bool {
-        let Some((snap, program)) = self.snapshots.load_named(name) else {
+        let Some(saved) = self.snapshots.load_named(name) else {
             return false;
         };
-        self.restore_saved(snap);
-        // Another program may have been loaded since the save.
-        ProgramFacts {
-            text_end: self.text_end,
-            symbols: self.symbols,
-            trampoline_base: self.trampoline_base,
-            trampoline_names: self.trampoline_names,
-            clobber_noted: self.clobber_noted,
-        } = program;
+        self.restore_saved(saved);
         true
     }
 
-    fn restore_saved(&mut self, snap: SavedState) {
+    fn restore_saved(&mut self, (snap, program): (SavedState, ProgramFacts)) {
         (self.regs, self.mem, self.heap, self.frames, self.vfs) = self.restore_from(snap);
         // The ring still holds frames recorded AFTER this save was taken,
         // so every one of them lies in the restored machine's future:
@@ -385,6 +377,14 @@ impl Cpu {
         // step budget stays deliberately (see MAX_TOTAL_STEPS): clearing it
         // here would let a save/restore loop hop past the runaway wall.
         self.abort_message = None;
+        // Another program may have been loaded since the save.
+        ProgramFacts {
+            text_end: self.text_end,
+            symbols: self.symbols,
+            trampoline_base: self.trampoline_base,
+            trampoline_names: self.trampoline_names,
+            clobber_noted: self.clobber_noted,
+        } = program;
     }
 
     /// Delete a named save. Returns `true` when a save existed.

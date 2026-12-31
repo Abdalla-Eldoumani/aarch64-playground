@@ -298,7 +298,7 @@ pub struct Emulator {
     frame_layout: frames::layout::FrameLayout,
     /// The program as its load left it, and the recording being made since the
     /// last `rewind`. Its pages are the machine's own until one is written.
-    start: Option<snapshot::SavedState>,
+    start: Option<(snapshot::SavedState, snapshot::ProgramFacts)>,
     recorder: record::Recorder,
 }
 
@@ -991,10 +991,9 @@ impl Emulator {
         self.frame_layout.names.clone()
     }
 
-    /// Hold the program `other` holds without assembling it again, which takes
-    /// a third of a second for the largest the site ships. A `rewind` comes next.
+    /// Hold the program `other` loaded last without assembling it again, which
+    /// takes a third of a second for the largest the site ships. A `rewind` comes next.
     pub fn follow(&mut self, other: &Emulator) {
-        self.cpu.hold_program_of(&other.cpu);
         self.line_map = other.line_map.clone();
         self.start = other.start.clone();
     }

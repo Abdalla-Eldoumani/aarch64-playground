@@ -216,8 +216,8 @@ impl SnapshotRing {
         // stash a checkpoint, reassemble, then restore it.
     }
 
-    pub fn save_named(&mut self, name: impl Into<String>, snap: SavedState, program: ProgramFacts) {
-        self.named.insert(name.into(), (snap, program));
+    pub fn save_named(&mut self, name: impl Into<String>, saved: (SavedState, ProgramFacts)) {
+        self.named.insert(name.into(), saved);
     }
 
     /// Give `other` this ring's named saves and take the ones it has.
