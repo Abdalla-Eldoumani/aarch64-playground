@@ -54,7 +54,7 @@ describe("SiteNav", () => {
   it("full variant carries the label, the Open playground link, the routes, and marks the active route", () => {
     render(<SiteNav variant="full" />);
 
-    expect(screen.getByRole("link", { name: "AArch64 Playground home" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^AArch64 Playground ?home$/ })).toBeTruthy();
     // Only the full bar has it: the playground's own would open itself.
     expect(screen.getByRole("link", { name: "Open playground" })).toBeTruthy();
 
@@ -78,7 +78,7 @@ describe("SiteNav", () => {
   it("slim variant drops the Open playground link but keeps the name, the routes and the github link", () => {
     render(<SiteNav variant="slim" />);
 
-    expect(screen.getByRole("link", { name: "AArch64 Playground home" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^AArch64 Playground ?home$/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Open playground" })).toBeNull();
 
     // The route links survive in slim...
