@@ -60,8 +60,8 @@ export function SavesPanel({
 
   return (
     <div className="p-3 text-xs flex flex-col h-full overflow-auto">
-      <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px] mb-2">
-        save states (this session)
+      <h2 className="text-soft text-label font-semibold mb-2">
+        Save states (this session)
       </h2>
       <form
         onSubmit={(e) => {
@@ -104,7 +104,7 @@ export function SavesPanel({
               <button
                 type="button"
                 onClick={() => onLoadState(name)}
-                className="touch-target text-[12px] text-[var(--cyan)] hover:underline"
+                className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
               >
                 load
               </button>
@@ -121,8 +121,8 @@ export function SavesPanel({
       </ul>
 
       <div className="flex items-center justify-between mb-2">
-        <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px]">
-          bookmarks (persistent)
+        <h2 className="text-soft text-label font-semibold">
+          Bookmarks (persistent)
         </h2>
         <div className="flex items-center gap-2">
           <button
@@ -136,14 +136,14 @@ export function SavesPanel({
                 toast.error("clipboard write failed");
               }
             }}
-            className="touch-target text-[12px] text-[var(--cyan)] hover:underline"
+            className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
           >
             export json
           </button>
           <button
             type="button"
             onClick={() => bookmarkImportRef.current?.click()}
-            className="touch-target text-[12px] text-[var(--cyan)] hover:underline"
+            className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
           >
             import json
           </button>
@@ -274,7 +274,7 @@ export function SavesPanel({
                     toast.error(`restore failed for ${s.name}`);
                   }
                 }}
-                className="touch-target text-[12px] text-[var(--cyan)] hover:underline"
+                className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
               >
                 load
               </button>
