@@ -7,7 +7,7 @@
 import { LANE_BYTES } from "@/lib/emulator/vector-lanes";
 import { FP, LR, registerOf, SP, widthOf, type Register } from "@/lib/run-words/program";
 import { addressOf } from "@/lib/run-words/math";
-import { bare, bytes, isBetween, made, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
+import { bare, bytes, isAnswer, isBetween, made, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
 import type { Access } from "@/lib/run-words/trace";
 import { character, integer, readingOf, type Reading } from "@/lib/run-words/values";
 
@@ -47,11 +47,20 @@ export const load: Pattern = (step) => {
   return { sentence: withMove(access, sentence), label };
 };
 
-/** `ldr x0, =fmt`, `ldr x0, =1000` and `ldr x0, limit`. */
-function loadOfName(step: Step): StepWords {
-  const label = step.run.labelMade(step.i);
+/** `ldr x0, =fmt`, `ldr x0, =1000`, and `ldr x0, limit`, which is two steps. */
+function loadOfName(step: Step): StepWords | null {
+  const { run, i } = step;
+  const label = run.labelMade(i);
+  if (run.takesAddress(i)) {
+    const [number] = run.written(i);
+    const { number: to, bits } = step.register(0)!;
+    const name = number === to && bits === 64 ? step.name(0) : `x${number}`;
+    return { sentence: `${name} = the address of ${step.name(1)}, which the next step loads from`, label: step.name(1) };
+  }
   if (label) return addressOf(step, label.name!);
   const name = step.name(1).replace(/^=\s*/, "");
+  const value = name === step.name(1) ? null : run.text.constant(name);
+  if (value !== null && !isAnswer(step, value)) return null;
   return made(step, /^-?\d/.test(name) ? "" : name);
 }
 
@@ -88,9 +97,9 @@ export const pair: Pattern = (step) => {
   return { sentence: withMove(access, said.join(" and ")), label: values.map(({ label }) => label).join(", ") };
 };
 
-/** Where the second register of a pair goes: `nums[1]`, `save_s + 8`, or brackets with the next offset. */
+/** Where the second register of a pair goes: `nums[1]`, `copy_s + 8`, or brackets with the next offset. */
 function secondPlace({ run, i }: Step, access: Access, width: number): string {
-  if (access.slot) return `${access.slot} + ${width}`;
+  if (access.slot) return run.slotPart(access.slot, width, i);
   if (access.field) return `[${access.baseName}, ${access.field} + ${width}]`;
   if (access.address === null) return "the next one";
   const address = access.address + width;

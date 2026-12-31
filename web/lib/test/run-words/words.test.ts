@@ -2,7 +2,8 @@
 // gets, when a comparison is a reason, and the steps no plain sentence fits.
 import { describe, expect, it } from "vitest";
 import { runOf } from "@/lib/test/run-words/helpers/run-of";
-import { LONGEST_SENTENCE } from "@/lib/run-words/words";
+import { registerGroups } from "@/lib/run-words/registers";
+import { LONGEST_SENTENCE, stepWords } from "@/lib/run-words/words";
 
 const FRAME = `define(fp, x29)
 define(lr, x30)
@@ -60,6 +61,38 @@ other:  mov n_r, 2
   });
 });
 
+describe("an operand that is", () => {
+  it("a .req name is a register too where a define() is given twice", async () => {
+    const source = program("        mov c_r, SIZE // one\n        add c_r, c_r, 4 // two\ndefine(n_r, w20)\n        mov n_r, 5", {
+      head: "SIZE = 12\ndefine(n_r, w19)\nc_r .req w21\n",
+    });
+    expect(await said(source, "// one")).toEqual(["c_r = SIZE = 12"]);
+    expect(await said(source, "// two")).toEqual(["c_r = 12 + 4 = 16"]);
+  });
+
+  it("an m4 call is what the machine made of it, never 0", async () => {
+    const source = program(`        mov reg(9), 5 // number
+        add reg(9), reg(9), 1 // sum
+        ldr reg(10), =spare // address
+        cmp reg(9), 6 // flags
+        str reg(9), [reg(10)] // store
+        ldr reg(12), [reg(10)] // load
+        csel reg(11), x9, x10, eq // choice
+        scvtf freg(1), w9 // float
+        adrp x9, spare
+        add reg(9), x9, :lo12:spare // low`, { head: "define(`reg', `x$1')\ndefine(`freg', `d$1')\n" });
+    expect(await said(source, "// number")).toEqual(["x9 = 5"]);
+    expect(await said(source, "// sum")).toEqual(["x9 = 6"]);
+    expect(await said(source, "// address")).toEqual(["x10 = the address of spare"]);
+    expect(await said(source, "// flags")).toEqual(["sets the flags"]);
+    expect((await said(source, "// store"))[0]).toMatch(/^writes 8 bytes at 0x[\da-f]+$/);
+    expect(await said(source, "// load")).toEqual(["x12 = 6"]);
+    expect(await said(source, "// choice")).toEqual(["x11 = 6"]);
+    expect((await said(source, "// float"))[0]).toMatch(/^v1 = /);
+    expect(await said(source, "// low")).toEqual(["x9 = the address of spare"]);
+  });
+});
+
 describe("two names for one register", () => {
   const head = "define(n_r, w19)\ndefine(sum_r, w19)\n";
   const after = "add_up: add sum_r, w0, 1 // n_r and one\n        mov w0, sum_r\n        ret\nboth:   mov n_r, 1\n        mov sum_r, 2\n        ret";
@@ -98,6 +131,228 @@ describe("a sum", () => {
   it("takes from a shift's register only the bits the machine takes", async () => {
     const source = program("        mov w9, 5\n        mov w10, 33\n        lsl w11, w9, w10 // left");
     expect(await said(source, "// left")).toEqual(["w11 = 5 shifted left by 33, which counts as 1, = 10"]);
+  });
+});
+
+describe("a load that has a name and no =", () => {
+  const data = "n:      .word 7, 8\n        .balign 8\nhalf:   .double 2.5\nat:     .dword half";
+  const body = "        ldr w9, n\n        ldrsw x10, n\n        ldr d0, half\n        ldr x11, at\n        ldr w12, n + 4";
+
+  it("is two steps: the address of the name, and then the value there", async () => {
+    const { said: all } = await runOf(program(body, { data }));
+    expect(all.slice(2, 12).map(({ sentence, label }) => [sentence, label])).toEqual([
+      ["x9 = the address of n, which the next step loads from", "n"],
+      ["w9 = n = 7", "7"],
+      ["x10 = the address of n, which the next step loads from", "n"],
+      ["x10 = n = 7", "7"],
+      ["x16 = the address of half, which the next step loads from", "half"],
+      ["d0 = half = 2.5", "2.5"],
+      ["x11 = the address of at, which the next step loads from", "at"],
+      ["x11 = at = the address of half", "half"],
+      ["x12 = the address of n + 4, which the next step loads from", "n + 4"],
+      ["w12 = n + 4 = 8", "8"],
+    ]);
+  });
+
+  it("is one step where the machine takes one", async () => {
+    const { said: all } = await runOf(program("        ldr x9, =n\n        ldr x10, =0x123456789\n        adr x11, main", { data }));
+    expect(all.slice(2, 5).map(({ sentence }) => sentence)).toEqual(["x9 = the address of n", "x10 = 4886718345", "x11 = the address of main"]);
+  });
+});
+
+describe("a float instruction", () => {
+  const data = "n:      .dword 15\nx:      .double 2.5\nk:      .word 15\ntiny:   .double 5e-324";
+
+  it("says the bits it read, also those of a whole number that nothing has converted", async () => {
+    const body = `        ldr x9, =n
+        ldr d0, [x9] // load
+        ldr d1, [x9, 8]
+        fadd d2, d0, d1 // add
+        fmul d3, d0, d1 // times
+        fneg d4, d0 // minus
+        fmadd d5, d0, d1, d1 // both
+        fcvtzs w1, d0 // whole
+        fcvt s6, d0 // short
+        bl show // call
+        ldr x9, =n
+        ldr d0, [x9]
+        ldr d1, [x9, 8]
+        fcmp d0, d1 // compare
+        b.lt 1f // less
+        nop
+1:      fcsel d7, d0, d1, lt // choose
+        ldr s8, [x9, 16]
+        fadd s9, s8, s8 // small
+        scvtf d0, d0 // now
+        fadd d2, d0, d1 // right`;
+    const source = program(body, { data, after: "show:   fmov d1, d0\n        ret" });
+    expect(await said(source, "// load")).toEqual(["d0 = n = 15"]);
+    expect(await said(source, "// add")).toEqual(["d2 = 7.4e\u2212323 + 2.5 = 2.5"]);
+    expect(await said(source, "// times")).toEqual(["d3 = 7.4e\u2212323 \u00d7 2.5 = 1.9e\u2212322"]);
+    expect(await said(source, "// minus")).toEqual(["d4 = \u2212(7.4e\u2212323) = \u22127.4e\u2212323"]);
+    expect(await said(source, "// both")).toEqual(["d5 = 2.5 + 7.4e\u2212323 \u00d7 2.5 = 2.5"]);
+    expect(await said(source, "// whole")).toEqual(["w1 = 7.4e\u2212323 without its fraction = 0"]);
+    expect(await said(source, "// short")).toEqual(["s6 = d0 in 32 bits = 0"]);
+    expect((await said(source, "// call"))[0]).toMatch(/^calls show with d0 = 7.4e\u2212323; /);
+    expect(await said(source, "// compare")).toEqual(["d0 is 7.4e\u2212323: less than 2.5"]);
+    expect(await said(source, "// less")).toEqual([expect.stringMatching(/^7.4e\u2212323 < 2.5, so it jumps to line \d+$/)]);
+    expect(await said(source, "// choose")).toEqual(["d7 = d0, because 7.4e\u2212323 < 2.5, = 7.4e\u2212323"]);
+    expect(await said(source, "// small")).toEqual(["s9 = 2.10195e\u221244 + 2.10195e\u221244 = 4.2039e\u221244"]);
+    expect(await said(source, "// now")).toEqual(["d0 = d0 as a float = 15"]);
+    expect(await said(source, "// right")).toEqual(["d2 = 15 + 2.5 = 17.5"]);
+  });
+
+  it("is loaded as the float its directive says, however small", async () => {
+    expect(await said(program("        ldr x9, =tiny\n        ldr d0, [x9] // load", { data }), "// load")).toEqual(["d0 = tiny = 5e\u2212324"]);
+  });
+
+  it("rounds once where it multiplies and adds", async () => {
+    const source = program("        ldr x9, =tenth\n        ldp d1, d2, [x9]\n        fmadd d0, d1, d1, d2 // rest", { data: "        .balign 8\ntenth:  .double 0.1, -0.01" });
+    expect((await said(source, "// rest"))[0]).toMatch(/^d0 = \u22120.01 \+ 0.1 \u00d7 0.1 \u2248 /);
+  });
+
+  it("rounds a tie to the even number, and reads w9 as its first letter says", async () => {
+    const source = program("        fmov d1, 1.5\n        fmov d2, 2.5\n        fcvtns w0, d1 // up\n        fcvtns w1, d2 // down\n        mov w9, -1\n        ucvtf d3, w9 // unsigned\n        scvtf d4, w9 // signed");
+    expect(await said(source, "// up")).toEqual(["w0 = 1.5 rounded to the nearest, a tie to even = 2"]);
+    expect(await said(source, "// down")).toEqual(["w1 = 2.5 rounded to the nearest, a tie to even = 2"]);
+    expect(await said(source, "// unsigned")).toEqual(["d3 = w9 as a float \u2248 4294970000"]);
+    expect(await said(source, "// signed")).toEqual(["d4 = w9 as a float = \u22121"]);
+  });
+
+  it("shows every digit of numbers that six of make a wrong sum", async () => {
+    const source = program("        ldr x9, =near\n        ldp d1, d2, [x9]\n        fsub d0, d1, d2 // less", { data: "        .balign 8\nnear:   .double 1000000.5, 1000000.25" });
+    expect(await said(source, "// less")).toEqual(["d0 = 1000000.5 \u2212 1000000.25 = 0.25"]);
+  });
+
+  it("shows every digit of a number that six of round to another whole one", async () => {
+    const source = program("        ldr x9, =near\n        ldp d1, d2, [x9]\n        fcvtzs w0, d1 // under\n        fcvtzs w1, d2 // over", { data: "        .balign 8\nnear:   .double 2.99999999, 3.00000001" });
+    expect(await said(source, "// under")).toEqual(["w0 = 2.99999999 without its fraction = 2"]);
+    expect(await said(source, "// over")).toEqual(["w1 = about 3 without its fraction = 3"]);
+  });
+
+  it("is not said to give what its register has no room for", async () => {
+    const source = program(`        ldr x9, =far
+        ldp d1, d2, [x9]
+        fcvtzs w0, d1 // held
+        fcvtzu w1, d2 // big
+        fcvtzu w2, d1 // much
+        fmov d3, -1.5
+        fcvtzu w3, d3 // none
+        fsub d4, d1, d1
+        fdiv d4, d4, d4
+        fcvtzs w4, d4 // nan
+        fcvtms w5, d3 // down
+        fcvtps w6, d3 // up
+        ldr d5, [x9, 16]
+        fcvtzu w7, d5 // under
+        fcvtzs w8, d5 // least`, { data: "        .balign 8\nfar:    .double 1e300, 3e9, -4294967296" });
+    expect(await said(source, "// held")).toEqual(["w0 = 2147483647"]);
+    expect(await said(source, "// big")).toEqual(["w1 = 3000000000 without its fraction = 3000000000"]);
+    expect(await said(source, "// much")).toEqual(["w2 = 4294967295"]);
+    // As far below 0 as the register has numbers, so the low bits of both are 0.
+    expect(await said(source, "// under")).toEqual(["w7 = 0"]);
+    expect(await said(source, "// least")).toEqual(["w8 = \u22122147483648"]);
+    expect(await said(source, "// none")).toEqual(["w3 = 0"]);
+    expect(await said(source, "// nan")).toEqual(["w4 = 0"]);
+    expect(await said(source, "// down")).toEqual(["w5 = \u22121.5 rounded down = \u22122"]);
+    expect(await said(source, "// up")).toEqual(["w6 = \u22121.5 rounded up = \u22121"]);
+  });
+});
+
+/** The words of a run whose registers (`values`, by step) or flags the machine is made to have had other ones for. */
+async function changed(source: string, mark: string, change: (run: Awaited<ReturnType<typeof runOf>>["run"], i: number) => void) {
+  const { run } = await runOf(source);
+  const line = source.split("\n").findIndex((each) => each.includes(mark)) + 1;
+  const i = run.recording.lines.indexOf(line);
+  change(run, i);
+  return stepWords(run, i).sentence;
+}
+
+describe("what a sentence works out", () => {
+  // One bit of what the step wrote is turned round, so no true sum gives it.
+  const otherAnswer = (body: string, more = {}) =>
+    changed(program(`${body} // here`, more), "// here", ({ recording: { values, ends } }, i) => {
+      values[(ends.registers[i] - 1) * 4 + 2] ^= 1n << 20n;
+    });
+  it.each<[string, { data: string }?]>([
+    ["mov w9, 6\n mov w10, 7\n add w0, w9, w10"],
+    ["mov w9, 6\n mov w10, 7\n mul w0, w9, w10"],
+    ["mov w9, 6\n mov w0, w9"],
+    ["mov w0, 6"],
+    ["mov w0, SIZE", { data: "SIZE = 12" }],
+    ["ldr x0, =SIZE", { data: "SIZE = 12" }],
+    ["mov w9, 6\n sxtw x0, w9"],
+    ["mov w0, 6\n movk w0, 1, lsl 16"],
+    ["mov w9, 6\n mov w0, 0\n bfi w0, w9, 18, 4"],
+    ["mov w9, 6\n rbit w0, w9"],
+    ["mov w9, 6\n rev w0, w9"],
+    ["mov w9, 6\n clz w0, w9"],
+    ["mov w9, 6\n mov w10, 7\n cmp w9, w10\n csel w0, w9, w10, lt"],
+    ["mov w9, 6\n mov w10, 7\n cmp w9, w10\n csinc w0, w9, w10, gt"],
+    ["mov w9, 6\n mov w10, 7\n cmp w9, w10\n cset w0, lt"],
+    ["fmov d1, 2.5\n fmov d2, 4.0\n fadd d0, d1, d2"],
+    ["fmov d1, 2.5\n fmov d2, 4.0\n fdiv d0, d1, d2"],
+    ["fmov s1, 2.5\n fmov s2, 4.0\n fmul s0, s1, s2"],
+    ["fmov d1, 2.5\n fneg d0, d1"],
+    ["fmov d1, 4.0\n fsqrt d0, d1"],
+    ["fmov d1, 2.5\n fmov d2, 4.0\n fmadd d0, d1, d2, d2"],
+    ["fmov d1, 2.5\n fcvtzs w0, d1"],
+    ["fmov d1, 2.5\n fcvt s0, d1"],
+    ["fmov d1, 2.5\n fmov x0, d1"],
+    ["fmov d1, 2.5\n fmov d0, d1"],
+    ["mov w9, 6\n scvtf d0, w9"],
+    ["ldr x9, =four\n ld1 {v1.4s}, [x9]\n addv s0, v1.4s", { data: "four:   .word 1, 2, 3, 4" }],
+    ["ldr x9, =four\n ld1 {v1.4s}, [x9]\n smaxv s0, v1.4s", { data: "four:   .word 1, 2, 3, 4" }],
+  ])("is left out when it does not give the register: %s", async (body, more) => {
+    expect(await otherAnswer(body, more)).toMatch(/^(?:x|w|d|s|v)0 (?:=|\u2248) \S+$/);
+  });
+
+  it.each([
+    ["mov w9, 6\n cmp w9, 7"],
+    ["mov w9, 6\n cmn w9, 7"],
+    ["mov w9, 6\n tst w9, 7"],
+    ["mov w9, 6\n cmp w9, 6\n ccmp w9, 7, 0, eq"],
+    ["mov w9, 6\n cmp w9, 6\n ccmp w9, 7, 1, ne"],
+    ["fmov d1, 2.5\n fcmp d1, 0.0"],
+    ["movi d1, 0\n fdiv d1, d1, d1\n fcmp d1, d1"],
+  ])("is left out when it does not give the flags: %s", async (body) => {
+    const [n, z] = [8, 4];
+    const source = program(`${body} // here`);
+    expect(await changed(source, "// here", () => {})).toMatch(/: |NaN|instead$/);
+    const words = await changed(source, "// here", ({ recording: { flags } }, i) => {
+      flags[i] ^= flags[i] & z ? z : n;
+    });
+    // The other flags may be the ones it found.
+    expect(words).toMatch(/^(?:sets the flags|changes nothing)$/);
+  });
+
+  it.each(["adds w10, w9, 1", "tst w9, 6"])("gives way to the flags as a reason when they say otherwise: %s", async (setter) => {
+    const source = program(`        mov w9, 6\n        ${setter} // here\n        b.lt out\n        nop\nout:`);
+    const { run } = await runOf(source);
+    const i = run.recording.lines.indexOf(source.split("\n").findIndex((each) => each.includes("// here")) + 1);
+    expect(stepWords(run, i + 1).sentence).toBe(`${setter.startsWith("adds") ? 7 : 6} < 0 is false, so it carries on`);
+    run.recording.flags[i] ^= 8;
+    expect(stepWords(run, i + 1).sentence).toBe("N differs from V, so it jumps to out");
+  });
+});
+
+describe("a second number that is changed before it is used", () => {
+  const sum = async (value: string, change: string) =>
+    (await said(program(`        mov x9, 100\n        mov w10, ${value}\n        add x11, x9, w10, ${change} // here`), "// here"))[0];
+
+  it("is said as it goes into the sum, with what it was multiplied by", async () => {
+    expect(await sum("-1", "uxtw 2")).toBe("x11 = 100 + 4294967295 (w10 read as unsigned) \u00d7 4 = 17179869280");
+    expect(await sum("-1", "uxtw")).toBe("x11 = 100 + 4294967295 (w10 read as unsigned) = 4294967395");
+    expect(await sum("-1", "sxtw 2")).toBe("x11 = 100 + (\u22121) \u00d7 4 = 96");
+    expect(await sum("0x1ff", "uxtb 2")).toBe("x11 = 100 + 255 (w10's low byte) \u00d7 4 = 1120");
+    expect(await sum("0x1fe", "sxtb 2")).toBe("x11 = 100 + (\u22122) (w10's low byte) \u00d7 4 = 92");
+    expect(await sum("3", "uxtb 2")).toBe("x11 = 100 + 3 \u00d7 4 = 112");
+  });
+
+  it("is said with it in a comparison too", async () => {
+    const source = program("        mov x9, 100\n        mov w10, 0x1ff\n        cmp x9, w10, uxtb 2 // byte\n        mov w10, 5\n        cmp x9, w10, sxtw 2 // word");
+    expect(await said(source, "// byte")).toEqual(["x9 is 100: less than 1020 (w10's low byte \u00d7 4)"]);
+    expect(await said(source, "// word")).toEqual(["x9 is 100: more than 20 (w10 \u00d7 4)"]);
   });
 });
 
@@ -180,6 +435,37 @@ describe("an address's name", () => {
     ]);
   });
 
+  it("has one way of saying a base's parts: by bytes where the run shows no row, there and in the function it goes to", async () => {
+    const source = program(`        ldr x9, =three // base
+        ldp x10, x11, [x9]
+        stp x10, x11, [fp, copy_s] // two
+        ldr x10, [x9, 16] // third
+        str x10, [fp, copy_s + 16]
+        add x0, fp, copy_s
+        bl last
+        add x9, fp, row_s
+        mov x10, 1
+        str w10, [x9, x10, lsl 2] // index
+        stp w10, w10, [fp, row_s] // pair`, {
+      head: "copy_s = 16\nrow_s = 40\n",
+      data: "        .balign 8\nthree:  .dword 100, 20, 3",
+      after: "last:   ldr x0, [x0, 16] // given\n        ret",
+    });
+    expect(await said(source, "// two")).toEqual(["copy_s = 100 and copy_s + 8 = 20"]);
+    expect(await said(source, "// third")).toEqual(["x10 = three + 16 = 3"]);
+    expect(await said(source, "// given")).toEqual(["x0 = main's copy_s + 16 = 3"]);
+    expect(await said(source, "// index")).toEqual(["row_s[1] = 1"]);
+    expect(await said(source, "// pair")).toEqual(["row_s = 1 and row_s[1] = 1"]);
+  });
+
+  it("is an element's in a slot that only the function it goes to walks along", async () => {
+    const source = program("        add x0, fp, row_s\n        mov w1, 1\n        bl walk", {
+      head: "row_s = 40\n",
+      after: "walk:   str w1, [x0, w1, sxtw 2]\n        str w1, [x0]\n        ldr w2, [x0] // first\n        ret",
+    });
+    expect(await said(source, "// first")).toEqual(["w2 = main's row_s[0] = 1"]);
+  });
+
   it("comes back with a pointer that was put away in the frame", async () => {
     const body = "        ldr x9, =nums\n        str x9, [fp, p_s] // away\n        mov x9, 0\n        ldr x10, [fp, p_s] // back\n        ldr w11, [x10, 8] // through";
     const source = program(body, { data, head: "p_s = 16\n" });
@@ -209,6 +495,29 @@ describe("an address's name", () => {
     expect(await said(source, "// number")).toEqual(["x9 = 0x600000 = 6291456"]);
     expect(await said(source, "// place")).toEqual(["x10 = fp + 48 = 0x7ffffff0"]);
     expect(await said(source, "// there")).toEqual(["[x10] = 6291456"]);
+  });
+
+  it("is the base's alone where the offset moves the base first, whatever name the offset has", async () => {
+    const source = program(`        mov x9, 5
+        str x9, [sp, SMALL]! // store
+        str x19, [sp, SMALL]! // save
+        stp x9, x9, [sp, SMALL]! // two
+        add sp, sp, 48`, { head: "SMALL = -16\n" });
+    expect(await said(source, "// store")).toEqual(["sp moves down 16 bytes, and [sp] = 5"]);
+    expect(await said(source, "// save")).toEqual(["sp moves down 16 bytes, and saves x19 in the frame"]);
+    expect(await said(source, "// two")).toEqual(["sp moves down 16 bytes, and [sp] = 5 and [sp, 8] = 5"]);
+  });
+
+  it("is the one on the line where m4 has a register under the same name", async () => {
+    const source = program("        ldr x9, =total // address\n        ldr w10, [x9] // value", { head: "define(total, w19)\n", data: "total:  .word 7" });
+    expect(await said(source, "// address")).toEqual(["x9 = the address of total"]);
+    expect(await said(source, "// value")).toEqual(["w10 = total = 7"]);
+  });
+
+  it("is in hex for what the C library keeps of its own", async () => {
+    const source = program("        ldr x9, =stdin\n        ldr x10, [x9] // stream\n        mov x11, x10 // copy");
+    expect(await said(source, "// stream")).toEqual([expect.stringMatching(/^x10 = stdin = 0xffff[\da-f]{4}$/)]);
+    expect(await said(source, "// copy")).toEqual([expect.stringMatching(/^x11 = x10 = 0xffff[\da-f]{4}$/)]);
   });
 
   it("is made by adrp and add as by ldr", async () => {
@@ -317,6 +626,25 @@ describe("a value", () => {
     expect(await said(source, "// shifted")).toEqual(["w12 = 4294967295 shifted right by 28 = 15"]);
   });
 
+  it("of a byte has its character, a space or later, also outside a string", async () => {
+    const source = program("        ldr x9, =odd\n        ldrb w10, [x9] // digit\n        ldrb w11, [x9, 1] // space\n        ldrb w12, [x9, 2] // small\n        ldr x9, =text\n        ldrb w13, [x9, 1] // line", {
+      data: 'odd:    .byte 48, 32, 10\ntext:   .string "7\\n"',
+    });
+    expect(await said(source, "// digit")).toEqual(["w10 = odd[0] = 48 '0'"]);
+    expect(await said(source, "// space")).toEqual(["w11 = odd[1] = 32 ' '"]);
+    expect(await said(source, "// small")).toEqual(["w12 = odd[2] = 10"]);
+    expect(await said(source, "// line")).toEqual(["w13 = text[1] = '\\n'"]);
+  });
+
+  it("in a d or s register is whole where its data is whole numbers of that size, and NaN where a compiler wrote it as two words", async () => {
+    const source = program("        ldr x9, =less\n        ldr d1, [x9] // less\n        ldr x9, =nan\n        ldr d2, [x9] // nan\n        ldr x9, =small\n        ldr s3, [x9] // small", {
+      data: "        .balign 8\nless:   .dword -5\nnan:    .word 0, 2146959360\nsmall:  .word -5",
+    });
+    expect((await said(source, "// less"))[0]).toMatch(/ = −5$/);
+    expect((await said(source, "// nan"))[0]).toMatch(/ = NaN$/);
+    expect((await said(source, "// small"))[0]).toMatch(/ = −5$/);
+  });
+
   it("is about right when a digit was cut off, and exact when none was", async () => {
     const data = "pi:     .double 3.14159265358979\nbig:    .double 1.0e300\nnone:   .double 0.0";
     const body = `        ldr x9, =pi
@@ -387,17 +715,19 @@ show:   stp fp, lr, [sp, -16]!
         mov w1, 2
         mov w2, 3
         bl sum3
+        mov w19, w0
         fmov d0, 5.0
         bl half
+        fmov d8, d0
         bl show`;
     const source = program(body, { after, data: 'text:   .string "x"' });
     const line = (text: string) => source.split("\n").findIndex((each) => each.includes(text)) + 1;
-    expect(await said(source, "bl sum3")).toEqual([`calls sum3 with w0 = 1, w1 = 2, w2 = 3; it will come back to line ${line("fmov d0, 5.0")}`]);
-    expect(await said(source, "bl half")).toEqual([`calls half with d0 = 5; it will come back to line ${line("bl show")}`]);
+    expect(await said(source, "bl sum3")).toEqual([`calls sum3 with w0 = 1, w1 = 2, w2 = 3; it will come back to line ${line("mov w19, w0")}`]);
+    expect(await said(source, "bl half")).toEqual([`calls half with d0 = 5; it will come back to line ${line("fmov d8, d0")}`]);
     expect(await said(source, "bl show")).toEqual([`calls show; it will come back to line ${line("bl show") + 1}`]);
     expect(await said(source, "ret")).toEqual([
-      `sum3 returns 6 to line ${line("fmov d0, 5.0")}`,
-      `half returns 2.5 to line ${line("bl show")}`,
+      `sum3 returns 6 to line ${line("mov w19, w0")}`,
+      `half returns 2.5 to line ${line("fmov d8, d0")}`,
       // What puts answered is not show's own answer.
       `show returns to line ${line("bl show") + 1}`,
       "main returns 0 and the program ends",
@@ -434,6 +764,82 @@ show:   stp fp, lr, [sp, -16]!
     });
     expect(await said(source, "// use")).toEqual(["add uses x9, which was lost in the call"]);
     expect(await said(source, "// answer")).toEqual(["w1 = w0 = 4"]);
+  });
+
+  it("leaves nothing in a copy of x9 either", async () => {
+    const source = program(`        ldr x0, =text
+        bl printf
+        mov x19, x9 // copy
+        cmp x19, 3 // compare
+        str x19, [fp, 16]
+        ldr x20, [fp, 16] // back
+        mov w21, w9
+        add w22, w21, 1 // half
+        fmov d1, d2 // float
+        fadd d3, d1, d1 // sum`, { data: 'text:   .string "four"' });
+    expect(await said(source, "// copy")).toEqual(["mov uses x9, which was lost in the call"]);
+    expect(await said(source, "// compare")).toEqual(["cmp uses x19, which holds what a call left"]);
+    expect(await said(source, "// back")).toEqual(["x20 = [fp, 16] = what a call left"]);
+    expect(await said(source, "// half")).toEqual(["add uses w21, which holds what a call left"]);
+    expect(await said(source, "// float")).toEqual(["fmov uses d2, which was lost in the call"]);
+    expect(await said(source, "// sum")).toEqual(["fadd uses d1, which holds what a call left"]);
+    const { run } = await runOf(source);
+    const rows = registerGroups(run, run.count - 1).flatMap((group) => group.rows);
+    expect([9, 19].map((n) => rows.find(({ register }) => register === n)?.value)).toEqual(["lost in the call", "what a call left"]);
+  });
+
+  it("gives an answer only when a line after it reads one", async () => {
+    const after = `five:   mov w0, 5
+        ret // five
+save:   mov w0, 45
+        ldr x9, =spare
+        str w0, [x9]
+        ret // save
+down:   stp fp, lr, [sp, -16]!
+        cbz w0, 1f
+        sub w0, w0, 1
+        bl down
+1:      ldp fp, lr, [sp], 16
+        ret // down
+hand:   stp fp, lr, [sp, -16]!
+        bl five
+        ldp fp, lr, [sp], 16
+        ret // hand
+real:   fmov d0, 2.5
+        ret // real
+six:    mov w0, 6
+        ret // six
+next:   add w0, w0, 1
+        ret
+shout:  stp fp, lr, [sp, -16]!
+        ldr x0, =text
+        bl printf
+        ldp fp, lr, [sp], 16
+        ret // shout`;
+    const body = `        bl save
+        mov w0, 1
+        bl down
+        bl getchar
+        bl hand
+        b 2f
+        nop
+2:      mov w19, w0
+        bl real
+        fadd d8, d0, d0
+        bl six
+        bl next
+        bl shout
+        mov w20, w0`;
+    const source = program(body, { after, data: 'text:   .string "four"' });
+    const answers = async (mark: string) => (await said(source, mark)).map((sentence) => sentence.replace(/ to .*/, ""));
+    expect(await answers("// save")).toEqual(["save returns"]);
+    expect(await answers("// down")).toEqual(["down returns", "down returns"]);
+    expect(await answers("// five")).toEqual(["five returns 5"]);
+    expect(await answers("// hand")).toEqual(["hand returns 5"]);
+    expect(await answers("// real")).toEqual(["real returns 2.5"]);
+    expect(await answers("// six")).toEqual(["six returns 6"]);
+    // What printf counted is not shout's own answer.
+    expect(await answers("// shout")).toEqual(["shout returns"]);
   });
 
   it("of scanf names a place in the frame by its brackets where no line names it, and counts what it cannot show", async () => {
@@ -557,6 +963,27 @@ describe("a program of another shape", () => {
     const source = program("        ldr x0, =text\n        look()\n        ldr x0, =text\n        shout()", { head, data: 'text:   .string "hi"' });
     expect(await said(source, "look()")).toEqual(["calls a library function"]);
     expect(await said(source, "shout()")).toEqual(['prints "hi"']);
+  });
+
+  it("takes a number for one in a window that has not seen it made", async () => {
+    const source = program(`        ldr x19, =5000000
+        ldr x20, =spare
+        add x21, fp, 16
+        mov w9, 0
+        ldr w10, =9000
+again:  add x19, x19, 1 // sum
+        ldr w11, [x20] // data
+        str w11, [x21] // frame
+        add w9, w9, 1
+        cmp w9, w10
+        b.lt again`);
+    const { run, said: all } = await runOf(source, { around: 20000 });
+    expect(run.recording.first).toBeGreaterThan(0);
+    const on = (mark: string) => all.find(({ line }) => source.split("\n")[line - 1].includes(mark))!.sentence;
+    expect(on("// sum")).toMatch(/^x19 = 500\d{4} \+ 1 = 500\d{4}$/);
+    expect(on("// data")).toBe("w11 = spare = 0");
+    expect(on("// frame")).toBe("[x21] = 0");
+    expect(registerGroups(run, 0).flatMap(({ rows }) => rows).filter(({ register }) => register === 21)[0].value).toMatch(/^0x7ff/);
   });
 
   it("has words for a window in the middle of a long run", async () => {

@@ -6,7 +6,7 @@
 
 import { SP, type Operand, type Register } from "@/lib/run-words/program";
 import type { RunTrace } from "@/lib/run-words/trace";
-import { character, hex, integer, number, readingOf, type Reading } from "@/lib/run-words/values";
+import { character, floatOf, hex, integer, number, readingOf, type Reading } from "@/lib/run-words/values";
 
 /** Three lines of 28 characters in the machine column. */
 export const LONGEST_SENTENCE = 84;
@@ -70,6 +70,14 @@ export class Step {
     return { ...integer(value), ...(letter && { text: letter, label: letter }) };
   }
 
+  /** Operand `k` as a float instruction reads it. */
+  float(k: number): Reading | null {
+    const register = this.register(k);
+    if (register) return floatOf(this.run, register, this.i);
+    const given = this.before(k);
+    return given && { ...given, value: Number(given.value) };
+  }
+
   /** What register operand `k` held once the step was over. */
   after(k = 0): Reading {
     const register = this.register(k);
@@ -78,7 +86,8 @@ export class Step {
 
   /** The bits of the first operand's register once the step was over. */
   bitsAfter(): bigint {
-    return BigInt.asUintN(this.width, this.run.held(this.register(0)?.number ?? 0, this.i + 1));
+    const to = this.register(0);
+    return to ? this.run.read(to, this.i + 1) : 0n;
   }
 
   /** The value of operand `k` with what the next one does to it (`lsl 2`, `sxtw`). */

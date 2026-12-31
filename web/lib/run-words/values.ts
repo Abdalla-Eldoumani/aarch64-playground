@@ -11,7 +11,8 @@
  * - A byte that is a letter shows it: alone out of a string, after its number
  *   from anywhere else, where it may be a small number.
  * - A float has 6 significant digits, with ≈ in front when that cut some off;
- *   NaN and infinity are words.
+ *   NaN and infinity are words. A float instruction is told by the bits it read
+ *   as it read them, so 15 that no scvtf has converted is 7.4e−323 in its sum.
  * - Text has quotes round it, C's escapes for a quote, a line break and a byte
  *   that is no letter, and is cut at 40 characters.
  */
@@ -62,6 +63,10 @@ export function float(bits: bigint, width: FloatWidth): Reading {
   return plain(Object.is(value, -0) ? `${MINUS}0` : number(shown), value, isRounded);
 }
 
+/** A float with nothing cut off, for two that only differ past their sixth digit. */
+export const allDigits = <T extends Reading>(reading: T): T =>
+  typeof reading.value === "number" && Number.isFinite(reading.value) ? { ...reading, text: number(reading.value), isRounded: false } : reading;
+
 /** A letter, or a line break and its like, as C writes one; null for any other byte. */
 export function character(value: bigint): string | null {
   const named: Record<string, string> = { 9: "\\t", 10: "\\n", 13: "\\r", 39: "\\'", 92: "\\\\" };
@@ -94,6 +99,7 @@ export function printed(bytes: Uint8Array, length: number): string {
 export function readingOf(run: RunTrace, register: Register, i: number): Reading {
   const { number: index, bits, lanes } = register;
   if (index === null) return integer(0n);
+  if (run.isLost(index, i)) return { ...plain("what a call left", null), label: "lost" };
   const held = run.read(register, i);
   if (index > SP) {
     if (lanes && lanes.index === null) return lanesOf(run, register, i);
@@ -107,6 +113,13 @@ export function readingOf(run: RunTrace, register: Register, i: number): Reading
   const line = name || regionFor(at, run.text.program.regions)?.name !== ".text" ? null : run.text.program.lineLabel(at);
   const text = name ? `the address of ${name}` : line && index === LR ? `the way back to ${line}` : hex(held);
   return { text, label: name || line || hex(held), value: BigInt.asIntN(64, held), isAddress: true, isRounded: false };
+}
+
+/** What a float instruction finds in a d or s register, whatever put the bits there; null for any other register. */
+export function floatOf(run: RunTrace, register: Register, i: number): Reading | null {
+  const { number: index, bits } = register;
+  const isScalar = index !== null && index > SP && (bits === 32 || bits === 64);
+  return isScalar && !run.isLost(index, i) ? float(run.read(register, i), bits) : null;
 }
 
 /** A vector as a list of its lanes. Bytes and halfwords have no sign, as ldrb and ldrh read them,
@@ -128,8 +141,11 @@ function lanesOf(run: RunTrace, register: Register, i: number): Reading {
   return { ...plain(shown, null), label, isRounded: isFloat && lanes.some(({ isRounded }) => isRounded) };
 }
 
-/** A small whole number in a d or s register, on its way to scvtf: read as a float it is next to nothing. */
-const isTiny = (bits: bigint, width: number) => bits !== 0n && bits >> (width === 32 ? 23n : 52n) === 0n;
+/** Whether the bits a load put in a d or s register are those of a whole number, on its way to scvtf: as a float a
+ *  small one is next to nothing, and one below 0 is NaN. */
+function isWhole(bits: bigint, width: FloatWidth, hasIntegers: boolean): boolean {
+  return (bits !== 0n && bits >> (width === 32 ? 23n : 52n) === 0n) || (hasIntegers && Number.isNaN(floatValue(bits, width)));
+}
 
 /** Whether the bits of a vector register are floats: by the instruction that made them, and for a load of lanes
  *  by the directive of the data. A d or s register that nothing says more about is one. */
@@ -140,9 +156,10 @@ function holdsFloat(run: RunTrace, register: Register, i: number, hops = 0): boo
   if (writer < 0 || hops > 20) return isScalar;
   if (/^(?:f(?!cvt.[su]|cm)|[su]cvtf)/.test(op)) return true;
   if (/^ld/.test(op)) {
-    if (isScalar) return !isTiny(run.read(register, i), register.bits);
     const access = run.access(writer);
-    return run.dataOf(access && run.accessName(writer, access, 1))?.isFloat ?? false;
+    const data = run.dataOf(access ? run.accessName(writer, access, 1) : operands[1].text);
+    if (!isScalar || data?.isFloat) return data?.isFloat ?? false;
+    return !isWhole(run.read(register, i), register.bits as FloatWidth, data?.size === register.bits / 8);
   }
   const source = /^(?:mov|dup|ins|ext|zip|uzp|trn|bi[ft]|bsl|rev)/.test(op) ? operands[1]?.register : null;
   if (source?.number != null && source.number > SP) return holdsFloat(run, source, writer, hops + 1);

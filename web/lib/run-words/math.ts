@@ -1,15 +1,30 @@
 /**
  * The words of instructions that work a value out: sums, logic, shifts, moves,
- * floats and vectors. Each sum is worked out again from the values the step
- * found, and said only when it comes to what the register then held.
+ * floats and vectors. Each is worked out again from the values the step found,
+ * and said only when it comes to what the register then held.
  *
  * words.ts has dealt with a destination that is sp, the zero register or a
  * vector before any of these is asked.
  */
 
+import type { FloatWidth } from "@/lib/asm/ieee754";
+import { LANE_BYTES } from "@/lib/emulator/vector-lanes";
 import { FP, SP } from "@/lib/run-words/program";
 import { bare, isAnswer, made, madeBy, withAside, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
-import { about, character, hex, inHex, inParentheses, integer, MINUS, number, quoted, type Reading } from "@/lib/run-words/values";
+import {
+  about,
+  allDigits,
+  character,
+  float,
+  hex,
+  inHex,
+  inParentheses,
+  integer,
+  MINUS,
+  number,
+  quoted,
+  type Reading,
+} from "@/lib/run-words/values";
 
 const SIGNS: Record<string, string> = { add: "+", sub: MINUS, mul: "\u00d7", div: "\u00f7" };
 const kindOf = (op: string) => /add|sub|mul|div/.exec(op)![0];
@@ -45,11 +60,15 @@ export const arithmetic: Pattern = (step) => {
   const isLetter = step.isLetter(2);
   const letter = isLetter && kind === "add" ? character(BigInt.asUintN(width, exact)) : null;
   const left = (isLetter && kind === "sub" && character(x)) || (isUnsigned ? number(x) : ownName(step, 1) ?? a.text);
-  const sum = `${left} ${SIGNS[kind]} ${secondPart(step, b, y)}`;
-  if (isByZero) return { sentence: `${step.name(0)} = ${sum}, which gives 0`, label: "0" };
-  if (isUnsigned) return made(step, sum, integer(BigInt.asUintN(width, exact)));
+  // The last register of a sum may be multiplied by a power of 2 (`lsl 2`, `sxtw 2`): `3 × 4`.
+  const { how, count } = changeOf(step, 2);
+  const isMultiple = count > 0n && /^(?:lsl|[su]xt[bhwx])$/.test(how);
+  const second = isMultiple ? number(y >> count) : step.text(3) || isUnsigned ? number(y) : b.text;
+  const sum = (aside: string) => `${left} ${SIGNS[kind]} ${inParentheses(second)}${aside}${isMultiple ? timesOf(count) : ""}`;
+  if (isByZero) return { sentence: `${step.name(0)} = ${sum("")}, which gives 0`, label: "0" };
+  if (isUnsigned) return made(step, sum(""), integer(BigInt.asUintN(width, exact)));
   const answer = letter ? { ...result, text: letter, label: letter } : result;
-  return withAside(isMultiple(step) ? "" : asideOf(step, 2, number), (aside) => madeBy(step, sum + aside, exact, answer));
+  return withAside(isMultiple ? partOf(step, 2) : asideOf(step, 2, number), (aside) => madeBy(step, sum(aside), exact, answer));
 };
 
 /** fp and sp by name, since their addresses say nothing: `x9 = fp + 16 = 0x7fffffe0`. */
@@ -63,13 +82,15 @@ function changeOf(step: Step, k: number): { how: string; count: bigint } {
   return { how: how.toLowerCase(), count: step.run.text.constant(by) ?? 0n };
 }
 
-/** The last register of a sum is multiplied by a power of 2 (`lsl 2`, `sxtw 2`), which a sum says as `3 × 4`. */
-const isMultiple = (step: Step): boolean => /^(?:lsl|[su]xt[wx])$/.test(changeOf(step, 2).how) && changeOf(step, 2).count > 0n;
+const timesOf = (count: bigint) => ` ${SIGNS.mul} ${1n << count}`;
 
-/** The last number of a sum, `y`, with its own sign in parentheses. */
-function secondPart(step: Step, { text }: Reading, y: bigint): string {
-  if (isMultiple(step)) return `${inParentheses(text)} \u00d7 ${1n << changeOf(step, 2).count}`;
-  return inParentheses(step.text(3) || step.op.startsWith("u") ? number(y) : text);
+/** What an extension takes of operand `k`, `w2's low byte`; "" where that is the number the register holds. */
+function partOf(step: Step, k: number): string {
+  const { how } = changeOf(step, k);
+  const register = step.register(k);
+  if (!register || !/^[su]xt/.test(how)) return "";
+  const isAll = step.run.amount(step.text(k), how, step.i, register) === BigInt.asIntN(register.bits, step.run.read(register, step.i));
+  return isAll ? "" : `${step.name(k)}${PARTS[how[3]]?.[1] || " read as unsigned"}`;
 }
 
 /** Where the number of operand `k` comes from when no register holds it: `13 shifted right by 2`, `w2's low byte`. */
@@ -77,15 +98,17 @@ export function asideOf(step: Step, k: number, show: (value: bigint) => string):
   const { how, count } = changeOf(step, k);
   const register = step.register(k);
   if (!register) return "";
-  const pattern = step.run.read(register, step.i);
   if (how in HOW_CHANGED) {
+    const pattern = step.run.read(register, step.i);
     const from = show(how === "asr" || how === "lsl" ? BigInt.asIntN(register.bits, pattern) : pattern);
     return count ? `${from} ${HOW_CHANGED[how]} by ${count}` : "";
   }
-  const [bits, part] = PARTS[how[3]] ?? PARTS.w;
-  const isWhole = bits === 32 || step.run.amount(step.text(k), how, step.i, register) === BigInt.asIntN(register.bits, pattern);
-  return isWhole ? "" : `${step.name(k)}${part}`;
+  const part = partOf(step, k);
+  return count ? `${part || step.name(k)}${timesOf(count)}` : part;
 }
+
+const sumAndProduct = ({ op }: Step, a: Reading, b: Reading, c: Reading) =>
+  `${c.text} ${op.includes("add") ? "+" : MINUS} ${inParentheses(a.text)} \u00d7 ${inParentheses(b.text)}`;
 
 export const multiplyAdd: Pattern = (step) => {
   const read = (k: number) => {
@@ -95,12 +118,10 @@ export const multiplyAdd: Pattern = (step) => {
   };
   const [a, b, c] = [read(1), read(2), read(3)];
   if (!a || !b || !c) return null;
-  const isSum = step.op.includes("add");
-  const sum = `${c.text} ${isSum ? "+" : MINUS} ${inParentheses(a.text)} \u00d7 ${inParentheses(b.text)}`;
-  if (step.op.startsWith("f")) return made(step, sum, roundedLike(step.after(), a, b, c));
+  const sum = sumAndProduct(step, a, b, c);
   if (typeof a.value !== "bigint" || typeof b.value !== "bigint" || typeof c.value !== "bigint") return null;
   const product = a.value * b.value;
-  const exact = isSum ? c.value + product : c.value - product;
+  const exact = step.op.includes("add") ? c.value + product : c.value - product;
   // An address and what it moves by are the whole story: `elem_r = the address of roster + 3 × 12`.
   if (c.isAddress && isAnswer(step, exact)) return { sentence: `${step.name(0)} = ${sum}`, label: step.after().label };
   return madeBy(step, sum, exact);
@@ -211,7 +232,10 @@ export const bitField: Pattern = (step) => {
   const source = run.read(from, step.i);
   const field = (op.startsWith("s") ? BigInt.asIntN : BigInt.asUintN)(Number(size), op.endsWith("bfx") ? source >> start : source);
   const what = `${size} bit${size === 1n ? "" : "s"} of ${step.name(1)}`;
-  if (op === "bfi") return made(step, `${what} put in at bit ${start}`, inHex(step.bitsAfter()));
+  if (op === "bfi") {
+    const isIn = BigInt.asUintN(Number(size), step.bitsAfter() >> start) === field;
+    return isIn ? made(step, `${what} put in at bit ${start}`, inHex(step.bitsAfter())) : null;
+  }
   if (op.endsWith("bfx")) return isAnswer(step, field) ? made(step, `${what} from bit ${start}`) : null;
   return isAnswer(step, field << start) ? made(step, `${what} moved up to bit ${start}`) : null;
 };
@@ -228,15 +252,24 @@ export const widen: Pattern = (step) => {
   return made(step, `${step.name(1)}${part} widened${isSigned ? ", keeping its sign" : " with zeros"}`);
 };
 
-/** rbit and rev, whose numbers only show what happened in hex. */
+/** rbit and rev, whose numbers only show what happened in hex: parts of `size` bits in the other order. */
 export const inReverse =
-  (what: string): Pattern =>
+  (what: string, size: number): Pattern =>
   (step) => {
     const from = step.register(1);
-    return from && made(step, `${hex(step.run.read(from, step.i))} with its ${what} in reverse`, inHex(step.bitsAfter()));
+    if (!from) return null;
+    const pattern = step.run.read(from, step.i);
+    const parts = pattern.toString(2).padStart(from.bits, "0").match(new RegExp(`.{${size}}`, "g"))!;
+    if (!isAnswer(step, BigInt(`0b${parts.reverse().join("")}`))) return null;
+    return made(step, `${hex(pattern)} with its ${what} in reverse`, inHex(step.bitsAfter()));
   };
 
-export const leadingZeros: Pattern = (step) => made(step, `the zero bits in front of ${step.before(1)?.text}`);
+export const leadingZeros: Pattern = (step) => {
+  const [register, from] = [step.register(1), step.before(1)];
+  if (!register || !from) return null;
+  const zeros = step.run.read(register, step.i).toString(2).padStart(register.bits, "0").replace(/1.*/, "").length;
+  return isAnswer(step, BigInt(zeros)) ? made(step, `the zero bits in front of ${from.text}`) : null;
+};
 
 // Moves.
 
@@ -245,12 +278,10 @@ export const move: Pattern = (step) => {
   if (to?.number === FP && from?.number === SP) {
     return { sentence: `${step.name(0)} now marks the start of this frame`, label: "" };
   }
-  if (from) return made(step, from.number === null ? "" : step.name(1));
-  const written = step.name(1);
-  if (step.text(2)) {
-    const result = /^0x/i.test(written) ? inHex(step.bitsAfter()) : step.after();
-    return made(step, `${written} shifted left by ${step.text(2).replace(/\D+/, "")}`, result);
-  }
+  if (from) return isAnswer(step, step.run.read(from, step.i)) ? made(step, from.number === null ? "" : step.name(1)) : null;
+  const [written, value, by] = [step.name(1), step.run.text.constant(step.text(1)), step.text(2).replace(/\D+/, "")];
+  if (value !== null && !isAnswer(step, value << BigInt(by))) return null;
+  if (by) return made(step, `${written} shifted left by ${by}`, /^0x/i.test(written) ? inHex(step.bitsAfter()) : step.after());
   // A constant, a letter, a hex number or a sum of them says something its decimal does not.
   return made(step, /^-?\d+$/.test(written) ? "" : written.replace(/'(?:\\.|[^\\])'|[-*/]/g, (part) => SIGN_OF[part] ?? part));
 };
@@ -261,6 +292,7 @@ export const moveKeep: Pattern = (step) => {
   const value = step.run.text.constant(step.text(1));
   if (value === null) return null;
   const from = Number(/\d+/.exec(step.text(2))?.[0] ?? 0);
+  if (BigInt.asUintN(16, step.bitsAfter() >> BigInt(from)) !== value) return null;
   const result = inHex(step.bitsAfter());
   const sentence = `${step.name(0)} = ${result.text}, with ${inHex(value).text} put in bits ${from} to ${from + 15}`;
   return { sentence, label: result.label };
@@ -277,27 +309,76 @@ export const pageOf: Pattern = (step) => {
 /** An answer that is only about right when one of the numbers in front of it is. */
 const roundedLike = (result: Reading, ...from: Reading[]): Reading => ({
   ...result,
-  isRounded: result.isRounded || from.some(({ isRounded }) => isRounded),
+  isRounded: Number.isFinite(result.value) && (result.isRounded || from.some(({ isRounded }) => isRounded)),
 });
 
+/** The number a reader sees, which six digits may have made another one. */
+const asShown = ({ text }: Reading) => Number(text.replaceAll(MINUS, "-"));
+
+/**
+ * What a float instruction makes of the numbers it read, when `work` comes to
+ * it from them, to within `slack`. Six digits of each may make another sum,
+ * `1e6 − 1e6 ≈ 0.3`, and then all of them are shown.
+ */
+function floatSum(
+  step: Step,
+  from: Array<Reading | null>,
+  work: (...values: number[]) => number,
+  say: (...from: Reading[]) => string,
+  slack: (...values: number[]) => number = () => 0,
+): StepWords | null {
+  const { width } = step;
+  const read = from.filter((each) => each !== null);
+  if (read.length < from.length || (width !== 32 && width !== 64)) return null;
+  const result = float(step.bitsAfter(), width);
+  const held = Number(result.value);
+  const values = read.map(({ value }) => Number(value));
+  const answer = width === 32 ? Math.fround(work(...values)) : work(...values);
+  if (!Object.is(answer, held) && !(Math.abs(answer - held) <= slack(...values))) return null;
+  const shown = work(...read.map(asShown));
+  const isOther = read.some(({ isRounded }) => isRounded) && Math.abs(shown - held) > Math.abs(held) / 1e4;
+  const said = isOther ? read.map(allDigits) : read;
+  return made(step, say(...said), roundedLike(result, ...said));
+}
+
+const FLOAT_MATH: Record<string, (a: number, b: number) => number> = {
+  add: (a, b) => a + b,
+  sub: (a, b) => a - b,
+  mul: (a, b) => a * b,
+  div: (a, b) => a / b,
+};
+
 export const floatMath: Pattern = (step) => {
-  const [a, b] = [step.before(1), step.before(2)];
-  if (!a || !b) return null;
-  return made(step, `${a.text} ${SIGNS[kindOf(step.op)]} ${inParentheses(b.text)}`, roundedLike(step.after(), a, b));
+  const kind = kindOf(step.op);
+  return floatSum(step, [step.float(1), step.float(2)], FLOAT_MATH[kind], (a, b) => `${a.text} ${SIGNS[kind]} ${inParentheses(b.text)}`);
+};
+
+/** fmadd and fmsub round once, where a product and then a sum round twice, and so have a last digit of their own. */
+export const floatMultiplyAdd: Pattern = (step) => {
+  const sign = step.op === "fmadd" ? 1 : -1;
+  const lastDigit = step.width === 32 ? 2 ** -23 : 2 ** -52;
+  return floatSum(
+    step,
+    [step.float(1), step.float(2), step.float(3)],
+    (a, b, c) => c + sign * a * b,
+    (a, b, c) => sumAndProduct(step, a, b, c),
+    (a, b, c) => (Math.abs(a * b) + Math.abs(c)) * lastDigit + Number.MIN_VALUE,
+  );
 };
 
 /** fneg, fabs and fsqrt. */
 export const floatChange: Pattern = (step) => {
-  const a = step.before(1);
-  if (!a) return null;
-  if (step.op === "fneg") return made(step, minusOf(a.text), roundedLike(step.after(), a));
-  return made(step, step.op === "fabs" ? `${about(a)} without its sign` : `the square root of ${about(a)}`);
+  const from = [step.float(1)];
+  if (step.op === "fneg") return floatSum(step, from, (a) => -a, (a) => minusOf(a.text));
+  if (step.op === "fabs") return floatSum(step, from, Math.abs, (a) => `${about(a)} without its sign`);
+  return floatSum(step, from, Math.sqrt, (a) => `the square root of ${about(a)}`);
 };
 
 /** fmov between a general register and a float one copies bits, and nothing is converted. */
 export const floatMove: Pattern = (step) => {
   const [to, from] = [step.register(0), step.register(1)];
   if (to?.number == null || !from || from.number === null) return made(step);
+  if (!isAnswer(step, step.run.read(from, step.i))) return null;
   if (to.number > SP === from.number > SP) return made(step, bare(step.name(1)));
   // The bits of a float mean nothing as a decimal, those of a sum of lanes do.
   const isFloat = typeof step.before(1)?.value === "number";
@@ -312,17 +393,46 @@ const ROUNDINGS: Record<string, string> = {
   p: "rounded up",
 };
 
+/** The whole number one of ROUNDINGS makes of a float. */
+function rounded(value: number, how: string): number {
+  if (how === "m") return Math.floor(value);
+  if (how === "p") return Math.ceil(value);
+  const [whole, rest] = [Math.trunc(value), Math.abs(value % 1)];
+  const isUp = how !== "z" && (rest > 0.5 || (rest === 0.5 && (how === "a" || whole % 2 !== 0)));
+  return isUp ? whole + Math.sign(value) : whole;
+}
+
 export const convert: Pattern = (step) => {
-  const from = step.before(1);
+  const { op, run } = step;
+  const register = step.register(1);
   // With a number of fraction bits (`fcvtzs w0, d0, 4`) it works out something else.
-  if (!from || step.text(2)) return null;
-  if (step.op === "fcvt") return made(step, `${step.name(1)} in ${step.width} bits`);
-  if (step.op.endsWith("cvtf")) return made(step, `${step.name(1)} as a float`);
-  return made(step, `${about(from)} ${ROUNDINGS[step.op[4]]}`);
+  if (!register || step.text(2)) return null;
+  if (op === "fcvt") return floatSum(step, [step.float(1)], (a) => a, () => `${step.name(1)} in ${step.width} bits`);
+  if (op.endsWith("cvtf")) {
+    const from = integer((op.startsWith("u") ? BigInt.asUintN : BigInt.asIntN)(register.bits, run.read(register, step.i)));
+    return floatSum(step, [from], (a) => a, () => `${step.name(1)} as a float`);
+  }
+  const from = step.float(1);
+  if (!from) return null;
+  const held = (op[5] === "u" ? BigInt.asUintN : BigInt.asIntN)(step.width, step.bitsAfter());
+  // A number the register has no room for goes to the largest or the least it has, which no rounding gives.
+  const isHeld = (value: number) => Number.isFinite(value) && BigInt(rounded(value, op[4])) === held;
+  const said = isHeld(asShown(from)) ? from : allDigits(from);
+  return made(step, isHeld(Number(from.value)) ? `${about(said)} ${ROUNDINGS[op[4]]}` : "", integer(held));
 };
 
 /** addv, umaxv and faddp with one number for an answer. */
 export const acrossLanes: Pattern = (step) => {
-  const how = { add: "the sum", max: "the largest", min: "the smallest" }[/add|max|min/.exec(step.op)![0]];
-  return made(step, step.register(1)?.lanes ? `${how} of ${bare(step.name(1))}'s lanes` : "");
+  const { op, run, i } = step;
+  const from = step.register(1);
+  if (!from?.lanes) return null;
+  const { width, count } = from.lanes;
+  const bits = LANE_BYTES[width] * 8;
+  const lanes = Array.from({ length: count }, (_, index) => run.read({ number: from.number, bits, lanes: { width, count, index } }, i));
+  const kind = /add|max|min/.exec(op)![0];
+  const how = `${{ add: "the sum", max: "the largest", min: "the smallest" }[kind]} of ${bare(step.name(1))}'s lanes`;
+  if (op.startsWith("f")) return floatSum(step, lanes.map((lane) => float(lane, bits as FloatWidth)), FLOAT_MATH.add, () => how);
+  const [first, ...others] = lanes.map((lane) => (op.startsWith("s") ? BigInt.asIntN : BigInt.asUintN)(bits, lane));
+  const answer = others.reduce((so, each) => (kind === "add" ? so + each : (kind === "max") === each > so ? each : so), first);
+  return isAnswer(step, answer) ? made(step, how) : null;
 };

@@ -6,10 +6,22 @@
 
 import { escaped } from "@/lib/emulator/call-cards";
 import { recordedStep } from "@/lib/emulator/recording";
-import { LR, registerOf, SP, V0, type Register } from "@/lib/run-words/program";
+import { LR, registerOf, SP, V0, type ProgramText, type Register } from "@/lib/run-words/program";
 import { bytes, destinations, LONGEST_SENTENCE, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
 import type { RunTrace } from "@/lib/run-words/trace";
-import { about, character, float, hex, MINUS, number, printed, quoted, readingOf, type Reading } from "@/lib/run-words/values";
+import {
+  about,
+  character,
+  float,
+  floatOf,
+  hex,
+  MINUS,
+  number,
+  printed,
+  quoted,
+  readingOf,
+  type Reading,
+} from "@/lib/run-words/values";
 
 const X0: Register = { number: 0, bits: 64, lanes: null };
 const W0: Register = { number: 0, bits: 32, lanes: null };
@@ -24,29 +36,31 @@ interface Signature {
   given: Register[];
   /** The register its last lines leave an answer in; null when they end in a call. */
   answer: Register | null;
+  /** By register, x0 or d0: whether a caller reads what it leaves there. */
+  isRead: Map<number, boolean>;
 }
 
-const signatures = new WeakMap<RunTrace, Map<string, Signature>>();
+const signatures = new WeakMap<ProgramText, Map<string, Signature>>();
 
 /** What a function of the program takes and gives, read off its lines from the top. */
-function signatureOf(run: RunTrace, name: string): Signature {
-  let known = signatures.get(run);
-  if (!known) signatures.set(run, (known = new Map()));
+function signatureOf(text: ProgramText, name: string): Signature {
+  let known = signatures.get(text);
+  if (!known) signatures.set(text, (known = new Map()));
   let signature = known.get(name);
-  if (!signature) known.set(name, (signature = readSignature(run, name)));
+  if (!signature) known.set(name, (signature = readSignature(text, name)));
   return signature;
 }
 
-function readSignature(run: RunTrace, name: string): Signature {
+function readSignature(text: ProgramText, name: string): Signature {
   const written = new Set<number>();
   const given = new Map<number, Register>();
   let [hasCalled, answer] = [false, null as Register | null];
-  for (const line of run.text.linesOf(name)) {
-    const { op, operands } = run.text.instruction(line) ?? { op: "", operands: [] };
+  for (const line of text.linesOf(name)) {
+    const { op, operands } = text.instruction(line) ?? { op: "", operands: [] };
     if (/^(?:bl|blr|svc)$/.test(op)) [hasCalled, answer] = [true, null];
     const to = destinations(op);
     // Past a call the argument registers hold something else.
-    for (const register of hasCalled ? [] : operands.slice(to).flatMap(({ text }) => registersIn(text))) {
+    for (const register of hasCalled ? [] : operands.slice(to).flatMap((each) => registersIn(each.text))) {
       const { number } = register;
       const isArgument = number !== null && (number < 8 || (number >= V0 && number < V0 + 8));
       if (isArgument && !written.has(number) && !given.has(number)) given.set(number, register);
@@ -57,7 +71,7 @@ function readSignature(run: RunTrace, name: string): Signature {
       if (register.number === X0.number || register.number === D0.number) answer = register;
     }
   }
-  return { given: [...given.values()].sort((a, b) => a.number! - b.number!), answer };
+  return { given: [...given.values()].sort((a, b) => a.number! - b.number!), answer, isRead: new Map() };
 }
 
 const registersIn = (text: string) => (text.match(/(?<![\w.$'])[a-z]+\d+(?![\w.$'])/gi) ?? []).map(registerOf).filter((each) => each !== null);
@@ -75,9 +89,9 @@ export const call: Pattern = (step) => {
   const name = target ? (run.functionAt(Number(at)) ?? `the function at ${hex(at)}`) : step.name(0);
   const back = run.text.program.lineLabel(run.recording.pcs[i] + 4);
   const tail = back ? `; it will come back to ${back}` : "";
-  const given = signatureOf(run, name).given.map((register) => {
-    const value = run.isLost(register.number!, i) ? "what a call left" : readingOf(run, register, i).text;
-    return `${run.nameOf(register.number!, register.bits, run.line(i)) ?? spelled(register)} = ${value}`;
+  const given = signatureOf(run.text, name).given.map((register) => {
+    const { text } = floatOf(run, register, i) ?? readingOf(run, register, i);
+    return `${run.nameOf(register.number!, register.bits, run.line(i)) ?? spelled(register)} = ${text}`;
   });
   // What it is given comes before where it comes back to, and the first of many before the rest.
   for (let most = given.length; most > 0; most--) {
@@ -103,8 +117,48 @@ export const comeBack: Pattern = (step) => {
   return say(`${who}${answer ? ` ${about(answer)}` : ""} to ${back}`);
 };
 
+/** Library functions that take nothing, and so leave alone what x0 held. */
+const TAKES_NOTHING = new Set(["getchar", "rand", "clock", "abort"]);
+
+/** Whether some caller of a function reads what it leaves in x0 or d0, before another line writes that. A function
+ *  no line calls by its name is a compare function or the like, whose answer the library reads. */
+function isAnswerRead(text: ProgramText, name: string, register: number, asked: string[] = []): boolean {
+  const { isRead } = signatureOf(text, name);
+  const known = isRead.get(register);
+  if (known !== undefined) return known;
+  const calls = text.callsOf(name);
+  const answer = calls.length === 0 || calls.some((line) => isReadAfter(text, line, register, [...asked, name]));
+  // Asked on the way from another function, it leaves out the callers that one has looked at.
+  if (asked.length === 0) isRead.set(register, answer);
+  return answer;
+}
+
+function isReadAfter(text: ProgramText, line: number, register: number, asked: string[]): boolean {
+  const isIt = (each: Register) => each.number === register;
+  for (let [at, left] = [line + 1, 200]; at <= text.lineCount && left > 0; at++, left--) {
+    const { op, operands } = text.instruction(at) ?? { op: "", operands: [] };
+    if (!op) continue;
+    const to = destinations(op);
+    if (op === "svc" || operands.slice(to).some((each) => registersIn(each.text).some(isIt))) return true;
+    if (operands.slice(0, to).some((each) => each.register && isIt(each.register))) return false;
+    if (op === "ret") {
+      // It is handed on, to whoever calls this function.
+      const owner = text.functionOn(at);
+      return owner === null || owner === "main" || (!asked.includes(owner) && isAnswerRead(text, owner, register, asked));
+    }
+    const target = operands[0]?.text ?? "";
+    if (op === "blr") return true;
+    if (op === "bl") return text.labels.has(target) ? signatureOf(text, target).given.some(isIt) : !TAKES_NOTHING.has(target);
+    if (op !== "b") continue;
+    // `b 1f` goes to a line that no name leads to.
+    if (text.lineOfLabel(target) === 0) return true;
+    at = text.lineOfLabel(target) - 1;
+  }
+  return false;
+}
+
 /** What the function that returns at step `i` hands back: x0 or d0, whichever it wrote last, unless that was
- *  what a printing call counts. */
+ *  what a printing call counts or nobody reads it. */
 function answerOf(run: RunTrace, i: number, name: string | null): Reading | null {
   const [inX0, inD0] = [run.writerBefore(X0.number!, i), run.writerBefore(D0.number!, i)];
   const isFloat = inD0 > inX0 && !run.isLost(D0.number!, i);
@@ -112,18 +166,19 @@ function answerOf(run: RunTrace, i: number, name: string | null): Reading | null
   // A call that hands back what x0 held already is not among its writes.
   for (let j = i - 1; j > writer; j--) if (run.libraryCall(j) !== null) writer = j;
   const { number: register } = isFloat ? D0 : X0;
-  if (run.isLost(register!, i)) return null;
+  if (run.isLost(register!, i) || (name && !isAnswerRead(run.text, name, register!))) return null;
+  const at = (each: Register) => floatOf(run, each, i) ?? readingOf(run, each, i);
   const began = run.firstStepOfCall(i);
   if (began < 0 || writer < began) {
     // It hands back what it was given, on a way that skips the line which changes it.
-    const { answer } = name ? signatureOf(run, name) : { answer: null };
-    return answer && readingOf(run, answer, i);
+    const { answer } = name ? signatureOf(run.text, name) : { answer: null };
+    return answer && at(answer);
   }
   const called = run.libraryCall(writer);
   if (called !== null) return RETURNS_NOTHING.has(called) || textOf(run, writer) ? null : returned(run, called, writer);
   const { op, operands } = run.instruction(writer) ?? { op: "", operands: [] };
   const written = operands.slice(0, destinations(op)).find((each) => each.register?.number === register)?.register;
-  return op === "svc" ? null : readingOf(run, written ?? (isFloat ? D0 : X0), i);
+  return op === "svc" ? null : at(written ?? (isFloat ? D0 : X0));
 }
 
 // The C library.

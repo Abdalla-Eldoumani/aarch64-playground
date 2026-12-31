@@ -215,8 +215,14 @@ const CASES: Record<string, Array<[string, string, string]>> = {
   ],
   cbz: [["mov n_r, 0 | cbz n_r, done", "n_r is 0, so it jumps to done", "yes"]],
   cbnz: [["mov n_r, 0 | cbnz n_r, done", "n_r is 0, so it carries on", "no"]],
-  tbz: [["mov w9, 5 | tbz w9, 0, done", "bit 0 of w9 is 1, so it carries on", "no"]],
-  tbnz: [["mov w9, 5 | tbnz w9, 0, done", "bit 0 of w9 is 1, so it jumps to done", "yes"]],
+  tbz: [
+    ["mov w9, 5 | tbz w9, 0, done", "bit 0 of w9 is 1, so it carries on", "no"],
+    ["mov w9, 5 | tbz w9, 1, done", "bit 1 of w9 is 0, so it jumps to done", "yes"],
+  ],
+  tbnz: [
+    ["mov w9, 5 | tbnz w9, 0, done", "bit 0 of w9 is 1, so it jumps to done", "yes"],
+    ["mov w9, 6 | tbnz w9, 2, done", "bit 2 of w9 is 1, so it jumps to done", "yes"],
+  ],
   svc: [
     ["mov x0, 1 | ldr x1, =fmt | mov x2, 14 | mov x8, 64 | svc 0", "asks the system to write 14 bytes to the screen", ""],
     ["mov x0, 3 | mov x8, 93 | svc 0", "asks the system to end the program with status 3", ""],
