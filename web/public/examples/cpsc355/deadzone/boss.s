@@ -417,10 +417,9 @@ boss_draw:
                 b       boss_draw_sprite
 
 boss_color_enraged:
-                // Meant to flash red and yellow when enraged, but intro_frame
-                // stops advancing once play starts, so the colour holds on one.
-                adrp    x0, intro_frame
-                add     x0, x0, :lo12:intro_frame
+                // Flash between red and yellow when enraged
+                adrp    x0, ach_survive_frames  // Counts only while playing
+                add     x0, x0, :lo12:ach_survive_frames
                 ldr     w0, [x0]
                 and     w0, w0, 4
                 cbz     w0, boss_color_red
