@@ -176,11 +176,12 @@ export function ranAt({ first, count, rans, seen, seenRan }: Recording, step: nu
 }
 
 /** The step the machine is in at its own count `ran`, the way back from `ranAt`:
- *  one more than its number once it is over. Null outside the stretch. */
-export function stepAt({ first, count, rans, seen, seenRan }: Recording, ran: number): number | null {
+ *  one more than its number once it is over. Null outside the stretch, and past
+ *  what was seen of a run that goes on. */
+export function stepAt({ first, count, rans, seen, seenRan, total }: Recording, ran: number): number | null {
   const next = rans.findIndex((at) => at > ran);
   if (next > 0) return first + next - 1;
-  if (next === 0 || count === 0) return null;
+  if (next === 0 || count === 0 || (total === null && ran > seenRan)) return null;
   if (first + count === seen && ran >= seenRan) return seen;
   return first + count === seen || ran === rans[count - 1] ? first + count - 1 : null;
 }
