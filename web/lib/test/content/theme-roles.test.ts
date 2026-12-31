@@ -1,23 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { THEMES, type ThemeId } from "@/lib/theme/themes";
+import { THEMES } from "@/lib/theme/themes";
 import { THEME_TOKENS } from "@/lib/theme/tokens";
 import { ciede2000, deltaE2000, oklchHue } from "@/lib/test/content/helpers/contrast";
 
 /**
- * The six role colours stay apart: at least 20 CIEDE2000 between any two,
- * so the machine's mark, your controls, success, warning, danger and a
- * just-changed value never read as one another. Meaning never rests on
- * colour alone; this keeps the colour from lying.
+ * The colours that mean something stay apart: at least 20 CIEDE2000 between
+ * any two, so what the run wrote, what is wrong, and where you are never read
+ * as one another. The other inks are told apart by their face and weight.
+ * Meaning never rests on colour alone; this keeps the colour from lying.
  */
 
-const ROLES = ["amber", "cyan", "success", "warning", "danger", "changed"] as const;
+const ROLES = ["pen", "pencil", "hi"] as const;
 
-// The original three themes keep the look they shipped with, where warning
-// and the changed-value ink are drawn in the machine's own amber family on
-// purpose (a changed register also carries the amber write bar, and a
-// warning its icon and words). Every other pair is held in them too.
-const AMBER_FAMILY = new Set(["amber / warning", "amber / changed", "warning / changed"]);
-const ORIGINAL: readonly ThemeId[] = ["dark", "light", "high-contrast"];
+// Kraft's orange marker sits near its red pencil. The marker is only ever a
+// fill with dark letters on it and the pencil only ever a line or a letter, so
+// nothing is read by this pair's colour; it is held to what it was chosen at.
+const NEAR: Record<string, number> = { "ember: pencil / hi": 15 };
 
 describe("role colours stay distinct", () => {
   for (const { id } of THEMES) {
@@ -27,9 +25,8 @@ describe("role colours stay distinct", () => {
       for (let i = 0; i < ROLES.length; i++) {
         for (let j = i + 1; j < ROLES.length; j++) {
           const pair = `${ROLES[i]} / ${ROLES[j]}`;
-          if (ORIGINAL.includes(id) && AMBER_FAMILY.has(pair)) continue;
           const d = ciede2000(t[ROLES[i]], t[ROLES[j]]);
-          if (d < 20) close.push(`${pair}: ${d.toFixed(1)}`);
+          if (d < (NEAR[`${id}: ${pair}`] ?? 20)) close.push(`${pair}: ${d.toFixed(1)}`);
         }
       }
       expect(close).toEqual([]);
