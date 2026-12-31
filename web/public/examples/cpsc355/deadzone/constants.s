@@ -71,9 +71,11 @@ IXON = 0x0400                                   // Ctrl-S and Ctrl-Q pause and r
 F_GETFL = 3                                     // Read the file status flags
 F_SETFL = 4                                     // Write the file status flags
 O_NONBLOCK = 0x800                              // Reads return instead of waiting
+EAGAIN = 11                                     // Error for "that would have to wait"
 
 // Key codes
 KEY_NONE = -1                                   // No key pressed
+KEY_CTRL_C = 3                                  // Ctrl-C, once raw mode turns ISIG off
 KEY_ESC = 27
 KEY_SPACE = 32                                  // Space bar
 KEY_ENTER = 10                                  // Enter/Return key (LF)

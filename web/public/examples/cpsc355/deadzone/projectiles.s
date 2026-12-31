@@ -581,6 +581,7 @@ enemy_killed:
 
                 mov     w1, 0
                 strb    w1, [x19, ENEMY_ACTIVE]
+                mov     w19, w0                 // The calls below are free to use w0
 
                 adrp    x1, enemy_count
                 add     x1, x1, :lo12:enemy_count
@@ -623,6 +624,8 @@ enemy_killed:
                 ldr     w2, [x1]
                 add     w2, w2, ENEMIES_PER_WAVE
                 str     w2, [x1]
+
+                mov     w0, w19
 
 enemy_damage_done:
                 ldr     x19, [sp, 16]

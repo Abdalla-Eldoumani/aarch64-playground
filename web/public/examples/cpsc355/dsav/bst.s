@@ -127,6 +127,8 @@ bst_o1:             .string "O(1)"
 bst_on:             .string "O(n)"
 bst_oh:             .string "O(h)"
 bst_ologn:          .string "O(log n)"
+bst_onlogn:         .string "O(n log n)"
+bst_on2:            .string "O(n^2)"
 
 bst_msg_empty:      .string "the tree is empty. insert a value, or build the sample tree"
 bst_msg_range:      .string "values run from 0 to 99, so every node stays two digits wide"
@@ -1881,7 +1883,8 @@ bst_postorder_walk:
 bst_postorder_walk_done:
     ret
 
-// bst_traverse_frame(x0 = screen title) - the frame every traversal shares
+// bst_traverse_frame(x0 = screen title, x1 = its memory cost) - the frame
+// every traversal shares
 bst_traverse_frame:
     stp     fp, lr, [sp, -32]!
     mov     fp, sp
@@ -1890,11 +1893,11 @@ bst_traverse_frame:
     mov     x19, x0
 
     mov     x0, x19
+    mov     x5, x1
     ldr     x1, =bst_hint_run
     ldr     x2, =bst_on
     ldr     x3, =bst_on
     ldr     x4, =bst_on
-    ldr     x5, =bst_oh
     bl      bst_frame
 
     ldr     x0, =bst_root
@@ -1914,6 +1917,7 @@ bst_inorder_interactive:
     mov     fp, sp
 
     ldr     x0, =bst_scr_in
+    ldr     x1, =bst_oh
     bl      bst_traverse_frame
 
     ldr     x0, =bst_node_count
@@ -1951,6 +1955,7 @@ bst_preorder_interactive:
     mov     fp, sp
 
     ldr     x0, =bst_scr_pre
+    ldr     x1, =bst_oh
     bl      bst_traverse_frame
 
     ldr     x0, =bst_node_count
@@ -1988,6 +1993,7 @@ bst_postorder_interactive:
     mov     fp, sp
 
     ldr     x0, =bst_scr_post
+    ldr     x1, =bst_oh
     bl      bst_traverse_frame
 
     ldr     x0, =bst_node_count
@@ -2030,6 +2036,7 @@ bst_levelorder_interactive:
     stp     x23, x24, [sp, 48]
 
     ldr     x0, =bst_scr_level
+    ldr     x1, =bst_on                     // half a full tree can queue up
     bl      bst_traverse_frame
 
     ldr     x0, =bst_node_count
@@ -2114,9 +2121,9 @@ bst_sample_interactive:
 
     ldr     x0, =bst_scr_sample
     ldr     x1, =bst_hint_run
-    ldr     x2, =bst_on
-    ldr     x3, =bst_on
-    ldr     x4, =bst_on
+    ldr     x2, =bst_onlogn
+    ldr     x3, =bst_onlogn
+    ldr     x4, =bst_on2
     ldr     x5, =bst_o1
     bl      bst_frame
 
