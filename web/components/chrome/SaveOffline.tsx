@@ -50,25 +50,25 @@ export function SaveOffline({ className = "" }: { className?: string }) {
         type="button"
         aria-disabled={!canSave}
         onClick={canSave ? saveEveryPage : undefined}
-        className={`touch-target inline-flex min-h-[44px] flex-wrap items-center gap-x-2 rounded-[var(--radius-control)] text-left font-sans text-[14px] text-[var(--text-secondary)] focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
-          canSave ? "transition-colors hover:text-[var(--cyan)]" : "cursor-default"
+        className={`inline-flex min-h-[32px] flex-wrap items-center gap-x-2 text-left text-body font-semibold underline-offset-4 [@media(pointer:coarse)]:min-h-[44px] ${
+          canSave ? "hover:underline" : "cursor-default"
         }`}
       >
         <span>{label}</span>
-        <span className="font-mono text-[12px] tabular-nums text-[var(--text-tertiary)]">{detail}</span>
+        <span className="text-button font-normal tabular-nums text-soft">{detail}</span>
       </button>
       {saving ? (
         // The fill steps once per saved page; the count in the button is what
         // a screen reader hears.
-        <div aria-hidden="true" className="h-0.5 w-full overflow-hidden bg-[var(--border)]">
+        <div aria-hidden="true" className="h-0.5 w-full overflow-hidden bg-edge">
           <div
-            className="h-full origin-left bg-[var(--cyan)]"
+            className="h-full origin-left bg-btn"
             style={{ transform: `scaleX(${saving.total > 0 ? saving.done / saving.total : 1})` }}
           />
         </div>
       ) : null}
       {failure ? (
-        <p className="max-w-xs font-sans text-[13px] leading-snug text-[var(--text-secondary)]">
+        <p className="max-w-xs text-label text-soft">
           {FAILURE_TEXT[failure]}
         </p>
       ) : null}
