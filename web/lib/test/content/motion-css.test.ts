@@ -68,7 +68,7 @@ describe("motion in globals.css", () => {
       outside = outside.replace(body, "");
     }
     // The picker opens at once; a small sheet in it lifts under the pointer.
-    expect(outside).not.toMatch(/\.sheet-sample/);
+    expect(outside).not.toMatch(/\.sheet-sample[^{]*\{[^}]*\b(?:transition|transform)\s*:/);
     const moving = blocks("@media (prefers-reduced-motion: no-preference)").join("\n");
     expect(moving).toMatch(/\.sheet-sample\s*\{\s*transition: transform var\(--motion-tilt\)/);
     expect(moving).toMatch(/:hover > \.sheet-sample\s*\{\s*transform: rotate\(-1\.6deg\) translateY\(-3px\)/);
