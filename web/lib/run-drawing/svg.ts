@@ -5,9 +5,10 @@
  * The server does not know how wide the sheet will be, so what depends on it is
  * left to the stylesheet below, which says positions.ts again in CSS: the width
  * of a step and the scroll (`placeOf`), the values that have no room
- * (`roomBeside`) and the newest one's side (`newestMoves`). svg.test.ts works
- * both out at many widths and holds them equal. The paths are drawn one unit to
- * a step and stretched, with strokes that do not stretch.
+ * (`roomBeside`) and the newest one's side (`newestMoves`). pictures.test.ts works
+ * both out at many widths and holds them equal. A finished run is scrolled to
+ * its end, so the newest step's own place in the scroll is not there. The paths
+ * are drawn one unit to a step and stretched, with strokes that do not stretch.
  *
  * CSS has no "if" for a length. `clamp(0px, (a - b) * 1000, c)` is one: `c`
  * where a is larger than b, and otherwise nothing.
@@ -45,7 +46,7 @@ export const PICTURE_STYLE = `
 .run-drawing,.run-timeline{position:relative;container-type:inline-size;overflow:hidden}
 .run-drawing>svg,.run-timeline>svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--pen);stroke-linecap:round;stroke-linejoin:round;
 --step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px)}
-.run-drawing>svg{--left:calc(18px - clamp(0px,18px + var(--last)*var(--step) - 74cqw,max(0px,var(--last)*var(--step) + 60px - 100cqw)));
+.run-drawing>svg{--left:calc(18px - max(0px,var(--last)*var(--step) + 60px - 100cqw));
 --end:calc(var(--left) + var(--last)*var(--step));
 --moved:clamp(0px,(var(--end) + 17px + var(--newest) - 100cqw)*1000,min(var(--newest) + 18px,var(--end) + 1px))}
 .run-drawing>.path{left:var(--left);width:calc((var(--last) + 1)*var(--step))}
