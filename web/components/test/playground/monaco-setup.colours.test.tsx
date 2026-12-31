@@ -97,7 +97,7 @@ function editorSpans(opened: editor.ITextModel): Span[][] {
 function pageStyle(theme: ThemeId): (classes: string) => string {
   const tokens = new Map<string, string>(Object.entries(THEME_TOKENS[theme]));
   return (classes) => {
-    const colour = tokens.get(/\btext-(ink|soft|print|number|string)\b/.exec(classes)?.[1] ?? "ink") ?? "none";
+    const colour = tokens.get(/\btext-(ink|soft|print|code-number|code-string)\b/.exec(classes)?.[1] ?? "ink") ?? "none";
     return (
       colour.toUpperCase() +
       (/\bfont-semibold\b/.test(classes) ? " bold" : "") +
