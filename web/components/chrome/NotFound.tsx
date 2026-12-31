@@ -21,17 +21,12 @@ export function NotFound({
     <main
       id="main"
       tabIndex={-1}
-      className="flex flex-col items-center justify-center flex-1 min-h-0 gap-6 px-6 text-center"
+      className="flex flex-col items-center justify-center flex-1 min-h-0 gap-6 px-6 py-12 text-center"
       role="main"
     >
-      <div className="flex items-baseline gap-3 border-b border-[var(--border)] pb-2 font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
-        <span>404</span>
-        <span className="text-[var(--danger)]">0x00000404</span>
-      </div>
+      <h1 className="font-book text-title">{title}</h1>
 
-      <h1 className="font-serif text-3xl font-semibold text-[var(--text-primary)]">{title}</h1>
-
-      <p className="max-w-md font-sans text-sm text-[var(--text-secondary)]">{message}</p>
+      <p className="max-w-md text-lead text-soft">{message}</p>
 
       <p className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)] px-4 py-3 font-mono text-xs text-[var(--text-secondary)]">
         b 0x404 · branch target does not exist
@@ -39,7 +34,7 @@ export function NotFound({
 
       <Link
         href={returnHref}
-        className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-control)] bg-[var(--cyan)] px-5 font-sans text-sm font-semibold text-[var(--on-cyan)] transition-colors hover:bg-[color-mix(in_srgb,var(--cyan)_88%,var(--text-primary))] active:translate-y-px focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+        className="button button-main button-large"
       >
         {returnLabel}
       </Link>
