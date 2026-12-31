@@ -59,6 +59,12 @@ describe("the token source", () => {
     for (const [name, meaning] of names) expect(root[`--${name}`]).toBe(`var(--${meaning})`);
   });
 
+  it("gives no colour the name of a size, which text-* would set along with it", () => {
+    const sizes = tailwindConfig.theme?.extend?.fontSize ?? {};
+    expect(sizes).toHaveProperty("body");
+    expect(Object.keys(THEME_TOKENS.dark).filter((name) => name in sizes)).toEqual([]);
+  });
+
   it("reaches the stylesheet through the Tailwind config's base layer", () => {
     const addBase = vi.fn();
     const plugins = tailwindConfig.plugins as unknown as { handler: (api: { addBase: typeof addBase }) => void }[];
