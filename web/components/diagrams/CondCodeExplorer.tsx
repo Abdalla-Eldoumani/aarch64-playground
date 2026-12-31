@@ -162,7 +162,7 @@ export const COND_CODES: CondCode[] = [
 const GROUPS: CondGroup[] = ["either sign", "signed", "unsigned"];
 
 const PANEL_LABEL =
-  "[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]";
+  "text-label font-semibold text-soft";
 const CHIP_BASE =
   "min-h-[44px] rounded-[var(--radius-control)] border px-3 font-mono text-[13px] outline-none transition-colors focus-visible:[box-shadow:var(--ring)]";
 const CHIP_ON =
