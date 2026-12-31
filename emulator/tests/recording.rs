@@ -35,7 +35,8 @@ fn recorded(source: &str, input: &str, window: (u32, u32), budget: u32, limit: u
     }
 }
 
-/// Column `field` of the steps: line, pc, ran, depth, flags, and three ends.
+/// Column `field` of the steps: line, pc, ran, depth, flags, three ends, how many
+/// runs of bytes are not kept, and whether code that is not the program's ran.
 fn column(numbers: &[u32], field: usize) -> &[u32] {
     let (steps, first, writes) = (numbers[1] as usize, numbers[8] as usize, numbers[10] as usize);
     let at = HEADER + first + writes * 8 + field * steps;
@@ -121,9 +122,14 @@ fn a_stretch_of_a_long_run_is_that_stretch_of_the_whole() {
     for field in 0..5 {
         assert_eq!(column(&part, field), &column(&whole, field)[1_000..1_500], "field {field}");
     }
-    assert_eq!(STEP_FIELDS, 8);
     // x9 where the stretch begins: 3 steps, then 997 of the loop's, 499 of them subs.
     assert_eq!(part[HEADER + 9 * 4], 2_000 - 499);
+    // It begins with a subs, and the flags are the ones that one finds.
+    let last = recorded(&source, "", (4_002, 500), FAR, FAR);
+    assert_eq!((part[9], column(&part, 4)[0]), (0b0010, 0b0010));
+    assert_eq!((last[9], column(&last, 4)[0]), (0b0110, 0b0110));
+    let first = recorded(&source, "", (3, 500), FAR, FAR);
+    assert_eq!((first[9], column(&first, 4)[0]), (0, 0b0010));
 }
 
 #[test]
@@ -169,6 +175,19 @@ main:   stp     x29, x30, [sp, -16]!
     let (from, to) = (ends[2] as usize, ends[3] as usize);
     let x16 = from + registers[from..to].iter().position(|&r| r == 16).expect("the bl changes x16");
     assert_eq!(numbers[HEADER + first + x16 * 8], 77);
+
+    // Only the bl and main's ret ran code that is not the program's.
+    assert_eq!(column(&numbers, 9), [0, 0, 0, 1, 0, 0, 1]);
+}
+
+#[test]
+fn a_step_after_a_call_has_its_own_writes_that_changed_nothing() {
+    let source = ".text\n.global main\nmain:\n mov x20, x30\n mov x0, 5\n bl putchar\n mov x20, x20\n mov x30, x20\n ret\n";
+    let numbers = recorded(source, "", ALL, FAR, FAR);
+    let (steps, first, writes) = (numbers[1] as usize, numbers[8] as usize, numbers[10] as usize);
+    let registers = &numbers[HEADER + first + writes * 8 + STEP_FIELDS * steps..][..writes];
+    let ends = column(&numbers, 5);
+    assert_eq!(registers[ends[2] as usize..ends[3] as usize], [20]);
 }
 
 #[test]
@@ -206,6 +225,55 @@ main:   stp     x29, x30, [sp, -16]!
     let ends = column(&numbers, 6);
     assert_eq!(ends[5] - ends[4], MAX_RUNS as u32, "the bl of the qsort");
     assert_eq!(ends[7] - ends[6], 0, "and the next step starts with room again");
+    // Ten swaps write twenty words, and the middle two touch, so they are one run.
+    let dropped = column(&numbers, 8);
+    assert_eq!((dropped[5], dropped.iter().sum::<u32>()), (19 - MAX_RUNS as u32, 19 - MAX_RUNS as u32));
+}
+
+/// The runs of the recording's step `i`: address, length, and the bytes kept.
+fn runs_of(numbers: &[u32], i: usize) -> Vec<(u32, u32, Vec<u8>)> {
+    let ends = column(numbers, 6);
+    let (from, to) = (if i == 0 { 0 } else { ends[i - 1] as usize }, ends[i] as usize);
+    let writes = numbers[10] as usize;
+    let runs = HEADER + numbers[8] as usize + writes * 8 + STEP_FIELDS * numbers[1] as usize + writes;
+    let bytes = runs + (numbers[11] + numbers[12]) as usize;
+    let kept: Vec<u8> = numbers[bytes..].iter().flat_map(|word| word.to_le_bytes()).collect();
+    numbers[runs + from * 3..runs + to * 3]
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&[at, length, place]| (at, length, kept[place as usize..][..length.min(64) as usize].to_vec()))
+        .collect()
+}
+
+#[test]
+fn bytes_a_call_writes_more_than_once_are_the_ones_it_leaves() {
+    // The library's own sort swaps these many times over, in one bl.
+    let source = r#"
+        .data
+words:  .string "g", "f", "e", "d", "c", "b", "a"
+        .text
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =words
+        mov     x1, 7
+        mov     x2, 2
+        ldr     x3, =strcmp
+        bl      qsort
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+"#;
+    let numbers = recorded(source, "", ALL, FAR, FAR);
+    let (mut cpu, _) = load(source);
+    cpu.run_until_break(1_000).expect("run");
+    let runs = runs_of(&numbers, 5);
+    assert!(runs.len() >= 6, "{runs:?}");
+    for (at, length, bytes) in &runs {
+        assert_eq!(*bytes, cpu.mem.read_bytes((*at).into(), *length as usize).unwrap(), "at {at:#x}");
+    }
+    let places: std::collections::HashSet<_> = runs.iter().map(|(at, length, _)| (at, length)).collect();
+    assert_eq!(places.len(), runs.len(), "each place once");
 }
 
 #[test]
@@ -242,10 +310,18 @@ fn a_machine_that_takes_a_program_over_runs_it_from_its_start() {
     let start = page.saved();
     page.push_stdin(b"1\n");
     page.run_until_break(1_000).expect("run");
-    let mut other = Cpu::new();
-    other.hold_program_of(&page);
+    // Whatever program it held, and whatever it had said of that one.
+    let (mut other, _) = load("\
+        .data\nn: .word 7\n.text\n.global main\nmain:\n mov x20, x30\n mov x9, 1\n mov x0, 65\n bl putchar\n \
+        add x9, x9, 1\n mov x30, x20\n ret\n");
+    other.run_until_break(1_000).expect("run");
+    assert!(other.saved().1.clobber_noted != 0);
     other.rewind(&start);
+    assert!(other.take_clobber_notes().is_empty());
     assert_eq!(other.resolve_label("fmt"), page.resolve_label("fmt"));
+    assert_eq!(other.resolve_label("n"), page.resolve_label("n"));
+    let stub = page.resolve_label("main").unwrap();
+    assert_eq!(other.host_call_name(stub), page.host_call_name(stub));
     other.push_stdin(b"42\n");
     let mut recorder = Recorder::default();
     let end = recorder.record(&mut other, &lines, ALL, FAR, FAR).expect("it ends");
@@ -300,6 +376,30 @@ top:    ldr     x0, =fmt
     early.run_until_break(2 + 10).unwrap();
     page.trade(&mut early);
     assert_eq!((text(&mut page), page.stdout_seen()), (String::new(), 2));
+
+    // What it wrote to stderr goes by the same rule, on a count of its own.
+    let moans = r#"
+        .data
+no:     .string "no\n"
+        .text
+        .global main
+main:   mov     w19, 3
+top:    mov     x0, 2
+        ldr     x1, =no
+        mov     x2, 3
+        mov     x8, 64
+        svc     0
+        subs    w19, w19, 1
+        b.ne    top
+        ret
+"#;
+    let errors = |cpu: &mut Cpu| String::from_utf8(cpu.take_stderr()).unwrap();
+    let ((mut shows, _), (mut ahead, _)) = (load(moans), load(moans));
+    shows.run_until_break(1 + 7).unwrap();
+    assert_eq!(errors(&mut shows), "no\n");
+    ahead.run_until_break(1 + 14).unwrap();
+    shows.trade(&mut ahead);
+    assert_eq!((errors(&mut shows), shows.stderr_seen()), ("no\n".into(), 6));
 
     // Nor does a note it has come again on the way from the start.
     let (mut fresh, _) = load(prints);
