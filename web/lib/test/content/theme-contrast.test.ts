@@ -16,7 +16,7 @@ import { contrast, over } from "@/lib/test/content/helpers/contrast";
 // Every colour that is drawn as text. The marker is not one: it is a fill.
 const CHOSEN = ["ink", "soft", "print", "pen", "pencil"] as const satisfies readonly Token[];
 // With the two mixed for a program's numbers and strings.
-const TEXT = [...CHOSEN, "number", "string"] as const satisfies readonly Token[];
+const TEXT = [...CHOSEN, "code-number", "code-string"] as const satisfies readonly Token[];
 // The site's own words, the two inks that are also written straight on the desk.
 const ON_DESK = ["ink", "soft"] as const;
 
