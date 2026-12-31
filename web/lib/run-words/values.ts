@@ -146,5 +146,5 @@ function holdsFloat(run: RunTrace, register: Register, i: number, hops = 0): boo
   }
   const source = /^(?:mov|dup|ins|ext|zip|uzp|trn|bi[ft]|bsl|rev)/.test(op) ? operands[1]?.register : null;
   if (source?.number != null && source.number > SP) return holdsFloat(run, source, writer, hops + 1);
-  return isScalar && run.libraryCall(writer) !== null;
+  return isScalar && run.ranLibrary(writer);
 }
