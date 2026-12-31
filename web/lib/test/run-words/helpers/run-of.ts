@@ -9,6 +9,7 @@ import { decodeFrameLayout } from "@/lib/emulator/stack-frames";
 import { ProgramText, symbolNames } from "@/lib/run-words/program";
 import type { RunTrace } from "@/lib/run-words/trace";
 import { readRun, stepWords, type StepWords } from "@/lib/run-words/words";
+import { made } from "@/lib/test/emulator/made";
 
 const wasm = createRequire(import.meta.url)(path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js")) as typeof import(
   "@/lib/wasm-node/aarch64_emulator"
@@ -42,7 +43,7 @@ export async function runOf(source: string, { input = "", isOpen = false, args =
     if (!loaded.success) throw new Error(`does not build: ${loaded.error}`);
     if (input) machine.push_stdin(input);
     if (!isOpen) machine.close_stdin();
-    const recording = readRecording((await runs.record(around))!);
+    const recording = readRecording(made(await runs.record(around)));
     const symbols = new Map<string, number>();
     for (const name of symbolNames(source)) {
       const at = machine.resolve_label(name);
