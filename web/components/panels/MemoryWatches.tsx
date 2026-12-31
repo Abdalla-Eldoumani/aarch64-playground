@@ -98,8 +98,8 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
 
   return (
     <div className="p-3 text-xs flex flex-col h-full">
-      <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px] mb-2">
-        memory watches
+      <h2 className="text-soft text-label font-semibold mb-2">
+        Memory watches
       </h2>
       <form
         onSubmit={(e) => {
@@ -141,7 +141,7 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
         />
         <button
           type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)]"
         >
           add
         </button>
