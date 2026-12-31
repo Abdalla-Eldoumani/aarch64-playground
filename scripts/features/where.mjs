@@ -200,10 +200,9 @@ export async function suggestions(page) {
 }
 /** The words of the box that finds text in the file, when it is open. */
 export const findOpen = (page) => page.locator(".monaco-editor .find-widget.visible").isVisible();
-/** How many ways the program is written: a kind of word stands apart by its
- *  ink, its weight or its face. */
+/** How many colours the program is written in. */
 export async function colours(page) {
-  return page.evaluate(() => new Set([...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s)).map((s) => [s.color, s.fontWeight, s.fontFamily].join())).size);
+  return page.evaluate(() => new Set([...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s).color)).size);
 }
 
 // The machine
