@@ -460,7 +460,11 @@ interface RawRunResult {
 }
 
 // the WASM module's Emulator instance shape
-interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExports, RunMachine {
+interface WasmEmulatorInstance
+  extends FrameExports,
+    CallCardExports,
+    Omit<FileExports, keyof RunMachine>,
+    RunMachine {
   can_step_back(): boolean;
   list_states(): string[];
   get_pc(): bigint;
@@ -495,10 +499,8 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExport
   stderr_seen?(): number;
   /** Optional: clobber note rows, present once the crate ships them. */
   take_clobber_notes?(): Uint32Array;
-  is_blocked(): boolean;
   get_exit_code(): bigint | number | null | undefined;
   list_vfs_files(): string[];
-  read_vfs_file(path: string): Uint8Array;
   resolve_label(name: string): bigint | number | null | undefined;
   clear_console(): void;
 }
