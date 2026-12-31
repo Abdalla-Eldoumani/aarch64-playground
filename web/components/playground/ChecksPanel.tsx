@@ -37,17 +37,17 @@ type Report =
 const FIELD =
   "touch-target w-full bg-[var(--bg-raised)] border border-[var(--border-control)] rounded px-2 py-1 " +
   "text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-pen";
 const LABEL = "block mb-0.5 text-[12px] text-[var(--text-secondary)]";
 const CAP_NOTE = "mt-0.5 text-[12px] text-[var(--warning)]";
 const ACTION =
   "touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] text-[var(--text-primary)] " +
   "hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] disabled:bg-[var(--bg-sunken)] " +
   "disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-pen";
 const QUIET =
   "touch-target px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] " +
-  "disabled:text-[var(--text-tertiary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
+  "disabled:text-[var(--text-tertiary)]";
 
 /** A share link drops every check when one field is over this. */
 const CAP_KIB = MAX_STDIN_BYTES / 1024;
@@ -223,7 +223,7 @@ export function ChecksPanel({ checks, onChange, workspace, workingFiles }: Check
   return (
     <div className="p-3 text-xs flex flex-col h-full">
       <div className="flex flex-wrap items-center gap-2 mb-2">
-        <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px]">checks</h2>
+        <h2 className="text-soft text-label font-semibold">Checks</h2>
         <span className="text-[12px] text-[var(--text-secondary)]">{checks.length}</span>
         <div className="ml-auto flex gap-1">
           <button
