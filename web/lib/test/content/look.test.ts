@@ -179,9 +179,8 @@ function oldLookIn(file: string, source: string): string[] {
   return stringsIn(file, source).flatMap((text) => {
     if (ALLOWED.some((entry) => entry.file === file && entry.text === text)) return [];
     const rules = [
-      // A program or a title is somebody else's text: only what the site draws
-      // and says on a page is held to these.
-      ...(file.startsWith("lib/") ? [] : STYLE_RULES),
+      // Under lib a program's #100 reads as a colour, and one file names classes.
+      ...(file.startsWith("lib/") && file !== "lib/asm/highlight-arm64.ts" ? [] : STYLE_RULES),
       ...(text.includes("\n") && !file.endsWith(".tsx") ? [] : TEXT_RULES),
     ];
     return rules.filter(([, rule]) => rule.test(text)).map(([what]) => `${what}: ${text.trim().slice(0, 90)}`);
