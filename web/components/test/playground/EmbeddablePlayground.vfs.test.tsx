@@ -19,7 +19,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/panels/ConsolePanel", () => ({
-  ConsolePanel: () => <div data-testid="console" />,
+  ConsolePanel: (props: { filesNote?: string; notes?: string[] }) => (
+    <div data-testid="console">
+      {props.notes}
+      {props.filesNote}
+    </div>
+  ),
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
   ResizableLayout: () => <div data-testid="layout" />,
@@ -59,7 +64,7 @@ vi.mock("@/components/panels/TerminalPane", () => ({
 }));
 
 const persistMock = vi.hoisted(() => ({
-  loadPersistedVfs: vi.fn(async (): Promise<Record<string, string> | null> => null),
+  loadPersistedVfs: vi.fn(async (): Promise<Record<string, Uint8Array> | null> => null),
   savePersistedVfs: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/playground/vfs-persist", () => persistMock);
@@ -81,14 +86,16 @@ function engage(container: HTMLElement) {
   });
 }
 
-const decode = (data: Uint8Array | string) =>
-  typeof data === "string" ? data : new TextDecoder().decode(data);
+const bytes = (text: string) => new TextEncoder().encode(text);
 
-/** Names and bodies delivered to the machine, in call order. */
+/** Names and bodies delivered to the machine: what went back on it, then what the student put there. */
 function uploads(hub: Hub): Array<[string, string]> {
-  return (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mock.calls.map(
-    (call) => [call[0] as string, decode(call[1] as Uint8Array)],
-  );
+  const back = vi.mocked(hub.putFilesBack).mock.calls.flatMap(([files]) => files);
+  return [...back, ...vi.mocked(hub.uploadVfsFile).mock.calls].map(([name, data]) => [name, new TextDecoder().decode(data)]);
+}
+function forgetUploads(hub: Hub): void {
+  vi.mocked(hub.putFilesBack).mockClear();
+  vi.mocked(hub.uploadVfsFile).mockClear();
 }
 
 function setWidth(px: number): void {
@@ -121,7 +128,7 @@ afterEach(() => {
 describe("the student's saved files (full chrome)", () => {
   it("loads saved files into the machine and loads them again after an assemble", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "notes.txt": "keep me\n",
+      "notes.txt": bytes("keep me\n"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -134,7 +141,7 @@ describe("the student's saved files (full chrome)", () => {
       expect(uploads(hub)).toContainEqual(["notes.txt", "keep me\n"]),
     );
     // Assemble resets the machine; the saved files must come back.
-    vi.mocked(hub.uploadVfsFile).mockClear();
+    forgetUploads(hub);
     await act(async () => {
       ref.current!.assemble();
     });
@@ -157,16 +164,14 @@ describe("the student's saved files (full chrome)", () => {
     });
     expect(uploads(hub)).toContainEqual(["lab5.s", "mov x0, 0\n"]);
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({
-        "lab5.s": "mov x0, 0\n",
-      }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "lab5.s": bytes("mov x0, 0\n") }, {}),
     );
   });
 
   it("removes a deleted file from the saved files", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "a.txt": "1",
-      "b.txt": "2",
+      "a.txt": bytes("1"),
+      "b.txt": bytes("2"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -182,13 +187,13 @@ describe("the student's saved files (full chrome)", () => {
     });
     expect(hub.deleteVfsFile).toHaveBeenCalledWith("a.txt");
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "b.txt": "2" }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({ "b.txt": bytes("2") }, { "a.txt": bytes("1"), "b.txt": bytes("2") }),
     );
   });
 
   it("adds a program's own files to the saved files instead of replacing them", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "mine.txt": "student file",
+      "mine.txt": bytes("student file"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -210,18 +215,87 @@ describe("the student's saved files (full chrome)", () => {
     expect(delivered).toContainEqual(["numbers.txt", "1 2 3\n"]);
     expect(delivered).toContainEqual(["mine.txt", "student file"]);
     await waitFor(() =>
-      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith({
-        "mine.txt": "student file",
-        "numbers.txt": "1 2 3\n",
-      }),
+      expect(persistMock.savePersistedVfs).toHaveBeenCalledWith(
+        { "mine.txt": bytes("student file"), "numbers.txt": bytes("1 2 3\n") },
+        { "mine.txt": bytes("student file") },
+      ),
     );
+  });
+});
+
+describe("a file the program wrote", () => {
+  it("is there for the next run, for the next program and until rm, while an upload comes back as it was", async () => {
+    persistMock.loadPersistedVfs.mockImplementation(async () => ({ "input.txt": bytes("1 2 3\n") }));
+    const hub: Hub = makeHub();
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
+    const terminal = await openTerminal();
+    await waitFor(() => expect(uploads(hub)).toContainEqual(["input.txt", "1 2 3\n"]));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")], ["input.txt", bytes("gone")]]));
+
+    const nextRun = async () => {
+      forgetUploads(hub);
+      await act(async () => ref.current!.assemble());
+      await waitFor(() => expect(uploads(hub)).not.toEqual([]));
+      return Object.fromEntries(uploads(hub));
+    };
+    expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n", "best.sav": "7" });
+    act(() => ref.current!.loadProgram({ source: "mov x0, 2" }));
+    expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n", "best.sav": "7" });
+    await act(async () => void (await terminal.buildContext().deleteVfs("best.sav")));
+    expect(hub.deleteVfsFile).toHaveBeenCalledWith("best.sav");
+    expect(await nextRun()).toEqual({ "input.txt": "1 2 3\n" });
+  });
+
+  it("is named in the console when it is not kept, and the list says how to remove one", async () => {
+    const hub: Hub = makeHub();
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    render(<EmbeddablePlayground chrome="full" startSource="mov x0, 1" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "console" }));
+    const said = () => screen.getByTestId("console").textContent;
+    await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
+    expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
+    act(() => hub.keptFilesRef.current!.wrote([["big.bin", new Uint8Array(1024 * 1024 + 1)]]));
+    expect(said()).toMatch(/^not kept for the next run: big\.bin\. Of the files programs write, the last 16 stay/);
+  });
+
+  it("goes into the report of the run that wrote it, and not into a later one's", async () => {
+    const hub: Hub = makeHub({
+      programLoaded: true,
+      vfsFiles: ["best.sav", "input.txt", "log.txt"],
+      readVfsFile: vi.fn(async (name: string) => bytes(`what ${name} holds`)),
+    });
+    useEmulatorMock.mockReturnValue(hub);
+    setWidth(800);
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    render(<EmbeddablePlayground ref={ref} chrome="full" startSource="mov x0, 1" />);
+    const terminal = await openTerminal();
+    act(() => terminal.buildContext().writeVfs("input.txt", "1 2 3\n"));
+    act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]]));
+    await act(async () => ref.current!.assemble());
+    act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]]));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
+    const report = () => screen.getAllByRole<HTMLTextAreaElement>("textbox").map((box) => box.value).join("\n");
+    open();
+    await waitFor(() => expect(report()).toContain("what log.txt holds"));
+    expect(report()).toContain("what input.txt holds");
+    expect(report()).not.toContain("best.sav");
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    // Loaded over while it still wrote, and the next program not assembled yet.
+    hub.programLoaded = false;
+    open();
+    await waitFor(() => expect(report()).toContain("what input.txt holds"));
+    expect(report()).not.toContain("log.txt");
   });
 });
 
 describe("the terminal's gcc and run commands and the saved files", () => {
   it("gcc loads the home directory back after it wipes the machine", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "notes.txt": "keep me\n",
+      "notes.txt": bytes("keep me\n"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -234,7 +308,7 @@ describe("the terminal's gcc and run commands and the saved files", () => {
       expect(uploads(hub)).toContainEqual(["notes.txt", "keep me\n"]),
     );
     const terminal = await openTerminal();
-    vi.mocked(hub.uploadVfsFile).mockClear();
+    forgetUploads(hub);
     await act(async () => {
       await terminal.buildContext().assembleSource("mov x0, 0\nsvc 0\n");
     });
@@ -273,7 +347,7 @@ describe("the terminal's gcc and run commands and the saved files", () => {
 
   it("a terminal run loads the home directory back before running", async () => {
     persistMock.loadPersistedVfs.mockImplementation(async () => ({
-      "input.txt": "1 2 3\n",
+      "input.txt": bytes("1 2 3\n"),
     }));
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
@@ -286,7 +360,7 @@ describe("the terminal's gcc and run commands and the saved files", () => {
       expect(uploads(hub)).toContainEqual(["input.txt", "1 2 3\n"]),
     );
     const terminal = await openTerminal();
-    vi.mocked(hub.uploadVfsFile).mockClear();
+    forgetUploads(hub);
     await act(async () => {
       await terminal.buildContext().runSource("mov x0, 0\nsvc 0\n", ["prog"]);
     });

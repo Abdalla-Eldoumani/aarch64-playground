@@ -50,7 +50,7 @@ function answerLater(): (result: ChecksRun) => void {
 }
 
 const WORKSPACE = { main: "main: ret", extras: [{ name: "lib.s", body: "ret" }] };
-const FILES = { "input.txt": "7\n" };
+const FILES = { "input.txt": new TextEncoder().encode("7\n") };
 const IGNORE = () => {};
 
 function Harness({ start = [] as ProgramCheck[], onChange = IGNORE as (next: ProgramCheck[]) => void }) {

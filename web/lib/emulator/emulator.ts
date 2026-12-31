@@ -1,6 +1,13 @@
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { readFrameLayout, readFrames, type FrameExports, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
+import {
+  putFilesBack,
+  takeRefusedFiles,
+  takeWrittenFiles,
+  type FileExports,
+  type WrittenFile,
+} from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import type { RunMachine } from "@/lib/emulator/run-recorder";
@@ -230,12 +237,24 @@ export class EmulatorInstance {
     this.inner.upload_vfs_file(path, data);
   }
 
+  putFilesBack(files: WrittenFile[]): void {
+    putFilesBack(this.inner, files);
+  }
+
   listVfsFiles(): string[] {
     return this.inner.list_vfs_files();
   }
 
   readVfsFile(path: string): Uint8Array {
     return this.inner.read_vfs_file(path);
+  }
+
+  takeWrittenFiles(): WrittenFile[] {
+    return takeWrittenFiles(this.inner);
+  }
+
+  takeRefusedFiles(): string[] {
+    return takeRefusedFiles(this.inner);
   }
 
   deleteVfsFile(path: string): boolean {
@@ -377,6 +396,10 @@ export class EmulatorInstance {
       | null;
   }
 
+  tryBuild(source: string, object: boolean): AssembleResultPayload {
+    return this.inner.try_build(source, object) as AssembleResultPayload;
+  }
+
   setBreakpoint(address: number): void {
     this.inner.set_breakpoint(address);
   }
@@ -437,7 +460,7 @@ interface RawRunResult {
 }
 
 // the WASM module's Emulator instance shape
-interface WasmEmulatorInstance extends FrameExports, CallCardExports, RunMachine {
+interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExports, RunMachine {
   can_step_back(): boolean;
   list_states(): string[];
   get_pc(): bigint;
@@ -455,6 +478,7 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports, RunMachine
   get_vector_registers?(): string[];
   /** Optional: standalone m4 pass, present once the crate ships it. */
   m4_expand?(source: string): unknown;
+  try_build(source: string, object: boolean): unknown;
   /** Optional: external-call context for the current pc (js_name is
    *  camelCase on this one; its payload keys are not). */
   hostCallContext?(): unknown;

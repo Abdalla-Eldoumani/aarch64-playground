@@ -37,8 +37,9 @@ impl Cpu {
         self.last_program_pc = 0;
         self.last_call = CallRecord::default();
         self.text_end = Some(CODE_BASE + (code.len() as u64) * 4);
-        // The bare-metal path has no host calls; drop any trampolines a
+        // The bare-metal path has no labels and no host calls; drop those a
         // previously loaded hosted image left behind.
+        self.symbols.clear();
         self.trampoline_base = 0;
         self.trampoline_names.clear();
         self.frames.start(CODE_BASE, &self.regs.snapshot());

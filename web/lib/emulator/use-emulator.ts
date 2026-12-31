@@ -9,9 +9,11 @@ import { detectHostedMode } from "@/lib/emulator/emulator";
 import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import { callDepth, type FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type {
+  AssembledProgram,
   AssembleOutcome,
   AssemblyError,
   EmulatorState,
+  KeptFiles,
   StepTarget,
 } from "@/lib/emulator/emulator-state";
 import {
@@ -36,7 +38,7 @@ import { formatSteps } from "@/lib/emulator/format-steps";
 import { yieldToEventLoop } from "@/lib/emulator/run-loop";
 import { parseArgs } from "@/lib/playground/args";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
-import { placeLines, type Workspace } from "@/lib/playground/file-map";
+import { placeLines, type ProgramFiles, type Workspace } from "@/lib/playground/file-map";
 import type { ExternalCall, RunGoal, StateSnapshot } from "@/lib/worker/protocol";
 
 // The hub is the import site every consumer already uses, so the contract
@@ -61,7 +63,7 @@ const loadFrameCards = () =>
     () => null,
   );
 
-const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
+export const semicolonWarning = (found: number[], source: string, workspace: Workspace) =>
   import("@/lib/emulator/semicolon-note").then(
     (m) => m.semicolonWarning(found, source, workspace),
     () => undefined,
@@ -92,18 +94,38 @@ function withoutCallScratch(snap: StateSnapshot): StateSnapshot {
   return { ...snap, changedRegs: snap.changedRegs.filter((i) => i !== 16 && i !== 17) };
 }
 
+/** The frames' card an error carries, beside that error's text. */
+type ErrorCard = { error: string; card: ReturnCard } | null;
+
+/** A named save, beside the machine's own half of it. */
+interface Save {
+  /** Null when no program was loaded. */
+  program: AssembledProgram | null;
+  /** The terminal had just built it, so a run press starts the page's program. */
+  isBuilt: boolean;
+  steps: number;
+  stdin: string;
+  /** What had stopped the program for good. */
+  fault: { error: string; card: ErrorCard; lines: AssemblyError[] } | null;
+  showConsole: () => void;
+}
+
 /** A goal run: where the machine stops, and what the student asked for. */
 interface Goal {
   until: RunGoal;
   target: StepTarget;
-  /** gdb's n N or s N: the lines still to step, this one included. */
+  /** gdb's n N, s N or ni N: the lines still to step, this one included. */
   lines?: number;
+  /** gdb's si N: the instructions still to step. */
+  steps?: number;
 }
 
 /** gdb's n or s from where `snap` stands: off its editor line at this call
- *  depth or shallower, and for s also into a call the line makes. */
+ *  depth or shallower, and for s also into a call the line makes. A line of
+ *  ni N is one instruction. */
 function lineGoal(target: StepTarget, snap: StateSnapshot, map: LineMap): RunGoal {
-  const range = lineRange(Number(BigInt(snap.pc)), map);
+  const pc = Number(BigInt(snap.pc));
+  const range: RunGoal["range"] = target === "over" ? [pc, pc + 4] : lineRange(pc, map);
   const depth = snap.frames ? callDepth(snap.frames) : undefined;
   return target === "step" ? { range, depth, into: true } : { range, depth };
 }
@@ -125,11 +147,18 @@ export function useEmulator(start = true): EmulatorState {
   const machineRef = useRef(0);
   // Counts those of them that brought another program, or its start again: an
   // answer about the program outlives a seek.
-  const programRef = useRef(0);
+  const loadsRef = useRef(0);
+  // `activity` reaches a component a render late, and a short run can be over
+  // by then: who has to be ready before one begins hears of the move itself.
+  const moveListenerRef = useRef<((by: Move) => void) | null>(null);
+  const onMove = useCallback((listener: ((by: Move) => void) | null) => {
+    moveListenerRef.current = listener;
+  }, []);
   const move = useCallback((by: Move) => {
-    if (by === "replace") programRef.current++;
+    if (by === "replace") loadsRef.current++;
     if (by === "replace" || by === "seek") machineRef.current++;
     setActivity((activityRef.current = moved(activityRef.current, by)));
+    moveListenerRef.current?.(by);
   }, []);
   const watchMachine = useCallback(() => {
     const machine = machineRef.current;
@@ -143,9 +172,10 @@ export function useEmulator(start = true): EmulatorState {
   const shownEpochRef = useRef(0);
   // The machine's answer to the input sent last.
   const inputRef = useRef<Promise<unknown>>(Promise.resolve());
-  const sourceRef = useRef("");
-  // The files that source joins: the notes name lines per file.
-  const workspaceRef = useRef<Workspace>({ main: "", extras: [] });
+  // The program assembled last, by the editor or the terminal. While
+  // `programLoadedRef` is up it is the one the machine holds, and all that is
+  // said of lines, labels and frames is of this one.
+  const programRef = useRef<AssembledProgram>({ source: "", args: [], workspace: { main: "", extras: [] }, forTool: false });
   const frameRef = useRef(0);
   // Authoritative linker address -> editor-line map for the current
   // assembly. Empty until the first successful hosted assemble; an empty
@@ -165,9 +195,7 @@ export function useEmulator(start = true): EmulatorState {
   // The latest snapshot's canStepBack flag, for the same reason as haltedRef:
   // Back acts on it before a render lands.
   const canStepBackRef = useRef(false);
-  // A named save's step count, keyed by name: the machine restores its
-  // registers and memory, and the counter has to come back with them.
-  const savedStepsRef = useRef<Map<string, number>>(new Map());
+  const savesRef = useRef(new Map<string, Save>());
   const stepCountRef = useRef(0);
   // The latest snapshot whole: a step over reads the call depth from it.
   const snapRef = useRef<StateSnapshot | null>(null);
@@ -194,7 +222,7 @@ export function useEmulator(start = true): EmulatorState {
   const [error, setError] = useState<string | null>(null);
   // The frames' card an error carries, beside that error's text: any other
   // error replaces the text, and the card no longer applies.
-  const [errorCard, setErrorCard] = useState<{ error: string; card: ReturnCard } | null>(null);
+  const [errorCard, setErrorCard] = useState<ErrorCard>(null);
   // The error line's words for a long run's pause, so the status can tell
   // a pause from a fault; any later error or clear replaces the text.
   const [pauseText, setPauseText] = useState<string | null>(null);
@@ -222,7 +250,7 @@ export function useEmulator(start = true): EmulatorState {
     () => ({
       linePlace: (addr) => {
         const line = pcToSourceLineFromMap(addr, lineMapRef.current);
-        return line == null ? null : place(line, workspaceRef.current);
+        return line == null ? null : place(line, programRef.current.workspace);
       },
       lineAddr: (line) => lineToAddrFromMap(line, lineMapRef.current),
     }),
@@ -243,6 +271,7 @@ export function useEmulator(start = true): EmulatorState {
   const [exitCode, setExitCode] = useState<number | null>(null);
   const [hostedMode, setHostedMode] = useState(false);
   const [vfsFiles, setVfsFiles] = useState<string[]>([]);
+  const keptFilesRef = useRef<KeptFiles | null>(null);
   const [savedStates, setSavedStates] = useState<string[]>([]);
   // Most-recent snapshot's `(addr, len)` writes. Drives memory-cell
   // diff highlighting in the replay scrubber and MemoryPanel. Cleared
@@ -262,9 +291,10 @@ export function useEmulator(start = true): EmulatorState {
     syncSeen,
     clearScrollback,
     preserveScrollback,
+    holdScrollback,
     clearConsole,
     setOutputTap,
-  } = useConsoleOutput(backendRef);
+  } = useConsoleOutput(backendRef, keptFilesRef);
   const {
     pushStdin: pushStdinToBackend,
     closeStdin: closeStdinInBackend,
@@ -273,11 +303,13 @@ export function useEmulator(start = true): EmulatorState {
     setWindowSize,
     lint,
     uploadVfsFile,
+    putFilesBack,
     readVfsFile,
     readMemory,
     deleteVfsFile,
     resolveLabel,
     m4Expand,
+    tryBuild,
     saveState: saveStateToBackend,
     deleteState: deleteStateFromBackend,
   } = useBackendPassthroughs(backendRef);
@@ -293,13 +325,23 @@ export function useEmulator(start = true): EmulatorState {
     currentLine,
     applyRegisters,
     latestSnapRef,
-    markCurrentLine,
+    markCurrentLine: markEditorLine,
     pushReplayFrame,
     readReplayFrames,
     resetReplayHistory,
     seekReplay,
     setCurrentLine,
   } = useCpuView();
+  /** A line of the machine's program as the editor counts it, null when the
+   *  terminal built that program of a file the editor does not hold. */
+  const inEditor = useCallback((line: number | null | undefined): number | null => {
+    const { toEditor } = programRef.current.workspace;
+    return line && toEditor ? toEditor(line) : (line ?? null);
+  }, []);
+  const markCurrentLine = useCallback(
+    (line: number | null) => markEditorLine(inEditor(line)),
+    [inEditor, markEditorLine],
+  );
   const {
     breakpoints,
     toggleBreakpoint,
@@ -310,7 +352,7 @@ export function useEmulator(start = true): EmulatorState {
     gdbLabels,
     resolveBreakpointAddr,
     rekeyAfterAssemble,
-  } = useBreakpoints({ backendRef, lineMapRef, sourceRef, programLoadedRef, codeBase });
+  } = useBreakpoints({ backendRef, lineMapRef, programRef, programLoadedRef, codeBase });
 
   useEffect(() => {
     stepCountRef.current = stepCount;
@@ -375,6 +417,8 @@ export function useEmulator(start = true): EmulatorState {
     setExitCode(snap.exitCode);
     setCanStepBack(snap.canStepBack);
     setVfsFiles(snap.vfsFiles);
+    if (snap.writtenFiles) keptFilesRef.current?.wrote(snap.writtenFiles);
+    if (snap.refusedFiles && programLoadedRef.current) keptFilesRef.current?.refused(snap.refusedFiles);
     setSavedStates(snap.savedStates);
     if (snap.stdoutDelta) appendStdout(snap.stdoutDelta);
     if (snap.stderrDelta) appendStderr(snap.stderrDelta);
@@ -391,7 +435,7 @@ export function useEmulator(start = true): EmulatorState {
     const rows = snap.clobberNotes?.length ? snap.clobberNotes : NO_LINES;
     setNoteRows(rows);
     if (rows.length) {
-      appendNotes(clobberNoteTexts(rows, workspaceRef.current));
+      appendNotes(clobberNoteTexts(rows, programRef.current.workspace));
       // Rows for x19 to x28 are a caller reading what a call left changed,
       // worded in a chunk of their own.
       void loadFrameCards().then((m) => {
@@ -422,7 +466,7 @@ export function useEmulator(start = true): EmulatorState {
     } else {
       const instrIndex = (pcNum - codeBase) / 4;
       if (instrIndex >= 0) {
-        markCurrentLine(pcToSourceLine(instrIndex, sourceRef.current));
+        markCurrentLine(pcToSourceLine(instrIndex, programRef.current.source));
       }
     }
     // dirtyAddrs are kept apart from the memory cache so the memory
@@ -509,14 +553,13 @@ export function useEmulator(start = true): EmulatorState {
       source: string,
       args: string[],
       surfaceErrors: boolean,
-      workspace: Workspace = { main: source, extras: [] },
+      workspace: ProgramFiles = { main: source, extras: [] },
     ): Promise<AssembleOutcome> => {
       const backend = backendRef.current;
       if (!backend) {
         return Promise.resolve({ success: false, error: "emulator not loaded", errorLine: null });
       }
-      sourceRef.current = source;
-      workspaceRef.current = workspace;
+      programRef.current = { source, args, workspace, forTool: !surfaceErrors };
       // A run on the old program ends here, as a reset ends it, so a Run
       // pressed after the assemble starts on the new one.
       move("replace");
@@ -576,14 +619,15 @@ export function useEmulator(start = true): EmulatorState {
       // Run) can await it. Only the editor's assemble marks that button busy;
       // a terminal build did not come from it.
       if (surfaceErrors) setIsAssembling(true);
+      const filesReady = keptFilesRef.current?.ready();
       const isReplaced = watchMachine();
       return replaceMachine(backend, () => backend.assemble(source, args))
         .then(async ({ result }): Promise<AssembleOutcome> => {
           // Few programs have a text after a `;`, so the words load with the first.
-          const warning = result.semicolons && (await semicolonWarning(result.semicolons, source, workspace));
+          const found = surfaceErrors && result.semicolons;
+          const warning = found && (await semicolonWarning(found, source, workspace));
           if (isReplaced()) return REPLACED;
-          const note = warning?.note;
-          if (surfaceErrors && warning) {
+          if (warning) {
             appendNotes([warning.note]);
             setAssembleSaid(warning.note);
             setSemicolons(warning.files);
@@ -601,7 +645,7 @@ export function useEmulator(start = true): EmulatorState {
               setAssemblyErrors(errorLine && message ? [{ line: errorLine, message, mistake }] : []);
               setError(message);
             }
-            return fail({ success: false, error, errorLine, note });
+            return fail({ success: false, error, errorLine });
           }
           const base = await backend.codeBase();
           // The marker, breakpoints, and disassembly all read this map.
@@ -645,10 +689,12 @@ export function useEmulator(start = true): EmulatorState {
             }),
           );
           const layout = await backend.frameLayout().catch(() => null);
+          await filesReady;
           if (isReplaced()) return REPLACED;
           setFrameLayout((frameLayoutRef.current = layout));
           markProgramLoaded(true);
-          return { success: true, error: null, errorLine: null, note };
+          if (!surfaceErrors) move("build");
+          return { success: true, error: null, errorLine: null };
         })
         .catch(async (e: unknown): Promise<AssembleOutcome> => {
           if (isReplaced()) return REPLACED;
@@ -687,7 +733,7 @@ export function useEmulator(start = true): EmulatorState {
   // editor's error markers: the terminal's error belongs to the terminal's
   // file, not the source the editor happens to show.
   const assembleForTool = useCallback(
-    (source: string, args: string[] = [], workspace?: Workspace): Promise<AssembleOutcome> =>
+    (source: string, args: string[] = [], workspace?: ProgramFiles): Promise<AssembleOutcome> =>
       assembleWith(source, args, false, workspace),
     [assembleWith],
   );
@@ -709,16 +755,17 @@ export function useEmulator(start = true): EmulatorState {
     const ctx = snap && cards?.cardContext(snap.frames ?? null, frameLayoutRef.current, programLines);
     const strayed = snap && ctx && cards?.faultText(message, ctx, BigInt(snap.registers[30] ?? 0), BigInt(snap.pc));
     // Only the notes that came with the fault: none is kept for a later one.
-    const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, workspaceRef.current);
+    const said = strayed || wipedFault(message, line, snap?.clobberNotes ?? NO_LINES, programRef.current.workspace);
     const text = serverLast(said ? said.error : message);
-    const shown = line != null && line > 0 ? `line ${line}: ${text}` : text;
+    const shown = line != null && line > 0 ? `${at(place(line, programRef.current.workspace))}: ${text}` : text;
     setError(shown);
-    if (line != null && line > 0) setAssemblyErrors([{ line, message: text, card: said ? said.card : undefined }]);
+    const marked = inEditor(line);
+    if (marked) setAssemblyErrors([{ line: marked, message: text, card: said ? said.card : undefined }]);
     setErrorCard(said ? { error: shown, card: said.card } : null);
     // A wiped register's note is in the console already, from the snapshot.
     if (strayed && note && cards) appendNotes([cards.plain(strayed.card)]);
     return shown;
-  }, [appendNotes, programLines]);
+  }, [appendNotes, inEditor, programLines]);
 
   const step = useCallback(() => {
     const backend = backendRef.current;
@@ -777,40 +824,79 @@ export function useEmulator(start = true): EmulatorState {
       });
   }, [move, replaceMachine, watchMachine]);
 
-  const saveState = useCallback((name: string) => {
-    savedStepsRef.current.set(name, stepCountRef.current);
-    saveStateToBackend(name);
-  }, [saveStateToBackend]);
+  const saveState = useCallback((name: string): AssembledProgram | null => {
+    const save: Save = {
+      program: programLoadedRef.current ? programRef.current : null,
+      isBuilt: activityRef.current === "built",
+      steps: stepCountRef.current,
+      stdin: stdinLogRef.current,
+      fault: haltedRef.current && error != null ? { error, card: errorCard, lines: assemblyErrors } : null,
+      showConsole: holdScrollback(),
+    };
+    savesRef.current.set(name, save);
+    const wasRunning = runs(activityRef.current);
+    const isReplaced = watchMachine();
+    void saveStateToBackend(name).then((snap) => {
+      // A run went on until the machine took the save, so its console and its
+      // count (the frames' first number) are those that came with the answer.
+      if (!wasRunning || !snap || isReplaced()) return;
+      save.steps = snap.frames?.[0] ?? save.steps;
+      save.showConsole = holdScrollback();
+    });
+    return save.program;
+  }, [assemblyErrors, error, errorCard, holdScrollback, saveStateToBackend, watchMachine]);
 
   const deleteState = useCallback((name: string) => {
-    savedStepsRef.current.delete(name);
+    savesRef.current.delete(name);
     deleteStateFromBackend(name);
   }, [deleteStateFromBackend]);
 
-  const loadState = useCallback((name: string) => {
+  const loadState = useCallback(async (name: string): Promise<boolean> => {
     const backend = backendRef.current;
-    if (!backend) return;
+    if (!backend) return false;
+    const save = savesRef.current.get(name);
+    // The line map, the listing, the breakpoints and the frames' names come
+    // with an assemble, so a save of another program has its own done first.
+    const program = save?.program;
+    if (program && !(programLoadedRef.current && programRef.current.source === program.source)) {
+      const { source, args, workspace, forTool } = program;
+      const { success } = await assembleWith(source, args, !forTool, workspace);
+      if (!success) return false;
+      // Already here: the student's files are not on this machine, so nothing it writes may go into the folder.
+      keptFilesRef.current?.older();
+      // A terminal build runs past gdb's breakpoints, and this program is one they were set in.
+      if (forTool) {
+        const isGone = watchMachine();
+        await gdbLabels.current?.assembled();
+        if (isGone()) return false;
+      }
+    }
     // A live run ends here, as reset and assemble end it.
     move("replace");
     setStopAt(-1);
     const isReplaced = watchMachine();
     // A restored save is a live machine with a program in memory, so the
     // execution controls come back even when a reset preceded the load.
-    // Any error banner describes a run the restored state never took.
-    void replaceMachine(backend, () => backend.loadState(name)).then(({ ok }) => {
-      if (ok && !isReplaced()) {
-        setError(null);
-        markProgramLoaded(true);
-        // The counter goes back to the save's own count, and the replay
-        // frames describe a timeline the machine is no longer on.
-        const saved = savedStepsRef.current.get(name);
-        if (saved != null) {
-          setStepCount(saved);
-          resetReplayHistory();
-        }
-      }
-    });
-  }, [markProgramLoaded, move, replaceMachine, resetReplayHistory, watchMachine]);
+    // Any error banner but the save's own describes a run it never took.
+    const { ok } = await replaceMachine(backend, () => backend.loadState(name));
+    if (!ok || isReplaced()) return false;
+    keptFilesRef.current?.older();
+    setError(save?.fault?.error ?? null);
+    setErrorCard(save?.fault?.card ?? null);
+    setAssemblyErrors(save?.fault?.lines ?? []);
+    markProgramLoaded(true);
+    if (save) {
+      if (program) programRef.current = program;
+      if (save.isBuilt) move("build");
+      stdinLogRef.current = save.stdin;
+      save.showConsole();
+      // The counter goes back to the save's own count, and the replay
+      // frames describe a timeline the machine is no longer on.
+      setStepCount(save.steps);
+      resetReplayHistory();
+    }
+    return true;
+  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, resetReplayHistory, watchMachine]);
 
   const seek = useCallback((step: number): Promise<number | null> => {
     const backend = backendRef.current;
@@ -847,9 +933,9 @@ export function useEmulator(start = true): EmulatorState {
 
   const record = useCallback(async (around?: number): Promise<Uint32Array | null> => {
     if (!programLoadedRef.current) return null;
-    const program = programRef.current;
+    const program = loadsRef.current;
     const numbers = await backendRef.current?.record(around).catch(() => null);
-    return (program === programRef.current && numbers) || null;
+    return (program === loadsRef.current && numbers) || null;
   }, []);
 
   // A run's last snapshot hid any library call, since the run was still on. A
@@ -891,7 +977,7 @@ export function useEmulator(start = true): EmulatorState {
         // Noted before the chunk, so a reset or assemble sent while it ran counts.
         const epoch = backend.epoch;
         // A line with sleeps in it can run past the budget; the next one gets none.
-        const budget = Math.max(0, 1_000_000 - spent);
+        const budget = Math.max(0, Math.min(1_000_000 - spent, goal?.steps ?? Infinity));
         let input = inputRef.current;
         const { runResult, snapshot } = await backend.runUntilBreak(budget, goal?.until);
         // A run cancelled by reset/assemble, or one that finished as the
@@ -900,6 +986,12 @@ export function useEmulator(start = true): EmulatorState {
         // the student pressed Reset.
         if (runResult.cancelled || backend.epoch !== epoch) return null;
         total += runResult.steps_executed;
+        if (goal?.steps != null) {
+          // The step a read waits in is taken again once there is input.
+          goal.steps -= Math.max(0, runResult.steps_executed - (snapshot.blocked ? 1 : 0));
+          runResult.reached = runResult.step_limit_reached && goal.steps === 0;
+          if (runResult.reached) runResult.step_limit_reached = false;
+        }
         // A pacing pause (nanosleep): wait until the deadline it moves on,
         // so a chunk's round trip and a late timer come out of the next
         // wait. The timeline never trails now by more than SLEEP_CARRY_MS.
@@ -989,7 +1081,7 @@ export function useEmulator(start = true): EmulatorState {
         const at = stepCountRef.current + total;
         pausedAtRef.current = runResult.step_limit_reached ? at : -1;
         // A count's pause counts every line's steps.
-        const result = goal.lines ? { ...runResult, steps_executed: total } : runResult;
+        const result = goal.lines || goal.steps ? { ...runResult, steps_executed: total } : runResult;
         const said = words?.stopReason(goal.target, result, snapshot, frameLayoutRef.current, programLines);
         if (said?.problem) {
           setError(said.text);
@@ -1015,10 +1107,12 @@ export function useEmulator(start = true): EmulatorState {
   // Step over and step out aim at a call depth, run to cursor at the
   // instruction the line stands for, and gdb's n and s off the line.
   const runUntil = useCallback(
-    (target: StepTarget, lines = 1): Promise<string | null> =>
-      movingRef.current.then(() => {
+    (target: StepTarget, lines = 1): Promise<string | null> => {
+      const isReplaced = watchMachine();
+      return movingRef.current.then(() => {
         // With nothing loaded every line reads as having no instruction.
-        if (!programLoadedRef.current) return null;
+        if (isReplaced() || !programLoadedRef.current) return null;
+        if (target === "instruction") return run({ until: {}, target, steps: lines });
         const paused = goalRef.current;
         if (paused?.target === target && pausedAtRef.current === stepCountRef.current) return run(paused);
         const snap = snapRef.current;
@@ -1031,14 +1125,15 @@ export function useEmulator(start = true): EmulatorState {
           return null;
         }
         if (!snap?.frames) return null;
-        if (target === "next" || target === "step") {
+        if (target === "next" || target === "step" || (target === "over" && lines > 1)) {
           return run({ until: lineGoal(target, snap, lineMapRef.current), target, lines });
         }
         const depth = callDepth(snap.frames);
         // Inside a library call, both finish the call.
         return run({ until: { depth: target === "out" && !snap.externalCall ? depth - 1 : depth }, target });
-      }),
-    [run, resolveBreakpointAddr],
+      });
+    },
+    [run, resolveBreakpointAddr, watchMachine],
   );
 
   const resumeAfterInput = useCallback(() => {
@@ -1070,16 +1165,20 @@ export function useEmulator(start = true): EmulatorState {
     setStepCount(0);
     markProgramLoaded(false);
     resetReplayHistory();
-    void replaceMachine(backend, () => backend.reset());
+    // Not before: the answer brings what the program wrote last.
+    void replaceMachine(backend, () => backend.reset()).then(() => keptFilesRef.current?.ended());
   }, [clearScrollback, setCurrentLine, resetReplayHistory, markProgramLoaded, move, replaceMachine]);
 
   const restoreBookmark = useCallback(
-    async (params: {
-      source: string;
-      args?: string;
-      stdin?: string;
-      stepCount: number;
-    }): Promise<{ success: boolean; stepped: number }> => {
+    async (
+      params: {
+        source: string;
+        args?: string;
+        stdin?: string;
+        stepCount: number;
+      },
+      applySeeds?: () => void,
+    ): Promise<{ success: boolean; stepped: number }> => {
       const backend = backendRef.current;
       if (!backend) return { success: false, stepped: 0 };
       resetReplayHistory();
@@ -1097,6 +1196,8 @@ export function useEmulator(start = true): EmulatorState {
       // or leaving the page ended, as when a worker is gone.
       if (outcome === REPLACED) return new Promise(() => {});
       if (!outcome.success) return { success: false, stepped: 0 };
+      applySeeds?.();
+      keptFilesRef.current?.older();
       // The persisted count is untrusted (an imported bundle passes a
       // bare typeof check); clamp it to the same ceiling run() uses.
       const target = Math.min(Math.max(0, Math.floor(params.stepCount)), 1_000_000);
@@ -1158,7 +1259,11 @@ export function useEmulator(start = true): EmulatorState {
       stepBack: wait(stepBack),
       pushStdin: wait(pushStdin),
       closeStdin: wait(closeStdin),
-      saveState: wait(saveState),
+      saveState: (name: string) => {
+        if (!seekingRef.current) return saveState(name);
+        void seekingRef.current.then(() => saveState(name));
+        return programLoadedRef.current ? programRef.current : null;
+      },
       run: () => seekingRef.current?.then(() => run()) ?? run(),
     };
   }, [step, stepBack, pushStdin, closeStdin, saveState, run]);
@@ -1211,6 +1316,7 @@ export function useEmulator(start = true): EmulatorState {
       exitCode,
       hostedMode,
       vfsFiles,
+      keptFilesRef,
       assemble,
       assembleForTool,
       ...afterSeek,
@@ -1222,6 +1328,7 @@ export function useEmulator(start = true): EmulatorState {
       loadState,
       deleteState,
       runUntil,
+      onMove,
       stopReason: stopAt === stepCount && !isRunning ? stop : null,
       semicolons,
       assembleSaid,
@@ -1240,12 +1347,16 @@ export function useEmulator(start = true): EmulatorState {
       setWindowSize,
       lint,
       uploadVfsFile,
+      putFilesBack,
       readVfsFile,
       deleteVfsFile,
       resolveLabel,
       m4Expand,
+      tryBuild,
+      watchMachine,
       setBreakpointAddress,
       clearBreakpointAddress,
+      resolveBreakpointAddr,
       gdbLabels,
       restoreBookmark,
       clearConsole,
@@ -1262,10 +1373,10 @@ export function useEmulator(start = true): EmulatorState {
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
       savedStates, assemble, assembleForTool, afterSeek, seek, record, loadState,
-      deleteState, runUntil, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
+      deleteState, runUntil, onMove, stop, stopAt, semicolons, assembleSaid, pause, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
-      stdinGiven, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, readVfsFile, deleteVfsFile, resolveLabel, m4Expand,
-      setBreakpointAddress, clearBreakpointAddress, gdbLabels, restoreBookmark,
+      stdinGiven, setSnapshotsPaused, setRealTime, setWindowSize, lint, uploadVfsFile, putFilesBack, readVfsFile, deleteVfsFile, resolveLabel, m4Expand, tryBuild, watchMachine,
+      setBreakpointAddress, clearBreakpointAddress, resolveBreakpointAddr, gdbLabels, restoreBookmark,
       clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
     ],
   );

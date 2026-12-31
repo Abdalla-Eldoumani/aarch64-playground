@@ -8,6 +8,7 @@
 import init, { Emulator, memoryMap } from "@/lib/wasm/aarch64_emulator";
 import { readFrameLayout, readFrames, type FrameExports } from "@/lib/emulator/frame-data";
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
+import { putFilesBack, takeRefusedFiles, takeWrittenFiles } from "@/lib/emulator/file-data";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
 import { keepRun, type RunRecorder } from "@/lib/emulator/run-recorder";
 import { runChunked } from "@/lib/emulator/run-loop";
@@ -86,6 +87,9 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         runEpoch++;
         await ensureWasm();
         const emu = require_emulator();
+        // Taken now, as by all that replaces the machine: the assemble clears
+        // the files a stopped run just wrote.
+        const written = takeWrittenFiles(emu);
         const result =
           msg.args.length > 0
             ? (emu.assemble_and_load_with_args(msg.source, msg.args) as AssembleResultPayload)
@@ -94,7 +98,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         post({
           id: msg.id,
           kind: "ok",
-          value: { result, snapshot: snapshot() },
+          value: { result, snapshot: snapshot(written) },
         });
         return;
       }
@@ -122,6 +126,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         runEpoch++;
         await ensureWasm();
         const emu = require_emulator();
+        const written = takeWrittenFiles(emu);
         const raw = emu.step_back() as Record<string, unknown>;
         bumpFrame();
         const stepResult: StepResultPayload = {
@@ -134,7 +139,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         post({
           id: msg.id,
           kind: "ok",
-          value: { stepResult, snapshot: snapshot() },
+          value: { stepResult, snapshot: snapshot(written) },
         });
         return;
       }
@@ -203,9 +208,10 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         runEpoch++;
         await ensureWasm();
         const emu = require_emulator();
+        const written = takeWrittenFiles(emu);
         emu.reset();
         bumpFrame();
-        post({ id: msg.id, kind: "ok", value: snapshot() });
+        post({ id: msg.id, kind: "ok", value: snapshot(written) });
         return;
       }
       case "pushStdin": {
@@ -347,9 +353,10 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         runEpoch++;
         await ensureWasm();
         const emu = require_emulator();
+        const written = takeWrittenFiles(emu);
         const ok = emu.load_state(msg.name);
         bumpFrame();
-        post({ id: msg.id, kind: "ok", value: { ok, snapshot: snapshot() } });
+        post({ id: msg.id, kind: "ok", value: { ok, snapshot: snapshot(written) } });
         return;
       }
       case "deleteState": {
@@ -369,6 +376,12 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         await ensureWasm();
         const emu = require_emulator();
         emu.upload_vfs_file(msg.path, msg.data);
+        post({ id: msg.id, kind: "ok", value: snapshot() });
+        return;
+      }
+      case "putFilesBack": {
+        await ensureWasm();
+        putFilesBack(require_emulator(), msg.files);
         post({ id: msg.id, kind: "ok", value: snapshot() });
         return;
       }
@@ -404,6 +417,11 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         const emulatorM4 = emu as unknown as { m4_expand?: (s: string) => unknown };
         const value = emulatorM4.m4_expand ? emulatorM4.m4_expand(msg.source) : null;
         post({ id: msg.id, kind: "ok", value });
+        return;
+      }
+      case "tryBuild": {
+        await ensureWasm();
+        post({ id: msg.id, kind: "ok", value: require_emulator().try_build(msg.source, msg.object) });
         return;
       }
       case "resolveLabel": {
@@ -493,12 +511,13 @@ function readMemoryMap(): MemoryRegion[] {
   return regions;
 }
 
-function snapshot(): StateSnapshot {
+function snapshot(written = emulator ? takeWrittenFiles(emulator) : []): StateSnapshot {
   if (!emulator) {
     // WASM is instantiated lazily on the first mutating message, so `init`
     // and any pre-assemble snapshot run with no emulator.
     return emptyStateSnapshot(frame);
   }
+  const refused = takeRefusedFiles(emulator);
   const regs = emulator.get_all_registers() as {
     gpr: string[];
     sp: string;
@@ -568,6 +587,8 @@ function snapshot(): StateSnapshot {
     ...(frames ? { frames } : {}),
     ...(callCard ? { callCard } : {}),
     vfsFiles: emulator.list_vfs_files(),
+    ...(written.length ? { writtenFiles: written } : {}),
+    ...(refused.length ? { refusedFiles: refused } : {}),
     savedStates: emulator.list_states(),
     wantsTerminal,
     externalCall,

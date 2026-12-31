@@ -100,11 +100,15 @@ function stoppedAt(source: string, line: number | null, stdin?: string) {
   const ctx = createTerminalContext({
     machine: { current: hub },
     workspace: () => ({ main: source, extras: [] }),
+    pinLayout: vi.fn(),
     applySeeds: vi.fn(),
+    workingFiles: () => ({}),
     stageVfsFile: vi.fn(),
+    copyVfsFile: vi.fn(),
     removeVfsFile: vi.fn(async () => true),
+    writtenRef: { current: null },
     driveForeground: vi.fn(async () => 0),
-    executables: new Map(),
+    built: new Map(),
   });
   return { ctx, hub, sp: Number(BigInt(regs.sp)) };
 }
@@ -352,11 +356,15 @@ describe("gdb-lite bt and info frame with no frame", () => {
     const ctx = createTerminalContext({
       machine: { current: makeHub() },
       workspace: () => ({ main: "", extras: [] }),
+      pinLayout: vi.fn(),
       applySeeds: vi.fn(),
+      workingFiles: () => ({}),
       stageVfsFile: vi.fn(),
+      copyVfsFile: vi.fn(),
       removeVfsFile: vi.fn(async () => true),
+      writtenRef: { current: null },
       driveForeground: vi.fn(async () => 0),
-      executables: new Map(),
+      built: new Map(),
     });
     expect(await gdb("bt", ctx)).toEqual({ status: "err", lines: ["gdb: bt needs an assembled program"] });
     expect(await gdb("info frame", ctx)).toEqual({

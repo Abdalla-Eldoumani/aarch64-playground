@@ -862,10 +862,7 @@ describe("loadProgram", () => {
     // A fresh program starts on a fresh machine: no registers, console,
     // or files from the previous program may survive the load.
     expect(hub.reset).toHaveBeenCalledTimes(1);
-    expect(hub.uploadVfsFile).toHaveBeenCalledWith(
-      "input.txt",
-      new TextEncoder().encode("data\n"),
-    );
+    expect(hub.putFilesBack).toHaveBeenCalledWith([["input.txt", new TextEncoder().encode("data\n")]]);
     expect(ref.current!.getSource()).toBe("new prog");
     expect(ref.current!.getArgs()).toBe("./prog a b");
     // stdin is not sent yet: assembling clears the queue, so it is sent after
@@ -889,13 +886,10 @@ describe("loadProgram", () => {
         vfs: { "f.txt": "x" },
       }),
     );
-    (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mockClear();
+    vi.mocked(hub.putFilesBack).mockClear();
     act(() => ref.current!.assemble());
     await waitFor(() => expect(hub.pushStdin).toHaveBeenCalledWith("in\n"));
-    expect(hub.uploadVfsFile).toHaveBeenCalledWith(
-      "f.txt",
-      new TextEncoder().encode("x"),
-    );
+    expect(hub.putFilesBack).toHaveBeenCalledWith([["f.txt", new TextEncoder().encode("x")]]);
     // They arrive after the assemble finishes, on the freshly reset machine.
     expect(
       (hub.assemble as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0],
@@ -958,7 +952,7 @@ describe("loading a program from recents and the tutorial", () => {
       .find((option) => option.textContent !== "clear history");
     expect(entry).toBeDefined();
     (hub.reset as ReturnType<typeof vi.fn>).mockClear();
-    (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mockClear();
+    vi.mocked(hub.putFilesBack).mockClear();
     fireEvent.pointerDown(entry!);
     // Loading a recent is a full program load, not a text swap: fresh
     // machine, recalled source, no args carried over.
@@ -970,9 +964,7 @@ describe("loading a program from recents and the tutorial", () => {
     act(() => ref.current!.assemble());
     await waitFor(() => expect(hub.assemble).toHaveBeenCalled());
     expect(hub.pushStdin).not.toHaveBeenCalled();
-    const uploaded = (hub.uploadVfsFile as ReturnType<typeof vi.fn>).mock.calls.map(
-      (call) => call[0] as string,
-    );
+    const uploaded = vi.mocked(hub.putFilesBack).mock.calls.flatMap(([files]) => files.map(([name]) => name));
     expect(uploaded).toContain("stale.txt");
   });
 

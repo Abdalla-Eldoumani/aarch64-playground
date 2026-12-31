@@ -131,6 +131,25 @@ describe("a program of two files", () => {
     expect(workspace(handle)).toEqual({ main: MAIN, files: HELPER, args: "3 4" });
   });
 
+  it("keeps a key typed as an example lands with the program on screen, and never mixes the two", async () => {
+    let answer = (_: Response) => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => (answer = done))));
+    const handle = await open();
+    fireEvent.click(screen.getByRole("combobox", { name: "load an example program" }));
+    fireEvent.pointerDown(screen.getByRole("option", { name: /find max/i }));
+    const type = (key: string) => editorProps.current!.onChange(editorProps.current!.value + key, true);
+    act(() => type("// before\n"));
+    await act(async () => {
+      answer(new Response(EXAMPLE));
+      // Until it is loaded, and then a key in the same task.
+      while (handle.getSource() !== EXAMPLE && !read("recent")) await null;
+      type("// after\n");
+    });
+    expect(workspace(handle)).toMatchObject({ main: `${EXAMPLE}// after\n`, files: [] });
+    expect(read("recent")[0]).toMatchObject({ body: `${MAIN}// before\n`, files: HELPER });
+    vi.unstubAllGlobals();
+  });
+
   it("comes back in the terminal, with the choice its example offers", async () => {
     const handle = await open();
     act(() => handle.loadProgram({ source: "// calc\nmain: ret\n", stem: "calc", launch: "terminal" }));
@@ -270,6 +289,64 @@ describe("the other ways a file goes", () => {
     fireEvent.change(input, { target: { files: [new File([EXAMPLE], "main.s", { type: "text/plain" })] } });
     await waitFor(() => expect(handle.getSource()).toBe(EXAMPLE));
     expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER }]);
+  });
+
+  /** A file that is read once it is told to. */
+  const slowly = (body: string, name: string) => {
+    let read = () => {};
+    const file = new File([body], name);
+    file.text = () => new Promise((done) => (read = () => done(body)));
+    return { file, read: () => read() };
+  };
+  const bringIn = (...files: File[]) =>
+    fireEvent.change(document.querySelector<HTMLInputElement>('input[type="file"][data-import-input]')!, { target: { files } });
+  const type = (key: string) => editorProps.current!.onChange(editorProps.current!.value + key, true);
+
+  it("keeps a key typed as an import lands with the program on screen, and never mixes the two", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const handle = await open();
+    const { file, read: isRead } = slowly(EXAMPLE, "lab.s");
+    bringIn(file);
+    act(() => type("// before\n"));
+    await act(async () => {
+      isRead();
+      while (!read("recent")) await null;
+      type("// after\n");
+    });
+    expect(workspace(handle)).toMatchObject({ main: `${EXAMPLE}// after\n`, files: HELPER });
+    expect(read("recent")[0]).toMatchObject({ body: `${MAIN}// before\n`, files: HELPER });
+  });
+
+  it("keeps what was typed in a helper's tab while another file was read", async () => {
+    const handle = await open();
+    const { file, read: isRead } = slowly("// cube\n", "cube.s");
+    bringIn(file);
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    act(() => type("// typed\n"));
+    await act(async () => isRead());
+    const [twice] = HELPER;
+    expect(workspace(handle)).toMatchObject({
+      main: MAIN,
+      files: [{ name: "twice.s", body: `${twice.body}// typed\n` }, { name: "cube.s", body: "// cube\n" }],
+    });
+  });
+
+  it("puts a dropped file where it was dropped, beside what was typed elsewhere since", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    put("files", [...HELPER, { name: "cube.s", body: "// cube\n" }]);
+    const handle = await open();
+    fireEvent.click(screen.getByRole("button", { name: "twice.s" }));
+    const drop = editorProps.current!.onDropFile;
+    fireEvent.click(screen.getByRole("button", { name: "cube.s" }));
+    act(() => type("// typed\n"));
+    act(() => drop("// dropped\n", "lab.s"));
+    const cube = { name: "cube.s", body: "// cube\n// typed\n" };
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: [{ name: "twice.s", body: "// dropped\n" }, cube] });
+    // The tab is gone by the time the file is read: it comes back, and main.asm stays.
+    fireEvent.click(screen.getByRole("button", { name: "remove twice.s" }));
+    expect(handle.getFiles()).toEqual([cube]);
+    act(() => drop("// late\n", "lab.s"));
+    expect(workspace(handle)).toMatchObject({ main: MAIN, files: [cube, { name: "twice.s", body: "// late\n" }] });
   });
 
   it("asks before clearing a list that holds helper files", async () => {
@@ -420,6 +497,45 @@ describe("no room for a copy", () => {
     expect(handle.getFiles()).toEqual(HELPER);
   });
 
+  it("says once that the program on screen is not saved, and again only after a save", async () => {
+    await open();
+    const type = async (text: string) => {
+      act(() => editorProps.current!.onChange(text, true));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    };
+    const long = `// typed ${"x".repeat(400)}`;
+    leaveRoomFor(20);
+    await type(long);
+    await type(`${long}, and more`);
+    expect(toast.error.mock.calls).toEqual([
+      [
+        "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.",
+      ],
+    ]);
+    expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    await type("// short");
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    await type(long);
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
+
+  it("says so for a program opened into a full store, and not again when it is typed in", async () => {
+    const handle = await open();
+    leaveRoomFor(20);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const opened = `// opened ${"x".repeat(400)}`;
+    act(() => handle.loadProgram({ source: opened }));
+    const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    await later();
+    expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    for (const more of ["a", "ab"]) {
+      act(() => editorProps.current!.onChange(opened + more, true));
+      await later();
+    }
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
   it("asks nothing where the browser stores nothing, and lists the program meanwhile", async () => {
     window.localStorage.clear();
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -431,6 +547,9 @@ describe("no room for a copy", () => {
     expect(confirm).not.toHaveBeenCalled();
     pick("my lab + twice.s");
     expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
+    act(() => editorProps.current!.onChange("// typed", true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

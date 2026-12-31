@@ -22,7 +22,9 @@ const instances = vi.hoisted(
       rows: number;
       textarea: HTMLTextAreaElement;
       focus: ReturnType<typeof vi.fn>;
-      buffer: { active: { type: "normal" | "alternate" } };
+      renderCb: (() => void) | null;
+      scrolled: string[];
+      buffer: { active: { type: "normal" | "alternate"; viewportY: number } };
       options: { theme?: { background?: string }; fontSize?: number };
     }>,
 );
@@ -39,7 +41,7 @@ vi.mock("@xterm/xterm", () => ({
     cols = 80;
     rows = 24;
     textarea = document.createElement("textarea");
-    buffer = { active: { type: "normal" } };
+    buffer = { active: { type: "normal", viewportY: 40, baseY: 40 } };
     // The pane clamps control-sequence counts through the core's parser.
     _core = { registerCsiHandler: () => ({ dispose() {} }) };
     options: Record<string, unknown>;
@@ -63,7 +65,6 @@ vi.mock("@xterm/xterm", () => ({
     write(s: string) {
       this.writes.push(s);
     }
-    clear() {}
     onKey(cb: KeyHandler) {
       this.keyCb = cb;
       return { dispose: vi.fn() };
@@ -76,35 +77,53 @@ vi.mock("@xterm/xterm", () => ({
       this.resizeCb = cb;
       return { dispose: vi.fn() };
     }
+    renderCb: (() => void) | null = null;
+    onRender(cb: () => void) {
+      this.renderCb = cb;
+      return { dispose: () => (this.renderCb = null) };
+    }
+    scrolled: string[] = [];
+    scrollLines(by: number) {
+      this.scrolled.push(`${by}`);
+    }
+    scrollToBottom() {
+      this.scrolled.push("end");
+    }
   },
 }));
 // The pane's width in pixels, and a cell 0.6 of the font size wide, which is
 // JetBrains Mono's advance.
-const pane = vi.hoisted(() => ({ width: 600 }));
+const pane = vi.hoisted(() => ({ width: 600, rows: 24, hasLetters: true }));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
-    term: { options: { fontSize?: number } } | null = null;
-    activate(term: { options: { fontSize?: number } }) {
+    term: { rows: number; options: { fontSize?: number } } | null = null;
+    activate(term: { rows: number; options: { fontSize?: number } }) {
       this.term = term;
     }
     proposeDimensions() {
+      if (!pane.hasLetters) return undefined;
       const size = this.term?.options.fontSize ?? 15;
       return { cols: Math.floor(pane.width / (size * 0.6)), rows: 20 };
     }
-    fit() {}
+    fit() {
+      this.term!.rows = pane.rows;
+    }
   },
 }));
 
 import { TerminalPane } from "@/components/panels/TerminalPane";
 import type { DispatchContext, TerminalProgramIO } from "@/lib/terminal/dispatch";
+import { copyVfs } from "@/lib/test/terminal/helpers/copy-vfs";
 
 function makeContext(overrides: Partial<DispatchContext> = {}): DispatchContext {
-  return {
+  const ctx: DispatchContext = {
     vfs: new Map<string, string>(),
     listVfs: vi.fn(() => ["a.txt"]),
     readVfs: vi.fn(async () => "file body\n"),
     writeVfs: vi.fn(),
     deleteVfs: vi.fn(async () => true),
+    copyVfs: copyVfs(() => ctx),
+    whyNot: () => null,
     runProgram: vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 })),
     step: vi.fn(async () => ({ halted: false, line: 1 })),
     runUntilBreak: vi.fn(async () => ({ halted: true, hit_breakpoint: false })),
@@ -122,12 +141,14 @@ function makeContext(overrides: Partial<DispatchContext> = {}): DispatchContext 
     pcAddress: vi.fn(() => 0x400000),
     exitCode: vi.fn(() => null),
     m4Expand: async (source: string) => ({ success: true, text: source }),
+    compileSource: async () => ({ success: true, errors: [], needs: [], offers: [] }),
     assembleSource: async () => ({ success: true, errors: [] }),
     runSource: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
-    executables: new Map<string, string>(),
+    built: new Map(),
     reset: vi.fn(async () => {}),
     ...overrides,
   };
+  return ctx;
 }
 
 beforeEach(() => {
@@ -278,8 +299,254 @@ describe("TerminalPane", () => {
   });
 });
 
+describe("TerminalPane, one command at a time", () => {
+  /** Types a line key by key, as xterm hands each key over. */
+  const type = (line: string, enter = true) => {
+    const press = (key: string, name = key) => {
+      instances[0].keyCb!({ key, domEvent: { key: name, preventDefault: () => {} } as unknown as KeyboardEvent });
+      instances[0].dataCb!(key);
+    };
+    for (const key of line) press(key);
+    if (enter) press("\r", "Enter");
+  };
+  const shown = () => instances[0].writes.join("");
+  const program = (name: string) => ({ files: [{ name: `${name}.s`, body: name }], plain: null });
+  /** A gcc that works until it is let go. */
+  const slowGcc = () => {
+    let done = () => {};
+    const compiled = new Promise<void>((resolve) => (done = resolve));
+    const compileSource = vi.fn(async () => {
+      await compiled;
+      return { success: true, errors: [], needs: [], offers: [] };
+    });
+    return { compileSource, done };
+  };
+  const inTurn = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  it("starts what is typed while gcc works once gcc is done, one after the other", async () => {
+    const { compileSource, done } = slowGcc();
+    const ran: string[] = [];
+    let live = 0;
+    const runSource = vi.fn(async (source: string) => {
+      expect(++live).toBe(1);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      live--;
+      ran.push(source);
+      return { stdout: `I am ${source}\n`, stderr: "", exitCode: 0 };
+    });
+    const ctx = makeContext({ compileSource, runSource, built: new Map([["x", program("x")], ["y", program("y")]]) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    for (const line of ["gcc a.s -o a", "./x", "", "./y", "./a"]) type(line);
+    type("l", false);
+    await inTurn();
+    expect(ran).toEqual([]);
+    done();
+    await vi.waitFor(() => expect(ran).toEqual(["x", "y", "file body\n"]));
+    await inTurn();
+    // Each command stands behind its own prompt, and what is still typed behind the last.
+    expect(shown()).toContain("$ ./x\r\nI am x\r\n[exit 0]\r\n$ \r\n$ ./y\r\nI am y\r\n[exit 0]\r\n$ ./a\r\n");
+    expect(shown().endsWith("[exit 0]\r\n$ l")).toBe(true);
+    // Up brings the last command back, not a line that waited its turn twice.
+    instances[0].keyCb!({ key: "\x1b[A", domEvent: { key: "ArrowUp" } as KeyboardEvent });
+    expect(shown().endsWith("$ ./a")).toBe(true);
+  });
+
+  it("gives a program the lines typed ahead as it asks, and the shell the ones it leaves", async () => {
+    const { compileSource, done } = slowGcc();
+    const read: string[] = [];
+    const pushInput = vi.fn();
+    let end = () => {};
+    const runSource = vi.fn(async (_source: string, _args: string[], _stdin?: string, io?: TerminalProgramIO) => {
+      io!.setForeground({ pushInput, isAsking: () => true, cancel: vi.fn(), resize: vi.fn() });
+      read.push(io!.typedAhead!(), io!.typedAhead!());
+      await new Promise<void>((resolve) => (end = resolve));
+      io!.setForeground(null);
+      return { stdout: "", stderr: "", exitCode: 0 };
+    });
+    const ctx = makeContext({ compileSource, runSource, built: new Map([["sum", program("sum")]]) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    for (const line of ["gcc a.s -o a", "./sum", "3", "4", "cat a.txt"]) type(line);
+    done();
+    await vi.waitFor(() => expect(read).toEqual(["3\r", "4\r"]));
+    // A line is still waiting, so what is typed now comes after it.
+    type("cat b.txt");
+    expect(pushInput).not.toHaveBeenCalled();
+    end();
+    await vi.waitFor(() => expect(ctx.readVfs).toHaveBeenCalledWith("b.txt"));
+    expect(shown()).not.toContain("3: command not found");
+    expect(shown()).toContain("$ cat a.txt\r\nfile body");
+    // What a program read is no command to bring back.
+    instances[0].keyCb!({ key: "\x1b[A", domEvent: { key: "ArrowUp" } as KeyboardEvent });
+    instances[0].keyCb!({ key: "\x1b[A", domEvent: { key: "ArrowUp" } as KeyboardEvent });
+    instances[0].keyCb!({ key: "\x1b[A", domEvent: { key: "ArrowUp" } as KeyboardEvent });
+    expect(shown().endsWith("$ ./sum")).toBe(true);
+  });
+
+  it("hands over half a line, and then every key, once nothing waits before them", async () => {
+    const pushInput = vi.fn();
+    let io: TerminalProgramIO | undefined;
+    const runSource = vi.fn(async (_source: string, _args: string[], _stdin?: string, given?: TerminalProgramIO) => {
+      await inTurn();
+      io = given;
+      io!.setForeground({ pushInput, isAsking: () => true, cancel: vi.fn(), resize: vi.fn() });
+      return new Promise<never>(() => {});
+    });
+    const ctx = makeContext({ runSource, built: new Map([["sum", program("sum")]]) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    type("./sum");
+    type("125", false);
+    instances[0].keyCb!({ key: "\x7f", domEvent: { key: "Backspace" } as KeyboardEvent });
+    instances[0].dataCb!("\x7f");
+    await vi.waitFor(() => expect(io).toBeDefined());
+    expect(io!.typedAhead!()).toBe("12");
+    expect(io!.typedAhead!()).toBe("");
+    type("3");
+    expect(pushInput.mock.calls.flat()).toEqual(["3", "\r"]);
+  });
+
+  it("keeps what is typed at a program that asks for nothing, for the shell", async () => {
+    const pushInput = vi.fn();
+    let end: (() => void) | undefined;
+    const runSource = vi.fn(async (_source: string, _args: string[], _stdin?: string, io?: TerminalProgramIO) => {
+      io!.setForeground({ pushInput, isAsking: () => false, cancel: vi.fn(), resize: vi.fn() });
+      await new Promise<void>((resolve) => (end = resolve));
+      io!.setForeground(null);
+      return { stdout: "", stderr: "", exitCode: 0 };
+    });
+    const ctx = makeContext({ runSource, built: new Map([["x", program("x")]]) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    type("./x");
+    await vi.waitFor(() => expect(end).toBeDefined());
+    type("cat a.txt");
+    end!();
+    await vi.waitFor(() => expect(shown()).toContain("$ cat a.txt\r\nfile body"));
+    expect(pushInput).not.toHaveBeenCalled();
+  });
+
+  it("empties the screen on clear once the line itself has ended", async () => {
+    render(<TerminalPane buildContext={() => makeContext()} />);
+    type("clear");
+    await vi.waitFor(() => expect(shown().endsWith("$ clear\r\n\x1b[H\x1b[2J\x1b[3J$ ")).toBe(true));
+  });
+
+  it("ends gcc on Ctrl+C, and takes back what was typed for later", async () => {
+    const { compileSource, done } = slowGcc();
+    const runSource = vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 }));
+    const built: DispatchContext["built"] = new Map([["x", program("x")]]);
+    const ctx = makeContext({ compileSource, runSource, built });
+    render(<TerminalPane buildContext={() => ctx} />);
+    for (const line of ["gcc a.s -o a", "./x"]) type(line);
+    type("./", false);
+    instances[0].dataCb!("\x03");
+    done();
+    await vi.waitFor(() => expect(shown().endsWith("^C\r\n$ ")).toBe(true));
+    expect([...built.keys()]).toEqual(["x"]);
+    expect(runSource).not.toHaveBeenCalled();
+    // The next command is not ended with it.
+    type("gcc a.s -o a");
+    await vi.waitFor(() => expect([...built.keys()]).toEqual(["x", "a"]));
+  });
+
+  it("runs the next command after a Ctrl+C on the page's own program", async () => {
+    let io: TerminalProgramIO | null = null;
+    const cancel = vi.fn();
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(given) => (io = given)} />);
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => true, cancel, resize: vi.fn() });
+    instances[0].dataCb!("\x03");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    io!.setForeground(null);
+    io!.sessionEnded!(null);
+    type("help");
+    await vi.waitFor(() => expect(shown()).toContain("available commands"));
+  });
+
+  it("stops the machine on a Ctrl+C while gdb runs it, and leaves it alone while gcc works", async () => {
+    let stopped: ((said: string) => void) | null = null;
+    const pause = vi.fn(() => stopped!("paused at line 4"));
+    const { compileSource, done } = slowGcc();
+    const ctx = makeContext({ pause, compileSource, runUntil: () => new Promise((end) => (stopped = end)) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    type("gdb si 1000000");
+    await vi.waitFor(() => expect(stopped).not.toBeNull());
+    instances[0].dataCb!("\x03");
+    await vi.waitFor(() => expect(shown().endsWith("^C\r\npaused at line 4\r\n$ ")).toBe(true));
+    expect(pause).toHaveBeenCalledTimes(1);
+    type("gcc a.s -o a");
+    instances[0].dataCb!("\x03");
+    done();
+    await vi.waitFor(() => expect(shown().endsWith("^C\r\n$ ")).toBe(true));
+    expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends a program whose Ctrl+C came before it had the pane", async () => {
+    const cancel = vi.fn();
+    const runSource = vi.fn(async (_source: string, _args: string[], _stdin?: string, io?: TerminalProgramIO) => {
+      await inTurn();
+      io!.setForeground({ pushInput: vi.fn(), isAsking: () => false, cancel, resize: vi.fn() });
+      return { stdout: "", stderr: "", exitCode: null };
+    });
+    const ctx = makeContext({ runSource, built: new Map([["x", program("x")]]) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    type("./x");
+    instances[0].dataCb!("\x03");
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps gcc's words until a program the page gave the pane to meanwhile has ended", async () => {
+    const { compileSource, done } = slowGcc();
+    let io: TerminalProgramIO | null = null;
+    const pushInput = vi.fn();
+    const ctx = makeContext({
+      compileSource,
+      assembleSource: async () => ({ success: true, errors: [], busy: true }),
+    });
+    render(<TerminalPane buildContext={() => ctx} onRegisterIO={(registered) => (io = registered)} />);
+    type("gcc a.s -o a");
+    type("ls");
+    io!.setForeground({ pushInput, isAsking: () => true, cancel: vi.fn(), resize: vi.fn() });
+    // The line typed for the shell is not the page's program's, and a key now is.
+    expect(io!.typedAhead!()).toBe("");
+    type("q", false);
+    expect(pushInput).toHaveBeenCalledWith("q");
+    done();
+    await inTurn();
+    // The keys of a game that goes on hold nothing of gcc's back for good.
+    type("w", false);
+    expect(shown()).not.toContain("a is ready");
+    io!.setForeground(null);
+    io!.sessionEnded!(0);
+    await vi.waitFor(() => expect(shown().endsWith("a.txt\r\n$ ")).toBe(true));
+    expect(shown()).toMatch(/\[exit 0\]\r\ngcc: a is ready\..*\r\n\$ ls\r\na\r\na\.txt\r\n\$ $/);
+  });
+
+  it("has half a typed line again behind the prompt, once a program the page ran is over", () => {
+    let io: TerminalProgramIO | null = null;
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(registered) => (io = registered)} />);
+    type("gcc x", false);
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => true, cancel: vi.fn(), resize: vi.fn() });
+    io!.write("printed\r\n");
+    io!.setForeground(null);
+    io!.sessionEnded!(0);
+    expect(shown().endsWith("[exit 0]\r\n$ gcc x")).toBe(true);
+  });
+
+  it("completes the names of what gcc made with Tab", () => {
+    const ctx = makeContext({ built: new Map([["prod.o", program("prod")]]) });
+    render(<TerminalPane buildContext={() => ctx} />);
+    type("gcc pr", false);
+    instances[0].keyCb!({ key: "\t", domEvent: { key: "Tab", preventDefault: () => {} } as unknown as KeyboardEvent });
+    expect(shown().endsWith("$ gcc prod.o")).toBe(true);
+  });
+});
+
 describe("TerminalPane width", () => {
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(() => pane.width);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(400);
+  });
   afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     pane.width = 600;
     document.documentElement.style.removeProperty("--font-mono");
   });
@@ -309,6 +576,67 @@ describe("TerminalPane width", () => {
     pane.width = 300; // a phone: 80 columns never fit
     render(<TerminalPane buildContext={() => makeContext()} />);
     expect(instances[1].options.fontSize).toBe(12);
+  });
+
+  it("has a program that began behind another tab draw again at the pane's first size, and only then", async () => {
+    let measure = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(heard: () => void) {
+        measure = heard;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    pane.width = 0;
+    let io: TerminalProgramIO | null = null;
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(registered) => (io = registered)} />);
+    const redraw = vi.fn();
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => false, cancel: vi.fn(), resize: vi.fn(), redraw });
+    measure();
+    // Not cut to what a box without a size works out to.
+    expect([instances[0].options.fontSize, redraw.mock.calls.length]).toEqual([13, 0]);
+    // Shown, and the size of its letters comes a frame later.
+    pane.width = 600;
+    pane.hasLetters = false;
+    measure();
+    pane.hasLetters = true;
+    expect(redraw).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(redraw).toHaveBeenCalledTimes(1));
+    expect(instances[0].options.fontSize).toBe(12);
+    for (pane.width of [0, 700]) measure();
+    expect(redraw).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TerminalPane height", () => {
+  it("has the end in view once a lower pane is drawn, unless the student had scrolled up", () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(600);
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
+    let measure = () => {};
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(heard: () => void) {
+        measure = heard;
+      }
+      observe() {}
+      disconnect() {}
+    });
+    render(<TerminalPane buildContext={() => makeContext()} />);
+    const [term] = instances;
+    const fitTo = (rows: number) => {
+      pane.rows = rows;
+      measure();
+      const drawn = [...term.scrolled];
+      for (let frame = 0; frame < 2; frame++) term.renderCb?.();
+      return [drawn, term.scrolled.splice(0)];
+    };
+    // Before the drawing the terminal still counts by its old height.
+    expect(fitTo(7)).toEqual([[], ["-1", "end"]]);
+    expect(fitTo(20)).toEqual([[], []]);
+    term.buffer.active.viewportY = 12;
+    expect(fitTo(6)).toEqual([[], []]);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    pane.rows = 24;
   });
 });
 
@@ -407,7 +735,7 @@ describe("TerminalPane size", () => {
     term.cols = 48;
     term.rows = 43;
     const resize = vi.fn();
-    io!.setForeground({ pushInput: vi.fn(), cancel: vi.fn(), resize });
+    io!.setForeground({ pushInput: vi.fn(), isAsking: () => false, cancel: vi.fn(), resize });
     expect(resize).toHaveBeenCalledWith(48, 43);
     term.resizeCb?.({ cols: 80, rows: 24 });
     expect(resize).toHaveBeenLastCalledWith(80, 24);

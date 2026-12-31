@@ -139,6 +139,12 @@ a two-instruction jump for each library function a program calls. Every error
 keeps the line number from before m4 ran, so the editor marks the line the
 student wrote.
 
+The terminal's `gcc -c` and `as` go through the same code by `try_build` in
+`lib.rs`. It leaves the machine alone and says whether a file builds, which
+names it leaves to the linker, and which it has for other files. The
+terminal's link (`web/lib/terminal/build.ts`) checks those names and assembles
+the joined files as **assemble** does.
+
 ## Encoding and decoding
 
 `encode_line` in `assembler.rs` is one large `match` on the mnemonic. Each
@@ -208,6 +214,13 @@ the jump the linker planted to a stub address at `0xFFFF_0000` and up, where
 Rust code in `emulator/src/hosted/` answers the call. Both lists are in
 [instruction-reference.md](instruction-reference.md).
 
+An assemble empties the machine's files, so on `/playground` the page keeps
+them in IndexedDB and puts copies back before the program can start: the
+student's own (`web/lib/playground/vfs-persist.ts`), each time as they were put
+there, and the ones programs wrote (`written-files.ts`). The comment at the top
+of `written-files.ts` has the one rule for when a run's file takes the place of
+the kept one.
+
 A stub reads its arguments the standard AArch64 way (AAPCS64), writes the
 result to `x0` or `d0`, and returns to `lr`. On the way back it fills every
 register a called function may change (`x0` to `x18`, `v0` to `v7` and `v16`
@@ -247,18 +260,31 @@ writes share 32 MiB. [security.md](security.md) lists them all.
 </picture>
 
 Each step records a frame in a ring of the last 128 steps: what the step
-changed in the registers, memory, the heap, and the call stack, and the state
-of input and files. **back** undoes the newest frame. The ring stops recording, and clears,
-while a terminal program has the keyboard in raw mode or runs live in the
-terminal pane, and once a frame's input and file state passes 4 KiB (the
-`qsort` and `bsearch` calls in flight count toward it), so step back never
+changed in the registers, memory, the heap, the call stack, and the files, and
+the state of input. **back** undoes the newest frame. The ring stops recording,
+and clears, while a terminal program has the keyboard in raw mode or runs live
+in the terminal pane, once a frame's input state passes 4 KiB (the paths of open
+files and the `qsort` and `bsearch` calls in flight count toward it), and at a
+step that writes over more than 4 KiB of a file, so step back never
 jumps over steps it did not record. A frame whose memory record passes 64 KiB,
 a step such as a `memset` over a large buffer, counts against a 32 MiB budget
 the ring's large records share. Past it the oldest frames go, so step back
 reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
-the restored frame had printed. Named save states live beside the ring, so
-stepping never pushes one out.
+the restored frame had printed. Input sent after a step goes into that step's
+frame too, so **back** never drops a line that was typed. Named save states live
+beside the ring, so stepping never pushes one out. Each also holds where its
+program ends, its labels, and the library calls it links, so it runs on as that
+program after another one was assembled.
+
+The page keeps the rest of a save: the hub the files its program was built from
+and the console, `use-saves.ts` the args, the open tab, the breakpoints, and the
+checks. When the editor holds other code, loading a save puts its program there
+the way every other load does. A program the terminal built has its files there
+and not in the editor, so its save holds the code the editor had at that moment.
+When the machine holds another program, the save's own is assembled first, which
+gives the line map, the machine code list, and the frame layout, and then the
+machine goes back.
 
 ## Recording a run and going to a step
 
@@ -297,6 +323,11 @@ input, the library call a paused program is inside, the memory ranges written,
 the files, the call stack as numbers (`frames`), the `printf` or `scanf` call
 the last step ran (`callCard`), and a frame counter. The register panel works
 out which vector lanes changed by comparing two snapshots itself.
+
+What the machine is doing is one value, `activity`, such as `running`,
+`waiting` for input, or `stopped` at a breakpoint. `use-emulator.ts` moves it by
+the one table in `web/lib/emulator/activity.ts`, and the controls, the console,
+and the terminal go by it.
 
 Panels read memory through `getMemory(addr, len)`. A cached range answers at
 once; a miss fetches the bytes and redraws when they arrive. The cache clears

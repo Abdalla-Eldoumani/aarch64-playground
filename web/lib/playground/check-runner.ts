@@ -25,7 +25,7 @@ export type ChecksRun =
 export function runChecks(
   workspace: Workspace,
   checks: ProgramCheck[],
-  files: Record<string, string>,
+  files: Record<string, Uint8Array>,
 ): Promise<ChecksRun> {
   // The machine counts lines in the combined source; the student reads each file's own.
   const located = (error: string, line: number | null | undefined): string => {

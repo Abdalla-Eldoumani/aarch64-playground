@@ -1,14 +1,22 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import { flushSync } from "react-dom";
 import { decodeLaunch, type HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import { describeTarget, type ImportTarget } from "@/lib/hooks/use-import-target";
 import { definesMain, type SourceFile } from "@/lib/playground/file-map";
-import { readRecents, type NextProgram, type RecentEntry } from "@/lib/playground/recent-programs";
+import {
+  leavesBehind,
+  readRecents,
+  type NextProgram,
+  type OpenProgram,
+  type RecentEntry,
+} from "@/lib/playground/recent-programs";
 import { isWithin } from "@/lib/playground/saved-work";
 import { canReplace } from "@/lib/playground/room-to-file";
 import { saveArgs, savedArgs } from "@/components/playground/ArgsInput";
+import type { ProgramCheck } from "@/lib/playground/program-checks";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
 import type { useToast } from "@/components/ui/Toast";
 
@@ -26,6 +34,12 @@ function replacesCode(current: string | undefined, incoming: string, name?: stri
     (name === undefined || current !== fileStub(name))
   );
 }
+
+/** The files with this one among them, in the place of its name or as a new one. */
+const withFile = (files: SourceFile[], { name, body }: SourceFile): SourceFile[] =>
+  files.some((f) => f.name === name)
+    ? files.map((f) => (f.name === name ? { name, body } : f))
+    : [...files, { name, body }];
 
 const NO_ROOM = "The browser's storage for this site is full, so no copy can be saved.";
 const NO_COPY = `${NO_ROOM} To keep it, press Cancel and export it first.`;
@@ -56,16 +70,30 @@ function loadQuestion(label: string, { edited, checks, fits }: Cost): string {
 const mayLoad = (label: string, cost: Cost): boolean =>
   (!cost.edited && cost.checks === 0 && cost.fits) || window.confirm(loadQuestion(label, cost));
 
+/** An example nobody changed is still the site's. */
+const payloadOf = ({ body, files, args = savedArgs(body), launch, stem, site }: OpenProgram) => ({
+  source: body,
+  files,
+  args,
+  launch: decodeLaunch(launch),
+  stem,
+  site,
+  kept: !site,
+});
+
 /** Everything that takes the place of code in the workspace: it is filed
  *  under recent first, and the student is asked when it holds their edits,
  *  when there is no room for the copy, or when their checks would go. */
 export function useWorkspaceImport({
   source,
+  sourceRef,
   setSource,
   extraFiles,
+  extraFilesRef,
   setExtraFiles,
   activeFile,
   checks,
+  setChecks,
   openProgram,
   fileProgram,
   withTheirs,
@@ -77,11 +105,14 @@ export function useWorkspaceImport({
 }: Pick<
   FullChromeSurfaceProps,
   | "source"
+  | "sourceRef"
   | "setSource"
   | "extraFiles"
+  | "extraFilesRef"
   | "setExtraFiles"
   | "activeFile"
   | "checks"
+  | "setChecks"
   | "openProgram"
   | "fileProgram"
   | "withTheirs"
@@ -150,7 +181,10 @@ export function useWorkspaceImport({
   // else the first that defines main, since a student's files are never
   // called main.
   const handleImportMany = useCallback(
-    (files: { name: string; body: string }[]) => {
+    (files: SourceFile[]) => {
+      // As they are now: the student may have typed while these were read.
+      const source = sourceRef.current;
+      const extraFiles = extraFilesRef.current;
       let mainIdx = files.findIndex((f) => /^main\.(asm|s)$/i.test(f.name));
       if (mainIdx < 0) mainIdx = files.findIndex((f) => definesMain(f.body));
       const currentOf = (name: string) =>
@@ -162,12 +196,7 @@ export function useWorkspaceImport({
           : [];
       });
       const rest = files.filter((_, i) => i !== mainIdx);
-      const next = { source: files[mainIdx]?.body ?? source, files: [...extraFiles] };
-      for (const { name, body } of rest) {
-        const at = next.files.findIndex((x) => x.name === name);
-        if (at >= 0) next.files[at] = { name, body };
-        else next.files.push({ name, body });
-      }
+      const next = { source: files[mainIdx]?.body ?? source, files: rest.reduce(withFile, extraFiles) };
       const what = files.length === 1 ? files[0].name : `${files.length} files`;
       if (replaced.length > 0) {
         const edited = replaced.some((name) => isEdited(name, currentOf(name) ?? ""));
@@ -175,29 +204,30 @@ export function useWorkspaceImport({
         fileProgram(openProgram(), next);
       }
       resetLaunch();
-      if (mainIdx >= 0) {
-        setSource(next.source);
-        noteLoaded(next.source);
-      }
+      if (mainIdx >= 0) noteLoaded(next.source);
       for (const { name, body } of rest) loadedFilesRef.current.set(name, body);
-      setExtraFiles(next.files, mainIdx < 0);
+      // On screen before the next key, as a program load is.
+      flushSync(() => {
+        if (mainIdx >= 0) setSource(next.source);
+        setExtraFiles(next.files, mainIdx < 0);
+      });
       toast.show(`imported ${what}`);
     },
-    [source, extraFiles, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits, noteLoaded],
+    [sourceRef, extraFilesRef, setExtraFiles, setSource, toast, resetLaunch, isEdited, openProgram, fileProgram, fits, noteLoaded],
   );
 
-  // A file dropped on the editor takes the place of the open file's text; the
-  // other files stay.
+  // A file dropped on the editor takes the place of the text of the file that
+  // was open then; the other files stay, with what was typed since.
   const handleDrop = useCallback(
     (body: string, label: string) => {
-      const tab: SourceFile | undefined = extraFiles[activeFile];
-      const current = tab?.body ?? source;
-      const name = tab?.name ?? "main.asm";
-      const replaces = replacesCode(current, body, tab?.name);
-      const files = extraFiles.map((f) => (f === tab ? { ...f, body } : f));
-      if (replaces) {
-        const next = { source: tab ? source : body, files };
-        const edited = isEdited(name, current) && name;
+      const tab = extraFiles[activeFile]?.name;
+      const name = tab ?? "main.asm";
+      const [main, open] = [sourceRef.current, extraFilesRef.current];
+      const current = tab ? open.find((f) => f.name === tab)?.body : main;
+      const files = tab ? withFile(open, { name: tab, body }) : open;
+      if (replacesCode(current, body, tab)) {
+        const next = { source: tab ? main : body, files };
+        const edited = isEdited(name, current ?? "") && name;
         if (!mayLoad(label, { edited, checks: 0, fits: fits(next) })) return;
         fileProgram(openProgram(), next);
       }
@@ -209,7 +239,7 @@ export function useWorkspaceImport({
         setSource(body);
       }
     },
-    [source, extraFiles, activeFile, setExtraFiles, setSource, openProgram, fileProgram, isEdited, fits, noteLoaded],
+    [sourceRef, extraFiles, extraFilesRef, activeFile, setExtraFiles, setSource, openProgram, fileProgram, isEdited, fits, noteLoaded],
   );
 
   // A helper file goes with its tab, so the program that had it is filed
@@ -260,20 +290,22 @@ export function useWorkspaceImport({
         source.trim() !== "" && source !== loadedSourceRef.current && source !== payload.source;
       const cost = { edited: edited && "main.asm", checks: checks.length, fits: fits(payload) };
       if (!mayLoad(payload.label ?? "this program", cost)) return false;
-      loadProgram(payload);
+      // On screen before the next key: one typed into the code that is going
+      // would put that code back, beside the new program's files.
+      flushSync(() => loadProgram(payload));
       return true;
     },
     [source, checks, loadProgram, fits],
   );
 
-  // A link, or Back to one, replaces edits without asking, since recents has
-  // them. Only what would be gone for good asks: a program there is no room to
-  // keep, and checks the student wrote.
+  // A link, Back to one, or a save replaces edits without asking, since
+  // recents has them. Only what would be gone for good asks: a program there
+  // is no room to keep, and checks the student wrote that no save holds.
   const mayOpen = useCallback(
-    (payload: HandoffPayload) =>
+    (payload: HandoffPayload, areHeld = false) =>
       mayLoad(payload.label ?? "this program", {
         edited: false,
-        checks: checks === loadedChecksRef.current ? 0 : checks.length,
+        checks: areHeld || checks === loadedChecksRef.current ? 0 : checks.length,
         fits: fits(payload),
       }),
     [checks, fits],
@@ -281,15 +313,37 @@ export function useWorkspaceImport({
 
   // Everything the entry holds comes back. The args box restores what it last
   // saw with this main.asm, which another entry may share, so this entry's
-  // args are written there first. An example nobody changed is still the site's.
-  const openRecent = useCallback(
-    ({ body, files, args = savedArgs(body), launch, stem, site }: RecentEntry) => {
-      const payload = { source: body, files, args, launch: decodeLaunch(launch), stem, site, kept: !site };
-      if (!loadProgramWithConfirm(payload)) return;
+  // args are written there first.
+  const restoreArgs = useCallback(
+    (body: string, args: string) => {
       saveArgs(body, args);
       setArgsText(args);
     },
-    [loadProgramWithConfirm, setArgsText],
+    [setArgsText],
+  );
+  const openRecent = useCallback(
+    (entry: RecentEntry) => {
+      const payload = payloadOf(entry);
+      if (loadProgramWithConfirm(payload)) restoreArgs(payload.source, payload.args);
+    },
+    [loadProgramWithConfirm, restoreArgs],
+  );
+  // The program of a save, with the checks it had there. The checks stay out of
+  // the load itself, which would bring their tab forward.
+  const openSaved = useCallback(
+    (program: OpenProgram, name: string, itsChecks: ProgramCheck[], areHeld: boolean): boolean => {
+      const payload = { ...payloadOf(program), label: name };
+      if (!mayOpen(payload, areHeld)) return false;
+      const open = openProgram();
+      // Not where the student let the code go for want of room.
+      if (!open.site && leavesBehind(open, payload) && fits(payload, open)) {
+        toast.show(`went back to ${name}. the code that was here is under "recent"`, onPhone);
+      }
+      loadProgram(payload, true);
+      setChecks(itsChecks);
+      return true;
+    },
+    [mayOpen, openProgram, fits, loadProgram, setChecks, toast, onPhone],
   );
   return {
     noteLoaded,
@@ -303,5 +357,7 @@ export function useWorkspaceImport({
     loadProgramWithConfirm,
     mayOpen,
     openRecent,
+    openSaved,
+    restoreArgs,
   };
 }

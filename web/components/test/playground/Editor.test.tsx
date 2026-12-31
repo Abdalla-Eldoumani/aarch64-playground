@@ -4,6 +4,7 @@
 // matter how many lines the buffer carries, and is one 44px-wide control
 // that toggles the tapped line or, from the keyboard, the caret's line. Its
 // changes are called typed, a file dropped on it is not.
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Editor } from "@/components/playground/Editor";
@@ -125,6 +126,33 @@ describe("a file dropped on a surface that opens programs", () => {
     await waitFor(() => expect(onDropFile).toHaveBeenCalled());
     expect(onDropFile.mock.calls).toEqual([["// dropped", "mine.s"]]);
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each(["that opens programs", "of one text"])("is on screen before the next key, on a surface %s", async (surface) => {
+    narrowViewport();
+    let shown = "";
+    function Surface() {
+      const [text, setText] = useState("ret");
+      const take = (next: string) => {
+        setText(next);
+        // Before anything else the browser has to do, a key too.
+        queueMicrotask(() => (shown = screen.getByLabelText<HTMLTextAreaElement>("assembly source").value));
+      };
+      return (
+        <Editor
+          value={text}
+          onChange={take}
+          onDropFile={surface === "of one text" ? undefined : take}
+          currentLine={null}
+          breakpoints={new Set<number>()}
+          onToggleBreakpoint={() => {}}
+          assemblyErrors={[]}
+        />
+      );
+    }
+    render(<Surface />);
+    fireEvent.drop(screen.getByLabelText("assembly source"), { dataTransfer: { files: [new File(["// dropped"], "mine.s")] } });
+    await waitFor(() => expect(shown).toBe("// dropped"));
   });
 });
 

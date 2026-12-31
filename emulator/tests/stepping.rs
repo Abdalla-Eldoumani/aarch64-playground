@@ -524,8 +524,8 @@ fn step_back_restores_the_step_count_a_bulk_call_charged() {
 }
 
 /// Shifts 40 bytes up by one with memmove, which copies them last byte
-/// first, then sorts six longs with qsort, which slides each run of
-/// elements up the same way.
+/// first, then sorts six longs with qsort, which writes each merged run back
+/// over the last.
 const COPY_DOWN_SRC: &str = r#"define(fp, x29)
 define(lr, x30)
 
@@ -565,7 +565,7 @@ compare:
 "#;
 
 /// Back over a copy that writes each byte below the last, and over qsort's
-/// slides, puts every byte back as it was.
+/// merges, puts every byte back as it was.
 #[test]
 fn stepping_back_over_copies_that_walk_down_puts_every_byte_back() {
     let mut cpu = Cpu::new();

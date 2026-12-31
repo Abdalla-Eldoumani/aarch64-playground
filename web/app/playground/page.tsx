@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import type { ShareState } from "@/lib/playground/share";
 import { parseDeepLink } from "@/lib/hooks/use-deep-link";
@@ -124,11 +125,13 @@ function initialBoot(): PlaygroundBoot & { saved?: SavedProgram } {
     };
   }
   const saved = loadSavedProgram();
-  const boot = resolveBoot(window.location.search, window.location.hash, saved.body, DEFAULT_SOURCE);
+  // Files beside an empty main.asm are a program too, and the example has a main of its own.
+  const fresh = saved.files.length > 0 ? "" : DEFAULT_SOURCE;
+  const boot = resolveBoot(window.location.search, window.location.hash, saved.body, fresh);
   // No room to keep the saved program: it opens itself, and the pass after
   // mount brings the link's in as it would to an open page, which asks first.
   const opensLater = boot.fromShare && !isEmbedAddress() && !canReplaceSaved(boot);
-  return { ...(opensLater ? resolveBoot("", "", saved.body, DEFAULT_SOURCE) : boot), saved };
+  return { ...(opensLater ? resolveBoot("", "", saved.body, fresh) : boot), saved };
 }
 
 /** Stands before the playground in the page, so that its layout effect comes first: the playground's own already
@@ -200,6 +203,8 @@ export default function Home() {
     // page's react-hot-toast is a separate module instance in production and
     // never reaches the mounted Toaster. Deferred so the handle is registered
     // even if this effect runs first.
+    // On screen before the next key, as in the example menu.
+    const load = (payload: HandoffPayload) => flushSync(() => playgroundRef.current?.loadProgram(payload));
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     const toastSoon = (message: string) => {
       // 1.5s: past the first paint, so the notice lands when the student
@@ -242,12 +247,12 @@ export default function Home() {
         // example name", "failed to load example: 404"); swallowing them
         // shipped the wrong buffer to a whole class off one typo'd link.
         void fetchExample(handoff.stem)
-          .then((payload) => playgroundRef.current?.loadProgram(withRun(payload, dl.run)))
+          .then((payload) => load(withRun(payload, dl.run)))
           .catch((e: unknown) => {
             toastSoon(e instanceof Error ? e.message : "could not load that example");
           });
       } else if (handoff) {
-        playgroundRef.current?.loadProgram(handoff.payload);
+        load(handoff.payload);
       }
     })();
     deliveredUrlRef.current = window.location.search + window.location.hash;
@@ -281,12 +286,12 @@ export default function Home() {
           // the URL it is delivering, not from the mount-time parse.
           const run = parseDeepLink(search).run;
           void fetchExample(next.stem)
-            .then((payload) => playgroundRef.current?.loadProgram(withRun(payload, run)))
+            .then((payload) => load(withRun(payload, run)))
             .catch((e: unknown) => {
               toastSoon(e instanceof Error ? e.message : "could not load that example");
             });
         } else if (next) {
-          playgroundRef.current?.loadProgram(next.payload);
+          load(next.payload);
         }
       })();
     };

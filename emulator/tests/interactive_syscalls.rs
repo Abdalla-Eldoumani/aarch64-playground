@@ -414,3 +414,48 @@ main:
     want.extend([0x55; 24]); // past the kernel's 36-byte termios: untouched
     assert_eq!(got, want);
 }
+
+#[test]
+fn a_breakpoint_right_after_a_sleep_stops_the_run() {
+    // The run hands back at the sleep with the pc on the breakpoint, and the
+    // next run steps past the one it starts on.
+    let by_call = "bl      usleep";
+    let by_svc = "svc     0";
+    for sleep in [by_call, by_svc] {
+        let src = format!(
+            r#"
+        .data
+nap:    .dword  0, 1000000
+        .text
+        .global main
+main:
+        stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        mov     w19, 0
+again:
+        ldr     x0, =nap
+        mov     x1, 0
+        mov     x8, 101
+        {sleep}
+after:
+        add     w19, w19, 1
+        cmp     w19, 3
+        b.lt    again
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+"#
+        );
+        let mut cpu = Cpu::new();
+        let image = assemble_hosted(&src, &cpu.host).expect("assembles");
+        cpu.load_linked_image(&image).expect("loads");
+        let after = image.symbols["after"];
+        cpu.set_breakpoint(after);
+        for turn in 0..3 {
+            let r = cpu.run_until_break(1_000).expect("run");
+            assert_eq!((r.hit_breakpoint, r.pc), (true, after), "turn {turn} of {sleep}");
+            assert_eq!(cpu.regs.read_gpr(19, true), turn, "the line it stands at has not run");
+        }
+        run_to_halt(&mut cpu);
+    }
+}

@@ -26,7 +26,7 @@ export interface ChecksPanelProps {
   /** The workspace on screen; a run reads it at the moment it starts. */
   workspace: Workspace;
   /** The working set's files, read when a run starts. */
-  workingFiles: () => Record<string, string>;
+  workingFiles: () => Record<string, Uint8Array>;
 }
 
 type Report =

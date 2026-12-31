@@ -5,6 +5,8 @@
 export type Activity =
   /** No program, or one that stands where an assemble, a step, a save or a bookmark left it. */
   | "idle"
+  /** The terminal's gcc left its program here, and nothing has moved it since. */
+  | "built"
   | "running"
   /** On its way to a bookmark's step. */
   | "restoring"
@@ -21,7 +23,7 @@ export type Activity =
 
 const from = (states: Activity[], to: Activity) =>
   Object.fromEntries(states.map((state) => [state, to])) as Partial<Record<Activity, Activity>>;
-const toIdle = from(["running", "restoring", "waiting", "answered", "asking", "paused", "stopped", "ended"], "idle");
+const toIdle = from(["built", "running", "restoring", "waiting", "answered", "asking", "paused", "stopped", "ended"], "idle");
 
 /**
  * What each act and message makes of a state. One that is not named stays as
@@ -31,10 +33,11 @@ const toIdle = from(["running", "restoring", "waiting", "answered", "asking", "p
  */
 const MOVES = {
   // The student's acts.
-  run: from(["idle", "waiting", "answered", "asking", "paused", "stopped", "ended"], "running"),
+  run: from(["idle", "built", "waiting", "answered", "asking", "paused", "stopped", "ended"], "running"),
   input: from(["waiting"], "answered"),
   pause: { ...from(["running", "restoring", "answered"], "paused"), waiting: "asking" },
-  step: { ...from(["paused", "stopped", "ended"], "idle"), waiting: "asking" },
+  step: { ...from(["built", "paused", "stopped", "ended"], "idle"), waiting: "asking" },
+  build: from(["idle"], "built"),
   /** Assemble, reset, another program, a loaded save, leaving. */
   replace: toIdle,
   /** To another step of this run. What the machine shows there says the rest. */

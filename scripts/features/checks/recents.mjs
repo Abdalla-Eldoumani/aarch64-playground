@@ -158,6 +158,61 @@ export default (check) => {
     await has(() => where.source(page), "heap", "a file of the example");
   });
 
+  check("what is typed while an example is on its way stays with the program it was typed into", { ...NEW, open: PAIR }, async ({ page, where }) => {
+    await page.route("**/examples/**", async (route) => {
+      await new Promise((done) => setTimeout(done, 900));
+      await route.continue();
+    });
+    await where.loadExample(page, "data structures visualizer");
+    await where.caretOn(page, 1);
+    const typed = Array.from({ length: 60 }, (_, n) => `k${n}`).join("_");
+    await page.keyboard.type(typed, { delay: 25 });
+    await is(async () => (await where.files(page)).length, 18, "the example's files");
+    const texts = () => page.evaluate(() => [
+      ...JSON.parse(localStorage.getItem("aarch64-playground:auto-save:recent") ?? "[]").map((entry) => entry.body),
+      localStorage.getItem("aarch64-playground:auto-save:current") ?? "",
+    ]);
+    // Cut in two at the load: the first part with the old program, the rest in the new one.
+    const parts = async () => {
+      const [old, now] = [(await texts()).find((body) => body.includes("my two files")) ?? "", (await texts()).at(-1)];
+      const cut = Array.from(typed).findLastIndex((_, n) => old.includes(typed.slice(0, n + 1))) + 1;
+      return [cut > 0, now.includes(typed.slice(cut)), now.includes("dsav.s - the home screen"), now.includes("my two files")];
+    };
+    await is(parts, [true, true, true, false], "the first letters with the old program, the others and the example's code in the editor, the old code there");
+  });
+
+  check("what is typed while a file is read stays in the file it was typed into", { ...NEW, open: PAIR }, async ({ page, where }) => {
+    // As from a stick or a cloud folder.
+    await page.evaluate(() => {
+      const { text } = File.prototype;
+      File.prototype.text = async function () {
+        await new Promise((done) => setTimeout(done, 900));
+        return text.call(this);
+      };
+    });
+    const typed = Array.from({ length: 60 }, (_, n) => `k${n}`).join("_");
+    await where.openFile(page, "twice.s");
+    await where.importFiles(page, [{ name: "third.s", mimeType: "text/plain", buffer: Buffer.from(THIRD.replace("main:", "third:")) }]);
+    await where.caretOn(page, 1);
+    await page.keyboard.type(`// ${typed}`, { delay: 25 });
+    await is(() => where.files(page), ["main.asm", "twice.s", "third.s"], "the files");
+    await has(() => where.source(page), `.text// ${typed}`, "the letters in the tab they were typed in");
+    // One that takes main.asm's place: the first letters go with the old code, the others are in the new.
+    await where.openFile(page, "main.asm");
+    await where.importFiles(page, [{ name: "lab.s", mimeType: "text/plain", buffer: Buffer.from(THIRD) }]);
+    page.on("dialog", (dialog) => dialog.accept());
+    await where.caretOn(page, 1);
+    await page.keyboard.type(typed, { delay: 25 });
+    await has(() => where.source(page), "// from my computer", "the file in main.asm");
+    const now = await where.source(page);
+    await holds(async () => {
+      const old = await page.evaluate(() => JSON.parse(localStorage.getItem("aarch64-playground:auto-save:recent") ?? "[]").map((entry) => entry.body).find((body) => body.includes("my two files")) ?? "");
+      const cut = Array.from(typed).findLastIndex((_, n) => old.includes(typed.slice(0, n + 1))) + 1;
+      // The question the page asks takes the key that is pressed while it stands.
+      return cut > 0 && !now.includes("my two files") && [0, 1, 2].some((gone) => now.includes(typed.slice(cut + gone)));
+    }, "the first letters with the old code, the others in the new");
+  });
+
   check("Ctrl+Z never brings one file's text into another", { ...NEW, open: PAIR }, async ({ page, where }) => {
     const undo = `${await where.cmd(page)}+z`;
     await where.caretOn(page, 1);

@@ -30,10 +30,17 @@ const fake = vi.hoisted(() => {
     holdMount: false,
     mount: null as null | (() => void),
     definedThemes: [] as string[],
+    /** The text the editor holds, and what was done to it, in order. */
+    text: "",
+    log: [] as string[],
+    /** How far down it is scrolled, a line a pixel. */
+    top: 0,
   };
   const model = { getLineCount: () => 3, getLineMaxColumn: () => 12 };
   const editor = {
     getModel: () => model,
+    getValue: () => state.text,
+    pushUndoStop: () => void state.log.push("undo stop"),
     getDomNode: () => null,
     onDidChangeCursorPosition: vi.fn(),
     addCommand: vi.fn(),
@@ -43,8 +50,10 @@ const fake = vi.hoisted(() => {
     onDidDispose: vi.fn(),
     deltaDecorations: vi.fn((_old: string[], _next: { options: { className?: string } }[]) => [] as string[]),
     layout: vi.fn(),
-    revealLine: vi.fn(),
-    revealLineInCenter: vi.fn(),
+    revealLine: vi.fn((line: number) => void (state.top = line)),
+    revealLineInCenter: vi.fn((line: number) => void (state.top = line)),
+    getScrollTop: () => state.top,
+    render: vi.fn(),
     setPosition: vi.fn(),
     focus: vi.fn(),
   };
@@ -115,7 +124,16 @@ vi.mock("@monaco-editor/react", () => ({
     options: Record<string, unknown>;
   }) {
     fake.value = value;
-    fake.type = (text, isFlush = false) => onChange(text, { isFlush });
+    fake.type = (text, isFlush = false) => {
+      fake.state.log.push(`typed ${text}`);
+      fake.state.text = text;
+      onChange(text, { isFlush });
+    };
+    // As the real one puts in a text that is not its own.
+    useEffect(() => {
+      if (fake.state.text !== value) fake.state.log.push(`set ${value}`);
+      fake.state.text = value;
+    }, [value]);
     fake.options = options;
     // The real component keeps the first onMount and calls it once.
     const firstOnMount = useRef(onMount);
@@ -155,6 +173,25 @@ describe("Editor typing", () => {
     fake.type!("main: ret");
     vi.unstubAllGlobals();
     expect(fake.value).toBe("main: ret");
+  });
+
+  it("ends the undo step of the word typed last before a text is set from outside, and not at a key", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    let load = (_: string) => {};
+    function Program() {
+      const [source, setSource] = useState("main:");
+      load = setSource;
+      return <Editor {...base} value={source} onChange={setSource} />;
+    }
+    fake.state.text = "";
+    render(<Program />);
+    // In the editor, not only on its way there: typed before that, the text would be set over the word.
+    await waitFor(() => expect(fake.state.text).toBe("main:"));
+    fake.state.log = [];
+    act(() => fake.type!("main: r"));
+    act(() => fake.type!("main: ret"));
+    act(() => load("// an example"));
+    expect(fake.state.log).toEqual(["typed main: r", "typed main: ret", "undo stop", "set // an example"]);
   });
 
   it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
@@ -406,6 +443,34 @@ describe("Editor before Monaco has loaded", () => {
 
     rerender(<Editor {...base} assemblyErrors={[{ line: 2, message: "memory fault" }]} />);
     expect(marks()).toEqual(["error-line-highlight"]);
+  });
+
+  it("draws the whole editor anew once, in the frame after a line is scrolled into view", async () => {
+    const frame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    fake.state.top = 0;
+    const view = render(<Editor {...base} />);
+    await waitFor(() => expect(fake.editor.deltaDecorations).toHaveBeenCalled());
+    await frame();
+    view.rerender(<Editor {...base} value="nop\nmov" />);
+    await frame();
+    expect(fake.editor.render).not.toHaveBeenCalled();
+    // A fault: the program stands at the line, and the page jumps to it, which moves nothing more.
+    view.rerender(<Editor {...base} value="nop\nmov" currentLine={2} focusRequest={{ line: 2, nonce: 1 }} />);
+    expect(fake.editor.revealLine).toHaveBeenCalledWith(2);
+    expect(fake.editor.revealLineInCenter).toHaveBeenCalledWith(2);
+    expect(fake.editor.render).not.toHaveBeenCalled();
+    await frame();
+    await frame();
+    // A jump to where it stands already.
+    view.rerender(<Editor {...base} value="nop\nmov" currentLine={2} focusRequest={{ line: 2, nonce: 2 }} />);
+    await frame();
+    await frame();
+    expect(fake.editor.render.mock.calls).toEqual([[true]]);
+    // Two steps, and the page left in the same frame.
+    for (const line of [1, 3]) view.rerender(<Editor {...base} value="nop\nmov" currentLine={line} focusRequest={{ line: 2, nonce: 2 }} />);
+    view.unmount();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(fake.editor.render).toHaveBeenCalledTimes(1);
   });
 
   // The touch editor's rule: a remount never steals the focus.

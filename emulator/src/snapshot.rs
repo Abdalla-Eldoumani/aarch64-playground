@@ -9,32 +9,47 @@
 //!
 //! The ring keeps at most `capacity` frames and drops the oldest past that.
 //!
-//! A frame is taken on every step, so it holds the four large parts,
-//! registers, memory, the heap and the call stack, only as undo logs of
-//! what its step changed in them. A named save, which has to outlive any number of
+//! A frame is taken on every step, so it holds the five large parts,
+//! registers, memory, the heap, the call stack and the virtual files, only
+//! as undo logs of what its step changed in them. A named save, which has to outlive any number of
 //! later steps, holds them whole.
 
 use std::collections::{HashMap, VecDeque};
 
 use crate::cpu::{OpenFile, StdinSegment};
 use crate::frames::{CallStack, FrameUndo};
+use crate::hosted::files::{FileUndo, Files};
 use crate::hosted::CallRecord;
 use crate::hosted::heap::{HeapState, HeapUndo};
 use crate::memory::{MemUndo, Memory};
 use crate::registers::{RegUndo, RegisterFile};
 
-/// One step-back frame: the state before a step, with registers, memory
-/// and the heap as logs of what the step changed.
-pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo>;
+/// One step-back frame: the state before a step, with the large parts as
+/// logs of what the step changed.
+pub type StepFrame = Snapshot<RegUndo, MemUndo, HeapUndo, FrameUndo, FileUndo>;
 
 /// One named save: the whole state.
-pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack>;
+pub type SavedState = Snapshot<RegisterFile, Memory, HeapState, CallStack, Files>;
+
+/// What the machine knows of its program beside the words in memory: the `Cpu`
+/// fields of these names. Only a load changes the first four, so a step-back
+/// frame leaves them out. A named save holds them, since another program may be
+/// loaded before it is restored. `clobber_noted` goes with the console's notes,
+/// which a step back keeps and a save brings back.
+#[derive(Clone, Default)]
+pub struct ProgramFacts {
+    pub text_end: Option<u64>,
+    pub symbols: HashMap<String, u64>,
+    pub trampoline_base: u64,
+    pub trampoline_names: Vec<String>,
+    pub clobber_noted: u64,
+}
 
 /// Everything `Cpu::step_back` or a named save needs to restore, with
-/// registers, memory, the heap and the call stack in the forms `R`, `M`,
-/// `H` and `F` (see the module note).
+/// registers, memory, the heap, the call stack and the virtual files in the
+/// forms `R`, `M`, `H`, `F` and `V` (see the module note).
 #[derive(Clone, Default)]
-pub struct Snapshot<R, M, H, F> {
+pub struct Snapshot<R, M, H, F, V> {
     pub regs: R,
     pub mem: M,
     pub halted: bool,
@@ -46,7 +61,7 @@ pub struct Snapshot<R, M, H, F> {
     /// echoes it exactly once again.
     pub stdin_segments: VecDeque<StdinSegment>,
     pub stdin_closed: bool,
-    pub vfs: HashMap<String, Vec<u8>>,
+    pub vfs: V,
     pub open_files: HashMap<u32, OpenFile>,
     /// PRNG state behind the rand/srand stubs. Restored with the rest of
     /// the machine so step-back and replay reproduce the same draws.
@@ -114,7 +129,7 @@ pub struct SnapshotRing {
     /// Named save states: keyed checkpoints the user explicitly stashed.
     /// Separate from the ring because these persist across step-back;
     /// the ring holds only the sliding-window pre-step history.
-    named: HashMap<String, SavedState>,
+    named: HashMap<String, (SavedState, ProgramFacts)>,
 }
 
 impl SnapshotRing {
@@ -181,6 +196,11 @@ impl SnapshotRing {
         self.frames.back_mut().map(|frame| &mut **frame)
     }
 
+    /// Every frame, for input that comes after its step (`Cpu::push_stdin`).
+    pub fn frames_mut(&mut self) -> impl Iterator<Item = &mut StepFrame> {
+        self.frames.iter_mut().map(|frame| &mut **frame)
+    }
+
     pub fn len(&self) -> usize {
         self.frames.len()
     }
@@ -196,8 +216,8 @@ impl SnapshotRing {
         // stash a checkpoint, reassemble, then restore it.
     }
 
-    pub fn save_named(&mut self, name: impl Into<String>, snap: SavedState) {
-        self.named.insert(name.into(), snap);
+    pub fn save_named(&mut self, name: impl Into<String>, snap: SavedState, program: ProgramFacts) {
+        self.named.insert(name.into(), (snap, program));
     }
 
     /// Give `other` this ring's named saves and take the ones it has.
@@ -205,7 +225,7 @@ impl SnapshotRing {
         std::mem::swap(&mut self.named, &mut other.named);
     }
 
-    pub fn load_named(&self, name: &str) -> Option<SavedState> {
+    pub fn load_named(&self, name: &str) -> Option<(SavedState, ProgramFacts)> {
         self.named.get(name).cloned()
     }
 
@@ -226,7 +246,7 @@ mod tests {
 
     /// A blank snapshot of either form: a step-back frame where the ring
     /// takes it, a named save where `save_named` does.
-    fn empty_snap<R: Default, M: Default, H: Default, F: Default>() -> Snapshot<R, M, H, F> {
+    fn empty_snap<R: Default, M: Default, H: Default, F: Default, V: Default>() -> Snapshot<R, M, H, F, V> {
         Snapshot {
             regs: R::default(),
             mem: M::default(),
@@ -236,7 +256,7 @@ mod tests {
             stdin: Vec::new(),
             stdin_segments: VecDeque::new(),
             stdin_closed: false,
-            vfs: HashMap::new(),
+            vfs: V::default(),
             open_files: HashMap::new(),
             rand_state: crate::hosted::libc::RandState::default(),
             term: crate::cpu::TermState::default(),
@@ -390,11 +410,11 @@ mod tests {
         let mut ring = SnapshotRing::new(2, usize::MAX);
         let mut s: SavedState = empty_snap();
         s.regs.write_gpr(0, true, 7);
-        ring.save_named("checkpoint", s);
+        ring.save_named("checkpoint", s, ProgramFacts::default());
         ring.push(empty_snap());
         ring.clear();
         assert!(ring.is_empty());
-        let restored = ring.load_named("checkpoint").expect("named save survives clear");
+        let (restored, _) = ring.load_named("checkpoint").expect("named save survives clear");
         assert_eq!(restored.regs.read_gpr(0, true), 7);
         assert!(ring.load_named("missing").is_none());
     }
@@ -402,19 +422,19 @@ mod tests {
     #[test]
     fn save_named_overwrites_and_keys_stay_sorted() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        ring.save_named("beta", empty_snap());
-        ring.save_named("alpha", empty_snap());
+        ring.save_named("beta", empty_snap(), ProgramFacts::default());
+        ring.save_named("alpha", empty_snap(), ProgramFacts::default());
         let mut newer: SavedState = empty_snap();
         newer.regs.write_gpr(0, true, 2);
-        ring.save_named("beta", newer);
+        ring.save_named("beta", newer, ProgramFacts::default());
         assert_eq!(ring.named_keys(), vec!["alpha".to_string(), "beta".to_string()]);
-        assert_eq!(ring.load_named("beta").unwrap().regs.read_gpr(0, true), 2);
+        assert_eq!(ring.load_named("beta").unwrap().0.regs.read_gpr(0, true), 2);
     }
 
     #[test]
     fn remove_named_reports_whether_an_entry_existed() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        ring.save_named("slot", empty_snap());
+        ring.save_named("slot", empty_snap(), ProgramFacts::default());
         assert!(ring.remove_named("slot"));
         assert!(!ring.remove_named("slot"));
         assert!(ring.named_keys().is_empty());

@@ -26,7 +26,12 @@ export interface SavesPanelProps {
     args?: string;
     stdin?: string;
     stepCount: number;
-  }) => Promise<{ success: boolean; stepped: number }>;
+  }) => Promise<{
+    success: boolean;
+    stepped: number;
+    /** Files are kept, which may have changed since the bookmark was made. */
+    hasFiles?: boolean;
+  }>;
 }
 
 /**
@@ -257,12 +262,13 @@ export function SavesPanel({
                     });
                     // Report what actually happened: a failed assemble and a
                     // short walk each need their own message.
+                    const files = verdict.hasFiles ? ", with the files as they are now" : "";
                     if (!verdict.success) {
                       toast.error(`${s.name} no longer assembles. fix the source, then bookmark it again`);
                     } else if (verdict.stepped < s.stepCount) {
-                      toast.show(`restored ${s.name} (stopped at step ${verdict.stepped} of ${s.stepCount})`);
+                      toast.show(`restored ${s.name} (stopped at step ${verdict.stepped} of ${s.stepCount})${files}`);
                     } else {
-                      toast.show(`restored ${s.name} (step ${verdict.stepped})`);
+                      toast.show(`restored ${s.name} (step ${verdict.stepped})${files}`);
                     }
                   } catch {
                     toast.error(`restore failed for ${s.name}`);

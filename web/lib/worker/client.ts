@@ -2,6 +2,7 @@
 
 import type { EmulatorBackend } from "@/lib/emulator/backend";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import { untilItComes } from "@/lib/until-it-comes";
@@ -236,6 +237,10 @@ export class WorkerClient implements EmulatorBackend {
     return this.send<StateSnapshot>({ id: 0, kind: "uploadVfsFile", path, data });
   }
 
+  putFilesBack(files: WrittenFile[]): Promise<StateSnapshot> {
+    return this.send<StateSnapshot>({ id: 0, kind: "putFilesBack", files });
+  }
+
   listVfsFiles(): Promise<string[]> {
     return this.send<string[]>({ id: 0, kind: "listVfsFiles" });
   }
@@ -256,6 +261,10 @@ export class WorkerClient implements EmulatorBackend {
     source: string,
   ): Promise<{ success: boolean; text?: string; error?: string; error_line?: number } | null> {
     return this.send({ id: 0, kind: "m4Expand", source });
+  }
+
+  tryBuild(source: string, object: boolean): Promise<AssembleResultPayload> {
+    return this.send({ id: 0, kind: "tryBuild", source, object });
   }
 
   clearConsole(): Promise<StateSnapshot> {

@@ -28,6 +28,7 @@ const DOM_LIB_TESTS = [
   "lib/test/hooks/use-zoom.test.ts",
   "lib/test/playground/auto-save.test.ts",
   "lib/test/playground/exercise-answers.test.ts",
+  "lib/test/playground/kept-files.playground.test.ts",
   "lib/test/playground/named-saves.test.ts",
   "lib/test/playground/old-backup.test.ts",
   "lib/test/playground/palette-commands.test.ts",
