@@ -173,6 +173,13 @@ describe("an address's name", () => {
     }
   });
 
+  it("is a record's where a loop ends at an index that is as large as one value", async () => {
+    const loop = "        ldr x9, =pts\n        mov x12, 8\n        mov x10, 0\ntop:    madd x11, x10, x12, x9\n        ldr w13, [x11] // there\n        add x10, x10, 1\n        cmp x10, 5\n        b.lt top";
+    expect(await said(program(loop, { data: "pts:    .word 0, 9, 1, 9, 2, 9, 3, 9, 4, 9" }), "// there")).toEqual([
+      "w13 = pts = 0", "w13 = pts + 8 = 1", "w13 = pts + 16 = 2", "w13 = pts + 24 = 3", "w13 = pts + 32 = 4",
+    ]);
+  });
+
   it("comes back with a pointer that was put away in the frame", async () => {
     const body = "        ldr x9, =nums\n        str x9, [fp, p_s] // away\n        mov x9, 0\n        ldr x10, [fp, p_s] // back\n        ldr w11, [x10, 8] // through";
     const source = program(body, { data, head: "p_s = 16\n" });
