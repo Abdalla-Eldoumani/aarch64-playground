@@ -7,14 +7,15 @@
  * - The names are those on the step's own line, as the student wrote them. An
  *   address has the name of the instruction that made it (trace.ts). Where that
  *   is not known the plain register, brackets or address stand.
- * - The numbers are the recording's (values.ts has a rule for each kind). A sum
- *   is worked out again from them, and when it does not come to what the
- *   register then held (the line is not what the words took it for) the
- *   sentence is only `x9 = 42`.
+ * - The numbers are the recording's (values.ts has a rule for each kind). How a
+ *   result was made, by a sum, a comparison, a conversion, a choice or a copy,
+ *   is worked out again from them. When that does not come to what the register
+ *   or the flags then held (the line is not what the words took it for) the
+ *   sentence is only `x9 = 42` or `sets the flags`.
  * - "because 9 > 4" is said when that comparison set the flags last and agrees
  *   with them (flow.ts); otherwise the flags themselves are the reason.
  * - A register that holds only what a library call left in it is said to be
- *   lost, whatever is done with it.
+ *   lost, whatever is done with it, and so is a copy of one.
  * - No full stop, and none longer than three lines of the machine column.
  *
  * Text out of a program is data in it, whatever it holds: a page writes these
@@ -37,6 +38,7 @@ import {
   floatChange,
   floatMath,
   floatMove,
+  floatMultiplyAdd,
   highHalf,
   inReverse,
   leadingZeros,
@@ -76,15 +78,15 @@ const PATTERNS = new Map(
   (
     [
       ["add adds sub subs mul sdiv udiv smull umull", arithmetic],
-      ["madd msub smaddl smsubl umaddl umsubl fmadd fmsub", multiplyAdd],
+      ["madd msub smaddl smsubl umaddl umsubl", multiplyAdd],
       ["umulh smulh", highHalf],
       ["adc adcs", addWithCarry],
       ["neg negs", negate],
       ["and ands orr eor bic bics orn eon", logic],
       ["mvn", not],
       ["clz", leadingZeros],
-      ["rbit", inReverse("bits")],
-      ["rev", inReverse("bytes")],
+      ["rbit", inReverse("bits", 1)],
+      ["rev", inReverse("bytes", 8)],
       ["lsl lsr asr ror lslv lsrv asrv rorv", shift],
       ["ubfx sbfx ubfiz sbfiz bfi", bitField],
       ["sxtb sxth sxtw uxtb uxth uxtw", widen],
@@ -109,6 +111,7 @@ const PATTERNS = new Map(
       ["nop", doesNothing],
       ["fmov", floatMove],
       ["fadd fsub fmul fdiv", floatMath],
+      ["fmadd fmsub", floatMultiplyAdd],
       ["fneg fabs fsqrt", floatChange],
       ["fcvt scvtf ucvtf fcvtzs fcvtzu fcvtns fcvtnu fcvtas fcvtau fcvtms fcvtmu fcvtps fcvtpu", convert],
       ["addv umaxv uminv smaxv sminv faddp", acrossLanes],
@@ -157,19 +160,21 @@ function lost(step: Step): StepWords | null {
   for (const { written, text, register } of step.operands.slice(destinations(step.op))) {
     // Of brackets and braces, the registers inside.
     const [names, words] = register ? [[written], [text]] : [written, text].map((part) => part.match(/[\w.$]+/g) ?? []);
-    const k = words.findIndex((word) => {
-      const read = register ?? registerOf(word);
-      return read?.number != null && step.run.isLost(read.number, step.i);
-    });
-    if (k >= 0) return { sentence: `${step.op} uses ${names[k] ?? words[k]}, which was lost in the call`, label: "lost" };
+    const numbers = words.map((word) => (register ?? registerOf(word))?.number ?? null);
+    const k = numbers.findIndex((number) => number !== null && step.run.isLost(number, step.i));
+    if (k < 0) continue;
+    const how = step.run.isCopied(numbers[k]!, step.i) ? "holds what a call left" : "was lost in the call";
+    return { sentence: `${step.op} uses ${names[k] ?? words[k]}, which ${how}`, label: "lost" };
   }
   return null;
 }
 
-/** What is the same for every instruction with one result: into sp, into the zero register, into a vector. */
+/** What is the same for every instruction with one result: into sp, into the zero register, into a vector, or into
+ *  what an m4 call stands for, which only the machine knows. */
 function before(step: Step): StepWords | null {
   const to = step.register(0);
-  if (!to || destinations(step.op) !== 1) return null;
+  if (destinations(step.op) !== 1) return null;
+  if (!to) return step.text(0).startsWith("{") ? null : plainly(step);
   if (to.number === SP) return stackMoves(step);
   if (to.number === null) return { sentence: `${step.name(0)} stays 0: the result is thrown away`, label: "" };
   return to.lanes?.index === null ? made(step) : null;
