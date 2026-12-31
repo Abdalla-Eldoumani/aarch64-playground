@@ -74,18 +74,13 @@ export default function Error({
     <main
       id="main"
       tabIndex={-1}
-      className="flex flex-col items-center justify-center flex-1 min-h-0 gap-6 px-6 text-center"
+      className="flex flex-col items-center justify-center flex-1 min-h-0 gap-6 px-6 py-12 text-center"
     >
-      <div className="flex items-baseline gap-3 border-b border-[var(--border)] pb-2 font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
-        <span>runtime fault</span>
-        <span className="text-[var(--danger)]">0x00000500</span>
-      </div>
-
-      <h1 className="font-serif text-3xl font-semibold text-[var(--text-primary)]">
+      <h1 className="font-book text-title">
         Something broke
       </h1>
 
-      <p className="max-w-md font-sans text-sm text-[var(--text-secondary)]">
+      <p className="max-w-md text-lead text-soft">
         the app hit an error while rendering this page. your saved program is
         untouched.
       </p>
@@ -98,13 +93,13 @@ export default function Error({
         <button
           type="button"
           onClick={reset}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-control)] bg-[var(--cyan)] px-5 font-sans text-sm font-semibold text-[var(--on-cyan)] transition-colors hover:bg-[color-mix(in_srgb,var(--cyan)_88%,var(--text-primary))] active:translate-y-px focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="button button-main"
         >
           try again
         </button>
         <Link
           href="/playground"
-          className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)] px-5 font-sans text-sm text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="button"
         >
           return to playground
         </Link>
@@ -112,7 +107,7 @@ export default function Error({
           type="button"
           onClick={onCopy}
           disabled={report === null}
-          className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)] px-5 font-mono text-xs text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="button"
         >
           {copyLabel}
         </button>
