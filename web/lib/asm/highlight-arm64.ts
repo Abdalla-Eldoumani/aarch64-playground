@@ -116,8 +116,8 @@ export const drawnAs = ({ text, kind }: Token): TokenKind =>
 export const KIND_CLASS: Record<TokenKind, string> = {
   keyword: "font-semibold text-ink",
   register: "text-ink",
-  number: "text-number",
-  string: "text-string",
+  number: "text-code-number",
+  string: "text-code-string",
   comment: "font-pen text-soft",
   label: "font-semibold text-print",
   text: "",
