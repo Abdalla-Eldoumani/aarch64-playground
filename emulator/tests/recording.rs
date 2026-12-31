@@ -274,6 +274,26 @@ main:   stp     x29, x30, [sp, -16]!
     }
     let places: std::collections::HashSet<_> = runs.iter().map(|(at, length, _)| (at, length)).collect();
     assert_eq!(places.len(), runs.len(), "each place once");
+
+    // Two numbers read into one word, by one call.
+    let source = r#"
+        .data
+in:     .string "%d %d"
+        .balign 4
+n:      .word 0
+        .text
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =in
+        ldr     x1, =n
+        mov     x2, x1
+        bl      scanf
+        ldp     x29, x30, [sp], 16
+        ret
+"#;
+    let numbers = recorded(source, "1 2\n", ALL, FAR, FAR);
+    let kept: Vec<_> = runs_of(&numbers, 4).into_iter().map(|(_, length, bytes)| (length, bytes)).collect();
+    assert_eq!(kept, [(4, vec![2, 0, 0, 0])]);
 }
 
 #[test]
@@ -318,6 +338,7 @@ fn a_machine_that_takes_a_program_over_runs_it_from_its_start() {
     assert!(other.saved().1.clobber_noted != 0);
     other.rewind(&start);
     assert!(other.take_clobber_notes().is_empty());
+    assert_eq!(other.saved().1.clobber_noted, 0, "it says them of this program again");
     assert_eq!(other.resolve_label("fmt"), page.resolve_label("fmt"));
     assert_eq!(other.resolve_label("n"), page.resolve_label("n"));
     let stub = page.resolve_label("main").unwrap();
