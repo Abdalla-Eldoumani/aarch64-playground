@@ -201,6 +201,13 @@ fn snake_arcade_plays_a_timed_session_and_exits_cleanly() {
     let stdout = String::from_utf8_lossy(&cpu.take_stdout()).into_owned();
     assert!(stdout.contains("GAME OVER"), "the quit path shows the game over screen");
     assert!(stdout.contains("Time Alive"), "the run stats panel prints");
+    // The menu is 22 rows and the playground's pane is often shorter. The pane
+    // scrolls, so each drawing erases what the one before left there.
+    assert_eq!(
+        stdout.matches("\x1b[J").count(),
+        stdout.matches("SELECT A MODE:").count(),
+        "the menu erases the last one each time"
+    );
     // The game put the terminal in raw mode to play and restored it on
     // the way out; a clean exit leaves the flag lowered.
     assert!(!cpu.term.raw_mode, "exit must restore the terminal");
