@@ -7,7 +7,7 @@ export interface FileExports {
   take_changed_files?(): string[];
   take_refused_files?(): string[];
   put_back_vfs_file?(path: string, data: Uint8Array): boolean;
-  upload_vfs_file(path: string, data: Uint8Array): boolean;
+  upload_vfs_file(path: string, data: Uint8Array): void;
   read_vfs_file(path: string): Uint8Array;
 }
 
