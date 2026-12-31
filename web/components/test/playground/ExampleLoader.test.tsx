@@ -37,7 +37,7 @@ function optionLabels(listbox: HTMLElement): string[] {
 
 /** Group headers render in document order ahead of their options. */
 function groupHeaders(listbox: HTMLElement): string[] {
-  return Array.from(listbox.querySelectorAll(".tracking-\\[0\\.14em\\]")).map(
+  return Array.from(listbox.querySelectorAll(".text-label")).map(
     (header) => header.textContent ?? "",
   );
 }
