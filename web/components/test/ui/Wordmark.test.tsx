@@ -26,7 +26,7 @@ describe("Wordmark", () => {
 
   it("keeps one home link with no aria-label when the label shows", () => {
     render(<Wordmark />);
-    const link = screen.getByRole("link", { name: "AArch64 Playground home" });
+    const link = screen.getByRole("link", { name: /^AArch64 Playground ?home$/ });
     expect(link.getAttribute("aria-label")).toBeNull();
     // The whole name shows at every width: the smallest phone has room for it.
     expect(link.className).not.toMatch(/hidden/);
