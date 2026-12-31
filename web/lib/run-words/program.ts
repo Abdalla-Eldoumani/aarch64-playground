@@ -64,6 +64,12 @@ export function registerOf(text = ""): Register | null {
   };
 }
 
+/** The bytes one register of a load or a store takes. */
+export function widthOf(op: string, register: Register): number {
+  const part = /^(?:ld|st)u?rs?([bhw])$/.exec(op)?.[1];
+  return part ? { b: 1, h: 2, w: 4 }[part]! : register.bits / 8;
+}
+
 export interface Operand {
   written: string;
   /** With every m4 name replaced. */
@@ -91,6 +97,20 @@ const NAME = String.raw`[A-Za-z_.$][\w.$]*`;
 const LABELS = new RegExp(String.raw`^\s*(?:(?:${NAME}|\d+)\s*:\s*)+`);
 const CONSTANT = new RegExp(String.raw`^[ \t]*(?:(${NAME})[ \t]*=(?!=)|\.(?:equ|set)[ \t]+(${NAME})[ \t]*,)(.*)$`, "gm");
 const OPERANDS = /(?:\[[^\]]*\]!?|\{[^}]*\}|'(?:[^'\\]|\\.)'?|"(?:[^"\\]|\\.)*"?|[^,[\]{}"'])+/g;
+/** The operators of a constant, with how tightly the assembler binds each. That is not C's way: `1<<2+3` is 7. */
+const OPERATORS: Record<string, [number, (a: bigint, b: bigint) => bigint]> = {
+  "+": [1, (a, b) => a + b],
+  "-": [1, (a, b) => a - b],
+  "|": [2, (a, b) => a | b],
+  "&": [2, (a, b) => a & b],
+  "^": [2, (a, b) => a ^ b],
+  "*": [3, (a, b) => a * b],
+  "/": [3, (a, b) => a / (b || 1n)],
+  "%": [3, (a, b) => a % (b || 1n)],
+  "<<": [3, (a, b) => (b < 0n || b > 63n ? 0n : a << b)],
+  ">>": [3, (a, b) => (b < 0n || b > 63n ? 0n : BigInt.asUintN(64, a) >> b)],
+};
+const CONSTANT_PARTS = /<<|>>|'(?:\\.|[^\\])'?|[\w.$]+|\S/g;
 const ESCAPED: Record<string, number> = { n: 10, t: 9, r: 13, 0: 0, "\\": 92, "'": 39, '"': 34 };
 
 export const splitOperands = (text: string): string[] => (text.match(OPERANDS) ?? []).map((part) => part.trim());
@@ -219,29 +239,43 @@ export class ProgramText {
   }
 
   /**
-   * The value of an immediate: a number, a character, a constant, and sums and
-   * products of them. Null for the rest, and the words then leave it out.
+   * The value of an immediate: a number, a character, a constant, and what the
+   * assembler's operators make of them. Null for the rest, and the words then
+   * leave it out.
    */
   constant(text: string, depth = 0): bigint | null {
-    const [, escape, character] = /^\s*#?\s*'(?:\\(.)|([^\\]))'?\s*$/.exec(text) ?? [];
-    if (character) return BigInt(character.charCodeAt(0));
-    if (escape) return escape in ESCAPED ? BigInt(ESCAPED[escape]) : null;
-    const plain = text.replace(/[#\s]/g, "");
-    if (depth > 8 || !/^[-+]?[\w.$]+(?:[-+*]-?[\w.$]+)*$/.test(plain)) return null;
-    let sum = 0n;
-    for (const [, sign, term] of plain.matchAll(/([-+]?)([\w.$]+(?:\*-?[\w.$]+)*)/g)) {
-      let product = sign === "-" ? -1n : 1n;
-      for (const factor of term.split("*")) {
-        const value = this.factor(factor, depth);
-        if (value === null) return null;
-        product *= value;
+    const parts = depth > 8 ? [] : (text.replace(/^\s*#/, "").match(CONSTANT_PARTS) ?? []);
+    let at = 0;
+    const value = (): bigint | null => {
+      const part = parts[at++];
+      if (part === "(") {
+        const inside = upFrom(1);
+        return parts[at++] === ")" ? inside : null;
       }
-      sum += product;
-    }
-    return sum;
+      if (part !== "-" && part !== "+" && part !== "~") return part === undefined ? null : this.factor(part, depth);
+      const of = value();
+      return of === null || part === "+" ? of : part === "-" ? -of : ~of;
+    };
+    /** What stands from here on, as far as its operators bind this tightly. */
+    const upFrom = (level: number): bigint | null => {
+      let left = value();
+      while (left !== null && Object.hasOwn(OPERATORS, parts[at] ?? "")) {
+        const [binds, work] = OPERATORS[parts[at]];
+        if (binds < level) break;
+        at++;
+        const right = upFrom(binds + 1);
+        left = right === null ? null : BigInt.asIntN(64, work(left, right));
+      }
+      return left;
+    };
+    const whole = upFrom(1);
+    return at === parts.length ? whole : null;
   }
 
   private factor(text: string, depth: number): bigint | null {
+    const [, escape, character] = /^'(?:\\(.)|([^\\]))'?$/.exec(text) ?? [];
+    if (character) return BigInt(character.charCodeAt(0));
+    if (escape) return escape in ESCAPED ? BigInt(ESCAPED[escape]) : null;
     if (/^-?0[0-7]+$/.test(text)) return BigInt(parseInt(text, 8));
     if (/^0b[01]+$/i.test(text)) return BigInt(text);
     const number = parseIntOperand(text);
