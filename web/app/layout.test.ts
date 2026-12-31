@@ -152,6 +152,12 @@ describe("font declarations", () => {
       }
     }
   });
+
+  it("ships no more than 100 kB of faces", () => {
+    const files = families.flatMap((name) => filesOf(fonts.declared[name]));
+    const bytes = files.map(({ path }) => readFileSync(join(process.cwd(), "app", path)).byteLength);
+    expect(bytes.reduce((sum, size) => sum + size, 0)).toBeLessThanOrEqual(100_000);
+  });
 });
 
 /** The weights a woff2 file holds, as @font-face writes them: its wght axis, or the one weight of a static file. */
