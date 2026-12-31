@@ -52,8 +52,8 @@ describe("DirectivesAndDebugger", () => {
   it("renders its three sections and a row for each directive, control and watch", () => {
     render(<DirectivesAndDebugger />);
     expect(screen.getByLabelText("directives and debugger")).toBeTruthy();
-    for (const title of ["sections and data", "names and constants", "the debugger"]) {
-      expect(screen.getByText(new RegExp(`· ${title}$`))).toBeTruthy();
+    for (const title of ["Sections and data", "Names and constants", "The debugger"]) {
+      expect(screen.getByRole("heading", { level: 3, name: title })).toBeTruthy();
     }
     const cells = [...document.querySelectorAll("td")].map((cell) => cell.textContent);
     for (const text of ['fmt: .string "%d\\n"', "buffer: .skip 256", "Shift+F10", "[fp, sum_s]", "*x21"]) {
