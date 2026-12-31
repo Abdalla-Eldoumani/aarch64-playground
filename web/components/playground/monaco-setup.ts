@@ -84,18 +84,18 @@ export function loadMonaco(): Promise<void> {
 let arm64Registered = false;
 
 // Monaco takes `fontFamily` as a literal font list and cannot read a CSS
-// variable, so this resolves --font-mono (set in app/layout.tsx) rather than
+// variable, so this resolves --font-listing (set in app/layout.tsx) rather than
 // restating it. That keeps next/font's metric-matched fallback face in front:
 // Monaco measures one glyph at creation, and an editor made during the font
 // swap kept Consolas's column width.
-const MONO_FALLBACKS = "'JetBrains Mono', 'Fira Code', Consolas, monospace";
+const MONO_FALLBACKS = "ui-monospace, Menlo, Consolas, monospace";
 let monoFontFamily: string | null = null;
 
 export function resolveMonoFontFamily(): string {
   if (monoFontFamily) return monoFontFamily;
   if (typeof document === "undefined") return MONO_FALLBACKS;
   const resolved = getComputedStyle(document.documentElement)
-    .getPropertyValue("--font-mono")
+    .getPropertyValue("--font-listing")
     .trim();
   // An empty read means the font stylesheet has not landed yet; answer with
   // the fallbacks and leave the cache unset so a later mount can still catch
