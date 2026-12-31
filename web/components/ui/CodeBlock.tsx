@@ -48,7 +48,7 @@ export function CodeBlock({
 
   // On a phone the button would cover a line's end, so it sits under the code.
   return (
-    <div className={`ruled relative border-l-[3px] border-line md:min-h-8 ${className}`}>
+    <div className={`ruled relative border-l-[3px] border-line md:min-h-8 md:[@media(pointer:coarse)]:min-h-[44px] ${className}`}>
       <ScrollingPre preClassName="pl-3.5 font-listing text-body leading-5 text-ink md:pr-[76px]">
         <code>
           {tokenizedLines.map((tokens, lineIndex) => (
