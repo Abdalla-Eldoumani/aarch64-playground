@@ -393,11 +393,10 @@ describe("a seek", () => {
   });
 
   it("does not use up the program's budget, however often it is made", async () => {
-    // Each goes 9,000 steps, and 10,000,000 is where the playground stops one.
+    // Twelve go further than the 10,000,000 steps at which the playground stops a program.
     const page = new Page(".text\n.global main\nmain:\n b main\n");
-    for (let i = 0; i < 1_200; i++) {
-      const landed = await page.runs.seek(9_000);
-      if (made(landed).step !== 9_000 || made(landed).error) expect(landed, `seek ${i}`).toEqual({ step: 9_000, error: null, error_line: null });
+    for (let i = 0; i < 12; i++) {
+      expect(await page.runs.seek(900_000), `seek ${i}`).toEqual({ step: 900_000, error: null, error_line: null });
     }
     expect(page.machine.is_halted()).toBe(false);
   });
