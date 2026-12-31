@@ -448,9 +448,11 @@ jobs:
   # build above (scripts/features). It runs on every pull request into main,
   # whatever the pull request changes, so the build job builds for all of
   # them. A runner is taken only once the build is there.
-  # A part without `areas` runs every file of scripts/features/checks. WebKit
-  # is the slow one, so its files are split; check-workflow.test.ts fails when
-  # one of them is in no part, or in two.
+  # Each browser's files of scripts/features/checks are split into parts that
+  # take about the same time; WebKit, the slow one, has three. A part should
+  # need no more than about 60 percent of its step's limit, because one runner
+  # can take one and a half times as long as another. check-workflow.test.ts
+  # fails when a file is in no part of a browser, or in two.
   features:
     name: features ${{ matrix.browser }} ${{ matrix.areas }}
     needs: web-build
@@ -462,13 +464,19 @@ jobs:
       matrix:
         include:
           - browser: chromium
+            areas: binary-files building debugging-games directives editing editor-worker errors frames from-2-11 full-store input-output keeps kept-files leaving long-files machine
+          - browser: chromium
+            areas: no-worker practice-calls program recents running saves semicolons site sizes spellings terminal-lines tools two-windows typing-ahead
           - browser: firefox
+            areas: binary-files building debugging-games directives editing editor-worker errors frames from-2-11 full-store input-output keeps kept-files leaving long-files machine
+          - browser: firefox
+            areas: no-worker practice-calls program recents running saves semicolons site sizes spellings terminal-lines tools two-windows typing-ahead
           - browser: webkit
             areas: editing editor-worker frames full-store input-output keeps kept-files long-files machine no-worker
           - browser: webkit
             areas: debugging-games practice-calls program recents running saves two-windows typing-ahead
           - browser: webkit
-            areas: binary-files building directives errors leaving semicolons site sizes spellings terminal-lines tools
+            areas: binary-files building directives errors from-2-11 leaving semicolons site sizes spellings terminal-lines tools
     steps:
       - uses: actions/checkout@v7
 
