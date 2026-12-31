@@ -8,7 +8,7 @@ import { SITE_URL } from "@/lib/content/site";
 // call's options in a plain object, not mock call history: the loader runs
 // once per font at import, and vitest clears call history before each test.
 interface FontOptions {
-  src: string;
+  src: string | { path: string; weight: string }[];
   weight?: string;
   style?: string;
   display?: string;
@@ -110,43 +110,53 @@ describe("share card metadata", () => {
 // A stray face costs every route: the next/font stylesheet is
 // render-blocking.
 describe("font declarations", () => {
-  const families = ["--font-serif", "--font-sans", "--font-mono"];
+  // Prose, the controls, a program, and what a run wrote. A program's bold is a
+  // file of its own, which weighs less than one with every weight between.
+  const families = ["--font-book", "--font-controls", "--font-listing", "--font-pen"];
+  const filesOf = ({ src, weight }: FontOptions) =>
+    typeof src === "string" ? [{ path: src, weight }] : src;
 
   it("declares one self-hosted file per family, the serif upright only", () => {
-    expect(Object.keys(fonts.declared).sort()).toEqual([...families].sort());
-    expect(fonts.declared["--font-serif"].style).toBeUndefined();
+    expect(Object.keys(fonts.declared).sort()).toEqual(families);
+    expect(families.map((name) => filesOf(fonts.declared[name]).length)).toEqual([1, 1, 2, 1]);
+    for (const name of families) expect(fonts.declared[name].style).toBeUndefined();
   });
 
   it("swaps every family, so no face blocks first paint", () => {
     for (const name of families) expect(fonts.declared[name].display).toBe("swap");
   });
 
-  // Each file is a variable font; the declared range must match the file's
-  // own weight axis, read from its fvar table, or a weight the pages ask for
-  // falls outside the face and the browser fakes it.
+  // The declared weight must be the file's own, read from its tables, or a
+  // weight the pages ask for falls outside the face and the browser fakes it.
   it("declares each file's own weight range, wide enough for every weight the pages use", () => {
+    const declared: Record<string, (string | undefined)[]> = {};
     for (const name of families) {
-      const { src, weight } = fonts.declared[name];
-      const file = readFileSync(join(process.cwd(), "app", src));
-      expect(`${weightAxis(file).min} ${weightAxis(file).max}`).toBe(weight);
-      const [min, max] = weight!.split(" ").map(Number);
-      expect(min).toBeLessThanOrEqual(400);
-      expect(max).toBeGreaterThanOrEqual(name === "--font-serif" ? 600 : 700);
+      const files = filesOf(fonts.declared[name]);
+      declared[name] = files.map(({ weight }) => weight);
+      expect(files.map(({ path }) => weightOf(readFileSync(join(process.cwd(), "app", path))))).toEqual(declared[name]);
     }
+    expect(declared).toEqual({
+      "--font-book": ["500"],
+      "--font-controls": ["200 800"],
+      "--font-listing": ["400", "600"],
+      "--font-pen": ["400"],
+    });
   });
 
   it("ships each font's OFL license beside it", () => {
     for (const name of families) {
-      const license = fonts.declared[name].src.replace("-latin.woff2", "-ofl.txt");
-      const text = readFileSync(join(process.cwd(), "app", license), "utf8");
-      expect(text).toContain("SIL Open Font License, Version 1.1");
+      for (const { path } of filesOf(fonts.declared[name])) {
+        const license = path.replace(/-latin.*\.woff2$/, "-ofl.txt");
+        const text = readFileSync(join(process.cwd(), "app", license), "utf8");
+        expect(text).toContain("SIL Open Font License, Version 1.1");
+      }
     }
   });
 });
 
-/** The wght axis of a woff2 file's fvar table, decoded with node's brotli. */
-function weightAxis(woff2: Buffer): { min: number; max: number } {
-  const TAG_INDEX: Record<number, string> = { 47: "fvar" };
+/** The weights a woff2 file holds, as @font-face writes them: its wght axis, or the one weight of a static file. */
+function weightOf(woff2: Buffer): string {
+  const TAG_INDEX: Record<number, string> = { 6: "OS/2", 47: "fvar" };
   const at = { i: 48 };
   const base128 = () => {
     let value = 0;
@@ -173,18 +183,20 @@ function weightAxis(woff2: Buffer): { min: number; max: number } {
   }
   const data = brotliDecompressSync(woff2.subarray(at.i, at.i + woff2.readUInt32BE(20)));
   let offset = 0;
+  let single = "none";
   for (const { tag, length } of tables) {
+    if (tag === "OS/2") single = String(data.readUInt16BE(offset + 4));
     if (tag === "fvar") {
       const fvar = data.subarray(offset, offset + length);
       const first = fvar.readUInt16BE(4);
       for (let a = 0; a < fvar.readUInt16BE(8); a++) {
         const p = first + a * fvar.readUInt16BE(10);
         if (fvar.toString("latin1", p, p + 4) === "wght") {
-          return { min: fvar.readInt32BE(p + 4) / 65536, max: fvar.readInt32BE(p + 12) / 65536 };
+          return `${fvar.readInt32BE(p + 4) / 65536} ${fvar.readInt32BE(p + 12) / 65536}`;
         }
       }
     }
     offset += length;
   }
-  throw new Error("no wght axis");
+  return single;
 }
