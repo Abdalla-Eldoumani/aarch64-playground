@@ -178,6 +178,8 @@ function before(step: Step): StepWords | null {
 /** `x9 = 42`: what the step wrote, for the lines no pattern is for. */
 function plainly(step: Step): StepWords {
   const { run, i } = step;
+  // What a library call wrote is not this line's doing.
+  if (run.ranLibrary(i)) return { sentence: textOf(run, i) ?? "calls a library function", label: "" };
   const written = run.written(i).filter((register) => register !== LR || step.op !== "bl");
   const said = written.filter((register) => register !== SP).slice(0, 2).map((number) => {
     const k = [0, 1].find((each) => step.register(each)?.number === number) ?? -1;
