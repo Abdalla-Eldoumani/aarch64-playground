@@ -126,11 +126,12 @@ describe("SiteNav", () => {
       const buttons = screen.getAllByRole("button", { name: /^theme/ });
       expect(buttons).toHaveLength(1);
       expect(screen.getAllByRole("radiogroup", { name: "theme" })).toHaveLength(1);
-      // jsdom runs no media queries, so check the classes that hide this control
-      // below md, where the drawer's own copy (md:hidden) takes over.
-      const wrapper = buttons[0].parentElement?.parentElement;
-      expect(wrapper?.className).toContain("hidden");
-      expect(wrapper?.className).toContain("md:flex");
+      // No width hides it (jsdom runs no media queries, so this reads the
+      // classes), and the drawer's own copy comes only with the drawer, which
+      // covers the bar.
+      for (let at: Element | null = buttons[0]; at; at = at.parentElement) {
+        expect(at.className).not.toMatch(/(?:^|\s)hidden(?:\s|$)/);
+      }
       unmount();
     }
   });
