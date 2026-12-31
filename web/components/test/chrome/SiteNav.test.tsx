@@ -26,14 +26,14 @@ describe("SiteNav", () => {
     }
   });
 
-  // Tailwind's boxes are border-box, so a bar of h-14 with the inset as top
+  // Tailwind's boxes are border-box, so a bar of 56px with the inset as top
   // padding left the row a 9px strip under a 47px notch and the toggle hung
   // into the status bar. The inset is added to the height instead.
   it("adds the safe area to the bar's height, so the row below keeps its own", () => {
     for (const variant of ["full", "slim"] as const) {
       render(<SiteNav variant={variant} />);
       const classes = screen.getByRole("navigation", { name: "primary" }).className.split(/\s+/);
-      expect(classes).toContain("h-[calc(3.5rem+var(--safe-top))]");
+      expect(classes).toContain("h-[calc(50px+var(--safe-top))]");
       expect(classes.filter((c) => /^(md:)?h-/.test(c)).every((c) => c.includes("var(--safe-top)"))).toBe(true);
       cleanup();
     }
@@ -45,7 +45,7 @@ describe("SiteNav", () => {
     for (const variant of ["full", "slim"] as const) {
       render(<SiteNav variant={variant} />);
       const classes = screen.getByRole("navigation", { name: "primary" }).className;
-      expect(classes).toContain("bg-[var(--bg-base)]");
+      expect(classes).toContain("bg-desk");
       expect(classes).not.toMatch(/blur|filter/);
       cleanup();
     }
@@ -54,8 +54,8 @@ describe("SiteNav", () => {
   it("full variant carries the label, the Open playground link, the routes, and marks the active route", () => {
     render(<SiteNav variant="full" />);
 
-    // The "playground" label and the Open playground link exist only in the full bar.
-    expect(screen.getByText("playground")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "AArch64 Playground home" })).toBeTruthy();
+    // Only the full bar has it: the playground's own would open itself.
     expect(screen.getByRole("link", { name: "Open playground" })).toBeTruthy();
 
     // All four routes render as links pointing at their own hrefs.
@@ -75,10 +75,10 @@ describe("SiteNav", () => {
     ).toBeNull();
   });
 
-  it("slim variant drops the label and the Open playground link but keeps the routes and the github link", () => {
+  it("slim variant drops the Open playground link but keeps the name, the routes and the github link", () => {
     render(<SiteNav variant="slim" />);
 
-    expect(screen.queryByText("playground")).toBeNull();
+    expect(screen.getByRole("link", { name: "AArch64 Playground home" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Open playground" })).toBeNull();
 
     // The route links survive in slim...
