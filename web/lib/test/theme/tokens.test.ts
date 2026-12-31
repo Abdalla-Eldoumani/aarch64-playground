@@ -4,17 +4,23 @@
 import { describe, expect, it, vi } from "vitest";
 import tailwindConfig from "@/tailwind.config";
 import { THEMES } from "@/lib/theme/themes";
-import { SHARED_TOKENS, THEME_TOKENS, themeCssBlocks } from "@/lib/theme/tokens";
+import { THEME_TOKENS, themeCssBlocks } from "@/lib/theme/tokens";
 
-// Only these two are drawn over something else, so only they carry alpha.
-const TRANSLUCENT = new Set(["selection", "grid-line"]);
+// Drawn over something else, so it carries alpha.
+const TRANSLUCENT = new Set(["sel"]);
+// A ruling's lines are clear on a paper that has none.
+const RULING = new Set(["rule", "rule-across"]);
 
 describe("the token source", () => {
   it("gives every theme an opaque #RRGGBB for each token, and #RRGGBBAA only where it blends", () => {
     const wrong: string[] = [];
     for (const { id } of THEMES) {
       for (const [name, value] of Object.entries(THEME_TOKENS[id])) {
-        const shape = TRANSLUCENT.has(name) ? /^#[0-9A-F]{8}$/ : /^#[0-9A-F]{6}$/;
+        const shape = TRANSLUCENT.has(name)
+          ? /^#[0-9a-f]{8}$/
+          : RULING.has(name)
+            ? /^#(?:[0-9a-f]{6}|00000000)$/
+            : /^#[0-9a-f]{6}$/;
         if (!shape.test(value)) wrong.push(`${id} ${name}: ${value}`);
       }
     }
@@ -24,7 +30,7 @@ describe("the token source", () => {
   it("writes one block per theme, with dark as the default on :root", () => {
     const blocks = themeCssBlocks();
     expect(Object.keys(blocks)).toEqual([
-      ":root",
+      ":root, [data-theme]",
       ':root, [data-theme="dark"]',
       '[data-theme="light"]',
       '[data-theme="high-contrast"]',
@@ -36,12 +42,21 @@ describe("the token source", () => {
       '[data-theme="glacier"]',
       '[data-theme="rose"]',
     ]);
-    expect(blocks[":root"]).toEqual({
-      "--shadow-overlay": SHARED_TOKENS["shadow-overlay"],
-      "--shadow-frame": SHARED_TOKENS["shadow-frame"],
-    });
-    expect(blocks['[data-theme="ember"]']["--bg-base"]).toBe("#14100D");
+    // The one shadow, mixed from the ink of the theme it is drawn in.
+    expect(blocks[":root, [data-theme]"]["--lift"]).toContain("var(--ink)");
+    expect(blocks['[data-theme="ember"]']["--desk"]).toBe("#14100d");
     expect(Object.keys(blocks['[data-theme="rose"]'])).toHaveLength(Object.keys(THEME_TOKENS.rose).length);
+  });
+
+  // Pages not yet redrawn still say `--bg-base` or `--amber`; a name that
+  // stood for nothing would leave their text or their surface unpainted.
+  it("stands every name of the old look for a colour the theme has", () => {
+    const names = Object.entries(themeCssBlocks()[":root, [data-theme]"]).filter(
+      ([name]) => name !== "--lift" && name !== "--shade",
+    );
+    expect(names.length).toBeGreaterThan(0);
+    const known = new Set([...Object.keys(THEME_TOKENS.dark), "lift"]);
+    expect(names.filter(([, value]) => !known.has(/^var\(--([\w-]+)\)$/.exec(value)?.[1] ?? ""))).toEqual([]);
   });
 
   it("reaches the stylesheet through the Tailwind config's base layer", () => {
