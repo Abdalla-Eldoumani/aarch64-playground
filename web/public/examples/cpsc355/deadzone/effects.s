@@ -40,7 +40,7 @@ dmgnum_pool:    .skip   MAX_DAMAGE_NUMS * DMGNUM_SIZE
 particle_count: .word   0
 
 // Screen shake state
-shake_intensity: .word  0                       // Cells of jitter; callers pass 2, 3, 8 and 15
+shake_intensity: .word  0                       // Cells of jitter; callers pass 2, 3 and 8
 shake_timer:    .word   0                       // Frames remaining
 shake_offset_x: .word   0                       // Current X offset
 shake_offset_y: .word   0                       // Current Y offset
@@ -208,8 +208,9 @@ update_dmgnums_done:
 // effects_update_shake - Update screen shake
 // Picks a new random offset each frame until the timer runs out
 effects_update_shake:
-                stp     fp, lr, [sp, -16]!
+                stp     fp, lr, [sp, -32]!
                 mov     fp, sp
+                str     x19, [sp, 16]
 
                 adrp    x0, shake_timer
                 add     x0, x0, :lo12:shake_timer
@@ -223,25 +224,22 @@ effects_update_shake:
                 // Generate random offset based on intensity
                 adrp    x0, shake_intensity
                 add     x0, x0, :lo12:shake_intensity
-                ldr     w2, [x0]                  // Get intensity
+                ldr     w19, [x0]                 // random_range uses w0-w2
 
-                // Random X offset: -intensity to intensity + 1
-                add     w0, w2, 1
-                add     w0, w0, w0                // Range = intensity * 2 + 2
+                // Random X offset: -intensity to +intensity
+                add     w0, w19, w19
+                add     w0, w0, 1                 // Range = intensity * 2 + 1
                 bl      random_range
-                sub     w0, w0, w2                // Center around 0
+                sub     w0, w0, w19               // Center around 0
                 adrp    x1, shake_offset_x
                 add     x1, x1, :lo12:shake_offset_x
                 str     w0, [x1]
 
                 // Random Y offset
-                adrp    x0, shake_intensity
-                add     x0, x0, :lo12:shake_intensity
-                ldr     w2, [x0]
-                add     w0, w2, 1
-                add     w0, w0, w0
+                add     w0, w19, w19
+                add     w0, w0, 1
                 bl      random_range
-                sub     w0, w0, w2
+                sub     w0, w0, w19
                 adrp    x1, shake_offset_y
                 add     x1, x1, :lo12:shake_offset_y
                 str     w0, [x1]
@@ -256,7 +254,8 @@ shake_clear_offset:
                 str     wzr, [x0, 4]
 
 shake_done:
-                ldp     fp, lr, [sp], 16
+                ldr     x19, [sp, 16]
+                ldp     fp, lr, [sp], 32
                 ret
 
 // effects_draw - Draw all active effects
@@ -586,7 +585,7 @@ spawn_dmgnum_done:
                 ret
 
 // effects_trigger_shake - Trigger screen shake effect
-// Parameters: w0 = intensity in cells (2 on a touch, 15 on a bomb)
+// Parameters: w0 = intensity in cells (2 on a touch, 3 on a bomb)
                 .global effects_trigger_shake
 effects_trigger_shake:
                 adrp    x1, shake_intensity

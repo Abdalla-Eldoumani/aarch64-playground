@@ -16,6 +16,9 @@ new_termios:    .skip   TERMIOS_SIZE            // Modified terminal settings
 // Terminal initialized flag
 term_init:      .word   0                       // 0 = not initialized
 
+// Status flags stdin came with
+old_stdin_flags: .word  0
+
 // Where the next staged glyph lands, and the colour it is staged in.
 // Three adjacent words: cursor_move and write_char reach fb_y and
 // fb_attr_cur at [fb_x, 4] and [fb_x, 8].
@@ -129,6 +132,10 @@ terminal_init:
                 mov     x8, SYS_FCNTL
                 svc     0
 
+                adrp    x1, old_stdin_flags
+                add     x1, x1, :lo12:old_stdin_flags
+                str     w0, [x1]
+
                 orr     x2, x0, O_NONBLOCK      // Add the non-blocking bit
                 mov     x0, STDIN
                 mov     x1, F_SETFL
@@ -174,6 +181,16 @@ terminal_restore:
                 bl      cursor_show
 
                 bl      reset_color
+
+                // The shell reads through this same descriptor, so a leftover
+                // O_NONBLOCK would make the next program's read() fail
+                mov     x0, STDIN
+                mov     x1, F_SETFL
+                adrp    x2, old_stdin_flags
+                add     x2, x2, :lo12:old_stdin_flags
+                ldr     w2, [x2]
+                mov     x8, SYS_FCNTL
+                svc     0
 
                 // Restore original terminal attributes
                 mov     x0, STDIN
@@ -784,17 +801,36 @@ fb_emit_num_ones:
 
 // flush_buf_write - Hand the pending bytes to the terminal and start over
 // Parameters: x23 = write pointer, x24 = buffer base
-// Returns: x23 reset to x24
+// Returns: x23 reset to x24. Clobbers x0, x1, x2, x8 and x9.
+// In a terminal stdout is the descriptor stdin made non-blocking, so a slow
+// one can take part of a frame or none of it. The rest waits its turn, or
+// pv_* would describe cells the terminal never got.
 flush_buf_write:
-                subs    x2, x23, x24            // Bytes pending
+                mov     x9, x24                 // Next byte to send
+flush_buf_write_loop:
+                subs    x2, x23, x9             // Bytes pending
                 b.eq    flush_buf_write_done
-                mov     x1, x24
+                mov     x1, x9
                 mov     x0, STDOUT
                 mov     x8, SYS_WRITE
                 svc     0
-                mov     x23, x24                // Buffer is empty again
+                cmp     x0, 0
+                b.lt    flush_buf_write_wait
+                add     x9, x9, x0
+                b       flush_buf_write_loop
+
+flush_buf_write_wait:
+                cmn     x0, EAGAIN
+                b.ne    flush_buf_write_done    // No terminal left to wait for
+                adrp    x0, sleep_req           // One frame
+                add     x0, x0, :lo12:sleep_req
+                mov     x1, 0
+                mov     x8, SYS_NANOSLEEP
+                svc     0
+                b       flush_buf_write_loop
 
 flush_buf_write_done:
+                mov     x23, x24                // Buffer is empty again
                 ret
 
 // screen_flush - Send the cells that changed since the last frame

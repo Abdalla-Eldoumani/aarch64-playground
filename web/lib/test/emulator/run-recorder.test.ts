@@ -319,6 +319,23 @@ describe("a seek", () => {
     expect(await page.seek(4)).toMatchObject({ step: 4 });
   });
 
+  it("brings back the run of a named save as it was saved, however often", async () => {
+    const page = answered("3\n");
+    const { machine } = page;
+    const there = shown(machine);
+    machine.save_state("first");
+    for (const text of ["4\n", "5\n"]) {
+      machine.load_state("first");
+      machine.push_stdin_interactive(text);
+      page.run();
+      expect(machine.is_halted()).toBe(true);
+      machine.load_state("first");
+      expect(await page.recorded()).toMatchObject({ end: "input", ran: there.steps });
+      await page.seek(Infinity);
+      expect(shown(machine)).toEqual(there);
+    }
+  });
+
   it("lands each time on the run of a named save while the machine last loaded another program", async () => {
     // A save does not bring its lines: the page assembles its program for them.
     const seen = ({ call: [card, inside], ...rest }: ReturnType<typeof shown>) => ({
@@ -372,9 +389,9 @@ describe("a seek", () => {
       expect(await page.seek(end + past)).toMatchObject({ step: end });
       expect(shown(machine), `${past} past the end`).toEqual(there);
       expect(wrote(), `${past} past the end`).toEqual([]);
-      for (let i = 0; i < 100; i++) machine.step_back();
-      expect(machine.steps_taken(), `${past} past the end`).toBe(end - 100);
-      page.step(100);
+      for (let i = 0; i < 128; i++) machine.step_back();
+      expect(machine.steps_taken(), `${past} past the end`).toBe(end - 128);
+      page.step(128);
       expect(shown(machine)).toEqual(there);
       machine.take_dirty_addrs();
     }
@@ -470,6 +487,43 @@ describe("asks that cross", () => {
     expect(recording).toMatchObject({ end: "fault", line: 39 });
     expect(landed).toMatchObject({ step: recording.ran });
     expect(page.machine.list_vfs_files()).toEqual(["notes", "sum.txt"]);
+  });
+
+  it("makes a recording again when it was past what the student gives another way", async () => {
+    // Exits with the number it reads, after 260,000 steps with nothing to ask.
+    const page = new Page(`.data
+in:     .string "%d"
+.balign 4
+n:      .word 0
+.text
+.global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =in
+        ldr     x1, =n
+        bl      scanf
+        mov     x9, 1
+        lsl     x9, x9, 17
+top:    subs    x9, x9, 1
+        b.ne    top
+        ldr     x9, =n
+        ldr     w0, [x9]
+        ldp     x29, x30, [sp], 16
+        ret
+`);
+    page.run();
+    page.machine.push_stdin_interactive("1\n");
+    page.run();
+    expect(page.machine.get_exit_code()).toBe(1n);
+    await page.seek(2);
+    const record = vi.spyOn(wasm.Emulator.prototype, "record");
+    // The clock says each go of 10,000 steps took a turn, whatever the computer.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 20));
+    const numbers = page.runs.record();
+    while (record.mock.calls.length < 4) await yieldToEventLoop();
+    page.machine.push_stdin_interactive("2\n");
+    expect(readRecording(made(await numbers))).toMatchObject({ end: "exited", exitCode: 2 });
+    vi.restoreAllMocks();
   });
 
   it("makes the newest recording only, and a seek beside it", async () => {

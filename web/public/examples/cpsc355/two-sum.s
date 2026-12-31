@@ -2,8 +2,8 @@
 // an animated visualizer, and the same two algorithms as plain text.
 // Project: https://github.com/Abdalla-Eldoumani/twosum-arm
 //
-// make cross && qemu-aarch64-static ./two_sum_viz            visualizer
-//               qemu-aarch64-static ./two_sum_viz console    plain text
+// make run                   builds it and starts the visualizer
+// ./two_sum_viz console      plain text, with qemu-aarch64 in front on a PC
 // In the playground, assemble and run with the args line "./two-sum",
 // or "./two-sum console" for the plain text path.
 // Menu: enter clears the splash, then 1 preset, 2 array, 3 target,
@@ -31,18 +31,18 @@ define(UI_ROLE_HOT, 7)
 define(UI_ROLE_BAD, 8)
 define(UI_ROLE_NODE, 9)
 
-// The canvas is a fixed 80x25: the frame is rows 1 and 25, the title
-// bar row 2, rules on rows 3 and 21, the standing line row 22, the
-// message row 23 that a rejected answer lands on, and the press-enter
-// prompt row 24. Screens own rows 4-20.
+// The canvas is a fixed 80x24: the frame is rows 1 and 24, the title
+// bar row 2, rules on rows 3 and 21, the standing line row 22, and the
+// message row 23, which a rejected answer, the colour key and the
+// press-enter prompt take turns on. Screens own rows 4-20.
 define(TITLE_ROW, 2)
 define(RULE_TOP, 3)
 define(BODY_TOP, 4)
 define(RULE_BOTTOM, 21)
 define(FOOTER_ROW, 22)
 define(NOTICE_ROW, 23)
-define(PROMPT_ROW, 24)
-define(FRAME_BOTTOM, 25)
+define(PROMPT_ROW, 23)
+define(FRAME_BOTTOM, 24)
 
 // Where an input screen confirms an answer: the same row its prompt
 // sat on, so "saved." replaces the question instead of chasing it.
@@ -61,6 +61,19 @@ define(TARGET_MAX, 9999)
 // parsed value inside 32 bits, so anything a user can type is
 // reported as out of range rather than as junk.
 define(DIGIT_MAX, 9)
+
+// What catch_signals needs. libc has all of it too, but the playground
+// checks every libc name a program mentions, used or not.
+define(SYS_IOCTL, 29)
+define(SYS_WRITE, 64)
+define(SYS_KILL, 129)
+define(SYS_RT_SIGACTION, 134)
+define(SYS_GETPID, 172)
+define(TCGETS, 0x5401)
+define(TERMIOS_CC, 16)                      // c_line, then the control characters, 20 bytes
+define(SA_NODEFER, 0x40000000)
+define(SA_RESETHAND, 0x80000000)
+define(SIGSET_BYTES, 8)
 
 // The palette, by role rather than by name. These are 256-colour escape
 // codes; printf treats them as any other text, so drawing is just a
@@ -91,6 +104,18 @@ seq_bold:       .string "\x1b[1m"
 seq_hide:       .string "\x1b[?25l"
 seq_show:       .string "\x1b[?25h"
 fmt_move:       .string "\x1b[%d;%dH"
+
+// What a run that is cut short still owes the terminal: plain colours,
+// the cursor, and a clean line under the frame for the shell. The 24
+// is FRAME_BOTTOM.
+seq_leave:      .ascii "\x1b[0m\x1b[?25h\x1b[24;1H\n"
+seq_leave_len = . - seq_leave
+
+// HUP INT QUIT ILL TRAP ABRT BUS FPE SEGV PIPE TERM
+fatal_signals:  .byte 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 0
+
+        .balign 8
+fatal_action:   .dword on_fatal_signal, SA_RESETHAND | SA_NODEFER, 0, 0
 
 // Role -> escape, indexed by the UI_ROLE_* numbers. A table rather
 // than a branch, so a caller can hold a role in a register and hand
@@ -291,7 +316,7 @@ splash_box_t:   .string "╭─────────────────�
 splash_box_m:   .string "│         TWO-SUM, TRACED          │"
 splash_box_b:   .string "╰──────────────────────────────────╯"
 splash_l1:      .string "walk two-sum step by step in aarch64 assembly."
-splash_l2:      .string "brute force O(n^2) and hash set O(n), side by side,"
+splash_l2:      .string "brute force O(n^2), then hash set O(n) on the same list,"
 splash_l3:      .string "with colour and a narration panel."
 splash_l4:      .string "6 presets, manual input, adjustable speed."
 
@@ -335,6 +360,9 @@ hash_idx:       .skip HASH_SIZE * 4
 hash_used:      .skip HASH_SIZE
 anim_delay:     .skip 4
 tok_buf:        .skip 32
+line_open:      .skip 4                     // 1 after an answer, until the rest of its line is read
+        .balign 8
+termios_buf:    .skip 64
 
 // 1 once the console path has taken over. The three helpers that
 // paint a prompt or a complaint read it and stay in plain text, so the same
@@ -387,6 +415,7 @@ main:
         ret
 
 main_visual:
+        bl      catch_signals
         bl      draw_splash
 
 main_loop:
@@ -2754,6 +2783,60 @@ show_cursor_call:
         ret
 
 
+// catch_signals sends everything that ends the program early, Ctrl-C
+// and a crash included, to on_fatal_signal. It does nothing when the
+// output is not a terminal, and nothing in the playground, which has no
+// signals and stops a program that asks for one. The playground's
+// terminal is the only kind that reports no control characters at all.
+catch_signals:
+        mov     x0, 1
+        mov     x1, TCGETS
+        ldr     x2, =termios_buf
+        mov     x8, SYS_IOCTL
+        svc     0
+        cbnz    x0, cs_done
+
+        ldr     x9, =termios_buf
+        ldp     x0, x1, [x9, TERMIOS_CC]
+        ldr     w2, [x9, TERMIOS_CC + 16]
+        orr     x0, x0, x1
+        orr     x0, x0, x2
+        cbz     x0, cs_done
+
+        ldr     x9, =fatal_signals
+cs_next:
+        ldrb    w0, [x9], 1
+        cbz     w0, cs_done
+        ldr     x1, =fatal_action
+        mov     x2, 0
+        mov     x3, SIGSET_BYTES
+        mov     x8, SYS_RT_SIGACTION
+        svc     0
+        b       cs_next
+cs_done:
+        ret
+
+
+// on_fatal_signal gives the screen back and sends the signal again. Its
+// default action is back by then, so the program ends the way it would
+// have ended anyway. It writes with a system call because printf may be
+// the thing that was interrupted.
+//
+// Input:  w0 = signal number
+on_fatal_signal:
+        mov     w19, w0
+        mov     x0, 1
+        ldr     x1, =seq_leave
+        mov     x2, seq_leave_len
+        mov     x8, SYS_WRITE
+        svc     0
+        mov     x8, SYS_GETPID
+        svc     0
+        mov     w1, w19
+        mov     x8, SYS_KILL
+        svc     0
+
+
 // move_cursor positions the cursor at (row, col) with a cursor-move
 // escape code. Rows and columns are 1-indexed, matching the terminal's
 // own conventions.
@@ -3042,6 +3125,8 @@ read_token:
         b       rt_done
 rt_ok:
         mov     w0, 1
+        ldr     x9, =line_open
+        str     w0, [x9]
 rt_done:
         ldp     fp, lr, [sp], 16
         ret
@@ -3187,6 +3272,7 @@ cib_done:
 wait_enter:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
+        bl      clear_notice
         mov     w0, PROMPT_ROW
         mov     w1, 4
         mov     w2, UI_ROLE_FAINT
@@ -3194,7 +3280,16 @@ wait_enter:
         bl      ui_text
         mov     x0, 0
         bl      fflush
+
+        // scanf leaves the enter after an answer unread. When a run
+        // follows another pause there is no answer in between, and
+        // dropping a line here would ask for enter twice.
+        ldr     x9, =line_open
+        ldr     w10, [x9]
+        str     wzr, [x9]
+        cbz     w10, we_wait
         bl      clear_input_buffer
-        bl      getchar
+we_wait:
+        bl      clear_input_buffer
         ldp     fp, lr, [sp], 16
         ret
