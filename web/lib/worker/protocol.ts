@@ -6,7 +6,7 @@
 
 import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { Mistake } from "@/lib/emulator/mistake";
-import type { SeekResult } from "@/lib/emulator/run-recorder";
+import type { Missed, SeekResult } from "@/lib/emulator/run-recorder";
 
 export type RequestKind =
   | "init"
@@ -152,6 +152,8 @@ export interface StepResultPayload {
   error_line?: number | null;
   outcome: string;
   exitCode: number | null;
+  /** The machine stood at a read without input, and this step did nothing. */
+  stood?: true;
 }
 
 export interface RunResultPayload {
@@ -189,8 +191,11 @@ export interface RunResultPayload {
   bad_return?: boolean;
 }
 
-/** What a seek answers: null when there is no run, or a later act came first. */
-export type SeekPayload = { seekResult: SeekResult; snapshot: StateSnapshot } | null;
+/** What a seek answers. A miss has the machine as it stands, except where a later
+ *  act has it, whose own answer shows it. */
+export type SeekPayload =
+  | { seekResult: SeekResult; snapshot: StateSnapshot }
+  | { seekResult: Missed; snapshot?: StateSnapshot };
 
 /**
  * What step over, step out, run to cursor and gdb's n and s run until,
@@ -258,6 +263,8 @@ export interface StateSnapshot {
   stdoutSeen?: number;
   /** The same counter for stderr (see `stdoutSeen`). */
   stderrSeen?: number;
+  /** After a seek back: how much of the run's input the program will get again. */
+  toCome?: number;
   vfsFiles: string[];
   /**
    * The files the program wrote since the previous snapshot, as they are now.
