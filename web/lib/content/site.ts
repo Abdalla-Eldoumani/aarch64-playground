@@ -36,10 +36,12 @@ export const CREDIBILITY = {
   courseContext: "A study aid for the CPSC 355 assembly course.",
   disclaimer:
     "Built for CPSC 355. Not officially affiliated with the University of Calgary.",
+  openSource: "Open source, free to use and study.",
   engineNote: "a hand-written Rust interpreter compiled to WebAssembly",
   // The host's analytics are cookieless aggregate counts; everything a
   // student writes stays in their browser.
-  privacyNote: "No accounts · visits counted without cookies · programs stay in your browser",
+  privacyNote:
+    "No accounts. Visits are counted without cookies, and your programs stay in your browser.",
 } as const;
 
 export interface NavRoute {
