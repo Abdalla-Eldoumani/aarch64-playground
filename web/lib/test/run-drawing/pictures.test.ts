@@ -19,6 +19,8 @@ const looping = (count: number) => Array.from({ length: count }, (_, i) => 4 + (
 const RUNS: Record<string, DrawnRun> = {
   "one step": madeRun([3], { labels: ["12"], prints: [0] }),
   "a few steps": madeRun([3, 4, 5, 5, 9, 2], { labels: LABELS.slice(1), prints: [2] }),
+  // 5 characters at 306px: the ring has no room by a fraction of a pixel.
+  "a newest value at the edge": madeRun(looping(16), { labels: ["3 < 6"] }),
   "one line": madeRun(Array(60).fill(6), { labels: LABELS }),
   "a run that fits": madeRun(wandering(87), { labels: LABELS, prints: [3, 40, 86] }),
   "a loop of 40 passes": madeRun(looping(214), { labels: LABELS.slice(1), prints: [213] }),
@@ -155,6 +157,12 @@ describe("the canvas", () => {
     expect(Math.max(...seen.dots.map(({ y }) => y))).toBeLessThan(230);
     // A drawing beside rows of another height.
     expect(draw(run, {}, { row: 24 }).dots.at(-1)!.y).toBe(2.5 * 24);
+  });
+
+  it("leaves the sheet with the line to a step far out of sight, past another file's", () => {
+    const rows = [...Array(100).fill(4), ...Array(600).fill(0), ...Array(1_800).fill(5)];
+    const seen = draw(madeRun(rows), { done: 50 }, { width: 330 });
+    expect(seen.lines.filter(({ alpha }) => Math.abs(alpha - 0.3 * 0.42) < 1e-9).map(({ at }) => [at[0], at[6]])).toEqual([[18 + 99 * 3, 18 + 700 * 3]]);
   });
 
   it("has the system's colours where they are forced", () => {
