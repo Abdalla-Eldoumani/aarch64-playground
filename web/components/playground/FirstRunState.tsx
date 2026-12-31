@@ -20,12 +20,8 @@ export function FirstRunState({ onAssemble }: FirstRunStateProps) {
       className="min-h-full w-full flex flex-col items-center justify-center gap-4 px-6 py-8 text-center"
       aria-label="no program assembled"
     >
-      <p className="font-serif text-[19px] leading-relaxed text-[var(--text-primary)]">
+      <p className="font-book text-prose">
         step through AArch64 assembly, right in this tab
-        <span
-          aria-hidden="true"
-          className="anim-cursor-blink ml-1 inline-block h-[1.05em] w-[0.5em] translate-y-[0.12em] bg-[var(--amber)] align-baseline"
-        />
       </p>
       <p className="max-w-sm font-sans text-[13px] leading-relaxed text-[var(--text-secondary)]">
         write or paste a program in the editor, then press{" "}
@@ -34,7 +30,7 @@ export function FirstRunState({ onAssemble }: FirstRunStateProps) {
         to the end, and the registers, stack, and memory update as it executes.
       </p>
       {onAssemble && (
-        <Button variant="primary" onClick={onAssemble} aria-label="assemble">
+        <Button variant="secondary" onClick={onAssemble} aria-label="assemble">
           assemble
         </Button>
       )}
