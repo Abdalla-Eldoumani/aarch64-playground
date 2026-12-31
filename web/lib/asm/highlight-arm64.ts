@@ -98,13 +98,13 @@ export function tokenizeLines(lines: readonly string[], commentIn?: string): Tok
   });
 }
 
-/** Per-kind Tailwind classes; colors read the per-theme `--syntax-*` tokens. */
+/** A printer has weight, not hue: an instruction is bold, a label is in the printer's own ink, a comment is handwritten. */
 export const KIND_CLASS: Record<TokenKind, string> = {
-  keyword: "font-bold text-[var(--syntax-keyword)]",
-  register: "text-[var(--syntax-register)]",
-  number: "text-[var(--syntax-number)]",
-  string: "text-[var(--syntax-string)]",
-  comment: "italic text-[var(--syntax-comment)]",
-  label: "text-[var(--syntax-label)]",
+  keyword: "font-semibold text-ink",
+  register: "text-ink",
+  number: "text-ink",
+  string: "text-ink",
+  comment: "font-pen text-soft",
+  label: "font-semibold text-print",
   text: "",
 };
