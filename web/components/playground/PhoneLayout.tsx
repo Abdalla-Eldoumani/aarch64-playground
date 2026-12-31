@@ -48,7 +48,7 @@ export interface PhoneLayoutProps {
 }
 
 const TAB_BUTTON =
-  "relative flex-1 min-w-0 h-11 px-1 font-sans text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cyan)]";
+  "relative flex-1 min-w-0 h-11 px-1 font-sans text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pen";
 
 /**
  * Upright and on its side are one element tree placed by the grid, so turning
