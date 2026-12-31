@@ -108,7 +108,7 @@ describe("InstructionView following the program counter", () => {
     const view = render(
       <InstructionView instructions={listing(40)} pc={pc} running={running} />,
     );
-    const box = screen.getByRole("group", { name: "disassembly" });
+    const box = screen.getByRole("group", { name: "Disassembly" });
     scrollTop = 0;
     Object.defineProperty(box, "scrollTop", {
       configurable: true,
@@ -156,7 +156,7 @@ describe("InstructionView following the program counter", () => {
   it("is a named keyboard stop", () => {
     // Its focus outline is checked in the browser pass.
     render(<InstructionView instructions={listing(3)} pc={CODE_BASE} />);
-    const box = screen.getByRole("group", { name: "disassembly" });
+    const box = screen.getByRole("group", { name: "Disassembly" });
     expect(box.getAttribute("tabindex")).toBe("0");
   });
 });
