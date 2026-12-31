@@ -105,7 +105,7 @@ export function RightTabs({
               // window's 458px) to 2px, which still fits a coarse pointer's
               // 44px floors (451px). A strip too narrow for one row even
               // then wraps, and keeps 6px so the tabs stay apart.
-              className={`touch-target relative min-h-[2.25rem] px-3 py-1 text-xs transition-colors [@container(31.5rem<width<=38.5rem)]:px-1.5 [@container(28.5rem<width<=31.5rem)]:px-[2px] [@container(width<=28.5rem)]:px-1.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)] ${
+              className={`touch-target relative min-h-[2.25rem] px-3 py-1 text-xs transition-colors [@container(31.5rem<width<=38.5rem)]:px-1.5 [@container(28.5rem<width<=31.5rem)]:px-[2px] [@container(width<=28.5rem)]:px-1.5 ${
                 selected
                   ? "text-[var(--cyan)] border-b border-[var(--cyan)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
