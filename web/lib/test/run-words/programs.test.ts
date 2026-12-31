@@ -281,7 +281,7 @@ describe("the sentences the design was drawn with", () => {
       lines(String.raw`
         makes main's frame, 32 bytes, and saves fp and lr in it
         fp now marks the start of this frame
-        saves x19 in the frame
+        saves x19 in the frame | 0
         x0 = the address of fmt_head, "primes up to 30:" | fmt_head
         prints "primes up to 30:"
         n_r = 1 | 1
@@ -321,7 +321,7 @@ describe("the sentences the design was drawn with", () => {
         x0 = the address of fmt_end, "\n" | fmt_end
         prints "\n"
         w0 = 0 | 0
-        puts x19 back
+        puts x19 back | 0
         puts fp and lr back and gives the frame up
         main returns 0 and the program ends
       `),
