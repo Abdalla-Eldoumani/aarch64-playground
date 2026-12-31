@@ -139,8 +139,7 @@ function isLinkRow(children: ReactNode): boolean {
 const LINK_CLASS = "link";
 const PRE_CLASS =
   "border-l-[3px] border-line py-1 pl-3.5 font-listing text-body leading-5";
-const INLINE_CODE_CLASS =
-  "rounded-[var(--radius-control)] bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[max(0.9em,12px)] text-ink";
+const INLINE_CODE_CLASS = "font-listing text-[max(0.9em,12px)] text-ink";
 // The wrapper, not the table, scrolls: a wide table on a phone scrolls
 // sideways inside the column instead of pushing the page wider.
 const TABLE_WRAP_CLASS = "my-4 overflow-x-auto";
