@@ -3823,7 +3823,8 @@ logo_row_5: .ascii "    ███████ ██   ████ ██   █
 logo_row_5_len = . - logo_row_5
 
 // Subtitle (stays static)
-logo_subtitle: .ascii "\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
+// A pane shorter than the menu scrolls, so the last menu goes first, or parts of it stay
+logo_subtitle: .ascii "\x1b[J\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
 logo_subtitle_len = . - logo_subtitle
 
 anim_newline: .ascii "\n"
@@ -4022,8 +4023,7 @@ hs_divider_len = . - hs_divider
 level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m\n"
 level_select_prompt_len = . - level_select_prompt
 
-// The list starts under the logo, on row 8, and everything has to fit in 24 rows. It is drawn
-// over the last one, because clearing first makes it flicker.
+// The list starts under the logo, on row 8, and everything has to fit in 24 rows
 cursor_to_menu: .ascii "\x1b[8;1H"
 cursor_to_menu_len = . - cursor_to_menu
 
