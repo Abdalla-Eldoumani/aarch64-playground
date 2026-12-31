@@ -862,7 +862,7 @@ export function useEmulator(start = true): EmulatorState {
     };
     savesRef.current.set(name, save);
     const wasRunning = runs(activityRef.current);
-    const isReplaced = watchMachine();
+    const isReplaced = watchProgram();
     void saveStateToBackend(name).then((snap) => {
       // A run went on until the machine took the save, so its console and its
       // count (the frames' first number) are those that came with the answer.
@@ -871,7 +871,7 @@ export function useEmulator(start = true): EmulatorState {
       save.showConsole = holdScrollback();
     });
     return save.program;
-  }, [holdScrollback, saveStateToBackend, watchMachine]);
+  }, [holdScrollback, saveStateToBackend, watchProgram]);
 
   const deleteState = useCallback((name: string) => {
     savesRef.current.delete(name);
@@ -893,7 +893,7 @@ export function useEmulator(start = true): EmulatorState {
       keptFilesRef.current?.older();
       // A terminal build runs past gdb's breakpoints, and this program is one they were set in.
       if (forTool) {
-        const isGone = watchMachine();
+        const isGone = watchProgram();
         await gdbLabels.current?.assembled();
         if (isGone()) return false;
       }
@@ -925,7 +925,7 @@ export function useEmulator(start = true): EmulatorState {
       resetReplayHistory();
     }
     return true;
-  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, resetReplayHistory, watchMachine, watchProgram]);
+  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, resetReplayHistory, watchProgram]);
 
   const seek = useCallback((step: number): Promise<number | Missed> => {
     const backend = backendRef.current;
