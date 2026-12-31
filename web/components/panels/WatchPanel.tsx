@@ -177,8 +177,8 @@ export function WatchPanel({
   return (
     <div className="p-3 text-xs flex flex-col h-full">
       <div className="flex items-center gap-2 mb-2">
-        <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px]">
-          watches
+        <h2 className="text-soft text-label font-semibold">
+          Watches
         </h2>
         <span className="text-[12px] text-[var(--text-secondary)]">
           {watches.length}
@@ -204,7 +204,7 @@ export function WatchPanel({
         />
         <button
           type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)]"
         >
           add
         </button>
