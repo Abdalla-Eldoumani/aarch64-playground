@@ -5,17 +5,11 @@
  */
 
 import { LANE_BYTES } from "@/lib/emulator/vector-lanes";
-import { FP, LR, registerOf, SP, type Register } from "@/lib/run-words/program";
+import { FP, LR, registerOf, SP, widthOf, type Register } from "@/lib/run-words/program";
 import { addressOf } from "@/lib/run-words/math";
 import { bare, bytes, isBetween, made, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
 import type { Access } from "@/lib/run-words/trace";
 import { character, integer, readingOf, type Reading } from "@/lib/run-words/values";
-
-/** The bytes one register of a load or a store takes. */
-function widthOf(op: string, register: Register): number {
-  const part = /^(?:ld|st)u?rs?([bhw])$/.exec(op)?.[1];
-  return part ? { b: 1, h: 2, w: 4 }[part]! : register.bits / 8;
-}
 
 /** The sentence with how the instruction also moved its base register, before the rest or after it, as it happens. */
 function withMove({ base, baseName, moves, movesFirst }: Access, sentence: string): string {
@@ -136,7 +130,8 @@ const namesOf = (step: Step, which: number[]) => which.map((k) => step.name(k)).
 function putsAway(step: Step, access: Access, which: number[]): StepWords | null {
   const isSaving = which.map((k) => step.register(k)).every((each) => isKept(each) && isCallers(step, each.number, step.i));
   if (!isSaving || !isInFrame(access)) return null;
-  return { sentence: withMove(access, `saves ${namesOf(step, which)} in ${access.slot ?? "the frame"}`), label: "" };
+  const label = which.map((k) => step.before(k)?.label).join(", ");
+  return { sentence: withMove(access, `saves ${namesOf(step, which)} in ${access.slot ?? "the frame"}`), label };
 }
 
 /** The load that puts back what such a store of the same call put away. */
@@ -149,7 +144,8 @@ function putsBack(step: Step, access: Access, which: number[]): StepWords | null
     const stored = step.run.storeTo(address + k * 8, step.i);
     return stored?.register === register.number && isCallers(step, register.number, stored.step);
   });
-  return isRestoring ? { sentence: withMove(access, `puts ${namesOf(step, which)} back`), label: "" } : null;
+  if (!isRestoring) return null;
+  return { sentence: withMove(access, `puts ${namesOf(step, which)} back`), label: which.map((k) => step.after(k).label).join(", ") };
 }
 
 // Vectors.
