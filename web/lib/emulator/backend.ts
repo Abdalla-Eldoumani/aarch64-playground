@@ -117,6 +117,7 @@ export interface EmulatorBackend {
 class MainThreadBackend implements EmulatorBackend {
   private emu: EmulatorInstance | null = null;
   private runs: RunRecorder | null = null;
+  private loading: Promise<StateSnapshot> | null = null;
   private regions: MemoryRegion[] | null = null;
   private frame = 0;
   // Bumped by every machine-replacing operation; a run loop that wakes
@@ -129,7 +130,11 @@ class MainThreadBackend implements EmulatorBackend {
     return this.runEpoch;
   }
 
-  async init(): Promise<StateSnapshot> {
+  init(): Promise<StateSnapshot> {
+    return (this.loading = this.load());
+  }
+
+  private async load(): Promise<StateSnapshot> {
     // In a chunk of its own, which a page with a worker never asks for.
     const [emu, { keepRun }] = await Promise.all([loadEmulator(), import("@/lib/emulator/run-recorder")]);
     this.emu = emu;
@@ -321,6 +326,8 @@ class MainThreadBackend implements EmulatorBackend {
   }
 
   async putFilesBack(files: WrittenFile[]): Promise<StateSnapshot> {
+    // The page can have read its files before the emulator is here.
+    if (!this.emu) await this.loading;
     this.requireEmu().putFilesBack(files);
     return this.notifyAndReturn(this.snapshot());
   }
