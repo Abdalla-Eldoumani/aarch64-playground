@@ -5,8 +5,9 @@
  * the flags themselves.
  */
 
-import { logicOf } from "@/lib/run-words/math";
-import { LONGEST_LABEL, LONGEST_SENTENCE, made, Step, type Pattern, type StepWords } from "@/lib/run-words/step";
+import { textOf } from "@/lib/run-words/calls";
+import { asideOf, logicOf } from "@/lib/run-words/math";
+import { LONGEST_LABEL, LONGEST_SENTENCE, made, Step, withAside, type Pattern, type StepWords } from "@/lib/run-words/step";
 import type { RunTrace } from "@/lib/run-words/trace";
 import { about, character, integer, MINUS, number, type Reading } from "@/lib/run-words/values";
 
@@ -47,12 +48,10 @@ function isMet(condition: number, flags: number): boolean {
 type Relation = "=" | "\u2260" | "<" | "\u2264" | ">" | "\u2265";
 const RELATIONS: Record<string, Relation> = {
   eq: "=", ne: "\u2260", lt: "<", le: "\u2264", gt: ">", ge: "\u2265",
-  cc: "<", ls: "\u2264", hi: ">", cs: "\u2265",
+  mi: "<", pl: "\u2265", cc: "<", ls: "\u2264", hi: ">", cs: "\u2265",
 };
 /** The conditions of RELATIONS that read their numbers without a sign. */
 const UNSIGNED = new Set(["cc", "ls", "hi", "cs"]);
-/** After fcmp a plain "less" is mi. The others hold for NaN too, which has words of its own. */
-const FLOAT_RELATIONS: Record<string, Relation> = { ...RELATIONS, mi: "<", pl: "\u2265" };
 
 type Value = bigint | number;
 const isSo = (a: Value, relation: Relation, b: Value) =>
@@ -61,6 +60,8 @@ const isSo = (a: Value, relation: Relation, b: Value) =>
 interface Side extends Reading {
   value: Value;
   name: string;
+  /** Where its number comes from when no register holds it. */
+  aside: string;
 }
 
 /** The two sides of cmp, cmn, subs, ccmp and fcmp, with their values as the step found them. */
@@ -80,7 +81,11 @@ function sidesOf(step: Step): [Side, Side] | null {
     if (letter) a = { ...a, text: letter, label: letter };
   }
   if (a.value === null || b.value === null) return null;
-  const sides: [Side, Side] = [{ ...a, value: a.value, name: step.name(k) }, { ...b, value: b.value, name: step.name(k + 1) }];
+  const aside = op.startsWith("f") || op.startsWith("ccm") ? "" : asideOf(step, k + 1, number);
+  const sides: [Side, Side] = [
+    { ...a, value: a.value, name: step.name(k), aside: "" },
+    { ...b, value: b.value, name: step.name(k + 1), aside },
+  ];
   // Two floats that only differ past their sixth digit show all of them.
   const areAlike = a.text === b.text && a.value !== b.value && typeof a.value === "number";
   return areAlike ? [allDigits(sides[0]), allDigits(sides[1])] : sides;
@@ -101,18 +106,23 @@ export const compare: Pattern = (step) => {
   // Numbers that look the same or do not fit have their names in the drawing.
   const label = `${a.label} ${relation} ${b.label}`;
   const isUnclear = label.length > LONGEST_LABEL || (relation !== "=" && a.label === b.label);
-  return { sentence: `${a.name} is ${about(a)}: ${word} ${right}`, label: isUnclear ? `${a.name} ${relation} ${b.name}` : label };
+  return withAside(b.aside, (aside) => ({
+    sentence: `${a.name} is ${about(a)}: ${word} ${right}${aside}`,
+    label: isUnclear ? `${a.name} ${relation} ${b.name}` : label,
+  }));
 };
 
 export const test: Pattern = (step) => {
   const told = logicOf(step, 0);
   if (!told) return null;
-  const { left, right, result, answer } = told;
-  const isSelf = step.text(0) === step.text(1);
-  const sum = `${left} and ${right} = ${answer.text}${result ? ", not zero" : ""}`;
+  const { left, right, aside, result, answer } = told;
+  const label = result ? "\u2260 0" : "= 0";
   const isSaid = `${step.name(0)} is ${left}`;
-  const full = isSelf ? `${isSaid}${result ? ": not zero" : ""}` : `${isSaid}: ${sum}`;
-  return { sentence: full.length > LONGEST_SENTENCE ? sum : full, label: result ? "\u2260 0" : "= 0" };
+  if (step.text(0) === step.text(1)) return { sentence: `${isSaid}${result ? ": not zero" : ""}`, label };
+  const sum = (more: string) => `${left} and ${right}${more} = ${answer.text}${result ? ", not zero" : ""}`;
+  const full = { sentence: `${isSaid}: ${sum("")}`, label };
+  if (full.sentence.length > LONGEST_SENTENCE) return { sentence: sum(""), label };
+  return withAside(aside, (more) => ({ sentence: `${isSaid}: ${sum(more)}`, label }));
 };
 
 /** ccmp compares only when its condition holds, and otherwise sets the flags it was given. */
@@ -132,6 +142,12 @@ function because({ run, i, flags }: Step, condition: number): { isMet: boolean; 
   if (condition < 0) return null;
   const met = isMet(condition, flags);
   const setter = flagSetter(run, i);
+  if (setter && run.ranLibrary(setter.i)) {
+    return { isMet: met, text: `${setter.callee() || "a call"} changed the flags: ${CONDITIONS[met ? condition : condition ^ 1][1]}` };
+  }
+  // A ccmp that did not compare leaves the comparison before it to be the reason, which went the other way.
+  const skipped = setter && setter.op.includes("ccm") ? because(setter, conditionIn(setter.text(3)) ^ 1) : null;
+  if (skipped?.isMet) return { isMet: met, text: skipped.text };
   const nan = setter && nanIn(sidesOf(setter) ?? [NO_SIDE, NO_SIDE]);
   if (nan) return { isMet: met, text: `${nan.name} is NaN` };
   if (setter?.op.startsWith("fcmp") && /^v/.test(CONDITIONS[condition][0])) return { isMet: met, text: "neither is NaN" };
@@ -139,14 +155,15 @@ function because({ run, i, flags }: Step, condition: number): { isMet: boolean; 
   if (claim?.isTrue === met) return { isMet: met, text: met ? claim.text : `${claim.text} is false` };
   return { isMet: met, text: CONDITIONS[met ? condition : condition ^ 1][1] };
 }
-const NO_SIDE: Side = { ...integer(0n), value: 0n, name: "" };
+const NO_SIDE: Side = { ...integer(0n), value: 0n, name: "", aside: "" };
 
-/** The step whose comparison the flags still hold as step `i` begins, or null. */
+/** The step whose comparison the flags still hold as step `i` begins, or the library call that left flags of its
+ *  own; null for neither. */
 function flagSetter(run: RunTrace, i: number): Step | null {
   for (let j = i - 1; j >= 0; j--) {
     const step = new Step(run, j);
-    if (SETS_FLAGS.test(step.op)) return step;
-    // A library call leaves flags of its own, and an m4 call may set some without saying so.
+    if (SETS_FLAGS.test(step.op) || run.ranLibrary(j)) return step;
+    // An m4 call may set some without saying so.
     if (step.flags !== run.recording.flags[j] || !/^[a-z][\w.]*$/.test(step.op)) return null;
   }
   return null;
@@ -155,29 +172,28 @@ function flagSetter(run: RunTrace, i: number): Step | null {
 /** What a condition says of the numbers the setter had, and whether that is so; null when it says nothing plain. */
 function claimOf(setter: Step, condition: string): { isTrue: boolean; text: string } | null {
   const { op } = setter;
-  const isFloat = op.startsWith("f");
-  const relation = (isFloat ? FLOAT_RELATIONS : RELATIONS)[condition];
+  const relation = RELATIONS[condition];
   if (!relation) return null;
   const claim = (a: Value, b: Value, left: string, right: string) => ({ isTrue: isSo(a, relation, b), text: `${left} ${relation} ${right}` });
-  if (condition === "eq" || condition === "ne") {
+  // What compares nothing is asked about its answer, and so is `subs i_r, i_r, 1` by `b.ne` and `b.pl`.
+  if (/^(?:eq|ne|mi|pl)$/.test(condition) || (/^[lg][te]$/.test(condition) && op !== "subs")) {
     if (op === "tst") {
       const told = logicOf(setter, 0);
       if (!told) return null;
+      const signed = BigInt.asIntN(setter.width, told.result);
+      if (!/^(?:eq|ne)$/.test(condition)) return claim(signed, 0n, number(signed), "0");
       return claim(told.result, 0n, setter.text(0) === setter.text(1) ? told.left : `${told.left} and ${told.right}`, "0");
     }
-    // An instruction that keeps its answer is asked about the answer: `subs i_r, i_r, 1`, then `b.ne`.
     if (op.endsWith("s") && setter.register(0)?.number != null) {
       const { value, text } = setter.after();
       return typeof value === "bigint" ? claim(value, 0n, text, "0") : null;
     }
   }
-  const isConditional = op.includes("ccm");
-  if (!/^(?:f?cmpe?|cmn|subs)$/.test(op) && !isConditional) return null;
-  if (isConditional && !isMet(conditionIn(setter.text(3)), setter.flags)) return null;
+  if (!/^(?:f?cmpe?|cmn|subs|f?ccmpe?|ccmn)$/.test(op)) return null;
   const [a, b] = sidesOf(setter) ?? [];
   if (!a || !b) return null;
   if (a.isAddress && b.isAddress) return claim(a.value, b.value, a.name, b.name);
-  if (isFloat || !UNSIGNED.has(condition)) return claim(a.value, b.value, a.text, b.text);
+  if (op.startsWith("f") || !UNSIGNED.has(condition)) return claim(a.value, b.value, a.text, b.text);
   if (op.endsWith("mn")) return null;
   const width = setter.register(op === "subs" ? 1 : 0)!.bits;
   const [x, y] = [a, b].map(({ value }) => BigInt.asUintN(width, value as bigint));
@@ -194,7 +210,11 @@ function targetOf(step: Step, k: number): string {
   return (i + 1 < run.count && run.text.program.lineLabel(run.recording.pcs[i + 1])) || step.name(k);
 }
 
-export const jump: Pattern = (step) => ({ sentence: `jumps to ${targetOf(step, 0)}`, label: "" });
+/** A jump into the library, `b printf`, has the call's work in it as a `bl` does. */
+export const jump: Pattern = (step) => {
+  const text = step.run.ranLibrary(step.i) ? textOf(step.run, step.i) : null;
+  return { sentence: `jumps to ${targetOf(step, 0)}${text ? `, which ${text}` : ""}`, label: "" };
+};
 
 /** `4 ≤ 6, so it jumps to tri_loop`, the target in operand `k`. */
 const goesOn = (step: Step, why: string, jumps: boolean, k: number): StepWords => ({
