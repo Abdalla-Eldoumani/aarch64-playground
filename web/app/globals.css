@@ -347,19 +347,21 @@ body {
       padding: 30px 38px 44px;
     }
   }
-  /* 44px is the least a fingertip hits reliably. */
-  @media (pointer: coarse) {
-    .button,
-    .field,
-    .segmented > button,
-    .tab {
-      min-height: 44px;
-    }
-    .button,
-    .segmented > button,
-    .tab {
-      min-width: 44px;
-    }
+}
+
+/* 44px is the least a fingertip hits reliably. Out of the layer and doubled,
+   so the smaller height a part takes under a mouse never reaches a finger. */
+@media (pointer: coarse) {
+  .button.button,
+  .field.field,
+  .segmented.segmented > button,
+  .tab.tab {
+    min-height: 44px;
+  }
+  .button.button,
+  .segmented.segmented > button,
+  .tab.tab {
+    min-width: 44px;
   }
 }
 
