@@ -351,7 +351,8 @@ A recording has only numbers, so `trace.ts` follows an address back to the
 line that made it to call it `nums[1]` or `a_s`. Where that gives no name, the
 sentence has the register or the brackets as the student wrote them. Every sum
 is worked out again and held to what the register then had. When the two
-differ, the sentence is only `x9 = 42`.
+differ, the sentence is only `x9 = 42`. What a library call wrote is told as
+the call's work, never as the line's own.
 
 ## Keeping the page in step
 
