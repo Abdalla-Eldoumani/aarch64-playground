@@ -370,7 +370,7 @@ describe("InstructionReference", () => {
   it("shows the C equivalent for every entry, and the intrinsic when there is one", () => {
     render(<InstructionReference instructions={FIXTURE} />);
     // mov (default selection): its C, and no intrinsic line
-    expect(screen.getByText("c equivalent")).toBeTruthy();
+    expect(screen.getByText("C equivalent")).toBeTruthy();
     expect(screen.getByText("Rd = Rm;")).toBeTruthy();
     expect(screen.queryByText(/is a function the compiler turns/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "add" }));
@@ -430,7 +430,7 @@ describe("InstructionReference", () => {
   it("labels the encoding section and renders the diagram with bit headers", () => {
     render(<InstructionReference instructions={FIXTURE} />);
     fireEvent.click(screen.getByRole("button", { name: "add" }));
-    expect(screen.getByText("encoding")).toBeTruthy();
+    expect(screen.getByText("Encoding")).toBeTruthy();
     // The reference size shows the per-field bit ranges (sf is bit 31 alone).
     const diagram = screen.getByLabelText("add encoding");
     expect(within(diagram as HTMLElement).getByText("31")).toBeTruthy();
