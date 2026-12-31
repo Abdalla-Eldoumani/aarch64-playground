@@ -1,21 +1,19 @@
-// Level-up upgrades: six kinds over five levels each, the random three-way
-// choice offered on level up, and the menu drawn over the paused field.
+// Level-up upgrades: five kinds of up to five levels each, the random
+// three-way choice offered on level up, and the menu over the paused field.
 
 // Upgrade types
 UPGRADE_FIRE_RATE = 0                           // Faster firing
 UPGRADE_DAMAGE = 1                              // More damage per hit
 UPGRADE_PROJ_SPEED = 2                          // Faster projectiles
 UPGRADE_MAX_HEALTH = 3                          // Increase max HP
-UPGRADE_MOVE_SPEED = 4                          // Faster movement
-UPGRADE_MULTI_SHOT = 5                          // Fire multiple projectiles
-UPGRADE_COUNT = 6                               // Total upgrade types
+UPGRADE_MULTI_SHOT = 4                          // Fire multiple projectiles
+UPGRADE_COUNT = 5                               // Total upgrade types
 
-// Upgrade limits
-MAX_UPGRADE_LEVEL = 5                           // Max level per upgrade
 NUM_CHOICES = 3                                 // Choices shown on level up
+OFFERED_COUNT = NUM_CHOICES * 4                 // Offset of the count after them
 
 // Upgrade base values
-// Fire rate: base 10, -2 per level (min 2)
+// Fire rate: base 10, -2 per level
 BASE_FIRE_RATE = 10
 FIRE_RATE_BONUS = 2
 
@@ -23,14 +21,11 @@ FIRE_RATE_BONUS = 2
 BASE_DAMAGE = 1
 DAMAGE_BONUS = 1
 
-// Projectile speed: base 3 frames per move, -1 every two levels, floor 1
+// Projectile speed: base 3 frames per move, -1 per level
 BASE_PROJ_SPEED = 3
-PROJ_SPEED_BONUS = 1
 
 // Max health: +20 per level
 HEALTH_BONUS = 20
-
-MOVE_SPEED_BONUS = 1
 
 // Multi-shot: +1 projectile per level
 MULTI_SHOT_BONUS = 1
@@ -41,9 +36,17 @@ MULTI_SHOT_BONUS = 1
                 .balign 4
 upgrade_levels: .skip   UPGRADE_COUNT           // All start at 0
 
-// Currently offered upgrade choices (3 choices)
+// Levels each type can take, in the order above. Fire rate and projectile
+// speed stop at the last level that still changes anything.
+upgrade_caps:   .byte   4, 5, 2, 5, 5
+
+// Types with a level left to give, while the choices are being dealt
+open_upgrades:  .skip   UPGRADE_COUNT
+
+// Currently offered upgrade choices
                 .balign 4
 offered_upgrades: .word 0, 0, 0                 // Upgrade types offered
+                .word   0                       // OFFERED_COUNT: how many are real
 
                 .text
 
@@ -52,12 +55,11 @@ upgrade_name_fire_rate:   .string "Fire Rate+"
 upgrade_name_damage:      .string "Damage+"
 upgrade_name_proj_speed:  .string "Bullet Speed+"
 upgrade_name_max_health:  .string "Max Health+"
-upgrade_name_move_speed:  .string "Move Speed+"
 upgrade_name_multi_shot:  .string "Multi-Shot+"
 
 // Level up UI strings
 msg_levelup_title:  .string "LEVEL UP"
-msg_levelup_choose: .string "Take one: press 1, 2 or 3"
+msg_levelup_choose: .string "Take one: press its number"
 
 // The choice panel, centred on the play field
 LEVELUP_PANEL_X = 18
@@ -94,8 +96,8 @@ upgrades_init_done:
                 ldp     fp, lr, [sp], 16
                 ret
 
-// upgrades_generate_choices - Generate 3 random upgrade choices
-// Picks upgrades that aren't maxed out
+// upgrades_generate_choices - Deal up to three different upgrades at random
+// Returns: w0 = how many there are, 0 once every type is at its cap
                 .global upgrades_generate_choices
 upgrades_generate_choices:
                 stp     fp, lr, [sp, -48]!
@@ -103,63 +105,52 @@ upgrades_generate_choices:
                 stp     x19, x20, [sp, 16]
                 stp     x21, x22, [sp, 32]
 
-                adrp    x19, offered_upgrades
-                add     x19, x19, :lo12:offered_upgrades
+                adrp    x19, open_upgrades
+                add     x19, x19, :lo12:open_upgrades
+                adrp    x21, offered_upgrades
+                add     x21, x21, :lo12:offered_upgrades
 
-                mov     w20, 0                  // Choice counter (0, 1, 2)
-
-generate_choice_loop:
-                cmp     w20, NUM_CHOICES
-                b.ge    generate_done
-
-                // Try to find a valid upgrade
-                mov     w21, 10                 // Max attempts to find unique
-
-try_random_upgrade:
-                cbz     w21, use_any_upgrade    // Fallback if too many attempts
-
-                mov     w0, UPGRADE_COUNT
-                bl      random_range
-                mov     w22, w0                 // Save chosen type
-
+                // List the types below their cap
                 adrp    x0, upgrade_levels
                 add     x0, x0, :lo12:upgrade_levels
-                ldrb    w1, [x0, w22, uxtw]
-                cmp     w1, MAX_UPGRADE_LEVEL
-                b.ge    try_another             // Maxed, try again
-
-                // Check if already in offered list
-                cbz     w20, upgrade_valid      // First choice, always valid
-
-                ldr     w1, [x19, 0]            // Check choice 0
-                cmp     w22, w1
-                b.eq    try_another
-
-                cmp     w20, 1
-                b.le    upgrade_valid           // Only 1 previous, done checking
-
-                ldr     w1, [x19, 4]            // Check choice 1
-                cmp     w22, w1
-                b.eq    try_another
-
-upgrade_valid:
-                str     w22, [x19, w20, uxtw 2]
+                adrp    x1, upgrade_caps
+                add     x1, x1, :lo12:upgrade_caps
+                mov     w20, 0                  // Types listed
+                mov     w2, 0                   // Type
+list_open_loop:
+                ldrb    w3, [x0, w2, uxtw]
+                ldrb    w4, [x1, w2, uxtw]
+                cmp     w3, w4
+                b.ge    list_open_next
+                strb    w2, [x19, w20, uxtw]
                 add     w20, w20, 1
-                b       generate_choice_loop
+list_open_next:
+                add     w2, w2, 1
+                cmp     w2, UPGRADE_COUNT
+                b.lt    list_open_loop
 
-try_another:
-                sub     w21, w21, 1
-                b       try_random_upgrade
+                mov     w22, 0                  // Choices dealt
+deal_choice_loop:
+                cbz     w20, deal_done
+                cmp     w22, NUM_CHOICES
+                b.ge    deal_done
 
-use_any_upgrade:
-                // Fallback: use any upgrade (even if duplicate)
-                mov     w0, UPGRADE_COUNT
+                mov     w0, w20
                 bl      random_range
-                str     w0, [x19, w20, uxtw 2]
-                add     w20, w20, 1
-                b       generate_choice_loop
+                ldrb    w1, [x19, w0, uxtw]
+                str     w1, [x21, w22, uxtw 2]
+                add     w22, w22, 1
 
-generate_done:
+                // The last type listed takes the dealt one's place
+                sub     w20, w20, 1
+                ldrb    w1, [x19, w20, uxtw]
+                strb    w1, [x19, w0, uxtw]
+                b       deal_choice_loop
+
+deal_done:
+                str     w22, [x21, OFFERED_COUNT]
+                mov     w0, w22
+
                 ldp     x21, x22, [sp, 32]
                 ldp     x19, x20, [sp, 16]
                 ldp     fp, lr, [sp], 48
@@ -167,6 +158,7 @@ generate_done:
 
 // upgrades_apply - Apply the selected upgrade
 // Parameters: w0 = choice index (0, 1, or 2)
+// Returns: w0 = 1 if it was taken, 0 if there is no such choice
                 .global upgrades_apply
 upgrades_apply:
                 stp     fp, lr, [sp, -32]!
@@ -175,34 +167,35 @@ upgrades_apply:
 
                 adrp    x1, offered_upgrades
                 add     x1, x1, :lo12:offered_upgrades
+                ldr     w2, [x1, OFFERED_COUNT]
+                cmp     w0, w2
+                b.hs    apply_not_offered       // Unsigned, so below 0 fails too
                 ldr     w19, [x1, w0, uxtw 2]   // w19 = upgrade type
 
                 adrp    x0, upgrade_levels
                 add     x0, x0, :lo12:upgrade_levels
                 ldrb    w1, [x0, w19, uxtw]
                 add     w1, w1, 1
-                cmp     w1, MAX_UPGRADE_LEVEL
-                b.le    apply_store_level
-                mov     w1, MAX_UPGRADE_LEVEL
-
-apply_store_level:
                 strb    w1, [x0, w19, uxtw]
 
-                // Max health is the only one that changes state outside this file
                 cmp     w19, UPGRADE_MAX_HEALTH
-                b.eq    apply_health_upgrade
+                b.ne    apply_taken
 
-                b       apply_done
-
-apply_health_upgrade:
                 adrp    x0, player_data
                 add     x0, x0, :lo12:player_data
 
-                ldrb    w1, [x0, PLAYER_MAX_HP]
+                ldrh    w1, [x0, PLAYER_MAX_HP]
                 add     w1, w1, HEALTH_BONUS
-                strb    w1, [x0, PLAYER_MAX_HP]
+                strh    w1, [x0, PLAYER_MAX_HP]
 
-                strb    w1, [x0, PLAYER_HEALTH]
+                strh    w1, [x0, PLAYER_HEALTH]
+
+apply_taken:
+                mov     w0, 1
+                b       apply_done
+
+apply_not_offered:
+                mov     w0, 0
 
 apply_done:
                 ldr     x19, [sp, 16]
@@ -221,11 +214,6 @@ upgrades_get_fire_rate:
                 mul     w0, w0, w1
                 mov     w1, BASE_FIRE_RATE
                 sub     w0, w1, w0
-
-                cmp     w0, 2
-                b.ge    fire_rate_done
-                mov     w0, 2
-fire_rate_done:
                 ret
 
 // upgrades_get_damage - Get current damage per projectile
@@ -249,16 +237,9 @@ upgrades_get_proj_speed:
                 add     x0, x0, :lo12:upgrade_levels
                 ldrb    w0, [x0, UPGRADE_PROJ_SPEED]
 
-                // Calculate: BASE - (level / 2)
-                lsr     w0, w0, 1               // level / 2
+                // Calculate: BASE - level
                 mov     w1, BASE_PROJ_SPEED
                 sub     w0, w1, w0
-
-                // Minimum speed of 1
-                cmp     w0, 1
-                b.ge    proj_speed_done
-                mov     w0, 1
-proj_speed_done:
                 ret
 
 // upgrades_get_multi_shot - Get number of extra projectiles
@@ -282,8 +263,6 @@ upgrades_get_name:
                 b.eq    name_proj_speed
                 cmp     w0, UPGRADE_MAX_HEALTH
                 b.eq    name_max_health
-                cmp     w0, UPGRADE_MOVE_SPEED
-                b.eq    name_move_speed
                 cmp     w0, UPGRADE_MULTI_SHOT
                 b.eq    name_multi_shot
                 // Default
@@ -306,10 +285,6 @@ name_proj_speed:
 name_max_health:
                 adrp    x0, upgrade_name_max_health
                 add     x0, x0, :lo12:upgrade_name_max_health
-                ret
-name_move_speed:
-                adrp    x0, upgrade_name_move_speed
-                add     x0, x0, :lo12:upgrade_name_move_speed
                 ret
 name_multi_shot:
                 adrp    x0, upgrade_name_multi_shot
@@ -353,7 +328,7 @@ upgrades_draw_menu:
                 add     x0, x0, :lo12:msg_levelup_title
                 bl      write_str
 
-                mov     w0, 25
+                mov     w0, 27
                 mov     w1, LEVELUP_PANEL_Y + 3
                 bl      cursor_move
 
@@ -388,6 +363,9 @@ upgrades_draw_menu:
                 mov     w0, w20
                 bl      upgrades_draw_level_indicator
 
+                ldr     w0, [x19, OFFERED_COUNT]
+                cmp     w0, 2
+                b.lt    draw_menu_done
                 mov     w0, LEVELUP_PANEL_X + 4
                 mov     w1, LEVELUP_PANEL_Y + 6
                 bl      cursor_move
@@ -409,6 +387,9 @@ upgrades_draw_menu:
                 mov     w0, w20
                 bl      upgrades_draw_level_indicator
 
+                ldr     w0, [x19, OFFERED_COUNT]
+                cmp     w0, 3
+                b.lt    draw_menu_done
                 mov     w0, LEVELUP_PANEL_X + 4
                 mov     w1, LEVELUP_PANEL_Y + 7
                 bl      cursor_move
@@ -430,6 +411,7 @@ upgrades_draw_menu:
                 mov     w0, w20
                 bl      upgrades_draw_level_indicator
 
+draw_menu_done:
                 bl      reset_color
 
                 ldp     x21, x22, [sp, 32]
