@@ -25,13 +25,13 @@ function currentXtermTheme(): ITheme {
 }
 
 // xterm sizes its cells on a canvas, which cannot read a CSS variable: given
-// `var(--font-mono)` it measured 10px Arial, and padded every glyph out to that
+// `var(--font-listing)` it measured 10px Arial, and padded every glyph out to that
 // width, so a laptop pane held 62 columns where 75 fit. The variable (set in
 // app/layout.tsx) is resolved here first, as the editor does. Measured by
 // name, a row is the font's own height, which already clears descenders.
 function monoFontFamily(): string {
-  const mono = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim();
-  return `${mono ? `${mono}, ` : ""}"JetBrains Mono", Consolas, monospace`;
+  const mono = getComputedStyle(document.documentElement).getPropertyValue("--font-listing").trim();
+  return `${mono ? `${mono}, ` : ""}ui-monospace, Menlo, Consolas, monospace`;
 }
 
 // xterm loops once per unit of these counts (REP allocates its cells first),
