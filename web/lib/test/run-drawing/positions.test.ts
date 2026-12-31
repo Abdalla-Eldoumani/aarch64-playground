@@ -78,6 +78,12 @@ describe("the path", () => {
     expect(drawn(rows, true)).toEqual(["30,150 bends to 40,210", "40,210 bends to 50,30"]);
   });
 
+  it("keeps a bend level for 15 percent of its way at both ends", () => {
+    let bend: number[] = [];
+    drawPath({ moveTo: () => {}, lineTo: () => {}, bezierCurveTo: (...at) => void (bend = at) }, madeRun([1, 9]), { left: 0, width: 20 }, 0, 1, true);
+    expect(bend).toEqual([17, 10, 3, 170, 20, 170]);
+  });
+
   it("goes past the steps in another file with one light curve", () => {
     expect(drawn([4, 0, 0, 5], true)).toEqual(["0,70 bends to 30,90"]);
     expect(drawn([4, 0, 0, 5], false)).toEqual([]);
