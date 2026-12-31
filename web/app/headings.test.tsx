@@ -155,7 +155,7 @@ describe("the case rule itself", () => {
     return el;
   }
 
-  it("passes sentence case, code openers, acronyms, names, and a function of the program's", () => {
+  it("passes sentence case, code openers, acronyms, names, and lower-case labels", () => {
     expect(caseProblem(heading("h1", "Inside a float: IEEE 754"))).toBeNull();
     expect(caseProblem(heading("h2", "argc and argv"))).toBeNull();
     expect(caseProblem(heading("h3", "x16 and x17 can change"))).toBeNull();
@@ -166,11 +166,12 @@ describe("the case rule itself", () => {
     expect(caseProblem(heading("h3", "main's frame"))).toBeNull();
   });
 
-  it("fails a lower-case opener, title case, and a lower-case label", () => {
+  it("fails a lower-case opener, title case, and a capital in a label", () => {
     expect(caseProblem(heading("h1", "page not found"))).toMatch(/lower case/);
     expect(caseProblem(heading("h2", "x31 is not a register"))).toMatch(/lower case/);
     expect(caseProblem(heading("h3", "Multiple Choice"))).toMatch(/title case/);
     expect(caseProblem(heading("h2", "specification"))).toMatch(/lower case/);
+    expect(caseProblem(heading("h3", "main's Frame"))).toMatch(/title case/);
   });
 });
 
