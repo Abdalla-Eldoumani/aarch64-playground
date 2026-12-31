@@ -6,24 +6,23 @@ import { loadAutoSavedBuffer } from "@/lib/playground/safe-storage";
 /**
  * The error boundary for the root layout itself. It replaces the whole
  * document, so the stylesheet, font variables and theme may all be missing:
- * the colors below restate the dark tokens from lib/theme/tokens.ts and must move
+ * the colours below restate the dark tokens from lib/theme/tokens.ts and must move
  * with them, and the fonts fall back to generic stacks.
  */
 
-const BG_BASE = "#0B0C10";
-const BG_SUNKEN = "#0F1116";
-const BG_ELEVATED = "#212630";
-const BORDER = "#262B33";
-const TEXT_PRIMARY = "#EDEEF1";
-const TEXT_SECONDARY = "#A5ACB6";
-const TEXT_TERTIARY = "#8B939E";
-const DANGER = "#FF6B6B";
-const CYAN = "#3EC5E8";
-const ON_CYAN = "#052430";
+const DESK = "#0b0c10";
+const PAPER = "#14171c";
+const HOVER = "#25282d";
+const LINE = "#313843";
+const INK = "#edeef1";
+const SOFT = "#a8b0bd";
+const PENCIL = "#ff9d8c";
+const MARKER = "#ffb224";
+const ON_MARKER = "#1c1100";
 
-const MONO = '"JetBrains Mono", ui-monospace, "Consolas", monospace';
-const SANS = '"IBM Plex Sans", system-ui, sans-serif';
-const SERIF = '"Source Serif 4", Georgia, serif';
+const LISTING = 'ui-monospace, "Consolas", monospace';
+const CONTROLS = "system-ui, sans-serif";
+const BOOK = "Rockwell, Georgia, serif";
 
 const BUTTON_BASE: React.CSSProperties = {
   display: "inline-flex",
@@ -31,7 +30,8 @@ const BUTTON_BASE: React.CSSProperties = {
   justifyContent: "center",
   minHeight: 44,
   padding: "0 20px",
-  borderRadius: 4,
+  borderRadius: 7,
+  fontWeight: 600,
   cursor: "pointer",
   textDecoration: "none",
 };
@@ -99,7 +99,7 @@ export default function GlobalError({
 
   return (
     <html lang="en">
-      <body style={{ margin: 0, background: BG_BASE, color: TEXT_PRIMARY }}>
+      <body style={{ margin: 0, background: DESK, color: INK }}>
         <main
           style={{
             display: "flex",
@@ -117,26 +117,24 @@ export default function GlobalError({
               display: "flex",
               alignItems: "baseline",
               gap: 12,
-              borderBottom: `1px solid ${BORDER}`,
+              borderBottom: `1px solid ${LINE}`,
               paddingBottom: 8,
-              fontFamily: MONO,
+              fontFamily: LISTING,
               fontSize: 12,
-              textTransform: "uppercase",
-              letterSpacing: "0.08em",
-              color: TEXT_TERTIARY,
+              color: SOFT,
             }}
           >
             <span>runtime fault</span>
-            <span style={{ color: DANGER }}>0x00000500</span>
+            <span style={{ color: PENCIL }}>0x00000500</span>
           </div>
 
           <h1
             style={{
               margin: 0,
-              fontFamily: SERIF,
+              fontFamily: BOOK,
               fontSize: 30,
-              fontWeight: 600,
-              color: TEXT_PRIMARY,
+              fontWeight: 500,
+              color: INK,
             }}
           >
             Something broke
@@ -146,10 +144,10 @@ export default function GlobalError({
             style={{
               margin: 0,
               maxWidth: 448,
-              fontFamily: SANS,
+              fontFamily: CONTROLS,
               fontSize: 14,
               lineHeight: 1.6,
-              color: TEXT_SECONDARY,
+              color: SOFT,
             }}
           >
             the app hit an error before the page could load. your saved program is
@@ -159,13 +157,13 @@ export default function GlobalError({
           <p
             style={{
               margin: 0,
-              border: `1px solid ${BORDER}`,
+              border: `1px solid ${LINE}`,
               borderRadius: 4,
-              background: BG_SUNKEN,
+              background: PAPER,
               padding: "12px 16px",
-              fontFamily: MONO,
+              fontFamily: LISTING,
               fontSize: 12,
-              color: TEXT_SECONDARY,
+              color: SOFT,
             }}
           >
             brk #0 · execution stopped before this page finished
@@ -186,11 +184,10 @@ export default function GlobalError({
               style={{
                 ...BUTTON_BASE,
                 border: "none",
-                background: CYAN,
-                color: ON_CYAN,
-                fontFamily: SANS,
+                background: MARKER,
+                color: ON_MARKER,
+                fontFamily: CONTROLS,
                 fontSize: 14,
-                fontWeight: 600,
               }}
             >
               try again
@@ -202,10 +199,10 @@ export default function GlobalError({
               href="/playground"
               style={{
                 ...BUTTON_BASE,
-                border: `1px solid ${BORDER}`,
-                background: BG_SUNKEN,
-                color: TEXT_PRIMARY,
-                fontFamily: SANS,
+                border: `1px solid ${LINE}`,
+                background: PAPER,
+                color: INK,
+                fontFamily: CONTROLS,
                 fontSize: 14,
               }}
             >
@@ -217,10 +214,10 @@ export default function GlobalError({
               disabled={report === null}
               style={{
                 ...BUTTON_BASE,
-                border: `1px solid ${BORDER}`,
-                background: copyState === "idle" ? BG_SUNKEN : BG_ELEVATED,
-                color: TEXT_SECONDARY,
-                fontFamily: MONO,
+                border: `1px solid ${LINE}`,
+                background: copyState === "idle" ? PAPER : HOVER,
+                color: SOFT,
+                fontFamily: LISTING,
                 fontSize: 12,
               }}
             >
