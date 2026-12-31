@@ -186,6 +186,27 @@ describe("the hub's seek", () => {
     expect(hub()).toMatchObject({ error, assemblyErrors, stepCount: END });
   });
 
+  it("saves the fault the machine has: a loaded save's, and none of a program before", async () => {
+    const { hub, seek } = await mount();
+    act(() => hub().pushStdin("8\n"));
+    await seek(END);
+    const { error, assemblyErrors } = hub();
+    expect(error).toMatch(/^line 22: /);
+    act(() => void hub().saveState("first"));
+    await seek(4);
+    await act(async () => void (await hub().loadState("first")));
+    act(() => void hub().saveState("again"));
+    await seek(4);
+    await act(async () => void (await hub().loadState("again")));
+    expect(hub()).toMatchObject({ error, assemblyErrors, isHalted: true });
+
+    await act(async () => void (await hub().assemble(".text\n.global main\nmain:\n mov w0, 0\n ret\n")));
+    await act(async () => void (await hub().run()));
+    act(() => void hub().saveState("clean"));
+    await act(async () => void (await hub().loadState("clean")));
+    expect(hub()).toMatchObject({ error: null, assemblyErrors: [], isHalted: true });
+  });
+
   it("shows a stray return's card without a run before it, and says its note once", async () => {
     // The function it calls writes over the return address it saved.
     const stray = ".text\n.global main\nmain:\n stp x29, x30, [sp, -16]!\n mov x29, sp\n bl sub\n ldp x29, x30, [sp], 16\n ret\nsub:\n mov x9, 4\n str x9, [sp, 8]\n ret\n";
@@ -225,6 +246,47 @@ describe("the hub's seek", () => {
     await act(async () => hub().step());
     expect(hub()).toMatchObject({ stepCount: READ + 1, stdout: "1\n2\n3\n5\n" });
     expect(taken()).toBe(READ + 1);
+  });
+
+  it("waits at a read it came to from the question that a step was left with", async () => {
+    const { hub, seek, run } = await mount();
+    await run();
+    await act(async () => hub().step());
+    expect(hub().activity).toBe("asking");
+    await seek(READ);
+    expect(hub()).toMatchObject({ activity: "waiting", stepCount: READ });
+  });
+
+  it("drops the later input from what was typed once a file comes or goes", async () => {
+    const { hub, seek, run } = await mount();
+    for (const change of [() => hub().uploadVfsFile("a.txt", new Uint8Array([1])), () => hub().deleteVfsFile("a.txt")]) {
+      await run();
+      act(() => hub().pushStdin("8\n", true));
+      await run();
+      await seek(READ);
+      expect(hub().stdinGiven()).toBe("8\n");
+      await act(async () => void (await change()));
+      expect(hub().stdinGiven()).toBe("");
+    }
+  });
+
+  it("leaves the goal and the words of the stop before it behind", async () => {
+    const { hub, seek } = await mount();
+    await act(async () => void (await hub().runUntil(17)));
+    const { stepCount, stopReason } = hub();
+    expect(stopReason).toBe("reached line 17");
+    await seek(3);
+    await seek(stepCount);
+    expect(hub()).toMatchObject({ stepCount, stopReason: null });
+
+    // The goal asks for input on its way; what is typed after a seek is for a plain run.
+    await act(async () => void hub().runUntil(21));
+    expect(hub().activity).toBe("waiting");
+    await seek(READ);
+    act(() => hub().pushStdin("8\n", true));
+    act(() => hub().resumeAfterInput());
+    await waitFor(() => expect(hub().activity).toBe("stopped"));
+    expect(hub()).toMatchObject({ stepCount: END, currentLine: 22 });
   });
 
   it("leaves the counter where the machine is, at a read that has nothing and after a miss", async () => {
@@ -415,6 +477,50 @@ describe("the hub's seek", () => {
       expect(await restored).toMatchObject({ success: true });
     });
     expect([hub().stepCount, taken()]).toEqual([5, 5]);
+  });
+
+  it("keeps the counter from a bookmark whose last step answers later", async () => {
+    const { hub, seek, taken } = await mount();
+    const answers: Array<() => void> = (sent.answers = []);
+    let restored: Promise<unknown>;
+    act(() => void (restored = hub().restoreBookmark({ source: LOOP, stepCount: 20 })));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await seek(5);
+    sent.answers = null;
+    answers[0]();
+    await act(async () => expect(await restored!).toMatchObject({ success: true }));
+    expect([hub().stepCount, taken()]).toEqual([5, 5]);
+  });
+
+  it("leaves a save made during a run the count that the machine saved", async () => {
+    const { hub, taken } = await mount(LOOP);
+    await act(async () => {
+      const run = hub().run();
+      hub().saveState("on the way");
+      expect(await hub().seek(5)).toBe(5);
+      await run;
+    });
+    await act(async () => void (await hub().loadState("on the way")));
+    expect(taken()).toBeGreaterThan(5);
+    expect(hub().stepCount).toBe(taken());
+  });
+
+  it("does not stop a save of a terminal's build from being brought back", async () => {
+    const { hub, taken } = await mount();
+    await act(async () => void (await hub().assembleForTool(LOOP)));
+    act(() => void hub().saveState("built"));
+    await act(async () => void (await hub().assemble(SOURCE)));
+    let label: () => void;
+    const assembled = () => new Promise<void>((go) => (label = go));
+    Object.assign(hub().gdbLabels, { current: { assembled } });
+    await act(async () => {
+      const loaded = hub().loadState("built");
+      await waitFor(() => expect(label).toBeDefined());
+      const landed = hub().seek(3);
+      label();
+      expect(await Promise.all([loaded, landed])).toEqual([true, "changed"]);
+    });
+    expect([hub().stepCount, taken()]).toEqual([0, 0]);
   });
 
   it("is not overtaken by the answer of a step from before it", async () => {

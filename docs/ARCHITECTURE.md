@@ -331,9 +331,9 @@ Each answer belongs to the ask it was made for. The newest seek and the newest
 recording count, and an older one says so ("newer"), as one does whose run an
 assemble, a reset or a named save replaced ("changed"). What the student does
 while a seek is on its way waits for the landing
-(`web/lib/emulator/seek-turns.ts`). A newer seek drops the steps and runs in that
-line and keeps the input, files and saves; Pause drops the steps and runs; another
-program drops everything.
+(`web/lib/emulator/seek-turns.ts`). A newer seek drops the steps and runs asked
+since the last input, file or save in that line and keeps the rest; Pause drops
+every step and run; another program drops everything.
 
 Without a worker the page loads `run-recorder.ts` in a file of its own, on every
 page with the emulator, and both requests run on the page's thread in turns of

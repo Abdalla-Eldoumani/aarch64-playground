@@ -142,9 +142,10 @@ const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 // same every time. calc and two-sum run their console face, and dsav visits
 // every module once (the drives of emulator/tests/filler_examples.rs). deadzone
 // and snake read one key a frame, so a key is a frame and a dot is one with
-// nothing pressed. deadzone draws its luck from a fixed seed; snake asks the
-// kernel for it, so only its menu can be compared.
-const DEADZONE_ROUND = "dddddddd ssssssss1aaaaaaaafwwwwwwww2";
+// nothing pressed; the first dot is the key that takes deadzone past its title.
+// deadzone draws its luck from a fixed seed; snake asks the kernel for it, so
+// only its menu can be compared.
+const DEADZONE_ROUND = `dddddddd ssssssss1aaaaaaaafwwwwwwww2${".".repeat(40)}`;
 const SESSIONS = {
   calc: {
     args: ["console"],
@@ -171,9 +172,9 @@ const SESSIONS = {
   },
   deadzone: {
     kind: "interactive",
-    keys: `${".".repeat(121)}\ns.w.\n.${DEADZONE_ROUND.repeat(6)}p....p${DEADZONE_ROUND}q`,
-    how: "on a terminal, one key a frame: the title, the menu, a wave, a pause, quit",
-    limit: 30,
+    keys: `..s.w.\n${DEADZONE_ROUND.repeat(8)}p....p${DEADZONE_ROUND}q`,
+    how: "on a terminal, one key a frame: the menu, a wave to its end, a level-up, a pause, quit",
+    limit: 40,
   },
   snake: {
     kind: "interactive",
