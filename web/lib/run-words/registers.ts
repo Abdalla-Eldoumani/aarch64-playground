@@ -101,7 +101,7 @@ export function registerGroups(run: RunTrace, i: number, file: File = "x"): Regi
 /** A value as the list shows it: an address by its name alone, lr by the line it goes back to. */
 function valueOf(run: RunTrace, register: Register, i: number): string {
   const { number, bits } = register;
-  if (run.isLost(number!, i)) return "lost in the call";
+  if (run.isLost(number!, i) && !run.isCopied(number!, i)) return "lost in the call";
   if (number === LR) {
     const at = Number(run.held(LR, i));
     const isLibrary = run.text.program.regions.some(({ name, start, end }) => name === "host stubs" && at >= start && at < end);
