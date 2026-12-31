@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { DocRule } from "@/components/ui/DocRule";
 import { pageMetadata } from "@/lib/content/seo";
 
 // The service worker answers with this page when a page that is not saved on
@@ -15,16 +14,15 @@ export const metadata: Metadata = {
 
 export default function OfflinePage() {
   return (
-    <section className="mx-auto w-full max-w-2xl px-6 py-10 sm:py-14">
-      <DocRule section="offline" context="no connection" className="mb-8" />
-      <h1 className="font-serif text-4xl font-semibold leading-[1.15] text-[var(--text-primary)]">
+    <section className="sheet page">
+      <h1 className="mb-1.5 font-book text-title">
         Not saved on this device
       </h1>
-      <p className="mt-4 text-[var(--text-secondary)] [font:var(--type-lead)]">
+      <p className="max-w-3xl text-lead text-soft">
         You are offline, and this page has not been saved here. The playground has, so you can keep
         writing and running programs.
       </p>
-      <p className="mt-3 font-serif text-[17px] leading-relaxed text-[var(--text-secondary)]">
+      <p className="mt-3 max-w-3xl font-book text-prose">
         When you are back online, choose Save every page for offline in the menu or at the foot of
         any page to keep the lessons, practice and the reference too.
       </p>
@@ -32,7 +30,7 @@ export default function OfflinePage() {
           and fall back to a full load anyway, which the worker answers. */}
       <a
         href="/playground"
-        className="mt-8 inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-action)] bg-[var(--cyan)] px-5 font-sans text-sm font-semibold text-[var(--on-cyan)] transition-colors hover:bg-[color-mix(in_srgb,var(--cyan)_88%,var(--text-primary))] active:translate-y-px focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+        className="button button-main button-large mt-8"
       >
         Open the playground
       </a>

@@ -7,7 +7,7 @@ afterEach(() => cleanup());
 describe("DecodeStrip", () => {
   it("labels the instruction as the one the next step runs", () => {
     render(<DecodeStrip source="    mov x0, 1\n" currentLine={null} />);
-    expect(screen.getByText("next instruction")).toBeTruthy();
+    expect(screen.getByText("Next instruction")).toBeTruthy();
     expect(screen.queryByText("current instruction")).toBeNull();
   });
 
@@ -20,12 +20,12 @@ describe("DecodeStrip", () => {
       | undefined;
     expect(rd?.className).toContain("border-dashed");
     expect(rd?.className).toContain("border-[var(--amber)]");
-    // A written register is a filled amber cue with --changed ink; the box
-    // keeps no fill, and its value and meaning keep the register ink.
+    // A written register is a filled cue with --changed ink; the box keeps no
+    // fill, and its value and meaning keep the plain ink.
     expect(rd?.style.backgroundColor).toBe("");
     const [, value, meaning] = Array.from(rd?.children ?? []);
     for (const span of [value, meaning]) {
-      expect(span.className).toContain("text-[var(--syntax-register)]");
+      expect(span.className).toContain("text-ink");
       expect(span.className).not.toMatch(/--amber|--changed/);
     }
   });
@@ -128,7 +128,7 @@ describe("DecodeStrip external-call card", () => {
     );
     const text = screen.getByLabelText("next instruction").textContent ?? "";
     expect(text).toContain("printf");
-    expect(text).toContain("external call · handled by the runtime");
+    expect(text).toContain("external call, handled by the runtime");
     expect(text).toContain(
       "printf runs inside the interpreter, not in your program; it finishes and returns on a later step",
     );

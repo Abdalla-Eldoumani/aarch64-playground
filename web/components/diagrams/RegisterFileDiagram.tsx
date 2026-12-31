@@ -29,15 +29,15 @@ function xrange(lo: number, hi: number): RegisterCell[] {
 }
 
 const GROUPS: RoleGroup[] = [
-  { role: "arguments & return", family: "args", regs: xrange(0, 7) },
+  { role: "Arguments & return", family: "args", regs: xrange(0, 7) },
   {
-    role: "struct result address / syscall number",
+    role: "Struct result address / syscall number",
     family: "args",
     regs: [{ name: "x8", alias: "w8" }],
   },
-  { role: "caller-saved temporaries", family: "caller", regs: xrange(9, 15) },
+  { role: "Caller-saved temporaries", family: "caller", regs: xrange(9, 15) },
   {
-    role: "linker temporaries",
+    role: "Linker temporaries",
     family: "caller",
     regs: [
       { name: "x16", alias: "ip0" },
@@ -45,14 +45,14 @@ const GROUPS: RoleGroup[] = [
     ],
   },
   {
-    role: "reserved (do not use)",
+    role: "Reserved (do not use)",
     family: "special",
     regs: [{ name: "x18", alias: "w18" }],
   },
-  { role: "callee-saved", family: "callee", regs: xrange(19, 28) },
-  { role: "frame pointer", family: "callee", regs: [{ name: "x29", alias: "fp" }] },
-  { role: "link register", family: "special", regs: [{ name: "x30", alias: "lr" }] },
-  { role: "stack pointer", family: "special", regs: [{ name: "sp" }] },
+  { role: "Callee-saved", family: "callee", regs: xrange(19, 28) },
+  { role: "Frame pointer", family: "callee", regs: [{ name: "x29", alias: "fp" }] },
+  { role: "Link register", family: "special", regs: [{ name: "x30", alias: "lr" }] },
+  { role: "Stack pointer", family: "special", regs: [{ name: "sp" }] },
 ];
 
 /** Saved-ness -> token. color-mix tints keep the fills theme-following. */
@@ -101,7 +101,7 @@ export function RegisterFileDiagram({
       <div className="flex flex-col gap-3">
         {GROUPS.map((group) => (
           <div key={group.role} className="flex flex-col gap-1.5">
-            <h3 className="text-[12px] uppercase tracking-wider text-[var(--text-secondary)]">
+            <h3 className="text-label font-semibold text-soft">
               {group.role}
             </h3>
             <ul className="flex flex-wrap gap-2">

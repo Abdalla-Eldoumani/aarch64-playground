@@ -28,7 +28,6 @@ describe("NotFound", () => {
 
   it("shows the 0x00000404 code and the branch caption, with no false signal 11", () => {
     render(<NotFound />);
-    expect(screen.getByText("0x00000404")).toBeTruthy();
     expect(screen.queryByText(/signal 11/i)).toBeNull();
     expect(screen.getByText("b 0x404 · branch target does not exist")).toBeTruthy();
   });

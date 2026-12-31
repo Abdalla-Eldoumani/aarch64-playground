@@ -3,7 +3,7 @@
 // Monaco runs (components/test/playground/monaco-setup.colours.test.tsx).
 
 import { describe, expect, it } from "vitest";
-import { KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
+import { drawnAs, KIND_CLASS, tokenizeLine, tokenizeLines, type TokenKind } from "@/lib/asm/highlight-arm64";
 import { REFERENCE_INSTRUCTIONS } from "@/lib/content/reference-data";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
 
@@ -121,9 +121,10 @@ describe("a register name", () => {
   });
 
   it("colours no part of a name the register file does not have", () => {
-    for (const text of ["v32", "x31", "w31", "b32", "q32", "d32", "v1label", "v3.3s", "0x10", "total_x0"]) {
+    for (const text of ["v32", "x31", "w31", "b32", "q32", "d32", "v1label", "v3.3s", "total_x0"]) {
       expect(coloured(text), text).toEqual([]);
     }
+    expect(coloured("0x10")).toEqual([["0x10", "number"]]);
   });
 });
 
@@ -131,13 +132,13 @@ describe("a register name", () => {
 describe("a name, a string or a directive", () => {
   it.each<[string, [string, TokenKind][]]>([
     ["        .text", [[".text", "keyword"]]],
-    ["total_str:  .word 5", [["total_str:", "label"], [".word", "keyword"]]],
+    ["total_str:  .word 5", [["total_str:", "label"], [".word", "keyword"], ["5", "number"]]],
     ["        ldr     x0, =total_str", [["ldr", "keyword"], ["x0", "register"]]],
     ["str:    nop", [["str:", "label"], ["nop", "keyword"]]],
     ['fmt:    .string "mark: %d; add // x0"', [["fmt:", "label"], [".string", "keyword"], ['"mark: %d; add // x0"', "string"]]],
     ['        .string "a \\"b\\" ; c" // d', [[".string", "keyword"], ['"a \\"b\\" ; c"', "string"], ["// d", "comment"]]],
-    ["        mov     w0, 0x10", [["mov", "keyword"], ["w0", "register"]]],
-    ["define(add_r, x19)", [["x19", "register"]]],
+    ["        mov     w0, 0x10", [["mov", "keyword"], ["w0", "register"], ["0x10", "number"]]],
+    ["define(add_r, x19)", [["define", "keyword"], ["x19", "register"]]],
   ])("is one token, whatever words it holds: %s", (line, expected) => {
     expect(coloured(line)).toEqual(expected);
   });
@@ -160,7 +161,7 @@ describe("what the assembler reads", () => {
     ["        fmov    d0, #1.5", [["fmov", "keyword"], ["d0", "register"], ["#1.5", "number"]]],
     ["        mov     w1, #0b1", [["mov", "keyword"], ["w1", "register"], ["#0b1", "number"]]],
     ["        fmov    d0, #2.5e-1", [["fmov", "keyword"], ["d0", "register"], ["#2.5e-1", "number"]]],
-    ["        mov     w0, #0x1e-5", [["mov", "keyword"], ["w0", "register"], ["#0x1e", "number"]]],
+    ["        mov     w0, #0x1e-5", [["mov", "keyword"], ["w0", "register"], ["#0x1e", "number"], ["5", "number"]]],
     ["        beq     done", [["beq", "keyword"]]],
     ["        b.nv    done", [["b.nv", "keyword"]]],
     ["        bnv     done", []],
@@ -185,8 +186,8 @@ describe("a label that starts with a dot", () => {
 
   it.each<[string, [string, TokenKind][]]>([
     [".L3:    nop", [[".L3:", "label"], ["nop", "keyword"]]],
-    ["        .long   5", [[".long", "keyword"]]],
-    ["here:   .LONG   5", [["here:", "label"], [".LONG", "keyword"]]],
+    ["        .long   5", [[".long", "keyword"], ["5", "number"]]],
+    ["here:   .LONG   5", [["here:", "label"], [".LONG", "keyword"], ["5", "number"]]],
     ["add_r   .req    x19", [[".req", "keyword"], ["x19", "register"]]],
     ["        .section .rodata", [[".section", "keyword"], [".rodata", "keyword"]]],
   ])("is told from a label's own line and a directive: %s", (line, expected) => {
@@ -239,13 +240,22 @@ describe("a block comment", () => {
 });
 
 describe("KIND_CLASS", () => {
+  // The papers' own inks took over from the --syntax-* properties: a mnemonic
+  // is heavy, a comment is written by hand, a label is printed.
   it("names a --syntax-* custom property for every kind but plain text", () => {
-    for (const kind of Object.keys(KIND_CLASS) as TokenKind[]) {
-      if (kind === "text") {
-        expect(KIND_CLASS[kind]).toBe("");
-        continue;
-      }
-      expect(KIND_CLASS[kind]).toMatch(/var\(--syntax-/);
+    expect(KIND_CLASS.text).toBe("");
+    for (const kind of (Object.keys(KIND_CLASS) as TokenKind[]).filter((k) => k !== "text")) {
+      expect(KIND_CLASS[kind], kind).toMatch(/\btext-(ink|soft|print|code-number|code-string)\b/);
     }
+    expect(KIND_CLASS.keyword).toContain("font-semibold");
+    expect(KIND_CLASS.comment).toContain("font-pen");
+    expect(KIND_CLASS.label).toBe("font-semibold text-print");
+  });
+
+  it("prints a directive and define as it prints a label, and nothing else", () => {
+    const drawn = (line: string) => tokenizeLine(line).tokens.filter((t) => drawnAs(t) === "label").map((t) => t.text);
+    expect(drawn("fmt:    .string \"define .word\"")).toEqual(["fmt:", ".string"]);
+    expect(drawn("define(sum_r, w19)")).toEqual(["define"]);
+    expect(drawn("        b.eq    define // define")).toEqual([]);
   });
 });

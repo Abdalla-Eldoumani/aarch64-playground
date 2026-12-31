@@ -29,7 +29,6 @@ import { useOnLeave } from "@/lib/hooks/use-on-leave";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { Callout } from "@/components/ui/Callout";
 import { CheckSquare } from "@/components/ui/CheckSquare";
-import { Kicker } from "@/components/ui/Kicker";
 import { OpenInPlayground } from "@/components/ui/OpenInPlayground";
 import {
   EmbeddablePlayground,
@@ -52,11 +51,6 @@ function safeStdin(stdin: string | undefined): string | undefined {
  * once, and a pause is enough to have the work stored.
  */
 const ANSWER_SAVE_DEBOUNCE_MS = 500;
-
-const RESTORE_CLASS =
-  "inline-flex min-h-[44px] items-center rounded-[var(--radius-control)] px-3 font-mono " +
-  "text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)] outline-none " +
-  "transition-colors hover:text-[var(--text-primary)] focus-visible:[box-shadow:var(--ring)]";
 
 /** The buffer this slug reopens with: the saved answer, else the starter. */
 function openingSource(slug: string, starter: string): string {
@@ -261,11 +255,11 @@ function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** One SPECIFICATION row: mono label column over a hairline, shape-only value. */
+/** One row of what the program has to do: mono label column over a hairline, shape-only value. */
 function SpecRow({ label, children }: { label: string; children: ReactNode }): JSX.Element {
   return (
     <div className="grid grid-cols-[6rem_1fr] items-baseline gap-x-4 border-b border-[var(--border)] py-2.5">
-      <span className="w-24 font-mono text-[12px] uppercase tracking-[0.1em] text-[var(--text-tertiary)]">
+      <span className="w-24 text-label font-semibold text-soft">
         {label}
       </span>
       <span className="font-mono text-[13px] leading-relaxed text-[var(--text-primary)]">
@@ -441,11 +435,11 @@ export function ExerciseView({
     (hiddenCases.length === 0 || hidden.status === "done");
 
   return (
-    <article className="mx-auto w-full max-w-screen-xl px-6 py-10 sm:py-12 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-12">
+    <article className="sheet page lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-start lg:gap-12">
       {/* Statement column */}
       <div className="flex flex-col gap-5">
-        <Kicker number={sheetNumber} title="exercise" />
-        <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text-primary)] sm:text-4xl">
+        <p className="text-body font-medium text-soft">Exercise {sheetNumber}</p>
+        <h1 className="font-book text-title">
           {exercise.title}
         </h1>
 
@@ -460,9 +454,9 @@ export function ExerciseView({
         <section aria-labelledby={specHeadingId}>
           <h2
             id={specHeadingId}
-            className="border-b border-[var(--border-strong)] pb-2 font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]"
+            className="border-b border-[var(--border-strong)] pb-2 text-label font-semibold text-soft"
           >
-            specification
+            Specification
           </h2>
           {exercise.args && <SpecRow label="args">{exercise.args}</SpecRow>}
           {exercise.stdin !== undefined && (
@@ -526,8 +520,8 @@ export function ExerciseView({
           />
           {/* The embed's own reset clears the MACHINE; nothing else puts the
               author's starter back once a saved answer reopens with it. */}
-          <button type="button" onClick={restoreStarter} className={RESTORE_CLASS}>
-            restore starter
+          <button type="button" onClick={restoreStarter} className="button button-quiet">
+            Restore starter
           </button>
         </div>
 
@@ -535,10 +529,10 @@ export function ExerciseView({
           {result && (
             <div className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-strong)]">
               <div className="flex items-baseline justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-sunken)] px-4 py-2.5">
-                <span className="font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+                <span className="text-label font-semibold text-soft">
                   Results
                 </span>
-                <span className="font-mono text-[12px] uppercase text-[var(--text-tertiary)]">
+                <span className="text-label text-soft">
                   {passingCount} of {allChecks.length} checks passing
                 </span>
               </div>

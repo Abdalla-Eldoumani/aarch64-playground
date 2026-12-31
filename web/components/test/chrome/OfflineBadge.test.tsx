@@ -45,20 +45,20 @@ describe("OfflineBadge", () => {
 
   it("promises nothing when no worker has answered", async () => {
     const { container } = await renderBadge(false);
-    expect(statusText(container)).toBe("offline: other pages will load once you reconnect");
+    expect(statusText(container)).toBe("Offline: other pages will load once you reconnect");
   });
 
   it("says the playground is saved and the other pages may not be", async () => {
     const { container } = await renderBadge(false);
     send({ savedAt: null });
     expect(statusText(container)).toBe(
-      "offline: the playground works; other pages open only if saved or visited",
+      "Offline: the playground works; other pages open only if saved or visited",
     );
   });
 
   it("says every page is saved, and since when, after a save", async () => {
     const { container } = await renderBadge(false);
     send({ savedAt: "2026-10-01T09:30:00.000Z" });
-    expect(statusText(container)).toMatch(/^offline: every page is saved on this device \(saved .*2026\)$/);
+    expect(statusText(container)).toMatch(/^Offline: every page is saved on this device \(saved .*2026\)$/);
   });
 });

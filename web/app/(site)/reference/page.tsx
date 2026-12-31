@@ -3,8 +3,6 @@ import { REFERENCE_INSTRUCTIONS } from "@/lib/content/reference-data";
 import { loadLessonIndex } from "@/lib/content/lessons";
 import { courseMnemonics } from "@/lib/content/course-instructions";
 import { ReferenceView } from "@/components/reference/ReferenceView";
-import { DocRule } from "@/components/ui/DocRule";
-import { Kicker } from "@/components/ui/Kicker";
 import { pageMetadata } from "@/lib/content/seo";
 
 export const metadata: Metadata = pageMetadata({
@@ -25,13 +23,11 @@ export default function ReferencePage() {
   );
   const course = courseMnemonics(REFERENCE_INSTRUCTIONS.map((i) => i.mnemonic));
   return (
-    <section className="mx-auto w-full max-w-screen-xl px-6 py-10 sm:py-14">
-      <DocRule section="reference" context="cpsc 355 study aid" className="mb-8" />
-      <Kicker number="06" title="reference" className="mb-5" />
-      <h1 className="font-serif text-4xl font-semibold leading-[1.15] text-[var(--text-primary)]">
+    <section className="sheet page">
+      <h1 className="mb-1.5 font-book text-title">
         Reference
       </h1>
-      <p className="mt-4 text-[var(--text-secondary)] [font:var(--type-lead)]">
+      <p className="max-w-3xl text-lead text-soft">
         A searchable map of the supported instructions and the calling convention.
       </p>
       <div className="mt-10">

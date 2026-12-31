@@ -102,25 +102,25 @@ const ITEM_SELECTED =
   "bg-[color-mix(in_srgb,var(--cyan)_8%,transparent)] text-[var(--cyan)] [box-shadow:inset_2px_0_0_0_var(--cyan)]";
 const ITEM_IDLE = "text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
 const GROUP_LABEL =
-  "px-2 [font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]";
-// The datasheet section label: ENCODING, C EQUIVALENT, FLAGS, and the category.
+  "px-2 text-label font-semibold text-soft";
+// The label over each part of an entry, and the category.
 const LABEL =
-  "font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]";
+  "text-label font-semibold text-soft";
 // The bordered mono chip that carries the syntax and the C-equivalent lines.
 const CHIP =
   "self-start rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)] px-3 py-1.5 font-mono text-[var(--text-primary)]";
 const ACTION_LINK =
-  "ml-auto inline-flex min-h-[44px] items-center gap-1 font-mono text-[12px] text-[var(--cyan)] outline-none hover:underline focus-visible:[box-shadow:var(--ring)]";
+  "ml-auto inline-flex min-h-[44px] items-center gap-1 font-mono text-[12px] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]";
 // NZCV in register order, the four condition-flag chips of the FLAGS row.
 const NZCV = ["N", "Z", "C", "V"] as const;
 const PERMALINK =
-  "touch-target inline-flex min-h-[44px] items-center font-mono text-[13px] text-[var(--cyan)] outline-none hover:underline focus-visible:[box-shadow:var(--ring)]";
+  "touch-target inline-flex min-h-[44px] items-center font-mono text-[13px] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]";
 // The pitfall chips' look, a size down to fit the index column; a coarse
 // pointer still gets 44px.
 const GROUP_CHIP =
   "touch-target inline-flex min-h-[32px] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border)] px-2 text-[var(--text-secondary)] outline-none [font:var(--type-small)] hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
 const TEXT_ACTION =
-  "touch-target inline-flex min-h-[32px] items-center self-start text-left [font:var(--type-small)] text-[var(--cyan)] outline-none hover:underline focus-visible:[box-shadow:var(--ring)]";
+  "touch-target inline-flex min-h-[32px] items-center self-start text-left [font:var(--type-small)] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]";
 // How many near rows a search that finds nothing offers instead.
 const CLOSEST = 6;
 
@@ -427,9 +427,9 @@ export function InstructionReference({
       <div className="flex flex-col gap-3 lg:sticky lg:top-24 lg:h-fit lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
         <label
           htmlFor={filterId}
-          className="[font:var(--type-label)] uppercase tracking-wide text-[var(--text-secondary)]"
+          className="text-label font-semibold text-soft"
         >
-          filter
+          Filter
         </label>
         {/* The shortcut rides as a key cap inside the field instead of a
             sentence in the placeholder: the affordance stays legible at any
@@ -559,7 +559,7 @@ export function InstructionReference({
               back to the list
             </button>
             <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="font-mono text-[28px] font-bold leading-none tracking-[-0.01em] text-[var(--text-primary)]">
+              <h2 className="font-mono text-[28px] font-bold leading-none text-[var(--text-primary)]">
                 {current.mnemonic}
               </h2>
               {/* The plain-language name: the one-line summary, inlined beside
@@ -582,7 +582,7 @@ export function InstructionReference({
 
             {current.encoding && (
               <div className="flex flex-col gap-2">
-                <p className={LABEL}>encoding</p>
+                <p className={LABEL}>Encoding</p>
                 <BitFieldDiagram
                   fields={current.encoding}
                   label={`${current.mnemonic} encoding`}
@@ -594,7 +594,7 @@ export function InstructionReference({
             )}
 
             <div className="flex flex-col gap-2">
-              <p className={LABEL}>c equivalent</p>
+              <p className={LABEL}>C equivalent</p>
               <CodeBlock code={current.cExample} language="c" />
               {current.intrinsic && (
                 <p className="font-sans text-[13px] text-[var(--text-secondary)]">
@@ -614,7 +614,7 @@ export function InstructionReference({
               aria-label={`${current.mnemonic} flags`}
               className="flex flex-wrap items-center gap-3"
             >
-              <p className={LABEL}>flags</p>
+              <p className={LABEL}>Flags</p>
               <span className="flex gap-1.5">
                 {NZCV.map((flag) => (
                   <span

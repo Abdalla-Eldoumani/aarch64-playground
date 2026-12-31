@@ -20,7 +20,7 @@ function setup(overrides: Partial<ToolbarProps> = {}) {
 describe("Toolbar", () => {
   it("labels the tools group", () => {
     setup();
-    expect(screen.getByText("tools")).toBeTruthy();
+    expect(screen.getByText("Tools")).toBeTruthy();
     expect(screen.getByRole("group", { name: "share and tools" })).toBeTruthy();
   });
 

@@ -233,7 +233,7 @@ export function ConsolePanel({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <label className="touch-target inline-flex items-center cursor-pointer text-[var(--cyan)] hover:underline">
+          <label className="touch-target inline-flex items-center cursor-pointer text-[var(--cyan)] underline underline-offset-4">
             upload file
             <input
               type="file"

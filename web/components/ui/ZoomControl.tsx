@@ -12,9 +12,20 @@ export interface ZoomControlProps {
 }
 
 /**
- * Zoom control: `-`, the percentage (click to reset), `+`. The buttons are
+ * Zoom control: less, the percentage (click to reset), more. The buttons are
  * 24px to fit a panel header and grow to 44px on a touch screen.
  */
+const BUTTON = "touch-target flex h-6 items-center justify-center rounded text-soft hover:bg-hover hover:text-ink";
+
+/** One stroke for less, two for more. */
+function Sign({ d }: { d: string }) {
+  return (
+    <svg viewBox="0 0 10 10" className="h-2.5 w-2.5 stroke-current" strokeWidth={1.6} aria-hidden="true" focusable={false}>
+      <path d={d} />
+    </svg>
+  );
+}
+
 export function ZoomControl({
   scale,
   onZoomIn,
@@ -35,15 +46,15 @@ export function ZoomControl({
         type="button"
         onClick={onZoomOut}
         aria-label="zoom out"
-        className="touch-target w-6 h-6 flex items-center justify-center text-[12px] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-sunken)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+        className={`${BUTTON} w-6`}
       >
-        -
+        <Sign d="M1 5h8" />
       </button>
       <button
         type="button"
         onClick={onReset}
         aria-label={`reset zoom (currently ${pct} percent)`}
-        className="touch-target min-w-[2.5rem] h-6 px-1 text-[12px] font-mono rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-sunken)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+        className={`${BUTTON} min-w-[2.5rem] px-1 text-value tabular-nums`}
       >
         {pct}%
       </button>
@@ -51,9 +62,9 @@ export function ZoomControl({
         type="button"
         onClick={onZoomIn}
         aria-label="zoom in"
-        className="touch-target w-6 h-6 flex items-center justify-center text-[12px] rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-sunken)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+        className={`${BUTTON} w-6`}
       >
-        +
+        <Sign d="M1 5h8M5 1v8" />
       </button>
     </div>
   );

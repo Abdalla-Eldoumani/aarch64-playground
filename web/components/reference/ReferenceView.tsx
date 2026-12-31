@@ -85,9 +85,6 @@ export function ReferenceView({
   // The reader's tab pick; until there is one, the fragment decides.
   const [picked, setPicked] = useState<string | null>(null);
   const active = picked ?? tabFor(fragment) ?? "instructions";
-  // False until the first tab switch, so the panel entrance answers the
-  // reader's pick and never slows the first paint on a slow phone.
-  const [switched, setSwitched] = useState(false);
 
   // A link followed on this page (back, forward, a clicked #link) wins over
   // an earlier tab pick when it names a tab or an instruction, so a pitfall
@@ -108,7 +105,6 @@ export function ReferenceView({
     // A press on the open tab changes nothing, and keeps the fragment that
     // selected the instruction on show.
     if (value === active) return;
-    setSwitched(true);
     setPicked(value);
     // The pick replaces whatever the fragment opened, so the fragment goes:
     // a reload shows the picked tab, and a later link to that same fragment
@@ -131,9 +127,7 @@ export function ReferenceView({
       onChange={onChange}
       label="reference sections"
     >
-      {/* Keyed by the tab so each switch replays the entrance; the sections
-          unmount on switch anyway, so the key costs no state. */}
-      <div key={active} className={`${switched ? "anim-panel-in " : ""}mt-8`}>
+      <div className="mt-8">
         {active === "instructions" && (
           <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_240px] lg:gap-11 xl:grid-cols-[minmax(0,1fr)_280px]">
             <InstructionReference instructions={instructions} course={course} />

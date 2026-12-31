@@ -82,7 +82,7 @@ describe("StaticCodeView", () => {
 
   it("colors a mnemonic through the shared highlighter", () => {
     const { container } = render(<StaticCodeView value="        mov x0, 1" currentLine={null} />);
-    const keyword = container.querySelector(".text-\\[var\\(--syntax-keyword\\)\\]");
+    const keyword = container.querySelector("code .font-semibold");
     expect(keyword?.textContent).toBe("mov");
   });
 });

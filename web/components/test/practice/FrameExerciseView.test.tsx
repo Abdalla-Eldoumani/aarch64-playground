@@ -50,12 +50,12 @@ async function checked(): Promise<string> {
   return screen.getByRole("status").textContent ?? "";
 }
 
-const frameSection = () => screen.getByRole("region", { name: "the frame at the pause" });
+const frameSection = () => screen.getByRole("region", { name: "The frame at the pause" });
 
 describe("FrameExerciseView", () => {
   it("shows the program with its pause line marked, and a labelled number field for every box", () => {
     render(<FrameExerciseView exercise={LOCALS} />);
-    const program = screen.getByRole("region", { name: "the program" });
+    const program = screen.getByRole("region", { name: "The program" });
     expect(within(program).getByText("(paused before this line)")).toBeTruthy();
     expect(program.textContent).toContain("Paused before line 55 runs.");
     const inputs = within(frameSection()).getAllByRole("textbox");

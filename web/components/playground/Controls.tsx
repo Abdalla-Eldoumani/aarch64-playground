@@ -162,7 +162,7 @@ export function Controls({
           every control is a direct child of the outer one. */}
       <div className={compact ? "flex items-center gap-1" : "flex items-center gap-1.5 sm:contents"}>
         <Button
-          variant="primary"
+          variant="secondary"
           onClick={onAssemble}
           disabled={isAssembling}
           aria-label="assemble"
@@ -249,8 +249,7 @@ export function Controls({
 
         {!compact && stepCount != null && stepCount > 0 && (
           <span
-            key={stepCount}
-            className="hidden sm:inline text-[12px] text-[var(--text-secondary)] font-mono anim-step-pop"
+            className="hidden sm:inline text-[12px] text-[var(--text-secondary)] font-mono"
             role="status"
             aria-label={`${stepCount} ${stepCount === 1 ? "instruction" : "instructions"} executed`}
           >
@@ -260,7 +259,7 @@ export function Controls({
 
         {!compact && isHalted && !error && (
           <span
-            className="hidden sm:inline-flex items-center gap-2 font-sans text-xs tracking-wide text-[var(--text-secondary)]"
+            className="hidden sm:inline-flex items-center gap-2 font-sans text-xs text-[var(--text-secondary)]"
             role="status"
           >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" />
@@ -285,17 +284,15 @@ export function Controls({
         <div
           role={error && !saidCard ? "alert" : undefined}
           aria-hidden={error ? undefined : true}
-          // Keyed by the message so a NEW error replays the ~200ms decaying
-          // shake; under prefers-reduced-motion the class is inert and the
-          // danger-colored text alone carries the state. The held box has a
-          // key of its own, so the next stop's alert mounts fresh and is said.
+          // Keyed by the message, and the held box has a key of its own, so
+          // the next stop's alert mounts fresh and is said.
           key={error ?? `held:${shown}`}
           // A readable box, not a truncated line: long messages wrap in
           // full view (scrolling only past ~4 lines) instead of hiding
           // behind a hover title. In a short window it takes a full-width
           // line of its own under the buttons, so the tools keep their place
           // beside them and the wider box needs fewer lines.
-          className={`${error ? "anim-error-shake" : "invisible"} min-w-0 max-w-md rounded border px-2.5 py-1.5 text-left ${
+          className={`${error ? "" : "invisible"} min-w-0 max-w-md rounded border px-2.5 py-1.5 text-left ${
             short ? "sm:order-last sm:basis-full sm:max-w-none" : ""
           }`}
           style={{

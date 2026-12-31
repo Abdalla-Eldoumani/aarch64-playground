@@ -164,14 +164,14 @@ describe("ExerciseIndex", () => {
     expect(within(code).getByText("Gamma Exercise")).toBeTruthy();
     expect(within(code).queryByText("Loop Quiz")).toBeNull();
     expect(within(theory).getByText("Loop Quiz")).toBeTruthy();
-    expect(within(theory).getByRole("heading", { name: /^loops/ })).toBeTruthy();
+    expect(within(theory).getByRole("heading", { name: /^Loops/ })).toBeTruthy();
 
     // A listed topic (bitwise) groups ahead of unlisted ones, which keep
     // their id as the label and sort after the table.
     const groupNames = within(code)
       .getAllByRole("heading", { level: 3 })
-      .map((heading) => (heading.textContent ?? "").replace(/·.*$/, "").trim());
-    expect(groupNames).toEqual(["bitwise", "registers", "stack"]);
+      .map((heading) => (heading.textContent ?? "").replace(/ \d+$/, ""));
+    expect(groupNames).toEqual(["Bitwise", "registers", "stack"]);
     expect(screen.queryByRole("button", { name: "registers" })).toBeNull();
   });
 

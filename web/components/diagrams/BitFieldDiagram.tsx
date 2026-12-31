@@ -127,8 +127,8 @@ export function BitFieldDiagram({
     <div role="group" aria-label={label} className={`flex flex-col gap-3 ${className}`}>
       {asm && worked && (
         <p className="font-mono text-[13px] text-[var(--text-secondary)]">
-          <span className="[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]">
-            worked encoding{" "}
+          <span className="text-label font-semibold text-soft">
+            Worked encoding{" "}
           </span>
           <span className="text-[var(--text-primary)]">{asm}</span>
         </p>
@@ -137,7 +137,6 @@ export function BitFieldDiagram({
       <SideScroll
         as="ul"
         scrollerClassName="flex w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)]"
-        fadeClassName="rounded-r-[var(--radius-control)] from-[var(--bg-sunken)]"
       >
         {fields.map((field, index) => {
           const dest = bitHeaders && isDestination(field);

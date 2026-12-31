@@ -84,9 +84,9 @@ export function InstructionView({
     >
       <h2
         id={headingId}
-        className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px] mb-2"
+        className="text-soft text-label font-semibold mb-2"
       >
-        disassembly
+        Disassembly
       </h2>
       {windowed && (
         <p
@@ -118,8 +118,8 @@ export function InstructionView({
                 aria-current={isCurrent ? "true" : undefined}
                 className={
                   isCurrent
-                    ? `text-[var(--amber)]${running ? " anim-run-breathe" : ""}`
-                    : "hover:bg-[var(--bg-sunken)]"
+                    ? `text-[var(--amber)]`
+                    : "hover:bg-hover"
                 }
                 // Current instruction is execution state, so its highlight reads
                 // amber; color-mix keeps the tint theme-following across themes.

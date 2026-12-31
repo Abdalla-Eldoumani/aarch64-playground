@@ -32,7 +32,7 @@ export function StackDiagram({
       <StackColumn>
         {frames.map((frame) => (
           <div key={frame.title} className="flex flex-col gap-1.5">
-            <h3 className="text-[12px] uppercase tracking-wider text-[var(--text-secondary)]">
+            <h3 className="text-label font-semibold text-soft">
               {frame.title}
             </h3>
             <ul aria-label={frame.title}>

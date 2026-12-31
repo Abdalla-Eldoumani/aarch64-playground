@@ -3,79 +3,58 @@
 @tailwind utilities;
 
 /* =============================================================================
-   Design tokens. Every colour, per theme, comes from lib/theme/tokens.ts: the
-   Tailwind config writes those blocks into the base layer above, so no colour
-   value is written in this file. Amber is the machine acting, cyan is you
-   acting. What follows is theme-independent.
+   Colours come from lib/theme/tokens.ts, through the Tailwind config, which
+   also names the faces and the sizes: no colour is written in this file.
 ============================================================================= */
-
-/* Viewport-safe insets and the panel font scale are the same in every theme. */
 :root {
   --safe-bottom:    env(safe-area-inset-bottom, 0px);
   --safe-top:       env(safe-area-inset-top, 0px);
   --safe-left:      env(safe-area-inset-left, 0px);
   --safe-right:     env(safe-area-inset-right, 0px);
   --font-scale:     1;
-}
 
-/* =============================================================================
-   TYPE. next/font sets --font-sans, --font-mono and --font-serif on <html>
-   (layout.tsx). They are not redeclared here, which would shadow next/font.
-============================================================================= */
-:root {
-  --type-display:  700 64px/1.03  var(--font-sans);   /* tracking -0.03em  */
-  --type-h1:       700 40px/1.10  var(--font-sans);   /* tracking -0.02em  */
-  --type-h1-serif: 600 40px/1.15  var(--font-serif);  /* reading surfaces  */
-  --type-h2:       600 26px/1.20  var(--font-sans);   /* tracking -0.01em  */
-  --type-h3:       600 19px/1.30  var(--font-sans);
-  --type-lead:     400 19px/1.60  var(--font-serif);  /* editorial lead only */
-  --type-body:     400 15px/1.75  var(--font-sans);
-  --type-small:    400 13px/1.50  var(--font-sans);
-  --type-code:     400 14px/1.50  var(--font-mono);   /* editor: 14/21px    */
-  --type-label:    500 12px/1.40  var(--font-mono);   /* .14em, uppercase   */
-  --type-kicker:   600 12px/1.40  var(--font-mono);   /* .18em, uppercase   */
-  --type-docrule:  400 12px/1.40  var(--font-mono);   /* .08em, uppercase   */
-}
+  /* The height of one line of a program, and so of the ruling under it. */
+  --row: 20px;
 
-/* =============================================================================
-   SPACE · RADII · ELEVATION · MOTION
-   Each .anim-* class takes its duration from these tokens.
-============================================================================= */
-:root {
-  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
-  --space-6: 24px; --space-8: 32px; --space-12: 48px; --space-16: 64px;
+  /* The sizes a phone sets smaller. */
+  --size-wordmark: 18px;
+  --size-title:  34px;
+  --size-lesson: 36px;
+  --size-prose:  18px;
+  --rise-prose:  29px;
 
-  /* Corner doctrine: machine-facing chrome (toolbars, tabs, panels, rows,
-     chips) is square, and Tailwind's rounded scale resolves to these tokens so
-     the rule holds everywhere. Text inputs, primary buttons, cards and dialogs
-     keep a soft edge. */
-  --radius-control: 0px;
-  --radius-action:  4px;
+  --radius-control: 6px;
+  --radius-action:  7px;
   --radius-card:    8px;
   --radius-modal:   10px;
 
-  --ring: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--focus);
+  /* Focus, where a part cannot take the outline below. */
+  --ring: 0 0 0 2px var(--paper), 0 0 0 4.5px var(--pen);
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-ui: 160ms;
-  --reg-flash-in: 120ms;
-  --reg-flash-out: 480ms;
-  --step-pop: 160ms;
-  --run-breathe: 2000ms;
-  --cursor-blink: 1000ms;
-  --error-shake: 200ms;
-  --modal-rise: 160ms;
-  --decode-latch: 120ms;
+  /* The marker sliding to its line, and a small sheet lifting under the pointer. */
+  --motion-band: 90ms;
+  --motion-tilt: 160ms;
+}
+@media (min-width: 768px) {
+  :root {
+    --size-wordmark: 20px;
+    --size-title:  46px;
+    --size-lesson: 50px;
+    --size-prose:  19px;
+    --rise-prose:  31px;
+  }
+}
 
-  /* The shared motion scale: things arrive on the ease-out and leave on the
-     quicker ease-in, and a leave takes the short step so it never holds up
-     the next action. Nothing runs longer than 300ms. */
-  --motion-short: 120ms;
-  --motion-base: 180ms;
-  --motion-long: 240ms;
-  --ease-arrive: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --ease-leave: cubic-bezier(0.4, 0, 1, 1);
-  --stagger-step: 16ms;
+/* Type of the look before this one, for the pages that still ask for it. */
+:root {
+  --type-h2:    400 30px/1.15 var(--font-book);
+  --type-h3:    600 19px/1.30 var(--font-controls);
+  --type-lead:  400 19px/1.50 var(--font-controls);
+  --type-body:  400 15px/1.50 var(--font-controls);
+  --type-small: 400 13.5px/20px var(--font-controls);
+  --type-label: 500 13.5px/20px var(--font-controls);
 }
 
 html {
@@ -83,266 +62,362 @@ html {
   font-size: 16px;
 }
 
-/* Text selection carries the interaction pole, translucent so marks under it show. */
 ::selection {
-  background: var(--selection);
-  color: var(--text-primary);
+  background: var(--sel);
+  color: var(--ink);
 }
 
-/* Preflight's fixed grey placeholder falls to 2.5:1 on the light themes. In
+/* Preflight's fixed grey placeholder falls to 2.5:1 on the light papers. In
    the base layer this comes after preflight, so it wins while a component's
    own placeholder: class still overrides it. */
 @layer base {
   input::placeholder,
   textarea::placeholder {
-    color: var(--text-tertiary);
+    color: var(--soft);
   }
 }
 
 body {
-  background: var(--bg-base);
-  color: var(--text-primary);
-  /* `--font-mono` is supplied by `next/font` in layout.tsx; the cascade
-     below keeps the page on JetBrains Mono if the variable is missing
-     (server-rendered HTML before CSS loads). */
-  font-family: var(--font-mono), "JetBrains Mono", "Fira Code", "Consolas", monospace;
+  background: var(--desk);
+  color: var(--ink);
 }
 
-/* Editorial-chrome typography. The serif lands on reading-surface titles and
-   empty-state heads; the sans owns labels, buttons, controls, and dropdowns
-   so the chrome reads quietly while the mono code stays loud. */
+/* The book face has one weight. Asked for a bolder one, the browser smears it. */
+.font-book,
 .font-serif {
-  font-family: var(--font-serif), "Source Serif 4", "Iowan Old Style", Georgia, serif;
-  letter-spacing: -0.005em;
+  font-synthesis-weight: none;
 }
-.font-sans {
-  font-family: var(--font-sans), "IBM Plex Sans", "Helvetica Neue", system-ui, sans-serif;
-}
-.font-mono {
-  font-family: var(--font-mono), "JetBrains Mono", "Fira Code", "Consolas", monospace;
+
+/* Paper's ruling: three rows on and three off, a line under every row, or the
+   lines crossed. A theme has one of the three, the others being clear or the
+   paper's own colour, so one rule draws them all at any --row. */
+.ruled {
+  background-color: var(--paper);
+  background-image:
+    repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--rule) calc(var(--row) - 1px) var(--row)),
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--row) - 1px), var(--rule-across) calc(var(--row) - 1px) var(--row)),
+    repeating-linear-gradient(var(--bar) 0 calc(var(--row) * 3), var(--paper) calc(var(--row) * 3) calc(var(--row) * 6));
 }
 
 /* =============================================================================
-   BLUEPRINT PAPER
-   A faint grid for the reading pages, never the playground, where the debugger
-   stays flat. High-contrast turns it off through a transparent --grid-line.
+   THE PARTS
+   What each control looks like in each of its states, written here once;
+   components/ui puts these classes on the right elements, and a link that
+   looks like a button takes them itself. In the components layer, so a utility
+   on the element still wins. Focus is the outline at the end of this file.
 ============================================================================= */
-.paper {
-  background-color: var(--bg-base);
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 24px 24px;
+@layer components {
+  /* What is read or written lies on a sheet. `page` is the sheet a whole page is. */
+  .sheet {
+    border-radius: var(--radius-card);
+    background: var(--paper);
+    box-shadow: var(--lift);
+  }
+  .page {
+    margin: 0 8px;
+    padding: 20px 16px 30px;
+  }
+
+  /* What opens over the page. A dialog has the dark behind it, so no shadow. */
+  .menu,
+  .dialog {
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-modal);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .menu {
+    box-shadow: var(--lift);
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--shade);
+  }
+
+  /* A button on the desk. */
+  .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-action);
+    background: var(--paper);
+    color: var(--ink);
+    font: 600 14.5px/20px var(--font-controls), system-ui, sans-serif;
+    box-shadow: var(--thick);
+  }
+  .button:hover {
+    border-color: var(--ink);
+    background: var(--hover);
+  }
+  .button:active {
+    transform: translateY(1px);
+    box-shadow: none;
+  }
+  /* The display above would win over the attribute. */
+  .button[hidden] {
+    display: none;
+  }
+  /* The one thing to press here: the marker says so. */
+  .button-main {
+    padding: 0 16px;
+    border-color: var(--hi-edge);
+    background: var(--hi);
+    color: var(--hi-ink);
+  }
+  .button-main:hover {
+    border-color: var(--hi-edge);
+    background: var(--hi-hover);
+  }
+  .button-large {
+    min-height: 48px;
+    padding: 0 24px;
+    border-radius: var(--radius-card);
+    font-size: 17px;
+    box-shadow: var(--thick-large);
+  }
+  .button-large:active {
+    transform: translateY(2px);
+  }
+  /* In a row of tools, and on paper, where nothing has a thickness. */
+  .button-quiet,
+  .button-paper,
+  .button-filled {
+    min-height: 34px;
+    border-radius: var(--radius-control);
+    box-shadow: none;
+  }
+  .button-quiet {
+    border-color: transparent;
+    background: none;
+    font-weight: 500;
+  }
+  .button-quiet:hover {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  .button-paper {
+    border-color: var(--line);
+  }
+  .button-filled {
+    border-color: var(--btn);
+    background: var(--btn);
+    color: var(--btn-ink);
+  }
+  .button-filled:hover {
+    border-color: var(--btn-hover);
+    background: var(--btn-hover);
+  }
+  /* Off is a shape, a dashed edge and no fill, and not only a colour. */
+  .button:disabled,
+  .button[aria-disabled="true"] {
+    transform: none;
+    border: 1px dashed var(--soft);
+    background: none;
+    color: var(--soft);
+    box-shadow: none;
+    cursor: default;
+  }
+  /* A key's name inside a button. CSS writes it from data-keys: as text, even
+     aria-hidden, "assemble F6" would not match the name "assemble". */
+  .keys::after {
+    content: attr(data-keys);
+    color: var(--soft);
+    font: 500 12px/1 var(--font-controls), system-ui, sans-serif;
+  }
+  .button-main .keys::after,
+  .button-filled .keys::after {
+    color: inherit;
+  }
+
+  .field {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1.5px solid var(--soft);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 16px/20px var(--font-controls), system-ui, sans-serif;
+  }
+  .field-code {
+    font: 400 14.5px/20px var(--font-listing), ui-monospace, Consolas, monospace;
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--pencil);
+  }
+  .field:disabled {
+    border-style: dashed;
+    color: var(--soft);
+  }
+
+  /* One of a few: the pressed button is filled. */
+  .segmented {
+    display: inline-flex;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+  }
+  .segmented > button {
+    min-height: 27px;
+    padding: 0 9px;
+    color: var(--soft);
+    font: 500 13px/1.2 var(--font-controls), system-ui, sans-serif;
+  }
+  .segmented > button + button {
+    border-left: 1px solid var(--line);
+  }
+  .segmented > button:hover {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .segmented > button[aria-pressed="true"] {
+    background: var(--btn);
+    color: var(--btn-ink);
+  }
+  .segmented > button:disabled {
+    background: none;
+    color: var(--soft);
+    text-decoration: line-through;
+  }
+  /* Inside, since the group's corners cut what is outside. */
+  .segmented > button:focus-visible {
+    outline-offset: -2.5px;
+  }
+  .segmented-large > button {
+    min-height: 36px;
+    padding: 0 13px;
+    font-size: 14px;
+  }
+
+  .tab {
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 4px;
+    color: var(--soft);
+    font: 500 14px/20px var(--font-controls), system-ui, sans-serif;
+  }
+  .tab:hover {
+    color: var(--ink);
+  }
+  .tab[aria-selected="true"] {
+    background: var(--hover);
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* A link in a sentence. */
+  .link {
+    border-radius: 2px;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--soft);
+    text-underline-offset: 4px;
+  }
+  .link:hover {
+    text-decoration-color: var(--ink);
+    text-decoration-thickness: 1.5px;
+  }
+
+  /* An aside in the text. It opens with its own first word in bold. */
+  .note {
+    padding: 10px 16px;
+    border-radius: var(--radius-control);
+    background: var(--hover);
+    font: 400 17px/27px var(--font-controls), system-ui, sans-serif;
+  }
+  .note > b:first-child {
+    margin-right: 8px;
+  }
+  /* A lesson's aside comes as paragraphs: the first runs on from that word. */
+  .note > b:first-child + div,
+  .note > b:first-child + p,
+  .note > b:first-child + div > p:first-child {
+    display: inline;
+  }
+
+  @media (min-width: 768px) {
+    .page {
+      margin: 0 14px;
+      padding: 30px 38px 44px;
+    }
+  }
 }
 
-/* Motion. Each animation is opt-in via a class so existing layout is
-   untouched, and every class runs only under no-preference (the block
-   below), so a reader who asks for less motion sees a static page. */
-@keyframes step-pop {
-  0%   { transform: scale(1); }
-  35%  { transform: scale(1.15); }
-  100% { transform: scale(1); }
+/* 44px is the least a fingertip hits reliably. Out of the layer and doubled,
+   so the smaller height a part takes under a mouse never reaches a finger. */
+@media (pointer: coarse) {
+  .button.button,
+  .field.field,
+  .segmented.segmented > button,
+  .tab.tab {
+    min-height: 44px;
+  }
+  .button.button,
+  .segmented.segmented > button,
+  .tab.tab {
+    min-width: 44px;
+  }
 }
 
-/* The four machine animations draw on a ::before layer and animate only
-   transform and opacity: box-shadow and border-color keyframes repaint, and 31
-   register rows flashing on every step put that work on the main thread. The
-   layer rests at scaleX(0), so where no animation runs nothing is drawn and the
-   row's static bar is the only cue. */
-.anim-reg-flash,
-.anim-boot-flash,
-.anim-run-breathe,
-.anim-decode-latch {
-  position: relative;
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--btn);
+  }
+  @media (pointer: coarse) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      width: 20px;
+      height: 20px;
+    }
+  }
 }
 
-.anim-reg-flash::before,
-.anim-boot-flash::before,
-.anim-run-breathe::before {
+/* A program's comments are written by hand. Monaco knows no face for a token,
+   only italic, which no other token uses. Both faces share one width. */
+.monaco-editor .mtki {
+  font-family: var(--font-pen), ui-monospace, Consolas, monospace;
+  font-style: normal;
+}
+
+/* The marker under the page you are on. */
+.here {
+  isolation: isolate;
+}
+.here::after {
   content: "";
   position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 6px;
-  background: var(--amber);
-  transform-origin: left center;
-  transform: scaleX(0);
-  pointer-events: none;
+  inset: auto 9px 9px;
+  z-index: -1;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--hi);
+  transform: skewX(-14deg);
 }
 
-/* 0.3333 is 2px / 6px: the strike lands exactly on the static 2px bar the
-   changed row already carries, so the pair reads as one motion rather than as
-   a 6px bar retracting past a separate 2px one. */
-@keyframes reg-strike {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0.3333); }
+.sheet-sample {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 3px;
+  outline: 1px solid color-mix(in srgb, var(--ink) 34%, transparent);
 }
-/* The landing boot flash reuses the strike but releases the bar at the
-   end: the bar lands, holds, then fades, row by row. The release is opacity. */
-@keyframes boot-strike {
-  0%   { transform: scaleX(1);      opacity: 1; }
-  70%  { transform: scaleX(0.3333); opacity: 1; }
-  100% { transform: scaleX(0.3333); opacity: 0; }
-}
-
-/* Program-counter breathing while the program runs: a subtle amber edge-bar that
-   pulses on the current instruction row so "the machine is acting" reads at a
-   glance. Amber-driven so it follows the theme (never a hardcoded color).
-   Under prefers-reduced-motion the row is static and the amber current-row
-   highlight is the only cue. 0.5 is 3px / 6px. */
-@keyframes run-breathe-pulse {
-  0%, 100% { transform: scaleX(0.5); opacity: 0.4; }
-  50%      { transform: scaleX(0.5); opacity: 1; }
-}
-
-/* Block-cursor blink: the brand block cursor (amber = the machine acting) pulses
-   on the first-run hero. A near-instant jump at the midpoint gives a hard on/off
-   blink. Under prefers-reduced-motion the cursor holds solid. */
-@keyframes cursor-blink {
-  0%, 50%      { opacity: 1; }
-  50.01%, 100% { opacity: 0; }
-}
-
-/* Modal entrance: a small fade and ~8px rise over the --modal-rise token so a
-   dialog (command palette, share, shortcuts) settles in rather than snapping.
-   Under prefers-reduced-motion the modal appears instantly. */
-@keyframes modal-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* Panel entrance: a quieter cousin of modal-rise for in-page section swaps
-   (the reference tabs). 4px, one UI beat, and no opacity start from zero,
-   so the content is readable mid-animation. Static under
-   prefers-reduced-motion. */
-@keyframes panel-in {
-  from { opacity: 0.4; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* Error shake: a decaying ~200ms horizontal shake on the assemble-error line.
-   One shot per new error; under prefers-reduced-motion the class animates
-   nothing and the danger-colored alert text alone carries the state. */
-@keyframes error-shake {
-  0%, 100% { transform: translateX(0); }
-  20%      { transform: translateX(-3px); }
-  45%      { transform: translateX(3px); }
-  70%      { transform: translateX(-2px); }
-  85%      { transform: translateX(1px); }
-}
-
-/* Decode-strip re-latch: the field boxes flash amber on each step. The amber
-   is an overlay ring that fades, because animating border-color repaints.
-   inset: 0 keeps the ring inside the border box; a negative inset would add a
-   pixel of scrollable overflow to the field row. */
-.anim-decode-latch::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--amber);
-  opacity: 0;
-  pointer-events: none;
-}
-
-@keyframes decode-latch-fade {
-  from { opacity: 1; }
-  to   { opacity: 0; }
-}
-
-/* Every .anim-* class below is applied only here, so each one is static under
-   prefers-reduced-motion. */
+/* A small sheet in the theme picker lifts under the pointer. */
 @media (prefers-reduced-motion: no-preference) {
-  .anim-step-pop {
-    animation: step-pop var(--step-pop) var(--ease) 1;
+  .sheet-sample {
+    transition: transform var(--motion-tilt) ease-out;
   }
-  .anim-cursor-blink {
-    /* It blinks for as long as the page is open, with no control to stop
-       it, so a reader who asks for less motion gets a solid caret. */
-    animation: cursor-blink var(--cursor-blink) infinite;
-  }
-  .anim-reg-flash::before {
-    /* ~120ms in (peak at 20% of the 600ms total) then ~480ms out, timed from
-       the register-flash motion tokens. */
-    animation: reg-strike calc(var(--reg-flash-in) + var(--reg-flash-out)) var(--ease) 1;
-  }
-  .boot-flash-armed .anim-boot-flash::before {
-    /* Staggered by --boot-delay so the landing rows light top to bottom. The
-       armed class arrives after mount, so the stagger starts after hydration,
-       not on first paint; `backwards` holds the first frame through the delay. */
-    animation: boot-strike calc(var(--reg-flash-in) + var(--reg-flash-out)) var(--ease) 1;
-    animation-delay: var(--boot-delay, 0ms);
-    animation-fill-mode: backwards;
-  }
-  .anim-panel-in {
-    animation: panel-in var(--dur-ui) var(--ease) 1;
-  }
-  .anim-error-shake {
-    animation: error-shake var(--error-shake) var(--ease) 1;
-  }
-  .anim-run-breathe::before {
-    /* ~2s amber pulse on the running program-counter row, looping until the run
-       stops. Outside this block (reduced motion) the layer stays at scaleX(0)
-       and nothing is drawn. */
-    animation: run-breathe-pulse var(--run-breathe) var(--ease) infinite;
-  }
-  .anim-modal-rise {
-    /* modal fade + ~8px rise over the --modal-rise token. Outside this block
-       (reduced motion) the class has no animation, so the modal is static. */
-    animation: modal-rise var(--modal-rise) var(--ease) 1;
-  }
-  .anim-decode-latch::before {
-    /* Field boxes settle from amber to the hairline over --decode-latch.
-       Outside this block (reduced motion) the ring stays at opacity 0 and the
-       fields swap instantly. */
-    animation: decode-latch-fade var(--decode-latch) var(--ease) 1;
-  }
-}
-
-/* The site bar's theme row (ThemeControl). Closed it is invisible; open it
-   grows out of its button, which sits at its right edge. The transitions live
-   in the block below, so under reduced motion it opens and closes in place. */
-.theme-strip {
-  transform-origin: right center;
-}
-.theme-strip[data-open="false"] {
-  opacity: 0;
-  visibility: hidden;
-  transform: translateX(8px) scale(0.96);
-}
-.theme-strip[data-open="false"] .theme-swatch {
-  opacity: 0;
-  transform: translateX(6px);
-}
-@media (prefers-reduced-motion: no-preference) {
-  /* Leaving: one short fade, no stagger, and visibility drops once it ends. */
-  .theme-strip {
-    transition:
-      opacity var(--motion-short) var(--ease-leave),
-      transform var(--motion-short) var(--ease-leave),
-      visibility 0s linear var(--motion-short);
-  }
-  .theme-strip[data-open="true"] {
-    transition:
-      opacity var(--motion-base) var(--ease-arrive),
-      transform var(--motion-base) var(--ease-arrive),
-      visibility 0s;
-  }
-  .theme-strip .theme-swatch {
-    transition:
-      opacity var(--motion-short) var(--ease-leave),
-      transform var(--motion-short) var(--ease-leave),
-      background-color var(--dur-ui) var(--ease);
-  }
-  /* Arriving swatches follow the row out, one stagger step apart (--i is the
-     distance from the button). The colour fade is the hover. */
-  .theme-strip[data-open="true"] .theme-swatch {
-    transition:
-      opacity var(--motion-short) var(--ease-arrive) calc(var(--i, 0) * var(--stagger-step)),
-      transform var(--motion-short) var(--ease-arrive) calc(var(--i, 0) * var(--stagger-step)),
-      background-color var(--dur-ui) var(--ease);
-  }
-  .theme-marker {
-    transition: transform var(--motion-base) var(--ease-arrive);
+  :hover > .sheet-sample {
+    transform: rotate(-1.6deg) translateY(-3px);
   }
 }
 
@@ -373,40 +448,32 @@ body {
 }
 .skip-link:focus {
   position: fixed;
-  top: var(--space-2);
-  left: var(--space-2);
+  top: 8px;
+  left: 8px;
   z-index: 100;
   display: inline-flex;
   align-items: center;
   width: auto;
   height: auto;
   min-height: 44px;
-  padding: 0 var(--space-4);
+  padding: 0 16px;
   margin: 0;
   overflow: visible;
   clip: auto;
   border-radius: var(--radius-control);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-family: var(--font-mono), "JetBrains Mono", "Fira Code", "Consolas", monospace;
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
   text-decoration: none;
-  box-shadow: var(--ring);
 }
 
 /* The toggle of a folded section (a lesson's answers, the tag filter): a
-   44px row with the ring on keyboard focus. Here rather than as utilities
-   because each copy of the class string ships in a page's script. The
-   transparent outline still shows in forced-colors mode. */
+   44px row. Here rather than as utilities because each copy of the class
+   string ships in a page's script. */
 .fold-summary {
   cursor: pointer;
+  font-weight: 600;
   line-height: 44px;
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-}
-.fold-summary:focus-visible {
-  box-shadow: var(--ring);
 }
 
 /* Panel content inherits `--font-scale`; opt-in classes use it. */
@@ -511,11 +578,11 @@ body:has(> .playground-shell) {
 }
 .embed-area-editor {
   grid-area: editor;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .embed-area-registers {
   grid-area: registers;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .embed-area-console {
   grid-area: console;
@@ -543,7 +610,7 @@ body:has(> .playground-shell) {
   /* The 56rem band sets the side-by-side borders; this band stacks again, so
      it has to put the base rule's seam back. */
   .embed-area-registers {
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
     border-right: 0;
   }
 }
@@ -555,11 +622,11 @@ body:has(> .playground-shell) {
   }
   .embed-area-editor {
     border-bottom: 0;
-    border-right: 1px solid var(--border);
+    border-right: 1px solid var(--line);
   }
   .embed-area-registers {
     border-right: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
   }
 }
 /* One pane at a time on a phone or touch screen, where the stacked console was
@@ -638,40 +705,37 @@ body:has(> .playground-shell) {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg-sunken);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--tear);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+  background: var(--soft);
 }
 
-/* High-contrast keeps the thumb at full white so the scroll position reads
-   at AAA against the near-black track. */
-[data-theme="high-contrast"] ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-}
-
-/* A control that draws no focus of its own (a range slider, a plain field, a
-   file tab) showed the browser's ring instead of the cyan one. This gives it
-   the same 2px cyan band at the same 2px gap. Zero specificity, so any
-   component's own focus rule still wins. */
+/* Focus is the pen's. Zero specificity, so a part's own focus rule still wins. */
 :where(a, button, input, select, textarea, summary, [tabindex]):where(:focus-visible) {
-  outline: 2px solid var(--focus);
+  outline: 2.5px solid var(--pen);
   outline-offset: 2px;
 }
 
-/* Forced colors (Windows High Contrast). The focus ring everywhere else is
-   a box-shadow, which forced-colors mode strips, so focus would be
-   invisible; a real outline in the system Highlight color survives. */
+/* Forced colors (Windows High Contrast): a focus ring drawn as a shadow, a
+   ruling and the marker's fill are all taken away there. */
 @media (forced-colors: active) {
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid Highlight;
+    outline: 2.5px solid Highlight;
     outline-offset: 2px;
+  }
+  .ruled {
+    background-image: none;
+  }
+  .here::after {
+    background: Highlight;
+    forced-color-adjust: none;
   }
 }
 

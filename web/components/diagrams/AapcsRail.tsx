@@ -74,8 +74,8 @@ export function AapcsRail({
       aria-label="aapcs64 register file rail"
       className={`flex w-full flex-col gap-2 ${className}`}
     >
-      <h2 className="font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
-        register file · aapcs64
+      <h2 className="text-label font-semibold text-soft">
+        Register file AAPCS64
       </h2>
       <ul className="flex flex-col gap-2">
         {ROWS.map((row) => (
@@ -95,7 +95,7 @@ export function AapcsRail({
               )}
             </span>
             <span
-              className={`min-w-0 text-right font-mono text-[12px] uppercase leading-tight tracking-[0.06em] ${TINT[row.tint].note}`}
+              className={`min-w-0 text-right text-label font-semibold leading-tight ${TINT[row.tint].note}`}
             >
               {row.note}
             </span>

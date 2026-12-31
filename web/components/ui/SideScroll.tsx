@@ -9,9 +9,8 @@ export interface SideScrollProps {
   className?: string;
   /** Classes for the scroller itself, which always scrolls sideways. */
   scrollerClassName: string;
-  /** The fade's right corners and colour, matched to the scroller's radius and
-   *  background so it sits inside the border. */
-  fadeClassName: string;
+  /** The fade's right corners, where the scroller has round ones. */
+  fadeClassName?: string;
   children: ReactNode;
 }
 
@@ -21,7 +20,7 @@ export interface SideScrollProps {
  * swipe, so the fade is the only sign there is more. Code boxes (ScrollingPre)
  * and an encoding's bit-field row both draw through it, so the cue is one.
  */
-export function SideScroll({ as, className = "", scrollerClassName, fadeClassName, children }: SideScrollProps) {
+export function SideScroll({ as, className = "", scrollerClassName, fadeClassName = "", children }: SideScrollProps) {
   const scrollerRef = useRef<HTMLElement>(null);
   const [moreRight, setMoreRight] = useState(false);
   const measure = useCallback(() => {
@@ -53,7 +52,7 @@ export function SideScroll({ as, className = "", scrollerClassName, fadeClassNam
       {moreRight && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-y-px right-px w-8 bg-gradient-to-l to-transparent ${fadeClassName}`}
+          className={`pointer-events-none absolute inset-y-px right-px w-8 bg-fade ${fadeClassName}`}
         />
       )}
     </div>

@@ -173,8 +173,8 @@ export function MemoryPanel({
       style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
     >
       <div className="flex items-center flex-wrap gap-2 mb-2">
-        <label htmlFor="memory-base-addr" className="text-[var(--text-secondary)] text-[12px] uppercase tracking-wider">
-          address
+        <label htmlFor="memory-base-addr" className="text-soft text-label font-semibold">
+          Address
         </label>
         <input
           id="memory-base-addr"

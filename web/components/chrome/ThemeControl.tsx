@@ -6,13 +6,13 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type KeyboardEvent,
 } from "react";
 import { useTheme, type Theme } from "@/lib/hooks/use-theme";
 import { THEMES } from "@/lib/theme/themes";
+import { SheetSample } from "@/components/ui/SheetSample";
 
-// The server cannot see the stored or OS theme, so its HTML checks no swatch
+// The server cannot see the stored or OS theme, so its HTML checks no sheet
 // and names no theme rather than a guess that the page's own colours may
 // contradict until hydration.
 function subscribe(): () => void {
@@ -25,36 +25,20 @@ function hydratedOnServer(): boolean {
   return false;
 }
 
-// A theme's page, machine and interaction colours. Without `themeId` it paints
-// the page's own theme, which the pre-paint script set before hydration.
-function Swatch({ themeId }: { themeId?: string }) {
-  return (
-    // The edge is the page's own ink, so a swatch close to the page colour
-    // still shows.
-    <span aria-hidden="true" className="flex rounded-[2px] border border-[var(--text-tertiary)]">
-      <span data-theme={themeId} className="flex h-3.5 w-3.5 items-end gap-px bg-[var(--bg-base)] p-0.5">
-        <span className="h-1.5 w-1 bg-[var(--amber)]" />
-        <span className="h-1 w-1 bg-[var(--cyan)]" />
-      </span>
-    </span>
-  );
-}
-
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+
+const sentence = (name: string) => name[0].toUpperCase() + name.slice(1);
 
 /**
  * The themes as one radiogroup (WAI-ARIA radio pattern: one tab stop, every
  * arrow steps through the themes in order, wrapping, across rows too; Home
- * and End jump to the ends). The frame on the checked swatch is a shape, not
- * only a colour, and slides to the new one. The cells sit flush so the frame
- * moves in whole cells at any cell size, the 44px touch minimum included.
+ * and End jump to the ends), two rows of small sheets. The frame around the
+ * checked one is a shape, not only a colour.
  */
 function ThemeRadios({
   theme,
   setTheme,
   hydrated,
-  cell,
-  columns = THEMES.length,
   className,
   id,
   open,
@@ -62,16 +46,14 @@ function ThemeRadios({
   theme: Theme;
   setTheme: (next: Theme) => void;
   hydrated: boolean;
-  cell: string;
-  /** Swatches per row; the phone menus split the themes over two rows. */
-  columns?: number;
   className: string;
   id?: string;
-  /** Set only for the site bar's row, which opens and closes. */
+  /** Set only for the site bar's picker, which opens and closes. */
   open?: boolean;
 }) {
-  const stagger = open !== undefined;
   const at = THEMES.findIndex((t) => t.id === theme);
+  // From a tablet up the site bar's picker has the room to say which sheet each one is.
+  const bar = open !== undefined;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const last = THEMES.length - 1;
@@ -95,53 +77,47 @@ function ThemeRadios({
       role="radiogroup"
       aria-label="theme"
       data-open={open}
-      // Closed, the row is out of the tab order and the accessibility tree
-      // while its fade finishes.
       inert={open === false}
       onKeyDown={onKeyDown}
-      style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}
-      className={`relative grid p-1 ${className}`}
+      className={`grid grid-cols-5 gap-1 ${bar ? "md:grid-cols-[repeat(5,auto)]" : ""} ${className}`}
     >
-      {THEMES.map(({ id: themeId, name }, index) => {
-        const checked = hydrated && themeId === theme;
-        return (
-          <button
-            key={themeId}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            aria-label={name}
-            title={name}
-            // Before hydration nothing is checked, so the first swatch holds
-            // the group's one tab stop.
-            tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
-            onClick={() => setTheme(themeId)}
-            // Swatches arrive from the button outward, the nearest first.
-            style={stagger ? ({ "--i": THEMES.length - 1 - index } as CSSProperties) : undefined}
-            className={`theme-swatch ${cell} inline-flex shrink-0 items-center justify-center transition-colors hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:[box-shadow:var(--ring)] focus-visible:z-10`}
-          >
-            <Swatch themeId={themeId} />
-          </button>
-        );
-      })}
-      {hydrated ? (
-        <span
-          aria-hidden="true"
-          className={`theme-marker ${cell} pointer-events-none absolute left-1 top-1 border-2 border-[var(--cyan)]`}
-          style={{ transform: `translate(${(at % columns) * 100}%, ${Math.floor(at / columns) * 100}%)` }}
-        />
-      ) : null}
+      {/* Closed, there is nothing to draw: ten sheets on every page of the
+          site, for the few times the picker opens. */}
+      {open === false
+        ? null
+        : THEMES.map(({ id: themeId, name, sheet }, index) => {
+            const checked = hydrated && themeId === theme;
+            return (
+              <button
+                key={themeId}
+                type="button"
+                role="radio"
+                aria-checked={checked}
+                aria-label={name}
+                // Before hydration nothing is checked, so the first sheet holds
+                // the group's one tab stop.
+                tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
+                onClick={() => setTheme(themeId)}
+                className={`flex flex-col items-center rounded-[8px] px-1 py-[7px] text-center text-ink hover:bg-hover ${bar ? "md:items-start md:whitespace-nowrap md:px-3 md:py-2.5 md:text-left" : ""} ${
+                  checked ? "bg-hover outline outline-2 -outline-offset-2 outline-ink" : ""
+                }`}
+              >
+                <SheetSample theme={themeId} className="h-[52px] w-11 [--row:7px]" />
+                <span className={`mt-2 text-value font-semibold ${bar ? "md:text-button" : ""}`}>{sentence(name)}</span>
+                {bar ? <span className="hidden text-value text-soft md:block">{sheet}</span> : null}
+              </button>
+            );
+          })}
     </div>
   );
 }
 
 /**
  * Drives the shared useTheme hook, so there is no second theme store.
- * `comfortable` (the phone menus) shows the 44px swatches in two rows, ten
- * in one being wider than a phone.
+ * `comfortable` (the phone menus) shows the ten sheets where it stands.
  * `compact` (the site bar) is one button showing the page's theme that opens
- * the same row sideways, over the nav links, so nothing in the bar moves.
- * Choosing keeps the row open, so a reader can try several.
+ * them over the page, so nothing in the bar moves. Choosing keeps them open,
+ * so a reader can try several.
  */
 export function ThemeControl({
   size = "compact",
@@ -155,10 +131,10 @@ export function ThemeControl({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const stripId = useId();
+  const pickerId = useId();
 
-  // Opening hands focus to the checked swatch, so arrows work at once; a
-  // press anywhere else closes the row.
+  // Opening hands focus to the checked sheet, so arrows work at once; a press
+  // anywhere else closes the picker.
   useEffect(() => {
     if (!open) return;
     rootRef.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
@@ -170,29 +146,22 @@ export function ThemeControl({
   }, [open]);
 
   if (size === "comfortable") {
-    return (
-      <ThemeRadios
-        theme={theme}
-        setTheme={setTheme}
-        hydrated={hydrated}
-        cell="h-11 w-11"
-        columns={Math.ceil(THEMES.length / 2)}
-        className={`w-fit border border-[var(--border)] ${className}`}
-      />
-    );
+    return <ThemeRadios theme={theme} setTheme={setTheme} hydrated={hydrated} className={className} />;
   }
 
-  const name = THEMES.find((t) => t.id === theme)?.name;
+  const name = THEMES.find((t) => t.id === theme)?.name ?? "";
   return (
     <div
       ref={rootRef}
-      className={`relative inline-flex ${className}`}
+      // On a phone the picker is as wide as the page, so it hangs from the bar
+      // (which is relative) and not from this button.
+      className={`inline-flex md:relative ${className}`}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open) return;
         setOpen(false);
         buttonRef.current?.focus();
       }}
-      // Tab past either end closes the row. A null target is a press, which
+      // Tab past either end closes the picker. A null target is a press, which
       // the pointer listener handles; Safari does not focus a pressed button.
       onBlur={(e) => {
         const to = e.relatedTarget as Node | null;
@@ -203,27 +172,24 @@ export function ThemeControl({
         ref={buttonRef}
         type="button"
         aria-expanded={open}
-        aria-controls={stripId}
+        aria-controls={pickerId}
         aria-label={hydrated ? `theme: ${name}` : "theme"}
-        title={hydrated ? `theme: ${name}` : "theme"}
         onClick={() => setOpen((o) => !o)}
-        className="touch-target inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-[var(--radius-control)] border border-[var(--border)] transition-colors hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+        className="button button-quiet px-2.5 md:pl-2"
       >
-        <Swatch />
+        <SheetSample className="h-[26px] w-[22px] [--row:4px]" />
+        {/* The server cannot know the name, so its place is held. A phone has
+            the sheet alone. */}
+        <span className="hidden min-w-[2.5rem] text-left font-semibold md:inline">{hydrated ? sentence(name) : ""}</span>
       </button>
-      {/* The wrapper only centres the row on the button; it takes no presses,
-          so the closed row never blocks the links under it. */}
-      <div className="pointer-events-none absolute inset-y-0 right-full z-10 mr-1 flex items-center">
-        <ThemeRadios
-          id={stripId}
-          theme={theme}
-          setTheme={setTheme}
-          hydrated={hydrated}
-          cell="touch-target h-9 w-9"
-          open={open}
-          className="theme-strip pointer-events-auto border border-[var(--border-strong)] bg-[var(--bg-raised)] [box-shadow:var(--shadow-overlay)]"
-        />
-      </div>
+      <ThemeRadios
+        id={pickerId}
+        theme={theme}
+        setTheme={setTheme}
+        hydrated={hydrated}
+        open={open}
+        className={`menu absolute inset-x-2 top-[calc(50px+var(--safe-top))] z-40 p-2.5 md:absolute md:left-auto md:right-0 md:top-[calc(100%+7px)] md:w-[560px] ${open ? "" : "hidden"}`}
+      />
     </div>
   );
 }

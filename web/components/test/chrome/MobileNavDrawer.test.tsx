@@ -100,7 +100,7 @@ describe("MobileNavDrawer", () => {
       name: "source on github, 1204 stars",
     });
     // One anchor: the row text and the count share it.
-    expect(github.textContent).toBe("source on github1.2k");
+    expect(github.textContent).toBe("Source on GitHub1.2k");
   });
 
   it("carries the theme control the bar drops, inside an md:hidden root", () => {

@@ -45,10 +45,11 @@ const BRANCH_RE = /^b(?:\.?(?:eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)|\
 // line, a block comment that does not, a string (to the end of the line while
 // its closing quote is missing), a `#` immediate, a word (a local label is
 // `1:`, and a lane form ends in `[n]`, while a memory operand's `[` starts its
-// own token), then what stays plain: a character constant (it needs no closing
-// quote), a relocation (`:lo12:`), a number without `#`, blanks, punctuation.
+// own token), a number without `#`, unless it is a jump to a local label
+// (`1b`), then what stays plain: a character constant (it needs no closing
+// quote), a relocation (`:lo12:`), blanks, punctuation.
 const SCAN =
-  /(\/\/[^\n]*|;[^\n]*|\/\*.*?\*\/)|(\/\*[^\n]*)|("(?:[^"\\]|\\.)*"?)|(#-?(?:\d+(?:\.\d*)?e[-+]|\d)[\w.]*)|(\d+:|[a-z_.$][\w.$]*(?:\[\d+\])?:?)|'(?:[^'\\]|\\.)'?|:\w+:|\d[\w.$]*|\s+|\S/gi;
+  /(\/\/[^\n]*|;[^\n]*|\/\*.*?\*\/)|(\/\*[^\n]*)|("(?:[^"\\]|\\.)*"?)|(#-?(?:\d+(?:\.\d*)?e[-+]|\d)[\w.]*)|(\d+:|[a-z_.$][\w.$]*(?:\[\d+\])?:?)|((?!\d+[bf]\b)\d[\w.$]*)|'(?:[^'\\]|\\.)'?|:\w+:|\d[\w.$]*|\s+|\S/gi;
 
 const isInstruction = (word: string) => ARM64_MNEMONICS.has(word.toLowerCase()) || BRANCH_RE.test(word);
 
@@ -56,6 +57,7 @@ const isInstruction = (word: string) => ARM64_MNEMONICS.has(word.toLowerCase()) 
 function classifyWord(word: string, statement: string): TokenKind {
   if (word.endsWith(":")) return "label";
   if (REGISTER_RE.test(word)) return "register";
+  if (!statement && word === "define") return "keyword";
   // A dotted word is a directive, which reads as a keyword, unless it is a label
   // in an operand: any one after an instruction, and `.L3` after anything.
   const operand = isInstruction(statement) || (statement !== "" && word.startsWith(".L"));
@@ -74,14 +76,22 @@ export function tokenizeLine(line: string, commentIn?: string): { tokens: Token[
   // Until the statement has its first word, `#` opens a comment and not a number.
   let statement = commentIn ?? "";
   for (const match of source.matchAll(SCAN)) {
-    const [text, comment, openComment, str, num, word] = match;
+    const [text, comment, openComment, str, immediate, word, bare] = match;
     if (!statement && text[0] === "#") {
       tokens.push({ text: source.slice(match.index), kind: "comment" });
       break;
     }
     open = openComment;
     const kind =
-      comment || open ? "comment" : str ? "string" : num ? "number" : word ? classifyWord(word, statement) : "text";
+      comment || open
+        ? "comment"
+        : str
+          ? "string"
+          : immediate || bare
+            ? "number"
+            : word
+              ? classifyWord(word, statement)
+              : "text";
     tokens.push({ text, kind });
     if (!statement && kind !== "label" && kind !== "comment") statement = text.trim();
   }
@@ -98,13 +108,17 @@ export function tokenizeLines(lines: readonly string[], commentIn?: string): Tok
   });
 }
 
-/** Per-kind Tailwind classes; colors read the per-theme `--syntax-*` tokens. */
+/** What a token is drawn as: a directive and m4's define are the printer's words, as a label is. */
+export const drawnAs = ({ text, kind }: Token): TokenKind =>
+  kind === "keyword" && !isInstruction(text) ? "label" : kind;
+
+/** An instruction is bold, a label is in the printer's ink, a comment is handwritten, a number and a string have an ink each. */
 export const KIND_CLASS: Record<TokenKind, string> = {
-  keyword: "font-bold text-[var(--syntax-keyword)]",
-  register: "text-[var(--syntax-register)]",
-  number: "text-[var(--syntax-number)]",
-  string: "text-[var(--syntax-string)]",
-  comment: "italic text-[var(--syntax-comment)]",
-  label: "text-[var(--syntax-label)]",
+  keyword: "font-semibold text-ink",
+  register: "text-ink",
+  number: "text-code-number",
+  string: "text-code-string",
+  comment: "font-pen text-soft",
+  label: "font-semibold text-print",
   text: "",
 };

@@ -35,10 +35,10 @@ function HoverPrefetchLink({
 }
 
 /**
- * One nav with two variants, so there is no second bar to keep in sync. `slim`
- * is the playground's shorter bar, kept low so the debugger keeps its height.
- * `stars` is optional because only server-rendered mounts know it; null shows
- * the icon-only link, the same as a failed lookup.
+ * One bar for every page, on the desk. The playground's (`slim`) leaves out the
+ * link to the playground. `stars` is optional because only server-rendered
+ * mounts know it; null shows the link without a number, the same as a failed
+ * lookup.
  */
 export function SiteNav({
   variant,
@@ -54,35 +54,26 @@ export function SiteNav({
   return (
     <nav
       aria-label="primary"
-      // Opaque: nothing scrolls under this bar, and blurring the paper's
-      // faint grid behind it, which looks the same, held up the first frame
-      // of every reading page on a computer without a graphics card. The top
-      // padding is the notch's safe area, so no py-* belongs on this bar. The
-      // height adds that inset back, so the row under it keeps its full
-      // height and the menu toggle lines up with the drawer's close button.
-      className={`h-[calc(3.5rem+var(--safe-top))] w-full border-b border-[var(--border)] bg-[var(--bg-base)] pt-[var(--safe-top)] ${
-        full ? "md:h-[calc(4rem+var(--safe-top))]" : "md:h-[calc(3rem+var(--safe-top))]"
-      }`}
+      // Opaque: nothing scrolls under this bar, and a blur behind it held up
+      // the first frame of every reading page on a computer without a graphics
+      // card. The top padding is the notch's safe area, so no py-* belongs on
+      // this bar. The height adds that inset back, so the row under it keeps
+      // its full height and the menu toggle lines up with the menu's close
+      // button. Above the page, so the theme picker opens over a sheet.
+      className="relative z-30 h-[calc(50px+var(--safe-top))] w-full bg-desk pt-[var(--safe-top)] md:h-[calc(52px+var(--safe-top))]"
     >
-      <div className="mx-auto flex h-full w-full max-w-screen-xl items-center justify-between gap-3 px-4">
-        {/* The label yields under sm: the actions cluster plus the labeled mark
-            is wider than a 375px viewport, and the mark alone still brands the
-            bar. The footer keeps the full label at every width. */}
-        <Wordmark showLabel={full ? "sm-up" : false} />
+      <div className="flex h-full w-full items-center gap-0.5 pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] md:pl-5 md:pr-3.5">
+        <Wordmark className="mr-auto md:mr-3 lg:mr-[22px]" />
 
-        <ul className="hidden items-center gap-1 md:flex">
+        <ul className="mr-auto hidden items-center gap-0.5 self-stretch md:flex">
           {NAV_ROUTES.map((route) => {
             const active = isActiveRoute(pathname, route.href);
             return (
-              <li key={route.href}>
+              <li key={route.href} className="flex self-stretch">
                 <HoverPrefetchLink
                   href={route.href}
                   aria-current={active ? "page" : undefined}
-                  className={`inline-flex min-h-[44px] items-center px-3 font-sans text-[14px] transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
-                    active
-                      ? "text-[var(--cyan)] [box-shadow:inset_0_-2px_0_0_var(--cyan)]"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                  }`}
+                  className={`relative flex items-center px-[13px] text-body font-semibold text-ink hover:bg-desk-hover ${active ? "here" : ""}`}
                 >
                   {route.label}
                 </HoverPrefetchLink>
@@ -91,12 +82,16 @@ export function SiteNav({
           })}
         </ul>
 
-        <div className="flex items-center gap-1">
-          {/* The count rides inside the same anchor so there is one 44px target
-              that widens instead of a second control beside it. Tertiary text:
-              a star count is not execution state and not an action. The numeral
-              is aria-hidden because the label already reads it, spelled out and
-              pluralized. */}
+        <div className="flex items-center gap-0.5">
+          {full ? (
+            <Link href="/playground" className="button button-quiet hidden lg:inline-flex">
+              Open playground
+            </Link>
+          ) : null}
+
+          {/* The count rides inside the same anchor, so there is one target.
+              What shows is aria-hidden because the label already reads it,
+              spelled out and pluralized. */}
           <a
             href={REPO_URL}
             target="_blank"
@@ -106,36 +101,20 @@ export function SiteNav({
                 ? "source on github"
                 : `source on github, ${stars} ${stars === 1 ? "star" : "stars"}`
             }
-            className={`hidden min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)] md:inline-flex${
-              starCount === null ? "" : " gap-1.5 px-2"
-            }`}
+            className="button button-quiet hidden px-2.5 md:inline-flex"
           >
-            <GitHubIcon className="h-4 w-4" />
+            <GitHubIcon className="h-[17px] w-[17px]" />
+            <span aria-hidden="true" className="hidden lg:inline">
+              GitHub
+            </span>
             {starCount === null ? null : (
-              <span
-                aria-hidden="true"
-                className="font-mono text-[12px] tabular-nums text-[var(--text-tertiary)]"
-              >
+              <span aria-hidden="true" className="text-label tabular-nums text-soft">
                 {starCount}
               </span>
             )}
           </a>
 
-          {/* The bar's copy yields under md, exactly where MobileNavDrawer
-              (its root is md:hidden) starts carrying the comfortable one, so
-              one theme control is reachable at every width and never two. */}
-          <div className="hidden md:flex">
-            <ThemeControl size="compact" />
-          </div>
-
-          {full ? (
-            <Link
-              href="/playground"
-              className="hidden min-h-[44px] items-center rounded-[var(--radius-control)] bg-[var(--cyan)] px-4 font-sans text-[14px] font-medium text-[var(--on-cyan)] transition-colors hover:bg-[color-mix(in_srgb,var(--cyan)_88%,var(--text-primary))] focus:outline-none focus-visible:[box-shadow:var(--ring)] lg:inline-flex"
-            >
-              Open playground
-            </Link>
-          ) : null}
+          <ThemeControl size="compact" />
 
           <MobileNavDrawer stars={stars} />
         </div>

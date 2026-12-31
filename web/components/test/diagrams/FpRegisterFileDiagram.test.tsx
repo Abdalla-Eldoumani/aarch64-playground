@@ -19,9 +19,9 @@ describe("FpRegisterFileDiagram", () => {
     render(<FpRegisterFileDiagram />);
     const bands = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(bands).toEqual([
-      "arguments & result",
-      "callee-saved, low 64 bits only",
-      "caller-saved temporaries",
+      "Arguments & result",
+      "Callee-saved, low 64 bits only",
+      "Caller-saved temporaries",
     ]);
     const cells = screen.getAllByLabelText(/^v\d+: /);
     expect(cells.map((cell) => cell.textContent?.match(/^v\d+/)?.[0])).toEqual(

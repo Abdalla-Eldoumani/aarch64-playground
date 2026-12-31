@@ -95,7 +95,7 @@ describe("EmbeddablePlayground staticEditor", () => {
     ]);
     // The panes are the real components, so this also checks that both render
     // with no emulator at all.
-    expect(screen.getByRole("heading", { name: "regfile" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Registers" })).toBeTruthy();
     expect(container.querySelector(".embed-area-editor")?.textContent).toContain(
       "mov",
     );
@@ -113,10 +113,10 @@ describe("EmbeddablePlayground staticEditor", () => {
     const { container } = render(
       <EmbeddablePlayground chrome="embed" startSource={SRC} readOnly staticEditor registerHeadingLevel={3} />,
     );
-    expect(screen.getByRole("heading", { name: "regfile", level: 3 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Registers", level: 3 })).toBeTruthy();
     engage(container);
-    expect(screen.getByRole("heading", { name: "regfile", level: 3 })).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "regfile", level: 2 })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Registers", level: 3 })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Registers", level: 2 })).toBeNull();
   });
 
   // The press engages the frame and its click is the run, done once the hub
@@ -246,7 +246,7 @@ describe("EmbeddablePlayground staticEditor", () => {
     expect(container.querySelector(".embed-layout")).not.toBeNull();
     // The panes render their initial state rather than being withheld, so the
     // frame's layout is the same before and after the emulator loads.
-    expect(screen.getByRole("heading", { name: "regfile" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Registers" })).toBeTruthy();
     expect(container.querySelector(".embed-area-console")?.textContent).toContain(
       "console",
     );

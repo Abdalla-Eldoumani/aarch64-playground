@@ -26,7 +26,7 @@ export function PaneSwitch({ label, names, second, onChange }: PaneSwitchProps) 
             type="button"
             aria-pressed={on}
             onClick={() => onChange(i === 1)}
-            className={`min-h-[28px] px-3 font-sans text-[12px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cyan)] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] ${
+            className={`min-h-[28px] px-3 font-sans text-[12px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pen [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] ${
               on
                 ? "text-[var(--cyan)] [box-shadow:inset_0_-2px_0_0_var(--cyan)]"
                 : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"

@@ -36,20 +36,20 @@ async function toastBar(fire: (t: ToastApi) => void, message: string): Promise<H
 }
 
 // The icon's ink is the only thing that tells the kinds apart at a glance:
-// a green check, a red cross, or nothing for a neutral note.
+// a check in the run's ink, a cross in the pencil's, or nothing for a neutral note.
 const iconInk = (bar: HTMLElement) => bar.querySelector("[primary]")?.getAttribute("primary") ?? null;
 
 describe("Toast", () => {
   test("show and success draw the check in the success ink", async () => {
     expect(iconInk(await toastBar((t) => t.show("imported main.asm"), "imported main.asm"))).toBe(
-      "var(--success)",
+      "var(--pen)",
     );
     cleanup();
-    expect(iconInk(await toastBar((t) => t.success("saved"), "saved"))).toBe("var(--success)");
+    expect(iconInk(await toastBar((t) => t.success("saved"), "saved"))).toBe("var(--pen)");
   });
 
   test("an error toast draws the cross in the danger ink", async () => {
-    expect(iconInk(await toastBar((t) => t.error("boom"), "boom"))).toBe("var(--danger)");
+    expect(iconInk(await toastBar((t) => t.error("boom"), "boom"))).toBe("var(--pencil)");
   });
 
   test("a low one keeps clear of the bottom rows, and only that one", async () => {

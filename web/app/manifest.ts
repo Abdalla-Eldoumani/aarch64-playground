@@ -13,8 +13,8 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     // The installed app opens on /playground before any script runs, in the
     // default dark theme.
-    background_color: THEME_TOKENS.dark["bg-base"],
-    theme_color: THEME_TOKENS.dark["bg-base"],
+    background_color: THEME_TOKENS.dark.desk,
+    theme_color: THEME_TOKENS.dark.desk,
     orientation: "any",
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

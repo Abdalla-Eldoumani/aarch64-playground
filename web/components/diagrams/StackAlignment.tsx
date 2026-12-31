@@ -63,8 +63,8 @@ export function StackAlignment({
       className={`flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] p-4 ${className}`}
     >
       <header className="flex flex-col gap-1">
-        <p className="[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]">
-          move sp yourself
+        <p className="text-label font-semibold text-soft">
+          Move sp yourself
         </p>
         <p className="text-[12px] text-[var(--text-secondary)]">
           every cell is 8 bytes; sp starts at {hex(START_SP)}, a multiple of 16.

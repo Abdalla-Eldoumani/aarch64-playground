@@ -32,7 +32,7 @@ export function DiagnosticBundle({ build }: DiagnosticBundleProps) {
         onClick={() => setRequest(Promise.resolve().then(build))}
         aria-haspopup="dialog"
         data-walkthrough="diagnostic"
-        className="touch-target text-xs rounded px-2 py-1 bg-[var(--bg-sunken)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)] whitespace-nowrap"
+        className="touch-target text-xs rounded px-2 py-1 bg-[var(--bg-sunken)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border)] whitespace-nowrap"
       >
         diagnostic bundle
       </button>
@@ -48,7 +48,7 @@ type Report = { markdown: string; link: string | null };
 
 const ACTION =
   "text-xs rounded px-3 min-h-[44px] sm:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-pen";
 
 function BundleDialog({
   request,
@@ -106,7 +106,7 @@ function BundleDialog({
   // dialog opened behind the sheet that holds the focus.
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 px-3"
+      className="backdrop z-[80] flex items-center justify-center px-3"
       role="dialog"
       aria-modal="true"
       aria-labelledby="diagnostic-bundle-title"
@@ -114,12 +114,12 @@ function BundleDialog({
     >
       <div
         ref={ref}
-        className="flex w-full max-w-2xl max-h-[92svh] flex-col overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg-sunken)] shadow-2xl p-4 sm:p-5 anim-modal-rise"
+        className="flex w-full max-w-2xl max-h-[92svh] flex-col overflow-y-auto dialog p-4 sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <h2
           id="diagnostic-bundle-title"
-          className="font-serif text-base font-semibold tracking-tight text-[var(--text-primary)] mb-2"
+          className="font-serif text-base font-semibold text-[var(--text-primary)] mb-2"
         >
           Diagnostic bundle
         </h2>
@@ -141,7 +141,7 @@ function BundleDialog({
             placeholder="reading the machine state..."
             aria-label="diagnostic report"
             aria-busy={ready === null}
-            className="w-full h-[min(50svh,24rem)] min-h-[5rem] resize-none text-[12px] leading-snug font-mono bg-[var(--bg-base)] border border-[var(--border)] rounded p-2 text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+            className="w-full h-[min(50svh,24rem)] min-h-[5rem] resize-none text-[12px] leading-snug font-mono bg-[var(--bg-base)] border border-[var(--border)] rounded p-2 text-[var(--text-primary)]"
           />
         )}
         {ready && ready.link === null && (

@@ -8,8 +8,6 @@ export interface Feature {
   title: string;
   /** One-line description of what it does today. */
   description: string;
-  /** Optional short mono glyph (a mnemonic or symbol), rendered as text. */
-  glyph?: string;
 }
 
 // Ordered roughly most-to-least headline. Every entry names something that
@@ -21,48 +19,40 @@ export const FEATURES: Feature[] = [
     title: "Hand-written interpreter",
     description:
       "Readable Rust compiled to WebAssembly runs the whole machine in the tab: no server, no QEMU, no install.",
-    glyph: "wasm",
   },
   {
     title: "Visual debugger",
     description:
       "Registers, the stack, memory, and the console update as each instruction runs.",
-    glyph: "x0",
   },
   {
     title: "Step and step back",
     description:
       "Walk forward one instruction at a time, or rewind to see exactly where a value went wrong.",
-    glyph: "pc",
   },
   {
     title: "C library and system calls",
     description:
       "printf, scanf, malloc, argv, and Linux system calls answer the way the course servers do, so tutorial programs run unmodified.",
-    glyph: "io",
   },
   {
     title: "Course toolchain",
     description:
       "define aliases, sections, and =label literal loads resolve the way GNU m4 and GAS handle them on the course servers.",
-    glyph: "m4",
   },
   {
     title: "Runaway programs stop",
     description:
       "A runaway loop or a program that allocates without limit halts cleanly with a plain explanation instead of freezing the tab.",
-    glyph: "[]",
   },
 ];
 
 export interface RouteRegister {
-  /** Register/address-style label for the register-file motif. */
-  reg: string;
   /** Visible destination label. */
   label: string;
   /** Destination href (reused from NAV_ROUTES so the addresses never drift). */
   href: string;
-  /** The primary destination (the playground), styled as the cyan call to action. */
+  /** The primary destination (the playground), listed first. */
   primary?: boolean;
 }
 
@@ -75,12 +65,8 @@ const SECONDARY_ROUTES = NAV_ROUTES.filter(
 );
 
 export const ROUTE_REGISTERS: RouteRegister[] = [
-  { reg: "x0", label: "Open the playground", href: PLAYGROUND_HREF, primary: true },
-  ...SECONDARY_ROUTES.map((route, index) => ({
-    reg: `x${index + 1}`,
-    label: route.label,
-    href: route.href,
-  })),
+  { label: "Open the playground", href: PLAYGROUND_HREF, primary: true },
+  ...SECONDARY_ROUTES,
 ];
 
 // An original course-style snippet for the live hero, not copied from any

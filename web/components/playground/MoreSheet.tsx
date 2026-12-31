@@ -17,9 +17,8 @@ export interface MoreSheetProps {
   sections: { key: string; label?: string; content: ReactNode }[];
 }
 
-// The toolbar's group-label voice, so every group in the sheet reads alike.
 const HEADING =
-  "font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-tertiary)]";
+  "text-label font-semibold text-soft";
 
 /**
  * The header band's controls on a phone, where one row showed only four of
@@ -36,13 +35,13 @@ export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
 
   return createPortal(
     <>
-      <div aria-hidden="true" onClick={closeOnBackdropClick(onClose)} className="fixed inset-0 z-[65] bg-black/60" />
+      <div aria-hidden="true" onClick={closeOnBackdropClick(onClose)} className="backdrop z-[65]" />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="anim-modal-rise fixed inset-x-0 bottom-0 z-[70] flex max-h-[85dvh] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-card)] border-t border-[var(--border-strong)] bg-[var(--bg-panel)] pt-2 pb-[calc(1rem+var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))]"
+        className="fixed inset-x-0 bottom-0 z-[70] flex max-h-[85dvh] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-card)] border-t border-[var(--border-strong)] bg-[var(--bg-panel)] pt-2 pb-[calc(1rem+var(--safe-bottom))] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))]"
       >
         <div className="flex items-center justify-between">
           <h2 id={titleId} className="font-sans text-[15px] font-medium text-[var(--text-primary)]">
@@ -64,7 +63,7 @@ export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
           </section>
         ))}
         <nav aria-label="site" className="flex flex-col gap-2">
-          <h3 className={HEADING}>site</h3>
+          <h3 className={HEADING}>Site</h3>
           <div className="grid grid-cols-2 gap-2">
             {NAV_ROUTES.map((route) => (
               <Link

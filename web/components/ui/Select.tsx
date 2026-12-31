@@ -232,8 +232,8 @@ export function Select({
 
   const sizing =
     size === "xs"
-      ? "px-2 py-0.5 text-[12px] min-h-[24px] [@media(pointer:coarse)]:text-xs"
-      : "px-2 py-1 text-xs min-h-[28px]";
+      ? "min-h-[28px] px-2 text-value"
+      : "min-h-[34px] px-2.5";
 
   // Each group's starting flat index, so option ids stay continuous across
   // group boundaries without mutating anything during render.
@@ -264,22 +264,14 @@ export function Select({
         onBlur={() => setFocused(false)}
         onClick={() => (open ? close() : openList())}
         onKeyDown={handleKeyDown}
-        className={`inline-flex w-full max-w-[14rem] items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] font-mono text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] focus:outline-none focus-visible:[box-shadow:var(--ring)] aria-disabled:pointer-events-none aria-disabled:text-[var(--text-tertiary)] [@media(pointer:coarse)]:min-h-[44px] ${sizing}`}
+        className={`button w-full max-w-[14rem] justify-between font-medium shadow-none aria-disabled:pointer-events-none ${sizing}`}
       >
         <span className="truncate">
           {triggerLabel ?? (selected ? selected.label : placeholder)}
         </span>
-        {/* Two 1px strokes forming a caret. */}
-        <span
-          aria-hidden="true"
-          className="inline-block flex-shrink-0 rotate-45 border-[var(--text-tertiary)]"
-          style={{
-            width: 7,
-            height: 7,
-            borderWidth: "0 1px 1px 0",
-            marginTop: -3,
-          }}
-        />
+        <svg viewBox="0 0 10 6" className="w-2.5 shrink-0 fill-none stroke-current" strokeWidth={1.6} aria-hidden="true" focusable={false}>
+          <path d="M1 1l4 4 4-4" />
+        </svg>
       </button>
       {open
         ? createPortal(
@@ -290,14 +282,14 @@ export function Select({
                 ref={backdropRef}
                 aria-hidden="true"
                 onClick={close}
-                className="fixed inset-0 z-[75] hidden bg-black/50 [@media(pointer:coarse)]:block"
+                className="backdrop z-[75] hidden [@media(pointer:coarse)]:block"
               />
               <div
                 ref={listRef}
                 id={`${baseId}-listbox`}
                 role="listbox"
                 aria-label={ariaLabel}
-                className={`anim-modal-rise fixed z-[75] overflow-y-auto rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-1 [box-shadow:var(--shadow-overlay)] ${SHEET}`}
+                className={`menu fixed z-[75] overflow-y-auto p-1 ${SHEET}`}
                 style={
                   placement
                     ? {
@@ -314,7 +306,7 @@ export function Select({
                 {groups.map((group, groupIndex) => (
                   <div key={group.label ?? groupIndex}>
                     {group.label ? (
-                      <div className="px-3 pb-1 pt-2 font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+                      <div className="px-2.5 pb-1 pt-2 text-label font-semibold text-soft">
                         {group.label}
                       </div>
                     ) : null}
@@ -339,10 +331,8 @@ export function Select({
                           }}
                           onClick={() => commit(index)}
                           onMouseMove={() => setActiveIndex(index)}
-                          className={`flex min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] cursor-pointer items-center whitespace-nowrap px-3 font-mono text-xs ${
-                            active
-                              ? "bg-[var(--cyan)] text-[var(--on-cyan)]"
-                              : "text-[var(--text-primary)]"
+                          className={`flex min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] cursor-pointer items-center whitespace-nowrap rounded-[5px] px-2.5 text-button aria-selected:font-semibold ${
+                            active ? "bg-btn text-btn-ink" : "text-ink"
                           }`}
                         >
                           {option.label}

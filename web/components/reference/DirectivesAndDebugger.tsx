@@ -1,5 +1,4 @@
 import type { JSX } from "react";
-import { Kicker } from "@/components/ui/Kicker";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { DATA_DIRECTIVES, DEBUG_CONTROLS, WATCH_FORMS } from "@/lib/content/directives-reference";
 
@@ -81,13 +80,13 @@ export function DirectivesAndDebugger({
         <LessonMarkdown markdown={leadMarkdown} />
       </div>
 
-      <Kicker number="01" title="sections and data" className="mt-4" />
+      <h3 className="mt-4 text-said font-semibold">Sections and data</h3>
       <LessonMarkdown markdown={sectionsMarkdown} />
 
-      <Kicker number="02" title="names and constants" className="mt-4" />
+      <h3 className="mt-4 text-said font-semibold">Names and constants</h3>
       <LessonMarkdown markdown={namesMarkdown} />
 
-      <Kicker number="03" title="the debugger" className="mt-4" />
+      <h3 className="mt-4 text-said font-semibold">The debugger</h3>
       <LessonMarkdown markdown={debuggerMarkdown} />
       <LessonMarkdown markdown={viewsMarkdown} />
       <LessonMarkdown markdown={watchMarkdown} />

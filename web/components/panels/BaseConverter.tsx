@@ -107,7 +107,7 @@ const FLOAT_TITLES: Record<FloatWidth, string> = {
 const HINT = "type in any field, or click a bit to flip it";
 const EMPTY = "empty; the other fields keep the last value until you type one";
 
-const LABEL = "text-[12px] uppercase tracking-wider text-[var(--text-secondary)]";
+const LABEL = "text-label font-semibold text-soft";
 
 interface Message {
   /** The field it belongs to, or "width" for a width switch. */
@@ -357,7 +357,7 @@ export function BaseConverter({
 
         <dl className="flex flex-col gap-1.5 font-mono text-[12px]">
           <div>
-            <dt className={LABEL}>class</dt>
+            <dt className={LABEL}>Class</dt>
             <dd className="text-[var(--text-primary)]">
               {kind}
               <span className="text-[var(--text-secondary)]">: {CLASS_RULE[kind](bias)}</span>
@@ -365,14 +365,14 @@ export function BaseConverter({
           </div>
           {form && (
             <div>
-              <dt className={LABEL}>binary scientific</dt>
+              <dt className={LABEL}>Binary scientific</dt>
               <dd className="break-all text-[var(--text-primary)]">
                 {form.significand} × 2^{form.power}
               </dd>
             </div>
           )}
           <div>
-            <dt className={LABEL}>exact value</dt>
+            <dt className={LABEL}>Exact value</dt>
             <dd className="break-all text-[var(--text-primary)]">{exactValue(bits, w)}</dd>
           </div>
         </dl>
@@ -383,8 +383,8 @@ export function BaseConverter({
   return (
     <div className={`p-3 text-xs flex flex-col gap-3 ${className}`}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px]">
-          base converter
+        <h2 className="text-soft text-label font-semibold">
+          Base converter
         </h2>
         <div role="group" aria-label="bit width" className="inline-flex items-center gap-1">
           {WIDTHS.map((w) => {
@@ -503,7 +503,7 @@ export function BaseConverter({
         <h3 id={`${uid}-ieee`} className={LABEL}>
           IEEE-754 float
           {isFloatWidth(width) && (
-            <span className="normal-case tracking-normal">, {FLOAT_TITLES[width]}</span>
+            <span>, {FLOAT_TITLES[width]}</span>
           )}
         </h3>
         {isFloatWidth(width) ? (

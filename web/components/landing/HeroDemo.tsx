@@ -18,10 +18,7 @@ const CONTROL: Record<WalkState, { label: string; name: string; command: WalkCom
   stepping: { label: "step through it", name: "step through it", command: "step" },
 };
 
-const CONTROL_CLASS =
-  "touch-target min-h-[28px] items-center whitespace-nowrap border border-[var(--border-strong)] px-2.5 " +
-  "font-mono text-[12px] font-medium text-[var(--cyan)] transition-colors " +
-  "hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:[box-shadow:var(--ring)]";
+const CONTROL_CLASS = "button button-paper";
 
 // The control is two buttons, one per motion setting, both mounted for the
 // page's life: a reader can tab to it before the walk reports, and swapping
@@ -34,7 +31,7 @@ const SLOTS = [
 
 /**
  * The hero's live demo: the embeddable playground walking the hero program,
- * framed as an instrument with its own pause and replay control.
+ * on a sheet with its own pause and replay control.
  */
 export function HeroDemo() {
   const demo = useRef<EmbeddablePlaygroundHandle>(null);
@@ -49,39 +46,11 @@ export function HeroDemo() {
     }));
 
   return (
-    <div className="relative px-0 sm:px-2.5">
-      <span
-        aria-hidden="true"
-        className="absolute bottom-6 left-0 top-6 hidden w-2.5 sm:block"
-        style={{
-          background:
-            "repeating-linear-gradient(180deg, var(--border-strong) 0 8px, transparent 8px 24px)",
-        }}
-      />
-      <span
-        aria-hidden="true"
-        className="absolute bottom-6 right-0 top-6 hidden w-2.5 sm:block"
-        style={{
-          background:
-            "repeating-linear-gradient(180deg, var(--border-strong) 0 8px, transparent 8px 24px)",
-        }}
-      />
-      <div className="flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--bg-sunken)] [box-shadow:var(--shadow-frame)]">
+      <div className="sheet flex flex-col overflow-hidden">
         {/* Wraps under 300px, where "step through it" ran past the frame. */}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[var(--border)] bg-[var(--bg-base)] px-3 py-1.5 sm:gap-x-3 sm:px-4">
-          <span aria-hidden="true" className="inline-flex h-[12px]">
-            {[10, 5, 5, 5].map((width, index) => (
-              <span
-                key={index}
-                className={`inline-block border-y border-r border-[var(--border-strong)] ${
-                  index === 0 ? "border-l" : ""
-                } ${index === 2 ? "bg-[var(--amber)]" : ""}`}
-                style={{ width, height: 12 }}
-              />
-            ))}
-          </span>
-          <span className="whitespace-nowrap font-mono text-[12px] font-medium uppercase tracking-[0.16em] text-[var(--text-secondary)]">
-            live demo
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 sm:gap-x-3 sm:px-4">
+          <span className="whitespace-nowrap text-button font-semibold">
+            Live demo
           </span>
           {/* Sits after the name, not at the far end, so a label that grows
               from "pause" to "step through it" moves nothing beside it. */}
@@ -105,7 +74,7 @@ export function HeroDemo() {
               </button>
             );
           })}
-          <span className="ml-auto hidden font-mono text-[12px] text-[var(--text-tertiary)] sm:inline">
+          <span className="ml-auto hidden text-label text-soft sm:inline">
             <span className="motion-reduce:hidden">one instruction every 450 ms</span>
             <span className="hidden motion-reduce:inline">one instruction per press</span>
           </span>
@@ -134,6 +103,5 @@ export function HeroDemo() {
           />
         </div>
       </div>
-    </div>
   );
 }

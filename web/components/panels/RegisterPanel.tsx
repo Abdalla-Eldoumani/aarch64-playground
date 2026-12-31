@@ -551,8 +551,8 @@ export function RegisterPanel({
           room. The view cells name the panel anyway. */}
       <div className="shrink-0 px-2 pt-1 [container-type:inline-size]">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Heading className="font-mono font-medium uppercase tracking-[0.14em] text-[12px] text-[var(--text-secondary)] [@container(max-width:500px)]:sr-only">
-            regfile
+          <Heading className="text-label font-semibold text-soft [@container(max-width:500px)]:sr-only">
+            Registers
           </Heading>
           {hasFp ? (
             <div

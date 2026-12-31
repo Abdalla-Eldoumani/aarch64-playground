@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Button } from "@/components/ui/Button";
 
@@ -20,13 +21,21 @@ describe("Button", () => {
   });
 
   it("draws its disabled state off the cyan fill instead of fading it", () => {
-    // Half-faded cyan read as live; disabled trades the fill for the sunken
-    // surface and the dim label (the browser pass checks the paint).
-    render(<Button disabled>off</Button>);
-    const cls = screen.getByRole("button", { name: "off" }).className;
-    expect(cls).toContain("disabled:bg-[var(--bg-sunken)]");
-    expect(cls).toContain("disabled:text-[var(--text-tertiary)]");
-    expect(cls).not.toContain("opacity-50");
+    // Half-faded colour read as live. Off is a dashed edge with no fill, which
+    // the .button rule draws from the attribute (the browser pass checks the
+    // paint), so no variant may say anything else about it.
+    const css = readFileSync("app/globals.css", "utf8");
+    const off = css.match(/\.button:disabled,\s*\.button\[aria-disabled="true"\] \{([^}]*)\}/)?.[1] ?? "";
+    expect(off).toContain("1px dashed var(--soft)");
+    expect(off).toContain("background: none");
+    expect(off).toContain("color: var(--soft)");
+    for (const variant of ["primary", "secondary", "ghost", "paper", "filled"] as const) {
+      render(<Button variant={variant} disabled>off</Button>);
+      const cls = screen.getByRole("button", { name: "off" }).className;
+      expect(cls.split(" ")).toContain("button");
+      expect(cls).not.toMatch(/opacity|disabled:/);
+      cleanup();
+    }
   });
 
   it("fires onClick when pressed", () => {

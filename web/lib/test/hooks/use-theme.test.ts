@@ -94,7 +94,7 @@ describe("useTheme", () => {
 describe("the browser chrome colour", () => {
   test("follows the page colour of the theme in use", async () => {
     const style = document.createElement("style");
-    style.textContent = '[data-theme="ember"] { --bg-base: #14100D; }';
+    style.textContent = '[data-theme="ember"] { --desk: #14100D; }';
     document.head.append(style);
     try {
       const { useTheme } = await freshStore();

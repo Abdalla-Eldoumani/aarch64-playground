@@ -9,11 +9,11 @@ import Link from "next/link";
 import type { NeighbourLink, PracticeGroup } from "@/lib/content/lesson-links";
 
 const CAPTION_CLASS =
-  "font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)]";
+  "text-label font-semibold text-soft";
 const TITLE_CLASS =
   "font-sans text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--cyan)]";
 const PRACTICE_ROW_CLASS =
-  "group flex min-h-[52px] flex-col justify-center gap-0.5 px-4 py-3 outline-none hover:bg-[var(--bg-raised)] focus-visible:[box-shadow:var(--ring)]";
+  "group flex min-h-[52px] flex-col justify-center gap-0.5 px-4 py-3 outline-none hover:bg-hover focus-visible:[box-shadow:var(--ring)]";
 const BUTTON_CLASS =
   "group flex min-h-[72px] flex-col justify-center gap-1 rounded-[var(--radius-action)] border border-[var(--border-strong)] px-4 py-3 outline-none hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)]";
 
@@ -54,7 +54,7 @@ export function LessonNav({
       {practice.length > 0 && (
         <section aria-labelledby="lesson-practise-this">
           <h2 id="lesson-practise-this" className={CAPTION_CLASS}>
-            practise this
+            Practise this
           </h2>
           <div className={`mt-4 grid gap-6 ${practice.length > 1 ? "sm:grid-cols-2" : ""}`}>
             {practice.map(({ side, links }) => (

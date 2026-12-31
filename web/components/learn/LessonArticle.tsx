@@ -18,8 +18,6 @@ import { OpenInPlayground } from "@/components/ui/OpenInPlayground";
 import { EmbeddablePlayground } from "@/components/playground/EmbeddablePlayground";
 import { buildShareHash } from "@/lib/playground/share";
 import { validateStdin } from "@/lib/playground/upload-guard";
-import { DocRule } from "@/components/ui/DocRule";
-import { Kicker } from "@/components/ui/Kicker";
 import { OnThisPage } from "@/components/ui/OnThisPage";
 
 function safeStdin(stdin: string | undefined): string | undefined {
@@ -61,7 +59,7 @@ export function LessonArticle({
   const firstProseIndex = lesson.body.findIndex((b) => b.type === "prose");
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-12 lg:max-w-7xl lg:flex-row-reverse lg:items-start lg:gap-12">
+    <div className="sheet page flex flex-col gap-8 lg:flex-row-reverse lg:items-start lg:gap-12">
       <OnThisPage
         sections={toc.map((entry, i) => ({
           id: entry.id,
@@ -73,9 +71,8 @@ export function LessonArticle({
       />
 
       <article className="w-full min-w-0">
-        <DocRule section={`lesson ${sheetNumber} · ${lesson.title}`} context="learn" className="mb-6" />
-        <Kicker number={sheetNumber} title={lesson.title} className="mb-4" />
-        <h1 className="mb-8 font-serif text-3xl font-semibold leading-tight text-[var(--text-primary)] sm:text-4xl">
+        <p className="text-body font-medium text-soft">Lesson {sheetNumber}</p>
+        <h1 className="mb-6 mt-2.5 font-book text-lesson">
           {lesson.title}
         </h1>
 
@@ -153,9 +150,9 @@ export function LessonArticle({
                     />
                   </div>
                   <div className="flex items-center justify-between gap-4">
-                    <span className="mt-2 font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
-                      example {editorOrdinals.get(index)}
-                      <span className="ml-2 font-serif normal-case italic tracking-normal text-[12px]">
+                    <span className="mt-2 text-label font-semibold text-soft">
+                      Example {editorOrdinals.get(index)}
+                      <span className="ml-2 font-normal">
                         try it: run it, or step one instruction at a time
                       </span>
                     </span>

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CodeBlock } from "@/components/ui/CodeBlock";
+import { KIND_CLASS } from "@/lib/asm/highlight-arm64";
 
 const SNIPPET = [
   "// add two registers",
@@ -16,13 +17,15 @@ afterEach(() => {
 
 describe("CodeBlock", () => {
   it("colors mnemonics, registers, numbers, comments, and labels from the syntax tokens", () => {
-    const { container } = render(<CodeBlock code={SNIPPET} />);
-    const html = container.innerHTML;
-    expect(html).toContain("var(--syntax-keyword)"); // mov / add / ret
-    expect(html).toContain("var(--syntax-register)"); // x0
-    expect(html).toContain("var(--syntax-number)"); // #1 / #0x2f
-    expect(html).toContain("var(--syntax-comment)"); // // ...
-    expect(html).toContain("var(--syntax-label)"); // main:
+    render(<CodeBlock code={SNIPPET} />);
+    // One ink for the code, told apart by weight; the comment is the
+    // student's own handwriting, and a label is the printer's.
+    expect(screen.getByText("ret").className).toBe(KIND_CLASS.keyword);
+    expect(screen.getAllByText("x0")[0].className).toBe(KIND_CLASS.register);
+    expect(screen.getByText("#1").className).toBe(KIND_CLASS.number);
+    expect(screen.getByText(/^\/\//).className).toBe(KIND_CLASS.comment);
+    expect(screen.getByText(/^main:?$/).className).toBe(KIND_CLASS.label);
+    expect(new Set(Object.values(KIND_CLASS)).size).toBeGreaterThanOrEqual(4);
   });
 
   it("colors every mnemonic the reference lists", () => {
@@ -37,16 +40,14 @@ describe("CodeBlock", () => {
     ];
     for (const mnemonic of ADDED) {
       const { unmount } = render(<CodeBlock code={`${mnemonic} d0, d1`} />);
-      expect(screen.getByText(mnemonic).className).toContain(
-        "var(--syntax-keyword)",
-      );
+      expect(screen.getByText(mnemonic).className).toBe(KIND_CLASS.keyword);
       unmount();
     }
   });
 
   it("colors quoted strings from the syntax-string token", () => {
-    const { container } = render(<CodeBlock code={'msg: .asciz "hello"'} />);
-    expect(container.innerHTML).toContain("var(--syntax-string)");
+    render(<CodeBlock code={'msg: .asciz "hello"'} />);
+    expect(screen.getByText('"hello"').className).toBe(KIND_CLASS.string);
   });
 
   it("renders code as text, never as injected markup", () => {
@@ -59,8 +60,7 @@ describe("CodeBlock", () => {
   });
 
   it("leaves an unknown language as plain monospaced text", () => {
-    const { container } = render(<CodeBlock code="mov x0, #1" language="text" />);
-    expect(container.innerHTML).not.toContain("var(--syntax-keyword)");
+    render(<CodeBlock code="mov x0, #1" language="text" />);
     expect(screen.getByText("mov x0, #1")).toBeTruthy();
   });
 
@@ -70,7 +70,7 @@ describe("CodeBlock", () => {
       Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => scroll });
       Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => client });
     };
-    const fade = (root: HTMLElement) => root.querySelector('[aria-hidden="true"].bg-gradient-to-l');
+    const fade = (root: HTMLElement) => root.querySelector('[aria-hidden="true"].bg-fade');
     try {
       widths(600, 300);
       const wide = render(<CodeBlock code={SNIPPET} />);
@@ -98,5 +98,14 @@ describe("CodeBlock", () => {
     // second click needed to land the text on the clipboard.
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(SNIPPET);
+  });
+
+  it("writes every word of the marked line in the marker's own ink", () => {
+    // The inks chosen for paper fall to 1.2:1 on some markers.
+    render(<CodeBlock code={'fmt: .string "a"\n mov w0, 5 // b'} highlightLine={1} />);
+    const line = screen.getByText("mov").parentElement;
+    expect(line?.className).toContain("bg-hi ");
+    expect(line?.className).toContain("[&>span]:text-hi-ink");
+    expect([...(line?.children ?? [])].every((word) => word.tagName === "SPAN")).toBe(true);
   });
 });

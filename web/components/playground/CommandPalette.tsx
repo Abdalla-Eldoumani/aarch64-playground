@@ -26,7 +26,7 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-[10vh] px-3"
+      className="backdrop z-50 flex items-start justify-center pt-[10vh] px-3"
       role="dialog"
       aria-modal="true"
       aria-label="command palette"
@@ -34,7 +34,7 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
     >
       <div
         ref={cardRef}
-        className="w-full max-w-lg rounded-md border border-[var(--border)] bg-[var(--bg-sunken)] shadow-2xl overflow-hidden anim-modal-rise"
+        className="w-full max-w-lg dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <Command label="command palette" className="flex flex-col">

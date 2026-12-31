@@ -76,7 +76,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-3"
+      className="backdrop z-50 flex items-center justify-center px-3"
       role="dialog"
       aria-modal="true"
       aria-label="share program"
@@ -84,10 +84,10 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
     >
       <div
         ref={ref}
-        className="w-full max-w-md rounded-md border border-[var(--border)] bg-[var(--bg-sunken)] shadow-2xl p-5 anim-modal-rise"
+        className="w-full max-w-md dialog p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="font-serif text-base font-semibold tracking-tight text-[var(--text-primary)] mb-3">
+        <h2 className="font-serif text-base font-semibold text-[var(--text-primary)] mb-3">
           Share this program
         </h2>
         {checksTooLarge ? (
@@ -136,7 +136,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
           <button
             type="button"
             onClick={onClose}
-            className="touch-target text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+            className="touch-target text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-2 py-1"
           >
             close
           </button>
@@ -145,7 +145,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
               type="button"
               onClick={share}
               disabled={refused}
-              className="touch-target text-xs text-[var(--text-primary)] bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] rounded px-2 py-1 disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+              className="touch-target text-xs text-[var(--text-primary)] bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] rounded px-2 py-1 disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed"
             >
               share
             </button>
@@ -154,10 +154,10 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
             type="button"
             onClick={copy}
             disabled={refused}
-            className={`touch-target text-xs rounded px-2 py-1 disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)] ${
+            className={`touch-target text-xs rounded px-2 py-1 disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed ${
               copied
                 ? "text-[var(--success)]"
-                : "text-[var(--cyan)] hover:underline"
+                : "text-[var(--cyan)] underline underline-offset-4"
             }`}
           >
             {copied ? "copied" : "copy link"}

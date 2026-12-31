@@ -70,8 +70,7 @@ export function PredictionBlock({
 
       <ScrollingPre
         className="mb-6"
-        preClassName="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3 font-mono text-[14px] leading-relaxed text-[var(--text-primary)]"
-        fadeClassName="rounded-r-[var(--radius-card)] from-[var(--bg-elevated)]"
+        preClassName="border-l-[3px] border-line pl-3.5 font-listing text-body leading-5"
       >
         {code}
       </ScrollingPre>
