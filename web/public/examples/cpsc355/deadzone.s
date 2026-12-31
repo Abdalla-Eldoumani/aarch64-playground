@@ -197,6 +197,10 @@ game_loop:
                 bl      input_poll
                 mov     key_pressed, w0
 
+                // With ISIG off, ctrl-c is an ordinary byte the game has to act on
+                cmp     key_pressed, KEY_CTRL_C
+                b.eq    main_exit
+
                 cmp     game_state, STATE_INTRO
                 b.eq    game_loop_intro
 
@@ -236,6 +240,7 @@ game_loop:
                 // Offer three upgrades and hold the loop until one is taken
                 bl      play_bell
                 bl      upgrades_generate_choices
+                cbz     w0, game_loop_render    // Every upgrade is at its cap
                 bl      screen_invalidate       // Menu covers the field
                 mov     game_state, STATE_LEVELUP
 
@@ -301,22 +306,10 @@ game_loop_intro:
                 add     w1, w1, 1
                 str     w1, [x0]
 
-                // After animation complete, wait for key press
-                cmp     w1, 120                  // Four seconds of reveal at 30 fps
-                b.lt    intro_continue          // Not yet, keep animating
-
+                // Any key goes to the menu, even while the title is still drawing
                 cmp     key_pressed, KEY_NONE
-                b.eq    intro_wait              // No key, keep waiting
+                b.ne    intro_finish
 
-                // Key pressed - go to menu
-                b       intro_finish
-
-intro_wait:
-                // Hold the last frame; the counter stops here
-                bl      frame_delay
-                b       game_loop
-
-intro_continue:
                 bl      frame_delay
                 b       game_loop
 
@@ -353,7 +346,9 @@ game_loop_menu:
                 cmp     key_pressed, KEY_CR
                 b.eq    menu_select
                 cmp     key_pressed, KEY_ESC
-                b.eq    menu_quit_check
+                b.eq    menu_quit
+                cmp     key_pressed, KEY_Q
+                b.eq    menu_quit
 
                 bl      frame_delay
                 b       game_loop
@@ -419,14 +414,6 @@ menu_view_scores:
                 str     w1, [x0]
                 b       menu_input_done
 
-menu_quit_check:
-                // Check if showing high scores - go back to menu
-                adrp    x0, show_hs_screen
-                add     x0, x0, :lo12:show_hs_screen
-                ldr     w1, [x0]
-                cbnz    w1, menu_back_to_menu
-                // Fall through to quit
-
 menu_quit:
                 mov     game_state, STATE_QUIT
                 b       game_loop
@@ -457,37 +444,17 @@ game_loop_levelup:
                 bl      upgrades_draw_menu      // Draw upgrade menu on top
 
                 // Handle upgrade selection (1, 2, 3)
-                cmp     key_pressed, KEY_1
-                b.eq    select_upgrade_1
-                cmp     key_pressed, KEY_2
-                b.eq    select_upgrade_2
-                cmp     key_pressed, KEY_3
-                b.eq    select_upgrade_3
+                sub     w0, key_pressed, KEY_1  // Choice 0, 1 or 2
+                bl      upgrades_apply
+                cbz     w0, levelup_wait        // Not one of the choices
 
-                // No valid selection, continue waiting
+                bl      screen_invalidate       // Menu comes back off
+                mov     game_state, STATE_PLAYING
+                b       game_loop_render
+
+levelup_wait:
                 bl      frame_delay
                 b       game_loop
-
-select_upgrade_1:
-                mov     w0, 0                   // Choice 0
-                bl      upgrades_apply
-                bl      screen_invalidate       // Menu comes back off
-                mov     game_state, STATE_PLAYING
-                b       game_loop_render
-
-select_upgrade_2:
-                mov     w0, 1                   // Choice 1
-                bl      upgrades_apply
-                bl      screen_invalidate       // Menu comes back off
-                mov     game_state, STATE_PLAYING
-                b       game_loop_render
-
-select_upgrade_3:
-                mov     w0, 2                   // Choice 2
-                bl      upgrades_apply
-                bl      screen_invalidate       // Menu comes back off
-                mov     game_state, STATE_PLAYING
-                b       game_loop_render
 
 // Pause state
 game_loop_paused:

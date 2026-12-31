@@ -155,7 +155,7 @@ abilities_use_bomb:
                 ldr     w1, [x0]
                 cbnz    w1, bomb_not_ready
 
-                mov     w0, 15                  // Strong shake
+                mov     w0, 3                   // Strong shake
                 bl      effects_trigger_shake
 
                 // Kill all enemies and spawn explosions

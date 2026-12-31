@@ -25,6 +25,9 @@ SYS_WRITE = 64
 SYS_IOCTL = 29
 SYS_FCNTL = 25
 SYS_NANOSLEEP = 101
+SYS_KILL = 129
+SYS_RT_SIGACTION = 134
+SYS_GETPID = 172
 
 STDIN_FILENO = 0
 STDOUT_FILENO = 1
@@ -37,6 +40,15 @@ ECHO = 0x0008
 F_GETFL = 3
 F_SETFL = 4
 O_NONBLOCK = 0x800
+
+// Where things sit in the struct TCGETS fills in
+TERMIOS_LFLAG = 12
+TERMIOS_CC = 16                 // c_line, then the control characters, 20 bytes in all
+TERMIOS_VSUSP = 27
+
+SA_NODEFER = 0x40000000
+SA_RESETHAND = 0x80000000
+SIGSET_BYTES = 8
 
 // The poll interval. Every trip through the loop sleeps, so the program
 // never spins on an empty stdin, and 16 ms is short enough that a
@@ -171,6 +183,7 @@ main:
 
         ldr     x0, =usage_txt
         mov     x1, usage_txt_len
+main_refuse:
         bl      console_write
         mov     w0, 1
         ldp     fp, lr, [sp], 16
@@ -182,10 +195,16 @@ main_console:
         ldp     fp, lr, [sp], 16
         ret
 
+main_no_terminal:
+        ldr     x0, =no_terminal_txt
+        mov     x1, no_terminal_txt_len
+        b       main_refuse
+
 main_device:
         bl      save_terminal_settings
+        cbnz    w0, main_no_terminal
+        bl      catch_signals
         bl      set_raw_mode
-        bl      set_nonblocking_input
 
         bl      reset_all
         bl      draw_static
@@ -193,19 +212,20 @@ main_device:
 
 main_loop:
         bl      poll_input
+        bl      tick_flash
+        bl      repaint
 
+        // After the repaint, so what was typed just before the q still shows
         ldr     x9, =quit_flag
         ldr     w9, [x9]
         cbnz    w9, main_quit
 
-        bl      tick_flash
-        bl      repaint
         bl      poll_sleep
         b       main_loop
 
 main_quit:
-        bl      leave_screen
         bl      restore_terminal_settings
+        bl      leave_screen
 
         mov     w0, 0
         ldp     fp, lr, [sp], 16
@@ -506,6 +526,16 @@ save_terminal_settings:
         mov     fp, sp
 
         mov     x0, STDIN_FILENO
+        mov     x1, F_GETFL
+        mov     x8, SYS_FCNTL
+        svc     0
+
+        // Keep the original flags. Leaving a shell's stdin non-blocking
+        // after exit breaks the next program that reads it.
+        ldr     x9, =stdin_flags
+        str     x0, [x9]
+
+        mov     x0, STDIN_FILENO
         mov     x1, TCGETS
         ldr     x2, =termios_orig
         mov     x8, SYS_IOCTL
@@ -527,18 +557,14 @@ set_raw_mode:
         // keystroke as it happens and stops the terminal printing them
         // into the middle of the drawn device.
         ldr     x0, =termios_raw
-        ldr     w1, [x0, 12]            // c_lflag sits 12 bytes into termios
+        ldr     w1, [x0, TERMIOS_LFLAG]
         mov     w2, ICANON
         orr     w2, w2, ECHO
         bic     w1, w1, w2
-        str     w1, [x0, 12]
+        str     w1, [x0, TERMIOS_LFLAG]
 
-        // VMIN = 1, VTIME = 0: a read returns as soon as one byte is
-        // there, with no timer
-        mov     w1, 1
-        strb    w1, [x0, 17]
-        mov     w1, 0
-        strb    w1, [x0, 18]
+        // Ctrl-Z would hand the shell a terminal that is still raw
+        strb    wzr, [x0, TERMIOS_VSUSP]
 
         mov     x0, STDIN_FILENO
         mov     x1, TCSETS
@@ -549,27 +575,13 @@ set_raw_mode:
         ldp     fp, lr, [sp], 16
         ret
 
-set_nonblocking_input:
-        stp     fp, lr, [sp, -16]!
-        mov     fp, sp
-
-        mov     x0, STDIN_FILENO
-        mov     x1, F_GETFL
-        mov     x8, SYS_FCNTL
-        svc     0
-
-        // Keep the original flags. Leaving a shell's stdin non-blocking
-        // after exit breaks the next program that reads it.
-        ldr     x9, =stdin_flags
-        str     x0, [x9]
-
-        orr     x2, x0, O_NONBLOCK
+// set_stdin_flags: x0 is the new set of flags.
+set_stdin_flags:
+        mov     x2, x0
         mov     x0, STDIN_FILENO
         mov     x1, F_SETFL
         mov     x8, SYS_FCNTL
         svc     0
-
-        ldp     fp, lr, [sp], 16
         ret
 
 restore_terminal_settings:
@@ -577,11 +589,8 @@ restore_terminal_settings:
         mov     fp, sp
 
         ldr     x9, =stdin_flags
-        ldr     x2, [x9]
-        mov     x0, STDIN_FILENO
-        mov     x1, F_SETFL
-        mov     x8, SYS_FCNTL
-        svc     0
+        ldr     x0, [x9]
+        bl      set_stdin_flags
 
         mov     x0, STDIN_FILENO
         mov     x1, TCSETS
@@ -591,6 +600,44 @@ restore_terminal_settings:
 
         ldp     fp, lr, [sp], 16
         ret
+
+// catch_signals: send everything that ends a program early, Ctrl-C and a
+// crash included, to on_fatal_signal.
+catch_signals:
+        // The playground has no signals and stops a program that asks for
+        // one. Its terminal is the only kind that reports no control
+        // characters at all.
+        ldr     x9, =termios_orig
+        ldp     x0, x1, [x9, TERMIOS_CC]
+        ldr     w2, [x9, TERMIOS_CC + 16]
+        orr     x0, x0, x1
+        orr     x0, x0, x2
+        cbz     x0, catch_signals_done
+
+        ldr     x9, =fatal_signals
+catch_next_signal:
+        ldrb    w0, [x9], 1
+        cbz     w0, catch_signals_done
+        ldr     x1, =fatal_action
+        mov     x2, 0
+        mov     x3, SIGSET_BYTES
+        mov     x8, SYS_RT_SIGACTION
+        svc     0
+        b       catch_next_signal
+catch_signals_done:
+        ret
+
+// on_fatal_signal: w0 is the signal. Its default action is back by now, so
+// sending it again ends the program the way it would have ended anyway.
+on_fatal_signal:
+        mov     w20, w0
+        bl      restore_terminal_settings
+        bl      leave_screen
+        mov     x8, SYS_GETPID
+        svc     0
+        mov     w1, w20
+        mov     x8, SYS_KILL
+        svc     0
 
 poll_sleep:
         stp     fp, lr, [sp, -16]!
@@ -1340,15 +1387,24 @@ poll_input:
         mov     fp, sp
         stp     x20, x21, [sp, -16]!
 
+        // The flag that stops read from waiting belongs to the terminal, so
+        // it covers output too. Left on, a terminal paused with Ctrl-S would
+        // lose whatever was painted in the meantime.
+        ldr     x20, =stdin_flags
+        ldr     x20, [x20]
+        orr     x0, x20, O_NONBLOCK
+        bl      set_stdin_flags
+
         mov     x0, STDIN_FILENO
         ldr     x1, =key_in
         mov     x2, 16
         mov     x8, SYS_READ
         svc     0
-
-        cmp     x0, 0
-        b.le    poll_input_done
         mov     x21, x0
+
+        mov     x0, x20
+        bl      set_stdin_flags
+
         mov     x20, 0
 poll_input_loop:
         cmp     x20, x21
@@ -1388,7 +1444,10 @@ feed_byte:
 feed_byte_bracket:
         ldr     x9, =esc_state
         cmp     w20, '['
+        b.eq    feed_byte_code
+        cmp     w20, 'O'                // F1 to F4 send this one
         b.ne    feed_byte_esc_drop
+feed_byte_code:
         mov     w10, 2
         str     w10, [x9]
         b       feed_byte_done
@@ -1397,6 +1456,9 @@ feed_byte_esc_drop:
         b       feed_byte_plain
 
 feed_byte_arrow:
+        // Delete sends ESC [ 3 ~, and the code only ends on the ~
+        cmp     w20, '@'
+        b.lt    feed_byte_done
         ldr     x9, =esc_state
         str     wzr, [x9]
         mov     w0, w20
@@ -1732,8 +1794,8 @@ clear_entry_done:
         ldp     fp, lr, [sp], 16
         ret
 
-// clear_all: AC. The whole calculation goes; memory and the tape stay,
-// memory is cleared by MC, and the tape is a log.
+// clear_all: AC. The whole calculation goes; memory and the tape stay.
+// Memory is cleared by MC, and the tape is a log.
 clear_all:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
@@ -3910,6 +3972,9 @@ sleep_time:
         .dword 0
         .dword POLL_NS
 
+// struct sigaction as the kernel takes it: handler, flags, restorer, mask
+fatal_action:   .dword on_fatal_signal, SA_RESETHAND | SA_NODEFER, 0, 0
+
 // Constants the fmov immediate form cannot reach, plus the ones the
 // formatter leans on.
 zero_m:         .double 0.0
@@ -4204,6 +4269,8 @@ txt_rad:     .string "rad"
 
 usage_txt: .ascii "usage: calculator [console]\n"
 usage_txt_len = . - usage_txt
+no_terminal_txt: .ascii "calc needs a terminal to draw on. calculator console works without one.\n"
+no_terminal_txt_len = . - no_terminal_txt
 banner_txt:
         .ascii "calc: scientific calculator\n"
         .ascii "type an expression, deg or rad for the trig mode, q to quit\n"
@@ -4262,6 +4329,9 @@ col_select:   .ascii "\x1b[1;96m\x1b[7m"
 col_select_len = . - col_select
 col_flash:    .ascii "\x1b[1;93m\x1b[7m"
 col_flash_len = . - col_flash
+
+// HUP INT QUIT ILL TRAP ABRT BUS FPE SEGV PIPE TERM
+fatal_signals: .byte 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 0
 
 enter_screen: .ascii "\x1b[2J\x1b[?25l"
 enter_screen_len = . - enter_screen

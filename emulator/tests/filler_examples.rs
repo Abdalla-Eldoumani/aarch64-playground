@@ -87,6 +87,54 @@ fn run_cooked_session(
     (stdout, cpu.exit_code(), sleeps)
 }
 
+/// A program of several files as the web joins them: main first, then each
+/// helper behind a `# 1 "name"` line, in the loader's order.
+fn joined(stem: &str) -> String {
+    let mut source = read(&format!("{stem}.s"));
+    for name in example_files(stem) {
+        source.push_str(&format!("\n# 1 \"{name}\"\n"));
+        source.push_str(&read(&format!("{stem}/{name}")));
+    }
+    source
+}
+
+/// The example with `body` as its entry point in place of its own, to reach
+/// a state that takes minutes of play. The functions under it are the game's.
+fn with_entry(source: &str, entry: &str, body: &str) -> String {
+    let own = format!("\n{entry}:\n");
+    assert!(source.contains(&own), "the program has a line `{entry}:`");
+    let kept = source.replacen(&own, "\nplayed_entry:\n", 1);
+    format!("{kept}\n    .text\n    .balign 4\n{entry}:\n{body}")
+}
+
+/// Press one key for each second frame of a program that takes its keys in
+/// raw mode, until it ends.
+fn run_key_session(label: &str, source: &str, keys: &[&str]) -> (String, Option<i64>) {
+    let mut cpu = Cpu::new();
+    let image = assemble_hosted(source, &cpu.host)
+        .unwrap_or_else(|e| panic!("assemble {label}: {e}"));
+    cpu.load_linked_image(&image)
+        .unwrap_or_else(|e| panic!("load {label}: {e}"));
+    let mut stdout = String::new();
+    for frame in 0..2000usize {
+        let r = cpu
+            .run_until_break(1_000_000)
+            .unwrap_or_else(|e| panic!("run {label}: {e}"));
+        stdout.push_str(&String::from_utf8_lossy(&cpu.take_stdout()));
+        if r.halted {
+            assert!(!cpu.term.raw_mode, "{label} must give the terminal back");
+            return (stdout, cpu.exit_code());
+        }
+        let _ = cpu.take_pending_sleep_ns();
+        if frame % 2 == 1 {
+            if let Some(key) = keys.get(frame / 2) {
+                cpu.push_stdin(key.as_bytes());
+            }
+        }
+    }
+    panic!("{label} did not end after its {} keys", keys.len());
+}
+
 /// In console mode one escape byte shows up as a control code to the
 /// student who picked the console over the terminal pane.
 fn assert_plain_text(label: &str, stdout: &str) {
@@ -153,9 +201,73 @@ fn snake_arcade_plays_a_timed_session_and_exits_cleanly() {
     let stdout = String::from_utf8_lossy(&cpu.take_stdout()).into_owned();
     assert!(stdout.contains("GAME OVER"), "the quit path shows the game over screen");
     assert!(stdout.contains("Time Alive"), "the run stats panel prints");
+    // The menu is 22 rows and the playground's pane is often shorter. The pane
+    // scrolls, so each drawing erases what the one before left there.
+    assert_eq!(
+        stdout.matches("\x1b[J").count(),
+        stdout.matches("SELECT A MODE:").count(),
+        "the menu erases the last one each time"
+    );
     // The game put the terminal in raw mode to play and restored it on
     // the way out; a clean exit leaves the flag lowered.
     assert!(!cpu.term.raw_mode, "exit must restore the terminal");
+}
+
+/// One mine right in front of the snake, then a hundred meals. The exit code
+/// is ten for each life left, and one more once a power-up lay on the board.
+#[test]
+fn snake_loses_a_life_on_a_mine_and_drops_power_ups() {
+    let body = "
+    ldr     x0, =current_level
+    mov     w1, LEVEL_MINEFIELD
+    str     w1, [x0]
+    bl      init_game
+
+    // The head starts in the middle and goes right
+    ldr     x0, =obstacle_positions
+    mov     w1, GRID_WIDTH / 2 + 1
+    mov     w2, GRID_HEIGHT / 2
+    stp     w1, w2, [x0]
+    ldr     x0, =obstacle_count
+    mov     w1, 1
+    str     w1, [x0]
+    bl      update_grid
+    bl      move_snake
+    bl      check_collisions
+    ldr     x0, =obstacle_count
+    str     wzr, [x0]
+    bl      update_grid
+
+    mov     w28, 100
+meal_loop:
+    ldr     x0, =snake_length
+    mov     w1, INITIAL_SNAKE_LENGTH
+    str     w1, [x0]
+    bl      move_snake
+    bl      check_collisions
+    ldr     x0, =snake_head_index
+    ldr     w0, [x0]
+    ldr     x1, =snake_body
+    ldr     x1, [x1, x0, lsl 3]
+    ldr     x0, =food_position
+    str     x1, [x0]
+    bl      check_food_collision
+    ldr     x0, =powerup_spawned
+    ldr     w0, [x0]
+    cbnz    w0, meals_done
+    subs    w28, w28, 1
+    b.ne    meal_loop
+meals_done:
+    ldr     x1, =lives_remaining
+    ldr     w1, [x1]
+    mov     w2, 10
+    madd    w0, w1, w2, w0
+    mov     x8, SYS_EXIT
+    svc     0
+";
+    let source = with_entry(&read("snake.s"), "_start", body);
+    let (_, exit, _) = run_cooked_session("snake.s", &source, &[], "");
+    assert_eq!(exit, Some(21), "two of three lives are left, and one power-up lies there");
 }
 
 /// The calculator reads each key as it is pressed and throws away unread
@@ -237,6 +349,18 @@ fn calc_device_plays_a_timed_session_and_exits_cleanly() {
     assert!(!cpu.term.raw_mode, "exit must restore the terminal");
 }
 
+/// Delete arrives as ESC [ 3 ~ and F5 as ESC [ 1 5 ~. Neither is a key of
+/// the calculator, so no digit of theirs may land in the sum. The last keys
+/// come in one burst with the q, and their answer is still painted.
+#[test]
+fn calc_reads_an_escape_code_as_one_key_and_paints_the_last_one() {
+    let keys = ["", "1", "2", "\x1b[3~", "\x1b[15~", "+", "5", "=", "", "C", "7*8=q"];
+    let (stdout, exit) = run_key_session("calc.s", &read("calc.s"), &keys);
+    assert_eq!(exit, Some(0));
+    assert!(stdout.contains("12 + 5 = 17"), "delete and f5 leave the 12 alone");
+    assert!(stdout.contains("7 * 8 = 56"), "the answer is on the screen before q ends it");
+}
+
 /// The same calculator with `console` in its argv: no key grid, no raw
 /// mode, one answer per typed line. The script walks precedence, a unary,
 /// the trig mode word, the error state, and the quit word.
@@ -312,6 +436,25 @@ fn two_sum_visualizer_walks_the_menus_and_traces_a_preset() {
     assert!(sleeps > 0, "the animation paces itself through usleep");
 }
 
+/// [7] runs both solvers with a pause after each. One enter answers one
+/// pause, so after two of them the 4 is the menu's and opens the speed screen.
+#[test]
+fn two_sum_takes_one_enter_at_every_pause() {
+    let (stdout, exit, _) = run_cooked_session(
+        "two-sum.s",
+        &read("two-sum.s"),
+        &[],
+        "\n4\n100\n\n1\n1\n\n7\n\n\n4\n100\n\n0\n",
+    );
+    assert_eq!(exit, Some(0));
+    let second_answer = stdout.rfind("probes: 3  inserts: 1.").expect("the second solver ran");
+    assert!(
+        stdout[second_answer..].contains("animation delay in ms (100 to 3000):"),
+        "two enters after 7 lead back to the menu"
+    );
+    assert!(stdout.contains("thanks for watching."), "and the 0 there ends it");
+}
+
 /// The same program with `console` in its argv: no canvas, no colour, just
 /// the two solvers over one typed array. The drive is the classic input.
 #[test]
@@ -372,10 +515,30 @@ fn temp_convert_answers_readings_and_refuses_impossible_ones() {
         "junk gets one line naming the shape that was expected"
     );
     assert!(
-        stdout.contains("  -300.00 C is below absolute zero (-273.15 C)."),
-        "the floor is quoted back in the unit that was typed"
+        stdout.contains("  -300 C is below absolute zero (-273.15 C)."),
+        "the number is quoted the way it was typed, the floor in its unit"
     );
     assert!(stdout.contains("bye."), "the quit word ends the loop cleanly");
+}
+
+/// A space before the unit changes nothing, in the args box or at the prompt.
+#[test]
+fn temp_convert_reads_a_unit_with_or_without_a_space() {
+    let source = read("temp-convert.s");
+    let answer = "      36.60 C  =     97.88 F  =    309.75 K";
+    for args in [&["36.6C"][..], &["36.6", "C"], &["36.6 C"]] {
+        let (stdout, exit, _) = run_cooked_session("temp-convert.s", &source, args, "");
+        assert_eq!(exit, Some(0), "{args:?} is a reading: {stdout}");
+        assert!(stdout.contains(answer), "{args:?} answered {stdout}");
+    }
+    for line in ["36.6C", "36.6 C"] {
+        let drive = format!("{line}\nq\n");
+        let (stdout, exit, _) =
+            run_cooked_session("temp-convert.s console", &source, &["console"], &drive);
+        assert_eq!(exit, Some(0));
+        assert!(stdout.contains(answer), "{line} answered {stdout}");
+        assert!(!stdout.contains("need a number"), "{line} is one reading");
+    }
 }
 
 /// The same program with `console` in its argv: the same loop with the
@@ -404,7 +567,7 @@ fn temp_convert_console_face_draws_the_same_readings_in_plain_text() {
         "with no escapes in the way the whole scale row is one run"
     );
     assert!(
-        stdout.contains("  -300.00 C is below absolute zero (-273.15 C)."),
+        stdout.contains("  -300 C is below absolute zero (-273.15 C)."),
         "the refusal keeps its wording on the plain face"
     );
     assert!(stdout.contains("bye."), "the quit word ends the loop cleanly");
@@ -417,11 +580,7 @@ fn temp_convert_console_face_draws_the_same_readings_in_plain_text() {
 /// every menu, so every file assembles, links, and runs.
 #[test]
 fn dsav_visualizer_links_across_its_files_and_runs_the_menus() {
-    let mut source = read("dsav.s");
-    for name in example_files("dsav") {
-        source.push_str(&format!("\n# 1 \"{name}\"\n"));
-        source.push_str(&read(&format!("dsav/{name}")));
-    }
+    let source = joined("dsav");
     // Every module is visited: a drive that skipped some once let a printf
     // conversion the runtime rejected (`%*s`) ship in the sorting module.
     // Each line below is one module in menu order (array, stack, queue,
@@ -455,6 +614,28 @@ fn dsav_visualizer_links_across_its_files_and_runs_the_menus() {
     assert!(sleeps > 0, "the animations pace themselves through usleep");
 }
 
+/// Building a tree of n values is n inserts, each of them a walk down the
+/// tree: never O(n), and O(n^2) in a search tree whose values came in order.
+#[test]
+fn dsav_names_what_building_each_tree_costs() {
+    for (tree, build, costs) in [
+        ("5", "8", ["O(n log n)", "O(n log n)", "O(n^2)"]),
+        ("6", "5", ["O(n log n)", "O(n log n)", "O(n log n)"]),
+    ] {
+        let drive = format!("{tree}\n{build}\n\n0\n\n0\n");
+        let (stdout, exit, _) = run_cooked_session("dsav", &joined("dsav"), &[], &drive);
+        assert_eq!(exit, Some(0));
+        let screen = stdout.find("build the sample tree\x1b").expect("the screen that builds one");
+        let named: Vec<&str> = stdout[screen..]
+            .split("\x1b[")
+            .filter_map(|run| run.split_once('m').map(|(_, text)| text.trim()))
+            .filter(|text| text.starts_with("O("))
+            .take(3)
+            .collect();
+        assert_eq!(named, costs, "best, average and worst in module {tree}");
+    }
+}
+
 /// The multi-file survivor game, joined the way the files strip joins it
 /// (constants.s first among the helpers, since an equate only works below
 /// its definition). Like the snake game it throws away unread input every
@@ -462,37 +643,31 @@ fn dsav_visualizer_links_across_its_files_and_runs_the_menus() {
 /// move, pause, resume, quit.
 #[test]
 fn deadzone_survivor_links_across_its_files_and_plays_a_timed_session() {
-    let mut source = read("deadzone.s");
-    for name in example_files("deadzone") {
-        source.push_str(&format!("\n# 1 \"{name}\"\n"));
-        source.push_str(&read(&format!("deadzone/{name}")));
-    }
+    let source = joined("deadzone");
     let mut cpu = Cpu::new();
     let image = assemble_hosted(&source, &cpu.host)
         .unwrap_or_else(|e| panic!("assemble deadzone: {e}"));
     cpu.load_linked_image(&image).expect("load deadzone");
     assert!(!cpu.term.raw_mode, "nothing has run yet, so the terminal is still cooked");
 
-    // (frame, key): the title animation holds for 120 frames before it
-    // takes a key, so the presses are scheduled on the frame clock rather
-    // than counted out as padding tokens. The first enter leaves the
-    // title, the second starts the run from the menu.
+    // (frame, key): the first enter leaves the title while it is still
+    // drawing itself, the second starts the run from the menu.
     let script: [(u64, &str); 10] = [
-        (125, "\n"),
-        (130, "\n"),
-        (140, "d"),
-        (145, "s"),
-        (150, "d"),
-        (155, "s"),
-        (165, "p"),
-        (180, "p"),
-        (190, "d"),
-        (200, "q"),
+        (5, "\n"),
+        (10, "\n"),
+        (20, "d"),
+        (25, "s"),
+        (30, "d"),
+        (35, "s"),
+        (45, "p"),
+        (60, "p"),
+        (70, "d"),
+        (80, "q"),
     ];
     // The frame the game is moving again by: the resume press is ten
     // frames behind it and the field has been repainted since, so
     // everything printed from here on is the field, not the overlay.
-    const MOVING_AGAIN_BY: u64 = 190;
+    const MOVING_AGAIN_BY: u64 = 70;
     let mut pending = script.iter();
     let mut next = pending.next();
     let mut boundaries = 0u64;
@@ -559,6 +734,84 @@ fn deadzone_survivor_links_across_its_files_and_plays_a_timed_session() {
     assert!(!cpu.term.raw_mode, "exit must restore the terminal");
 }
 
+/// Raw mode turns ctrl-c into a plain byte 3, so each screen has to act on
+/// it: the title, the menu, the field, and the pause over it.
+#[test]
+fn deadzone_leaves_on_ctrl_c_from_every_screen() {
+    let source = joined("deadzone");
+    for keys in [
+        &["", "\x03"][..],
+        &["\n", "", "\x03"],
+        &["\n", "\n", "", "\x03"],
+        &["\n", "\n", "", "p", "", "\x03"],
+        &["\n", "", "q"],
+    ] {
+        let (stdout, exit) = run_key_session("deadzone", &source, keys);
+        assert_eq!(exit, Some(0), "after {keys:?}");
+        assert!(stdout.contains("Terminal restored. Goodbye!"), "after {keys:?}");
+    }
+}
+
+/// Twenty levels: each costs 50 XP more than the one before, and gives ten
+/// more health, past the 255 that one byte holds. Then thirty level-ups:
+/// each choice offered has a level left to give, and at the end there is
+/// none to offer.
+#[test]
+fn deadzone_levels_cost_more_each_time_and_health_passes_255() {
+    let body = "
+    stp     fp, lr, [sp, -16]!
+    mov     fp, sp
+    bl      player_init
+    bl      upgrades_init
+    mov     w19, 20
+level_loop:
+    mov     w20, 0
+xp_loop:
+    add     w20, w20, 10
+    mov     w0, 10
+    bl      player_add_xp
+    cbz     w0, xp_loop
+    bl      player_get_max_health
+    mov     w21, w0
+    bl      player_get_health
+    mov     w3, w21
+    mov     w2, w0
+    mov     w1, w20
+    ldr     x0, =level_text
+    bl      printf
+    subs    w19, w19, 1
+    b.ne    level_loop
+
+    mov     w19, 30
+deal_loop:
+    bl      upgrades_generate_choices
+    mov     w1, w0
+    ldr     x0, =deal_text
+    bl      printf
+    mov     w0, 0
+    bl      upgrades_apply
+    subs    w19, w19, 1
+    b.ne    deal_loop
+
+    mov     w0, 0
+    ldp     fp, lr, [sp], 16
+    ret
+
+level_text: .string \"%d XP %d of %d\\n\"
+deal_text:  .string \"deal %d\\n\"
+";
+    let source = joined("deadzone");
+    let (stdout, exit, _) = run_cooked_session("deadzone", &with_entry(&source, "main", body), &[], "");
+    assert_eq!(exit, Some(0));
+    let mut want: Vec<String> = (1..=20)
+        .map(|n| format!("{} XP {health} of {health}", n * 50, health = 100 + n * 10))
+        .collect();
+    // 21 levels in all: 4 of fire rate, 2 of bullet speed, 5 of each other
+    want.extend((1..=30).map(|n| format!("deal {}", (22i32 - n).clamp(0, 3))));
+    assert_eq!(stdout.lines().collect::<Vec<_>>(), want);
+    assert!(!source.contains("Move Speed+"), "an upgrade that did nothing is not offered");
+}
+
 /// The Flappy remake, joined the way the files strip joins it: flappy.s
 /// holds the shared definitions and main, and the helpers follow in the
 /// order of the repo's one-file bundle. In a 36 by 32 pane it takes the
@@ -566,11 +819,7 @@ fn deadzone_survivor_links_across_its_files_and_plays_a_timed_session() {
 /// blocks, and q gives the palette back with OSC 104 and exits 0.
 #[test]
 fn flappy_links_across_its_files_draws_and_quits_on_q() {
-    let mut source = read("flappy.s");
-    for name in example_files("flappy") {
-        source.push_str(&format!("\n# 1 \"{name}\"\n"));
-        source.push_str(&read(&format!("flappy/{name}")));
-    }
+    let source = joined("flappy");
     let mut cpu = Cpu::new();
     let image = assemble_hosted(&source, &cpu.host)
         .unwrap_or_else(|e| panic!("assemble flappy: {e}"));
