@@ -296,22 +296,46 @@ and uses it for two requests that no part of the site asks for yet.
 
 `record` makes the run again on a machine of its own and returns what every
 step did: its line, the registers and flags before and after, the bytes it
-wrote, what it printed, and how deep in calls it was. A library call is one
-step with its `bl`. The whole recording is one array of numbers
+left in memory, what it printed, and how deep in calls it was. A library call is
+one step with its `bl`. The whole recording is one array of numbers
 (`emulator/src/record.rs` writes it, `web/lib/emulator/recording.ts` reads
 it), so it crosses from the worker without a copy. It holds 2,500 steps; of a
 longer run it holds the stretch around the step asked for. It says why it
 ends: the program's end, a fault, one of the limits above, a read with no
 input yet, a program that takes over the terminal, or a run longer than a
-million steps past the one asked for. When more input comes, the run is
-recorded again from its start.
+million steps past the one asked for. The last two leave the run's length
+unknown, and the recording says how far it looked instead.
+
+A recording counts the program's steps. The machine counts its own, more of
+them, since a library call is several: that is the count beside the controls, the
+one a bookmark holds, and the one `seek` takes. `ranAt` and `stepAt` in
+`recording.ts` go from one to the other.
 
 `seek` puts the page's machine at any step of the run, back or forward. A
 second machine runs there from the program's start, and the two change places,
-so the page never shows a step in between. Breakpoints, named saves, and what
-the console already shows stay with the page. Input the run was given later is
-given again when the program gets back to that step, unless the student types
-something else first. Of several seeks waiting, only the newest is made.
+so the page never shows a step in between. Each start is the whole program: its
+state, its labels, its library calls and where its code ends. So the second
+machine makes the right run whatever program it changed places with last, also
+after a named save brought back an older one. Breakpoints, named saves, and what
+the console already shows stay with the page.
+
+At a read, `seek` stands before the input the run got there. Run or step gives
+the program the same input again at that step and the later input at its own;
+anything the student gives it instead drops the later input, and the run goes
+another way from there. When input or a file comes while a recording or a seek is
+being made, it is made again with that.
+
+Each answer belongs to the ask it was made for. The newest seek and the newest
+recording count, and an older one says so ("newer"), as one does whose run an
+assemble, a reset or a named save replaced ("changed"). What the student does
+while a seek is on its way waits for the landing
+(`web/lib/emulator/seek-turns.ts`). A newer seek drops the steps and runs in that
+line and keeps the input, files and saves; Pause drops the steps and runs; another
+program drops everything.
+
+Without a worker the page loads `run-recorder.ts` in a file of its own, on every
+page with the emulator, and both requests run on the page's thread in turns of
+10 ms.
 
 ## Keeping the page in step
 
