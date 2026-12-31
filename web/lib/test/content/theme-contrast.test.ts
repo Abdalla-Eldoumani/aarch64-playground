@@ -14,7 +14,9 @@ import { contrast, over } from "@/lib/test/content/helpers/contrast";
  */
 
 // Every colour that is drawn as text. The marker is not one: it is a fill.
-const TEXT = ["ink", "soft", "print", "pen", "pencil"] as const satisfies readonly Token[];
+const CHOSEN = ["ink", "soft", "print", "pen", "pencil"] as const satisfies readonly Token[];
+// With the two mixed for a program's numbers and strings.
+const TEXT = [...CHOSEN, "number", "string"] as const satisfies readonly Token[];
 // The site's own words, the two inks that are also written straight on the desk.
 const ON_DESK = ["ink", "soft"] as const;
 
@@ -40,7 +42,7 @@ function shortfalls(pairs: Pair[], bar: number): string[] {
 /** The pairs the ten papers were chosen by, before any mixed colour. */
 function chosenPairs(t: Colours): Pair[] {
   return [
-    ...TEXT.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar")]),
+    ...CHOSEN.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar")]),
     ...ON_DESK.map((ink) => on(t, ink, "desk")),
     on(t, "hi-ink", "hi"),
     on(t, "btn-ink", "btn"),
@@ -70,7 +72,7 @@ for (const { id } of THEMES) {
       const pairs = [
         ...chosenPairs(t),
         // A row under the pointer and the tint behind a note.
-        ...TEXT.map((ink) => on(t, ink, "hover")),
+        ...TEXT.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar"), on(t, ink, "hover")]),
         ...TEXT.flatMap((ink) => tints(t).map(([name, fill]): Pair => [`${ink} on ${name}`, t[ink], fill])),
         // The site's bar and the tools on the desk, under the pointer.
         on(t, "ink", "desk-hover"),
