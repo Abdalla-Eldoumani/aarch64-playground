@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { useZoom } from "@/lib/hooks/use-zoom";
 import { useStoredSetting } from "@/lib/hooks/use-stored-setting";
+import { Segmented } from "@/components/ui/Segmented";
 import { ZoomControl } from "@/components/ui/ZoomControl";
 import { labelForOffset, type StackSlot } from "@/lib/emulator/frame-labels";
 import { formatWord32, formatWord64 } from "@/lib/emulator/format-hex";
@@ -48,8 +49,8 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
       style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
     >
       <div className="flex items-center flex-wrap gap-2 mb-2">
-        <span className="text-[var(--text-secondary)] text-[12px] uppercase tracking-wider">
-          stack
+        <span className="text-soft text-label font-semibold">
+          Stack
         </span>
         <span className="font-mono text-[var(--amber)]">
           SP = {formatWord64(spVal)}
@@ -62,29 +63,15 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
         {/* The two controls wrap as one, so a narrow pane drops them to a
             second line together instead of stranding the zoom alone. */}
         <div className="ml-auto flex items-center gap-2">
-          <div
-            role="group"
-            aria-label="slot size"
-            className="inline-flex shrink-0 items-stretch overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)]"
-          >
-            {([8, 4] as const).map((w, i) => (
-              <button
-                key={w}
-                type="button"
-                aria-pressed={width === w}
-                onClick={() => pickWidth(w)}
-                className={`shrink-0 whitespace-nowrap px-2 py-0.5 font-mono text-[12px] transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] focus-visible:z-10 min-h-[22px] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] ${
-                  i > 0 ? "border-l border-[var(--border)]" : ""
-                } ${
-                  width === w
-                    ? "bg-[var(--bg-elevated)] text-[var(--text-primary)]"
-                    : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {w * 8}-bit
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="slot size"
+            options={[
+              { value: "8", label: "64-bit" },
+              { value: "4", label: "32-bit" },
+            ]}
+            value={width === 8 ? "8" : "4"}
+            onChange={(size) => pickWidth(size === "8" ? 8 : 4)}
+          />
           <ZoomControl
             scale={zoom.scale}
             onZoomIn={zoom.zoomIn}
