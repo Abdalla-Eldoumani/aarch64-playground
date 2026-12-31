@@ -242,9 +242,10 @@ export function FrameExerciseView({
             return (
               <span
                 key={i}
-                className={`block pl-2 pr-4 ${paused ? "bg-[color-mix(in_srgb,var(--amber)_15%,var(--bg-sunken))] [box-shadow:inset_3px_0_0_0_var(--amber)]" : ""}`}
+                // Relative, so the words for a screen reader scroll with the line.
+                className={`relative block pl-2 pr-4 ${paused ? "bg-hi text-hi-ink" : ""}`}
               >
-                <span aria-hidden="true" className="select-none text-[var(--text-tertiary)]">
+                <span aria-hidden="true" className={`select-none ${paused ? "font-semibold" : "text-soft"}`}>
                   {`${String(i + 1).padStart(numberWidth, " ")}  `}
                 </span>
                 {text}
