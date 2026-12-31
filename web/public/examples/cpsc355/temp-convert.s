@@ -5,20 +5,23 @@
 //   ./temp-convert console    the same loop in plain text, no colour
 //   ./temp-convert 32 F       one conversion, then exit
 //
-// A reading is a number with a unit stuck to it: 36.6C, 98.6f, 310K.
+// A reading is a number and a unit, with or without a space: 36.6C, 310 k.
 // Each one draws the three scales, a thermometer filled to where the
 // reading landed, and a line naming the band. build: make (m4 + gcc).
 
 define(fp, x29)
 define(lr, x30)
 
-define(token_r, x19)            // parse_reading, is_quit: the token
+define(token_r, x19)            // read_line, parse_reading, is_quit: the text
 define(bar_r, x20)              // build_bar: the bar buffer
 define(anchor_r, x21)           // build_bar: which tick is being placed
 define(row_r, x22)              // draw_face: which unit's scale row
 define(band_r, x23)             // draw_face: where the reading landed
 define(col_r, x24)              // draw_face: that spot as a bar column
 define(tint_r, x25)             // draw_face: the colour that band fills in
+define(stop_r, x26)             // parse_reading: where the number ends
+define(unit_r, x27)             // parse_reading: the unit letter
+define(length_r, x28)           // read_line: how much of the line is in
 
 // A scale row is " C -273.15 " + "(*)" + 37 columns of bar + " 100.00",
 // which is 59 wide. Past 60 the rows wrap in a narrow pane and the three
@@ -53,16 +56,14 @@ BAND_BODY = 3
 BAND_WARM = 4
 BAND_STEAM = 5
 
-// A reading arrives through "%15s", so 16 bytes hold it plus its NUL.
-// The one-shot splice needs one of those bytes for the unit letter.
-TOK_SIZE = 16
-TOK_LAST = 14
+// Room for one typed line and its NUL. Anything longer is refused.
+LINE_SIZE = 32
 
 UNIT_BAD = 3
 
-tok_s = 16
-argv_s = 32
-alloc = -(16 + TOK_SIZE + 8) & -16
+line_s = 16
+argv_s = line_s + LINE_SIZE
+alloc = -(16 + LINE_SIZE + 8) & -16
 dealloc = -alloc
 
         .data
@@ -154,7 +155,7 @@ fmt_caret_m:    .string "%s  > %s"
 // One format for every line that is coloured end to end.
 fmt_line_m:     .string "%s%s%s\n"
 
-fmt_tok_m:      .string "%15s"
+fmt_words_m:    .string "%s %s"
 fmt_trio_m:     .string "  %9.2f C  = %9.2f F  = %9.2f K\n"
 
 // The label row is hand-spaced to the tick columns build_bar computes
@@ -163,11 +164,11 @@ face_m:         .string "              abs zero                  ice body  boil"
 fmt_mark_m:     .string "%s%sv%s\n"
 fmt_row_m:      .string "%s %c %7.2f %s%s%s%s %7.2f%s\n"
 
-// The interactive face takes one token and the one-shot face two, so each
-// names its own shape.
+// The prompt and the command line take the same forms, but each one shows
+// the form people usually type there.
 msg_bad_m:      .string "  need a number and a unit: 36.6C, 98.6F, 310K."
 msg_shot_bad_m: .string "  need a number then a unit: 32 F, 36.6 C, 310 K."
-msg_floor_m:    .string "%s  %.2f %c is below absolute zero (%.2f %c).%s\n"
+msg_floor_m:    .string "%s  %s %c is below absolute zero (%.2f %c).%s\n"
 msg_usage_m:    .string "usage: %s [console | <value> <C|F|K>]\n"
 
 bulb_m:         .string "(*)"
@@ -175,7 +176,8 @@ bulb_m:         .string "(*)"
         .bss
         .balign 8
 
-value_m:        .skip 8         // the reading exactly as typed
+typed_m:        .skip 8         // points at the number as it was typed
+value_m:        .skip 8         // the same number as a double
 unit_m:         .skip 8         // 0 celsius, 1 fahrenheit, 2 kelvin
 cel_m:          .skip 8
 fah_m:          .skip 8
@@ -208,15 +210,14 @@ main:
         str     x1, [fp, argv_s]
         cmp     w0, 3
         b.eq    oneshot
-        cmp     w0, 2
-        b.ne    usage
+        b.gt    usage
 
-        // The one argument this program takes is console, the face with no
+        // One word is a reading, unless it asks for the face without any
         // escapes in it.
         ldr     x0, [x1, 8]
         ldr     x1, =console_m
         bl      same_word
-        cbz     w0, usage
+        cbz     w0, oneshot
 
 console_face:
         mov     w0, 1
@@ -244,33 +245,22 @@ oneshot:
         mov     w0, 1
         bl      set_palette
 
-        ldr     x1, [fp, argv_s]
-        ldr     x10, [x1, 16]           // argv[2], the unit
-        ldrb    w11, [x10]
-        cbz     w11, shot_bad           // an empty argument is not a unit
-        ldrb    w11, [x10, 1]
-        cbnz    w11, shot_bad           // and a unit is exactly one letter
-
-        // Splice the two arguments into the token the interactive parser
-        // already understands, so every face accepts the same forms.
-        ldr     x9, [x1, 8]             // argv[1], the number
-        add     x12, fp, tok_s
-        mov     w13, 0
-shot_copy:
-        cmp     w13, TOK_LAST
+        // Join the words the way they would be typed at the prompt, so
+        // every face accepts the same forms.
+        ldr     x9, [fp, argv_s]
+        ldr     x3, [x9, 8]
+        ldr     x4, [x9, 16]            // NULL when there is only one word
+        ldr     x10, =empty_m
+        cmp     x4, 0
+        csel    x4, x10, x4, eq
+        add     x0, fp, line_s
+        mov     x1, LINE_SIZE
+        ldr     x2, =fmt_words_m
+        bl      snprintf
+        cmp     w0, LINE_SIZE
         b.ge    shot_bad
-        ldrb    w14, [x9, w13, sxtw]
-        cbz     w14, shot_splice
-        strb    w14, [x12, w13, sxtw]
-        add     w13, w13, 1
-        b       shot_copy
-shot_splice:
-        ldrb    w14, [x10]
-        strb    w14, [x12, w13, sxtw]
-        add     w13, w13, 1
-        strb    wzr, [x12, w13, sxtw]
 
-        add     x0, fp, tok_s
+        add     x0, fp, line_s
         bl      parse_reading
         cbz     w0, shot_bad
         bl      check_floor
@@ -282,6 +272,9 @@ shot_splice:
         b       main_done
 
 shot_bad:
+        ldr     x9, [fp, argv_s]
+        ldr     x9, [x9, 16]
+        cbz     x9, usage               // one word may have meant either thing
         mov     w0, P_RED
         ldr     x1, =msg_shot_bad_m
         bl      say
@@ -308,17 +301,20 @@ read_start:
 
 read_loop:
         bl      say_field
-        ldr     x0, =fmt_tok_m
-        add     x1, fp, tok_s
-        bl      scanf
-        cmp     w0, 1
-        b.ne    read_eof                // -1 at end of input, 0 on no match
+        add     x0, fp, line_s
+        bl      read_line
+        cbz     w0, read_eof
 
-        add     x0, fp, tok_s
+        // An empty line is not a mistake, so it only gets the field again
+        add     x0, fp, line_s
+        bl      skip_blanks
+        ldrb    w9, [x0]
+        cbz     w9, read_loop
+
         bl      is_quit
         cbnz    w0, read_quit
 
-        add     x0, fp, tok_s
+        add     x0, fp, line_s
         bl      parse_reading
         cbz     w0, read_bad
         bl      check_floor
@@ -420,6 +416,60 @@ say_field:
 
 // parsing
 
+// read_line(x0 = LINE_SIZE bytes) -> w0 = 1 for a line, 0 at the end of
+// the input. A line that does not fit is read to its end and comes back as
+// a ?, because its first half could pass for a reading nobody typed.
+read_line:
+        stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+        stp     token_r, length_r, [sp, -16]!
+
+        mov     token_r, x0
+        mov     length_r, 0
+line_next:
+        bl      getchar
+        cmp     w0, 0
+        b.lt    line_over
+        cmp     w0, '\n'
+        b.eq    line_end
+        cmp     length_r, LINE_SIZE
+        b.ge    line_next
+        strb    w0, [token_r, length_r]
+        add     length_r, length_r, 1
+        b       line_next
+line_over:
+        mov     w0, 0
+        cbz     length_r, line_done
+line_end:
+        cmp     length_r, LINE_SIZE
+        b.lt    line_store
+        mov     w9, '?'
+        strb    w9, [token_r]
+        mov     length_r, 1
+line_store:
+        strb    wzr, [token_r, length_r]
+        mov     w0, 1
+line_done:
+        ldp     token_r, length_r, [sp], 16
+        ldp     fp, lr, [sp], 16
+        ret
+
+// skip_blanks(x0 = text) -> x0 = its first byte that is not a blank. A
+// carriage return counts as one, so a file from Windows reads the same.
+skip_blanks:
+        stp     fp, lr, [sp, -16]!
+        mov     fp, sp
+blank_next:
+        ldrb    w9, [x0]
+        cbz     w9, blank_done
+        cmp     w9, ' '
+        b.hi    blank_done
+        add     x0, x0, 1
+        b       blank_next
+blank_done:
+        ldp     fp, lr, [sp], 16
+        ret
+
 // scan_number(x0 = string) -> w0 = index just past the number,
 //                             w1 = how many digits were in it
 // Stops at the first byte that cannot continue a decimal number. A digit
@@ -487,29 +537,43 @@ fold_done:
         ldp     fp, lr, [sp], 16
         ret
 
-// parse_reading(x0 = token) -> w0 = 1 accepted, 0 rejected
-// Fills value_m and unit_m. atof alone cannot reject anything, so the
-// shape of the token is checked here first.
+// parse_reading(x0 = text) -> w0 = 1 accepted, 0 rejected
+// Fills value_m, unit_m and typed_m. atof alone cannot reject anything, so
+// the shape of the text is checked here first: a number, then a unit, with
+// blanks anywhere around them.
 parse_reading:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
-        str     token_r, [sp, -16]!
-        mov     token_r, x0
+        stp     token_r, stop_r, [sp, -16]!
+        str     unit_r, [sp, -16]!
 
+        bl      skip_blanks
+        mov     token_r, x0
         bl      scan_number
         cbz     w1, parse_bad
-        ldrb    w9, [token_r, w0, sxtw]
-        add     w0, w0, 1
-        ldrb    w10, [token_r, w0, sxtw]
-        cbnz    w10, parse_bad          // the unit has to be the last byte
+        add     stop_r, token_r, w0, sxtw
 
-        mov     w0, w9
+        mov     x0, stop_r
+        bl      skip_blanks
+        ldrb    w9, [x0]
+        cbz     w9, parse_bad
+        mov     unit_r, x9
+        add     x0, x0, 1
+        bl      skip_blanks
+        ldrb    w9, [x0]
+        cbnz    w9, parse_bad           // the unit has to come last
+
+        mov     x0, unit_r
         bl      fold_unit
         cmp     w0, UNIT_BAD
         b.eq    parse_bad
         ldr     x9, =unit_m
         str     x0, [x9]
 
+        // Cut the text off after the number, so a refusal can quote it
+        strb    wzr, [stop_r]
+        ldr     x9, =typed_m
+        str     token_r, [x9]
         mov     x0, token_r
         bl      atof
         ldr     x9, =value_m
@@ -519,13 +583,15 @@ parse_reading:
 parse_bad:
         mov     w0, 0
 parse_done:
-        ldr     token_r, [sp], 16
+        ldr     unit_r, [sp], 16
+        ldp     token_r, stop_r, [sp], 16
         ldp     fp, lr, [sp], 16
         ret
 
-// same_word(x0 = token, x1 = word) -> w0 = 1 when they are the same word,
-// either case. The word's own bytes are already lowercase, so folding it
-// costs nothing and keeps one comparison for both sides.
+// same_word(x0 = text, x1 = word) -> w0 = 1 when they are the same word,
+// either case, with nothing but blanks after it. The word's own bytes are
+// already lowercase, so folding it costs nothing and keeps one comparison
+// for both sides.
 same_word:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
@@ -543,7 +609,10 @@ word_next:
         add     w9, w9, 1
         b       word_next
 word_end:
-        cbnz    w10, word_no            // the token carried on past the word
+        add     x0, x0, w9, sxtw
+        bl      skip_blanks
+        ldrb    w10, [x0]
+        cbnz    w10, word_no            // the text carried on past the word
         mov     w0, 1
         b       word_done
 word_no:
@@ -552,7 +621,7 @@ word_done:
         ldp     fp, lr, [sp], 16
         ret
 
-// is_quit(x0 = token) -> w0 = 1 when the token is q or quit, either case
+// is_quit(x0 = text) -> w0 = 1 when it is q or quit, either case
 is_quit:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
@@ -958,25 +1027,27 @@ say_note:
         ldp     fp, lr, [sp], 16
         ret
 
-// say_floor() : the refusal, quoting the floor in the unit that was typed.
+// say_floor() : the refusal, quoting the number as it was typed and the
+// floor in the same unit. Rounded to two decimals, a reading just under
+// the floor would look the same as the floor.
 say_floor:
         stp     fp, lr, [sp, -16]!
         mov     fp, sp
 
-        ldr     x9, =value_m
-        ldr     d0, [x9]
+        ldr     x9, =typed_m
+        ldr     x2, [x9]
         ldr     x9, =unit_m
         ldr     x10, [x9]
         ldr     x9, =units_m
-        ldrb    w2, [x9, x10]
-        mov     w3, w2
+        ldrb    w3, [x9, x10]
+        mov     w4, w3
         ldr     x9, =abszero_m
         lsl     x11, x10, 3
         add     x9, x9, x11
-        ldr     d1, [x9]
+        ldr     d0, [x9]
         ldr     x9, =pal_m
         ldr     x1, [x9, P_RED]
-        ldr     x4, [x9, P_OFF]
+        ldr     x5, [x9, P_OFF]
         ldr     x0, =msg_floor_m
         bl      printf
 
