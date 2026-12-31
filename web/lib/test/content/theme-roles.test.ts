@@ -36,7 +36,7 @@ describe("role colours stay distinct", () => {
   // Side by side in a program, and never the only sign: a string has its quotes.
   it("a number and a string stand apart from plain ink and from each other in every theme", () => {
     for (const { id } of THEMES) {
-      const { ink, number, string } = THEME_TOKENS[id];
+      const { ink, "code-number": number, "code-string": string } = THEME_TOKENS[id];
       expect(ciede2000(ink, number), `${id}: ink / number`).toBeGreaterThan(11);
       expect(ciede2000(ink, string), `${id}: ink / string`).toBeGreaterThan(19);
       expect(ciede2000(number, string), `${id}: number / string`).toBeGreaterThan(7);
