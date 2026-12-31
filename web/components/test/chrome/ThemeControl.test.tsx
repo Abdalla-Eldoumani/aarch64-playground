@@ -68,7 +68,7 @@ describe("ThemeControl in the phone menus", () => {
   it("applies a clicked sheet and frames it, in two rows of five", () => {
     render(<ThemeControl size="comfortable" />);
     const framed = () => screen.getAllByRole("radio").filter((r) => r.className.includes("outline-ink")).map((r) => r.getAttribute("aria-label"));
-    expect(screen.getByRole("radiogroup", { name: "theme" }).style.gridTemplateColumns).toBe("repeat(5, minmax(0, 1fr))");
+    expect(screen.getByRole("radiogroup", { name: "theme" }).style.gridTemplateColumns).toBe("repeat(5, minmax(0px, 1fr))");
     expect(framed()).toEqual(["dark"]);
     fireEvent.click(screen.getByRole("radio", { name: "light" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
