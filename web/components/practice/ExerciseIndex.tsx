@@ -260,7 +260,7 @@ function ExerciseRow({ row, isSolved }: { row: Row; isSolved: boolean }): JSX.El
 }
 
 /**
- * One column: its caption, title, and count, then the grouped rows. `all` is
+ * One column: its title and count, then the grouped rows. `all` is
  * the side's full row set (for the count line); `rows` is what survives the
  * search and difficulty filter.
  */
@@ -284,7 +284,6 @@ function SideColumn({
   return (
     <section aria-labelledby={headingId} className="space-y-4">
       <div className="space-y-1">
-        <p className={CAPTION_CLASS}>{side.caption}</p>
         <h2
           id={headingId}
           className="scroll-mt-24 font-serif text-2xl font-semibold leading-tight text-[var(--text-primary)]"
@@ -304,7 +303,7 @@ function SideColumn({
           {groups.map((group) => (
             <li key={group.topic ?? "untagged"}>
               <h3 className={`${CAPTION_CLASS} bg-[var(--bg-sunken)] px-4 py-2`}>
-                {group.topic ? topicLabel(group.topic) : "Other"}{" "}
+                {`${group.topic ? topicLabel(group.topic) : "Other"} `}
                 <span className="ml-1 font-normal">{group.rows.length}</span>
               </h3>
               <ul className="divide-y divide-[var(--border)]">
