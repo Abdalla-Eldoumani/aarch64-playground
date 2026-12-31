@@ -140,7 +140,7 @@ export class ProgramText {
   /** The text the m4 names come from, when some name stands for one thing at first and for another later. */
   private readonly redefining: string[] | null;
   private labelLines: Map<string, number> | null = null;
-  private byOp: Map<string, number[]> | null = null;
+  private calls: Map<string, number[]> | null = null;
   /** By line, the function it is in. */
   private owners: Array<string | null> | null = null;
   private readonly words = new Map<string, ReadonlySet<string>>();
@@ -228,16 +228,20 @@ export class ProgramText {
     return first ? Array.from({ length: last - first + 1 }, (_, k) => first + k) : [];
   }
 
-  /** The lines with an instruction, or an m4 call, of this name. */
-  linesWith(op: string): number[] {
-    if (!this.byOp) {
-      this.byOp = new Map();
+  /** The lines with a `bl` to a function. */
+  callsOf(name: string): number[] {
+    if (!this.calls) {
+      this.calls = new Map();
       for (let line = 1; line <= this.lines.length; line++) {
-        const found = this.instruction(line)?.op ?? "";
-        this.byOp.set(found, [...(this.byOp.get(found) ?? []), line]);
+        // Most lines of a long program are never read into operands.
+        const { op, operands } = (/\bbl\b/i.test(this.lines[line - 1]) && this.instruction(line)) || {};
+        if (op !== "bl" || !operands?.[0]) continue;
+        const lines = this.calls.get(operands[0].text);
+        if (lines) lines.push(line);
+        else this.calls.set(operands[0].text, [line]);
       }
     }
-    return this.byOp.get(op) ?? [];
+    return this.calls.get(name) ?? [];
   }
 
   /** The function a line is in: the last function label at or above it. */
