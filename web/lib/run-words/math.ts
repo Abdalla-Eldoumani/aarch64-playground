@@ -8,7 +8,7 @@
  */
 
 import { FP, SP } from "@/lib/run-words/program";
-import { bare, isAnswer, made, madeBy, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
+import { bare, isAnswer, made, madeBy, withAside, type Pattern, type Step, type StepWords } from "@/lib/run-words/step";
 import { about, character, hex, inHex, inParentheses, integer, MINUS, number, quoted, type Reading } from "@/lib/run-words/values";
 
 const SIGNS: Record<string, string> = { add: "+", sub: MINUS, mul: "\u00d7", div: "\u00f7" };
@@ -48,24 +48,49 @@ export const arithmetic: Pattern = (step) => {
   const sum = `${left} ${SIGNS[kind]} ${secondPart(step, b, y)}`;
   if (isByZero) return { sentence: `${step.name(0)} = ${sum}, which gives 0`, label: "0" };
   if (isUnsigned) return made(step, sum, integer(BigInt.asUintN(width, exact)));
-  return madeBy(step, sum, exact, letter ? { ...result, text: letter, label: letter } : result);
+  const answer = letter ? { ...result, text: letter, label: letter } : result;
+  return withAside(isMultiple(step) ? "" : asideOf(step, 2, number), (aside) => madeBy(step, sum + aside, exact, answer));
 };
 
 /** fp and sp by name, since their addresses say nothing: `x9 = fp + 16 = 0x7fffffe0`. */
 const ownName = (step: Step, k: number) => ([FP, SP].includes(step.register(k)?.number ?? -1) ? step.name(k) : null);
 
-/** The last number of a sum, `y`: `3 × 4` for one shifted left by 2, with its own sign in parentheses. */
+const HOW_CHANGED: Record<string, string> = { lsl: "shifted left", lsr: "shifted right", asr: "shifted right", ror: "rotated right" };
+
+/** What is done to operand `k` before it is used, `lsr` by 2: "" and 0 for nothing. */
+function changeOf(step: Step, k: number): { how: string; count: bigint } {
+  const [, how = "", by = ""] = /^([a-z]+)\s*(.*)$/i.exec(step.text(k + 1)) ?? [];
+  return { how: how.toLowerCase(), count: step.run.text.constant(by) ?? 0n };
+}
+
+/** The last register of a sum is multiplied by a power of 2 (`lsl 2`, `sxtw 2`), which a sum says as `3 × 4`. */
+const isMultiple = (step: Step): boolean => /^(?:lsl|[su]xt[wx])$/.test(changeOf(step, 2).how) && changeOf(step, 2).count > 0n;
+
+/** The last number of a sum, `y`, with its own sign in parentheses. */
 function secondPart(step: Step, { text }: Reading, y: bigint): string {
-  const [, how, by] = /^([a-z]+)\s*#?(.*)$/i.exec(step.text(3)) ?? [];
-  const count = by ? step.run.text.constant(by) : 0n;
-  if (count && /^(?:lsl|[su]xt[wx])$/i.test(how)) return `${inParentheses(text)} \u00d7 ${1n << count}`;
-  return inParentheses(how || step.op.startsWith("u") ? number(y) : text);
+  if (isMultiple(step)) return `${inParentheses(text)} \u00d7 ${1n << changeOf(step, 2).count}`;
+  return inParentheses(step.text(3) || step.op.startsWith("u") ? number(y) : text);
+}
+
+/** Where the number of operand `k` comes from when no register holds it: `13 shifted right by 2`, `w2's low byte`. */
+export function asideOf(step: Step, k: number, show: (value: bigint) => string): string {
+  const { how, count } = changeOf(step, k);
+  const register = step.register(k);
+  if (!register) return "";
+  const pattern = step.run.read(register, step.i);
+  if (how in HOW_CHANGED) {
+    const from = show(how === "asr" || how === "lsl" ? BigInt.asIntN(register.bits, pattern) : pattern);
+    return count ? `${from} ${HOW_CHANGED[how]} by ${count}` : "";
+  }
+  const [bits, part] = PARTS[how[3]] ?? PARTS.w;
+  const isWhole = bits === 32 || step.run.amount(step.text(k), how, step.i, register) === BigInt.asIntN(register.bits, pattern);
+  return isWhole ? "" : `${step.name(k)}${part}`;
 }
 
 export const multiplyAdd: Pattern = (step) => {
   const read = (k: number) => {
     const reading = step.before(k);
-    const isUnsigned = step.op.startsWith("u") && typeof reading?.value === "bigint";
+    const isUnsigned = step.op.startsWith("u") && typeof reading?.value === "bigint" && !reading.isAddress;
     return isUnsigned ? integer(BigInt.asUintN(step.register(k)?.bits ?? 64, reading.value as bigint)) : reading;
   };
   const [a, b, c] = [read(1), read(2), read(3)];
@@ -101,7 +126,8 @@ const minusOf = (text: string) => `${MINUS}(${text})`;
 
 export const negate: Pattern = (step) => {
   const by = step.amount(1);
-  return by === null ? null : madeBy(step, minusOf(number(by)), -by);
+  if (by === null) return null;
+  return withAside(asideOf(step, 1, number), (aside) => madeBy(step, aside ? MINUS + aside.trim() : minusOf(number(by)), -by));
 };
 
 // Logic and bits.
@@ -121,6 +147,8 @@ const LOGIC: Record<string, [string, (a: bigint, b: bigint) => bigint]> = {
 interface Logic {
   left: string;
   right: string;
+  /** Where the right side comes from when no register holds it. */
+  aside: string;
   result: bigint;
   /** The answer in the base the other two are in. */
   answer: Reading;
@@ -135,13 +163,14 @@ export function logicOf(step: Step, k: number): Logic | null {
   const isHex = [a, b, result].some((value) => value > 255n);
   const show = isHex ? inHex : integer;
   const isAsWritten = isHex && /^0x/i.test(step.text(k + 1));
-  return { left: show(a).text, right: isAsWritten ? step.name(k + 1) : show(b).text, result, answer: show(result) };
+  const aside = asideOf(step, k + 1, (value) => show(BigInt.asUintN(register.bits, value)).text);
+  return { left: show(a).text, right: isAsWritten ? step.name(k + 1) : show(b).text, aside, result, answer: show(result) };
 }
 
 export const logic: Pattern = (step) => {
   const told = logicOf(step, 1);
   if (!told || !isAnswer(step, told.result)) return null;
-  return made(step, `${told.left} ${LOGIC[step.op][0]} ${told.right}`, told.answer);
+  return withAside(told.aside, (aside) => made(step, `${told.left} ${LOGIC[step.op][0]} ${told.right}${aside}`, told.answer));
 };
 
 export const not: Pattern = (step) => {
@@ -149,7 +178,8 @@ export const not: Pattern = (step) => {
   if (from === null || !isAnswer(step, ~from)) return null;
   const [a, result] = [BigInt.asUintN(step.width, from), step.bitsAfter()];
   const show = a > 255n || result > 255n ? inHex : integer;
-  return made(step, `not ${show(a).text}`, show(result));
+  const whence = asideOf(step, 1, (value) => show(BigInt.asUintN(step.width, value)).text);
+  return withAside(whence, (aside) => made(step, `not ${show(a).text}${aside}`, show(result)));
 };
 
 export const shift: Pattern = (step) => {
@@ -221,9 +251,10 @@ export const move: Pattern = (step) => {
     const result = /^0x/i.test(written) ? inHex(step.bitsAfter()) : step.after();
     return made(step, `${written} shifted left by ${step.text(2).replace(/\D+/, "")}`, result);
   }
-  // A constant, a letter or a hex number says something its decimal does not.
-  return made(step, /^(?:0x[\da-f]+|'.+'|[A-Za-z_]\w*)$/i.test(written) ? written : "");
+  // A constant, a letter, a hex number or a sum of them says something its decimal does not.
+  return made(step, /^-?\d+$/.test(written) ? "" : written.replace(/'(?:\\.|[^\\])'|[-*/]/g, (part) => SIGN_OF[part] ?? part));
 };
+const SIGN_OF: Record<string, string> = { "-": MINUS, "*": SIGNS.mul, "/": SIGNS.div };
 
 /** movk changes 16 bits of a number built up in pieces, which only hex shows. */
 export const moveKeep: Pattern = (step) => {
@@ -238,7 +269,7 @@ export const moveKeep: Pattern = (step) => {
 /** adrp makes only the first part of an address, and an add or a load brings the rest. */
 export const pageOf: Pattern = (step) => {
   const name = step.run.labelMade(step.i)?.name;
-  return name ? { sentence: `${step.name(0)} = the start of the 4096-byte page ${name} is in`, label: "" } : null;
+  return name ? { sentence: `${step.name(0)} = the start of the 4096-byte page ${name} is in`, label: hex(step.bitsAfter()) } : null;
 };
 
 // Floats and vectors.
