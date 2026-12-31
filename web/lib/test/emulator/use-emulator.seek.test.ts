@@ -171,6 +171,19 @@ describe("the hub's seek", () => {
     expect(hub().stepCount).toBe(4);
     await run();
     expect(hub()).toMatchObject({ stepCount: END, error, stdout: "1\n2\n3\n8\n" });
+
+    // A save that waits for the landing has the fault with it.
+    await seek(4);
+    sent.held = [];
+    act(() => {
+      void hub().seek(END);
+      hub().saveState("there");
+    });
+    await letGo();
+    await seek(4);
+    expect(hub().error).toBeNull();
+    await act(async () => void (await hub().loadState("there")));
+    expect(hub()).toMatchObject({ error, assemblyErrors, stepCount: END });
   });
 
   it("shows a stray return's card without a run before it, and says its note once", async () => {
