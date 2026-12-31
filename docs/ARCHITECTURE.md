@@ -349,9 +349,14 @@ since a long run has thousands that nobody looks at.
 
 A recording has only numbers, so `trace.ts` follows an address back to the
 line that made it to call it `nums[1]` or `a_s`. Where that gives no name, the
-sentence has the register or the brackets as the student wrote them. Every sum
-is worked out again and held to what the register then had. When the two
-differ, the sentence is only `x9 = 42`. What a library call wrote is told as
+sentence has the register or the brackets as the student wrote them.
+
+A sentence that says how a result was made (a sum, whole or float, a
+conversion, a shift, a choice, a comparison) is worked out again from the
+values the step found, and held to what the register or the flags then had.
+When the two differ, the sentence is only `x9 = 42`, or `sets the flags`. A
+float instruction is told by the bits it read, as it read them, so 15 that was
+never converted is `7.4e−323` in a sum. What a library call wrote is told as
 the call's work, never as the line's own.
 
 ## Keeping the page in step
