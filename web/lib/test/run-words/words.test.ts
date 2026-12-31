@@ -116,8 +116,48 @@ describe("an address's name", () => {
     const source = program(body, { head, data: "books:  .word 2019, 412, 2020, 250" });
     expect(await said(source, "// which")).toEqual(["x12 = the address of books + 1 \u00d7 8"]);
     expect(await said(source, "// pages")).toEqual(["w13 = [x12, PAGES] = 250"]);
-    expect(await said(source, "// year")).toEqual(["w14 = books[2] = 2020"]);
+    expect(await said(source, "// year")).toEqual(["w14 = books + 8 = 2020"]);
     expect(await said(source, "// two")).toEqual(["[x9, PAGES] = 250 and [x9, PAGES + 4] = 2020"]);
+  });
+
+  it("counts by the step the program takes: a row of values by element, records by bytes", async () => {
+    const at = (step: string) => program(`        ldr x9, =pts\n        mov x10, 1\n        ${step}\n        ldr w12, [x11] // there`, { data: "pts:    .word 3, 4, 5, 6" });
+    for (const [step, place] of [
+      ["add x11, x9, x10, lsl 2", "pts[1] = 4"],
+      ["add x11, x9, x10, lsl 3", "pts + 8 = 5"],
+      ["mov x12, 4\n        madd x11, x10, x12, x9", "pts[1] = 4"],
+      ["mov x12, 8\n        madd x11, x10, x12, x9", "pts + 8 = 5"],
+      ["lsl x12, x10, 3\n        add x11, x9, x12", "pts + 8 = 5"],
+      ["mov x12, 8\n        mul x12, x10, x12\n        add x11, x9, x12", "pts + 8 = 5"],
+    ]) {
+      expect(await said(at(step), "// there"), step).toEqual([`w12 = ${place}`]);
+    }
+  });
+
+  it("counts elements where one line has a name for a place and another walks from value to value", async () => {
+    const walk = "        ldr x9, =pts\n        mov x10, 2\n        ldr w11, [x9, x10, lsl 2] // by index\n        ldr w12, [x9, PICK] // by name";
+    expect(await said(program(walk, { data: "pts:    .word 3, 4, 5, 6", head: "PICK = 4\n" }), "// by index")).toEqual(["w11 = pts[2] = 5"]);
+  });
+
+  it("is by its label for umaddl too, whose numbers have no sign", async () => {
+    const body = "        ldr x9, =pts\n        mov w10, 2\n        mov w11, 4\n        umaddl x0, w10, w11, x9 // third";
+    expect(await said(program(body, { data: "pts:    .word 3, 4, 5, 6" }), "// third")).toEqual(["x0 = the address of pts + 2 × 4"]);
+  });
+
+  it("counts elements after a loop that takes four at a time", async () => {
+    const body = "        ldr x9, =pts\n        ldr q0, [x9], 16\n        ldr w11, [x9] // next";
+    expect(await said(program(body, { data: "pts:    .word 3, 4, 5, 6, 7, 8, 9, 10" }), "// next")).toEqual(["w11 = pts[4] = 7"]);
+  });
+
+  it("is a record's by the byte offset its line works out, or by the step a pointer takes over it", async () => {
+    const head = "PAGES = 4\nSIZE = 12\n";
+    const data = "books:  .word 2019, 412, 7, 2020, 250, 9";
+    const index = "        ldr x9, =books\n        mov x10, 1\n        mov x11, SIZE\n        mul x10, x10, x11\n        ldr w12, [x9, x10] // there";
+    const step = "        ldr x9, =books\n        add x9, x9, SIZE\n        ldr w12, [x9] // there";
+    const first = "        ldr x9, =books\n        ldr w11, [x9, PAGES]\n        ldr w12, [x9, 8] // there";
+    for (const [body, place] of [[index, "books + 12 = 2020"], [step, "books + 12 = 2020"], [first, "books + 8 = 7"]]) {
+      expect(await said(program(body, { head, data }), "// there"), body).toEqual([`w12 = ${place}`]);
+    }
   });
 
   it("comes back with a pointer that was put away in the frame", async () => {
@@ -174,11 +214,36 @@ out:`);
     expect(await said(source, "// no overflow")).toEqual(["V is 0, so it jumps to out"]);
   });
 
+  it("is the answer where the line compared nothing", async () => {
+    const after = (line: string, branch: string) =>
+      said(program(`        mov w9, 3\n        mov w10, -40\n        ${line}\n        ${branch} out // asked\n        nop\nout:`), "// asked");
+    expect(await after("adds w9, w9, w10", "b.lt")).toEqual(["−37 < 0, so it jumps to out"]);
+    expect(await after("tst w10, w10", "b.ge")).toEqual(["−40 ≥ 0 is false, so it carries on"]);
+    expect(await after("ands w9, w10, w10", "b.mi")).toEqual(["−40 < 0, so it jumps to out"]);
+  });
+
+  it("is the first comparison where a ccmp made none", async () => {
+    const source = program(`        mov w9, 3
+        cmp w9, 5
+        ccmp w9, 7, 0, gt
+        b.eq out // both
+        nop
+out:`);
+    expect(await said(source, "// both")).toEqual(["3 ≤ 5, so it carries on"]);
+  });
+
   it("is not taken from before a library call, which leaves flags of its own", async () => {
     const source = program('        mov w9, 3\n        cmp w9, 4\n        ldr x0, =text\n        bl printf\n        b.le out // after\nout:', {
       data: 'text:   .string "x"',
     });
-    expect(await said(source, "// after")).toEqual(["Z is 1 or N differs from V, so it jumps to out"]);
+    expect(await said(source, "// after")).toEqual(["printf changed the flags: Z is 1 or N differs from V, so it jumps to out"]);
+  });
+
+  it("is not a comparison from before a library call that left the same flags", async () => {
+    const source = program('        mov w9, 1\n        cmp w9, 0\n        ldr x0, =text\n        bl strlen\n        b.gt out // after\n        nop\nout:', {
+      data: 'text:   .string "x"',
+    });
+    expect((await said(source, "// after"))[0]).toMatch(/^strlen changed the flags: /);
   });
 
   it("is the flags when the comparison does not agree with them", async () => {
@@ -319,6 +384,14 @@ show:   stp fp, lr, [sp, -16]!
     ]);
   });
 
+  it("that jumps into the library says what the library printed", async () => {
+    const source = program("        bl shout // calls", {
+      after: "shout:  ldr x0, =text\n        b printf // jumps",
+      data: 'text:   .string "hi"',
+    });
+    expect(await said(source, "// jumps")).toEqual(['jumps to printf, which prints "hi"']);
+  });
+
   it("puts a register away for the caller, and back", async () => {
     const after = `work:   stp fp, lr, [sp, -32]!
         mov fp, sp
@@ -341,6 +414,27 @@ show:   stp fp, lr, [sp, -16]!
     });
     expect(await said(source, "// use")).toEqual(["add uses x9, which was lost in the call"]);
     expect(await said(source, "// answer")).toEqual(["w1 = w0 = 4"]);
+  });
+
+  it("of scanf names a place in the frame by its brackets where no line names it, and counts what it cannot show", async () => {
+    const eight = Array.from({ length: 6 }, (_, k) => `        add x${k + 2}, fp, ${20 + 4 * k}`).join("\n");
+    const source = program(`        ldr x0, =two
+        add x1, sp, 16
+        add x2, fp, 20
+        bl scanf // two
+        sub sp, sp, 16
+        add x9, fp, 44
+        str x9, [sp]
+        ldr x0, =eight
+        add x1, fp, 16
+${eight}
+        bl scanf // eight
+        add sp, sp, 16`, { data: 'two:    .string "%d %d"\neight:  .string "%d%d%d%d%d%d%d%d"' });
+    const input = "5 6 1 2 3 4 5 6 7 8";
+    expect(await said(source, "// two", { input })).toEqual(["scanf reads your input: [sp, 16] = 5, [fp, 20] = 6"]);
+    expect(await said(source, "// eight", { input })).toEqual([
+      "scanf reads your input: [fp, 16] = 1, [fp, 20] = 2, [fp, 24] = 3, and 5 more places",
+    ]);
   });
 
   it("into the library is one step, by what it read or answered", async () => {
@@ -436,6 +530,13 @@ describe("a program of another shape", () => {
     const head = "define(`twice', `add $1, $1, $1')\n";
     const source = program("        mov w9, 4\n        twice(w9)", { head });
     expect(await said(source, "twice(w9)")).toEqual(["x9 = 8"]);
+  });
+
+  it("does not take what a library call left for the macro's own", async () => {
+    const head = "define(`look', `bl strlen')\ndefine(`shout', `bl printf')\n";
+    const source = program("        ldr x0, =text\n        look()\n        ldr x0, =text\n        shout()", { head, data: 'text:   .string "hi"' });
+    expect(await said(source, "look()")).toEqual(["calls a library function"]);
+    expect(await said(source, "shout()")).toEqual(['prints "hi"']);
   });
 
   it("has words for a window in the middle of a long run", async () => {
