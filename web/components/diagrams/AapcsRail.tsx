@@ -75,7 +75,7 @@ export function AapcsRail({
       className={`flex w-full flex-col gap-2 ${className}`}
     >
       <h2 className="text-label font-semibold text-soft">
-        Registers in a call (AAPCS64)
+        Register file AAPCS64
       </h2>
       <ul className="flex flex-col gap-2">
         {ROWS.map((row) => (
