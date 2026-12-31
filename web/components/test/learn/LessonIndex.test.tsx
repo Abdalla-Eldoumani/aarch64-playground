@@ -89,7 +89,7 @@ describe("LessonIndex", () => {
     const group = screen.getByRole("group", { name: "Filter by tag" });
     const fold = group.closest("details");
     expect(fold?.open).toBe(false);
-    expect(fold?.querySelector("summary")?.textContent).toBe("filter by tag");
+    expect(fold?.querySelector("summary")?.textContent).toBe("Filter by tag");
     expect(group.className).toContain("flex-wrap");
     expect(group.className).not.toContain("overflow-x-auto");
   });
@@ -98,7 +98,7 @@ describe("LessonIndex", () => {
     render(<LessonIndex lessons={lessons} />);
     fireEvent.click(screen.getByRole("button", { name: "registers" }));
     const summary = screen.getByRole("group", { name: "Filter by tag" }).closest("details")?.querySelector("summary");
-    expect(summary?.textContent).toBe("filter by tag (1 chosen)");
+    expect(summary?.textContent).toBe("Filter by tag (1 chosen)");
   });
 
   // Tailwind reads a shadow utility over var(--ring) as a shadow colour and
@@ -113,7 +113,7 @@ describe("LessonIndex", () => {
     for (const control of controls) {
       expect(control.className).toContain("focus-visible:[box-shadow:var(--ring)]");
     }
-    expect(screen.getByText("filter by tag").className).toContain("fold-summary");
+    expect(screen.getByText("Filter by tag").className).toContain("fold-summary");
   });
 
   it("renders the empty state when there are no lessons", () => {
