@@ -300,9 +300,9 @@ describe("BaseConverter IEEE-754 reading", () => {
     expect(field("raw exponent").value).toBe("123");
     expect(field("unbiased exponent").value).toBe("-4");
     expect(field("fraction (hex)").value).toBe("4ccccd");
-    expect(readout("class")).toContain("normal");
-    expect(readout("binary scientific")).toBe("+1.60000002384185791015625 × 2^-4");
-    expect(readout("exact value")).toBe("0.100000001490116119384765625");
+    expect(readout("Class")).toContain("normal");
+    expect(readout("Binary scientific")).toBe("+1.60000002384185791015625 × 2^-4");
+    expect(readout("Exact value")).toBe("0.100000001490116119384765625");
     expect(messageFor("value")).toContain("not exact in 32 bits");
     // Rounding is a note, not a refusal.
     expect(field("value").getAttribute("aria-invalid")).toBeNull();
@@ -315,7 +315,7 @@ describe("BaseConverter IEEE-754 reading", () => {
     expect(field("hex").value).toBe("3fb999999999999a");
     expect(field("raw exponent").value).toBe("1019");
     expect(field("fraction (hex)").value).toBe("999999999999a");
-    expect(readout("exact value")).toBe("0.1000000000000000055511151231257827021181583404541015625");
+    expect(readout("Exact value")).toBe("0.1000000000000000055511151231257827021181583404541015625");
   });
 
   it("names the edge classes from their bit patterns", () => {
@@ -335,7 +335,7 @@ describe("BaseConverter IEEE-754 reading", () => {
       fireEvent.change(field("hex"), { target: { value: hex } });
       fireEvent.blur(field("hex"));
       expect(field("value").value).toBe(value);
-      expect(readout("class").startsWith(kind)).toBe(true);
+      expect(readout("Class").startsWith(kind)).toBe(true);
     }
   });
 
@@ -352,7 +352,7 @@ describe("BaseConverter IEEE-754 reading", () => {
     fireEvent.change(field("raw exponent"), { target: { value: "255" } });
     expect(field("value").value).toBe("-inf");
     fireEvent.change(field("fraction (hex)"), { target: { value: "1" } });
-    expect(readout("class").startsWith("signalling NaN")).toBe(true);
+    expect(readout("Class").startsWith("signalling NaN")).toBe(true);
     fireEvent.change(field("fraction (hex)"), { target: { value: "400000" } });
     expect(field("hex").value).toBe("ffc00000");
   });
@@ -386,7 +386,7 @@ describe("BaseConverter IEEE-754 reading", () => {
     pickWidth(32);
     fireEvent.click(screen.getByRole("button", { name: "sign bit 31" }));
     expect(field("value").value).toBe("-0");
-    expect(readout("exact value")).toBe("-0");
+    expect(readout("Exact value")).toBe("-0");
   });
 
   it("8 and 16 bits have no float reading and say which widths do", () => {
