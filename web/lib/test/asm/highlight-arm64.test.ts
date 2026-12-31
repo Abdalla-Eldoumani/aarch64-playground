@@ -239,13 +239,15 @@ describe("a block comment", () => {
 });
 
 describe("KIND_CLASS", () => {
+  // The papers' own inks took over from the --syntax-* properties: a mnemonic
+  // is heavy, a comment is written by hand, a label is printed.
   it("names a --syntax-* custom property for every kind but plain text", () => {
-    for (const kind of Object.keys(KIND_CLASS) as TokenKind[]) {
-      if (kind === "text") {
-        expect(KIND_CLASS[kind]).toBe("");
-        continue;
-      }
-      expect(KIND_CLASS[kind]).toMatch(/var\(--syntax-/);
+    expect(KIND_CLASS.text).toBe("");
+    for (const kind of (Object.keys(KIND_CLASS) as TokenKind[]).filter((k) => k !== "text")) {
+      expect(KIND_CLASS[kind], kind).toMatch(/\btext-(ink|soft|print)\b/);
     }
+    expect(KIND_CLASS.keyword).toContain("font-semibold");
+    expect(KIND_CLASS.comment).toContain("font-pen");
+    expect(KIND_CLASS.label).toBe("font-semibold text-print");
   });
 });
