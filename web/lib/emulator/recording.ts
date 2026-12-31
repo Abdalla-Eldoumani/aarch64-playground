@@ -4,14 +4,17 @@
  * crate (emulator/src/record.rs) as one array, which crosses from the worker
  * without a copy; every column here is a view of it.
  *
- * A step is one instruction of the program, with the library call it makes and
- * the wait for input in it. The machine counts its own steps, more of them:
- * `ran` is that count where a step begins, and what `seek` takes.
+ * Two counts, and they are never mixed. A step of the page is one instruction of
+ * the program, with the library call it makes and the wait for input in it:
+ * `step`, `first`, `count` and `total` count those. The machine counts its own,
+ * more of them, and every `ran` is that count: what the hub's `stepCount` shows,
+ * what `seek` takes and what a stored bookmark holds. `ranAt` and `stepAt` go
+ * from the one to the other.
  */
 
 // By value from record.rs; its test wasm_codes.rs holds them equal.
 const HEADER = 16;
-const STEP_FIELDS = 8;
+const STEP_FIELDS = 10;
 const END_EXITED = 1;
 const END_FAULT = 2;
 const END_WALL = 3;
@@ -51,9 +54,15 @@ export interface Recording {
    *  names; null inside a library call and after the program's end. */
   line: number | null;
   pc: number;
-  /** The length of the run: in steps of the program, and in the machine's. */
-  total: number;
-  ran: number;
+  /** The length of the run, in steps of the program and in the machine's. Null
+   *  when nobody knows it: the run goes on past what was looked at ("limit"), or
+   *  past where the terminal has it ("terminal"). */
+  total: number | null;
+  ran: number | null;
+  /** How far it was looked at, in both: its whole length when that is known, and
+   *  otherwise what it is longer than. */
+  seen: number;
+  seenRan: number;
   /** The number of the first step recorded, from 0, and how many there are:
    *  a run longer than the drawing has only a stretch of it recorded. */
   first: number;
@@ -71,6 +80,10 @@ export interface Recording {
   flagsBefore: number;
   /** For each kind, where the entries of each step end. */
   ends: { registers: Uint32Array; memory: Uint32Array; texts: Uint32Array };
+  /** How many runs of bytes a step wrote that are not kept, and 1 where code that
+   *  is not the program's ran in it. */
+  dropped: Uint32Array;
+  calls: Uint32Array;
   /** Which register each write was to, and its old and new halves. */
   registers: Uint32Array;
   values: BigUint64Array;
@@ -94,6 +107,12 @@ export interface RecordedStep {
   /** Runs of bytes as the step left them: at most 16, and the first 64 bytes
    *  of each. `length` is the true one. */
   memory: Array<{ address: number; length: number; bytes: Uint8Array }>;
+  /** How many more it wrote. */
+  dropped: number;
+  /** Code that is not the program's ran in this step, and part of what it wrote
+   *  is that code's: the call a `bl` makes, the sort that a comparator's `ret`
+   *  goes back to, the exit that main's goes to. */
+  calls: boolean;
   /** What it printed, input the console echoes included: the first 256 bytes
    *  of each text, with its true length. */
   texts: Array<{ stream: "stdout" | "stderr"; length: number; bytes: Uint8Array }>;
@@ -104,7 +123,7 @@ const MAX_RUN_BYTES = 64;
 const MAX_TEXT_BYTES = 256;
 
 export function readRecording(numbers: Uint32Array): Recording {
-  const [end, count, total, ran, pc, line, hasExited, exitCode, firstWords, flagsBefore] = numbers;
+  const [end, count, seen, seenRan, pc, line, hasExited, exitCode, firstWords, flagsBefore] = numbers;
   const [writes, memoryWords, textWords, byteCount, messageBytes, first] = numbers.subarray(10);
   let at = HEADER;
   const words = (length: number) => numbers.subarray(at, (at += length));
@@ -119,14 +138,17 @@ export function readRecording(numbers: Uint32Array): Recording {
   const memory = words(memoryWords);
   const texts = words(textWords);
   const kept = new Uint8Array(numbers.buffer, numbers.byteOffset + at * 4, byteCount + messageBytes);
+  const goesOn = end === END_LIMIT || end === END_TERMINAL;
   return {
     end: ENDS[end],
     exitCode: hasExited ? exitCode | 0 : null,
     message: messageBytes ? new TextDecoder().decode(kept.subarray(byteCount)) : null,
     line: line || null,
     pc,
-    total,
-    ran,
+    total: goesOn ? null : seen,
+    ran: goesOn ? null : seenRan,
+    seen,
+    seenRan,
     first,
     count,
     lines: columns[0],
@@ -135,6 +157,8 @@ export function readRecording(numbers: Uint32Array): Recording {
     depths: columns[3],
     flags: columns[4],
     ends: { registers: columns[5], memory: columns[6], texts: columns[7] },
+    dropped: columns[8],
+    calls: columns[9],
     registersBefore,
     flagsBefore,
     registers,
@@ -145,9 +169,25 @@ export function readRecording(numbers: Uint32Array): Recording {
   };
 }
 
+/** The machine's count once the program has made `step` steps, which is what
+ *  `seek` takes to stand there. Null outside the stretch that is recorded. */
+export function ranAt({ first, count, rans, seen, seenRan }: Recording, step: number): number | null {
+  return rans[step - first] ?? (step === seen && step === first + count ? seenRan : null);
+}
+
+/** The step the machine is in at its own count `ran`, the way back from `ranAt`:
+ *  one more than its number once it is over. Null outside the stretch. */
+export function stepAt({ first, count, rans, seen, seenRan }: Recording, ran: number): number | null {
+  const next = rans.findIndex((at) => at > ran);
+  if (next > 0) return first + next - 1;
+  if (next === 0 || count === 0) return null;
+  if (first + count === seen && ran >= seenRan) return seen;
+  return first + count === seen || ran === rans[count - 1] ? first + count - 1 : null;
+}
+
 /** Step `i` of a recording, counted from its first one. */
 export function recordedStep(recording: Recording, i: number): RecordedStep {
-  const { lines, pcs, rans, depths, flags, ends, registers, values, memory, texts, bytes } = recording;
+  const { lines, pcs, rans, depths, flags, ends, dropped, calls, registers, values, memory, texts, bytes } = recording;
   const each = <T>(to: Uint32Array, read: (k: number) => T): T[] => {
     const from = i ? to[i - 1] : 0;
     return Array.from({ length: to[i] - from }, (_, k) => read(from + k));
@@ -170,6 +210,8 @@ export function recordedStep(recording: Recording, i: number): RecordedStep {
       now: whole(k * 4 + 2),
     })),
     memory: each(ends.memory, (k) => ({ address: memory[k * 3], ...kept(memory, k, MAX_RUN_BYTES) })),
+    dropped: dropped[i],
+    calls: calls[i] === 1,
     texts: each(ends.texts, (k) => ({
       stream: texts[k * 3] === 1 ? "stdout" : "stderr",
       ...kept(texts, k, MAX_TEXT_BYTES),
