@@ -136,12 +136,11 @@ function isLinkRow(children: ReactNode): boolean {
   );
 }
 // Hover thickens the underline: fading the link took its text under 4.5:1.
-const LINK_CLASS =
-  "rounded-[2px] text-[var(--cyan)] underline underline-offset-2 outline-none hover:decoration-2 focus-visible:[box-shadow:var(--ring)]";
+const LINK_CLASS = "link";
 const PRE_CLASS =
-  "rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] px-4 py-3 font-mono text-[13px] leading-relaxed text-[var(--text-primary)]";
+  "border-l-[3px] border-line py-1 pl-3.5 font-listing text-body leading-5";
 const INLINE_CODE_CLASS =
-  "rounded-[var(--radius-control)] bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[max(0.9em,12px)] text-[var(--syntax-keyword)]";
+  "rounded-[var(--radius-control)] bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[max(0.9em,12px)] text-ink";
 // The wrapper, not the table, scrolls: a wide table on a phone scrolls
 // sideways inside the column instead of pushing the page wider.
 const TABLE_WRAP_CLASS = "my-4 overflow-x-auto";
