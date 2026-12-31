@@ -299,6 +299,9 @@ main:   stp     x29, x30, [sp, -16]!
     expect(game).toMatchObject({ end: "terminal", message: null, exitCode: null, total: null, ran: null });
     expect(game.seen).toBeGreaterThan(0);
     expect(game.seenRan).toBeGreaterThanOrEqual(game.seen);
+    // Nobody has looked at what the game does next, so none of its steps is known.
+    expect(game.first + game.count).toBe(game.seen);
+    expect([stepAt(game, game.seenRan), stepAt(game, game.seenRan + 1)]).toEqual([game.seen, null]);
   });
 
   it("goes from the page's count to the machine's and back", async () => {
