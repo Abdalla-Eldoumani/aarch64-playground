@@ -62,11 +62,11 @@ other:  mov n_r, 2
 
 describe("two names for one register", () => {
   const head = "define(n_r, w19)\ndefine(sum_r, w19)\n";
-  const after = "add_up: add sum_r, w0, 1\n        mov w0, sum_r\n        ret\nboth:   mov n_r, 1\n        mov sum_r, 2\n        ret";
+  const after = "add_up: add sum_r, w0, 1 // n_r and one\n        mov w0, sum_r\n        ret\nboth:   mov n_r, 1\n        mov sum_r, 2\n        ret";
   const source = program("        mov n_r, 4\n        mov w0, n_r\n        bl add_up\n        bl both", { head, after });
   const line = (text: string) => source.split("\n").findIndex((each) => each.includes(text)) + 1;
 
-  it("are told apart by the function that uses one, and neither is said where both are used", async () => {
+  it("are told apart by the function that uses one, not by a comment, and neither is said where both are used", async () => {
     const { run } = await runOf(source);
     expect(run.nameOf(19, 32, line("mov n_r, 4"))).toBe("n_r");
     expect(run.nameOf(19, 32, line("mov w0, sum_r"))).toBe("sum_r");
