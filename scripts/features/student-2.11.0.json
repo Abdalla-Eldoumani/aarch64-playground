@@ -1,0 +1,145 @@
+{
+ "made": "2.11.0",
+ "step": "Division and remainder",
+ "state": {
+  "cookies": [],
+  "origins": [
+   {
+    "origin": "http://localhost:3200",
+    "localStorage": [
+     {
+      "name": "aarch64-playground:auto-save:example",
+      "value": " "
+     },
+     {
+      "name": "aarch64-playground:multi-files",
+      "value": "[{\"name\":\"helper.s\",\"body\":\"        .text\\n        .balign 4\\n        .global twice\\ntwice:  add     w0, w0, w0\\n        ret\\n\"}]"
+     },
+     {
+      "name": "aarch64-playground:practice:answer:sum-to-n",
+      "value": "{\"kind\":\"write\",\"source\":\"// sum every integer from 1 to n, then print the total\\ndefine(fp, x29)\\ndefine(lr, x30)\\n\\ndefine(sum_r, x19)\\ndefine(i_r, x20)\\ndefine(n_r, x21)\\n\\n        .data\\nfmt_in:     .string \\\"%lld\\\"\\nfmt_out:    .string \\\"sum = %lld\\\\n\\\"\\n\\n        .bss\\n        .balign 8\\nn_m:        .skip 8\\n\\n        .text\\n        .balign 4\\n        .global main\\nmain:\\n        stp     fp, lr, [sp, -16]!\\n        mov     fp, sp\\n\\n        ldr     x0, =fmt_in                 // read n\\n        ldr     x1, =n_m\\n        bl      scanf\\n        ldr     x9, =n_m\\n        ldr     n_r, [x9]                   // add up 1 through n\\n        mov     sum_r, 0\\n        mov     i_r, 1\\n\\n        // TODO: loop from i = 1 to n, adding each i into sum_r\\n                // my own loop\\n                        b       test\\n                        loop:   add     sum_r, sum_r, i_r\\n                                add     i_r, i_r, 1\\n                                test:   cmp     i_r, n_r\\n                                        b.le    loop\\n                                        \\n\\n        ldr     x0, =fmt_out\\n        mov     x1, sum_r\\n        bl      printf\\n\\n        mov     w0, 0\\n        ldp     fp, lr, [sp], 16\\n        ret\\n\",\"version\":1,\"updatedAt\":1798477913088}"
+     },
+     {
+      "name": "aarch64-playground:watches",
+      "value": "[\"x19\"]"
+     },
+     {
+      "name": "aarch64-playground:auto-save:write",
+      "value": "4pff37 31v848 1caed1c2"
+     },
+     {
+      "name": "aarch64-playground:args:79a404f6",
+      "value": "9 10"
+     },
+     {
+      "name": "aarch64-playground:practice:answer:blanks-loops",
+      "value": "{\"kind\":\"blanks\",\"answers\":[\"b\"],\"graded\":[0],\"version\":1,\"updatedAt\":1798477916238}"
+     },
+     {
+      "name": "aarch64-playground:named-saves",
+      "value": "[{\"name\":\"before the bug\",\"source\":\"// my lab 4\\ndefine(fp, x29)\\ndefine(lr, x30)\\ndefine(sum_r, w19)\\n\\n        .data\\nfmt:    .string \\\"add2(%d) = %d\\\\n\\\"\\nnums:   .word 3, 5, 8, 13\\n\\n        .text\\na_s = 16\\nalloc = -(16 + 16) & -16\\n\\n        .balign 4\\nadd2:   stp     fp, lr, [sp, alloc]!\\n        mov     fp, sp\\n        str     w0, [fp, a_s]\\n        ldr     w9, [fp, a_s]\\n        add     w0, w9, 2\\n        ldp     fp, lr, [sp], -alloc\\n        ret\\n\\n        .balign 4\\n        .global main\\nmain:   stp     fp, lr, [sp, -16]!\\n        mov     fp, sp\\n        mov     w0, 5\\n        bl      add2\\n        mov     sum_r, w0\\n        cmp     sum_r, 7\\n        fmov    d0, 2.5\\n        fadd    d1, d0, d0\\n        ldr     x9, =nums\\n        ld1     {v2.4s}, [x9]\\n        ldr     x0, =fmt\\n        mov     w1, 5\\n        mov     w2, sum_r\\n        bl      printf\\n        mov     w0, 0\\n        ldp     fp, lr, [sp], 16\\n        ret\\n\",\"args\":\"3 4\",\"stepCount\":12,\"savedAt\":\"2026-12-28T17:11:48.628Z\"}]"
+     },
+     {
+      "name": "aarch64-playground:regfile-view",
+      "value": "x"
+     },
+     {
+      "name": "aarch64-playground:theme",
+      "value": "dusk"
+     },
+     {
+      "name": "aarch64-playground:regfile-x-dec",
+      "value": "1"
+     },
+     {
+      "name": "aarch64-playground:auto-save:recent",
+      "value": "[{\"id\":\"d41900de\",\"name\":\"my lab 4\",\"body\":\"// my lab 4\\ndefine(fp, x29)\\ndefine(lr, x30)\\ndefine(sum_r, w19)\\n\\n        .data\\nfmt:    .string \\\"add2(%d) = %d\\\\n\\\"\\nnums:   .word 3, 5, 8, 13\\n\\n        .text\\na_s = 16\\nalloc = -(16 + 16) & -16\\n\\n        .balign 4\\nadd2:   stp     fp, lr, [sp, alloc]!\\n        mov     fp, sp\\n        str     w0, [fp, a_s]\\n        ldr     w9, [fp, a_s]\\n        add     w0, w9, 2\\n        ldp     fp, lr, [sp], -alloc\\n        ret\\n\\n        .balign 4\\n        .global main\\nmain:   stp     fp, lr, [sp, -16]!\\n        mov     fp, sp\\n        mov     w0, 5\\n        bl      add2\\n        mov     sum_r, w0\\n        cmp     sum_r, 7\\n        fmov    d0, 2.5\\n        fadd    d1, d0, d0\\n        ldr     x9, =nums\\n        ld1     {v2.4s}, [x9]\\n        ldr     x0, =fmt\\n        mov     w1, 5\\n        mov     w2, sum_r\\n        bl      printf\\n        mov     w0, 0\\n        ldp     fp, lr, [sp], 16\\n        ret\\n\",\"savedAt\":1798477904696,\"files\":[{\"name\":\"helper.s\",\"body\":\"        .text\\n        .balign 4\\n        .global twice\\ntwice:  add     w0, w0, w0\\n        ret\\n\"}],\"args\":\"3 4\"},{\"id\":\"5d57f7d3\",\"name\":\"notes\",\"body\":\"// notes\\n        .data\\nname:   .string \\\"notes.txt\\\"\\ntext:   .string \\\"kept\\\\n\\\"\\n        .text\\n        .balign 4\\n        .global main\\nmain:   mov     x0, -100\\n        ldr     x1, =name\\n        mov     x2, 0101\\n        mov     x3, 0600\\n        mov     x8, 56\\n        svc     0\\n        mov     w19, w0\\n        ldr     x1, =text\\n        mov     x2, 5\\n        mov     x8, 64\\n        svc     0\\n        mov     w0, w19\\n        mov     x8, 57\\n        svc     0\\n        mov     w0, 0\\n        ret\\n\",\"savedAt\":1798477901493,\"kept\":true},{\"id\":\"23c76e50\",\"name\":\"my lab 5\",\"body\":\"// my lab 5\\n        // typed on Monday\\n        .text\\n        .balign 4\\n        .global main\\nmain:   stp     x29, x30, [sp, -16]!\\n        mov     x29, sp\\n        mov     w0, 20\\n        bl      twice\\n        ldp     x29, x30, [sp], 16\\n        ret\\n\",\"savedAt\":1798477897645,\"kept\":true,\"files\":[{\"name\":\"twice.s\",\"body\":\"        .text\\n        .balign 4\\n        .global twice\\ntwice:  add     w0, w0, w0\\n        ret\\n\"}]},{\"id\":\"38216fd4\",\"name\":\"distance.s - how far each number in an array is \",\"body\":\"// distance.s - how far each number in an array is from zero, and the total\\n\\ndefine(fp, x29)\\ndefine(lr, x30)\\ndefine(base_r, x19)\\ndefine(i_r, w20)\\ndefine(num_r, w21)\\ndefine(total_r, w22)\\n\\ndefine(COUNT, 6)\\n\\n.data\\nnums:       .word   3, -8, 5, -2, 7, -1\\nfmt_dist:   .string \\\"%2d is %d from zero\\\\n\\\"\\nfmt_total:  .string \\\"total distance is %d\\\\n\\\"\\n\\n.text\\n\\n// abs_val(w0 = n) -> w0 = how far n is from zero\\n        .balign 4\\n        .global abs_val\\nabs_val:\\n        stp     fp, lr, [sp, -16]!\\n        mov     fp, sp\\n\\n        cmp     w0, 0\\n        b.ge    abs_done                    // already a distance\\n        neg     w0, w0                      // drop the minus sign\\nabs_done:\\n        ldp     fp, lr, [sp], 16\\n        ret\\n\\n        .balign 4\\n        .global main\\nmain:\\n        stp     fp, lr, [sp, -16]!\\n        mov     fp, sp\\n\\n        ldr     base_r, =nums\\n        mov     total_r, 0\\n        mov     i_r, 0\\n        b       dist_test\\ndist_loop:\\n        ldr     num_r, [base_r, i_r, SXTW 2]    // num_r = nums[i]\\n        mov     w0, num_r\\n        bl      abs_val\\n        add     total_r, total_r, w0\\n\\n        mov     w2, w0                      // copy before x0 gets the format\\n        mov     w1, num_r\\n        ldr     x0, =fmt_dist\\n        bl      printf\\n\\n        add     i_r, i_r, 1\\ndist_test:\\n        cmp     i_r, COUNT\\n        b.lt    dist_loop\\n\\n        ldr     x0, =fmt_total\\n        mov     w1, total_r\\n        bl      printf\\n\\n        mov     w0, 0\\n        ldp     fp, lr, [sp], 16\\n        ret\\n\",\"savedAt\":1798477893739,\"site\":true}]"
+     },
+     {
+      "name": "aarch64-playground:zoom:registers",
+      "value": "1.2"
+     },
+     {
+      "name": "aarch64-playground:walkthrough",
+      "value": "{\"offered\":true,\"step\":0}"
+     },
+     {
+      "name": "aarch64-playground:tutorial-progress",
+      "value": "{\"arithmetic\":2}"
+     },
+     {
+      "name": "aarch64-playground:memory-watches",
+      "value": "[{\"label\":\"my array\",\"addr\":6291472,\"length\":16}]"
+     },
+     {
+      "name": "aarch64-playground:auto-save:current",
+      "value": "// my lab 4\ndefine(fp, x29)\ndefine(lr, x30)\ndefine(sum_r, w19)\n\n        .data\nfmt:    .string \"add2(%d) = %d\\n\"\nnums:   .word 3, 5, 8, 13\n\n        .text\na_s = 16\nalloc = -(16 + 16) & -16\n\n        .balign 4\nadd2:   stp     fp, lr, [sp, alloc]!\n        mov     fp, sp\n        str     w0, [fp, a_s]\n        ldr     w9, [fp, a_s]\n        add     w0, w9, 2\n        ldp     fp, lr, [sp], -alloc\n        ret\n\n        .balign 4\n        .global main\nmain:   stp     fp, lr, [sp, -16]!\n        mov     fp, sp\n        mov     w0, 5\n        bl      add2\n        mov     sum_r, w0\n        cmp     sum_r, 7\n        fmov    d0, 2.5\n        fadd    d1, d0, d0\n        ldr     x9, =nums\n        ld1     {v2.4s}, [x9]\n        ldr     x0, =fmt\n        mov     w1, 5\n        mov     w2, sum_r\n        bl      printf\n        mov     w0, 0\n        ldp     fp, lr, [sp], 16\n        ret\n"
+     },
+     {
+      "name": "aarch64-playground:args:fbccedec",
+      "value": "3 4"
+     },
+     {
+      "name": "aarch64-playground:practice:solved",
+      "value": "[\"sum-to-n\"]"
+     }
+    ],
+    "indexedDB": [
+     {
+      "name": "aarch64-playground",
+      "version": 1,
+      "stores": [
+       {
+        "name": "vfs",
+        "autoIncrement": false,
+        "records": [
+         {
+          "key": "working-set",
+          "value": {
+           "points.bin": "�\u00001�"
+          }
+         },
+         {
+          "key": "working-set-bytes",
+          "valueEncoded": {
+           "o": [
+            {
+             "k": "points.bin",
+             "v": {
+              "ta": {
+               "b": "/wAxgA==",
+               "k": "ui8"
+              }
+             }
+            }
+           ],
+           "id": 1
+          }
+         },
+         {
+          "key": "written-files",
+          "valueEncoded": {
+           "m": [
+            {
+             "k": "notes.txt",
+             "v": {
+              "ta": {
+               "b": "a2VwdAo=",
+               "k": "ui8"
+              }
+             }
+            }
+           ],
+           "id": 1
+          }
+         }
+        ],
+        "indexes": []
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
