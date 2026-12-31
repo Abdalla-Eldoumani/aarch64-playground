@@ -135,9 +135,12 @@ export class ProgramText {
   private readonly lines: string[];
   private readonly constants: Map<string, string>;
   private readonly aliases: Record<string, string>;
+  /** The names `.req` gives, the same on every line. */
+  private readonly requested: Record<string, string> = {};
   /** The text the m4 names come from, when some name stands for one thing at first and for another later. */
   private readonly redefining: string[] | null;
   private labelLines: Map<string, number> | null = null;
+  private byOp: Map<string, number[]> | null = null;
   /** By line, the function it is in. */
   private owners: Array<string | null> | null = null;
   private readonly words = new Map<string, ReadonlySet<string>>();
@@ -155,12 +158,12 @@ export class ProgramText {
     this.byAddress = [...this.labels].sort((a, b) => a[1] - b[1]);
     // extractAliases reads a define() alone on its line: a comment after one goes, and m4's quotes inside.
     const defines = source.replace(/\)[ \t]*(?:dnl\b|\/\/|\/\*|[;#]).*/g, ")").replace(/`([^`'\n]*)'/g, "$1");
-    this.aliases = extractAliases(defines);
+    for (const [, name, register] of source.matchAll(/^\s*(\w+)\s+\.req\s+(\w+)/gm)) this.requested[name] ??= register;
+    this.aliases = { ...this.requested, ...extractAliases(defines) };
     const isMoved = [...defines.matchAll(/^[ \t]*define\([ \t]*(\w+)[ \t]*,([^)\n]*)\)/gm)].some(
       ([, name, value]) => name in this.aliases && this.aliases[name] !== value.trim(),
     );
     this.redefining = isMoved ? defines.split("\n") : null;
-    for (const [, name, register] of source.matchAll(/^\s*(\w+)\s+\.req\s+(\w+)/gm)) this.aliases[name] ??= register;
   }
 
   /** The instruction on an editor line; null where there is none. */
@@ -181,7 +184,8 @@ export class ProgramText {
   }
 
   private aliasesAt(line: number): Record<string, string> {
-    return this.redefining ? extractAliases(this.redefining.slice(0, line - 1).join("\n")) : this.aliases;
+    if (!this.redefining) return this.aliases;
+    return { ...this.requested, ...extractAliases(this.redefining.slice(0, line - 1).join("\n")) };
   }
 
   /** The names in force at a line that stand for a register, each with the register as the define() spells it. */
@@ -222,6 +226,18 @@ export class ProgramText {
     let last = first;
     while (last > 0 && last < this.lines.length && !this.labelsOn(last + 1).some((label) => others.has(label))) last++;
     return first ? Array.from({ length: last - first + 1 }, (_, k) => first + k) : [];
+  }
+
+  /** The lines with an instruction, or an m4 call, of this name. */
+  linesWith(op: string): number[] {
+    if (!this.byOp) {
+      this.byOp = new Map();
+      for (let line = 1; line <= this.lines.length; line++) {
+        const found = this.instruction(line)?.op ?? "";
+        this.byOp.set(found, [...(this.byOp.get(found) ?? []), line]);
+      }
+    }
+    return this.byOp.get(op) ?? [];
   }
 
   /** The function a line is in: the last function label at or above it. */
