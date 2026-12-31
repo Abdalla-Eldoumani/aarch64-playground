@@ -35,9 +35,8 @@ const INACTIVE =
   "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]";
 
 function GroupLabel({ children }: { children: ReactNode }) {
-  // --type-label: mono, 12px, uppercase, 0.08em tracking.
   return (
-    <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-tertiary)] select-none whitespace-nowrap">
+    <span className="text-label font-semibold text-soft select-none whitespace-nowrap">
       {children}
     </span>
   );
@@ -60,7 +59,7 @@ export function Toolbar({
   return (
     <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${className}`}>
       <div role="group" aria-label="share and tools" className="flex flex-wrap items-center gap-2">
-        <GroupLabel>tools</GroupLabel>
+        <GroupLabel>Tools</GroupLabel>
         <button
           type="button"
           onClick={onShare}
