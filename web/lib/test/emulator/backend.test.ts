@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   // The files the fake program wrote since the wrapper was last asked.
   written: [] as [string, Uint8Array][],
   refused: [] as string[],
+  putBack: [] as unknown[],
 }));
 
 vi.mock("@/lib/worker/client", () => ({
@@ -58,6 +59,7 @@ function fakeEmu() {
     listVfsFiles: () => [],
     takeWrittenFiles: () => h.written.splice(0),
     takeRefusedFiles: () => h.refused.splice(0),
+    putFilesBack: (files: unknown[]) => h.putBack.push(...files),
     assembleAndLoad: () => {
       h.written = [];
       return { success: true, instruction_count: 1 };
@@ -227,6 +229,17 @@ describe("MainThreadBackend display counters", () => {
     // nothing" and unprint the whole transcript on the next snapshot.
     expect("stdoutSeen" in snap).toBe(false);
     expect("stderrSeen" in snap).toBe(false);
+  });
+});
+
+describe("MainThreadBackend while it loads", () => {
+  test("gives the emulator the files the page kept once it is there, as the worker does", async () => {
+    setPref("main");
+    const backend = pickBackend()!;
+    const loaded = backend.init();
+    await backend.putFilesBack([["kept.txt", new Uint8Array([1])]]);
+    expect(h.putBack).toEqual([["kept.txt", new Uint8Array([1])]]);
+    await loaded;
   });
 });
 
