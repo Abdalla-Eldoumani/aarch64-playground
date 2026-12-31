@@ -10,15 +10,15 @@ export interface CodeBlockProps {
   /** Dialect hint. "arm64" assembly is tokenized; anything else renders as
    *  plain monospaced text. */
   language?: string;
-  /** Zero-based line to mark as the current line (amber left bar + tint),
-   *  the debugger's current-line treatment for teaching walkthroughs. */
+  /** Zero-based line under the marker: the one a walk through the program is
+   *  on, marked as the debugger marks the next line. */
   highlightLine?: number;
   className?: string;
 }
 
 /**
- * Read-only code block colored by the `--syntax-*` tokens, set per theme to
- * match the editor. Code renders as text spans only, so a caller's string
+ * Code to read, on the paper's ruling with a line down its left, coloured as
+ * the editor colours it. Code renders as text spans only, so a caller's string
  * cannot inject markup.
  */
 export function CodeBlock({
@@ -46,21 +46,16 @@ export function CodeBlock({
     }
   }, [code]);
 
-  // Under a coarse pointer the copy button is a 44px target, two code lines
-  // tall, so the code starts below it rather than hiding a line's end.
+  // On a phone the button would cover a line's end, so it sits under the code.
   return (
-    <div className={`relative ${className}`}>
-      <ScrollingPre preClassName="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] px-4 py-3 font-mono text-[13px] leading-relaxed text-[var(--text-primary)] [@media(pointer:coarse)]:pt-14">
+    <div className={`ruled relative border-l-[3px] border-line md:min-h-8 ${className}`}>
+      <ScrollingPre preClassName="pl-3.5 font-listing text-body leading-5 text-ink md:pr-[76px]">
         <code>
           {tokenizedLines.map((tokens, lineIndex) => (
             <span
               key={lineIndex}
               data-current={lineIndex === highlightLine || undefined}
-              className={`block min-h-[1.4em] ${
-                lineIndex === highlightLine
-                  ? "bg-[color-mix(in_srgb,var(--amber)_10%,transparent)] [box-shadow:inset_3px_0_0_0_var(--amber)]"
-                  : ""
-              }`}
+              className={`block min-h-5 ${lineIndex === highlightLine ? "bg-hi text-hi-ink [&>span]:text-hi-ink" : ""}`}
             >
               {tokens.map((token, tokenIndex) => (
                 <span key={tokenIndex} className={KIND_CLASS[token.kind]}>
@@ -75,13 +70,9 @@ export function CodeBlock({
         type="button"
         onClick={copy}
         aria-label="copy code to clipboard"
-        className={`touch-target absolute right-2 top-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)] px-2 py-1 font-mono text-[12px] leading-none outline-none transition-colors focus-visible:[box-shadow:var(--ring)] ${
-          copied
-            ? "text-[var(--success)]"
-            : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
-        }`}
+        className="button button-quiet ml-2 md:absolute md:right-1 md:top-0 md:ml-0 md:min-h-[32px] md:bg-paper"
       >
-        {copied ? "copied" : "copy"}
+        {copied ? "Copied" : "Copy"}
       </button>
     </div>
   );
