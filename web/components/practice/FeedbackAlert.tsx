@@ -21,30 +21,9 @@ export function FeedbackAlert({
   hint?: string;
 }): JSX.Element {
   return (
-    <div
-      role="status"
-      className={`w-full rounded-[var(--radius-control)] border p-4 text-[14px] leading-relaxed transition-colors ${
-        isCorrect
-          ? "border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_12%,transparent)]"
-          : "border-[var(--amber)] bg-[color-mix(in_srgb,var(--amber)_10%,transparent)]"
-      }`}
-    >
-      <div className="mb-1 flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className={`inline-block h-2 w-2 rounded-full ${
-            isCorrect ? "bg-[var(--success)]" : "bg-[var(--amber)]"
-          }`}
-        />
-        <strong
-          className={`font-mono text-[12px] font-bold uppercase tracking-wider ${
-            isCorrect ? "text-[var(--success)]" : "text-[var(--amber)]"
-          }`}
-        >
-          {isCorrect ? "Correct" : "Hint"}
-        </strong>
-      </div>
-      <p className="mt-1 text-[var(--text-secondary)]">
+    <div role="status" className="note w-full">
+      <b className={isCorrect ? "text-pen" : "text-pencil"}>{isCorrect ? "Correct" : "Hint"}</b>
+      <p>
         {isCorrect ? explanation : (hint ?? "That is not it. Re-read the question and check each option against what the instruction actually does.")}
       </p>
     </div>
