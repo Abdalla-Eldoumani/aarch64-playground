@@ -85,7 +85,7 @@
     "example-circle-area": {"text":"8f6483c6f52c1ee6","verdict":"same"},
     "example-command-line-args": {"text":"1cec71b416cd106e","verdict":"same"},
     "example-copy-file": {"text":"1e44a21b9cae7429","verdict":"same"},
-    "example-deadzone": {"text":"956db6c9d4544439","verdict":"same","how":"on a terminal, one key a frame: the menu, a wave to its end, a level-up, a pause, quit"},
+    "example-deadzone": {"text":"407b1b48daa5f115","verdict":"same","how":"on a terminal, one key a frame: the menu, a wave to its end, a level-up, a pause, quit"},
     "example-distance": {"text":"bf2574fb324a35ce","verdict":"same"},
     "example-dsav": {"text":"37d8a418aad05a57","verdict":"differs","entry":"A name defined twice without quotes","how":"each file through m4 alone: a typed session through all twelve modules"},
     "example-echo": {"text":"2d6b054f7246c42f","verdict":"same"},
