@@ -7,6 +7,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pickBackend, type EmulatorBackend } from "@/lib/emulator/backend";
 import { readRecording } from "@/lib/emulator/recording";
+import { made } from "@/lib/test/emulator/made";
 import { WorkerClient } from "@/lib/worker/client";
 import type { Request, StateSnapshot } from "@/lib/worker/protocol";
 
@@ -19,29 +20,24 @@ vi.mock("@/lib/wasm/aarch64_emulator", () => ({
   memoryMap: wasm.memoryMap,
 }));
 
-/** The worker entry as a Worker the client can talk to. */
+/** The worker entry as a Worker the client can talk to. A real port carries the
+ *  messages: like a worker's they stand in one line with everything else that
+ *  yields over a port, which a timer for each does not. */
 async function startWorker(): Promise<Worker> {
   type Listener = (event: { data: unknown }) => void;
-  let hearRequest: Listener = () => {};
-  let hearReply: Listener = () => {};
+  const { port1: page, port2: worker } = new MessageChannel();
   vi.stubGlobal("self", {
-    addEventListener: (_: string, listener: Listener) => (hearRequest = listener),
-    postMessage: (reply: unknown, transfer: Transferable[] = []) => {
-      const data = structuredClone(reply, { transfer });
-      setTimeout(() => hearReply({ data }), 0);
-    },
+    addEventListener: (_: string, listener: Listener) => (worker.onmessage = listener),
+    postMessage: (reply: unknown, transfer: Transferable[] = []) => worker.postMessage(reply, transfer),
   });
   vi.resetModules();
   await import("@/lib/worker/emulator.worker");
   return {
     addEventListener: (type: string, listener: Listener) => {
-      if (type === "message") hearReply = listener;
+      if (type === "message") page.onmessage = listener;
     },
-    postMessage: (request: Request) => {
-      const data = structuredClone(request);
-      setTimeout(() => hearRequest({ data }), 0);
-    },
-    terminate: () => {},
+    postMessage: (request: Request) => page.postMessage(request),
+    terminate: () => page.close(),
   } as unknown as Worker;
 }
 
@@ -89,17 +85,33 @@ describe.each([
     vi.unstubAllGlobals();
   });
 
-  const recorded = async (around?: number) => readRecording((await backend.record(around))!);
+  const recorded = async (around?: number) => readRecording(made(await backend.record(around)));
+  const landed = async (step: number) => {
+    const { seekResult, snapshot } = await backend.seek(step);
+    return { ...made(seekResult), snapshot: snapshot! };
+  };
   const latest = () => heard[heard.length - 1];
 
-  it("answers nothing before there is a program, after one that does not build, and after a reset", async () => {
-    expect([await backend.record(), await backend.seek(3)]).toEqual([null, null]);
+  it("says there is no run before a program, after one that does not build, and after a reset", async () => {
+    const both = async () => [await backend.record(), (await backend.seek(3)).seekResult];
+    expect(await both()).toEqual(["none", "none"]);
     await backend.assemble("mvo x0, 1", []);
-    expect([await backend.record(), await backend.seek(3)]).toEqual([null, null]);
+    expect(await both()).toEqual(["none", "none"]);
     await backend.assemble(SOURCE, []);
     expect((await recorded()).end).toBe("input");
     await backend.reset();
-    expect([await backend.record(), await backend.seek(3)]).toEqual([null, null]);
+    expect(await both()).toEqual(["none", "none"]);
+  });
+
+  it("counts a step at a read as the machine does: none while there is nothing to read", async () => {
+    await backend.assemble(SOURCE, []);
+    await backend.runUntilBreak(1_000_000);
+    const { frames } = latest();
+    const again = await backend.step();
+    expect([again.stepResult.stood, again.snapshot.frames?.[0]]).toEqual([true, frames![0]]);
+    await backend.pushStdin("5\n", true);
+    const on = await backend.step();
+    expect([on.stepResult.stood, on.snapshot.frames?.[0]]).toEqual([undefined, frames![0] + 1]);
   });
 
   it("records with what the program was given so far, and goes to a step of that run", async () => {
@@ -118,18 +130,19 @@ describe.each([
     // The second add: the step after it stands on the ldr of `out`.
     const adds = [...recording.lines.keys()].filter((i) => recording.lines[i] === 16);
     const step = recording.rans[adds[1] + 1];
-    const landed = await backend.seek(step);
-    expect(landed?.seekResult).toEqual({ step, error: null, error_line: null });
-    expect(landed?.snapshot).toBe(latest());
+    const { snapshot, ...rest } = await landed(step);
+    expect(rest).toEqual({ step, error: null, error_line: null });
+    expect(snapshot).toBe(latest());
     expect(BigInt(latest().registers[19])).toBe(11n);
     // 5, its sum and 6 are on the console; the page has them, so nothing comes.
     expect(latest()).toMatchObject({ halted: false, stdoutDelta: "", stdoutSeen: 6, canStepBack: true });
 
-    // It goes on with the 0 it was given there the first time, and to the same end.
-    const { runResult } = await backend.runUntilBreak(1_000_000);
-    expect(runResult.halted || latest().blocked).toBe(true);
-    if (!latest().halted) await backend.runUntilBreak(1_000_000);
+    // It goes on with the 0 it was given there the first time, through the read
+    // that waited for it and to the same end.
+    expect(latest().toCome).toBe(2);
+    await backend.runUntilBreak(1_000_000);
     expect(latest()).toMatchObject({ halted: true, exitCode: 11, stdoutSeen: 11 });
+    expect(latest().toCome).toBeUndefined();
   });
 
   it("moves the epoch for a seek and not for a recording, which leaves the machine where it stands", async () => {
@@ -149,7 +162,10 @@ describe.each([
     const run = backend.runUntilBreak(1_000_000);
     const seeks = [backend.seek(300_000), backend.seek(40)];
     expect((await run).runResult.cancelled).toBe(true);
-    expect((await Promise.all(seeks)).map((answer) => answer?.seekResult.step)).toEqual([undefined, 40]);
+    const [old, newest] = await Promise.all(seeks);
+    // Without a snapshot: the newer one has the machine, and shows it.
+    expect(old).toEqual({ seekResult: "newer" });
+    expect(newest.seekResult).toMatchObject({ step: 40 });
     expect(latest().pc).toBe(`0x${(0x400000 + 4 * 2).toString(16).padStart(16, "0")}`);
   });
 
@@ -157,7 +173,7 @@ describe.each([
     await backend.assemble(LONG, []);
     const asked = [backend.record(), backend.seek(500_000)];
     await backend.assemble(SOURCE, []);
-    expect(await Promise.all(asked)).toEqual([null, null]);
+    expect(await Promise.all(asked)).toEqual(["changed", { seekResult: "changed" }]);
     expect(await recorded()).toMatchObject({ end: "input", count: 5 });
     expect(latest().pc).toBe("0x0000000000400000");
   });
@@ -174,15 +190,55 @@ describe.each([
     expect((await recorded()).end).toBe("exited");
     await backend.loadState("mine");
     expect(await recorded()).toMatchObject({ end: "input", ran });
-    expect((await backend.seek(4))?.snapshot).toMatchObject({ vfsFiles: ["a.txt"], savedStates: ["mine"] });
+    expect((await landed(4)).snapshot).toMatchObject({ vfsFiles: ["a.txt"], savedStates: ["mine"] });
     await backend.deleteState("mine");
     await backend.deleteVfsFile("a.txt");
-    expect((await backend.seek(4))?.snapshot.vfsFiles).toEqual([]);
+    expect((await landed(4)).snapshot.vfsFiles).toEqual([]);
     // Closed before the read it waited at: the run ends there.
-    await backend.seek(ran);
+    await backend.seek(ran!);
     await backend.closeStdin();
     expect((await recorded()).end).not.toBe("input");
+    // Back leaves the end of the input in the machine, as it leaves input.
     await backend.stepBack();
-    expect((await recorded()).end).toBe("input");
+    expect((await recorded()).end).not.toBe("input");
+  });
+
+  it("takes a file that comes meanwhile along, and shows where the machine stands when it cannot go", async () => {
+    await backend.assemble(LONG, []);
+    const run = backend.runUntilBreak(1_000_000);
+    const seek = landed(300_000);
+    const upload = backend.uploadVfsFile("a.txt", new Uint8Array([1]));
+    expect((await seek).snapshot).toMatchObject({ vfsFiles: ["a.txt"] });
+    expect((await seek).snapshot.frames?.[0]).toBe(300_000);
+    await Promise.all([run, upload]);
+
+    for (let i = 0; i < 16; i++) await backend.pushStdin("1".repeat(1024 * 1024));
+    const { seekResult, snapshot } = await backend.seek(5);
+    expect([await backend.record(), seekResult, snapshot?.frames?.[0]]).toEqual(["unkept", "unkept", 300_000]);
+  });
+
+  it("sends what the program wrote before the seek ended its run, and on the way of one", async () => {
+    const source = `.data
+name:   .string "a.txt"
+mode:   .string "w"
+.text
+.global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =name
+        ldr     x1, =mode
+        bl      fopen
+        bl      fclose
+        b       .
+`;
+    const names = () => heard.flatMap(({ writtenFiles = [] }) => writtenFiles.map(([name]) => name));
+    await backend.assemble(source, []);
+    const run = backend.runUntilBreak(1_000_000);
+    await landed(2);
+    await run;
+    expect([names(), latest().vfsFiles]).toEqual([["a.txt"], []]);
+    await backend.assemble(source, []);
+    heard = [];
+    await landed(1_000);
+    expect(names()).toEqual(["a.txt"]);
   });
 });
