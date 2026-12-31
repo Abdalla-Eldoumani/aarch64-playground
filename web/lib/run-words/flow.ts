@@ -1,15 +1,15 @@
 /**
- * The words of comparisons, and of the instructions they decide. A decision
- * gives its reason as the comparison that last set the flags, `4 ≤ 6`, when
- * nothing between has set them and it agrees with them. Otherwise the reason is
- * the flags themselves.
+ * The words of comparisons, and of the instructions they decide. A comparison
+ * is said when it gives the flags the step left. A decision gives its reason as
+ * the comparison that last set them, `4 ≤ 6`, when nothing between has set them
+ * and it agrees with them. Otherwise the reason is the flags themselves.
  */
 
 import { textOf } from "@/lib/run-words/calls";
 import { asideOf, logicOf } from "@/lib/run-words/math";
-import { LONGEST_LABEL, LONGEST_SENTENCE, made, Step, withAside, type Pattern, type StepWords } from "@/lib/run-words/step";
+import { isAnswer, LONGEST_LABEL, LONGEST_SENTENCE, made, Step, withAside, type Pattern, type StepWords } from "@/lib/run-words/step";
 import type { RunTrace } from "@/lib/run-words/trace";
-import { about, character, integer, MINUS, number, type Reading } from "@/lib/run-words/values";
+import { about, allDigits, character, integer, MINUS, number, type Reading } from "@/lib/run-words/values";
 
 // In pairs, each beside its opposite, with what the flags are when it holds.
 const CONDITIONS: Array<[string, string]> = [
@@ -64,14 +64,16 @@ interface Side extends Reading {
   aside: string;
 }
 
-/** The two sides of cmp, cmn, subs, ccmp and fcmp, with their values as the step found them. */
+/** The two sides of cmp, cmn, subs, ccmp and fcmp, with their values as the step found them; null where these do not
+ *  give the flags it left. */
 function sidesOf(step: Step): [Side, Side] | null {
   const { op } = step;
   const k = op === "subs" ? 1 : 0;
   const register = step.register(k);
-  let [a, b] = [step.before(k), step.before(k + 1)];
+  const isFloat = op.startsWith("f");
+  let [a, b] = isFloat ? [step.float(k), step.float(k + 1)] : [step.before(k), step.before(k + 1)];
   if (!register || !a || !b) return null;
-  if (!op.startsWith("f")) {
+  if (!isFloat) {
     // A ccmp has its flags where a cmp has a shift.
     const amount = op.startsWith("ccm") ? b.value : step.amount(k + 1);
     if (typeof amount !== "bigint" || typeof a.value !== "bigint") return null;
@@ -80,8 +82,8 @@ function sidesOf(step: Step): [Side, Side] | null {
     const letter = step.isLetter(k + 1) ? character(a.value) : null;
     if (letter) a = { ...a, text: letter, label: letter };
   }
-  if (a.value === null || b.value === null) return null;
-  const aside = op.startsWith("f") || op.startsWith("ccm") ? "" : asideOf(step, k + 1, number);
+  if (a.value === null || b.value === null || !isInFlags(step, a.value, b.value)) return null;
+  const aside = isFloat || op.startsWith("ccm") ? "" : asideOf(step, k + 1, number);
   const sides: [Side, Side] = [
     { ...a, value: a.value, name: step.name(k), aside: "" },
     { ...b, value: b.value, name: step.name(k + 1), aside },
@@ -91,7 +93,14 @@ function sidesOf(step: Step): [Side, Side] | null {
   return areAlike ? [allDigits(sides[0]), allDigits(sides[1])] : sides;
 }
 
-const allDigits = (side: Side): Side => ({ ...side, text: number(side.value), isRounded: false });
+const [EQUAL, LESS] = ["eq", "lt"].map(conditionIn);
+
+/** Whether the flags a step left are those of comparing two numbers. */
+function isInFlags({ run, i }: Step, a: Value, b: Value): boolean {
+  const flags = run.recording.flags[i];
+  if (Number.isNaN(a) || Number.isNaN(b)) return flags === 0b0011;
+  return isMet(EQUAL, flags) === (a === b) && isMet(LESS, flags) === a < b;
+}
 
 const nanIn = (sides: [Side, Side]) => sides.find(({ value }) => Number.isNaN(value));
 
@@ -116,6 +125,8 @@ export const test: Pattern = (step) => {
   const told = logicOf(step, 0);
   if (!told) return null;
   const { left, right, aside, result, answer } = told;
+  const flags = step.run.recording.flags[step.i];
+  if (isMet(EQUAL, flags) !== (result === 0n) || isMet(LESS, flags) !== BigInt.asIntN(step.width, result) < 0n) return null;
   const label = result ? "\u2260 0" : "= 0";
   const isSaid = `${step.name(0)} is ${left}`;
   if (step.text(0) === step.text(1)) return { sentence: `${isSaid}${result ? ": not zero" : ""}`, label };
@@ -128,9 +139,12 @@ export const test: Pattern = (step) => {
 /** ccmp compares only when its condition holds, and otherwise sets the flags it was given. */
 export const compareIf: Pattern = (step) => {
   const reason = because(step, conditionIn(step.text(3)));
-  const [flags, compared] = [step.run.text.constant(step.text(2)), compare(step)];
-  if (!reason || !compared || flags === null) return null;
-  if (reason.isMet) return { sentence: `${reason.text}, so it compares: ${compared.label}`, label: compared.label };
+  if (reason?.isMet) {
+    const compared = compare(step);
+    return compared && { sentence: `${reason.text}, so it compares: ${compared.label}`, label: compared.label };
+  }
+  const flags = step.run.recording.flags[step.i];
+  if (!reason || step.run.text.constant(step.text(2)) !== BigInt(flags)) return null;
   const four = [...flags.toString(2).padStart(4, "0")].join(" ");
   return { sentence: `${reason.text}, so it sets N Z C V to ${four} instead`, label: "no" };
 };
@@ -148,14 +162,14 @@ function because({ run, i, flags }: Step, condition: number): { isMet: boolean; 
   // A ccmp that did not compare leaves the comparison before it to be the reason, which went the other way.
   const skipped = setter && setter.op.includes("ccm") ? because(setter, conditionIn(setter.text(3)) ^ 1) : null;
   if (skipped?.isMet) return { isMet: met, text: skipped.text };
-  const nan = setter && nanIn(sidesOf(setter) ?? [NO_SIDE, NO_SIDE]);
+  const sides = setter && sidesOf(setter);
+  const nan = sides && nanIn(sides);
   if (nan) return { isMet: met, text: `${nan.name} is NaN` };
-  if (setter?.op.startsWith("fcmp") && /^v/.test(CONDITIONS[condition][0])) return { isMet: met, text: "neither is NaN" };
+  if (sides && setter.op.startsWith("fcmp") && /^v/.test(CONDITIONS[condition][0])) return { isMet: met, text: "neither is NaN" };
   const claim = setter && claimOf(setter, CONDITIONS[condition][0]);
   if (claim?.isTrue === met) return { isMet: met, text: met ? claim.text : `${claim.text} is false` };
   return { isMet: met, text: CONDITIONS[met ? condition : condition ^ 1][1] };
 }
-const NO_SIDE: Side = { ...integer(0n), value: 0n, name: "", aside: "" };
 
 /** The step whose comparison the flags still hold as step `i` begins, or the library call that left flags of its
  *  own; null for neither. */
@@ -248,6 +262,7 @@ export const select: Pattern = (step) => {
   if (!reason) return null;
   const why = `, because ${reason.text}`;
   if (op.startsWith("cset")) {
+    if (!isAnswer(step, !reason.isMet ? 0n : op === "csetm" ? -1n : 1n)) return null;
     const { sentence, label } = made(step);
     return { sentence: sentence + why, label };
   }
@@ -255,7 +270,11 @@ export const select: Pattern = (step) => {
   // have two and change the second, which they take when it does not.
   const hasOne = /^c(?:inc|inv|neg)$/.test(op);
   const isChanged = !op.endsWith("sel") && hasOne === reason.isMet;
-  const name = step.name(hasOne || reason.isMet ? 1 : 2);
+  const k = hasOne || reason.isMet ? 1 : 2;
+  const [name, register] = [step.name(k), step.register(k)];
+  if (!register) return null;
+  const value = step.run.read(register, step.i);
+  if (!isAnswer(step, !isChanged ? value : op.endsWith("neg") ? -value : op.endsWith("inc") ? value + 1n : ~value)) return null;
   const taken = !isChanged ? name : op.endsWith("neg") ? `${MINUS}${name}` : op.endsWith("inc") ? `${name} + 1` : `not ${name}`;
   return made(step, `${taken}${why},`);
 };
