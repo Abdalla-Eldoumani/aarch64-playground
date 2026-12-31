@@ -1,7 +1,7 @@
 import { loader, type OnMount } from "@monaco-editor/react";
 import type { languages } from "monaco-editor";
 import { docKeyAt, INSTRUCTION_DOCS } from "@/lib/asm/instruction-docs";
-import { tokenizeLine } from "@/lib/asm/highlight-arm64";
+import { drawnAs, tokenizeLine } from "@/lib/asm/highlight-arm64";
 import { buildSuggestions, type Suggestion } from "@/lib/asm/asm-completion";
 import { LINE_COMMENT } from "@/lib/asm/line-comment";
 import { yieldToEventLoop } from "@/lib/emulator/run-loop";
@@ -138,10 +138,10 @@ const ARM64_TOKENS: languages.TokensProvider = {
     const { tokens, commentIn } = tokenizeLine(line, state.commentIn);
     let startIndex = 0;
     return {
-      tokens: tokens.map(({ text, kind }) => {
-        const token = { startIndex, scopes: kind };
-        startIndex += text.length;
-        return token;
+      tokens: tokens.map((token) => {
+        const drawn = { startIndex, scopes: drawnAs(token) };
+        startIndex += token.text.length;
+        return drawn;
       }),
       endState: new LineStart(commentIn),
     };
