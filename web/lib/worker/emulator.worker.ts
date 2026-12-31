@@ -105,6 +105,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
       case "step": {
         await ensureWasm();
         const emu = require_emulator();
+        const before = emu.steps_taken();
         const raw = emu.step() as Record<string, unknown>;
         bumpFrame();
         const stepResult: StepResultPayload = {
@@ -114,6 +115,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
           error_line: (raw.error_line as number | undefined) ?? null,
           outcome: (raw.outcome as string | undefined) ?? "advance",
           exitCode: raw.exit_code != null ? Number(raw.exit_code as bigint | number) : null,
+          ...(emu.is_blocked() && emu.steps_taken() === before ? { stood: true } : {}),
         };
         post({
           id: msg.id,
@@ -187,16 +189,19 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
         return;
       }
       case "record": {
-        const numbers = (await runs?.record(msg.around)) ?? null;
-        post({ id: msg.id, kind: "ok", value: numbers }, numbers ? [numbers.buffer] : []);
+        const numbers = (await runs?.record(msg.around)) ?? "none";
+        post({ id: msg.id, kind: "ok", value: numbers }, typeof numbers === "string" ? [] : [numbers.buffer]);
         return;
       }
       case "seek": {
         runEpoch++;
-        const seekResult = await runs?.seek(msg.step);
-        if (seekResult) bumpFrame();
-        const value: SeekPayload = seekResult ? { seekResult, snapshot: snapshot() } : null;
-        post({ id: msg.id, kind: "ok", value });
+        const written = emulator ? takeWrittenFiles(emulator) : [];
+        const seekResult = (await runs?.seek(msg.step)) ?? "none";
+        if (emulator) written.push(...takeWrittenFiles(emulator));
+        const isLate = seekResult === "newer" || seekResult === "changed";
+        if (typeof seekResult !== "string") bumpFrame();
+        const value = isLate && written.length === 0 ? { seekResult } : { seekResult, snapshot: snapshot(written) };
+        post<SeekPayload>({ id: msg.id, kind: "ok", value });
         return;
       }
       case "pause": {
@@ -583,6 +588,7 @@ function snapshot(written = emulator ? takeWrittenFiles(emulator) : []): StateSn
     stderrDelta,
     ...(stdoutSeen != null ? { stdoutSeen } : {}),
     ...(stderrSeen != null ? { stderrSeen } : {}),
+    ...(runs?.toCome ? { toCome: runs.toCome } : {}),
     ...(clobberNotes?.length ? { clobberNotes: Array.from(clobberNotes) } : {}),
     ...(frames ? { frames } : {}),
     ...(callCard ? { callCard } : {}),
