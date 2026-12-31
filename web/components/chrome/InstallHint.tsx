@@ -45,10 +45,10 @@ export function InstallHint() {
   return (
     <aside
       aria-label="install tip"
-      className="mx-4 mb-8 flex items-start gap-2 rounded-[var(--radius-card)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] py-2 pl-4 pr-1 sm:mx-auto sm:w-[28rem]"
+      className="sheet mx-2 mt-4 flex items-start gap-2 py-2 pl-4 pr-1 sm:mx-auto sm:w-[28rem]"
     >
       <div className="flex-1 py-1.5">
-        <p className="font-sans text-[14px] leading-snug text-[var(--text-primary)]">
+        <p className="text-body">
           Add the playground to your home screen: tap Share, then Add to Home Screen. It opens full
           screen.
         </p>
@@ -61,7 +61,7 @@ export function InstallHint() {
           setDismissed(true);
         }}
         aria-label="dismiss the install tip"
-        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-hover"
       >
         <CloseIcon />
       </button>
