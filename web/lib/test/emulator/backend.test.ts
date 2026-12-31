@@ -25,14 +25,14 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/worker/client", () => ({
   spawnEmulatorWorker: () => h.worker,
 }));
+// Every seek here is one that a newer one overtook.
+vi.mock("@/lib/emulator/run-recorder", () => ({ keepRun: () => ({ seek: async () => "newer" }) }));
 
 // A minimal fake wasm wrapper: runs never halt, so runUntilBreak only
 // stops when a flag (pause, cap) says so. Only the members the backend
 // touches during runUntilBreak/snapshot exist.
 function fakeEmu() {
   return {
-    // The emulator the run recorder listens to; no test here asks it for a run.
-    machine: {},
     runUntilBreak: (max: number) => ({
       pc: 0x400000,
       halted: false,
@@ -151,6 +151,9 @@ describe("pickBackend", () => {
     expect((await backend.loadState("early")).snapshot.writtenFiles).toEqual([file]);
     h.written = [file];
     expect((await backend.stepBack()).snapshot.writtenFiles).toEqual([file]);
+    h.written = [file];
+    expect((await backend.seek(3)).snapshot?.writtenFiles).toEqual([file]);
+    expect(await backend.seek(3)).toEqual({ seekResult: "newer" });
     expect(await backend.init()).not.toHaveProperty("refusedFiles");
     h.refused = ["large.bin"];
     expect((await backend.init()).refusedFiles).toEqual(["large.bin"]);
