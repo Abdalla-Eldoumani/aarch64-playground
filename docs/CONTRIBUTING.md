@@ -186,9 +186,11 @@ each failure. The comment at the top of `run.mjs` lists the other settings.
   can fail, and no `unwrap()` outside tests. Match the surrounding formatting
   by hand; do not run `cargo fmt`, which rewrites nearly every file.
 - TypeScript: strict mode, no `any`, function components, Tailwind for layout.
-  Colors come from the theme variables (`var(--bg-base)` and the rest), which
-  are written from `web/lib/theme/tokens.ts`, never from a hex value in a
-  component.
+  Colors, faces and sizes have names in `web/tailwind.config.ts` (`bg-paper`,
+  `font-listing`, `text-label`), the colors written once in
+  `web/lib/theme/tokens.ts`, and every control's states are in
+  `web/app/globals.css`. `web/lib/test/content/look.test.ts` fails on a color,
+  a size or a shadow of a component's own.
 - Writing: plain words, no emoji. A comment says why, not what.
 
 ## Known traps
