@@ -23,17 +23,16 @@ describe("RegisterRow", () => {
 
   it("drives the write flash and value tint from --changed when changed", () => {
     const { container } = render(<RegisterRow name="X2" value="0x2a" changed />);
-    // jsdom plays no keyframes and the flash takes its colour from globals.css,
-    // so the class names are what this can check.
+    // A write marks the row's edge and inks the value; nothing moves.
     const row = container.firstElementChild as HTMLElement;
-    expect(row.className).toContain("anim-reg-flash");
+    expect(row.className).toContain("var(--amber)");
     expect(screen.getByText("0x2a").className).toContain("text-[var(--changed)]");
   });
 
   it("stays static (no flash class, no tint) when unchanged", () => {
     const { container } = render(<RegisterRow name="X3" value="0x0" />);
     const row = container.firstElementChild as HTMLElement;
-    expect(row.className).not.toContain("anim-reg-flash");
+    expect(row.className).not.toContain("var(--amber)");
     expect(screen.getByText("0x0").className).not.toContain("text-[var(--changed)]");
   });
 });
