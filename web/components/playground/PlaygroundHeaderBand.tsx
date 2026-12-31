@@ -150,7 +150,7 @@ export function PlaygroundHeaderBand({
           open={sheetOpen}
           onClose={() => setSheetOpen(false)}
           sections={[
-            { key: "program", label: "program", content: program },
+            { key: "program", label: "Program", content: program },
             {
               key: "tools",
               content: (
