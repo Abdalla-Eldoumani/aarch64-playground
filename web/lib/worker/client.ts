@@ -5,6 +5,7 @@ import type { LintWarning } from "@/lib/emulator/emulator-state";
 import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
+import type { Missed } from "@/lib/emulator/run-recorder";
 import { untilItComes } from "@/lib/until-it-comes";
 import type {
   AssembleResultPayload,
@@ -138,7 +139,7 @@ export class WorkerClient implements EmulatorBackend {
     return this.send({ id: 0, kind: "runUntilBreak", maxSteps, until });
   }
 
-  record(around?: number): Promise<Uint32Array | null> {
+  record(around?: number): Promise<Uint32Array | Missed> {
     return this.send({ id: 0, kind: "record", around });
   }
 
