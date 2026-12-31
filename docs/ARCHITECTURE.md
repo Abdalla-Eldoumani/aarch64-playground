@@ -78,6 +78,7 @@ All paths below are under `web/`.
 | The playground's layout | `components/playground/FullLayout.tsx` picks `ResizableLayout.tsx` on a wide screen or `PhoneLayout.tsx` on a phone; `EmbedLayout.tsx` lays out the editors in lessons and exercises |
 | How a program loads, runs, and steps | `lib/emulator/use-emulator.ts`, which `components/playground/EmbeddableCore.tsx` owns |
 | What a step of a recorded run says | `lib/run-words/words.ts` (its header has the rules, and its table names the pattern of each instruction); a pattern's sentence has a case in `lib/test/run-words/instructions.test.ts` |
+| The drawing of a run | `lib/run-drawing/positions.ts` has every place and rule; `canvas.ts` paints from them on the page and `svg.ts` writes the same picture for the server's HTML, and a test holds the two together. `small.ts` is the drawing beside a lesson |
 | The full debugger on `/playground` | `components/playground/FullChromeSurface.tsx` and its hooks: `use-workspace-import.ts`, `use-full-chrome-run.ts`, `use-active-file.ts`, `use-debug-panes.tsx` |
 | The editor | `components/playground/Editor.tsx`; Monaco's language, completion, and hover setup is `monaco-setup.ts`; phones use `TouchEditor.tsx` |
 | A keyboard shortcut | `app/playground/page.tsx`, the command palette's rows in `lib/playground/palette-commands.ts`, and the help list in `components/playground/ShortcutsHelp.tsx` |
