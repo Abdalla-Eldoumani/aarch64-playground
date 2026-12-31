@@ -9,8 +9,6 @@ export type PracticeSide = "code" | "theory" | "frame";
 
 export interface PracticeSideInfo {
   id: PracticeSide;
-  /** Datasheet caption over the column. */
-  caption: string;
   title: string;
   description: string;
 }
@@ -18,20 +16,17 @@ export interface PracticeSideInfo {
 export const PRACTICE_SIDES: readonly PracticeSideInfo[] = [
   {
     id: "code",
-    caption: "code",
     title: "Coding exercises",
     description:
       "Write the program. The emulator runs it and checks the result, never a stored solution.",
   },
   {
     id: "theory",
-    caption: "theory",
     title: "Theory sets",
     description: "Quizzes, fill-in-the-blank drills, and predict-the-output questions, graded on the page.",
   },
   {
     id: "frame",
-    caption: "frames",
     title: "Frame drawings",
     description:
       "Draw a function's stack frame where the program stops: its size, where each variable sits, and where fp and lr were saved. The emulator checks it.",
