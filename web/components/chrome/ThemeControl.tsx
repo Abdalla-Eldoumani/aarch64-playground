@@ -26,7 +26,6 @@ function hydratedOnServer(): boolean {
 }
 
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
-const COLUMNS = 5;
 
 const sentence = (name: string) => name[0].toUpperCase() + name.slice(1);
 
@@ -53,8 +52,8 @@ function ThemeRadios({
   open?: boolean;
 }) {
   const at = THEMES.findIndex((t) => t.id === theme);
-  // The site bar's picker has the room to say which sheet each one is.
-  const wide = open !== undefined;
+  // From a tablet up the site bar's picker has the room to say which sheet each one is.
+  const bar = open !== undefined;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const last = THEMES.length - 1;
@@ -80,8 +79,7 @@ function ThemeRadios({
       data-open={open}
       inert={open === false}
       onKeyDown={onKeyDown}
-      style={{ gridTemplateColumns: `repeat(${COLUMNS}, ${wide ? "auto" : "minmax(0, 1fr)"})` }}
-      className={`grid gap-1 ${className}`}
+      className={`grid grid-cols-5 gap-1 ${bar ? "md:grid-cols-[repeat(5,auto)]" : ""} ${className}`}
     >
       {/* Closed, there is nothing to draw: ten sheets on every page of the
           site, for the few times the picker opens. */}
@@ -100,13 +98,13 @@ function ThemeRadios({
                 // the group's one tab stop.
                 tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
                 onClick={() => setTheme(themeId)}
-                className={`flex flex-col rounded-[8px] text-ink hover:bg-hover ${wide ? "items-start whitespace-nowrap px-3 py-2.5 text-left" : "items-center px-1 py-[7px] text-center"} ${
+                className={`flex flex-col items-center rounded-[8px] px-1 py-[7px] text-center text-ink hover:bg-hover ${bar ? "md:items-start md:whitespace-nowrap md:px-3 md:py-2.5 md:text-left" : ""} ${
                   checked ? "bg-hover outline outline-2 -outline-offset-2 outline-ink" : ""
                 }`}
               >
                 <SheetSample theme={themeId} className="h-[52px] w-11 [--row:7px]" />
-                <span className={`mt-2 font-semibold ${wide ? "text-button" : "text-value"}`}>{sentence(name)}</span>
-                {wide ? <span className="text-value text-soft">{sheet}</span> : null}
+                <span className={`mt-2 text-value font-semibold ${bar ? "md:text-button" : ""}`}>{sentence(name)}</span>
+                {bar ? <span className="hidden text-value text-soft md:block">{sheet}</span> : null}
               </button>
             );
           })}
@@ -155,7 +153,9 @@ export function ThemeControl({
   return (
     <div
       ref={rootRef}
-      className={`relative inline-flex ${className}`}
+      // On a phone the picker is as wide as the page, so it hangs from the bar
+      // (which is relative) and not from this button.
+      className={`inline-flex md:relative ${className}`}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !open) return;
         setOpen(false);
@@ -175,11 +175,12 @@ export function ThemeControl({
         aria-controls={pickerId}
         aria-label={hydrated ? `theme: ${name}` : "theme"}
         onClick={() => setOpen((o) => !o)}
-        className="button button-quiet pl-2 pr-2.5"
+        className="button button-quiet px-2.5 md:pl-2"
       >
         <SheetSample className="h-[26px] w-[22px] [--row:4px]" />
-        {/* The server cannot know the name, so its place is held. */}
-        <span className="min-w-[2.5rem] text-left font-semibold">{hydrated ? sentence(name) : ""}</span>
+        {/* The server cannot know the name, so its place is held. A phone has
+            the sheet alone. */}
+        <span className="hidden min-w-[2.5rem] text-left font-semibold md:inline">{hydrated ? sentence(name) : ""}</span>
       </button>
       <ThemeRadios
         id={pickerId}
@@ -187,7 +188,7 @@ export function ThemeControl({
         setTheme={setTheme}
         hydrated={hydrated}
         open={open}
-        className={`menu absolute right-0 top-[calc(100%+7px)] z-40 w-[560px] p-2.5 ${open ? "" : "hidden"}`}
+        className={`menu absolute inset-x-2 top-[calc(50px+var(--safe-top))] z-40 p-2.5 md:absolute md:left-auto md:right-0 md:top-[calc(100%+7px)] md:w-[560px] ${open ? "" : "hidden"}`}
       />
     </div>
   );
