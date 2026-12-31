@@ -304,7 +304,7 @@ describe("the hub's seek", () => {
   });
 
   it("drops the runs and steps that waited for the one before it, and keeps what was given", async () => {
-    const { hub, taken } = await mount(LOOP);
+    const { hub, seek, taken } = await mount(LOOP);
     sent.held = [];
     let run: Promise<string | null> | null = null;
     let goal: Promise<string | null> | null = null;
@@ -327,6 +327,7 @@ describe("the hub's seek", () => {
     act(() => {
       const asked = [hub().seek(40)];
       hub().pushStdin("1\n");
+      hub().uploadVfsFile("a.txt", new Uint8Array([1]));
       asked.push(hub().seek(70));
       void hub().run();
       asked.push(hub().seek(60));
@@ -335,9 +336,11 @@ describe("the hub's seek", () => {
     await letGo();
     expect(await landings!).toEqual([40, "newer", 60]);
     expect([hub().stepCount, taken(), hub().activity]).toEqual([60, 60, "idle"]);
-    // Given at 40, it is part of the run from there on.
+    // Given at 40, they are part of the run from there on.
     expect(sent.kinds.filter((kind) => kind === "pushStdin")).toHaveLength(1);
-    expect(hub().stdinGiven()).toBe("1\n");
+    expect([hub().stdinGiven(), hub().vfsFiles]).toEqual(["1\n", ["a.txt"]]);
+    await seek(39);
+    expect(hub().vfsFiles).toEqual([]);
   });
 
   it("stays where it lands when the student pauses the run that waits for it", async () => {
