@@ -74,7 +74,7 @@ describe("the browser chrome colour", () => {
     stubMedia([]);
     runScript();
     const first = document.head.querySelector('meta[name="theme-color"]');
-    expect(first?.getAttribute("content")).toBe("#0C1712");
+    expect(first?.getAttribute("content")).toBe("#0f211a");
     expect(first?.hasAttribute("media")).toBe(false);
   });
 });
