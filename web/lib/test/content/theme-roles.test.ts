@@ -33,6 +33,16 @@ describe("role colours stay distinct", () => {
     });
   }
 
+  // Side by side in a program, and never the only sign: a string has its quotes.
+  it("a number and a string stand apart from plain ink and from each other in every theme", () => {
+    for (const { id } of THEMES) {
+      const { ink, number, string } = THEME_TOKENS[id];
+      expect(ciede2000(ink, number), `${id}: ink / number`).toBeGreaterThan(11);
+      expect(ciede2000(ink, string), `${id}: ink / string`).toBeGreaterThan(19);
+      expect(ciede2000(number, string), `${id}: number / string`).toBeGreaterThan(7);
+    }
+  });
+
   it("measures on the CIEDE2000 scale", () => {
     // Pairs 1, 7, 17 and 18 of Sharma, Wu and Dalal's published test data.
     expect(deltaE2000([50, 2.6772, -79.7751], [50, 0, -82.7485])).toBeCloseTo(2.0425, 4);
