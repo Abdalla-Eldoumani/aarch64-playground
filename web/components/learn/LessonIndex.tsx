@@ -14,9 +14,9 @@ import { matchesAllWords } from "@/lib/content/search-words";
 import { useTypedBeforeHydration } from "@/lib/hooks/use-typed-before-hydration";
 
 const ROW_CLASS =
-  "group grid min-h-[52px] grid-cols-[3.5rem_1fr] items-baseline gap-x-4 px-4 py-3 outline-none hover:bg-[var(--bg-raised)] focus-visible:[box-shadow:var(--ring)]";
+  "group grid min-h-[52px] grid-cols-[3.5rem_1fr] items-baseline gap-x-4 px-4 py-3 outline-none hover:bg-hover focus-visible:[box-shadow:var(--ring)]";
 const SUMMARY_CLASS =
-  "fold-summary w-fit font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-secondary)] hover:text-[var(--cyan)]";
+  "fold-summary w-fit text-label font-semibold text-soft hover:text-[var(--cyan)]";
 const CHIP_CLASS =
   "inline-flex min-h-[44px] items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-[var(--text-secondary)] outline-none [font:var(--type-small)] hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
 
@@ -98,7 +98,7 @@ export function LessonIndex({ lessons }: { lessons: LessonIndexRow[] }): JSX.Ele
           // wide screen. The count keeps a chosen tag in sight while shut.
           <details>
             <summary className={SUMMARY_CLASS}>
-              filter by tag{activeTags.size > 0 && ` (${activeTags.size} chosen)`}
+              Filter by tag{activeTags.size > 0 && ` (${activeTags.size} chosen)`}
             </summary>
             <div role="group" aria-label="Filter by tag" className="flex flex-wrap gap-2">
               {allTags.map((tag) => (
