@@ -6,7 +6,7 @@
 
 import { SP, type Operand, type Register } from "@/lib/run-words/program";
 import type { RunTrace } from "@/lib/run-words/trace";
-import { character, integer, number, readingOf, type Reading } from "@/lib/run-words/values";
+import { character, hex, integer, number, readingOf, type Reading } from "@/lib/run-words/values";
 
 /** Three lines of 28 characters in the machine column. */
 export const LONGEST_SENTENCE = 84;
@@ -88,13 +88,19 @@ export class Step {
 
   /** Operand `k` is a character constant. */
   isLetter(k: number): boolean {
-    return this.text(k).startsWith("'");
+    return /^'(?:\\.|[^\\])'?$/.test(this.text(k));
   }
 
   /** The library function the step calls, "" for a system call or one through a register, null for no call out. */
   callee(): string | null {
     return this.op === "svc" ? "" : this.run.libraryCall(this.i);
   }
+}
+
+/** The sentence with something said in passing, ` (13 shifted right by 2)`, where that does not make it too long. */
+export function withAside(aside: string, say: (aside: string) => StepWords | null): StepWords | null {
+  const full = aside ? say(` (${aside})`) : null;
+  return full && full.sentence.length <= LONGEST_SENTENCE ? full : say("");
 }
 
 /** How many of an instruction's first operands it writes. */
@@ -119,7 +125,7 @@ export const bytes = (count: bigint | number): string => `${count} byte${Number(
 export function stackMoves({ run, i }: Step): StepWords {
   const by = BigInt.asIntN(64, run.held(SP, i + 1) - run.held(SP, i));
   if (by === 0n) return { sentence: "sp stays where it is", label: "" };
-  return { sentence: `sp moves ${by < 0n ? "down" : "up"} ${bytes(by < 0n ? -by : by)}`, label: "" };
+  return { sentence: `sp moves ${by < 0n ? "down" : "up"} ${bytes(by < 0n ? -by : by)}`, label: hex(run.held(SP, i + 1)) };
 }
 
 /** Whether an answer worked out is what the register then held, at the register's width. */
