@@ -96,7 +96,7 @@
     "example-is-prime": {"text":"5d33360d1fdcc87f","verdict":"same"},
     "example-locals": {"text":"9274f7fba56c41c0","verdict":"same"},
     "example-read-file": {"text":"5fc6a8a94a65ca2e","verdict":"same"},
-    "example-snake": {"text":"29da9844cf338dea","verdict":"differs","entry":"A program with its own `_start`","how":"built with -nostartfiles, on a terminal, one key a frame: its menu"},
+    "example-snake": {"text":"eaf21b6b5873a209","verdict":"differs","entry":"A program with its own `_start`","how":"built with -nostartfiles, on a terminal, one key a frame: its menu"},
     "example-static-counter": {"text":"f5f972d547e98465","verdict":"same"},
     "example-student-record": {"text":"db55720043fd8953","verdict":"same"},
     "example-temp-convert": {"text":"d6b9157d6b58a871","verdict":"same"},
