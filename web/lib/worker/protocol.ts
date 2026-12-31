@@ -4,8 +4,9 @@
  * (id -1) carry a fresh snapshot so panels update during a run.
  */
 
+import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { Mistake } from "@/lib/emulator/mistake";
-import type { SeekResult } from "@/lib/emulator/run-recorder";
+import type { Missed, SeekResult } from "@/lib/emulator/run-recorder";
 
 export type RequestKind =
   | "init"
@@ -35,11 +36,13 @@ export type RequestKind =
   | "deleteState"
   | "listStates"
   | "uploadVfsFile"
+  | "putFilesBack"
   | "listVfsFiles"
   | "readVfsFile"
   | "deleteVfsFile"
   | "resolveLabel"
   | "m4Expand"
+  | "tryBuild"
   | "lint"
   | "clearConsole"
   | "codeBase"
@@ -80,11 +83,13 @@ export type Request =
   | (BaseRequest<"deleteState"> & { name: string })
   | BaseRequest<"listStates">
   | (BaseRequest<"uploadVfsFile"> & { path: string; data: Uint8Array })
+  | (BaseRequest<"putFilesBack"> & { files: WrittenFile[] })
   | BaseRequest<"listVfsFiles">
   | (BaseRequest<"readVfsFile"> & { path: string })
   | (BaseRequest<"deleteVfsFile"> & { path: string })
   | (BaseRequest<"resolveLabel"> & { name: string })
   | (BaseRequest<"m4Expand"> & { source: string })
+  | (BaseRequest<"tryBuild"> & { source: string; object: boolean })
   | (BaseRequest<"lint"> & { source: string })
   | BaseRequest<"clearConsole">
   | BaseRequest<"codeBase">
@@ -127,6 +132,10 @@ export interface AssembleResultPayload {
   instruction_count: number;
   /** The lines with a text after a `;`, when there are any (semicolon-note.ts). */
   semicolons?: number[];
+  /** Of an object file (`tryBuild`): each name it leaves to the linker with the
+   *  first line that asks for it, and the global names it defines. */
+  needs?: [string, number][];
+  offers?: string[];
   /** The same refusal in parts, for the editor and the messages beside it. */
   mistake?: Mistake;
 }
@@ -143,6 +152,8 @@ export interface StepResultPayload {
   error_line?: number | null;
   outcome: string;
   exitCode: number | null;
+  /** The machine stood at a read without input, and this step did nothing. */
+  stood?: true;
 }
 
 export interface RunResultPayload {
@@ -180,8 +191,11 @@ export interface RunResultPayload {
   bad_return?: boolean;
 }
 
-/** What a seek answers: null when there is no run, or a later act came first. */
-export type SeekPayload = { seekResult: SeekResult; snapshot: StateSnapshot } | null;
+/** What a seek answers. A miss has the machine as it stands, except where a later
+ *  act has it, whose own answer shows it. */
+export type SeekPayload =
+  | { seekResult: SeekResult; snapshot: StateSnapshot }
+  | { seekResult: Missed; snapshot?: StateSnapshot };
 
 /**
  * What step over, step out, run to cursor and gdb's n and s run until,
@@ -249,7 +263,16 @@ export interface StateSnapshot {
   stdoutSeen?: number;
   /** The same counter for stderr (see `stdoutSeen`). */
   stderrSeen?: number;
+  /** After a seek back: how much of the run's input the program will get again. */
+  toCome?: number;
   vfsFiles: string[];
+  /**
+   * The files the program wrote since the previous snapshot, as they are now.
+   * Absent when it wrote none, and on wasm builds that predate the export.
+   */
+  writtenFiles?: WrittenFile[];
+  /** The files sent since the previous snapshot that the machine had no room for. */
+  refusedFiles?: string[];
   savedStates: string[];
   /**
    * True once the running program has switched the terminal to raw

@@ -6,7 +6,7 @@ import { formatSteps } from "@/lib/emulator/format-steps";
 import type { RunResultPayload, StateSnapshot } from "@/lib/worker/protocol";
 
 // Each goal as its pause names it: the control, or the gdb command.
-const GOALS = { over: "step over", out: "step out", next: "gdb n", step: "gdb s" } as const;
+const GOALS = { over: "step over", out: "step out", next: "gdb n", step: "gdb s", instruction: "gdb si N" } as const;
 
 /** Why a goal run stopped; `problem` goes in the error line, as a bug in the
  *  program or a long run's pause does, and a bad return brings its `card`
@@ -40,7 +40,7 @@ export function stopReason(
     : "this function";
   const pc = BigInt(snap.pc);
   const place = lines.linePlace(Number(pc));
-  const here = place ? at(place) : `0x${pc.toString(16)}`;
+  const here = place ? at(place) : `0x${pc.toString(16)}${snap.externalCall ? ` in ${snap.externalCall.name}` : ""}`;
 
   if (result.cancelled || result.error) return null;
   if (result.bad_return && ctx) {
@@ -65,11 +65,9 @@ export function stopReason(
   }
   if (!result.reached) return said(`paused at ${here}`);
   if (target === "out") return said(`returned to ${name} at ${here}`);
-  // gdb's n and s say where every stop is, gdb's own stop at main's return
-  // included; a step over that moved one instruction says nothing.
-  if (target === "next" || target === "step") {
-    const returned = snap.frames && callDepth(snap.frames) === 0;
-    return said(returned ? "main has returned; the next n or s ends the program" : `reached ${here}`);
-  }
-  return result.steps_executed > 1 ? said(`reached ${here}`) : null;
+  // gdb's n, s and counts say where every stop is, gdb's own stop at main's
+  // return included; a step over that moved one instruction says nothing.
+  if ((target === "over" || typeof target === "number") && result.steps_executed < 2) return null;
+  const returned = !place && snap.frames && callDepth(snap.frames) === 0;
+  return said(returned ? "main has returned; the next n or s ends the program" : `reached ${here}`);
 }

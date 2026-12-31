@@ -86,7 +86,7 @@
     {
       "type": "callout",
       "variant": "pitfall",
-      "markdown": "The playground joins every file into one before it assembles, so there a label is visible everywhere whether or not it is exported, and a missing `.global` in a helper goes unnoticed. Only the server's linker checks. Before you hand in a program split across files, build it on the server with every file named on the `gcc` line."
+      "markdown": "The playground joins every file into one before it assembles, so there a label is visible everywhere whether or not it is exported, and a missing `.global` in a helper goes unnoticed. Only a linker checks: the server's, or `gcc` in the playground's terminal. Before you hand in a program split across files, build it on the server with every file named on the `gcc` line."
     },
     {
       "type": "prose",

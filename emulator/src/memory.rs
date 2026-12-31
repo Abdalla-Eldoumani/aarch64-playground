@@ -97,8 +97,8 @@ impl MemUndo {
         let len = replaced.len();
         match self.runs.last_mut() {
             Some((start, n)) if !self.down && start.wrapping_add(*n as u64) == addr => *n += len,
-            // memmove and qsort copy down one byte at a time; a run per
-            // byte would cost 16 bytes of log for each byte written.
+            // memmove copies down one byte at a time; a run per byte would
+            // cost 16 bytes of log for each byte written.
             Some((start, _)) if addr.wrapping_add(len as u64) == *start => return self.note_down(addr, replaced, keep),
             _ => {
                 if self.down {
@@ -975,9 +975,9 @@ mod tests {
 
     #[test]
     fn writes_extending_a_run_down_log_one_run_and_undo_byte_for_byte() {
-        // A backward memmove or qsort's slide writes each byte just below
-        // the last. Runs that grow both ways, cross a page edge and are
-        // overwritten later must still come back exactly.
+        // A backward memmove writes each byte just below the last. Runs that
+        // grow both ways, cross a page edge and are overwritten later must
+        // still come back exactly.
         let mut mem = Memory::new();
         let span = 0x1E00..0x2100u64;
         for a in span.clone() {

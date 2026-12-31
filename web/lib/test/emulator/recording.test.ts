@@ -6,10 +6,11 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { readRecording, recordedStep, type RecordedStep, type Recording } from "@/lib/emulator/recording";
+import { ranAt, readRecording, recordedStep, stepAt, type RecordedStep, type Recording } from "@/lib/emulator/recording";
 import { keepRun, RECORDED_STEPS } from "@/lib/emulator/run-recorder";
 import { EXAMPLES } from "@/lib/playground/example-catalog";
 import { combineSources } from "@/lib/playground/file-map";
+import { made } from "@/lib/test/emulator/made";
 
 const wasm = createRequire(import.meta.url)(path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js")) as typeof import(
   "@/lib/wasm-node/aarch64_emulator"
@@ -36,7 +37,7 @@ async function record(source: string, input = "", around?: number): Promise<Reco
   const runs = keepRun(machine, makeMachine);
   load(source, machine);
   if (input) machine.push_stdin(input);
-  return readRecording((await runs.record(around))!);
+  return readRecording(made(await runs.record(around)));
 }
 
 const allSteps = (recording: Recording) =>
@@ -48,7 +49,7 @@ function registersOf(machine: Machine): bigint[] {
   return [...gpr, sp, ...machine.get_vector_registers()].map(BigInt);
 }
 
-interface SteppedStep extends Omit<RecordedStep, "registers" | "texts"> {
+interface SteppedStep extends Omit<RecordedStep, "registers" | "texts" | "dropped"> {
   changed: RecordedStep["registers"];
   texts: string[];
 }
@@ -71,9 +72,9 @@ function stepped(source: string, input: string): SteppedStep[] {
       const flags = machine.get_nzcv();
       steps.push({
         line: lines.get(pc)!, pc, ran: machine.steps_taken(), depth: frames[8] + frames[2] + frames[1],
-        flagsBefore: flags, flags, changed: [], memory: [], texts: [],
+        flagsBefore: flags, flags, changed: [], memory: [], texts: [], calls: false,
       });
-    }
+    } else steps[steps.length - 1].calls = true;
     machine.step();
     const step = steps[steps.length - 1];
     const now = registersOf(machine);
@@ -159,6 +160,7 @@ describe("a recording", () => {
       const { changed, memory, texts, ...same } = want[i];
       expect(step, `step ${i}`).toMatchObject(same);
       expect(step.registers.filter(({ before, now }) => before !== now), `registers of step ${i}`).toEqual(changed);
+      expect(step.dropped, `runs of step ${i}`).toBe(0);
       // The machine joins writes that touch, so its runs are at most as many.
       const bytes = (runs: RecordedStep["memory"]) =>
         new Map(runs.flatMap((run) => Array.from(run.bytes, (byte, k) => [run.address + k, byte] as const)));
@@ -201,6 +203,41 @@ describe("a recording", () => {
     expect([at(33).depth, at(39).depth, at(41).depth, at(34).depth]).toEqual([1, 2, 2, 1]);
     // cmp 14, 14 sets Z and C, and the branch falls through to the next line.
     expect([at(34).flags, steps[steps.indexOf(at(35)) + 1].line]).toEqual([0b0110, 36]);
+    // The calls into the library, and main's return into what called it.
+    expect(steps.filter(({ calls }) => calls).map(({ line }) => line)).toEqual([24, 27, 32, 38]);
+  });
+
+  it("says that a step holds a sort's writes, and how many of them are not kept", async () => {
+    const sort = (data: string, count: number, size: number, compare: string) => `.data
+v:      ${data}
+.text
+.global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =v
+        mov     x1, ${count}
+        mov     x2, ${size}
+        ldr     x3, =${compare}
+        bl      qsort
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+less:   ldr     w0, [x0]
+        ldr     w1, [x1]
+        sub     w0, w0, w1
+        ret
+`;
+    // With a comparator of the program's own the sort goes on in that one's ret.
+    const own = allSteps(await record(sort(".word 3, 2, 1", 3, 4, "less")));
+    const returns = own.filter(({ line }) => line === 17);
+    expect(returns.length).toBeGreaterThan(1);
+    expect(returns.every(({ calls }) => calls)).toBe(true);
+    expect(returns.some(({ memory }) => memory.length > 0)).toBe(true);
+    expect(own.filter(({ line, calls }) => calls && [14, 15, 16].includes(line!))).toEqual([]);
+    // With the library's it is all in one bl: ten swaps of twenty words, two of
+    // which touch, so 19 runs of bytes, and 16 of them are kept.
+    const words = [..."zyxwvutsrqponmlkjihg"].map((letter) => `"${letter}"`).join(", ");
+    const [call] = allSteps(await record(sort(`.string ${words}`, 20, 2, "strcmp"))).filter(({ line }) => line === 10);
+    expect([call.memory.length, call.dropped, call.calls]).toEqual([16, 3, true]);
   });
 
   it("keeps two lines a read echoes and what is printed on stderr apart from each other", async () => {
@@ -232,7 +269,7 @@ main:   stp     x29, x30, [sp, -16]!
       expect(machine.is_blocked()).toBe(true);
       machine.push_stdin_interactive(text);
     }
-    const steps = allSteps(readRecording((await runs.record())!));
+    const steps = allSteps(readRecording(made(await runs.record())));
     const said = (line: number) =>
       steps.find((step) => step.line === line)!.texts.map(({ stream, bytes }) => [stream, new TextDecoder().decode(bytes)]);
     expect(said(12)).toEqual([["stdout", "1\n"], ["stdout", "2\n"]]);
@@ -248,7 +285,7 @@ main:   stp     x29, x30, [sp, -16]!
     ["a stack that never ends", main(" sub sp, sp, 1, lsl 12\n b main"), { end: "fault" }],
     ["more printing than the playground lets through", `.data\nf: .string "%1000000d"\n${main(" ldr x0, =f\n bl printf\n b main")}`, { end: "wall" }],
     ["a read with nothing to read", `.data\nf: .string "%d"\nn: .word 0\n${main(" ldr x0, =f\n ldr x1, =n\n bl scanf\n ret")}`, { end: "input", count: 3, line: null, message: null }],
-    ["a loop without an end", main(" b main"), { end: "limit", count: 2_500, total: 1_000_000, ran: 1_000_000, line: 4 }],
+    ["a loop without an end", main(" b main"), { end: "limit", count: 2_500, total: null, ran: null, seen: 1_000_000, seenRan: 1_000_000, line: 4 }],
   ])("ends at %s", async (_, source, want) => {
     const recording = await record(source);
     expect(recording).toMatchObject(want);
@@ -258,7 +295,29 @@ main:   stp     x29, x30, [sp, -16]!
   it("goes past a sleep, and ends where a game takes the terminal over", async () => {
     const sleeps = await record(main(" stp x29, x30, [sp, -16]!\n mov w0, 1000\n bl usleep\n mov w0, 0\n ldp x29, x30, [sp], 16\n ret"));
     expect(sleeps).toMatchObject({ end: "exited", count: 6 });
-    expect(await record(shipped("snake"))).toMatchObject({ end: "terminal", message: null, exitCode: null });
+    const game = await record(shipped("snake"));
+    expect(game).toMatchObject({ end: "terminal", message: null, exitCode: null, total: null, ran: null });
+    expect(game.seen).toBeGreaterThan(0);
+    expect(game.seenRan).toBeGreaterThanOrEqual(game.seen);
+  });
+
+  it("goes from the page's count to the machine's and back", async () => {
+    const whole = await record(ODD, "7\n");
+    expect(whole.seen).toBe(whole.total);
+    for (let step = 0; step < whole.count; step++) {
+      const ran = whole.rans[step];
+      expect([ranAt(whole, step), stepAt(whole, ran)]).toEqual([ran, step]);
+      // Inside a library call the page is still at the call's step.
+      expect(stepAt(whole, (whole.rans[step + 1] ?? whole.seenRan) - 1)).toBe(step);
+    }
+    // Over: every step made, and none to stand at past that.
+    expect([ranAt(whole, whole.count), stepAt(whole, whole.seenRan)]).toEqual([whole.ran, whole.total]);
+    expect([ranAt(whole, whole.count + 1), ranAt(whole, -1)]).toEqual([null, null]);
+
+    // A stretch knows its own steps only.
+    const middle = await record(main(" mov x9, 10000\n mov x10, 0\n nop\ntop: subs x9, x9, 1\n b.ne top\n ret"), "", 9_003);
+    expect([ranAt(middle, 7_752), ranAt(middle, 7_753), ranAt(middle, 10_252), ranAt(middle, 10_253)]).toEqual([null, 7_753, 10_252, null]);
+    expect([stepAt(middle, 7_752), stepAt(middle, 9_003), stepAt(middle, 10_252), stepAt(middle, 10_253)]).toEqual([null, 9_003, 10_252, null]);
   });
 
   it("has the stretch of a long run around a step, numbered from the run's start", async () => {

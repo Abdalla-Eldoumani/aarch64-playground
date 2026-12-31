@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState, type RefObject } from "react";
 import type { EmulatorBackend } from "@/lib/emulator/backend";
+import type { KeptFiles } from "@/lib/emulator/emulator-state";
 
 /** Retained console scrollback. The panel renders the whole string as one
  *  text node, so an unbounded buffer turns a print-happy runaway into
@@ -97,6 +98,8 @@ export interface ConsoleOutput {
    *  bytes re-anchors under the new counters instead of being unprinted
    *  by them. */
   preserveScrollback: () => void;
+  /** Hands back what puts the console as it stands now on screen again. */
+  holdScrollback: () => () => void;
   /** The console panel's clear control: scrollback and the machine's
    *  pending buffers both. */
   clearConsole: () => void;
@@ -110,10 +113,13 @@ export interface ConsoleOutput {
  */
 export function useConsoleOutput(
   backendRef: RefObject<EmulatorBackend | null>,
+  /** What the page says of files stands in the console too. */
+  keptFilesRef: RefObject<Pick<KeptFiles, "cleared"> | null>,
 ): ConsoleOutput {
   const [stdout, setStdout] = useState("");
   const [stderr, setStderr] = useState("");
   const [notes, setNotes] = useState<string[]>([]);
+  const notesRef = useRef(notes);
   const outputTapRef = useRef<((text: string) => void) | null>(null);
   // The scrollback is mirrored in refs so an append can move the byte
   // position in the same pass: a functional setState updater runs twice
@@ -167,7 +173,7 @@ export function useConsoleOutput(
   // A run notes each register at most once, but terminal runs keep the
   // scrollback, so the list is capped like the text beside it.
   const appendNotes = useCallback((texts: string[]) => {
-    setNotes((prev) => [...prev, ...texts].slice(-MAX_NOTES));
+    setNotes((notesRef.current = [...notesRef.current, ...texts].slice(-MAX_NOTES)));
   }, []);
 
   const syncSeen = useCallback(
@@ -210,7 +216,19 @@ export function useConsoleOutput(
       posRef.current[stream].historyBytes = 0;
       write(stream, "");
     }
-    setNotes([]);
+    setNotes((notesRef.current = []));
+    keptFilesRef.current?.cleared();
+  }, [keptFilesRef, write]);
+
+  // What is held is what the caps above let the console keep, never more.
+  const holdScrollback = useCallback(() => {
+    const [text, pos, said] = [{ ...textRef.current }, structuredClone(posRef.current), notesRef.current];
+    return () => {
+      posRef.current = structuredClone(pos);
+      write("stdout", text.stdout);
+      write("stderr", text.stderr);
+      setNotes((notesRef.current = said));
+    };
   }, [write]);
 
   // The text stays, its byte accounting goes: everything shown becomes
@@ -248,6 +266,7 @@ export function useConsoleOutput(
     syncSeen,
     clearScrollback,
     preserveScrollback,
+    holdScrollback,
     clearConsole,
     setOutputTap,
   };

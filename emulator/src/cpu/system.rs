@@ -161,14 +161,29 @@ impl Cpu {
     fn queue_stdin(&mut self, bytes: &[u8], interactive: bool) {
         self.stdin.extend_from_slice(bytes);
         if !bytes.is_empty() {
-            self.stdin_segments.push_back(StdinSegment {
-                bytes: bytes.to_vec(),
-                consumed: 0,
-                interactive,
-                echoed: false,
-            });
+            let segment = StdinSegment { bytes: bytes.to_vec(), consumed: 0, interactive, echoed: false };
+            self.give_frames(Some(&segment));
+            self.stdin_segments.push_back(segment);
         }
         self.blocked = false;
+    }
+
+    /// Give input that has just come, or its end (`None`), to the step-back
+    /// frames too: a step back undoes what the program did, never what the
+    /// student sent. Past the ring's side budget the next step would end the
+    /// history, so it ends here, before the frames hold a large paste each.
+    fn give_frames(&mut self, input: Option<&StdinSegment>) {
+        if self.snapshot_side_bytes_exceeded() {
+            self.snapshots.clear();
+        }
+        for frame in self.snapshots.frames_mut() {
+            if let Some(segment) = input {
+                frame.stdin.extend_from_slice(&segment.bytes);
+                frame.stdin_segments.push_back(segment.clone());
+            } else {
+                frame.stdin_closed = true;
+            }
+        }
     }
 
     /// Signal end-of-input (ctrl-d / a redirected file fully queued).
@@ -181,6 +196,7 @@ impl Cpu {
             self.term.stdin_is_file = true;
         }
         self.stdin_closed = true;
+        self.give_frames(None);
         self.blocked = false;
     }
 
@@ -237,8 +253,25 @@ impl Cpu {
         if !self.vfs.contains_key(&path) && self.vfs.len() >= MAX_VFS_FILES {
             return false;
         }
+        self.note_from_outside(&path);
         self.vfs.insert(path, data);
         true
+    }
+
+    /// Remove a virtual file; whether there was one.
+    pub fn delete_vfs_file(&mut self, path: &str) -> bool {
+        self.note_from_outside(path);
+        self.vfs.remove(path).is_some()
+    }
+
+    /// An upload or a removal between two steps goes into the last step's
+    /// log, whole: stepping back over that step undoes both.
+    fn note_from_outside(&mut self, path: &str) {
+        let Some(frame) = self.snapshots.newest_mut() else { return };
+        frame.vfs.note(&self.vfs, path, 0, usize::MAX);
+        if frame.vfs.held() > super::MAX_SNAPSHOT_SIDE_BYTES {
+            self.snapshots.clear();
+        }
     }
 
     /// What a libc stub or a syscall may touch, borrowed from this machine.
@@ -252,6 +285,7 @@ impl Cpu {
             stdin: &mut self.stdin,
             stdin_closed: self.stdin_closed,
             vfs: &mut self.vfs,
+            file_log: &mut self.file_log,
             open_files: &mut self.open_files,
             rand_state: &mut self.rand_state,
             term: &mut self.term,

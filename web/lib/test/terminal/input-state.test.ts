@@ -79,6 +79,14 @@ describe("TerminalInputState", () => {
     expect(s.cursor).toBe(2);
   });
 
+  it("backspace takes a letter of two code units, and one with its accent, whole", () => {
+    const s = new TerminalInputState();
+    s.handlePrintable("a\u{1f600}e\u0301");
+    expect(s.handleBackspace()).toBe("e\u0301");
+    expect(s.handleBackspace()).toBe("\u{1f600}");
+    expect([s.buffer, s.cursor]).toEqual(["a", 1]);
+  });
+
   it("backspace at the start is a no-op", () => {
     const s = new TerminalInputState();
     s.handleBackspace();

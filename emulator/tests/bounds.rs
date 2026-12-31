@@ -159,39 +159,50 @@ fn a_buffer_filling_loop_keeps_the_dirty_log_bounded() {
 }
 
 #[test]
-fn a_large_virtual_filesystem_stops_the_snapshot_ring() {
-    // Step-back frames share memory pages but copy the virtual files whole,
-    // once per step: 100k steps with a 1 MiB file took 51 s against 73 ms
-    // with none. Past the side budget step-back stops recording, as it does
-    // for a raw-mode program, and the run goes back to full speed.
+fn large_files_cost_a_step_nothing_and_step_back_puts_back_what_it_changed() {
+    // Copying the files into every step-back frame took 51 s for 100k steps
+    // beside a 1 MiB file, against 73 ms with none. A frame holds only what
+    // its step changed, so step-back works beside any file.
     let src = r#"
+        .data
+path:   .string "data.bin"
         .text
         .global main
 main:
         stp     x29, x30, [sp, -16]!
         mov     x29, sp
+        mov     w9, 34464
+wait:
+        subs    w9, w9, 1
+        b.ne    wait
+        mov     x0, -100
+        ldr     x1, =path
+        mov     x2, 513
+        mov     x8, 56
+        svc     0
         mov     w0, 0
         ldp     x29, x30, [sp], 16
         ret
 "#;
-    let mut small = load(src);
-    assert!(small.upload_vfs_file("notes.txt".into(), vec![7u8; 64]));
-    small.step().expect("step");
-    assert!(
-        small.can_step_back(),
-        "a course-sized file must keep step-back working"
-    );
+    let ran = |size: usize| {
+        let mut cpu = load(src);
+        assert!(cpu.upload_vfs_file("data.bin".into(), vec![7u8; size]));
+        let started = std::time::Instant::now();
+        while !cpu.vfs["data.bin"].is_empty() {
+            cpu.step().expect("step");
+        }
+        (cpu, started.elapsed())
+    };
+    let (mut small, _) = ran(MAX_SNAPSHOT_SIDE_BYTES);
+    small.step_back();
+    assert_eq!(small.vfs["data.bin"], vec![7u8; MAX_SNAPSHOT_SIDE_BYTES], "the emptied file is whole again");
+    assert!(small.can_step_back());
 
-    let mut big = load(src);
-    assert!(big.upload_vfs_file("data.bin".into(), vec![7u8; MAX_SNAPSHOT_SIDE_BYTES + 1]));
+    let (mut big, took) = ran(1024 * 1024);
+    assert!(took < std::time::Duration::from_secs(5), "70k steps beside 1 MiB took {took:?}");
+    assert!(!big.can_step_back(), "a step that wrote over more than the budget ends the history");
     big.step().expect("step");
-    assert!(
-        !big.can_step_back(),
-        "past the side budget the ring must stop recording"
-    );
-    let r = big.run_until_break(1_000_000).expect("run");
-    assert!(r.halted, "the program still runs to its end");
-    assert!(r.error.is_none(), "no wall is tripped, got {:?}", r.error);
+    assert!(big.can_step_back(), "which starts again after it");
 }
 
 #[test]

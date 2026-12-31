@@ -140,6 +140,12 @@ a two-instruction jump for each library function a program calls. Every error
 keeps the line number from before m4 ran, so the editor marks the line the
 student wrote.
 
+The terminal's `gcc -c` and `as` go through the same code by `try_build` in
+`lib.rs`. It leaves the machine alone and says whether a file builds, which
+names it leaves to the linker, and which it has for other files. The
+terminal's link (`web/lib/terminal/build.ts`) checks those names and assembles
+the joined files as **assemble** does.
+
 ## Encoding and decoding
 
 `encode_line` in `assembler.rs` is one large `match` on the mnemonic. Each
@@ -209,6 +215,13 @@ the jump the linker planted to a stub address at `0xFFFF_0000` and up, where
 Rust code in `emulator/src/hosted/` answers the call. Both lists are in
 [instruction-reference.md](instruction-reference.md).
 
+An assemble empties the machine's files, so on `/playground` the page keeps
+them in IndexedDB and puts copies back before the program can start: the
+student's own (`web/lib/playground/vfs-persist.ts`), each time as they were put
+there, and the ones programs wrote (`written-files.ts`). The comment at the top
+of `written-files.ts` has the one rule for when a run's file takes the place of
+the kept one.
+
 A stub reads its arguments the standard AArch64 way (AAPCS64), writes the
 result to `x0` or `d0`, and returns to `lr`. On the way back it fills every
 register a called function may change (`x0` to `x18`, `v0` to `v7` and `v16`
@@ -248,18 +261,31 @@ writes share 32 MiB. [security.md](security.md) lists them all.
 </picture>
 
 Each step records a frame in a ring of the last 128 steps: what the step
-changed in the registers, memory, the heap, and the call stack, and the state
-of input and files. **back** undoes the newest frame. The ring stops recording, and clears,
-while a terminal program has the keyboard in raw mode or runs live in the
-terminal pane, and once a frame's input and file state passes 4 KiB (the
-`qsort` and `bsearch` calls in flight count toward it), so step back never
+changed in the registers, memory, the heap, the call stack, and the files, and
+the state of input. **back** undoes the newest frame. The ring stops recording,
+and clears, while a terminal program has the keyboard in raw mode or runs live
+in the terminal pane, once a frame's input state passes 4 KiB (the paths of open
+files and the `qsort` and `bsearch` calls in flight count toward it), and at a
+step that writes over more than 4 KiB of a file, so step back never
 jumps over steps it did not record. A frame whose memory record passes 64 KiB,
 a step such as a `memset` over a large buffer, counts against a 32 MiB budget
 the ring's large records share. Past it the oldest frames go, so step back
 reaches fewer steps behind such calls. The output is never rolled
 back, but the count of bytes shown is, so the console trims itself to what
-the restored frame had printed. Named save states live beside the ring, so
-stepping never pushes one out.
+the restored frame had printed. Input sent after a step goes into that step's
+frame too, so **back** never drops a line that was typed. Named save states live
+beside the ring, so stepping never pushes one out. Each also holds where its
+program ends, its labels, and the library calls it links, so it runs on as that
+program after another one was assembled.
+
+The page keeps the rest of a save: the hub the files its program was built from
+and the console, `use-saves.ts` the args, the open tab, the breakpoints, and the
+checks. When the editor holds other code, loading a save puts its program there
+the way every other load does. A program the terminal built has its files there
+and not in the editor, so its save holds the code the editor had at that moment.
+When the machine holds another program, the save's own is assembled first, which
+gives the line map, the machine code list, and the frame layout, and then the
+machine goes back.
 
 ## Recording a run and going to a step
 
@@ -271,22 +297,46 @@ and uses it for two requests that no part of the site asks for yet.
 
 `record` makes the run again on a machine of its own and returns what every
 step did: its line, the registers and flags before and after, the bytes it
-wrote, what it printed, and how deep in calls it was. A library call is one
-step with its `bl`. The whole recording is one array of numbers
+left in memory, what it printed, and how deep in calls it was. A library call is
+one step with its `bl`. The whole recording is one array of numbers
 (`emulator/src/record.rs` writes it, `web/lib/emulator/recording.ts` reads
 it), so it crosses from the worker without a copy. It holds 2,500 steps; of a
 longer run it holds the stretch around the step asked for. It says why it
 ends: the program's end, a fault, one of the limits above, a read with no
 input yet, a program that takes over the terminal, or a run longer than a
-million steps past the one asked for. When more input comes, the run is
-recorded again from its start.
+million steps past the one asked for. The last two leave the run's length
+unknown, and the recording says how far it looked instead.
+
+A recording counts the program's steps. The machine counts its own, more of
+them, since a library call is several: that is the count beside the controls, the
+one a bookmark holds, and the one `seek` takes. `ranAt` and `stepAt` in
+`recording.ts` go from one to the other.
 
 `seek` puts the page's machine at any step of the run, back or forward. A
 second machine runs there from the program's start, and the two change places,
-so the page never shows a step in between. Breakpoints, named saves, and what
-the console already shows stay with the page. Input the run was given later is
-given again when the program gets back to that step, unless the student types
-something else first. Of several seeks waiting, only the newest is made.
+so the page never shows a step in between. Each start is the whole program: its
+state, its labels, its library calls and where its code ends. So the second
+machine makes the right run whatever program it changed places with last, also
+after a named save brought back an older one. Breakpoints, named saves, and what
+the console already shows stay with the page.
+
+At a read, `seek` stands before the input the run got there. Run or step gives
+the program the same input again at that step and the later input at its own;
+anything the student gives it instead drops the later input, and the run goes
+another way from there. When input or a file comes while a recording or a seek is
+being made, it is made again with that.
+
+Each answer belongs to the ask it was made for. The newest seek and the newest
+recording count, and an older one says so ("newer"), as one does whose run an
+assemble, a reset or a named save replaced ("changed"). What the student does
+while a seek is on its way waits for the landing
+(`web/lib/emulator/seek-turns.ts`). A newer seek drops the steps and runs in that
+line and keeps the input, files and saves; Pause drops the steps and runs; another
+program drops everything.
+
+Without a worker the page loads `run-recorder.ts` in a file of its own, on every
+page with the emulator, and both requests run on the page's thread in turns of
+10 ms.
 
 ## The words of a recorded run
 
@@ -313,6 +363,11 @@ input, the library call a paused program is inside, the memory ranges written,
 the files, the call stack as numbers (`frames`), the `printf` or `scanf` call
 the last step ran (`callCard`), and a frame counter. The register panel works
 out which vector lanes changed by comparing two snapshots itself.
+
+What the machine is doing is one value, `activity`, such as `running`,
+`waiting` for input, or `stopped` at a breakpoint. `use-emulator.ts` moves it by
+the one table in `web/lib/emulator/activity.ts`, and the controls, the console,
+and the terminal go by it.
 
 Panels read memory through `getMemory(addr, len)`. A cached range answers at
 once; a miss fetches the bytes and redraws when they arrive. The cache clears

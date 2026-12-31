@@ -8,6 +8,7 @@ import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-b
 import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
+import { keepWrittenFiles } from "@/lib/playground/written-files";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
@@ -17,6 +18,8 @@ import { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import type { WorkingSet } from "@/lib/playground/use-working-set";
 import { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
+import { useUnsavedNotice } from "@/lib/playground/use-unsaved-notice";
+import type { Built } from "@/lib/terminal/build";
 import { getImportTarget } from "@/lib/hooks/use-import-target";
 import { Editor } from "@/components/playground/lazy-editor";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
@@ -45,6 +48,7 @@ import { useToast } from "@/components/ui/Toast";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { fileStub, useWorkspaceImport } from "@/components/playground/use-workspace-import";
 import { useFullChromeRun } from "@/components/playground/use-full-chrome-run";
+import { useSaves } from "@/components/playground/use-saves";
 
 import { useActiveFile } from "@/components/playground/use-active-file";
 import { useDebugPanes } from "@/components/playground/use-debug-panes";
@@ -111,19 +115,25 @@ export interface FullChromeSurfaceProps {
   /** The workspace as the machine last saw it; every combined-string line the
    *  machine reports is numbered against it. */
   assembledLayout: { main: string; extras: SourceFile[] } | null;
+  /** Set before anything but the shell's assemble has a program assembled. */
+  pinAssembledLayout: (main: string, extras: SourceFile[]) => void;
   /** The shell's assemble, which pins that layout and pushes to recents. */
   assemble: () => Promise<boolean>;
-  loadProgram: (payload: HandoffPayload) => void;
+  /** `isSave` when a save is what brings the program back. */
+  loadProgram: (payload: HandoffPayload, isSave?: boolean) => void;
   recent: ReturnType<typeof useRecentPrograms>;
-  /** The program on screen as a recent entry holds it, or with other files,
-   *  and the way to file it before `next` takes its place. */
-  openProgram: (files?: SourceFile[]) => OpenProgram;
+  /** The program on screen as a recent entry holds it, or with other files or
+   *  another main.asm, and the way to file it before `next` takes its place. */
+  openProgram: (files?: SourceFile[], body?: string) => OpenProgram;
   fileProgram: (open: OpenProgram, next?: NextProgram) => boolean;
   withTheirs: WithTheirs;
   applySeeds: WorkingSet["applySeeds"];
   stageVfsFile: WorkingSet["stageVfsFile"];
+  copyVfsFile: WorkingSet["copyVfsFile"];
   removeVfsFile: WorkingSet["removeVfsFile"];
   workingFiles: WorkingSet["workingFiles"];
+  readHome: WorkingSet["readHome"];
+  writtenRef: WorkingSet["writtenRef"];
   /** A share-link boot: raises the banner over the header band. */
   fromShare?: boolean;
   onOpenCommandPalette?: () => void;
@@ -134,6 +144,10 @@ export interface FullChromeSurfaceProps {
   /** The shell's step over, step out and run to cursor (it knows the caret). */
   onRunUntil: (goal: StepGoal) => void;
 }
+
+// What gcc and as made in the terminal. The student's files outlast a visit to
+// another page of the site, and so does this.
+const terminalBuilt = new Map<string, Built>();
 
 /**
  * The playground's own half of the shared shell. Its own module, loaded
@@ -160,6 +174,7 @@ export function FullChromeSurface({
   lintWarnings,
   errorFocus,
   assembledLayout,
+  pinAssembledLayout,
   assemble: assembleWithHistory,
   loadProgram,
   recent,
@@ -168,8 +183,11 @@ export function FullChromeSurface({
   withTheirs,
   applySeeds,
   stageVfsFile,
+  copyVfsFile,
   removeVfsFile,
   workingFiles,
+  readHome,
+  writtenRef,
   fromShare,
   onOpenCommandPalette,
   onOpenShortcutsHelp,
@@ -251,13 +269,18 @@ export function FullChromeSurface({
     loadProgramWithConfirm,
     mayOpen,
     openRecent,
+    openSaved,
+    restoreArgs,
   } = useWorkspaceImport({
     source,
+    sourceRef,
     setSource,
     extraFiles,
+    extraFilesRef,
     setExtraFiles,
     activeFile,
     checks,
+    setChecks,
     openProgram,
     fileProgram,
     withTheirs,
@@ -274,11 +297,35 @@ export function FullChromeSurface({
     const program = programFromBackup();
     if (program && fileProgramRef.current(program)) forgetBackup();
   }, []);
+  useUnsavedNotice(
+    source,
+    extraFiles,
+    assembledLayout,
+    openProgram,
+    useCallback(
+      () =>
+        toast.error("The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it."),
+      [toast],
+    ),
+  );
+  // What programs write is kept for the next run.
+  const { keptFilesRef } = emu;
+  const [notKept, setNotKept] = useState("");
+  useEffect(() => {
+    const files = keepWrittenFiles(emuRef, workingFiles, readHome, setNotKept);
+    writtenRef.current = files;
+    keptFilesRef.current = files;
+    return () => {
+      writtenRef.current = null;
+      keptFilesRef.current = null;
+    };
+  }, [emuRef, workingFiles, readHome, writtenRef, keptFilesRef]);
   // The terminal pane's foreground sessions: the shared drive, the console
   // watermark a session leaves behind, and the two rising edges (a blocked
   // read, a raw-mode program) that decide which pane comes forward.
   const {
     terminalOwnedFrom,
+    setTerminalOwnedFrom,
     foregroundLive,
     dropTerminalWatermark,
     resetMachine,
@@ -289,9 +336,9 @@ export function FullChromeSurface({
   } = useTerminalDrive({
     machine: emuRef,
     wantsTerminal: emu.wantsTerminal,
-    blocked: emu.blocked,
-    restoring: emu.activity === "restoring",
+    activity: emu.activity,
     stdout: emu.stdout,
+    onMove: emu.onMove,
     launchModeRef,
     terminalTabActive: shownPane === "term",
     requestPane,
@@ -317,6 +364,30 @@ export function FullChromeSurface({
     resetMachine,
     foregroundLive,
     launchMode,
+  });
+
+  const tabStaysRef = useRef(false);
+  const saves = useSaves({
+    emu,
+    emuRef,
+    source,
+    sourceRef,
+    extraFiles,
+    extraFilesRef,
+    activeFile,
+    argsText,
+    restoreArgs,
+    checks,
+    openProgram,
+    openSaved,
+    assembledLayout,
+    pinAssembledLayout,
+    setActiveFile,
+    tabStaysRef,
+    loadedRef,
+    terminalOwnedFrom,
+    setTerminalOwnedFrom,
+    toast,
   });
 
   // Published upward once, as a stable object reading the live values through
@@ -415,6 +486,7 @@ export function FullChromeSurface({
     lintWarnings,
     assembledLayout,
     fileBeforeUndo,
+    tabStaysRef,
   });
 
   const frameSlots = useMemo(() => parseFrameSlots(source), [source]);
@@ -427,9 +499,6 @@ export function FullChromeSurface({
 
   // Hidden file picker the terminal's `upload` command triggers.
   const terminalUploadRef = useRef<HTMLInputElement>(null);
-  // `gcc -o name` registers compiled source here; `./name` runs it. A ref,
-  // so the registry survives every per-snapshot context rebuild.
-  const terminalExecutablesRef = useRef<Map<string, string>>(new Map());
 
   // The context hands the shell refs, never the render's hub object, and the
   // deps are all stable, so this callback's identity holds and the terminal
@@ -439,13 +508,17 @@ export function FullChromeSurface({
       createTerminalContext({
         machine: emuRef,
         workspace: () => ({ main: sourceRef.current, extras: extraFilesRef.current }),
+        pinLayout: pinAssembledLayout,
         applySeeds,
+        workingFiles,
         stageVfsFile,
+        copyVfsFile,
         removeVfsFile,
+        writtenRef,
         driveForeground,
-        executables: terminalExecutablesRef.current,
+        built: terminalBuilt,
       }),
-    [stageVfsFile, removeVfsFile, applySeeds, driveForeground, emuRef, sourceRef, extraFilesRef],
+    [stageVfsFile, copyVfsFile, removeVfsFile, writtenRef, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef, pinAssembledLayout],
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----
@@ -615,8 +688,10 @@ export function FullChromeSurface({
     setChecks,
     argsText,
     loadProgramWithConfirm,
+    applySeeds,
     stageVfsFile,
     workingFiles,
+    notKept,
     delivery,
     fpValue,
     frameSlots,
@@ -628,6 +703,8 @@ export function FullChromeSurface({
     buildTerminalContext,
     terminalUploadRef,
     loadedRef,
+    pinAssembledLayout,
+    saves,
     toast,
   });
 
@@ -670,15 +747,21 @@ export function FullChromeSurface({
   // The bug-report snapshot, gathered when its dialog opens rather than per
   // render: it reads memory and the virtual files out of the machine, which
   // the toolbar must not have to hold. Lines the machine reports count in the
-  // assembled layout; the program it carries is the one on screen.
-  const buildDiagnostic = () =>
-    collectDiagnostic({
-      machine: emuRef.current,
+  // assembled layout; the program it carries is the one on screen. A student
+  // sends it to someone, so of the files on the machine it names their own and
+  // the ones this run wrote, and none that an earlier program left there.
+  const buildDiagnostic = () => {
+    const machine = emuRef.current;
+    const isTheirs = (name: string) => Object.hasOwn(workingFiles(), name);
+    const isThisRuns = (name: string) => machine.programLoaded && writtenRef.current?.isThisRuns(name);
+    return collectDiagnostic({
+      machine: { ...machine, vfsFiles: machine.vfsFiles.filter((name) => isTheirs(name) || isThisRuns(name)) },
       workspace: { main: source, extras: extraFiles },
       assembled: assembledLayout,
       args: argsText,
       userAgent: navigator.userAgent,
     });
+  };
 
   // The tools' actions, shared by the header band and, in a short window,
   // the run row that carries the tools instead.

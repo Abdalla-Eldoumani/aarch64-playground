@@ -58,19 +58,23 @@ describe("the frame check over the site's own programs", () => {
 });
 
 describe("a text after a `;` in the site's own programs", () => {
-  it("is in none of them, the shipped examples too", () => {
-    const emu = new Emulator();
-    const examples = path.join(process.cwd(), "public/examples/cpsc355");
-    const shipped = fs
-      .readdirSync(examples, { recursive: true, encoding: "utf8" })
-      .filter((file) => /\.(s|asm)$/.test(file))
-      .map((file): [string, string] => [file, fs.readFileSync(path.join(examples, file), "utf8")]);
-    expect(shipped.length).toBeGreaterThan(40);
-    const found = [...programs(), ...shipped].flatMap(([name, source]) => {
-      const { semicolons = [] } = emu.assemble_and_load(source) as { semicolons?: number[] };
-      return semicolons.map((line) => `${name}: line ${line}`);
-    });
+  const emu = new Emulator();
+  const lines = (source: string) => (emu.assemble_and_load(source) as { semicolons?: number[] }).semicolons ?? [];
+  const examples = path.join(process.cwd(), "public/examples/cpsc355");
+  const shipped = fs.readdirSync(examples, { recursive: true, encoding: "utf8" }).filter((file) => /\.(s|asm)$/.test(file));
+
+  it("is in no exercise, lesson or reference program", () => {
+    const found = programs().flatMap(([name, source]) => lines(source).map((line) => `${name}: line ${line}`));
     expect(found).toEqual([]);
-    expect(emu.assemble_and_load("nop ; one\n")).toMatchObject({ semicolons: [1] });
+    expect(lines("nop ; one\n")).toEqual([1]);
+  });
+
+  // One test each: together they take half a test's five seconds, and all of it on a busy machine.
+  it.each(shipped)("is not in the example %s", (file) => {
+    expect(lines(fs.readFileSync(path.join(examples, file), "utf8"))).toEqual([]);
+  });
+
+  it("was looked for in every example", () => {
+    expect(shipped.length).toBeGreaterThan(40);
   });
 });

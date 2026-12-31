@@ -115,7 +115,8 @@ that is full, the menu drops one program at a time without asking: first copies,
 then versions and unchanged examples, then your older tries of an example you
 changed again since, then your oldest program. The one it listed last stays.
 When there is no room even so, the playground asks before it replaces
-what you have open.
+what you have open. A notice says when the program on screen is not saved:
+export it to keep it.
 
 ## Share a program
 
@@ -126,8 +127,9 @@ alone. Opening the link loads the program into the editor, with any checks in
 the **checks** tab, and nothing is sent to a server.
 
 When a program misbehaves and you want help, press **diagnostic bundle**. It
-shows a report of the program, its input and output, and the registers, stack,
-and memory, and copies it or a link that reopens the program.
+shows a report of the program, its input and output, the registers, stack, and
+memory, and the files you put there or this run wrote, and copies it or a link
+that reopens the program. A file an earlier run left there is not in it.
 
 ## Other tools in the playground
 
@@ -137,6 +139,10 @@ and memory, and copies it or a link that reopens the program.
   `./program`) and a small `gdb`. The terminal keeps the keyboard while it has
   focus, so press `Ctrl+M`, then `Tab`, to move out of it. See
   [terminal.md](terminal.md).
+- **upload file** in the **console** tab adds a file your program can open, byte
+  for byte as it was. A file your program writes is listed there too, and its
+  later runs find it, until you remove it with `rm` in the terminal.
+  [terminal.md](terminal.md#filesystem) says which files stay.
 - The **watches** tab evaluates expressions such as `x0`, `*x0`, and
   `[fp, score1_s]` each time the program stops. A `.data` label takes an
   index when a `.byte`, `.hword`, `.word`, or `.dword` line
@@ -149,14 +155,22 @@ and memory, and copies it or a link that reopens the program.
   signed and unsigned, and as an IEEE-754 float at 32 or 64 bits. Click a bit
   to flip it.
 - The **saves** tab stores the machine under a name, and bookmarks that
-  survive a reload.
+  survive a reload. A save also holds the code the program was built from, with
+  its files, args, breakpoints, checks, and console output. Loading one while the
+  editor holds other code brings all of that back, and code of yours that
+  was there goes to the **recent** list. A save of a program that `gcc` built in
+  the terminal holds the code in the editor at that moment instead, and the
+  program comes back beside it.
+  After either is loaded, the files programs wrote stay as they are until the
+  next assemble, except those you remove with `rm`.
 - The **checks** tab holds test cases for your program. A check gives the
   program stdin and args and says what it should print, and optionally the
   exit code it should end with. The program reads that stdin as if from a
   file, so a read past its end sees end of input instead of waiting, as
   `./program < file` would. **run checks** runs every check on a separate
   machine, so the program you are debugging stays where it was. Each check's
-  run can open the files in the playground's virtual filesystem, and it stops
+  run can open the files you uploaded or made in the terminal and an
+  example's own files, not the ones a program wrote, and it stops
   as unfinished after 5,000,000 steps. A check with the wrong output shows
   the first line where it differs. Spaces or tabs at the end of a line and
   newlines at the end of the output do not fail a check, but the result says
@@ -167,8 +181,8 @@ and memory, and copies it or a link that reopens the program.
   program loses them; only a share link carries them. Reloading a tab opened
   from a share link brings back the checks the link was sent with. Loading an
   example, a recent program, a bookmark, or a tutorial asks first. Opening a
-  link in the same tab, or going back to one, asks only before it removes
-  checks you wrote.
+  link in the same tab, going back to one, or loading a save asks only before
+  it removes checks you wrote.
 - The **+** beside the file tab adds more source files. They are assembled
   together with `main.asm`.
 - The register panel switches between the integer (`x`), floating-point (`d`),

@@ -28,11 +28,11 @@ pub const END_LIMIT: u32 = 6;
 /// those writes was to; three words for each run of written bytes; three for
 /// each text; and the bytes.
 pub const HEADER: usize = 16;
-pub const STEP_FIELDS: usize = 8;
+pub const STEP_FIELDS: usize = 10;
 
 /// What is kept of one step's writes to memory, and of one text. The lengths
 /// beside them are the true ones: a memset writes megabytes in one step, and
-/// a qsort makes thousands of runs.
+/// a qsort makes thousands of runs, whose count is kept.
 pub const MAX_RUNS: usize = 16;
 pub const MAX_RUN_BYTES: usize = 64;
 pub const MAX_TEXT_BYTES: usize = 256;
@@ -52,18 +52,21 @@ pub struct Recorder {
     /// then v).
     written: u64,
     before: [[u128; 32]; 2],
-    runs_left: usize,
     /// The first recorded step's number, and the registers and flags it found.
     first_step: u32,
     first: Vec<u32>,
     first_flags: u32,
     /// Line, pc, `ran` and call depth where the step begins; the flags after
-    /// it; how many writes, runs and texts there are up to its end.
+    /// it; how many writes, runs and texts there are up to its end; how many of
+    /// its runs are not kept; and `called`.
     steps: Vec<[u32; STEP_FIELDS]>,
     values: Vec<u32>,
     registers: Vec<u32>,
-    /// Address, length, and where in `bytes` what is kept of it starts.
-    runs: Vec<u32>,
+    /// Address, length, and where in `bytes` what is kept of it starts, which
+    /// `close` fills in: a later part of a library call may write there again.
+    /// `first_run` is the first one of the step that is on.
+    runs: Vec<[u32; 3]>,
+    first_run: usize,
     /// 1 for stdout or 2 for stderr, length, and where in `bytes` it starts.
     texts: Vec<u32>,
     bytes: Vec<u8>,
@@ -136,10 +139,10 @@ impl Recorder {
             self.first_flags = cpu.regs.nzcv.pack().into();
         }
         let line = crate::line_at(line_map, pc).unwrap_or(0);
-        self.steps.push([line, pc as u32, self.ran, cpu.call_stack().depth() as u32, 0, 0, 0, 0]);
+        self.steps.push([line, pc as u32, self.ran, cpu.call_stack().depth() as u32, 0, 0, 0, 0, 0, 0]);
         self.called = false;
         self.written = 0;
-        self.runs_left = MAX_RUNS;
+        self.first_run = self.runs.len();
     }
 
     /// One step of the machine, and what it did as part of the step that is on.
@@ -162,10 +165,16 @@ impl Recorder {
             fresh &= fresh - 1;
             self.before[register >> 5 & 1][register & 31] = cpu.regs.before_and_now(register)[0];
         }
-        for &(addr, len) in cpu.mem.step_writes().iter().take(self.runs_left) {
-            self.runs_left -= 1;
-            self.runs.extend([addr as u32, len as u32, self.bytes.len() as u32]);
-            self.bytes.extend(cpu.mem.read_bytes(addr, len.min(MAX_RUN_BYTES)).unwrap_or_default());
+        for &(addr, len) in cpu.mem.step_writes() {
+            let (run, mine) = ([addr as u32, len as u32, 0], &self.runs[self.first_run..]);
+            if mine.contains(&run) {
+                continue;
+            }
+            if mine.len() < MAX_RUNS {
+                self.runs.push(run);
+            } else if let Some(step) = self.steps.last_mut() {
+                step[8] += 1;
+            }
         }
         for (stream, text) in [(1, &cpu.stdout), (2, &cpu.stderr)] {
             if !text.is_empty() {
@@ -190,11 +199,17 @@ impl Recorder {
                 push_words(&mut self.values, now);
             }
         }
+        for [addr, len, at] in &mut self.runs[self.first_run..] {
+            *at = self.bytes.len() as u32;
+            let kept = MAX_RUN_BYTES.min(*len as usize);
+            self.bytes.extend(cpu.mem.read_bytes((*addr).into(), kept).unwrap_or_default());
+        }
         if let Some(step) = self.steps.last_mut() {
             step[4] = cpu.regs.nzcv.pack().into();
             step[5] = self.registers.len() as u32;
-            step[6] = self.runs.len() as u32 / 3;
+            step[6] = self.runs.len() as u32;
             step[7] = self.texts.len() as u32 / 3;
+            step[9] = self.called.into();
         }
     }
 
@@ -215,7 +230,7 @@ impl Recorder {
             self.first.len() as u32,
             self.first_flags,
             self.registers.len() as u32,
-            self.runs.len() as u32,
+            self.runs.len() as u32 * 3,
             self.texts.len() as u32,
             self.bytes.len() as u32,
             message.len() as u32,
@@ -226,9 +241,9 @@ impl Recorder {
         for field in 0..STEP_FIELDS {
             out.extend(self.steps.iter().map(|step| step[field]));
         }
-        for part in [&self.registers, &self.runs, &self.texts] {
-            out.extend(part);
-        }
+        out.extend(&self.registers);
+        out.extend(self.runs.iter().flatten());
+        out.extend(&self.texts);
         for four in [&self.bytes, message].concat().chunks(4) {
             out.push(four.iter().rev().fold(0, |word, &byte| word << 8 | u32::from(byte)));
         }

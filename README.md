@@ -68,7 +68,7 @@ steps in [Run it locally](#run-it-locally).
   input always gives the same run.
 - Only some system calls exist (`read`, `write`, `openat`, `close`, `lseek`,
   `exit`, and a few that terminal programs use). Files live in a small virtual
-  filesystem in the browser: at most 16 files and 4 MiB.
+  filesystem in the browser: at most 32 files and 4 MiB.
 - The m4 pass handles `define`, macros with arguments, and `undefine`, line
   by line, and refuses `ifdef`, `ifelse`, and `forloop`. A program that uses
   `dnl`, `divert`, `undivert`, `divnum`, `changecom`, or m4 quotes, and that
@@ -83,7 +83,8 @@ steps in [Run it locally](#run-it-locally).
 - Output from `gcc -S` needs a few edits before it assembles, such as deleting
   the `.cfi_` lines. The [instruction reference](docs/instruction-reference.md#gcc-output-compatibility)
   lists them.
-- The terminal's `gcc` only assembles. There is no C compiler in the browser.
+- The terminal's `gcc` only assembles and links. There is no C compiler in the
+  browser.
 - It counts instructions, not clock cycles, so it cannot tell you how fast code
   runs on a real chip.
 - Limits stop a runaway program instead of freezing the tab: 10 million
@@ -165,13 +166,18 @@ m4 on each.
   server gcc needs `-lm` at the end of the line (`gcc calc.s -o calc -lm`), or
   the link fails with ``undefined reference to `pow'``. The playground does not
   have the others, such as `ceil` and `round`.
-- **A name one file takes from another.** The playground joins a program's files
-  into one source. So a label links here without `.global`, a `define` reaches
-  the files after its own, and a number such as `SIZE = 8` reaches them all. On
-  the server each file goes through m4 and the assembler on its own: the label
-  fails with ``undefined reference to `name'``, and the other two are unknown in
-  the other files. Mark every label another file uses with `.global`, and put
-  the defines and numbers a file uses in that file.
+- **A name one file takes from another.** Run and `./program` join a program's
+  files into one source. So a label links here without `.global`, a `define`
+  reaches the files after its own, and a number such as `SIZE = 8` reaches them
+  all. On the server each file goes through m4 and the assembler on its own: the
+  label fails with ``undefined reference to `name'``, and the other two are
+  unknown in the other files. The terminal pane's `gcc` assembles each file on
+  its own too, and says the same. Mark every label another file uses with
+  `.global`, and put the defines and numbers a file uses in that file.
+- **m4 text in a `.s` file.** The terminal pane's `gcc` and `as` read `define`
+  lines themselves. On the server they do not, and stop with
+  ``unknown mnemonic `define'``. Run `m4 prog.asm > prog.s` first, and build
+  `prog.s`.
 - **A name defined twice without quotes.** Line by line, a second `define`
   replaces the first here. GNU m4 on the server expands the name before it
   defines it again, and says nothing. After `define(SIZE, 4)` and
@@ -198,6 +204,10 @@ m4 on each.
   runs those builtins, which deletes or replaces the words, and drops the
   inner quotes. Keep m4 builtin names out of labels and strings, and do not
   nest quotes in a define body.
+- **A file saved as "UTF-8 with BOM"**, a choice in some Windows editors. It
+  starts with three bytes you do not see. The playground leaves them out. The
+  server's assembler reads them as part of line 1, and the program does not
+  build, mostly with `unknown mnemonic`. Save the file as plain UTF-8.
 
 ### Refused here, builds on the server
 
@@ -221,8 +231,10 @@ m4 on each.
   the data, or load its address with `ldr x1, =total`.
 - **The same label in two files of a program**, such as a `fmt:` in each. The
   playground reads the files as one source and refuses the second one
-  (``symbol `fmt' is already defined``). On the server a label is its own
-  file's unless `.global` marks it. Give the two different names.
+  (``symbol `fmt' is already defined``), and so does the terminal pane's `gcc`
+  when it links them, or when a label of one file is a number in another
+  (`step:` and `step = 4`). On the server a name is its own file's unless
+  `.global` marks it. Give the two different names.
 - **Some directives.** The playground refuses the assembler's own macros, loops
   and conditions (`.macro`, `.rept`, `.if`; write m4 macros), `.weak`, `.org`,
   `.include`, a `.section` with a name of your own, and the rest that the
@@ -271,7 +283,8 @@ m4 on each.
   `ldr x0, =stdin`), a `q` register or `ldrsw` with `=` (write
   `ldr x9, =5` and move or extend it from there), a load from a bare multiple of
   4 such as `ldr x0, 64` (by a name for the number, `ldr x0, SIZE` builds and
-  then stops the program) or from a sum with its label last, such as
+  then stops the program, also with a `SIZE` such as 5, which the server
+  refuses) or from a sum with its label last, such as
   `ldr w0, 4+total` (write `ldr w0, total+4`), a branch to a place between two
   instructions, such as `b main+2`, and an `fmov` number written as its bits,
   such as `fmov d0, 0x4000000000000000` (write `fmov d0, 2.0`). The server
@@ -336,10 +349,22 @@ m4 on each.
   `main` returned it, such as `exit 300` or `exit -1`. On the server only its
   low 8 bits are left, so `echo $?` prints 44 and 255. Return a number from 0
   to 255.
+- **A label with the name of a library function in one file of several**, such
+  as `exit:` in a helper. The playground reads the files as one source, and so
+  does the terminal pane's `gcc` when it links them. So `bl exit` in the other
+  files goes to that label, and the program may never end. On the server the
+  label is its own file's unless `.global` marks it, and the other files reach
+  the library's `exit`. Give the label another name, such as `done:`.
+- **A name given to a second register with `.req`.** After `count .req w19` and
+  then `count .req w20`, `count` is `w20` here. The server's assembler keeps
+  `w19` and only warns (`ignoring redefinition of register alias 'count'`).
+  Give the second register a name of its own.
 - **A `b` or `bl` to a number worked out from labels**, such as `b last-first`
   or `b 8-main`. Here it jumps, the first one by that many bytes past the line
   itself. The server's linker makes such a line do nothing. (`b.eq`, `cbz` and
-  the like jump in both places.) Branch to a label.
+  the like jump in both places.) And `bl x9` after a line `x9 = total` calls
+  `total` on the server, and stops here with `Segmentation fault`. Branch to a
+  label.
 - **`svc` with 0 in `x8`.** It ends the program here. On the server it is a
   system call that returns an error, and the program goes on. Put 93 in `x8`
   to end a program.
@@ -379,13 +404,11 @@ m4 on each.
   `%C`, `%S`, `%'d`, `%w16d` or `%1$d`, and returns how many fields it read
   before that one. The server takes them all. Use `%d`, `%ld`, `%x`, `%f`
   (`%lf` in `scanf`), `%s` and `%c`.
-- **When `qsort` calls your comparator, and with which two elements.** Its
-  order is its own here, so a comparator that prints or counts can show
-  something else on the server. With one that returns a number below 0, 0, or a
-  number above 0, as `qsort` asks, the sorted array is the same. One that
-  returns only 1 or 0, such as `cset w0, gt`, can sort the array there and
-  leave it as it was here, and one that returns only -1 or 0 the other way
-  round. Return all three, as `sub w0, w9, w10` does for small numbers.
+- **`qsort` with elements of more than 32 bytes.** Your comparator gets the
+  same two elements at each call in both places. The server moves such elements
+  once, after the last call, and here they move while `qsort` sorts, so a
+  comparator that prints the addresses it gets, or the whole array, can show
+  something else there. Print what the two elements hold.
 - **Memory a program may not use.** Some stores just outside the program's data
   or its first `malloc` block land here and stop on the server with
   `Segmentation fault`. The server keeps bytes of the linker's and the C
@@ -413,9 +436,9 @@ m4 on each.
 - **`.rodata` the program changes.** A store into it stops the program in both
   places, with two exceptions. `.section .rodata, "aw"` makes it writable on the
   server, whose assembler only warns about the flags; here the flags change
-  nothing. And `qsort` on a table there that is already in order goes on here,
-  where glibc 2.39's writes the elements back and stops with
-  `Segmentation fault`. Put what the program changes or sorts under `.data`.
+  nothing. And `qsort` on a table there that is already in order stops here when
+  its elements have more than 32 bytes, where the server has nothing to move and
+  goes on. Put what the program changes or sorts under `.data`.
 - **The last function without a `ret`.** Here the program stops when it runs
   past its last instruction. On the server it runs on into whatever code the
   linker put after it. End every function with `ret`.
@@ -439,10 +462,33 @@ m4 on each.
     the server does not have, count as there; the server's other folders do not.
     Opening a folder itself, such as `.`, returns -2 here and a file descriptor
     on the server.
-  - A file the program writes itself lasts here only until the next build or run
-    (Run, `gcc`, `as`, or `./program`), which starts the machine again with only
-    your uploaded files, an example's own files, and the files you made in the
-    terminal pane with `>`, `cp` or `mv`; on the server it stays.
+  - A file a program writes stays for every later run in the playground, as in
+    your folder on the server, until `rm` removes it in the terminal pane, but
+    only 16 stay, 1 MiB together: the ones written, copied or moved last. Your
+    own uploads do not count among them. A file that grows past 1 MiB stays as
+    it was when it last fit, which can be in the middle of a run. The console
+    names each file that is not kept, and why. A lesson, an exercise and **run
+    checks** start without the files programs wrote.
+  - A program works on a copy of the files, made when it is built. What it
+    writes goes into your folder only while the file there is still the one it
+    started with. When a program in another tab has written to it since, that
+    one stays, and the console says that this run's is not kept. On the server
+    both write to the file itself, and with `O_APPEND` it holds what each added.
+  - A run waits at most a second for the browser to hand out the files earlier
+    runs wrote, and has room for 32 files, 4 MiB together, your own first. The
+    console names each file it starts without, and what the run writes under
+    such a name is not kept.
+  - When the browser's storage is full or closed to the page, files last until
+    you leave or reload the page. The console names them.
+  - Once you load a save or a bookmark, nothing the program writes is kept until
+    the next build, since a later run may have written more, and `cp` and `mv`
+    leave the files programs wrote as they are. A bookmark runs its
+    program again with the files as they are now, so it can take another way
+    than it took when you made it.
+  - A file you uploaded, an example's own file, one you made in the terminal
+    pane with `>`, and a copy of any of these come back for each run as you put
+    them there, whatever a program wrote over them; on the server that stays
+    written over.
   - When you `rm` or `mv` a file that a program has open, its next write makes
     the old name again here, without what was in the file; on the server the
     name stays gone.
@@ -456,6 +502,9 @@ m4 on each.
     `O_CREAT|O_EXCL` on `./` returns -21, not -17.
   - A program that asks whether its output is a terminal is told yes here, even
     under `> file` in the terminal pane.
+  - `<` and `>` in the terminal pane carry only text: the program, or the file,
+    gets other bytes in place of those that are not UTF-8, and a note says so.
+    Open or write such a file by its name, which keeps every byte.
 - **Limits.** A program that needs more than 10 million instructions without
   sleeping stops here (the limits above list the rest), and each section holds
   at most 1 MiB. `time` returns a fixed value and `getrandom` the same bytes on
@@ -464,18 +513,23 @@ m4 on each.
 
 ### Stepping and the terminal pane
 
-- **`gcc -c`, `as`, object files, and several files.** The pane's `gcc` and
-  `as` take one `.s` file at a time and build a program from it, never an
-  object file. So `gcc -c helper.s` and `as helper.s -o helper.o` on a file
-  with no `main` are refused with the no-`main` error, where the server writes
-  `helper.o`, and neither takes object files (`gcc main.o clamp.o -o sensors`)
-  or several source files (`gcc main.s clamp.s -o sensors`), which the
-  server's `gcc` links. Both ignore flags such as `-O2` and `-lm`, and an `-o`
-  with no space before the name (`-oname`), which builds `a.out` here and
-  `name` on the server. An `-o` with no name after it builds `a.out` here too,
-  and the server's `gcc` refuses it. In the pane, build with
-  `gcc file.s -o name`; for a program in several files, add them with the
-  **+** beside the editor's file tab, which builds them together.
+- **What `gcc` and `as` make** in the terminal pane is no file like the others.
+  An object file or a program is there for `ls`, `cp`, `mv`, `rm`, `gcc` and
+  `./name` until you close or reload the page; a visit to another page of the
+  site and back keeps it. `cat` says it is machine code, and `ls -l` says what it
+  is and not how long. When the name after `-o` is a text file of yours, gcc and
+  as on the server write over it, and here they refuse.
+- **`gcc` and `as` say less** in the pane. They name the first mistake of each
+  file, where the server lists them all, and they ignore every flag but `-c`,
+  `-o` and `-g`, so `-S` builds the program. `gcc main -o prog` builds here from
+  a source file named `main`; on the server the name has to end in `.s`, or gcc
+  hands the file to the linker, which refuses it.
+- **The other commands** in the pane take less, and say so. One command goes on
+  a line, so a `&&`, a `;` or a `|` is refused. `cp`, `mv` and `m4` take one
+  file at a time, `rm` knows only `-f`, `ls` does not sort (`-t`, `-r`, `-S`), and
+  `>` keeps what a program or `m4` prints and nothing else.
+- **A program's own name.** `argv[0]` is `./program` here, whatever name `gcc`
+  gave the program. On the server it is the name you type, such as `./sensors`.
 - **gdb-lite's `n` and `s`** step one source line, even after a `gcc` line
   without `-g` (they say so once a session). In gdb on the server they step
   by line only in a program built with `gcc -g`, and without `-g` they run to
@@ -544,8 +598,9 @@ start with [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md). Every doc is listed in
 
 The site has no accounts and asks for no personal data. Vercel Web Analytics
 and Speed Insights count page views in aggregate; they set no cookies. Your
-programs, uploaded files, and arguments stay in your browser's localStorage and
-IndexedDB, and clearing the site's data deletes them.
+programs, uploaded files, the files your programs write, and arguments stay in
+your browser's localStorage and IndexedDB, and clearing the site's data deletes
+them.
 
 ## Reporting a problem
 

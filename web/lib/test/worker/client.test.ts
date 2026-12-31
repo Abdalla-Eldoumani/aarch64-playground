@@ -442,6 +442,7 @@ describe("WorkerClient protocol round-trips", () => {
     { name: "isRangeMapped", invoke: (c) => c.isRangeMapped(0x600000, 16), wire: { kind: "isRangeMapped", addr: 0x600000, len: 16 } },
     { name: "lint", invoke: (c) => c.lint("main:\n  ret"), wire: { kind: "lint", source: "main:\n  ret" } },
     { name: "m4Expand", invoke: (c) => c.m4Expand("define(a, x19)"), wire: { kind: "m4Expand", source: "define(a, x19)" } },
+    { name: "tryBuild", invoke: (c) => c.tryBuild("bl far", true), wire: { kind: "tryBuild", source: "bl far", object: true } },
     { name: "memoryMap", invoke: (c) => c.memoryMap(), wire: { kind: "memoryMap" } },
     { name: "frameLayout", invoke: (c) => c.frameLayout(), wire: { kind: "frameLayout" } },
     // A redirect: no echo, so the worker takes the silent queue.
@@ -458,6 +459,7 @@ describe("WorkerClient protocol round-trips", () => {
     { name: "deleteState", invoke: (c) => c.deleteState("chk1"), wire: { kind: "deleteState", name: "chk1" } },
     { name: "listStates", invoke: (c) => c.listStates(), wire: { kind: "listStates" } },
     { name: "uploadVfsFile", invoke: (c) => c.uploadVfsFile("notes.bin", data), wire: { kind: "uploadVfsFile", path: "notes.bin", data } },
+    { name: "putFilesBack", invoke: (c) => c.putFilesBack([["a", data]]), wire: { kind: "putFilesBack", files: [["a", data]] } },
     { name: "listVfsFiles", invoke: (c) => c.listVfsFiles(), wire: { kind: "listVfsFiles" } },
     { name: "readVfsFile", invoke: (c) => c.readVfsFile("notes.bin"), wire: { kind: "readVfsFile", path: "notes.bin" } },
     { name: "deleteVfsFile", invoke: (c) => c.deleteVfsFile("notes.bin"), wire: { kind: "deleteVfsFile", path: "notes.bin" } },

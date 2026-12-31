@@ -16,6 +16,10 @@ const h = vi.hoisted(() => ({
   // The last call's card numbers; null when the step ran no printf or
   // scanf, and from an older wasm build.
   callCard: null as number[] | null,
+  // The files the fake program wrote since the wrapper was last asked.
+  written: [] as [string, Uint8Array][],
+  refused: [] as string[],
+  putBack: [] as unknown[],
 }));
 
 vi.mock("@/lib/worker/client", () => ({
@@ -53,6 +57,24 @@ function fakeEmu() {
     frames: () => h.frames,
     callCard: () => h.callCard,
     listVfsFiles: () => [],
+    takeWrittenFiles: () => h.written.splice(0),
+    takeRefusedFiles: () => h.refused.splice(0),
+    putFilesBack: (files: unknown[]) => h.putBack.push(...files),
+    assembleAndLoad: () => {
+      h.written = [];
+      return { success: true, instruction_count: 1 };
+    },
+    reset: () => {
+      h.written = [];
+    },
+    loadState: () => {
+      h.written = [];
+      return true;
+    },
+    stepBack: () => {
+      h.written = [];
+      return { pc: 0, halted: false };
+    },
     listStates: () => [],
     takeDirtyAddrs: () => [],
     wantsTerminal: () => false,
@@ -112,6 +134,26 @@ describe("pickBackend", () => {
     const snap = await pickBackend().init();
     expect(snap.stdoutSeen).toBe(12);
     expect(snap.stderrSeen).toBe(3);
+  });
+
+  test("the main-thread backend sends what a program wrote with whatever ends its run", async () => {
+    setPref(null);
+    const backend = pickBackend();
+    const file: [string, Uint8Array] = ["best.sav", new Uint8Array([7])];
+    expect(await backend.init()).not.toHaveProperty("writtenFiles");
+    h.written = [file];
+    expect((await backend.assemble("ret", [])).snapshot.writtenFiles).toEqual([file]);
+    h.written = [file];
+    expect((await backend.reset()).writtenFiles).toEqual([file]);
+    expect(await backend.reset()).not.toHaveProperty("writtenFiles");
+    // Neither may send the file as the older moment has it.
+    h.written = [file];
+    expect((await backend.loadState("early")).snapshot.writtenFiles).toEqual([file]);
+    h.written = [file];
+    expect((await backend.stepBack()).snapshot.writtenFiles).toEqual([file]);
+    expect(await backend.init()).not.toHaveProperty("refusedFiles");
+    h.refused = ["large.bin"];
+    expect((await backend.init()).refusedFiles).toEqual(["large.bin"]);
   });
 
   test("force 'worker' uses the worker when one is available", () => {
@@ -187,6 +229,17 @@ describe("MainThreadBackend display counters", () => {
     // nothing" and unprint the whole transcript on the next snapshot.
     expect("stdoutSeen" in snap).toBe(false);
     expect("stderrSeen" in snap).toBe(false);
+  });
+});
+
+describe("MainThreadBackend while it loads", () => {
+  test("gives the emulator the files the page kept once it is there, as the worker does", async () => {
+    setPref("main");
+    const backend = pickBackend()!;
+    const loaded = backend.init();
+    await backend.putFilesBack([["kept.txt", new Uint8Array([1])]]);
+    expect(h.putBack).toEqual([["kept.txt", new Uint8Array([1])]]);
+    await loaded;
   });
 });
 

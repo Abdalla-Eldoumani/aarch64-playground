@@ -55,7 +55,7 @@ repository root.
 | Step over (`Ctrl+F10`: run the call on this line in one go), step out (`Ctrl+Shift+F10`: run until this function returns) and run to cursor (`Ctrl+F9`: run until the caret's line), at run speed; each stops early at a breakpoint, a read waiting for input, the program's end, or a `ret` through an overwritten lr, and says why it stopped; after 1,000,000 steps one pauses, and pressing it again goes on to the same place. On a phone they sit behind the ellipsis button, **…** (read out as "more ways to step"), in the run row | `run_until` in `emulator/src/cpu/control.rs`, `run_to` in `emulator/src/lib.rs`, `runUntil` in `web/lib/emulator/use-emulator.ts`, `web/lib/emulator/stop-reason.ts`, `web/components/playground/Controls.tsx` |
 | Step back (the last 128 instructions) | `emulator/src/snapshot.rs` |
 | Replay slider | `web/components/playground/ReplayScrubber.tsx`, `web/lib/emulator/replay.ts` |
-| Save states and bookmarks | `web/components/panels/SavesPanel.tsx`, `web/lib/playground/named-saves.ts`, `web/lib/hooks/use-named-saves.ts` |
+| Save states (each brings its program's code back too) and bookmarks | `web/components/panels/SavesPanel.tsx`, `web/components/playground/use-saves.ts`, `web/lib/playground/named-saves.ts`, `web/lib/hooks/use-named-saves.ts` |
 | Diagnostic bundle (a report and a link to reopen the run) | `web/components/playground/DiagnosticBundle.tsx`, `web/lib/playground/diagnostic-bundle.ts`, `bundle-markdown.ts` |
 | Stepping through a library call (names the call, keeps the `bl` line marked) | `host_call_context` in `emulator/src/lib.rs`, `web/components/panels/DecodeStrip.tsx` |
 | What a printf or scanf call just did, under the console's output in the playground and in lesson and exercise editors: the format as written, then each conversion with its register and value and the text it printed, or the value it stored and where (a stack slot as `a_s (fp + 16)`, a `.data` or `.bss` label), and what went wrong (no argument register left, a `%s` with no string address, a scanf given a value instead of an address, input that does not fit or ends first) | `call_card` in `emulator/src/lib.rs`, `CallRecord` in `emulator/src/hosted/mod.rs`, `web/lib/emulator/call-cards.ts`, `web/components/panels/CallCard.tsx` |
@@ -67,6 +67,7 @@ repository root.
 | Loading a program from a link, an example, or the last session | `web/lib/playground/playground-handoff.ts`, `web/lib/hooks/use-deep-link.ts` |
 | Console or terminal choice for the interactive examples (`?run=`) | `web/components/playground/RunModeControl.tsx`, `web/lib/playground/playground-handoff.ts` |
 | Recent programs, each with its files and args | `web/components/playground/RecentPrograms.tsx`, `web/components/playground/use-workspace-import.ts`, `web/lib/playground/recent-programs.ts`, `web/lib/playground/saved-work.ts`, `web/lib/playground/auto-save.ts` |
+| The notice that the browser's storage is full and the program on screen is not saved | `web/lib/playground/use-unsaved-notice.ts` |
 | Checks: a program's own test cases (stdin, args, expected output and exit code), run on the headless machine the exercise checker also uses, not the one being debugged | `web/components/playground/ChecksPanel.tsx`, `web/lib/playground/program-checks.ts`, `check-runner.ts`, `web/lib/emulator/headless-run.ts` |
 
 ## Panels
@@ -85,11 +86,11 @@ repository root.
 | The warning for a text after a `;`, a comment here and code to the course server: an assemble marks each one in the editor, and says it once in the console, to a screen reader, and under the messages of `gcc` in the terminal | `emulator/src/frontend/semicolons.rs`, `web/lib/emulator/semicolon-note.ts`, `web/components/playground/Editor.tsx`, `web/lib/terminal/dispatch.ts` |
 | The calls made so far, above the frames in the playground's stack tab: main first with each call's own calls under it, the current call marked (past 12 levels no row is marked, and the words that count the rest name the current call), a returned call dimmed with the value it returned (read as w0 when the last write to x0 before the `ret` was a 32-bit one, as x0 when it was a 64-bit one, and in hex when that is an address), `fact(4)` when the list can tell from the function's opening instructions that it reads its argument from w0 or x0, and the name alone when it can't, a run of one function folded after its first four calls with a count of every call in it, however deep the recursion goes (`rec × 7,940`), past 12 levels the rest counted in words, and past 200 rows the latest calls kept, the current one among them, with about 100 of the oldest returned calls dropped at once and counted as earlier calls | `emulator/src/frames/tree.rs`, `web/lib/emulator/call-tree.ts`, `web/components/panels/CallTree.tsx` |
 | Console, with input for `scanf` and `read` | `web/components/panels/ConsolePanel.tsx` |
-| Terminal, with gdb-lite (`ni`, `si`, `finish`, `bt`, `info frame`, `x/Ngx`) | `web/components/panels/TerminalPane.tsx`, `web/lib/terminal/`, `web/lib/playground/terminal-context.ts` ([terminal.md](terminal.md)) |
+| Terminal, with gdb-lite (`ni`, `si`, `finish`, `bt`, `info frame`, `x/Ngx`) | `web/components/panels/TerminalPane.tsx`, `web/lib/terminal/`, `web/lib/playground/terminal-context.ts`, `web/lib/playground/use-terminal-drive.ts` ([terminal.md](terminal.md)) |
 | Watch expressions | `web/components/panels/WatchPanel.tsx`, `web/lib/emulator/watch-expr.ts` |
 | Memory watches | `web/components/panels/MemoryWatches.tsx` |
 | Number converter (binary, octal, decimal, hex, IEEE-754) | `web/components/panels/BaseConverter.tsx`, `web/lib/asm/base-convert.ts`, `ieee754.ts` |
-| Files that persist between visits (IndexedDB) | `web/lib/playground/vfs-persist.ts` |
+| Files that persist between visits (IndexedDB): the student's own, and the ones programs write | `web/lib/playground/vfs-persist.ts`, `written-files.ts` |
 
 ## Files, sharing, and import
 

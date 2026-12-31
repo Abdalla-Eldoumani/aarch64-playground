@@ -28,6 +28,7 @@ vi.mock("@/lib/emulator/emulator", () => ({
   detectHostedMode: () => Promise.resolve(true),
 }));
 
+import type { KeptFiles } from "@/lib/emulator/emulator-state";
 import {
   CONSOLE_TRIM_MARKER,
   MAX_CONSOLE_CHARS,
@@ -181,6 +182,7 @@ interface BackendCalls {
   loadState: string[];
   deleteState: string[];
   uploadVfsFile: Array<[string, Uint8Array]>;
+  putFilesBack: Array<Array<[string, Uint8Array]>>;
   readVfsFile: string[];
   deleteVfsFile: string[];
   resolveLabel: string[];
@@ -191,6 +193,17 @@ interface BackendCalls {
 // Like MainThreadBackend and WorkerClient, the fake fires each snapshot at the
 // listener BEFORE the call's promise resolves, so the hook has applied it by
 // the time the step and run callbacks read it.
+/** The full playground's half of the files, which hears nothing but what a test asks. */
+const keptFiles = (some: Partial<KeptFiles>): KeptFiles => ({
+  wrote: () => {},
+  refused: () => {},
+  older: () => {},
+  cleared: () => {},
+  ended: () => {},
+  ready: async () => {},
+  ...some,
+});
+
 function makeBackend(config: Partial<BackendConfig> = {}) {
   const cfg: BackendConfig = {
     instructionCount: 5,
@@ -239,6 +252,7 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
     loadState: [],
     deleteState: [],
     uploadVfsFile: [],
+    putFilesBack: [],
     readVfsFile: [],
     deleteVfsFile: [],
     resolveLabel: [],
@@ -305,8 +319,8 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       return Promise.resolve({ stepResult: cfg.stepResult, snapshot: s });
     },
     // use-emulator.seek.test.ts has these two, on a real machine.
-    record: async () => null,
-    seek: async () => null,
+    record: async () => "none",
+    seek: async () => ({ seekResult: "none" }),
     stepBack() {
       epoch++;
       calls.stepBack++;
@@ -397,6 +411,10 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       calls.uploadVfsFile.push([path, data]);
       return Promise.resolve(fire({ vfsFiles: [path] }));
     },
+    putFilesBack(files) {
+      calls.putFilesBack.push(files);
+      return Promise.resolve(fire({ vfsFiles: files.map(([name]) => name) }));
+    },
     readVfsFile(path) {
       calls.readVfsFile.push(path);
       return Promise.resolve(cfg.readVfsBytes);
@@ -411,6 +429,9 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
     },
     async m4Expand() {
       return null;
+    },
+    async tryBuild(source, object) {
+      return { success: true, instruction_count: 0, needs: [[`${source} ${object}`, 1]] };
     },
     clearConsole() {
       calls.clearConsole++;
@@ -468,6 +489,8 @@ describe("useEmulator load + snapshot application", () => {
     const fake = makeBackend();
     const { result } = await mountLoaded(fake);
     const regs = Array.from({ length: 31 }, (_, i) => toHex(i));
+    const told: unknown[] = [];
+    result.current.keptFilesRef.current = keptFiles({ wrote: (files) => void told.push(files) });
 
     act(() => {
       fake.fire({
@@ -481,6 +504,7 @@ describe("useEmulator load + snapshot application", () => {
         exitCode: 42,
         canStepBack: true,
         vfsFiles: ["data.bin"],
+        writtenFiles: [["data.bin", new Uint8Array([7])]],
         savedStates: ["chk1"],
         stdoutDelta: "hello ",
         stderrDelta: "warn",
@@ -497,6 +521,7 @@ describe("useEmulator load + snapshot application", () => {
     expect(result.current.exitCode).toBe(42);
     expect(result.current.canStepBack).toBe(true);
     expect(result.current.vfsFiles).toEqual(["data.bin"]);
+    expect(told).toEqual([[["data.bin", new Uint8Array([7])]]]);
     expect(result.current.savedStates).toEqual(["chk1"]);
     expect(result.current.stdout).toBe("hello ");
     expect(result.current.stderr).toBe("warn");
@@ -575,19 +600,16 @@ describe("useEmulator load + snapshot application", () => {
       { file: null, text: source, marks: [{ line: at - 1, column: 5, end: 10 }, { line: at, column: 5, end: 10 }] },
     ]);
 
-    // The terminal's gcc gets the words, and leaves the editor's as they are.
-    let verdict;
+    // The terminal's builds leave the editor's words as they are.
     await act(async () => {
-      verdict = await result.current.assembleForTool("nop ; one\n".repeat(at));
+      await result.current.assembleForTool("nop ; one\n".repeat(at));
     });
-    expect(verdict).toMatchObject({ success: true, note: said });
     expect(result.current.notes).toEqual([said]);
     expect(result.current.semicolons[0].text).toBe(source);
 
     // A program that is refused has its warning too, and the next one has none.
     Object.assign(fake.cfg, { assembleSuccess: false, assembleError: "no", assembleErrorLine: 1 });
     await act(async () => {
-      expect(await result.current.assembleForTool(source)).toMatchObject({ success: false, note: said });
       await result.current.assemble(source);
     });
     expect(result.current.notes).toEqual([said]);
@@ -692,6 +714,115 @@ describe("useEmulator assemble", () => {
     expect(result.current.instructions[0].text).toContain("stp");
   });
 
+  it("counts a program as loaded only once the files of the full playground are ready", async () => {
+    const fake = makeBackend();
+    const { result } = await mountLoaded(fake);
+    for (const assemble of ["assemble", "assembleForTool"] as const) {
+      let isReady = () => {};
+      const ready = vi.fn(() => new Promise<void>((resolve) => (isReady = resolve)));
+      result.current.keptFilesRef.current = keptFiles({ ready });
+      let done: Promise<unknown> = Promise.resolve();
+      await act(async () => {
+        done = result.current[assemble](HOSTED_SOURCE);
+        // Asked at the press, so the store and the assembler work side by side.
+        expect(ready).toHaveBeenCalledTimes(1);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(result.current.instructions).toHaveLength(5);
+      expect(result.current.programLoaded).toBe(false);
+      act(() => {
+        expect(result.current.run()).toBeNull();
+        result.current.step();
+      });
+      expect([fake.calls.run, fake.calls.step]).toEqual([[], 0]);
+      await act(async () => {
+        isReady();
+        await done;
+      });
+      expect(result.current.programLoaded).toBe(true);
+    }
+  });
+
+  it("counts the machine as older from the assemble on that a save of another program needs", async () => {
+    const fake = makeBackend();
+    const { result } = await mountAssembled(fake);
+    act(() => void result.current.saveState("mine"));
+    await act(async () => void (await result.current.assemble(`// another\n${HOSTED_SOURCE}`)));
+    const older = vi.fn();
+    result.current.keptFilesRef.current = keptFiles({ older });
+    // The machine then stands without the student's files, whatever becomes of the save.
+    fake.cfg.loadStateOk = false;
+    await act(async () => expect(await result.current.loadState("mine")).toBe(false));
+    expect(older).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what becomes of the machine's files in the order it happens", async () => {
+    const fake = makeBackend({ runDeferred: true });
+    const { result } = await mountAssembled(fake);
+    const told: string[] = [];
+    result.current.keptFilesRef.current = {
+      wrote: (files) => files.forEach(([name]) => told.push(`wrote ${name}`)),
+      refused: (names) => void told.push(`refused ${names.join()}`),
+      older: () => void told.push("older"),
+      ended: () => void told.push("ended"),
+      cleared: () => {},
+      ready: async () => {},
+    };
+    const writes = (name: string) => act(() => void fake.fire({ writtenFiles: [[name, new Uint8Array()]] }));
+    writes("run");
+    act(() => void fake.fire({ refusedFiles: ["large"] }));
+    await act(async () => result.current.loadState("early"));
+    writes("save");
+    const applySeeds = vi.fn(() => {
+      expect(result.current.activity).not.toBe("restoring");
+      told.push("begins");
+    });
+    let restored: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      restored = result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }, applySeeds);
+      // What a run of the save wrote last comes while the next program is on its way.
+      fake.fire({ writtenFiles: [["last of the save", new Uint8Array()]] });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect([applySeeds.mock.calls.length, fake.calls.run]).toEqual([1, [55]]);
+    writes("replay");
+    await act(async () => {
+      fake.triggerRun();
+      await restored;
+    });
+    await act(async () => result.current.reset());
+    // Nothing runs, so nothing misses it.
+    act(() => void fake.fire({ refusedFiles: ["large"] }));
+    fake.cfg.loadStateOk = false;
+    await act(async () => result.current.loadState("ghost"));
+    expect(told).toEqual([
+      "wrote run",
+      "refused large",
+      "older",
+      "wrote save",
+      "wrote last of the save",
+      "begins",
+      "older",
+      "wrote replay",
+      "ended",
+    ]);
+  });
+
+  it("leaves a machine that was reset meanwhile without a program", async () => {
+    const { result } = await mountLoaded(makeBackend());
+    let isReady = () => {};
+    const ready = () => new Promise<void>((resolve) => (isReady = resolve));
+    result.current.keptFilesRef.current = keptFiles({ ready });
+    await act(async () => {
+      const done = result.current.assemble(HOSTED_SOURCE);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      result.current.reset();
+      isReady();
+      expect(await done).toBe(false);
+    });
+    expect(result.current.programLoaded).toBe(false);
+  });
+
   it("reads the listing on to the last instruction when .text holds data", async () => {
     // A string above main fills the first two words, so the five
     // instructions end two words past instruction_count.
@@ -725,6 +856,15 @@ describe("useEmulator assemble", () => {
     expect(result.current.assemblyErrors).toEqual([{ line: 3, message: "bad instruction" }]);
     expect(result.current.error).toBe("bad instruction");
     expect(result.current.instructions).toEqual([]);
+  });
+
+  it("tryBuild asks the machine about a source and leaves the program in it", async () => {
+    const { result } = await mountAssembled(makeBackend());
+    const isReplaced = result.current.watchMachine();
+    expect((await result.current.tryBuild("bl far", true)).needs).toEqual([["bl far true", 1]]);
+    expect([result.current.programLoaded, isReplaced()]).toEqual([true, false]);
+    act(() => result.current.reset());
+    expect(isReplaced()).toBe(true);
   });
 
   it("assembleForTool returns the precise verdict and never touches error state", async () => {
@@ -2613,6 +2753,35 @@ describe("useEmulator backend passthroughs", () => {
     expect(fake.calls.deleteState).toEqual(["chk1"]);
   });
 
+  it("holds the console and the count of the moment the machine takes a save in a run, not those of the press", async () => {
+    const fake = makeBackend({ runDeferred: true });
+    const { result } = await mountAssembled(fake);
+    let answer = () => {};
+    fake.backend.saveState = () =>
+      new Promise((resolve) => {
+        answer = () => resolve(fake.fire({ frames: [70, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] }));
+      });
+    act(() => void result.current.run());
+    act(() => void fake.fire({ stdoutDelta: "one ", stdoutSeen: 4 }));
+    act(() => void result.current.saveState("on its way"));
+    act(() => void fake.fire({ stdoutDelta: "two ", stdoutSeen: 8 }));
+    await act(async () => answer());
+    act(() => void fake.fire({ stdoutDelta: "three ", stdoutSeen: 14 }));
+    await act(async () => fake.triggerRun());
+    expect(result.current.stdout).toBe("one two three ");
+    await act(async () => void (await result.current.loadState("on its way")));
+    expect([result.current.stdout, result.current.stepCount]).toEqual(["one two ", 70]);
+
+    // An assemble that comes before the answer empties the console, not the save.
+    act(() => void result.current.run());
+    act(() => void result.current.saveState("and another program"));
+    await act(async () => void (await result.current.assemble("nop")));
+    await act(async () => answer());
+    expect(result.current.stdout).toBe("");
+    await act(async () => void (await result.current.loadState("and another program")));
+    expect(result.current.stdout).toBe("one two ");
+  });
+
   it("brings the step counter back with a loaded save", async () => {
     const fake = makeBackend();
     const { result } = await mountAssembled(fake);
@@ -2638,6 +2807,15 @@ describe("useEmulator backend passthroughs", () => {
     await waitFor(() => expect(result.current.stepCount).toBe(3));
     // The frames stepped after the save belong to a timeline that is gone.
     expect(result.current.replayFrames).toHaveLength(0);
+  });
+
+  it("putFilesBack hands the machine all the files in one message", async () => {
+    const fake = makeBackend();
+    const { result } = await mountLoaded(fake);
+    const files: [string, Uint8Array][] = [["a", new Uint8Array([1])], ["b", new Uint8Array()]];
+    act(() => result.current.putFilesBack(files));
+    expect(fake.calls.putFilesBack).toEqual([files]);
+    expect(result.current.vfsFiles).toEqual(["a", "b"]);
   });
 
   it("uploadVfsFile forwards path and data", async () => {

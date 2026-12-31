@@ -9,6 +9,8 @@ import type { ReactNode } from "react";
 // all arrive through them, and Monaco itself has no place in jsdom.
 const editorProps = vi.hoisted(() => ({
   current: null as null | {
+    value: string;
+    onChange: (text: string, typed?: boolean) => void;
     currentLine: number | null;
     breakpoints: Set<number>;
     onToggleBreakpoint: (line: number) => void;
@@ -209,6 +211,18 @@ describe("multi-file line translation", () => {
     expect(editorProps.current!.currentLine).toBeNull();
   });
 
+  it("stays in the file the student types in while the terminal's program stands in another", async () => {
+    seedFiles();
+    // The page has assembled nothing: gcc built it, and gdb stands in util.s.
+    useEmulatorMock.mockReturnValue(makeHub({ currentLine: UTIL_COMBINED_LINE, stepCount: 4 }));
+    const { container } = render(<EmbeddablePlayground chrome="full" startSource={MAIN} />);
+    engage(container);
+    await waitFor(() => expect(editorProps.current!.value).toBe(UTIL));
+    fireEvent.click(screen.getByRole("button", { name: "main.asm" }));
+    act(() => editorProps.current!.onChange(`${MAIN}\n// mine`, true));
+    expect(editorProps.current!.value).toBe(`${MAIN}\n// mine`);
+  });
+
   it("keeps an assembly error in its own file while the student edits", async () => {
     seedFiles();
     const hub: Hub = makeHub({
@@ -238,6 +252,27 @@ describe("multi-file line translation", () => {
     expect(editorProps.current!.assemblyErrors).toEqual([
       { line: 3, message: "unknown mnemonic" },
     ]);
+  });
+
+  it("keeps an assembly error on its line when gcc builds a program after lines were typed", async () => {
+    seedFiles();
+    const failed = makeHub({ assemblyErrors: [{ line: UTIL_COMBINED_LINE, message: "unknown mnemonic" }], error: "unknown mnemonic" });
+    useEmulatorMock.mockReturnValue(makeHub());
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    const ui = <EmbeddablePlayground ref={ref} chrome="full" startSource={MAIN} />;
+    const { container, rerender } = render(ui);
+    engage(container);
+    fireEvent.click(screen.getByRole("tab", { name: /^term/ }));
+    await act(async () => void ref.current!.assemble());
+    useEmulatorMock.mockReturnValue(failed);
+    rerender(ui);
+    await waitFor(() => expect(editorProps.current!.assemblyErrors.map((e) => e.line)).toEqual([3]));
+    fireEvent.click(screen.getByRole("button", { name: "main.asm" }));
+    act(() => editorProps.current!.onChange(`// one\n// two\n${MAIN}`, true));
+    await act(async () => void terminalProps.current!.buildContext().runSource("        ret\n", ["./other"]));
+    fireEvent.click(screen.getByRole("button", { name: "util.s" }));
+    expect(editorProps.current!.assemblyErrors.map((e) => e.line)).toEqual([3]);
+    expect(screen.getByRole("alert").textContent).toContain("util.s line 3: unknown mnemonic");
   });
 
   it("keeps a breakpoint on its own line when an earlier file grows", async () => {

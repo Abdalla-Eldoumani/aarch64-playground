@@ -81,16 +81,20 @@ export default (check) => {
   });
 
   check("gcc in the terminal says it under its own messages, for what m4 wrote too", { ...NEW, open: { source: program("mov w1, 3") } }, async ({ page, where }) => {
-    const printed = async () => (await where.shellText(page)).replace(/\s*\n\s*/g, " ");
+    // Without its spaces: where the terminal's rows end is the terminal's to say.
+    const squeezed = (text) => text.replace(/\s/g, "");
+    const printed = async () => squeezed(await where.shellText(page));
+    // One listener that stays: asked anew for each file, Firefox on Linux now and then brings no picker for the next.
+    page.on("filechooser", () => {});
     await where.uploadFile(page, { name: "count.asm", mimeType: "text/plain", buffer: Buffer.from(`define(n_r, w1)\n${NOTE.replace("w1", "n_r")}`) });
     await where.shell(page, "m4 count.asm > count.s");
     await where.shell(page, "gcc count.s -o count");
-    await has(printed, "count.s: line 7: the text after ; is only a comment here", "the warning");
+    await has(printed, squeezed("count.s: line 7: the text after ; is only a comment here"), "the warning");
     await where.shell(page, "./count");
     await has(() => where.shellText(page), /\n3\s/, "what it prints");
     await where.uploadFile(page, { name: "bad.s", mimeType: "text/plain", buffer: Buffer.from(NOTE.replace("mov     w0, 0", "mvo     w0, 0")) });
     await where.shell(page, "gcc bad.s -o bad");
-    await has(printed, /bad\.s: line 9: .*mvo.*bad\.s: line 6: the text after ; is only/, "the error, and the warning under it");
+    await has(printed, /bad\.s:line9:.*mvo.*bad\.s:line6:thetextafter;isonly/, "the error, and the warning under it");
   });
 
   check("a frame says nothing of a ; until its program is assembled there", { ...NEW, at: ["wide", "phone"] }, async ({ page, link, where }) => {
