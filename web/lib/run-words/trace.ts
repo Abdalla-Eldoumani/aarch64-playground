@@ -21,7 +21,9 @@ import {
   SP,
   splitOperands,
   V0,
+  widthOf,
   type Instruction,
+  type Operand,
   type ProgramText,
   type Register,
 } from "@/lib/run-words/program";
@@ -72,6 +74,8 @@ export class RunTrace {
   private readonly hasLines: boolean;
   private readonly origins = new Map<number, Origin>();
   private stores: Map<number, number[]> | null = null;
+  /** By name and line, how the run finds its places under it (`reachOf`). */
+  private reaches: Map<string, Map<number, number[]>> | null = null;
 
   constructor(
     readonly text: ProgramText,
@@ -182,7 +186,13 @@ export class RunTrace {
   isLost(register: number, i: number): boolean {
     const mask = register < V0 ? CLOBBER_HEX : CLOBBER_HEX.repeat(2);
     const writer = this.writerBefore(register, i);
-    return this.held(register, i) === BigInt(`0x${mask}`) && (writer < 0 || this.libraryCall(writer) !== null);
+    return this.held(register, i) === BigInt(`0x${mask}`) && (writer < 0 || this.ranLibrary(writer));
+  }
+
+  /** Code that is not the program's ran in step `i`, and part of what it wrote is that code's: a call of the C
+   *  library, or the `ret` of a compare function, which qsort goes on from. */
+  ranLibrary(i: number): boolean {
+    return this.recording.calls[i] === 1;
   }
 
   /** The library function step `i` called; "" for one called through a register, null for any other step. */
@@ -226,7 +236,7 @@ export class RunTrace {
       return called in INTO_ARGUMENT ? this.origin(INTO_ARGUMENT[called], i) : "number";
     }
     const { op, operands } = this.instruction(i) ?? { op: "", operands: [] };
-    if (operands.length === 0) return "unknown";
+    if (operands.length === 0 || this.ranLibrary(i)) return "unknown";
     const [to, ...from] = operands;
     const access = this.access(i);
     if (access?.base.number === register && access.moves) return this.origin(register, i);
@@ -424,6 +434,79 @@ export class RunTrace {
     return this.nameIn(origin, value, null, false, i) ?? (this.isPlace(value) ? "" : null);
   }
 
+  /** The brackets of a place in a frame that no line has a name for: `[fp, 16]`, after `add x1, fp, 16`. */
+  bracketsOf(register: number, i: number): string | null {
+    const origin = this.origin(register, i);
+    const base = typeof origin === "object" ? this.instruction(origin.step)?.operands[1] : null;
+    const number = base?.register?.number;
+    if (typeof origin !== "object" || !base || (number !== SP && number !== FP)) return null;
+    const offset = this.held(register, i) - this.held(number, origin.step);
+    return `${this.ownerOf(origin.step, i)}[${base.written}${offset ? `, ${offset}` : ""}]`;
+  }
+
+  /**
+   * Whether what lies under a name is records, and not values of `size` bytes in
+   * a row as `name[2]` would say. The run shows it: some line reaches a part by a
+   * name of its own (`[book_r, PAGES]`) or goes on by another size (`madd x9,
+   * i_r, size_r, base_r`), and none goes from one value to the next.
+   */
+  private holdsRecords(name: string, size: number): boolean {
+    this.reaches ??= this.reachesByName();
+    const steps = [...(this.reaches.get(name)?.values() ?? [])].filter((each) => each.length > 0);
+    return steps.some((each) => !each.includes(size)) && !steps.some((each) => each.every((by) => by === size));
+  }
+
+  private reachesByName(): Map<string, Map<number, number[]>> {
+    const found = new Map<string, Map<number, number[]>>();
+    for (let i = 0; i < this.count; i++) {
+      const reach = this.reachOf(i);
+      const origin = reach && this.origin(reach.base, i);
+      if (!origin || typeof origin !== "object" || origin.name === null) continue;
+      const lines = found.get(origin.name) ?? new Map<number, number[]>();
+      found.set(origin.name, lines);
+      // Of an index and the size it is multiplied by, the size is the one that stays the same.
+      const known = lines.get(this.line(i));
+      lines.set(this.line(i), known ? known.filter((by) => reach.by.includes(by)) : reach.by);
+    }
+    return found;
+  }
+
+  /** The register step `i` finds a place from and the size it goes on by, or both numbers of the product that is
+   *  one; 0 for a part with a name. Null where the step says nothing of it. */
+  private reachOf(i: number): { base: number; by: number[] } | null {
+    const { op, operands } = this.instruction(i) ?? { op: "", operands: [] };
+    const from = (base: number | null | undefined, by: number[] | null) => (base == null || !by ? null : { base, by });
+    const productAt = (step: number, parts: Operand[]) => parts.map(({ text }) => Number(this.amount(text, undefined, step)));
+    /** What an index was multiplied by, on the line itself (`lsl 3`) or on the one that made it. */
+    const scaleOf = (index: number, shift = ""): number[] | null => {
+      const maker = this.instruction(this.writerBefore(index, i));
+      if (!/\d$/.test(shift) && /^(?:mul|[su]mull)$/.test(maker?.op ?? "")) {
+        return productAt(this.writerBefore(index, i), maker!.operands.slice(1, 3));
+      }
+      const count = /\d$/.test(shift) ? shift.replace(/^[a-z]+/i, "") : maker?.op === "lsl" ? maker.operands[2].text : "";
+      const places = this.text.constant(count);
+      return places === null ? null : [2 ** Number(places)];
+    };
+    if (/^(?:ld|st)/.test(op)) {
+      const [access, value] = [this.access(i), operands[0].register];
+      // Several values at once say nothing of the size of one.
+      if (!access || !value || value.bits === 128) return null;
+      const width = widthOf(op, value);
+      if (access.field) return from(access.base.number, [0]);
+      if (Math.abs(access.moves) === width) return from(access.base.number, [width]);
+      if (!access.isIndexed) return null;
+      const [, index, shift] = splitOperands(operands[operands.length - 1].text.replace(/^\[|\]$/g, ""));
+      return from(access.base.number, scaleOf(registerOf(index)!.number ?? -1, shift) ?? [width]);
+    }
+    if (/^[su]?madd/.test(op)) return from(operands[3]?.register?.number, productAt(i, operands.slice(1, 3)));
+    if (op !== "add") return null;
+    const [to, base, plus, shift] = operands;
+    if (plus?.register?.number != null) return from(base.register?.number, scaleOf(plus.register.number, shift?.text));
+    // `add book_r, book_r, BOOK_SIZE`
+    const isStep = isName(plus?.written) && to.register?.number === base?.register?.number;
+    return isStep ? from(base.register?.number, productAt(i, [plus])) : null;
+  }
+
   /** What the program's data has under a name an access was given: null for a slot of a frame. */
   dataOf(place: string | null) {
     const label = place?.split(/\[| \+/)[0] ?? "";
@@ -446,14 +529,15 @@ export class RunTrace {
     if (step < 0) {
       const data = this.text.dataUnder(name);
       const size = data.size === undefined ? width : data.size;
-      const isMany = data.hasMany(size);
+      const isMany = data.hasMany(size) && !(size && this.holdsRecords(name, size));
       if (offset === 0 && (width === null || !isMany || !size)) return name;
       return size && isMany && offset % size === 0 ? `${name}[${offset / size}]` : `${name} + ${offset}`;
     }
     const own = this.ownerOf(step, i) + name;
     const isArray = isIndexed || this.text.program.functions.some(({ arrays }) => arrays.some((array) => array.name === name));
-    if (offset === 0 && (width === null || !isArray)) return own;
-    return width && offset % width === 0 ? `${own}[${offset / width}]` : `${own} + ${offset}`;
+    const isRecords = width !== null && this.holdsRecords(name, width);
+    if (offset === 0 && (width === null || !isArray || isRecords)) return own;
+    return width && !isRecords && offset % width === 0 ? `${own}[${offset / width}]` : `${own} + ${offset}`;
   }
 
   /** Whose frame a slot named at `step` is in, when it is not the one step `i` runs in. */
