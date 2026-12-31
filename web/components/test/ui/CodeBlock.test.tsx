@@ -99,4 +99,13 @@ describe("CodeBlock", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(SNIPPET);
   });
+
+  it("writes every word of the marked line in the marker's own ink", () => {
+    // The inks chosen for paper fall to 1.2:1 on some markers.
+    render(<CodeBlock code={'fmt: .string "a"\n mov w0, 5 // b'} highlightLine={1} />);
+    const line = screen.getByText("mov").parentElement;
+    expect(line?.className).toContain("bg-hi ");
+    expect(line?.className).toContain("[&>span]:text-hi-ink");
+    expect([...(line?.children ?? [])].every((word) => word.tagName === "SPAN")).toBe(true);
+  });
 });
