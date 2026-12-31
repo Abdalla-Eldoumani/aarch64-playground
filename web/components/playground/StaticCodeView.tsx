@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { KIND_CLASS, tokenizeLines } from "@/lib/asm/highlight-arm64";
+import { drawnAs, KIND_CLASS, tokenizeLines } from "@/lib/asm/highlight-arm64";
 import { scrollNow, type ScrollHold } from "@/lib/playground/use-autoplay";
 
 export interface StaticCodeViewProps {
@@ -88,7 +88,7 @@ export function StaticCodeView({
                 </span>
                 <span className="min-w-0 whitespace-pre pr-4">
                   {tokens.map((token, tokenIndex) => (
-                    <span key={tokenIndex} className={KIND_CLASS[token.kind]}>
+                    <span key={tokenIndex} className={KIND_CLASS[drawnAs(token)]}>
                       {token.text}
                     </span>
                   ))}
