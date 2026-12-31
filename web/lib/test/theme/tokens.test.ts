@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import tailwindConfig from "@/tailwind.config";
 import { THEMES } from "@/lib/theme/themes";
-import { THEME_TOKENS, themeCssBlocks } from "@/lib/theme/tokens";
+import { OLD_NAMES, THEME_TOKENS, themeCssBlocks } from "@/lib/theme/tokens";
 
 // Drawn over something else, so it carries alpha.
 const TRANSLUCENT = new Set(["sel"]);
@@ -51,12 +51,12 @@ describe("the token source", () => {
   // Pages not yet redrawn still say `--bg-base` or `--amber`; a name that
   // stood for nothing would leave their text or their surface unpainted.
   it("stands every name of the old look for a colour the theme has", () => {
-    const names = Object.entries(themeCssBlocks()[":root, [data-theme]"]).filter(
-      ([name]) => name !== "--lift" && name !== "--shade",
-    );
+    const names = Object.entries(OLD_NAMES);
     expect(names.length).toBeGreaterThan(0);
     const known = new Set([...Object.keys(THEME_TOKENS.dark), "lift"]);
-    expect(names.filter(([, value]) => !known.has(/^var\(--([\w-]+)\)$/.exec(value)?.[1] ?? ""))).toEqual([]);
+    expect(names.filter(([, meaning]) => !known.has(meaning))).toEqual([]);
+    const root = themeCssBlocks()[":root, [data-theme]"];
+    for (const [name, meaning] of names) expect(root[`--${name}`]).toBe(`var(--${meaning})`);
   });
 
   it("reaches the stylesheet through the Tailwind config's base layer", () => {
