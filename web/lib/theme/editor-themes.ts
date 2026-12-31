@@ -364,8 +364,8 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
     rules: [
       { token: "keyword", foreground: ink(t.ink), fontStyle: "bold" },
       { token: "register", foreground: ink(t.ink) },
-      { token: "number", foreground: ink(t.ink) },
-      { token: "string", foreground: ink(t.ink) },
+      { token: "number", foreground: ink(t.number) },
+      { token: "string", foreground: ink(t.string) },
       // globals.css sets what is italic in the editor in the pen face.
       { token: "comment", foreground: ink(t.soft), fontStyle: "italic" },
       { token: "label", foreground: ink(t.print), fontStyle: "bold" },
