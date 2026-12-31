@@ -71,7 +71,7 @@ describe("PredictionBlock controlled answer", () => {
       Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => client });
     };
     const fade = (root: HTMLElement) =>
-      root.querySelector("pre")?.parentElement?.querySelector('[aria-hidden="true"].bg-gradient-to-l');
+      root.querySelector("pre")?.parentElement?.querySelector('[aria-hidden="true"].bg-fade');
     try {
       widths(600, 300);
       const wide = render(<PredictionBlock {...PROPS} />);
