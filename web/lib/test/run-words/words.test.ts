@@ -76,15 +76,20 @@ describe("an operand that is", () => {
         ldr reg(10), =spare // address
         cmp reg(9), 6 // flags
         str reg(9), [reg(10)] // store
+        ldr reg(12), [reg(10)] // load
         csel reg(11), x9, x10, eq // choice
-        scvtf freg(1), w9 // float`, { head: "define(`reg', `x$1')\ndefine(`freg', `d$1')\n" });
+        scvtf freg(1), w9 // float
+        adrp x9, spare
+        add reg(9), x9, :lo12:spare // low`, { head: "define(`reg', `x$1')\ndefine(`freg', `d$1')\n" });
     expect(await said(source, "// number")).toEqual(["x9 = 5"]);
     expect(await said(source, "// sum")).toEqual(["x9 = 6"]);
     expect(await said(source, "// address")).toEqual(["x10 = the address of spare"]);
     expect(await said(source, "// flags")).toEqual(["sets the flags"]);
     expect((await said(source, "// store"))[0]).toMatch(/^writes 8 bytes at 0x[\da-f]+$/);
+    expect(await said(source, "// load")).toEqual(["x12 = 6"]);
     expect(await said(source, "// choice")).toEqual(["x11 = 6"]);
     expect((await said(source, "// float"))[0]).toMatch(/^v1 = /);
+    expect(await said(source, "// low")).toEqual(["x9 = the address of spare"]);
   });
 });
 
@@ -206,6 +211,14 @@ describe("a float instruction", () => {
     expect((await said(source, "// rest"))[0]).toMatch(/^d0 = \u22120.01 \+ 0.1 \u00d7 0.1 \u2248 /);
   });
 
+  it("rounds a tie to the even number, and reads w9 as its first letter says", async () => {
+    const source = program("        fmov d1, 1.5\n        fmov d2, 2.5\n        fcvtns w0, d1 // up\n        fcvtns w1, d2 // down\n        mov w9, -1\n        ucvtf d3, w9 // unsigned\n        scvtf d4, w9 // signed");
+    expect(await said(source, "// up")).toEqual(["w0 = 1.5 rounded to the nearest, a tie to even = 2"]);
+    expect(await said(source, "// down")).toEqual(["w1 = 2.5 rounded to the nearest, a tie to even = 2"]);
+    expect(await said(source, "// unsigned")).toEqual(["d3 = w9 as a float \u2248 4294970000"]);
+    expect(await said(source, "// signed")).toEqual(["d4 = w9 as a float = \u22121"]);
+  });
+
   it("shows every digit of numbers that six of make a wrong sum", async () => {
     const source = program("        ldr x9, =near\n        ldp d1, d2, [x9]\n        fsub d0, d1, d2 // less", { data: "        .balign 8\nnear:   .double 1000000.5, 1000000.25" });
     expect(await said(source, "// less")).toEqual(["d0 = 1000000.5 \u2212 1000000.25 = 0.25"]);
@@ -266,6 +279,9 @@ describe("what a sentence works out", () => {
     ["mov w9, 6\n mov w10, 7\n mul w0, w9, w10"],
     ["mov w9, 6\n mov w0, w9"],
     ["mov w0, 6"],
+    ["mov w0, SIZE", { data: "SIZE = 12" }],
+    ["ldr x0, =SIZE", { data: "SIZE = 12" }],
+    ["mov w9, 6\n sxtw x0, w9"],
     ["mov w0, 6\n movk w0, 1, lsl 16"],
     ["mov w9, 6\n mov w0, 0\n bfi w0, w9, 18, 4"],
     ["mov w9, 6\n rbit w0, w9"],
@@ -308,6 +324,15 @@ describe("what a sentence works out", () => {
     });
     // The other flags may be the ones it found.
     expect(words).toMatch(/^(?:sets the flags|changes nothing)$/);
+  });
+
+  it.each(["adds w10, w9, 1", "tst w9, 6"])("gives way to the flags as a reason when they say otherwise: %s", async (setter) => {
+    const source = program(`        mov w9, 6\n        ${setter} // here\n        b.lt out\n        nop\nout:`);
+    const { run } = await runOf(source);
+    const i = run.recording.lines.indexOf(source.split("\n").findIndex((each) => each.includes("// here")) + 1);
+    expect(stepWords(run, i + 1).sentence).toBe(`${setter.startsWith("adds") ? 7 : 6} < 0 is false, so it carries on`);
+    run.recording.flags[i] ^= 8;
+    expect(stepWords(run, i + 1).sentence).toBe("N differs from V, so it jumps to out");
   });
 });
 
@@ -431,6 +456,14 @@ describe("an address's name", () => {
     expect(await said(source, "// given")).toEqual(["x0 = main's copy_s + 16 = 3"]);
     expect(await said(source, "// index")).toEqual(["row_s[1] = 1"]);
     expect(await said(source, "// pair")).toEqual(["row_s = 1 and row_s[1] = 1"]);
+  });
+
+  it("is an element's in a slot that only the function it goes to walks along", async () => {
+    const source = program("        add x0, fp, row_s\n        mov w1, 1\n        bl walk", {
+      head: "row_s = 40\n",
+      after: "walk:   str w1, [x0, w1, sxtw 2]\n        str w1, [x0]\n        ldr w2, [x0] // first\n        ret",
+    });
+    expect(await said(source, "// first")).toEqual(["w2 = main's row_s[0] = 1"]);
   });
 
   it("comes back with a pointer that was put away in the frame", async () => {
@@ -750,6 +783,9 @@ show:   stp fp, lr, [sp, -16]!
     expect(await said(source, "// half")).toEqual(["add uses w21, which holds what a call left"]);
     expect(await said(source, "// float")).toEqual(["fmov uses d2, which was lost in the call"]);
     expect(await said(source, "// sum")).toEqual(["fadd uses d1, which holds what a call left"]);
+    const { run } = await runOf(source);
+    const rows = registerGroups(run, run.count - 1).flatMap((group) => group.rows);
+    expect([9, 19].map((n) => rows.find(({ register }) => register === n)?.value)).toEqual(["lost in the call", "what a call left"]);
   });
 
   it("gives an answer only when a line after it reads one", async () => {
@@ -770,7 +806,16 @@ hand:   stp fp, lr, [sp, -16]!
         ldp fp, lr, [sp], 16
         ret // hand
 real:   fmov d0, 2.5
-        ret // real`;
+        ret // real
+six:    mov w0, 6
+        ret // six
+next:   add w0, w0, 1
+        ret
+shout:  stp fp, lr, [sp, -16]!
+        ldr x0, =text
+        bl printf
+        ldp fp, lr, [sp], 16
+        ret // shout`;
     const body = `        bl save
         mov w0, 1
         bl down
@@ -780,14 +825,21 @@ real:   fmov d0, 2.5
         nop
 2:      mov w19, w0
         bl real
-        fadd d8, d0, d0`;
-    const source = program(body, { after });
+        fadd d8, d0, d0
+        bl six
+        bl next
+        bl shout
+        mov w20, w0`;
+    const source = program(body, { after, data: 'text:   .string "four"' });
     const answers = async (mark: string) => (await said(source, mark)).map((sentence) => sentence.replace(/ to .*/, ""));
     expect(await answers("// save")).toEqual(["save returns"]);
     expect(await answers("// down")).toEqual(["down returns", "down returns"]);
     expect(await answers("// five")).toEqual(["five returns 5"]);
     expect(await answers("// hand")).toEqual(["hand returns 5"]);
     expect(await answers("// real")).toEqual(["real returns 2.5"]);
+    expect(await answers("// six")).toEqual(["six returns 6"]);
+    // What printf counted is not shout's own answer.
+    expect(await answers("// shout")).toEqual(["shout returns"]);
   });
 
   it("of scanf names a place in the frame by its brackets where no line names it, and counts what it cannot show", async () => {
