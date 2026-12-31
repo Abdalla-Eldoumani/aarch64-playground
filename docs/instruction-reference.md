@@ -764,8 +764,8 @@ where you are for all three. A `bl printf` lands first on the two
 instructions the linker adds to reach it (`ldr x16, =<stub>; br x16`), then
 on the function's own address; none of the three is an instruction you wrote. Through
 all three the decode strip drops its bit-field row for a card naming the
-call (`printf`, `external call · handled by the runtime`), the editor
-holds the marker on your `bl` line in a quieter dashed amber rather than
+call (`printf`, `external call, handled by the runtime`), the editor
+holds the marker on your `bl` line with a quieter dashed edge rather than
 following the pc somewhere unwritten, and the disassembly stays on the `bl`
 row. A `scanf` that runs out of input parks on the stub, and the card says
 it is waiting for input in the console; type a line there and the call
