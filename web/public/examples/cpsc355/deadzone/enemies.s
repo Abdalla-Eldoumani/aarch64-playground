@@ -163,7 +163,7 @@ random_range:
 
                 // The low bits of an LCG only count (the last two go 0, 1, 2,
                 // 3 and start over), so scale by the whole 31-bit value
-                umull   x0, w0, w19
+                mul     x0, x0, x19             // Both came through w, so bits 32-63 are 0
                 lsr     x0, x0, 31              // random * max / 2^31
 
                 ldr     x19, [sp, 16]
