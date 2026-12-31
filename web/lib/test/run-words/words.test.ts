@@ -74,6 +74,19 @@ describe("two names for one register", () => {
   });
 });
 
+describe("a constant", () => {
+  it("comes to what the assembler makes of it, whose operators do not bind as in C", async () => {
+    const written = [
+      "1 << 3 + 2", "8 + 12 & 4", "12 | 3 & 6", "10 - 2 | 1", "1 << 2 * 3", "7 - 3 - 2", "100 / 7 % 4", "0x1234 >> 4 ^ 0xf",
+      "~5 & 0xff", "-(3 - 8) * 2", "'a' - 'A'", "SIZE * (2 + 1)", "BOTH - 1", "0b101 + 010",
+    ];
+    const lines = written.map((each) => `        mov x0, ${each}`).join("\n");
+    const { run } = await runOf(program(lines, { head: "SIZE = 12\nBOTH = SIZE | 1 << 6\n" }));
+    // main makes its frame and sets fp first.
+    expect(written.map((each) => run.text.constant(each))).toEqual(written.map((_, k) => run.held(0, k + 3)));
+  });
+});
+
 describe("a sum", () => {
   it("is left out when it does not come to what the register held", async () => {
     // The words know one value of a constant given twice, and the second line had the other.
