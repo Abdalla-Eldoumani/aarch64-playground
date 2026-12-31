@@ -6,7 +6,6 @@
  */
 
 import { extractAliases } from "@/lib/asm/explain-line";
-import { escapeRegExp } from "@/lib/asm/escape-regexp";
 import { withoutComment } from "@/lib/asm/without-comment";
 import { parseIntOperand } from "@/lib/emulator/flag-math";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
@@ -139,6 +138,9 @@ export class ProgramText {
   /** The text the m4 names come from, when some name stands for one thing at first and for another later. */
   private readonly redefining: string[] | null;
   private labelLines: Map<string, number> | null = null;
+  /** By line, the function it is in. */
+  private owners: Array<string | null> | null = null;
+  private readonly words = new Map<string, ReadonlySet<string>>();
   private readonly named = new Map<Record<string, string>, ReadonlyMap<string, string>>();
   private readonly instructions = new Map<number, Instruction | null>();
   private readonly data = new Map<string, DataLabel>();
@@ -224,18 +226,23 @@ export class ProgramText {
 
   /** The function a line is in: the last function label at or above it. */
   functionOn(line: number): string | null {
-    const names = new Set(this.program.functions.map(({ name }) => name));
-    for (let each = Math.min(line, this.lines.length); each > 0; each--) {
-      const own = this.labelsOn(each).find((label) => names.has(label));
-      if (own) return own;
+    if (!this.owners) {
+      const names = new Set(this.program.functions.map(({ name }) => name));
+      let owner: string | null = null;
+      this.owners = this.lines.map((_, k) => (owner = this.labelsOn(k + 1).find((label) => names.has(label)) ?? owner));
     }
-    return null;
+    return this.owners[Math.min(line, this.lines.length) - 1] ?? null;
   }
 
-  /** Whether a word stands on one of the lines, outside a comment. */
-  isWordOn(word: string, lines: readonly number[]): boolean {
-    const whole = new RegExp(String.raw`(?<![\w.$])${escapeRegExp(word)}(?![\w$])`);
-    return lines.some((line) => whole.test(withoutComment(this.lines[line - 1])));
+  /** The words on a function's lines, outside comments. */
+  wordsIn(name: string): ReadonlySet<string> {
+    let words = this.words.get(name);
+    if (!words) {
+      const lines = this.linesOf(name).map((line) => withoutComment(this.lines[line - 1]));
+      words = new Set(lines.join("\n").match(/(?<![\w.$])\w+(?![\w$])/g));
+      this.words.set(name, words);
+    }
+    return words;
   }
 
   /**

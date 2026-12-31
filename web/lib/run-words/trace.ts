@@ -137,7 +137,7 @@ export class RunTrace {
     const candidates = (exact.length > 0 ? exact : names).map(([name]) => name);
     if (candidates.length < 2) return candidates[0] ?? null;
     const owner = this.text.functionOn(line);
-    const own = owner ? candidates.filter((name) => this.text.isWordOn(name, this.text.linesOf(owner))) : [];
+    const own = owner ? candidates.filter((name) => this.text.wordsIn(owner).has(name)) : [];
     return own.length === 1 ? own[0] : null;
   }
 
