@@ -145,7 +145,7 @@ describe.each([
     expect(latest().toCome).toBeUndefined();
   });
 
-  it("moves the epoch for a seek and not for a recording, which leaves the machine where it stands", async () => {
+  it("moves the epoch and the frame for a seek and not for a recording, which leaves the machine where it stands", async () => {
     await backend.assemble(SOURCE, []);
     await backend.step();
     const { epoch } = backend;
@@ -153,8 +153,11 @@ describe.each([
     await backend.record();
     expect([backend.epoch, heard.length]).toEqual([epoch, before]);
     expect((await backend.step()).snapshot.registers[19]).toBe("0x0000000000000000");
+    // The page forgets the memory it has read when the frame grows.
+    const { frame } = latest();
     await backend.seek(1);
     expect(backend.epoch).toBe(epoch + 1);
+    expect(latest().frame).toBeGreaterThan(frame);
   });
 
   it("ends a run that is on, and of two seeks makes the newer", async () => {
