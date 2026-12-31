@@ -18,9 +18,9 @@ interface FpRoleGroup {
 }
 
 const GROUPS: FpRoleGroup[] = [
-  { role: "arguments & result", family: "args", first: 0, last: 7 },
-  { role: "callee-saved, low 64 bits only", family: "callee", first: 8, last: 15 },
-  { role: "caller-saved temporaries", family: "caller", first: 16, last: 31 },
+  { role: "Arguments & result", family: "args", first: 0, last: 7 },
+  { role: "Callee-saved, low 64 bits only", family: "callee", first: 8, last: 15 },
+  { role: "Caller-saved temporaries", family: "caller", first: 16, last: 31 },
 ];
 
 /** Saved-ness -> token. color-mix tints keep the fills theme-following. */
@@ -89,7 +89,7 @@ export function FpRegisterFileDiagram({
       <div className="flex flex-col gap-3">
         {GROUPS.map((group) => (
           <div key={group.role} className="flex flex-col gap-1.5">
-            <h3 className="text-[12px] uppercase tracking-wider text-[var(--text-secondary)]">
+            <h3 className="text-label font-semibold text-soft">
               {group.role}
             </h3>
             <ul className="flex flex-wrap gap-2">
