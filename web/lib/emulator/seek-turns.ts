@@ -1,9 +1,10 @@
 /**
  * The order of a page's seeks and of what the student does while one is on its
  * way. All of that is meant for the step they went to, so it waits for the
- * landing. A newer seek makes the moves before it pointless and drops them. A
- * gift is kept: it is given at the step it was meant for, and the newer seek
- * goes on from there. Another program drops everything.
+ * landing. A newer seek makes the moves since the last gift pointless and drops
+ * them. The gift is kept, with what waits before it: it is given at the step it
+ * was meant for, and the newer seek goes on from there. Another program drops
+ * everything.
  */
 
 import type { Missed } from "@/lib/emulator/run-recorder";
