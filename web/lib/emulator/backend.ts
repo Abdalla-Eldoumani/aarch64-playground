@@ -10,7 +10,7 @@ import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import { runChunked } from "@/lib/emulator/run-loop";
-import type { RunRecorder } from "@/lib/emulator/run-recorder";
+import type { Missed, RunRecorder } from "@/lib/emulator/run-recorder";
 import {
   emptyStateSnapshot,
   type AssembleResultPayload,
@@ -45,11 +45,9 @@ export interface EmulatorBackend {
   ): Promise<{ runResult: RunResultPayload; snapshot: StateSnapshot }>;
   /** The run from its start as numbers lib/emulator/recording reads, made on
    *  a machine of its own with what the program has been given so far. In a run
-   *  longer than the drawing, the stretch around the machine's step `around`.
-   *  Null when no program is loaded, or once the run is another one. */
-  record(around?: number): Promise<Uint32Array | null>;
-  /** Put the machine at `step` of its run, as if it had been stepped there.
-   *  Null when no program is loaded or a later act came first. */
+   *  longer than the drawing, the stretch around the machine's step `around`. */
+  record(around?: number): Promise<Uint32Array | Missed>;
+  /** Put the machine at `step` of its run, as if it had been stepped there. */
   seek(step: number): Promise<SeekPayload>;
   pause(): Promise<void>;
   reset(): Promise<StateSnapshot>;
@@ -157,6 +155,7 @@ class MainThreadBackend implements EmulatorBackend {
 
   async step(): Promise<{ stepResult: StepResultPayload; snapshot: StateSnapshot }> {
     const emu = this.requireEmu();
+    const before = emu.machine.steps_taken();
     const raw = emu.step();
     const stepResult: StepResultPayload = {
       pc: raw.pc,
@@ -165,6 +164,7 @@ class MainThreadBackend implements EmulatorBackend {
       error_line: raw.error_line,
       outcome: raw.outcome ?? "advance",
       exitCode: raw.exitCode,
+      ...(emu.isBlocked() && emu.machine.steps_taken() === before ? { stood: true } : {}),
     };
     this.frame++;
     return this.notifyAndReturn({ stepResult, snapshot: this.snapshot() });
@@ -218,16 +218,19 @@ class MainThreadBackend implements EmulatorBackend {
     return this.notifyAndReturn({ runResult, snapshot: this.snapshot() });
   }
 
-  async record(around?: number): Promise<Uint32Array | null> {
-    return this.runs?.record(around) ?? null;
+  async record(around?: number): Promise<Uint32Array | Missed> {
+    return this.runs?.record(around) ?? "none";
   }
 
   async seek(step: number): Promise<SeekPayload> {
     this.runEpoch++;
-    const seekResult = await this.runs?.seek(step);
-    if (!seekResult) return null;
-    this.frame++;
-    return this.notifyAndReturn({ seekResult, snapshot: this.snapshot() });
+    const written = this.emu?.takeWrittenFiles() ?? [];
+    const seekResult = (await this.runs?.seek(step)) ?? "none";
+    written.push(...(this.emu?.takeWrittenFiles() ?? []));
+    if (typeof seekResult !== "string") this.frame++;
+    // The page has a later act's machine then, and that act's answer shows it.
+    else if ((seekResult === "newer" || seekResult === "changed") && written.length === 0) return { seekResult };
+    return this.notifyAndReturn({ seekResult, snapshot: this.snapshot(written) } as SeekPayload);
   }
 
   async pause(): Promise<void> {
@@ -418,6 +421,7 @@ class MainThreadBackend implements EmulatorBackend {
       stderrDelta: this.emu.takeStderr(),
       ...(stdoutSeen != null ? { stdoutSeen } : {}),
       ...(stderrSeen != null ? { stderrSeen } : {}),
+      ...(this.runs?.toCome ? { toCome: this.runs.toCome } : {}),
       ...(clobberNotes.length ? { clobberNotes } : {}),
       ...(frames ? { frames } : {}),
       ...(callCard ? { callCard } : {}),
