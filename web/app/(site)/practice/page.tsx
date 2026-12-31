@@ -3,8 +3,6 @@ import type { ReactNode } from "react";
 import { loadExerciseIndex } from "@/lib/content/exercises";
 import { ExerciseIndex } from "@/components/practice/ExerciseIndex";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
-import { DocRule } from "@/components/ui/DocRule";
-import { Kicker } from "@/components/ui/Kicker";
 import { pageMetadata } from "@/lib/content/seo";
 import { slugify } from "@/lib/content/lesson-toc";
 import { PRACTICE_SIDES } from "@/lib/content/practice-topics";
@@ -20,9 +18,6 @@ export const metadata: Metadata = pageMetadata({
 const FRAME_SIDE_HREF = `#${slugify(PRACTICE_SIDES.find((side) => side.id === "frame")?.title ?? "")}`;
 
 // Hover thickens the underline, as a lesson's links do.
-const LINK_CLASS =
-  "rounded-[2px] text-[var(--cyan)] underline underline-offset-2 outline-none hover:decoration-2 focus-visible:[box-shadow:var(--ring)]";
-
 // Server page: the server-only loader validates every exercise at build time and
 // the already-validated, order-sorted exercises are handed to the client index as
 // plain data, so no client component ever imports the loader.
@@ -39,19 +34,17 @@ export default function PracticePage() {
     blurbs[slug] = <LessonMarkdown inline markdown={blurb} />;
   }
   return (
-    <section className="mx-auto w-full max-w-5xl px-6 py-10 sm:py-14">
-      <DocRule section="practice" context="cpsc 355 study aid" className="mb-8" />
-      <Kicker number="05" title="practice" className="mb-5" />
-      <h1 className="font-serif text-4xl font-semibold leading-[1.15] text-[var(--text-primary)]">
+    <section className="sheet page">
+      <h1 className="mb-1.5 font-book text-title">
         Exercises
       </h1>
-      <p className="mt-4 max-w-2xl text-[var(--text-secondary)] [font:var(--type-lead)]">
+      <p className="max-w-3xl text-lead text-soft">
         In a coding exercise, Check runs your program and compares its result with what the exercise asks for. Theory sets are quizzes and short questions, graded on the page. Coding exercises and theory sets follow the course from the first week to the last.{" "}
-        <a href={FRAME_SIDE_HREF} className={LINK_CLASS}>
+        <a href={FRAME_SIDE_HREF} className="link">
           In a frame drawing, you fill in a paused function&apos;s stack frame and the emulator checks each field.
         </a>
       </p>
-      <div className="mt-10">
+      <div className="mt-8 max-w-5xl">
         <ExerciseIndex exercises={exercises} blurbs={blurbs} />
       </div>
     </section>
