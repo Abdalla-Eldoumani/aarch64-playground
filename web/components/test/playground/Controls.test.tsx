@@ -225,8 +225,8 @@ describe("Controls", () => {
   });
 
   it("shakes once per new error, and only on a new one", () => {
-    // The alert is keyed by its message, so a new error remounts it and plays
-    // the one-shot shake again, while the same error re-rendered does not.
+    // The alert is keyed by its message, so a screen reader says a new error
+    // and stays quiet when the same one renders again. Nothing shakes.
     const h = allHandlers();
     const withError = (error: string) => (
       <Controls
@@ -241,13 +241,11 @@ describe("Controls", () => {
     const { rerender } = render(withError("boom"));
     const first = screen.getByRole("alert");
     expect(first.textContent).toContain("boom");
-    expect(first.className).toContain("anim-error-shake");
     rerender(withError("boom"));
     expect(screen.getByRole("alert")).toBe(first);
     rerender(withError("bang"));
     const second = screen.getByRole("alert");
     expect(second).not.toBe(first);
-    expect(second.className).toContain("anim-error-shake");
   });
 
   it("keeps the last alert's room, unseen and unsaid, while a run goes", () => {
@@ -269,11 +267,10 @@ describe("Controls", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     const held = container.querySelector('.invisible[aria-hidden="true"]');
     expect(held?.textContent).toContain(pause);
-    // The same words at the next pause are a new alert, said and shaken again.
+    // The same words at the next pause are a new alert, said again.
     rerender(at(pause, false));
     const again = screen.getByRole("alert");
     expect(again).not.toBe(said);
-    expect(again.className).toContain("anim-error-shake");
     expect(container.querySelector(".invisible")).toBeNull();
     // A run that ends without a stop to say leaves no room behind.
     rerender(at(null, true));
