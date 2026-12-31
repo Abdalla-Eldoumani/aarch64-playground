@@ -29,6 +29,13 @@ describe("a recorded run as the drawing takes it", () => {
     expect(drawnRun(run)).toMatchObject({ count: 1, rows: [5], isStopped: true, outline: [[0, 6]] });
   });
 
+  it("knows a fault only where it is recorded, at the end of a long run", async () => {
+    const source = program("mov w19, 5000", "top: subs w19, w19, 1", "b.ne top", "brk 1");
+    const [start, end] = [await runOf(source), await runOf(source, { around: 10_000 })].map(({ run }) => drawnRun(run));
+    expect(start).toMatchObject({ first: 0, total: 10_002, isStopped: false });
+    expect(end).toMatchObject({ first: 7_502, total: 10_002, isStopped: true });
+  });
+
   it("ends at a read that waits, which is no mistake", async () => {
     const { run } = await runOf('.data\nfmt: .string "%d"\nn: .word 0\n' + program("stp x29, x30, [sp, -16]!", "ldr x0, =fmt", "ldr x1, =n", "bl scanf", "ret"), { isOpen: true });
     const drawn = drawnRun(run);
