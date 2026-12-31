@@ -240,5 +240,13 @@ main:   stp     x29, x30, [sp, -16]!
     heard = [];
     await landed(1_000);
     expect(names()).toEqual(["a.txt"]);
+
+    // The seek that ended the run brings them, also when a newer one overtakes it.
+    await backend.assemble(source, []);
+    heard = [];
+    const all = [backend.runUntilBreak(1_000_000), backend.seek(3), backend.seek(2)] as const;
+    expect((await all[1]).seekResult).toBe("newer");
+    await Promise.all(all);
+    expect(names()).toEqual(["a.txt"]);
   });
 });
