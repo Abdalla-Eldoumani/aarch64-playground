@@ -71,7 +71,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: "assemble",
     title: "Assemble",
-    body: "Assemble turns your source into machine code and loads it, without running it. A mistake shows up under this row and on the line in the editor that caused it.",
+    body: "Assemble turns your source into machine code and loads it, without running it. A mistake marks the line that caused it, and a message says what is wrong there.",
     targets: [{ selector: anchor("assemble") }],
   },
   {
@@ -131,7 +131,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: "converter",
     title: "Converter",
     body: "Turns a number between decimal, hex, octal, and binary, shows its two's complement bits, and reads a 32 or 64 bit pattern as an IEEE-754 float.",
-    targets: [more("converter"), { selector: "#right-panel-convert" }, tab("convert", "convert")],
+    targets: [more("converter"), { selector: "#right-panel-convert" }, tab("convert", "converter")],
   },
   {
     id: "share",
