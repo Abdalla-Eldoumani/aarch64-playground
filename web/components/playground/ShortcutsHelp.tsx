@@ -48,7 +48,7 @@ export function ShortcutsHelp({ open, onClose, shortcuts }: ShortcutsHelpProps) 
           role="region"
           aria-label="shortcut list"
           tabIndex={0}
-          className="-mx-1 min-h-0 overflow-y-auto px-1 rounded focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="-mx-1 min-h-0 overflow-y-auto px-1 rounded"
         >
           <dl className="text-xs space-y-1.5">
             {shortcuts.map((s) => (
