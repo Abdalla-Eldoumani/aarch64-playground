@@ -100,25 +100,25 @@ async function goTo(page, end) {
  *  took the sheet down by itself, with the caret left at the file's start, as much of it from there. */
 export async function source(page) {
   if (await touch(page)) return page.locator("textarea[aria-label='assembly source' i]").inputValue();
-  const rows = () => page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line")]
-    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-    .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n"));
-  const wentDown = await page.evaluate(() => {
+  // Both at one moment: an example that has just been opened goes down to its run once it is built.
+  const look = () => page.evaluate(() => {
     const has = (mark) => document.querySelector(`.monaco-editor ${mark}`) !== null;
-    return has(".current-line-highlight") && !has(".active-line-number");
+    const text = [...document.querySelectorAll(".monaco-editor .view-line")]
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n");
+    return { text, wentDown: has(".current-line-highlight") && !has(".active-line-number") };
   });
-  if (!wentDown) return rows();
-  let text = "";
-  await fromTop(page, async () => {
-    text = await rows();
-    return false;
-  });
+  let { text, wentDown } = await look();
+  if (wentDown) await fromTop(page, async () => void ({ text } = await look()));
   return text;
 }
-/** Reads the editor from its first row on, a sheet at a time while `read` asks for more, and leaves it where it stood. */
-async function fromTop(page, read) {
-  const at = () => page.evaluate(() => -parseFloat(document.querySelector(".monaco-editor .lines-content").style.top) || 0);
-  const box = await page.locator(".monaco-editor").first().boundingBox();
+/** Reads the editor of the page, or of one frame on it, from its first row on, a sheet at a time while `read` asks for
+ *  more, and leaves it where it stood. */
+async function fromTop(where, read) {
+  const page = where.page?.() ?? where;
+  const editor = where.locator(".monaco-editor").first();
+  const at = () => editor.evaluate((el) => -parseFloat(el.querySelector(".lines-content").style.top) || 0);
+  const box = await editor.boundingBox();
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
   const wheel = async (by) => {
     const from = await at();
@@ -129,7 +129,7 @@ async function fromTop(page, read) {
   const start = await at();
   while ((await at()) > 0 && (await wheel(-box.height)) !== 0);
   // The rows are drawn a moment after they have moved.
-  await page.locator(".monaco-editor .line-numbers", { hasText: /^1$/ }).first().waitFor({ timeout: 2000 }).catch(() => {});
+  await editor.locator(".line-numbers", { hasText: /^1$/ }).first().waitFor({ timeout: 2000 }).catch(() => {});
   while ((await read()) && (await wheel(box.height / 2)) > 0);
   // A wheel's notch is not the same way in every browser, so the way back is measured.
   for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) if ((await wheel(left)) === 0) break;
@@ -403,8 +403,6 @@ export async function loadExample(page, name, agree = true) {
   page.once("dialog", answer);
   await choose(page, "load an example program", name);
   await page.waitForTimeout(400);
-  // It is built by itself, and the sheet goes to the line that runs first.
-  await page.locator(".current-line-highlight, .listing-band").first().waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
   page.off("dialog", answer);
   return asked;
 }
@@ -572,8 +570,8 @@ async function pictured(page, clip) {
       return true;
     });
     /** A row that begins at `top` of the picture: its commonest colour, and how far a point is from that. */
-    const row = (top) => {
-      const [from, to] = [Math.round(top * scale), Math.round((top + 20) * scale)];
+    const row = (top, high = 20) => {
+      const [from, to] = [Math.round(top * scale), Math.round((top + high) * scale)];
       const often = new Map();
       for (let y = from; y < to; y++) for (let x = 0; x < width; x++) often.set(colour(x, y).join(), (often.get(colour(x, y).join()) ?? 0) + 1);
       const ground = [...often].sort((a, b) => b[1] - a[1])[0][0];
@@ -610,16 +608,28 @@ export async function seenOfRun(page) {
     };
   }, rows.map(({ line, top }) => ({ line, top: top - clip.y })));
 }
-/** How strongly the letters of a line stand out from its ground between two places across the page. */
-export async function strongest(page, line, from, to) {
-  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
-  const picture = await pictured(page, { x: from, y: top, width: to - from, height: 20 });
-  return picture.evaluate(({ width, row }) => {
-    const { from, to, far } = row(0);
+/** How strongly anything on a part of the screen stands out from that part's ground. */
+async function inkIn(page, clip) {
+  const picture = await pictured(page, clip);
+  return picture.evaluate(({ width, row }, high) => {
+    const { from, to, far } = row(0, high);
     let most = 0;
     for (let y = from; y < to; y++) for (let x = 0; x < width; x++) most = Math.max(most, far(x, y));
     return Math.round(most);
-  });
+  }, clip.height);
+}
+/** How strongly the letters of a line stand out from its ground between two places across the page. */
+export async function strongest(page, line, from, to) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  return inkIn(page, { x: from, y: top, width: to - from, height: 20 });
+}
+/** What stands on the height of the scrollbar under the code, left of the code and right of it. */
+export async function besideBar(page) {
+  const bar = await page.locator(".listing-scrollbar[data-across]").boundingBox();
+  const sheet = await page.locator(".listing-body").boundingBox();
+  const { from, to } = await codeColumn(page);
+  const part = (x, end) => inkIn(page, { x, y: bar.y + 1, width: end - x, height: bar.height - 2 });
+  return { left: await part(sheet.x, from), right: await part(to + 1, sheet.x + sheet.width - 12) };
 }
 /** Where the code's column begins and ends across the page. */
 export async function codeColumn(page) {
@@ -1076,9 +1086,8 @@ export async function frameSource(box) {
   if (!(await editor.isVisible())) return lines();
   await editor.click({ position: { x: 160, y: 40 } });
   // The press waits for the editor to hold still, and a program opens at the line that runs first.
-  await goTo(box.page());
-  await box.page().waitForTimeout(150);
-  const top = await lines();
+  let top = "";
+  await fromTop(box, async () => void (top = await lines()));
   await goTo(box.page(), true);
   await box.page().waitForTimeout(150);
   return `${top}\n${await lines()}`;
