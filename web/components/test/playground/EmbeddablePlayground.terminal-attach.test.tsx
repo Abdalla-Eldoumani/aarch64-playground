@@ -439,7 +439,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     await withThePaneOpen(KEYS);
     fireEvent.click(screen.getByRole("tab", { name: "Saves" }));
     xterm.log.length = 0;
-    fireEvent.click(await screen.findByRole("button", { name: "Load" }));
+    fireEvent.click(await screen.findByRole("button", { name: "load" }));
     await waitFor(() => expect(isOn("run")).toBe(true), { timeout: 10_000 });
     // Longer than the pane takes to pick a program up.
     await act(() => new Promise((done) => setTimeout(done, 300)));
