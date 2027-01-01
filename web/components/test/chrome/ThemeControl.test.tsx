@@ -43,7 +43,7 @@ describe("ThemeControl in the phone menus", () => {
     expect(html).not.toContain('aria-checked="true"');
     expect(html.match(/aria-checked="false"/g)).toHaveLength(10);
     // The frame says which one is current, so it waits for hydration.
-    expect(html).not.toContain("outline-ink");
+    expect(html).not.toContain("border-ink");
   });
 
   it("hydrates that HTML with nothing logged, then checks the resolved theme", async () => {
@@ -67,13 +67,18 @@ describe("ThemeControl in the phone menus", () => {
 
   it("applies a clicked sheet and frames it, in two rows of five", () => {
     render(<ThemeControl size="comfortable" />);
-    const framed = () => screen.getAllByRole("radio").filter((r) => r.className.includes("outline-ink")).map((r) => r.getAttribute("aria-label"));
+    const framed = () => screen.getAllByRole("radio").filter((r) => r.className.includes("border-ink")).map((r) => r.getAttribute("aria-label"));
     expect(screen.getByRole("radiogroup", { name: "theme" }).className).toContain("grid-cols-5");
     expect(framed()).toEqual(["dark"]);
     fireEvent.click(screen.getByRole("radio", { name: "light" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(checkedName()).toBe("light");
     expect(framed()).toEqual(["light"]);
+  });
+
+  it("frames the chosen sheet with an edge, so its outline is left to keyboard focus", () => {
+    render(<ThemeControl size="comfortable" />);
+    for (const radio of screen.getAllByRole("radio")) expect(radio.className).not.toContain("outline");
   });
 
   it("draws each choice as a sheet in its own theme", () => {
