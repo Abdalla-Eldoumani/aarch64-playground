@@ -98,11 +98,12 @@ function ThemeRadios({
                 // the group's one tab stop.
                 tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
                 onClick={() => setTheme(themeId)}
-                className={`flex flex-col items-center rounded-[8px] px-1 py-[7px] text-center text-ink hover:bg-hover ${bar ? "md:items-start md:whitespace-nowrap md:px-3 md:py-2.5 md:text-left" : ""} ${
-                  checked ? "bg-hover outline outline-2 -outline-offset-2 outline-ink" : ""
+                // A border, so the outline stays free for keyboard focus.
+                className={`flex flex-col items-center rounded-[8px] border-2 px-0.5 py-[5px] text-center text-ink hover:bg-hover ${bar ? "md:items-start md:whitespace-nowrap md:px-2.5 md:py-2 md:text-left" : ""} ${
+                  checked ? "border-ink bg-hover forced-colors:border-[Highlight]" : "border-transparent forced-colors:border-[Canvas]"
                 }`}
               >
-                <SheetSample theme={themeId} className="h-[52px] w-11 [--row:7px]" />
+                <SheetSample theme={themeId} />
                 <span className={`mt-2 text-value font-semibold ${bar ? "md:text-button" : ""}`}>{sentence(name)}</span>
                 {bar ? <span className="hidden text-value text-soft md:block">{sheet}</span> : null}
               </button>
@@ -175,12 +176,12 @@ export function ThemeControl({
         aria-controls={pickerId}
         aria-label={hydrated ? `theme: ${name}` : "theme"}
         onClick={() => setOpen((o) => !o)}
-        className="button button-quiet px-2.5 md:pl-2"
+        className="button button-quiet min-h-[36px] px-2.5 focus-visible:-outline-offset-2 md:pl-2"
       >
-        <SheetSample className="h-[26px] w-[22px] [--row:4px]" />
+        <SheetSample small />
         {/* The server cannot know the name, so its place is held. A phone has
             the sheet alone. */}
-        <span className="hidden min-w-[2.5rem] text-left font-semibold md:inline">{hydrated ? sentence(name) : ""}</span>
+        <span className="hidden min-w-[2.5rem] whitespace-nowrap text-left font-semibold md:inline">{hydrated ? sentence(name) : ""}</span>
       </button>
       <ThemeRadios
         id={pickerId}
