@@ -498,14 +498,204 @@ export async function bandAndWedge(page) {
     return { across: box.left <= left && box.right >= right, wedge: getComputedStyle(band, "::before").display !== "none" };
   });
 }
+/** The lines of the open file in sight, in order, with where on the page each one's row begins. */
+export async function rowsInSight(page) {
+  return page.evaluate(() => {
+    const sheet = document.querySelector(".listing-text:not([data-waits]) .monaco-editor, .listing-scroll").getBoundingClientRect();
+    return [...document.querySelectorAll(".monaco-editor .line-numbers, [data-gutter-line]")]
+      .map((number) => ({ line: Number(number.textContent), top: number.getBoundingClientRect().top }))
+      .filter(({ top }) => top >= sheet.top - 1 && top + 20 <= sheet.bottom + 1)
+      .sort((a, b) => a.line - b.line);
+  });
+}
+/** What stands on a part of the screen, to be asked of its points. */
+async function pictured(page, clip) {
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluateHandle(async ([png, wide]) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (letter) => letter.charCodeAt(0))]));
+    const { width, height } = image;
+    const pen = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+    pen.drawImage(image, 0, 0);
+    const { data } = pen.getImageData(0, 0, width, height);
+    const colour = (x, y) => data.subarray(4 * (y * width + x), 4 * (y * width + x) + 3);
+    const scale = width / wide;
+    const probe = document.body.appendChild(document.createElement("i"));
+    const inks = ["--pen", "--hi-ink"].map((name) => {
+      probe.style.color = `var(${name})`;
+      return getComputedStyle(probe).color.match(/\d+/g).map(Number);
+    });
+    probe.remove();
+    const apart = ([r, g, b], [red, green, blue]) => Math.hypot(r - red, g - green, b - blue);
+    /** Whether all of a box is in the pen's ink, or in the one it has on the band. */
+    const isInk = (x, y, wide, high) => inks.some((ink) => {
+      for (let i = 0; i < wide; i++) for (let j = 0; j < high; j++) if (y + j < 0 || y + j >= height || apart(colour(x + i, y + j), ink) > 90) return false;
+      return true;
+    });
+    /** A row that begins at `top` of the picture: its commonest colour, and how far a point is from that. */
+    const row = (top) => {
+      const [from, to] = [Math.round(top * scale), Math.round((top + 20) * scale)];
+      const often = new Map();
+      for (let y = from; y < to; y++) for (let x = 0; x < width; x++) often.set(colour(x, y).join(), (often.get(colour(x, y).join()) ?? 0) + 1);
+      const ground = [...often].sort((a, b) => b[1] - a[1])[0][0];
+      const far = (x, y) => apart(colour(x, y), ground.split(",").map(Number));
+      return { from, to, ground, far };
+    };
+    return { width, scale, row, isInk };
+  }, [png, clip.width]);
+}
+/** The run that is drawn beside the code, read off the screen: the lines of the steps' marks from left to right, the
+ *  lines with a ring, which is round the newest value, and those whose ground no other line has, which is the band. */
+export async function seenOfRun(page) {
+  const rows = await rowsInSight(page);
+  const clip = await page.locator(".listing-drawing").first().boundingBox();
+  const picture = await pictured(page, clip);
+  return picture.evaluate(({ width, scale, row, isInk }, rows) => {
+    const read = rows.map(({ line, top }) => ({ line, ...row(top) }));
+    const [dot, high, flat] = [3, 2, 6].map((n) => Math.round(n * scale));
+    const marks = [], ringed = [];
+    for (const { line, from, to } of read) {
+      const middle = Math.round((from + to) / 2);
+      for (let x = 0; x + flat < width; x++) {
+        if (isInk(x, middle - high / 2, dot, high) && !marks.some((mark) => mark.line === line && x - mark.x < 5 * scale)) marks.push({ line, x });
+        // A ring reaches over both edges of its row, and is level there.
+        const isLevel = (edge) => [-2, -1, 0, 1].some((y) => isInk(x, Math.round(edge + y * scale), flat, 1));
+        if (isLevel(from) && isLevel(to) && !ringed.includes(line)) ringed.push(line);
+      }
+    }
+    const grounds = read.map(({ ground }) => ground);
+    return {
+      marks: marks.sort((a, b) => a.x - b.x).map(({ line }) => line),
+      ringed,
+      band: read.filter(({ ground }) => grounds.filter((other) => other === ground).length === 1).map(({ line }) => line),
+    };
+  }, rows.map(({ line, top }) => ({ line, top: top - clip.y })));
+}
+/** How strongly the letters of a line stand out from its ground between two places across the page. */
+export async function strongest(page, line, from, to) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  const picture = await pictured(page, { x: from, y: top, width: to - from, height: 20 });
+  return picture.evaluate(({ width, row }) => {
+    const { from, to, far } = row(0);
+    let most = 0;
+    for (let y = from; y < to; y++) for (let x = 0; x < width; x++) most = Math.max(most, far(x, y));
+    return Math.round(most);
+  });
+}
+/** Where the code's column begins and ends across the page. */
+export async function codeColumn(page) {
+  return page.evaluate(() => {
+    const sheet = document.querySelector(".listing-body");
+    const { left, right } = sheet.getBoundingClientRect();
+    const drawing = document.querySelector(".listing-drawing").getBoundingClientRect();
+    return { from: left + parseFloat(getComputedStyle(sheet).paddingLeft), to: drawing.width ? drawing.left : right };
+  });
+}
+/** The newest value of each line that has one in sight, where there is no room for the drawing. */
+export async function latestValues(page) {
+  const rows = await rowsInSight(page);
+  const values = await page.locator(".listing-values > span").evaluateAll((all) => all.map((value) => [value.getBoundingClientRect().top, value.textContent]));
+  return rows.flatMap(({ line, top }) => values.filter(([at]) => Math.abs(at - top) < 2).map(([, text]) => [line, text]));
+}
+/** How far the number of the marked line stands clear of its hole and of the band's wedge, in pixels. */
+export async function roomBesideNumber(page) {
+  return page.evaluate(() => {
+    const band = document.querySelector(".listing-band");
+    const { left, top } = band.getBoundingClientRect();
+    const number = [...document.querySelectorAll(".monaco-editor .line-numbers, [data-gutter-line]")].find((n) => Math.abs(n.getBoundingClientRect().top - top) < 2);
+    const text = document.createRange();
+    text.selectNodeContents(number);
+    const wedge = getComputedStyle(band, "::before");
+    // A hole ends 15 px from the sheet's edge.
+    const ends = wedge.display === "none" ? 15 : parseFloat(wedge.left) + parseFloat(wedge.borderLeftWidth);
+    return Math.round(text.getBoundingClientRect().left - left - ends);
+  });
+}
+/** Pulls the sheet's own scrollbar, "down" or "across", by a part of its length from 0 to 1. False where there is none. */
+export async function pullBar(page, way, by) {
+  const bar = page.locator(`.listing-scrollbar${way === "across" ? "[data-across]" : ":not([data-across])"}`);
+  if (!(await bar.isVisible())) return false;
+  const [all, thumb] = [await bar.boundingBox(), await bar.locator("span").boundingBox()];
+  const [x, y] = [thumb.x + thumb.width / 2, thumb.y + thumb.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(way === "across" ? x + by * all.width : x, way === "across" ? y : y + by * all.height, { steps: 6 });
+  await page.mouse.up();
+  return true;
+}
+/** The scrollbars that lie over a line of code or cut its ground, whoever's they are. */
+export async function barsOverCode(page) {
+  const { to } = await codeColumn(page);
+  const foot = (await rowsInSight(page)).at(-1).top + 20;
+  return page.locator(".listing-body :is(.listing-scrollbar, .scrollbar)").evaluateAll((bars, [to, foot]) => bars.flatMap((bar) => {
+    const { left, top, width, height } = bar.getBoundingClientRect();
+    const isSeen = bar.checkVisibility({ opacityProperty: true }) && width > 0 && height > 0;
+    return isSeen && left < to && top < foot - 1 && width * height > 0 ? [bar.className] : [];
+  }), [to, foot]);
+}
+/** The open files' tabs that are in sight from end to end, by name. */
+export async function tabsInSight(page) {
+  return page.locator(".listing-file").evaluateAll((tabs) => tabs.filter((tab) => {
+    const { left, right, top, bottom } = tab.getBoundingClientRect();
+    // A fingertip's reach for one tab's cross goes a little over the next tab.
+    return [left + 8, right - 8].every((x) => tab.contains(document.elementFromPoint(x, (top + bottom) / 2)));
+  }).map((tab) => tab.textContent.trim()));
+}
 /** Turns the wheel over the drawing beside the code. */
 export async function wheelOverRun(page, by) {
   await page.locator(".listing-glass").hover();
   await page.mouse.wheel(0, by);
 }
+/** Whether the sheet has a timeline or a drawing beside its code. */
+export async function isRunDrawn(page) {
+  return (await page.getByRole("slider", named("replay step slider")).or(page.locator(".listing-drawing canvas")).filter({ visible: true }).count()) > 0;
+}
 /** What the timeline of the page, or of a frame, says of the step it is at, whatever part a phone shows. */
 export async function atStep(page) {
   return page.getByRole("slider", { ...named("replay step slider"), includeHidden: true }).getAttribute("aria-valuetext", { timeout: 1500 });
+}
+/** Presses the timeline or the drawing of a frame, some part of the way across it. */
+export async function pressRun(box, on, part) {
+  const { x, y, width, height } = await box.locator(on === "timeline" ? ".listing-timeline" : ".listing-drawing").first().boundingBox();
+  await box.page().mouse.click(x + part * width, y + height / 2);
+}
+/** Presses the hole of a line that is in sight, in a frame's plain copy of its program, and says which one. */
+export async function pressHole(box) {
+  const [line, x, y] = await box.evaluate((frame) => {
+    const sheet = frame.querySelector(".listing-body").getBoundingClientRect();
+    const hole = [...frame.querySelectorAll("[data-gutter-line]")].find((number) => number.getBoundingClientRect().top > sheet.top + 20);
+    const { left, top } = hole.getBoundingClientRect();
+    return [Number(hole.dataset.gutterLine), left + 10, top + 10];
+  });
+  await box.page().mouse.click(x, y);
+  return line;
+}
+/** The lines with a breakpoint in a frame, in its plain copy or in its editor. */
+export async function frameBreakpoints(box) {
+  return box.evaluate((frame) => {
+    const words = [...frame.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")).find((label) => /^breakpoints/.test(label ?? ""));
+    if (words) return [...words.split(":")[0].matchAll(/\d+/g)].map(Number);
+    const numbers = [...frame.querySelectorAll(".line-numbers")];
+    return [...frame.querySelectorAll(".breakpoint-glyph")].map((dot) => Number(numbers.find((n) => Math.abs(n.getBoundingClientRect().top - dot.getBoundingClientRect().top) < 9)?.textContent));
+  });
+}
+/** Opens the page again and presses on a line of the program's plain copy, at its hole or its end. The mouse
+ *  button stays down, and the editor comes 1.2 s later. */
+export async function pressCopy(page, source, line, on) {
+  let comes;
+  const isPressed = new Promise((done) => (comes = done));
+  await page.route(/\/monaco\.[^/]*\.js/, async (route) => {
+    await isPressed;
+    await route.continue();
+  });
+  await page.reload({ waitUntil: "commit" });
+  const number = page.locator(`[data-gutter-line="${line}"]`);
+  await awake(page.locator(".listing-gutter"));
+  // A shared program takes the place of the one the page comes with.
+  await page.waitForFunction(([line, text]) => document.querySelector(`[data-line="${line}"]`)?.textContent === text, [line, source.split("\n")[line - 1]]);
+  const { x, y } = await number.boundingBox();
+  await page.mouse.move(on === "hole" ? x + 10 : (await codeColumn(page)).to - 4, y + 10);
+  await page.mouse.down();
+  setTimeout(comes, 1200);
 }
 /** What the timeline says of a run the page came with, before it is used. */
 export async function drawnAtRest(box) {
