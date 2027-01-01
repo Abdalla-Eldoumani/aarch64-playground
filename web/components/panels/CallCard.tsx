@@ -81,7 +81,7 @@ function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, me
           aria-label={`what ${card.name} did`}
           tabIndex={isBeside ? 0 : undefined}
           className={`whitespace-pre-wrap break-words font-controls text-label text-ink ${
-            isBeside ? "w-[300px] max-w-[45%] flex-none overflow-y-auto border-l border-line pl-5 focus-visible:-outline-offset-2" : "mt-1.5 border-t border-line pt-1.5"
+            isBeside ? "w-[300px] max-w-[45%] flex-none overflow-y-auto border-l border-line pl-5" : "mt-1.5 border-t border-line pt-1.5"
           }`}
         >
           <div className="mb-[3px] flex flex-wrap items-baseline justify-between gap-x-3 text-soft">
