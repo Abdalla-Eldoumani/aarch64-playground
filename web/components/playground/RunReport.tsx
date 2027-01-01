@@ -69,7 +69,7 @@ export function RunReport({
               {formatSteps(stepCount)}
             </span>
           ) : (
-            <span>Nothing has run yet</span>
+            <span>{isRunning ? "Running" : "Nothing has run yet"}</span>
           )}
           {isHalted && !error && <span role="status">halted</span>}
         </p>
