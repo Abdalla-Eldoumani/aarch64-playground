@@ -547,18 +547,21 @@ export function Editor({
       applySemicolonsRef.current();
 
       // The plain copy of the text has stood here until now. What the reader did
-      // with it goes on in the editor: the scroll, the focus, the place they pressed.
-      if (sheetRef.current) {
-        const { topRef, takeOver } = sheetRef.current;
-        editor.setScrollTop(topRef.current ?? 0);
-        const { hadFocus, press } = takeOver();
-        if (hadFocus) {
-          editor.render(true);
-          const at = press && editor.getTargetAtClientPoint(press.x, press.y)?.position;
-          if (at) editor.setPosition(at);
-          editor.focus();
-        }
-      }
+      // with it goes on in the editor: the scroll, the focus, the place they pressed,
+      // and what they typed there.
+      sheetRef.current?.takeOver(({ hadFocus, press, typed }) => {
+        const lines = editor.getModel()?.getLineCount();
+        if (!lines) return;
+        editor.setScrollTop(sheetRef.current?.topRef.current ?? 0);
+        if (!hadFocus && typed.length === 0) return;
+        if (press && typed.length > 0) editor.revealLine(Math.min(lines, Math.ceil(press.y / ROW)), monaco.editor.ScrollType.Immediate);
+        editor.render(true);
+        const { left, top } = editor.getDomNode()!.getBoundingClientRect();
+        const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop())?.position;
+        if (at) editor.setPosition(at);
+        if (hadFocus) editor.focus();
+        for (const { id, payload } of typed) editor.trigger("keyboard", id, payload);
+      });
       applyFocusRequest();
     },
     [applyLint, applyFocusRequest, mount]
