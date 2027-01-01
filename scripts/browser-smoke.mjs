@@ -2,7 +2,7 @@
 // `next start`) running the real WebAssembly emulator: the playground loads
 // with a clean console, a program assembles, runs and prints, stepping
 // leaves the expected registers, checks opened from a share link report a
-// pass and a fail, and the stack tab's frames show the locals example's
+// pass and a fail, and the stack's frames show the locals example's
 // two ints at their offsets after its scanf.
 //
 //   node scripts/browser-smoke.mjs                   # http://localhost:3000
@@ -78,7 +78,7 @@ const browser = await chromium.launch({
   headless: true,
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
-// The wide layout: the right-hand tabs sit beside the editor.
+// The wide layout: the stack stands under the registers, beside the code.
 const context = await browser.newContext({
   viewport: { width: 1440, height: 900 },
   storageState: { cookies: [], origins: [{ origin: site.origin, localStorage: shown }] },
@@ -138,7 +138,7 @@ try {
 
   // Running to the end prints into the console.
   await page.getByRole("button", { name: "run", exact: true }).click();
-  await page.getByRole("tab", { name: /^console/ }).click();
+  await page.getByRole("tab", { name: /^console/i }).click();
   await page.getByText("smoke 49").waitFor();
   expect(true, "the run prints its output in the console");
   expect(await page.getByText("exit 0", { exact: true }).isVisible(), "the console shows exit 0");
@@ -179,7 +179,6 @@ try {
   // With its input the call is the next step again, and returns into main, at
   // ldr a_r, [fp, a_s].
   await step(1, 7);
-  await page.getByRole("tab", { name: /^stack/ }).click();
   await page.getByRole("group", { name: "frames or bytes" }).getByRole("button", { name: "frames" }).click();
   const mainFrame = page.getByRole("list", { name: "main's frame, high address first" });
   // The box at that offset, so a value elsewhere on the page cannot pass.
