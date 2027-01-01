@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent, type RefObject } from "react";
 import type { DrawnProgram } from "@/lib/playground/page-run";
 import type { DrawnRun } from "@/lib/run-drawing/positions";
 
@@ -80,8 +80,8 @@ interface RunDrawingProps extends Picture {
   onGoTo: (step: number) => void;
 }
 
-/** The run drawn beside its program. */
-export function RunDrawing({ lib, drawn, done, isMoving, width, height, page, topRef, scrolledRef, wheelRef, onGoTo }: RunDrawingProps) {
+/** The run drawn beside its program. Not painted again for a key that leaves it as it was. */
+export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving, width, height, page, topRef, scrolledRef, wheelRef, onGoTo }: RunDrawingProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // In a scroller the picture goes with the code by itself. It is as tall as three
   // sights of it, and painted further down once one of its ends comes near.
@@ -127,4 +127,4 @@ export function RunDrawing({ lib, drawn, done, isMoving, width, height, page, to
       <div ref={glass} className="listing-glass" {...acrossOf(goTo)} />
     </>
   );
-}
+});
