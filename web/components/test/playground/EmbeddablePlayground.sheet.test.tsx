@@ -22,6 +22,7 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
   return {
     ...real,
     loadEmulator: async () => {
+      await seen.loading;
       const emu = new wasm.Emulator();
       machines.push(emu);
       return new real.EmulatorInstance(emu);
@@ -30,21 +31,23 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
     loadMemoryMap: async () => normalizeMemoryMap(wasm.memoryMap()),
   };
 });
-const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[] }));
+const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[], loading: Promise.resolve(), tries: null as Promise<void> | null }));
 vi.mock("@/lib/emulator/use-emulator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/emulator/use-emulator")>();
-  return { ...real, useEmulator: (start?: boolean) => (seen.hub = real.useEmulator(start)) };
+  const useEmulator = (start?: boolean) => {
+    const emu = real.useEmulator(start);
+    const { tries } = seen;
+    const tryBuild: EmulatorState["tryBuild"] = (...text) => tries!.then(() => emu.tryBuild(...text));
+    return (seen.hub = tries ? { ...emu, tryBuild } : emu);
+  };
+  return { ...real, useEmulator };
 });
 /** Holds the tries of a text until the returned function is called. They answer in order, as a worker's do. */
 const holdTries = () => {
-  const emu = hub();
-  const { tryBuild } = emu;
   let answer = () => {};
-  const held = new Promise<void>((done) => (answer = done));
-  emu.tryBuild = async (...text) => {
-    await held;
-    return tryBuild(...text);
-  };
+  seen.tries = new Promise<void>((done) => (answer = done));
+  // The hub is wrapped as the page renders.
+  act(() => editor().onCursorChange({ line: 1, col: 2 }));
   return () => act(async () => answer());
 };
 const hub = () => seen.hub as EmulatorState;
@@ -155,6 +158,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   cleanup();
   for (const emu of machines.splice(0)) emu.free();
+  seen.tries = null;
   window.localStorage.clear();
 });
 
@@ -262,6 +266,58 @@ describe("a press on Assemble", () => {
     await act(() => new Promise<void>((done) => setTimeout(done, 400)));
     await stands(STEPS + 6, STEPS + 6);
     expect(hub().stdout).toBe("6 7 8 ");
+  });
+});
+
+describe("a press on Reset", () => {
+  const settled = () => act(() => new Promise<void>((done) => setTimeout(done, 400)));
+
+  it("drops the run that waits for the typed text", async () => {
+    await open(TWO, STEPS);
+    type(TWO.replace("w19, 7", "w19, 6"));
+    const answer = holdTries();
+    await press("run");
+    await press("reset");
+    await answer();
+    await settled();
+    await stands(0, STEPS + 6);
+    expect(hub().stdout).toBe("");
+  });
+
+  it("draws the run that is pressed while the program is built again", async () => {
+    await open(TWO, STEPS);
+    await press("step");
+    await stands(1, STEPS);
+    const answer = holdTries();
+    await press("reset");
+    await press("run");
+    await answer();
+    await stands(STEPS, STEPS);
+    expect(hub().stdout).toBe("7 8 ");
+  });
+
+  it("drops the assemble and run whose text is being tried", async () => {
+    await open(TWO, STEPS);
+    type(TWO.replace("w19, 7", "w19, 6"));
+    const answer = holdTries();
+    act(() => page.assembleAndRun());
+    await press("reset");
+    await answer();
+    await settled();
+    await stands(0, STEPS + 6);
+    expect(hub().stdout).toBe("");
+  });
+
+  it("drops the run that waits for the emulator in a lesson's frame", async () => {
+    let load = () => {};
+    seen.loading = new Promise<void>((done) => (load = done));
+    render(<EmbeddablePlayground chrome="embed" startSource={TWO} />);
+    await press("run");
+    await press("reset");
+    load();
+    await settled();
+    await stands(0, STEPS);
+    expect(hub().stdout).toBe("");
   });
 });
 
