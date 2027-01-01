@@ -130,10 +130,10 @@ export default (check) => {
       await holds(() => page.locator(".xterm textarea:focus").count(), "the terminal has the keyboard");
       await page.keyboard.type(key);
       await holds(() => where.enabled(page, "run"), `it stops after ${key}`);
-      await where.view(page, "stack");
+      await where.view(page, "watches");
       await where.press(page, "run");
       await holds(() => where.waiting(page), "it waits for the next key");
-      await is(() => where.inFront(page), "stack", "the view in front");
+      await is(() => where.inFront(page), "watches", "the view in front");
     }
     await where.view(page, "registers");
     await is(() => where.register(page, "x19"), 3n, "the keys it read");
@@ -147,11 +147,11 @@ export default (check) => {
     page.setDefaultTimeout(15_000);
     await where.press(page, "run");
     await has(() => where.inFront(page), "term", "the view that run brings");
-    await where.view(page, "stack");
+    await where.view(page, "watches");
     await holds(() => where.waiting(page), "it waits for a key");
     // Longer than the page takes to bring another view.
     await page.waitForTimeout(500);
-    await is(() => where.inFront(page), "stack", "the view in front");
+    await is(() => where.inFront(page), "watches", "the view in front");
     await where.view(page, "terminal");
     await holds(() => page.locator(".xterm textarea:focus").count(), "the terminal has the keyboard");
     await page.keyboard.type("hey");
@@ -166,7 +166,7 @@ export default (check) => {
     // Without their spaces: where the terminal's rows end is the terminal's to say.
     const squeezed = (text) => text.replace(/\s/g, "");
     await has(async () => squeezed(await where.shellText(page)), squeezed(`stopped at the editor's breakpoint on line ${lineOf(LATE, "bl      raw")}. go on with gdb c`), "the words for it");
-    await where.view(page, "stack");
+    await where.view(page, "watches");
     await where.press(page, "run");
     await holds(() => where.waiting(page), "it waits for a key");
     await has(() => where.inFront(page), "term", "the view in front");
@@ -201,8 +201,8 @@ export default (check) => {
     await where.insert(page, MENU);
     await where.press(page, "run");
     await has(() => where.inFront(page), "term", "the view that run brings");
-    await where.view(page, "stack");
-    await holds(async () => isLate && where.waiting(page), "it waits for a key behind the stack");
+    await where.view(page, "watches");
+    await holds(async () => isLate && where.waiting(page), "it waits for a key behind the watches");
     await where.view(page, "terminal");
     const rows = Array.from({ length: 30 }, (_, n) => `${String(n + 1).padStart(2, "0")} ${"=".repeat(70)}|`);
     await is(async () => (await where.shellText(page)).split("\n").map((row) => row.trimEnd()).slice(0, 30), rows, "its thirty rows");
@@ -278,8 +278,8 @@ export default (check) => {
     await where.insert(page, MUCH);
     await where.press(page, "run");
     await has(() => where.inFront(page), "term", "the view that run brings");
-    await where.view(page, "stack");
-    await holds(async () => isLate && (await where.steps(page)) > 4000 && (await where.enabled(page, "run")), "it has ended behind the stack");
+    await where.view(page, "watches");
+    await holds(async () => isLate && (await where.steps(page)) > 4000 && (await where.enabled(page, "run")), "it has ended behind the watches");
     await where.view(page, "terminal");
     await has(() => where.shellText(page), /line 700 of a program that prints much\s+\[exit 0\]\s+\$\s*$/, "the last rows");
   });
