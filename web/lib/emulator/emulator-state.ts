@@ -218,8 +218,10 @@ export interface EmulatorState {
   isUnsaid: boolean;
   /** Say why a text the student asked for does not build. The machine keeps what it has. */
   showRefusal: (refusal: AssembleResultPayload, workspace: Workspace) => void;
-  /** An assemble is on its way, whoever asked for it. Known at once. */
-  isBuilding: () => boolean;
+  /** The page does not show yet what the machine came to: an assemble is on its
+   *  way, whoever asked for it, or a run began or ended, or a seek landed, since
+   *  the last render. */
+  isAhead: () => boolean;
   /** Assemble for the terminal toolchain: same machine bookkeeping, but
    *  the precise verdict comes back directly and the editor's error
    *  markers stay untouched. */
@@ -338,13 +340,14 @@ export interface EmulatorState {
    *  steps, the stretch around the machine's step `around`. A word instead says
    *  why there is none. */
   record: (around?: number) => Promise<Uint32Array | Missed>;
-  /** Put the machine at `step` of this run, forward or back, its own steps
-   *  counted as `stepCount` does (recording.ts's `ranAt`). It ends a run that is
-   *  on, and what the student does meanwhile waits for it (seek-turns.ts).
-   *  Resolves to the step it stands at, short of `step` where the run ends or
-   *  waits for input, or to a word for why it stayed where it was. Where it is
-   *  a step that the student takes, input starts nothing at a read it comes to. */
-  seek: (step: number, isStep?: boolean) => Promise<number | Missed>;
+  /** Put the machine at a step of this run, forward or back, its own steps
+   *  counted as `stepCount` does (recording.ts's `ranAt`). `to` is that step, or
+   *  the way to look it up where it is not known. It ends a run that is on, and
+   *  what the student does meanwhile waits for it (newest-press.ts). Resolves to
+   *  the step it stands at, short of `to` where the run ends or waits for input,
+   *  or to a word for why it stayed where it was. Where it is a step that the
+   *  student takes, input starts nothing at a read it comes to. */
+  seek: (to: number | (() => Promise<number | null>), isStep?: boolean) => Promise<number | Missed>;
   /** The instruction that a dot on this line of the editor's stops at. */
   resolveBreakpointAddr: (line: number) => number | null;
   /** Where the terminal keeps `gdb b`'s breakpoints for this machine; the
