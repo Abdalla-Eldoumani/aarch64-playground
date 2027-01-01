@@ -1,8 +1,8 @@
 "use client";
 
-import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { ROW } from "@/components/playground/PlainListing";
-import { RunDrawing, type Picture } from "@/components/playground/RunDrawing";
+import { Grip, RunDrawing, type Picture } from "@/components/playground/RunDrawing";
 import { StaticCodeView } from "@/components/playground/StaticCodeView";
 import { StepSlider } from "@/components/playground/StepSlider";
 import type { RunPicture } from "@/lib/content/run-pictures";
@@ -13,6 +13,7 @@ import { useTouchText } from "@/lib/hooks/use-touch-text";
 import { countLines, mainRow } from "@/lib/playground/file-map";
 import { movedRows } from "@/lib/playground/moved-rows";
 import type { PageRun, PageRunView } from "@/lib/playground/page-run";
+import { onceLifted } from "@/lib/playground/pointer-lift";
 import type { DrawnRun } from "@/lib/run-drawing/positions";
 
 /** A row to bring into view, where it is not, with the rows under it as far as
@@ -40,8 +41,9 @@ export interface SheetFrame {
   onCaret: (line: number | null) => void;
   /** Set by Monaco, to be given the wheel over the drawing. */
   wheelRef: RefObject<((event: WheelEvent) => void) | null>;
-  /** Called by Monaco once it can be written in, to take the plain copy's place. */
-  takeOver: () => Handover;
+  /** Called by Monaco once it can be written in, to take the plain copy's place.
+   *  It does as soon as no press is under way, and goes on from what it is told. */
+  takeOver: (goOn: (left: Handover) => void) => void;
   /** What a plain text has in its scroller, under its letters and over them.
    *  Monaco scrolls itself, and has them round it. */
   behind: ReactNode;
@@ -51,14 +53,46 @@ export interface SheetFrame {
 }
 
 /** How the reader left the plain copy. */
-export interface Handover {
+interface Handover {
   hadFocus: boolean;
-  /** Where on the screen they pressed it last. */
+  /** Where they pressed it last, from the corner of the whole text. */
   press: { x: number; y: number } | null;
+  /** What they typed there, which the copy cannot show, as Monaco's own commands. */
+  typed: EditorCommand[];
+}
+
+interface EditorCommand {
+  id: string;
+  payload?: { text: string };
+}
+
+/** The keys besides the letters that are kept for the editor while it loads. */
+const KEPT_KEYS: Record<string, EditorCommand> = {
+  Enter: { id: "type", payload: { text: "\n" } },
+  Backspace: { id: "deleteLeft" },
+  Delete: { id: "deleteRight" },
+  ArrowLeft: { id: "cursorLeft" },
+  ArrowRight: { id: "cursorRight" },
+  ArrowUp: { id: "cursorUp" },
+  ArrowDown: { id: "cursorDown" },
+  Home: { id: "cursorHome" },
+  End: { id: "cursorEnd" },
+};
+
+function commandOf({ key, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent): EditorCommand | null {
+  // AltGr types letters with both of them down.
+  const isPlain = ctrlKey === altKey && !metaKey;
+  if (isPlain && [...key].length === 1) return { id: "type", payload: { text: key } };
+  const kept = isPlain ? KEPT_KEYS[key] : undefined;
+  if (kept) return shiftKey && kept.id.startsWith("cursor") ? { id: `${kept.id}Select` } : kept;
+  return !altKey && key.toLowerCase() === "a" ? { id: "editor.action.selectAll" } : null;
 }
 
 interface SheetProps {
   run: PageRun;
+  /** The student goes to a step of the run, on the timeline or the drawing. Where
+   *  the run is not there yet, this is how to find the step once it is. */
+  onGoTo: (step: number | (() => number | null)) => void;
   /** What stands at the left of the top line: the program's files, or its name. */
   files: ReactNode;
   /** The row a line of the assembled program is on, 0 when its file is not the
@@ -91,6 +125,7 @@ interface SheetProps {
   picture?: RunPicture;
   /** The reader has touched the program, so Monaco may load. */
   isAwake?: boolean;
+  readOnly?: boolean;
   /** The editor. Without one the text is only read. */
   children?: (sheet: SheetFrame) => ReactNode;
 }
@@ -160,6 +195,7 @@ function lastValues({ lib, shown }: PageRunView, drawn: DrawnRun | null): RunPic
  */
 export function Sheet({
   run,
+  onGoTo,
   files,
   rowOf,
   codes,
@@ -176,6 +212,7 @@ export function Sheet({
   opensFor = null,
   picture,
   isAwake = true,
+  readOnly = false,
   children,
 }: SheetProps) {
   const view = useSyncExternalStore(run.subscribe, run.read, run.read);
@@ -231,9 +268,10 @@ export function Sheet({
   const toggleCodes = () => (keepsCodes ? store(showsCodes ? "0" : "1") : setOwn(!showsCodes));
 
   const isTouched = useTouchText();
-  const [hasMonaco, setHasMonaco] = useState(false);
-  const isPlain = !children || isTouched || !hasMonaco;
-  if (hasMonaco && (!children || isTouched)) setHasMonaco(false);
+  /** Set once Monaco has the copy's place: how it goes on from there, and whether the copy had the focus. */
+  const [monaco, setMonaco] = useState<{ goOn: (left: Handover) => void; hadFocus: boolean } | null>(null);
+  const isPlain = !children || isTouched || !monaco;
+  if (monaco && (!children || isTouched)) setMonaco(null);
 
   // The stylesheet says where the code starts and ends. On a narrow sheet it has
   // all of the width, and the drawing's box measures 0. The server's picture
@@ -292,8 +330,29 @@ export function Sheet({
   const last = useRef<HTMLDivElement>(null);
   const scrolledRef = useRef(() => {});
   const wheelRef = useRef<((event: WheelEvent) => void) | null>(null);
+  // Monaco is under the glass, not around it, so it is handed the wheel. Not by
+  // React, whose own wheel listeners cannot hold the page still.
+  const glassRef = useCallback((glass: HTMLDivElement | null) => {
+    const onWheel = (event: WheelEvent) => wheelRef.current?.(event);
+    glass?.addEventListener("wheel", onWheel, { passive: false });
+    return () => glass?.removeEventListener("wheel", onWheel);
+  }, []);
   const press = useRef<Handover["press"]>(null);
+  const keys = useRef<EditorCommand[]>([]);
   const still = useRef<HTMLDivElement>(null);
+  // They are for the text they were typed on.
+  useLayoutEffect(() => {
+    keys.current = [];
+  }, [source]);
+  const canType = children !== undefined && !readOnly && !isTouched;
+  const keep = (event: KeyboardEvent | ClipboardEvent, command: EditorCommand | null) => {
+    if (!command || !canType || event.defaultPrevented || (event.target as Element).closest("button")) return;
+    // Until a caret has been put somewhere, these keys scroll the text.
+    if (command.id.startsWith("cursor") && !press.current && keys.current.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    keys.current.push(command);
+  };
   const moveLayers = useCallback(() => {
     // In a plain text they are in what scrolls.
     const moved = isPlain ? 0 : (topRef.current ?? 0);
@@ -310,11 +369,13 @@ export function Sheet({
   );
   // After each render: a layer that has just come in was not there when the text was scrolled.
   useLayoutEffect(moveLayers);
-  const takeOver = useCallback((): Handover => {
-    setHasMonaco(true);
-    return { hadFocus: still.current?.contains(document.activeElement) ?? false, press: press.current };
+  const takeOver = useCallback((goOn: (left: Handover) => void) => {
+    onceLifted(() => setMonaco({ goOn, hadFocus: still.current?.contains(document.activeElement) ?? false }));
   }, []);
-  const goTo = useCallback((step: number) => void run.goTo(step), [run]);
+  // Only now is the copy gone, and a place on the sheet one of Monaco's.
+  useLayoutEffect(() => {
+    monaco?.goOn({ hadFocus: monaco.hadFocus, press: press.current, typed: keys.current.splice(0) });
+  }, [monaco]);
   const [caret, onCaret] = useState<number | null>(null);
   // Not away from the caret, when the keys of a phone come up.
   useLayoutEffect(() => {
@@ -327,6 +388,15 @@ export function Sheet({
     [drawn, width, view, atRest],
   );
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
+  /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
+  const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
+    const { lib, run: trace, shown } = run.read();
+    if (!lib || !trace) return null;
+    const of = drawn ?? lib.drawnRun(trace);
+    if (on === "timeline") return lib.timelineOf(of, Math.floor(strip.current?.getBoundingClientRect().width ?? 0)).doneAt(x);
+    return lib.doneAt(of, lib.placeOf(of, box.current?.offsetWidth ?? 0, lib.newest(of, shown)), x);
+  };
+  const goTo = (on: "drawing" | "timeline", x: number) => onGoTo(stepUnder(on, x) ?? (() => stepUnder(on, x)));
   const under = (
     <>
       <div ref={ruling} className="ruled listing-ruling" aria-hidden="true" />
@@ -347,9 +417,10 @@ export function Sheet({
       </div>
       <div ref={box} className="listing-drawing">
         {drawn && width > 0 && (
-          <RunDrawing {...pictured} width={width} height={size.height} page={isPlain ? count * ROW : 0} topRef={topRef} scrolledRef={scrolledRef} wheelRef={wheelRef} onGoTo={goTo} />
+          <RunDrawing {...pictured} width={width} height={size.height} page={isPlain ? count * ROW : 0} topRef={topRef} scrolledRef={scrolledRef} />
         )}
         {atRest && <div dangerouslySetInnerHTML={{ __html: atRest.drawing }} />}
+        {(drawn || atRest) && <Grip ref={glassRef} className="listing-glass" onMove={(x) => goTo("drawing", x)} />}
       </div>
       {values.length > 0 && (
         <div ref={last} className="listing-rows listing-values" aria-hidden="true">
@@ -366,7 +437,16 @@ export function Sheet({
   );
   const frame: SheetFrame = { lit, goal, left, right, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, opensAt };
   const copy = (
-    <div ref={still} className="contents" onPointerDownCapture={(event: PointerEvent) => void (press.current = { x: event.clientX, y: event.clientY })}>
+    <div
+      ref={still}
+      className="contents"
+      onPointerDownCapture={(event: PointerEvent) => {
+        const { left, top } = body.current!.getBoundingClientRect();
+        press.current = { x: event.clientX - left, y: event.clientY - top + (topRef.current ?? 0) };
+      }}
+      onKeyDown={(event) => keep(event, commandOf(event))}
+      onPaste={(event) => keep(event, { id: "paste", payload: { text: event.clipboardData.getData("text/plain") } })}
+    >
       <StaticCodeView
         value={source}
         currentLine={lit}
@@ -389,8 +469,15 @@ export function Sheet({
               </button>
             )}
             <div ref={strip} className="listing-timeline">
-              {drawn && words && size.strip > 0 && <StepSlider {...pictured} {...words} drawn={drawn} width={size.strip} onGoTo={goTo} />}
+              {drawn && words && size.strip > 0 && <StepSlider {...pictured} {...words} drawn={drawn} width={size.strip} onGoTo={onGoTo} />}
               {atRest && <div className="listing-strip" aria-hidden="true" dangerouslySetInnerHTML={{ __html: atRest.timeline }} />}
+              {(drawn || atRest) && (
+                <Grip
+                  className="listing-grip"
+                  onPress={() => strip.current?.querySelector("input")?.focus({ preventScroll: true })}
+                  onMove={(x) => goTo("timeline", x)}
+                />
+              )}
             </div>
           </div>
         </div>
