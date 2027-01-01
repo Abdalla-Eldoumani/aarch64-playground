@@ -193,7 +193,7 @@ describe("the call card on the hub", () => {
     // and printf.
     await m.stepTo(9);
     const group = card()!;
-    const title = group.firstElementChild!.firstElementChild!;
+    const title = group.querySelector("p")!;
     const rows = [...group.querySelectorAll("li")];
     const outcome = group.lastElementChild!;
     expect([title, ...rows, outcome].map((node) => node.textContent)).toEqual([
