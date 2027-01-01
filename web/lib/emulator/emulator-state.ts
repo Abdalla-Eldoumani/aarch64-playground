@@ -90,8 +90,15 @@ export interface AssembledProgram {
   workspace: ProgramFiles;
   /** Built by the terminal, whose files are not the editor's. */
   forTool: boolean;
-  /** Built while the student typed, and nothing was said of it yet (`tellBuild`). */
-  isUnsaid?: boolean;
+}
+
+/** One thing the program was given to read. */
+export interface InputPart {
+  text: string;
+  /** Typed at a prompt, so the machine echoes it as a read takes it. */
+  isTyped?: boolean;
+  /** The end of the input. */
+  isEnd?: boolean;
 }
 
 export interface EmulatorState {
@@ -134,6 +141,9 @@ export interface EmulatorState {
    *  card's cause. Null for any other error. */
   errorCard: ReturnCard | null;
   assemblyErrors: AssemblyError[];
+  /** The files their lines count in, where that is not the program in the
+   *  machine: a text that did not build, which left the machine as it was. */
+  errorsIn: Workspace | null;
   breakpoints: Set<number>;
   /** Breakpoint lines the last assemble dropped because no instruction runs
    *  at or after them, else empty. Each drop gives a new array, so the shell
@@ -204,6 +214,13 @@ export interface EmulatorState {
    *  act on the program calls. */
   assembleTyped: (source: string, args: string[], workspace: Workspace) => Promise<boolean>;
   tellBuild: () => void;
+  /** True until then. Nobody asked for what the machine does meanwhile, so it
+   *  takes no focus, opens no pane and scrolls nothing. */
+  isUnsaid: boolean;
+  /** Say why a text the student asked for does not build. The machine keeps what it has. */
+  showRefusal: (refusal: AssembleResultPayload, workspace: Workspace) => void;
+  /** An assemble is on its way, whoever asked for it. Known at once. */
+  isBuilding: () => boolean;
   /** Assemble for the terminal toolchain: same machine bookkeeping, but
    *  the precise verdict comes back directly and the editor's error
    *  markers stay untouched. */
@@ -273,6 +290,8 @@ export interface EmulatorState {
    *  100 KiB): the machine drops input once a read consumes it, and a bug
    *  report needs what the program was given. */
   stdinGiven: () => string;
+  /** The same piece by piece, to give it again. */
+  inputParts: () => InputPart[];
   /** Go on with a run whose read has its input: whoever answers a waiting
    *  program asks for it. A step that reached a read waits for the next step
    *  instead, and input sent while a run is on needs no asking. */
@@ -323,8 +342,9 @@ export interface EmulatorState {
    *  counted as `stepCount` does (recording.ts's `ranAt`). It ends a run that is
    *  on, and what the student does meanwhile waits for it (seek-turns.ts).
    *  Resolves to the step it stands at, short of `step` where the run ends or
-   *  waits for input, or to a word for why it stayed where it was. */
-  seek: (step: number) => Promise<number | Missed>;
+   *  waits for input, or to a word for why it stayed where it was. Where it is
+   *  a step that the student takes, input starts nothing at a read it comes to. */
+  seek: (step: number, isStep?: boolean) => Promise<number | Missed>;
   /** The instruction that a dot on this line of the editor's stops at. */
   resolveBreakpointAddr: (line: number) => number | null;
   /** Where the terminal keeps `gdb b`'s breakpoints for this machine; the
