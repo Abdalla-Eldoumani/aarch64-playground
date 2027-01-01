@@ -48,6 +48,7 @@ const unmarked = (page) =>
       const box = el.getBoundingClientRect();
       const reach = parseFloat(s.outlineOffset) + 2;
       if (room(el) + parseFloat(s.outlineOffset) < 0) wrong.push(`${name} has the outline through its letters`);
+      const shows = { across: true, down: true };
       for (let up = el.parentElement; up; up = up.parentElement) {
         const clips = up === document.documentElement ? null : getComputedStyle(up);
         if (clips && clips.overflowX === "visible" && clips.overflowY === "visible") continue;
@@ -56,7 +57,8 @@ const unmarked = (page) =>
         const [right, bottom] = clips ? [left + up.clientWidth, top + up.clientHeight] : [r.right, r.bottom];
         // What is wider or taller than the box it scrolls in cannot show both ends at once.
         const slides = (overflow) => !clips || /auto|scroll/.test(overflow);
-        const fits = { across: !slides(clips?.overflowX) || box.width < right - left, down: !slides(clips?.overflowY) || box.height < bottom - top };
+        // Nor in the boxes round that one, which clip its corners.
+        const fits = { across: (shows.across &&= !slides(clips?.overflowX) || box.width < right - left), down: (shows.down &&= !slides(clips?.overflowY) || box.height < bottom - top) };
         const cut = [["left", left - box.left], ["top", top - box.top], ["right", box.right - right], ["bottom", box.bottom - bottom]].filter(([side, over]) => over + reach > 0.5 && (/left|right/.test(side) ? fits.across : fits.down));
         if (cut.length) wrong.push(`${name} is cut on the ${cut.map(([side]) => side).join(" and ")}`);
         if (cut.length || (clips && clips.position === "fixed")) break;
