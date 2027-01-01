@@ -734,7 +734,19 @@ describe("EmbeddablePlayground", () => {
     // were queued, and both seeds would then land: the input arrives twice.
     const hub: Hub = makeHub({ instructions: [] });
     let finish: (ok: boolean) => void = () => {};
-    hub.assemble = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    hub.assemble = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = (ok) => {
+            hub.instructions = [{ address: 0x400000, hex: "0x00000000", text: "mov" }];
+            resolve(ok);
+          };
+        }),
+    );
+    hub.run = vi.fn(async () => {
+      hub.isRunning = true;
+      return null;
+    });
     useEmulatorMock.mockReturnValue(hub);
     const { container } = render(
       <EmbeddablePlayground chrome="embed" startSource="mov x0, #1" startStdin={"5\n"} />,
