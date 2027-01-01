@@ -268,11 +268,20 @@ describe("ResizableLayout", () => {
     expect(setLayoutCalls).toEqual([]);
   });
 
+  it("gives the terminal more of the height than the other tabs", () => {
+    const { rerender } = renderLayout();
+    opened.length = 0;
+    rerender(desk("lg", { terminal: "open" }));
+    expect(opened).toContainEqual(["panel-tabs", "40%"]);
+    rerender(desk("lg"));
+    expect(opened).toContainEqual(["panel-tabs", 206]);
+  });
+
   it("gives the tabs most of the height while a program has the terminal's screen", () => {
     const { rerender } = renderLayout();
     drag("panel-tabs", { "panel-editor": 75, "panel-tabs": 25 });
     opened.length = 0;
-    rerender(desk("lg", { isScreenTaken: true }));
+    rerender(desk("lg", { terminal: "taken" }));
     expect(opened).toContainEqual(["panel-tabs", "60%"]);
     drag("panel-tabs", { "panel-editor": 30, "panel-tabs": 70 });
     setLayoutCalls.length = 0;
@@ -399,16 +408,18 @@ describe("ResizableLayout", () => {
     ]);
   });
 
-  it("inks every seam under the pointer, in a drag and with the focus", () => {
+  it("inks every seam under the pointer and in a drag", () => {
     renderLayout();
     const seams = Array.from(document.querySelectorAll('[role="separator"]'));
     expect(seams.length).toBe(3);
     for (const seam of seams) {
       const cls = seam.getAttribute("class") ?? "";
-      for (const state of [/hover:(?:bg|border)-/, /data-\[separator=active\]:(?:bg|border)-ink/, /data-\[separator=focus\]:(?:bg|border)-ink/]) {
+      for (const state of [/hover:(?:bg|border)-/, /data-\[separator=active\]:(?:bg|border)-ink/]) {
         expect(cls).toMatch(state);
       }
-      // The focus mark is the stylesheet's outline, which the seam leaves alone.
+      // The focus mark is the stylesheet's outline, drawn inside, since a sheet
+      // and the window's edge cut what lies outside.
+      expect(cls).toContain("focus-visible:-outline-offset-2");
       expect(cls).not.toMatch(/outline-none|ring|shadow/);
     }
   });
