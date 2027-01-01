@@ -568,6 +568,8 @@ body:has(> .playground-shell) {
   --drawn: 0px;
   --code: calc(100cqw - var(--left));
   --letters: 14px;
+  --number: 12.5px;
+  --beside: 12px;
   --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
   --hole-top: color-mix(in srgb, var(--ink) 50%, var(--desk));
   --hole-lit: color-mix(in srgb, var(--hi-ink) 55%, transparent);
@@ -584,12 +586,8 @@ body:has(> .playground-shell) {
       --letters: 12.8px;
       /* The number stands where the wedge would. */
       --wedge: none;
-    }
-    .listing-gutter {
-      font-size: 12px;
-    }
-    .listing-gutter > span {
-      padding-right: 7px;
+      --number: 12px;
+      --beside: 7px;
     }
   }
 }
@@ -836,6 +834,7 @@ body:has(> .playground-shell) {
     inset: auto;
     flex: 1;
     width: auto;
+    margin-right: 10px;
     align-self: stretch;
   }
 }
@@ -864,6 +863,7 @@ body:has(> .playground-shell) {
     inset: auto;
     flex: 1;
     width: auto;
+    margin-right: 10px;
     align-self: stretch;
   }
 }
@@ -907,7 +907,7 @@ body:has(> .playground-shell) {
   display: block;
   width: var(--gutter);
   color: var(--print);
-  font: 400 12.5px/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
+  font: 400 var(--number)/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
   text-align: right;
   vertical-align: top;
   touch-action: manipulation;
@@ -916,7 +916,7 @@ body:has(> .playground-shell) {
   position: relative;
   display: block;
   height: var(--row);
-  padding-right: 12px;
+  padding-right: var(--beside);
 }
 .listing-gutter > span::before {
   position: absolute;
