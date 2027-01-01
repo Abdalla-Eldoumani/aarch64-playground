@@ -40,7 +40,6 @@ vi.mock("@/components/playground/ExampleLoader", () => ({ ExampleLoader: () => n
 vi.mock("@/components/playground/lazy-panels", () => ({
   InstructionView: () => null,
   InterfaceWalkthrough: () => null,
-  ReplayScrubber: () => null,
   TutorialRunner: () => null,
 }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), show: vi.fn(), info: vi.fn() }));
