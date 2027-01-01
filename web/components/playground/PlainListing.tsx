@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { drawnAs, KIND_CLASS, tokenizeLine, tokenizeLines } from "@/lib/asm/highlight-arm64";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
-import type { SheetFrame } from "@/components/playground/Sheet";
+import type { Goal, SheetFrame } from "@/components/playground/Sheet";
 
 /** A row's height, `--row` in globals.css. */
 export const ROW = 20;
@@ -31,6 +31,13 @@ export interface PlainListingProps {
   boxRef: RefObject<HTMLDivElement | null>;
   /** The field over the letters, for a text that can be typed in. */
   children?: ReactNode;
+}
+
+/** What a text brings into view: what its sheet asks for, and without one the
+ *  current line while that is followed. */
+export function useGoal(sheet: SheetFrame | undefined, currentLine: number | null, isFollowed: boolean): Goal | null {
+  const own = useMemo(() => (currentLine === null || !isFollowed ? null : { row: currentLine, foot: currentLine }), [currentLine, isFollowed]);
+  return sheet ? sheet.goal : own;
 }
 
 /** The block comment still open after these lines, as tokenizeLine says it. Only a
@@ -90,10 +97,11 @@ export function PlainListing({
   boxRef,
   children,
 }: PlainListingProps) {
-  const goal = sheet ? sheet.goal : currentLine;
+  const goal = useGoal(sheet, currentLine, followCurrentLine);
   const lines = useMemo(() => value.split("\n"), [value]);
   const columns = useMemo(() => widest(lines), [lines]);
-  const [top, setTop] = useState(0);
+  const opensAt = sheet?.opensAt ?? null;
+  const [top, setTop] = useState(Math.max(0, (opensAt ?? 0) + OVERSCAN - WINDOW_ROWS));
   const first = Math.min(top, Math.max(0, lines.length - WINDOW_ROWS));
   const numbers = Array.from({ length: Math.min(WINDOW_ROWS, lines.length - first) }, (_, i) => first + i + 1);
   const wrong = new Set(assemblyErrors.map((error) => error.line));
@@ -108,16 +116,16 @@ export function PlainListing({
     [onScroll],
   );
 
-  // It opens where the text before it stood. One that the server opened at its
-  // foot is turned the usual way up here, in the same place.
+  // It opens where the text before it stood. One that the server moved up is
+  // scrolled to the same place here.
   const topRef = sheet?.topRef;
   useLayoutEffect(() => {
     const box = boxRef.current;
     if (!box) return;
-    const up = box.scrollTop;
-    const atFoot = box.dataset.foot !== undefined;
+    const top =
+      topRef?.current ??
+      (box.dataset.foot === undefined ? box.scrollTop : box.getBoundingClientRect().top - box.firstElementChild!.getBoundingClientRect().top);
     delete box.dataset.foot;
-    const top = topRef?.current ?? (atFoot ? box.scrollHeight - box.clientHeight + up : up);
     if (box.scrollTop !== top) box.scrollTop = top;
     scrolled(box.scrollTop);
   }, [boxRef, topRef, scrolled]);
@@ -127,11 +135,11 @@ export function PlainListing({
   // scrollIntoView scrolls the page as well.
   useEffect(() => {
     const box = boxRef.current;
-    if (!box || goal == null || !followCurrentLine) return;
-    const at = (goal - 1) * ROW;
-    if (at < box.scrollTop) box.scrollTop = at;
-    else if (at + ROW > box.scrollTop + box.clientHeight) box.scrollTop = at + ROW - box.clientHeight;
-  }, [boxRef, goal, followCurrentLine]);
+    if (!box || !goal) return;
+    const at = (goal.row - 1) * ROW;
+    if (at >= box.scrollTop && at + ROW <= box.scrollTop + box.clientHeight) return;
+    box.scrollTop = Math.min(at, Math.max(box.scrollTop, goal.foot * ROW - box.clientHeight));
+  }, [boxRef, goal]);
 
   // The numbers are one control, as tall as the program: a button per 20px line
   // was a target a fingertip could not hit reliably.
@@ -158,10 +166,13 @@ export function PlainListing({
     <div
       ref={boxRef}
       className="inner-scroll listing-scroll"
-      data-foot={sheet?.startsAtFoot ? "" : undefined}
+      data-foot={opensAt ?? undefined}
       onScroll={(event) => scrolled(event.currentTarget.scrollTop)}
     >
-      <div className="listing-page" style={{ height: lines.length * ROW }}>
+      <div
+        className="listing-page"
+        style={{ height: lines.length * ROW, "--foot": `${(opensAt ?? 0) * ROW}px` } as CSSProperties}
+      >
         {sheet?.behind}
         <button
           type="button"
