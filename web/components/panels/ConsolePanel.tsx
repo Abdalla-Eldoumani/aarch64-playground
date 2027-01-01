@@ -257,7 +257,8 @@ export function ConsolePanel({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="inner-scroll min-w-0 flex-1 overflow-auto whitespace-pre-wrap font-mono text-code leading-[21px] focus-visible:-outline-offset-2"
+          // `relative` keeps the card's unseen words inside this box.
+          className="inner-scroll relative min-w-0 flex-1 overflow-auto whitespace-pre-wrap font-mono text-code leading-[21px] focus-visible:-outline-offset-2"
         >
           {shownStdout && <span>{shownStdout}</span>}
           {terminalOwnedFrom != null && (
