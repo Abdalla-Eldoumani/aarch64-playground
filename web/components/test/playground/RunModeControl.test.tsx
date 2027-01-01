@@ -1,4 +1,4 @@
-// The run-mode control's contract: two lowercase segments, the chosen one
+// The run-mode control's contract: two segments, the chosen one
 // marked pressed, every cell a focusable button, and the whole group disabled
 // while a terminal session is running.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,13 +11,13 @@ afterEach(() => {
 });
 
 describe("RunModeControl", () => {
-  it("renders console and terminal as lowercase segments in one group", () => {
+  it("renders console and terminal as segments in one group", () => {
     render(<RunModeControl mode="console" onChange={vi.fn()} />);
     const group = screen.getByRole("group", { name: "run in" });
     const cells = group.querySelectorAll("button");
     expect(cells.length).toBe(2);
-    expect(cells[0].textContent).toBe("console");
-    expect(cells[1].textContent).toBe("terminal");
+    expect(cells[0].textContent).toBe("Console");
+    expect(cells[1].textContent).toBe("Terminal");
   });
 
   it("marks the chosen segment pressed and the other not", () => {
