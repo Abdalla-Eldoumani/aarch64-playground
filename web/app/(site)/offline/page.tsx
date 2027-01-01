@@ -30,7 +30,7 @@ export default function OfflinePage() {
           and fall back to a full load anyway, which the worker answers. */}
       <a
         href="/playground"
-        className="button button-main button-large mt-8"
+        className="btn btn-main btn-large mt-8"
       >
         Open the playground
       </a>

@@ -35,7 +35,7 @@ export function Hero({ picture }: { picture?: RunPicture }) {
       <div className="flex flex-wrap items-center gap-4">
         <Link
           href={PLAYGROUND_HREF}
-          className="button button-main button-large"
+          className="btn btn-main btn-large"
         >
           Open this example in the playground
         </Link>

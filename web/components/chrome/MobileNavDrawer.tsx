@@ -14,7 +14,7 @@ import { closeOnBackdropClick, useFocusTrap } from "@/lib/hooks/use-focus-trap";
 const ICON_BUTTON =
   "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-desk-hover focus-visible:-outline-offset-2";
 const HEADING = "mb-1.5 mt-4 text-button font-semibold text-soft";
-const ITEM = "button button-paper min-h-[44px] rounded-[7px] px-3.5 text-body font-semibold";
+const ITEM = "btn btn-paper min-h-[44px] rounded-[7px] px-3.5 text-body font-semibold";
 
 /**
  * The phone menu, one sheet under the bar, hidden at md and up where the wide

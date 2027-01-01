@@ -246,7 +246,7 @@ export function ConsolePanel({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="inner-scroll flex-1 min-h-0 overflow-auto px-2 py-1 font-mono whitespace-pre-wrap"
+        className="inner-scroll flex-1 min-h-0 overflow-auto px-2 py-1 font-mono whitespace-pre-wrap focus-visible:-outline-offset-2"
       >
         {shownStdout && <span>{shownStdout}</span>}
         {terminalOwnedFrom != null && (
@@ -331,7 +331,7 @@ export function ConsolePanel({
         <button
           type="submit"
           disabled={ownedByTerminal}
-          className="button button-paper"
+          className="btn btn-paper"
         >
           send
         </button>
@@ -339,7 +339,7 @@ export function ConsolePanel({
           <button
             type="button"
             onClick={endInput}
-            className="button button-paper whitespace-nowrap"
+            className="btn btn-paper whitespace-nowrap"
           >
             end input
           </button>

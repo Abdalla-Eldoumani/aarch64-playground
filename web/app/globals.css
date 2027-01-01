@@ -135,12 +135,14 @@ body {
   }
 
   /* A button on the desk. */
-  .button {
+  .btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
     min-height: 38px;
+    /* In a full row its words keep their room, and the words beside it wrap. */
+    flex-shrink: 0;
     padding: 0 12px;
     border: 1px solid var(--edge);
     border-radius: var(--radius-action);
@@ -149,72 +151,72 @@ body {
     font: 600 14.5px/20px var(--font-controls), system-ui, sans-serif;
     box-shadow: var(--thick);
   }
-  .button:hover {
+  .btn:hover {
     border-color: var(--ink);
     background: var(--hover);
   }
-  .button:active {
+  .btn:active {
     transform: translateY(1px);
     box-shadow: none;
   }
   /* The display above would win over the attribute. */
-  .button[hidden] {
+  .btn[hidden] {
     display: none;
   }
   /* The one thing to press here: the marker says so. */
-  .button-main {
+  .btn-main {
     padding: 0 16px;
     border-color: var(--hi-edge);
     background: var(--hi);
     color: var(--hi-ink);
   }
-  .button-main:hover {
+  .btn-main:hover {
     border-color: var(--hi-edge);
     background: var(--hi-hover);
   }
-  .button-large {
+  .btn-large {
     min-height: 48px;
     padding: 0 24px;
     border-radius: var(--radius-card);
     font-size: 17px;
     box-shadow: var(--thick-large);
   }
-  .button-large:active {
+  .btn-large:active {
     transform: translateY(2px);
   }
   /* In a row of tools, and on paper, where nothing has a thickness. */
-  .button-quiet,
-  .button-paper,
-  .button-filled {
+  .btn-quiet,
+  .btn-paper,
+  .btn-filled {
     min-height: 34px;
     border-radius: var(--radius-control);
     box-shadow: none;
   }
-  .button-quiet {
+  .btn-quiet {
     border-color: transparent;
     background: none;
     font-weight: 500;
   }
-  .button-quiet:hover {
+  .btn-quiet:hover {
     border-color: transparent;
     background: color-mix(in srgb, var(--ink) 9%, transparent);
   }
-  .button-paper {
+  .btn-paper {
     border-color: var(--line);
   }
-  .button-filled {
+  .btn-filled {
     border-color: var(--btn);
     background: var(--btn);
     color: var(--btn-ink);
   }
-  .button-filled:hover {
+  .btn-filled:hover {
     border-color: var(--btn-hover);
     background: var(--btn-hover);
   }
   /* Off is a shape, a dashed edge and no fill, and not only a colour. The edge
      stays the faint one of a button that is on; the words carry the state. */
-  .button:disabled,
-  .button[aria-disabled="true"] {
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
     transform: none;
     border: 1px dashed var(--edge);
     background: none;
@@ -229,8 +231,10 @@ body {
     color: var(--soft);
     font: 500 12px/1 var(--font-controls), system-ui, sans-serif;
   }
-  .button-main .keys::after,
-  .button-filled .keys::after {
+  /* The soft ink does not read on a fill, nor on the desk under the pointer. */
+  .btn-main .keys::after,
+  .btn-filled .keys::after,
+  .btn-quiet:hover .keys::after {
     color: inherit;
   }
 
@@ -274,6 +278,7 @@ body {
     border-radius: 0 5px 5px 0;
   }
   .segmented > button {
+    flex-shrink: 0;
     min-height: 27px;
     padding: 0 9px;
     color: var(--soft);
@@ -302,6 +307,7 @@ body {
   }
 
   .tab {
+    flex-shrink: 0;
     min-height: 32px;
     padding: 0 10px;
     border-radius: 4px;
@@ -360,13 +366,13 @@ body {
 /* 44px is the least a fingertip hits reliably. Out of the layer and doubled,
    so the smaller height a part takes under a mouse never reaches a finger. */
 @media (pointer: coarse) {
-  .button.button,
+  .btn.btn,
   .field.field,
   .segmented.segmented > button,
   .tab.tab {
     min-height: 44px;
   }
-  .button.button,
+  .btn.btn,
   .segmented.segmented > button,
   .tab.tab {
     min-width: 44px;
@@ -1345,8 +1351,8 @@ body:has(> .playground-shell) {
   border-radius: 4px;
 }
 
-/* Forced colors (Windows High Contrast): a ruling and the marker's fill are
-   taken away there. */
+/* Forced colors (Windows High Contrast): every fill is taken away there, the
+   marker's too, so what is chosen says so in the system's highlight. */
 @media (forced-colors: active) {
   :focus-visible {
     outline-color: Highlight;
@@ -1356,6 +1362,17 @@ body:has(> .playground-shell) {
   }
   .here::after {
     background: Highlight;
+    forced-color-adjust: none;
+  }
+  [role="tab"][aria-selected="true"],
+  .tab[aria-pressed="true"] {
+    border-block: 3px solid Highlight;
+    border-top-color: Canvas;
+  }
+  .segmented > button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: ButtonBorder;
     forced-color-adjust: none;
   }
 }

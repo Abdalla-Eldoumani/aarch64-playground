@@ -264,7 +264,7 @@ export function Select({
         onBlur={() => setFocused(false)}
         onClick={() => (open ? close() : openList())}
         onKeyDown={handleKeyDown}
-        className={`button w-full max-w-[14rem] justify-between shadow-none aria-disabled:pointer-events-none ${sizing}`}
+        className={`btn w-full max-w-[14rem] justify-between shadow-none aria-disabled:pointer-events-none ${sizing}`}
       >
         <span className="truncate">
           {triggerLabel ?? (selected ? selected.label : placeholder)}

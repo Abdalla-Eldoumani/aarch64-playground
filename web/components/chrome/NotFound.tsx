@@ -34,7 +34,7 @@ export function NotFound({
 
       <Link
         href={returnHref}
-        className="button button-main button-large"
+        className="btn btn-main btn-large"
       >
         {returnLabel}
       </Link>

@@ -22,17 +22,17 @@ describe("Button", () => {
 
   it("draws its disabled state off the cyan fill instead of fading it", () => {
     // Half-faded colour read as live. Off is a dashed edge with no fill, which
-    // the .button rule draws from the attribute (the browser pass checks the
+    // the .btn rule draws from the attribute (the browser pass checks the
     // paint), so no variant may say anything else about it.
     const css = readFileSync("app/globals.css", "utf8");
-    const off = css.match(/\.button:disabled,\s*\.button\[aria-disabled="true"\] \{([^}]*)\}/)?.[1] ?? "";
+    const off = css.match(/\.btn:disabled,\s*\.btn\[aria-disabled="true"\] \{([^}]*)\}/)?.[1] ?? "";
     expect(off).toContain("1px dashed var(--edge)");
     expect(off).toContain("background: none");
     expect(off).toContain("color: var(--soft)");
     for (const variant of ["primary", "secondary", "ghost", "paper", "filled"] as const) {
       render(<Button variant={variant} disabled>off</Button>);
       const cls = screen.getByRole("button", { name: "off" }).className;
-      expect(cls.split(" ")).toContain("button");
+      expect(cls.split(" ")).toContain("btn");
       expect(cls).not.toMatch(/opacity|disabled:/);
       cleanup();
     }

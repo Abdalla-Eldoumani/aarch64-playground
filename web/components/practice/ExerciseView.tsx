@@ -520,7 +520,7 @@ export function ExerciseView({
           />
           {/* The embed's own reset clears the MACHINE; nothing else puts the
               author's starter back once a saved answer reopens with it. */}
-          <button type="button" onClick={restoreStarter} className="button button-quiet">
+          <button type="button" onClick={restoreStarter} className="btn btn-quiet">
             Restore starter
           </button>
         </div>

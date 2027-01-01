@@ -163,14 +163,14 @@ export function TutorialRunner({
           <button
             type="button"
             onClick={loadSource}
-            className="button button-paper"
+            className="btn btn-paper"
           >
             load source
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="button button-quiet"
+            className="btn btn-quiet"
           >
             close
           </button>
@@ -211,7 +211,7 @@ export function TutorialRunner({
             type="button"
             onClick={() => setStep(stepIndex - 1)}
             disabled={stepIndex === 0}
-            className="button button-quiet"
+            className="btn btn-quiet"
           >
             back
           </button>
@@ -230,7 +230,7 @@ export function TutorialRunner({
             type="button"
             onClick={() => setStep(stepIndex + 1)}
             disabled={stepIndex === tutorial.steps.length - 1}
-            className="button button-main"
+            className="btn btn-main"
           >
             next
           </button>

@@ -229,7 +229,7 @@ export function ChecksPanel({ checks, onChange, workspace, workingFiles }: Check
           </button>
           <button
             type="button"
-            className="button button-filled"
+            className="btn btn-filled"
             onClick={() => void runAll()}
             disabled={busy !== null || checks.length === 0}
           >

@@ -177,7 +177,7 @@ export function ThemeControl({
         aria-controls={pickerId}
         aria-label={hydrated ? `theme: ${name}` : "theme"}
         onClick={() => setOpen((o) => !o)}
-        className="button button-quiet min-h-[36px] px-2.5 max-md:focus-visible:-outline-offset-2 md:pl-2"
+        className="btn btn-quiet min-h-[36px] px-2.5 max-md:focus-visible:-outline-offset-2 md:pl-2"
       >
         <SheetSample small />
         {/* The server cannot know the name, so its place is held. A phone has

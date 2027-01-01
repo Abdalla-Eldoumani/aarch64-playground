@@ -133,12 +133,14 @@ const STYLE_RULES: [string, RegExp][] = [
   ["capitals", /(?<![\w-])uppercase(?![\w-])/],
   ["letterspacing", /(?<![\w-])tracking-|letter-spacing|letterSpacing/],
   ["slanted words", /(?<![\w-])(?:not-)?italic(?![\w-])/],
-  ["faded words", /(?<![\w-])opacity-(?!0\b|100\b)[\d[]/],
-  ["a shadow of its own", /(?<![\w-])(?:drop-)?shadow-(?!lift\b|none\b)[\w[]|(?:box-shadow|boxShadow):(?!\s*(?:none|var\(--(?:lift|thick|thick-large)\)))|textShadow:/],
+  ["faded words", /(?<![\w-])opacity-(?!0\b|100\b)[\d[]|^\w*pacity: (?![01]$)/],
+  ["a shadow of its own", /(?<![\w-])(?:drop-)?shadow-(?!lift\b|none\b)[\w[]|drop-shadow(?![\w-])|(?:box-shadow|boxShadow):(?!\s*(?:none|var\(--(?:lift|thick|thick-large)\)))|textShadow:/],
   ["a focus mark of its own", /(?<![\w-])ring-[\w[]|(?<![\w-])outline-(?!offset-2\b)|(?<![\w-])focus(?:-visible|-within)?:(?:shadow|border|bg|ring|\[box-shadow)/],
   ["a gradient of its own", /gradient/],
   ["a colour of its own", new RegExp(`${COLOUR.source}|${TAILWIND_COLOUR.source}`)],
   ["a colour by its old name", new RegExp(`--(?:${oldNames})(?![\\w-])`)],
+  ["a field's edge in the faint colour", /^(?=[^]*(?<![\w-])field(?![\w-]))[^]*(?<![\w-])border-(?:edge|line|tear)(?![\w-])/],
+  ["words a style writes", /(?<![\w-])content-\[(?!''\]|attr\()/],
   ["a size of its own", /(?<![\w-])text-(?:\[(?!var\(|color:)[^\]]*(?:px|rem|em)|xs|sm|base|lg|xl|\dxl)(?![\w-])|\[font(?:-size)?:|(?<![\w-])\d+(?:\.\d+)?px\/|fontSize:(?! var\()|--type-/],
 ];
 
@@ -155,11 +157,12 @@ function namesAColour(property: string, value: string): boolean {
 /** What the site may not say to a reader in place of a word. */
 const TEXT_RULES: [string, RegExp][] = [
   ["a dot between words", /·/],
+  ["a bullet between words", /[•◦‣●○▪▫■□]/],
   ["an em dash", /—/],
   ["an arrow", /(?:^|\s)(?:->|<-)(?:\s|$)|[←→↑↓↔↗↘⇒▸▶►◂]/],
 ];
 
-const ENTITIES: Record<string, string> = { middot: "·", mdash: "—", larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔", rArr: "⇒", lt: "<", gt: ">" };
+const ENTITIES: Record<string, string> = { middot: "·", bull: "•", mdash: "—", larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔", rArr: "⇒", lt: "<", gt: ">" };
 /** An entity is the letter it stands for. */
 const spelled = (text: string) =>
   text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (whole: string, hex?: string, decimal?: string, name?: string) => {
@@ -228,7 +231,7 @@ function oldLookIn(file: string, source: string): string[] {
     }),
     // A style's value has been read as a string above; what is left is what its name makes of it.
     ...(styled ? styles : []).flatMap(([name, value]) => [
-      ...(/^(?:fontSize|boxShadow|textShadow)$/.test(name) ? breaks(`${name}: ${value}`, STYLE_RULES) : []),
+      ...(/^(?:fontSize|boxShadow|textShadow|\w*[oO]pacity)$/.test(name) ? breaks(`${name}: ${value}`, STYLE_RULES) : []),
       ...(/^(?:fontStyle|textTransform|letterSpacing)$/.test(name) ? [`another face: ${name}: ${value}`] : []),
       ...(namesAColour(name, value) ? [`a colour of its own: ${name}: ${value}`] : []),
     ]),
@@ -257,6 +260,12 @@ describe("the look comes from the tokens and the parts", () => {
     expect(say('<p className="text-[tomato] bg-white" />')).toEqual(["a colour of its own"]);
     expect(say('<p className="border-red-500" />')).toEqual(["a colour of its own"]);
     expect(say('<p className="italic opacity-50" />')).toEqual(["slanted words", "faded words"]);
+    expect(say("<p style={{ opacity: 0.5 }} />")).toEqual(["faded words"]);
+    expect(say("<p style={{ opacity: on ? 1 : 0 }} />")).toEqual([]);
+    expect(say('<p style={{ filter: "drop-shadow(0 2px 8px var(--ink))" }} />')).toEqual(["a shadow of its own"]);
+    expect(say('<input className="field border-edge" />')).toEqual(["a field's edge in the faint colour"]);
+    expect(say("<p className=\"before:content-['→']\" />")).toEqual(["words a style writes", "an arrow"]);
+    expect(say("<p>a &bull; b</p>")).toEqual(["a bullet between words"]);
     for (const own of ["outline-none", "outline-2", "ring-2", "focus-visible:border-pen", "focus:outline-none"]) {
       expect(say(`<p className="${own}" />`), own).toEqual(["a focus mark of its own"]);
     }
@@ -300,7 +309,40 @@ describe("the look comes from the tokens and the parts", () => {
     // A mask paints nothing: it ends the code where its column does.
     const outsideRuling = css.replace(/\.ruled \{[^}]*\}|mask: [^;]*;/g, "");
     expect(outsideRuling).not.toMatch(/gradient/);
-    expect(css).not.toMatch(/text-transform|letter-spacing|text-shadow/);
+    expect(css).not.toMatch(/text-transform|letter-spacing|text-shadow|drop-shadow/);
+  });
+
+  it("fades nothing in the stylesheet, and writes no word or arrow there", () => {
+    const css = stylesheet();
+    const values = (property: string) => [...css.matchAll(new RegExp(`(?<![\\w-])${property}:\\s*([^;}]+)`, "g"))].map(([, value]) => value.trim());
+    // The one that is faded is the drawing of a text that has changed since.
+    expect(values("opacity").filter((value) => !/^[01]$/.test(value))).toEqual(["0.3"]);
+    // A key's name comes from the button it is on.
+    expect(values("content").filter((value) => value !== '""')).toEqual(["attr(data-keys)"]);
+  });
+
+  // The coloured program lies under the box a phone types in, letter on letter:
+  // spaced in one of the two, they part.
+  it("spaces no letters in the touch editor", () => {
+    expect(OLD_LOOK.get("components/playground/TouchEditor.tsx")?.filter((line) => /letterspacing|letterSpacing/.test(line))).toEqual([]);
+  });
+
+  // Their widgets stand in the same page: a `.button` of ours once dressed the
+  // ones in the editor's find box.
+  it("takes no class name that the editor or the terminal uses, unless the rule is for the editor", () => {
+    const classesIn = (css: string) => [...css.replace(/url\([^)]*\)/g, "").matchAll(/\.(-?[_a-z][\w-]*)/gi)].map(([, name]) => name);
+    const theirs = new Set(
+      ["node_modules/monaco-editor/esm", "node_modules/@xterm/xterm"].flatMap((dir) =>
+        readdirSync(path.join(ROOT, dir), { recursive: true, encoding: "utf8" })
+          .filter((file) => file.endsWith(".css"))
+          .flatMap((file) => classesIn(readFileSync(path.join(ROOT, dir, file), "utf8"))),
+      ),
+    );
+    expect([...theirs]).toEqual(expect.arrayContaining(["button", "codicon", "xterm-viewport"]));
+    const selectors = [...stylesheet().matchAll(/([^{};]+)\{/g)].flatMap(([, rule]) => rule.split(/,(?![^(]*\))/)).map((selector) => selector.trim());
+    expect(selectors.length).toBeGreaterThan(100);
+    const forTheEditor = /^\.(?:monaco-editor|context-view\.monaco-component)(?![\w-])/;
+    expect(selectors.filter((selector) => !forTheEditor.test(selector)).filter((selector) => classesIn(selector).some((name) => theirs.has(name)))).toEqual([]);
   });
 
   it("writes no colour in the stylesheet, by number, by name or by its old name", () => {

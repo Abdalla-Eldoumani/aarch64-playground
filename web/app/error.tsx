@@ -93,13 +93,13 @@ export default function Error({
         <button
           type="button"
           onClick={reset}
-          className="button button-main"
+          className="btn btn-main"
         >
           try again
         </button>
         <Link
           href="/playground"
-          className="button"
+          className="btn"
         >
           return to playground
         </Link>
@@ -107,7 +107,7 @@ export default function Error({
           type="button"
           onClick={onCopy}
           disabled={report === null}
-          className="button"
+          className="btn"
         >
           {copyLabel}
         </button>

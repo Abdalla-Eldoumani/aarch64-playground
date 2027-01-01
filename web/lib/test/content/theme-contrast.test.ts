@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { THEMES } from "@/lib/theme/themes";
 import { THEME_TOKENS, themeCssBlocks, type Token } from "@/lib/theme/tokens";
 import { contrast, over } from "@/lib/test/content/helpers/contrast";
@@ -69,6 +70,35 @@ function onTints(t: Colours): Pair[] {
   );
 }
 
+const stylesheet = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
+
+/**
+ * The inks written on the desk while the pointer is on them, read from the
+ * components: what is inside a quiet button or a link of the site's bar, and
+ * what each of those turns to there.
+ */
+const ON_DESK_HOVER = (() => {
+  const grounds = /(?<![\w-])(?:btn-quiet|hover:bg-desk-hover)(?![\w-])|variant="ghost"/;
+  const inks = new Set<Token>(["ink"]);
+  // A key's name is soft at rest.
+  if (!/\.btn-quiet:hover \.keys::after/.test(stylesheet)) inks.add("soft");
+  const gather = (node: ts.Node): void => {
+    if (ts.isStringLiteralLike(node)) {
+      const named = (prefix: string) => [...node.text.matchAll(new RegExp(`(?<![\\w:-])${prefix}text-(${TEXT.join("|")})(?![\\w-])`, "g"))].map(([, ink]) => ink as Token);
+      const turned = named("(?:group-)?hover:");
+      for (const ink of turned.length > 0 ? turned : named("")) inks.add(ink);
+    }
+    ts.forEachChild(node, gather);
+  };
+  const visit = (node: ts.Node): void => {
+    const opens = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
+    if (opens && grounds.test(opens.getText())) gather(node);
+    else ts.forEachChild(node, visit);
+  };
+  for (const [file, source] of SOURCES) visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+  return [...inks];
+})();
+
 function shortfalls(pairs: Pair[], bar: number): string[] {
   return pairs
     .map(([name, fg, bg]) => [name, contrast(fg, bg)] as const)
@@ -113,7 +143,7 @@ for (const { id } of THEMES) {
         ...TEXT.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar"), on(t, ink, "hover")]),
         ...onTints(t),
         // The site's bar and the tools on the desk, under the pointer.
-        on(t, "ink", "desk-hover"),
+        ...ON_DESK_HOVER.map((ink) => on(t, ink, "desk-hover")),
       ];
       expect(shortfalls(pairs, textBar)).toEqual([]);
     });
@@ -166,6 +196,9 @@ for (const { id } of THEMES) {
       const edge = /hover:border-(?:\[var\(--([\w-]+)\)\]|([\w-]+))/.exec(converter);
       const name = meaning(edge?.[1] ?? edge?.[2] ?? "missing");
       pairs.push([`converter hover ${name}`, t[name as Token], t.paper]);
+      // A field's edge is what says it can be typed in.
+      const field = /\.field \{[^}]*border: [\d.]+px solid var\(--([\w-]+)\)/.exec(stylesheet)?.[1] ?? "missing";
+      pairs.push([`a field's edge, ${field}`, t[field as Token], t.paper], [`a field's edge, ${field}`, t[field as Token], t.desk]);
       expect(shortfalls(pairs, 3)).toEqual([]);
     });
   });
@@ -175,11 +208,10 @@ describe("placeholder text", () => {
   // Tailwind's preflight paints every placeholder a fixed grey that no theme
   // is measured against, so globals.css must override it with a token.
   it("takes a measured text token, by default and where a field sets its own", () => {
-    const css = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
     const rule =
-      /@layer base\s*\{\s*input::placeholder,\s*textarea::placeholder\s*\{\s*color:\s*var\(--([a-z-]+)\);/.exec(css);
+      /@layer base\s*\{\s*input::placeholder,\s*textarea::placeholder\s*\{\s*color:\s*var\(--([a-z-]+)\);/.exec(stylesheet);
     expect(rule?.[1]).toBe("soft");
-    expect(css.indexOf(rule?.[0] ?? "")).toBeGreaterThan(css.indexOf("@tailwind base"));
+    expect(stylesheet.indexOf(rule?.[0] ?? "")).toBeGreaterThan(stylesheet.indexOf("@tailwind base"));
 
     // `placeholder:text-soft`, or an old name that stands for a measured ink.
     const own = SOURCES
