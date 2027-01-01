@@ -21,10 +21,10 @@ export function SheetSample({ theme, small = false }: { theme?: ThemeId; small?:
           d={
             small
               ? "m11.4 8 1.4 3.2 1.3-2.8 1.4 3.7 1.4-3.2 1.3 4.1 1.4 4.1"
-              : "M22.8 9.9 25 15l2.2-4.4 2.2 5.9 2.2-5.1 2.2 6.6 2.2 6.6"
+              : "m22.8 15.9 2.7 6.4 2.8-5.5 2.7 7.4 2.8-6.5 2.7 8.3 2.8 8.2"
           }
           className="fill-none stroke-pen"
-          strokeWidth={small ? 1.1 : 1.7}
+          strokeWidth={small ? 1.1 : 1.6}
           strokeLinejoin="round"
           strokeLinecap="round"
         />
