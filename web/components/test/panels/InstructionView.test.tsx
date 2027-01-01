@@ -30,16 +30,14 @@ afterEach(cleanup);
 describe("InstructionView", () => {
   it("says so when nothing is assembled", () => {
     render(<InstructionView instructions={[]} pc={CODE_BASE} />);
-    expect(screen.getByText("no program assembled")).toBeTruthy();
+    expect(screen.getByText("Nothing is built yet.")).toBeTruthy();
   });
 
   it("renders a small listing whole, with the pc row marked", () => {
     render(<InstructionView instructions={listing(3)} pc={CODE_BASE + 4} />);
     expect(bodyRowCount()).toBe(3);
     expect(screen.queryByRole("status")).toBeNull();
-    const marked = Array.from(document.querySelectorAll("tbody tr")).filter((r) =>
-      r.textContent?.startsWith("▶"),
-    );
+    const marked = document.querySelectorAll('tbody tr[aria-current="true"]');
     expect(marked).toHaveLength(1);
     expect(marked[0].textContent).toContain("nop 1");
   });
@@ -88,9 +86,7 @@ describe("InstructionView", () => {
         anchorPc={CODE_BASE + 1500 * 4}
       />,
     );
-    const marked = Array.from(document.querySelectorAll("tbody tr")).filter((r) =>
-      r.textContent?.startsWith("▶"),
-    );
+    const marked = document.querySelectorAll('tbody tr[aria-current="true"]');
     expect(marked).toHaveLength(1);
     expect(marked[0].textContent).toContain("nop 1500");
     expect(screen.getByRole("status").textContent).toContain("1,025-1,536");
