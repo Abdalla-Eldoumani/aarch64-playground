@@ -39,9 +39,10 @@ const TAIL = 24;
 const NARROWEST = 3;
 const WIDEST = 34;
 /** A run fits, and is not scrolled, while its steps at their narrowest leave so
- *  much of the sheet: an edge at both ends, and a hair less, so that a width no
- *  browser rounds over it. The last values may have no room there. */
-export const LEFT_OVER = 2 * EDGE - 0.01;
+ *  much of the sheet: an edge at both ends, less a hair. At some zooms 100cqw,
+ *  which svg.ts goes by, is up to 0.031px under the sheet's width, and a run just
+ *  as long as the sheet has to fit in both. The last values may have no room there. */
+export const LEFT_OVER = 2 * EDGE - 0.05;
 /** A run of a few steps is not spread over the whole sheet. */
 const FEWEST = 16;
 /** Where the newest step stands, of the width, in a drawing that scrolls. */
