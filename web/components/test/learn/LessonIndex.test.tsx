@@ -101,9 +101,7 @@ describe("LessonIndex", () => {
     expect(summary?.textContent).toBe("Filter by tag (1 chosen)");
   });
 
-  // Tailwind reads a shadow utility over var(--ring) as a shadow colour and
-  // paints no ring, so the ring has to be set as the box-shadow itself.
-  // The tag filter's toggle takes its ring from the shared fold-summary rule.
+  // Focus is the stylesheet's one outline, so a control only has to leave it alone.
   it("rings the search box and the tag chips on keyboard focus", () => {
     render(<LessonIndex lessons={lessons} />);
     const controls = [
@@ -111,7 +109,7 @@ describe("LessonIndex", () => {
       screen.getByRole("button", { name: "registers" }),
     ];
     for (const control of controls) {
-      expect(control.className).toContain("focus-visible:[box-shadow:var(--ring)]");
+      expect(control.className).not.toMatch(/outline-none|ring|shadow/);
     }
     expect(screen.getByText("Filter by tag").className).toContain("fold-summary");
   });
