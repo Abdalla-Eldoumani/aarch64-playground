@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-31",
+  "date": "2027-01-01",
   "tools": {"gcc":"gcc (GCC) 16.2.1 20261029 (Red Hat 16.2.1-3)","as":"GNU assembler version 2.46.1-1.fc44","ld":"GNU ld version 2.46.1-1.fc44","m4":"m4 (GNU M4) 1.4.21","glibc":"ldd (GNU libc) 2.43"},
   "programs": {
     "answer-are-these-dice-loaded": {"text":"90fa88b1d3d1d89b","verdict":"same"},
@@ -180,7 +180,7 @@
     "exercise-vending-machine-brain": {"text":"1b92ab9a912891be","verdict":"same"},
     "exercise-warm-up-the-registers": {"text":"ff39d2cef22a5c3f","verdict":"same"},
     "exercise-which-end-is-up": {"text":"b725eebbaf159528","verdict":"same"},
-    "hero-program": {"text":"2cd43415187ccbd8","verdict":"same"},
+    "hero-program": {"text":"c3bb2356835f5846","verdict":"same"},
     "lesson-anatomy-of-a-program": {"text":"f845748ed119a05e","verdict":"same"},
     "lesson-anatomy-of-a-program-2": {"text":"8ef3f9d5bb937aa6","verdict":"same"},
     "lesson-arithmetic-instructions": {"text":"1813a678915e2265","verdict":"same"},
