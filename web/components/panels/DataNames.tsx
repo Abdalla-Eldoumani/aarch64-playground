@@ -40,7 +40,9 @@ export function DataNames({ source, resolveLabel, program, getMemory }: DataName
   return (
     <section aria-label="your data, by name" className="tab-aside">
       <h3 className="mb-0.5 text-label font-semibold text-soft">Your data, by name</h3>
-      {shown.length === 0 && <p className="text-soft">None in this program.</p>}
+      {(names.length === 0 || (at && shown.length === 0)) && (
+        <p className="text-soft">{names.length === 0 ? "None in this program." : "None to show."}</p>
+      )}
       <dl>
         {shown.map(({ entry, text }) => (
           <div key={entry.name} className="break-words font-mono text-label leading-[23px]">
