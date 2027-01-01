@@ -403,6 +403,8 @@ export function Editor({
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor || !goal) return;
+    // A sheet that has just got lower asks too, and Monaco may not have seen that yet.
+    editor.layout();
     const top = editor.getTopForLineNumber(goal.row) - editor.getScrollTop();
     if (top < 0 || top + ROW > editor.getLayoutInfo().height) reveal(goal.foot, "revealLine");
     reveal(goal.row, "revealLine");
