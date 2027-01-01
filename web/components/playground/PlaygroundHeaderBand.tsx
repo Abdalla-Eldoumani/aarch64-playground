@@ -132,7 +132,7 @@ export function PlaygroundHeaderBand({
     return (
       // The phone bar replaces both the site bar and the band, so it carries
       // the top safe area and the home link itself.
-      <div className="flex min-h-[calc(50px+var(--safe-top))] items-center gap-2 bg-desk pt-[var(--safe-top)] pl-[max(0.75rem,var(--safe-left))] max-[359px]:gap-1 max-[359px]:pl-2 pr-[max(0.25rem,var(--safe-right))]">
+      <div className="flex min-h-[calc(50px+var(--safe-top))] items-center gap-2 bg-desk pt-[var(--safe-top)] pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] max-[359px]:gap-1 max-[359px]:pl-2 max-[359px]:pr-0">
         <Wordmark className="shrink-0 min-h-[44px]" />
         <ExampleLoader onLoad={onLoadProgram} fill />
         <button
