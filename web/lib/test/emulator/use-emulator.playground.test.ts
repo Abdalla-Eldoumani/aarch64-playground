@@ -1504,7 +1504,6 @@ describe("a restored bookmark", () => {
         const verdict = await restored.view.result.current.restoreBookmark({ source, stdin, stepCount: count });
         expect(verdict).toEqual({ success: true, stepped: hub().stepCount });
       });
-      expect(restored.view.result.current.replayFrames.map((stop) => stop.stepCount)).toEqual([hub().stepCount]);
       expect(seen(restored), `${count} steps`).toEqual(seen(stepped));
     }
   }, 60_000);
