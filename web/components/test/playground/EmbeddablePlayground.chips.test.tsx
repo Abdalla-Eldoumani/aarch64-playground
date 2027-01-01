@@ -17,7 +17,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
 // The tablet arrangement shows the registers beside the tab strip; the
 // splits themselves need a ResizeObserver jsdom lacks.
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div>
       {first}
@@ -90,7 +95,7 @@ describe("pressing a pointer chip", () => {
   });
 
   it("on /playground opens the stack tab on its frames beside the registers", async () => {
-    setSize(900);
+    setSize(834);
     useEmulatorMock.mockReturnValue(hub());
     // A viewer who left the stack tab on its bytes.
     window.localStorage.setItem("aarch64-playground:stack-bytes", "1");
@@ -98,7 +103,7 @@ describe("pressing a pointer chip", () => {
     const chip = await screen.findByRole("button", { name: X1 });
     fireEvent.mouseEnter(chip);
     fireEvent.click(chip);
-    expect((await screen.findByRole("tab", { name: "stack" })).getAttribute("aria-selected")).toBe("true");
+    expect((await screen.findByRole("tab", { name: "Stack" })).getAttribute("aria-selected")).toBe("true");
     const { title } = await litSlot();
     expect(title).toBe("a_s = 0");
     expect(within(screen.getByRole("group", { name: "frames or bytes" })).getByRole("button", { name: "frames" }).getAttribute("aria-pressed")).toBe("true");
