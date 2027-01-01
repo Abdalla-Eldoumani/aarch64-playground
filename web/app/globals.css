@@ -304,6 +304,11 @@ body {
     color: var(--soft);
     text-decoration: line-through;
   }
+  .segmented > button[aria-pressed="true"]:disabled {
+    background: var(--hover);
+    color: var(--ink);
+    text-decoration: none;
+  }
   .segmented-large > button {
     min-height: 36px;
     padding: 0 13px;
