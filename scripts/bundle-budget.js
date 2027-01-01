@@ -74,8 +74,10 @@ const ROUTES = [
     // counts in the editor's files: 219,795 -> 219,868 B locally. Raised
     // 1,100 B (2026-12-31) for the hub's two functions that record a run and go
     // to a step of it, and the line of what a student does meanwhile:
-    // 219.84 -> 220.94 kB locally.
-    limit: 220_988,
+    // 219.84 -> 220.94 kB locally. Raised 5,140 B (2026-12-31) for the sheet: the
+    // page's own run, the build that follows the typing, the timeline and the
+    // drawing beside the code, less the demo's walk: 220,065 -> 226,076 B locally.
+    limit: 226_128,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -108,8 +110,9 @@ const ROUTES = [
     // programs write as above: 234,652 -> 235,351 B locally. Raised 70 B
     // (2026-12-27) for the same lines as above: 235,375 -> 235,445 B locally.
     // Raised 1,110 B (2026-12-31) for the same two functions and their line as
-    // above: 235.41 -> 236.52 kB locally.
-    limit: 236_582,
+    // above: 235.41 -> 236.52 kB locally. Raised 4,560 B (2026-12-31) for the same
+    // sheet as above: 235,356 -> 241,092 B locally.
+    limit: 241_142,
   },
 ];
 
