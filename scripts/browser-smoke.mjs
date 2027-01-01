@@ -170,14 +170,15 @@ try {
   const locals = readFileSync(path.join(web, "public", "examples", "cpsc355", "locals.s"), "utf8");
   await page.goto(shareUrl({ source: locals }), { waitUntil: "load" });
   await assemble.click();
-  // stp, mov, ldr, bl printf and its three runtime steps, ldr, add, add, then
-  // bl scanf and its three, the last waiting for input. The playground drops
-  // a link's stdin so a program waits for the student, so it is typed here.
-  await step(14);
+  // stp, mov, ldr, bl printf, ldr, add, add, then bl scanf, which waits for
+  // input: a library call is one step. The playground drops a link's stdin so
+  // a program waits for the student, so it is typed here.
+  await step(8);
   await page.getByRole("textbox", { name: "Standard input" }).fill("7 4");
   await page.getByRole("button", { name: "send", exact: true }).click();
-  // scanf returns into main, at ldr a_r, [fp, a_s].
-  await step(1, 14);
+  // With its input the call is the next step again, and returns into main, at
+  // ldr a_r, [fp, a_s].
+  await step(1, 7);
   await page.getByRole("tab", { name: /^stack/ }).click();
   await page.getByRole("group", { name: "frames or bytes" }).getByRole("button", { name: "frames" }).click();
   const mainFrame = page.getByRole("list", { name: "main's frame, high address first" });
