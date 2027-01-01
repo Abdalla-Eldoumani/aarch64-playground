@@ -554,6 +554,8 @@ export function Editor({
       sheetRef.current?.takeOver(({ hadFocus, press, typed }) => {
         const lines = editor.getModel()?.getLineCount();
         if (!lines) return;
+        // Firefox has not measured it yet, and a place on an editor of no size is no place.
+        editor.layout();
         editor.setScrollTop(sheetRef.current?.topRef.current ?? 0);
         if (!hadFocus && typed.length === 0) return;
         if (press && typed.length > 0) editor.revealLine(Math.min(lines, Math.ceil(press.y / ROW)), monaco.editor.ScrollType.Immediate);
