@@ -257,6 +257,53 @@ export default (check) => {
     await holds(async () => (await where.tabsInSight(page)).includes(last), "the last file's tab, once it is open");
   });
 
+  check("the line that is written in ends where the drawing begins, and moves to show its end", { open: { source: `// ${"a note ".repeat(30)}its end\n${LOOP}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    const { to } = await where.codeColumn(page);
+    const isOver = async () => (await where.strongest(page, 1, to + 1, to + 200)) > 20;
+    await where.caretOn(page, 1);
+    const end = page.locator(".monaco-editor .view-line", { hasText: "its end" }).locator("span span").last();
+    await until(() => end.boundingBox(), ({ x, width }) => x + width <= to, "the end of the line", `left of ${to}`);
+    await is(isOver, false, "letters over the drawing, with the caret at the line's end");
+    await page.keyboard.press("Home");
+    await until(() => end.boundingBox(), ({ x }) => x > to, "the end of the line", `right of ${to}`);
+    await is(isOver, false, "letters over the drawing, with the caret at the line's start");
+  });
+
+  check("all parts of the last row end at one height, over the scrollbar", { open: { source: `// ${"a note ".repeat(30)}its end\n${LOOP}${notes(60)}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await where.showMachineCode(page);
+    // Lower by a part of a row each time, so that it is cut at different heights.
+    const { width, height } = page.viewportSize();
+    for (const less of [0, 7, 14]) {
+      await page.setViewportSize({ width, height: height - less });
+      await until(() => where.besideBar(page), ({ left, right }) => left < 20 && right < 20, `beside the scrollbar, ${less} px lower`, "nothing");
+    }
+  });
+
+  check("the editor has the program's colours from its first moment", { open: { source: LOOP } }, async ({ page }) => {
+    await page.addInitScript(() => new MutationObserver((_, watch) => {
+      if (!document.querySelector(".listing-text:not([data-waits]) .view-line")) return;
+      watch.disconnect();
+      window.__colours = new Set(document.querySelector(".monaco-editor .view-lines").innerHTML.match(/mtk\d+/g)).size;
+    }).observe(document, { childList: true, subtree: true, attributes: true }));
+    await page.reload();
+    await until(() => page.evaluate(() => window.__colours), Boolean, "the editor", "there");
+    await holds(async () => (await page.evaluate(() => window.__colours)) >= 3, "three colours or more");
+  });
+
+  check("on a phone the line that is written in ends before its value, and moves to show its end", { at: ["phone"], open: { source: LOOP.replace("add     w19, w19, 1", "add     w19, w19, 1                  // one more for the whole turn") } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await where.history(page, 17);
+    await until(() => where.latestValues(page), (values) => values.some(([line]) => line === 5), "the values", "one beside line 5");
+    await where.caretOn(page, 5);
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("End");
+    await holds(async () => (await where.latestValues(page)).some(([line]) => line === 5), "the value beside the line that is written in");
+    const { x } = await page.locator(".listing-values > span").nth(1).boundingBox();
+    await until(() => page.locator('[data-line="5"] span').last().boundingBox(), (word) => word.x + word.width <= x, "the end of the line", `left of ${x}`);
+  });
+
   check("on a phone a line of code ends before the value beside it", { at: ["phone"], open: { source: LOOP.replace("add     w19, w19, 1", "add     w19, w19, 1                  // one more for the whole turn") } }, async ({ page, where }) => {
     await has(() => where.atStep(page), "step 0 of 18", "the timeline");
     await where.history(page, 17);
