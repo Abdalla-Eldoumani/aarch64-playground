@@ -1,6 +1,7 @@
 // An exercise check after a Run that ended on a fault grades the exercise's
 // own run (its input, then end of input), never the faulted Run, which may
 // have read input the student typed. On the shipped hub and the node build.
+import "@/components/test/playground/helpers/no-motion";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
