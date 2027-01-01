@@ -19,7 +19,7 @@ export default async function NotFoundPage() {
 
   return (
     <div className="flex flex-col min-h-dvh">
-      <SiteNav variant="full" stars={stars} />
+      <SiteNav stars={stars} />
       <NotFound />
       <SiteFooter />
     </div>
