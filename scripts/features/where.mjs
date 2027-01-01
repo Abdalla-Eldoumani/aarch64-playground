@@ -115,7 +115,8 @@ export async function drawn(page) {
 /** Puts the caret at the end of a line, with the keys, so the page hears of it. */
 export async function caretOn(page, line) {
   if (await touch(page)) await page.locator("textarea[aria-label='assembly source' i]").focus();
-  else await page.locator(".monaco-editor").first().click({ position: { x: 160, y: 60 } });
+  // On the text, which starts after the machine code where that is shown.
+  else await page.locator(".monaco-editor").first().click({ position: { x: 240, y: 60 } });
   await goTo(page);
   for (let n = 1; n < line; n++) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("End");
@@ -487,6 +488,14 @@ export async function history(page, step) {
 }
 export async function replay(page) {
   await button(page, "run").click();
+}
+/** Whether the band on the line that runs next goes across the row, with a wedge before the line's number. */
+export async function bandAndWedge(page) {
+  return page.locator(".listing-band").evaluate((band) => {
+    const { left, right } = band.closest(".listing").getBoundingClientRect();
+    const box = band.getBoundingClientRect();
+    return { across: box.left <= left && box.right >= right, wedge: getComputedStyle(band, "::before").content !== "none" };
+  });
 }
 /** What the timeline of the page, or of a frame, says of the step it is at, whatever part a phone shows. */
 export async function atStep(page) {
