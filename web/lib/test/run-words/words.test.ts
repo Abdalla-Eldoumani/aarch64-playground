@@ -993,9 +993,10 @@ describe("a program of another shape", () => {
         ldr x20, =spare
         add x21, fp, 16
         mov x22, sp
-        mov x0, 16
+        mov x0, 9001
         bl malloc
         mov x23, x0
+        mov x25, x0
         mov w9, 0
         ldr w10, =9000
 again:  add x19, x19, 1 // sum
@@ -1004,6 +1005,8 @@ again:  add x19, x19, 1 // sum
         mov x1, x22 // stack
         mov x24, x23 // copy
         ldr w12, [x24]
+        add x25, x25, 1 // walk
+        ldrb w12, [x25]
         add w9, w9, 1
         cmp w9, w10
         b.lt again`);
@@ -1015,6 +1018,7 @@ again:  add x19, x19, 1 // sum
     expect(on("// frame")).toBe("[x21] = 0");
     expect(on("// stack")).toMatch(/^x1 = x22 = 0x7f/);
     expect(on("// copy")).toMatch(/^x24 = x23 = 0x90/);
+    expect(on("// walk")).toMatch(/^x25 = 0x90\w+ \+ 1 = 0x90/);
     expect(registerGroups(run, 0).flatMap(({ rows }) => rows).filter(({ register }) => register === 21)[0].value).toMatch(/^0x7ff/);
   });
 
