@@ -24,13 +24,11 @@ export interface ToolbarProps {
 }
 
 // Compact secondary control. The 44px primary-target bar is the run controls;
-// these supporting controls sit a step below it. Interaction reads cyan, the
-// focus ring is the shared --ring token (same two-layer ring as every other
-// control), and active presses travel one device pixel like the base button.
+// these supporting controls sit a step below it, and a press travels one pixel
+// like the base button's.
 const CONTROL =
   "touch-target inline-flex items-center justify-center min-h-[36px] rounded-[var(--radius-control)] px-2.5 " +
-  "text-[12px] font-sans transition-colors focus:outline-none " +
-  "focus-visible:[box-shadow:var(--ring)] active:translate-y-px";
+  "text-[12px] font-sans transition-colors active:translate-y-px";
 const INACTIVE =
   "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]";
 
