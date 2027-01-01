@@ -1,0 +1,330 @@
+/**
+ * The run as the page counts it. A step of the page is one instruction of the
+ * student's program with the library call it makes; the machine counts more of
+ * them, and that count stays in the hub (recording.ts has both). Nothing here
+ * keeps the page's step: it is read off the recording and the machine's count,
+ * so the two cannot come apart.
+ *
+ * A recording lives as long as the program it was made of and what was given to
+ * it. The machine at rest without one asks for one, once.
+ */
+
+import { runs } from "@/lib/emulator/activity";
+import type { AssembledProgram, EmulatorState } from "@/lib/emulator/emulator-state";
+import type { Recording } from "@/lib/emulator/recording";
+import type { ProgramText } from "@/lib/run-words/program";
+import type { RunTrace } from "@/lib/run-words/trace";
+
+export type DrawnProgram = typeof import("@/lib/playground/drawn-program");
+
+export type RunHub = Pick<
+  EmulatorState,
+  | "program"
+  | "gifts"
+  | "activity"
+  | "stepCount"
+  | "isAssembling"
+  | "record"
+  | "seek"
+  | "step"
+  | "stepBack"
+  | "tellBuild"
+  | "resolveLabel"
+  | "frameLayout"
+  | "memoryRegions"
+  | "lineLabel"
+>;
+
+export interface PageRunView {
+  lib: DrawnProgram | null;
+  /** The recorded run, null while there is none to draw. */
+  run: RunTrace | null;
+  /** The step the machine stands at. Null while nobody knows it: the program
+   *  runs, its recording is on the way, or the terminal has it. */
+  step: number | null;
+  /** The step drawn: where a jump goes, or where the pen is. */
+  shown: number;
+  /** The pen draws the rest of the path. */
+  isMoving: boolean;
+}
+
+/** What a recording is made of, and the machine's step it was asked around. */
+interface Asked {
+  program: AssembledProgram;
+  gifts: number;
+  at: number;
+  isMissed: boolean;
+}
+
+/** Where the student stands, to come back to once the text is built again. */
+export interface StandsAt {
+  step: number;
+  isAtEnd: boolean;
+}
+
+/** A run that took longer than this was seen as it went, so no pen draws it after. */
+const SEEN_MS = 1_000;
+/** A longer run's step is looked for by its place among those that are known. */
+const MOST_LOOKS = 8;
+
+const AT_REST: PageRunView = { lib: null, run: null, step: null, shown: 0, isMoving: false };
+
+/** How many steps are known of a run: all of them, or as far as it was looked at. */
+export const lengthOf = ({ total, seen }: Recording) => total ?? seen;
+
+export class PageRun {
+  private view = AT_REST;
+  private readonly listeners = new Set<() => void>();
+  private hub: RunHub | null = null;
+  private lib: DrawnProgram | null = null;
+  private kept: { program: AssembledProgram; gifts: number; run: RunTrace } | null = null;
+  /** What a recording was asked of last. */
+  private asked: Asked | null = null;
+  private text: { of: AssembledProgram; text: Promise<ProgramText> } | null = null;
+  /** Steps pressed before the recording came. */
+  private waiting = 0;
+  /** The step a jump goes to, and the machine's count there once it has landed. */
+  private aim: number | null = null;
+  private landed: number | null = null;
+  private pen: { at: number } | null = null;
+  /** Where a run set out, until the pen has drawn it. */
+  private setOut: { step: number; at: number } | null = null;
+  private isHeld = false;
+  private back: { to: StandsAt; done: () => void } | null = null;
+
+  constructor(private readonly load: () => Promise<DrawnProgram>) {}
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  read = () => this.view;
+  stepsDone = () => this.view.step;
+
+  /** The hub as it is now, after each of its renders. */
+  sync(hub: RunHub): void {
+    const wasOn = this.isOn();
+    this.hub = hub;
+    if (!hub.program && !hub.isAssembling && !this.isHeld) this.clear();
+    if (this.landed !== null && hub.stepCount === this.landed) this.aim = this.landed = null;
+    if (!wasOn && this.isOn()) {
+      this.pen = null;
+      const isRun = hub.activity !== "restoring";
+      this.setOut = isRun ? (this.setOut ?? { step: this.view.step ?? this.view.shown, at: performance.now() }) : null;
+    }
+    if (!this.isOn()) {
+      void this.ask();
+      this.settle();
+    }
+    this.tell();
+  }
+
+  /** `by` steps on, or back where it is negative. */
+  step(by: number): void {
+    const { hub } = this;
+    if (!hub?.program || this.isOn()) return;
+    const from = this.aim ?? this.stepNow();
+    if (from !== null) {
+      void this.goTo(from + by);
+      return;
+    }
+    this.pen = null;
+    if (this.hasTerminal()) {
+      if (by > 0) hub.step();
+      else void hub.seek(hub.stepCount - 1);
+    } else if (this.asked?.isMissed) {
+      // Nothing was recorded, so a step is one of the machine's.
+      if (by > 0) hub.step();
+      else hub.stepBack();
+    } else this.waiting += by;
+  }
+
+  async goTo(step: number): Promise<void> {
+    const { kept, hub } = this;
+    if (!kept || !hub || kept.program !== hub.program) return;
+    this.pen = this.setOut = null;
+    this.waiting = 0;
+    const to = Math.max(0, Math.min(step, lengthOf(kept.run.recording)));
+    if (to === (this.aim ?? this.stepNow())) {
+      this.tell();
+      return;
+    }
+    this.aim = to;
+    this.landed = null;
+    this.tell();
+    hub.tellBuild();
+    const ran = await this.find(to);
+    if (this.aim !== to) return;
+    const landed = ran === null ? null : await hub.seek(ran);
+    if (this.aim !== to) return;
+    if (typeof landed === "number" && this.hub?.stepCount !== landed) this.landed = landed;
+    else this.aim = null;
+    this.tell();
+  }
+
+  /** What is drawn stays as it is until `release`, while the text is built again. */
+  hold(): StandsAt {
+    const { run, step, shown } = this.view;
+    this.isHeld = true;
+    this.pen = this.setOut = null;
+    return { step: step ?? shown, isAtEnd: run !== null && step === run.recording.total };
+  }
+
+  /** Resolves once the new program stands where the old one did, or as near as it has steps. */
+  comeBack(to: StandsAt): Promise<void> {
+    if (to.step === 0 && !to.isAtEnd) return Promise.resolve();
+    return new Promise((done) => {
+      this.back?.done();
+      this.back = { to, done };
+      if (this.hub) this.sync(this.hub);
+    });
+  }
+
+  release(): void {
+    this.isHeld = false;
+    this.tell();
+  }
+
+  dispose(): void {
+    this.clear();
+    this.back?.done();
+    this.back = null;
+  }
+
+  private isOn(): boolean {
+    return this.hub !== null && runs(this.hub.activity);
+  }
+
+  private clear(): void {
+    this.kept = this.asked = this.aim = this.landed = this.pen = this.setOut = null;
+    this.waiting = 0;
+  }
+
+  private get isFresh(): boolean {
+    return this.kept !== null && this.kept.program === this.hub?.program && this.kept.gifts === this.hub.gifts;
+  }
+
+  private stepNow(): number | null {
+    const { kept, hub, lib } = this;
+    if (!kept || !hub || !lib || !this.isFresh || this.isOn()) return null;
+    return lib.stepAt(kept.run.recording, hub.stepCount);
+  }
+
+  /** Past the step where the program took the terminal over, nothing is recorded. */
+  private hasTerminal(): boolean {
+    const recording = this.isFresh ? this.kept?.run.recording : undefined;
+    return recording?.end === "terminal" && (this.hub?.stepCount ?? 0) >= recording.seenRan;
+  }
+
+  private async ask(): Promise<void> {
+    const { hub, asked: last } = this;
+    if (!hub?.program || this.stepNow() !== null || this.hasTerminal()) return;
+    const { program, gifts, stepCount: at } = hub;
+    if (last?.program === program && last.gifts === gifts && (last.at === at || last.isMissed)) return;
+    const asked: Asked = { program, gifts, at, isMissed: false };
+    this.asked = asked;
+    const run = await this.recordAt(hub, program, at);
+    if (this.asked !== asked) return;
+    if (run) this.kept = { program, gifts, run };
+    else asked.isMissed = true;
+    this.settle();
+    this.tell();
+  }
+
+  /** What waited for the recording, once it is known that there is one or none. */
+  private settle(): void {
+    const isKnown = this.stepNow() !== null;
+    if (!isKnown && !this.asked?.isMissed) return;
+    const { back, waiting, kept } = this;
+    this.waiting = 0;
+    if (back) {
+      this.back = null;
+      const to = isKnown && kept ? (back.to.isAtEnd ? lengthOf(kept.run.recording) : back.to.step) : null;
+      void (to === null ? Promise.resolve() : this.goTo(to)).then(back.done);
+    } else if (waiting !== 0) {
+      // One by one where nothing was recorded: each is then a step of the machine.
+      if (isKnown) this.step(waiting);
+      else for (let i = Math.abs(waiting); i > 0; i--) this.step(Math.sign(waiting));
+    } else this.draw();
+  }
+
+  /** The run around the machine's step `at`, or null where there is none to have. */
+  private async recordAt(hub: RunHub, program: AssembledProgram, at: number): Promise<RunTrace | null> {
+    try {
+      const lib = (this.lib ??= await this.load());
+      if (this.text?.of !== program) this.text = { of: program, text: lib.readText(hub, program) };
+      const [text, numbers] = await Promise.all([this.text.text, hub.record(at)]);
+      return typeof numbers === "string" ? null : lib.readTrace(text, numbers);
+    } catch {
+      // The drawing's files did not load: the machine still steps without it.
+      return null;
+    }
+  }
+
+  /** The machine's count at a step of the page, recording the part of a longer run that has it. */
+  private async find(step: number): Promise<number | null> {
+    for (let looks = 0; looks < MOST_LOOKS; looks++) {
+      const { kept, hub, lib } = this;
+      if (!kept || !hub || !lib) return null;
+      const ran = lib.ranAt(kept.run.recording, step);
+      if (ran !== null) return ran;
+      const run = await this.recordAt(hub, kept.program, guessRan(kept.run.recording, step));
+      if (!run || this.aim !== step || this.kept !== kept) return null;
+      this.kept = { ...kept, run };
+      this.tell();
+    }
+    return null;
+  }
+
+  /** Sets the pen going once it is known where the run came to. */
+  private draw(): void {
+    const { setOut, lib } = this;
+    const to = this.stepNow();
+    if (!setOut || !lib || to === null) return;
+    this.setOut = null;
+    const from = Math.min(setOut.step, to);
+    const start = performance.now();
+    const isStill = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    if (isStill || to - from < 2 || start - setOut.at > SEEN_MS) return;
+    const pen = (this.pen = { at: from });
+    const move = () => {
+      if (this.pen !== pen) return;
+      pen.at = lib.penAt(from, to, performance.now() - start, false);
+      if (pen.at >= to) this.pen = null;
+      else requestAnimationFrame(move);
+      this.tell();
+    };
+    requestAnimationFrame(move);
+  }
+
+  private tell(): void {
+    if (this.isHeld) return;
+    const { kept, lib } = this;
+    const run = kept?.run ?? null;
+    const step = this.stepNow();
+    const shown = this.pen?.at ?? this.aim ?? step ?? this.view.shown;
+    const next: PageRunView = {
+      lib,
+      run,
+      step,
+      shown: run ? Math.min(shown, lengthOf(run.recording)) : 0,
+      isMoving: this.pen !== null,
+    };
+    const was = this.view;
+    if (!(Object.keys(next) as Array<keyof PageRunView>).some((key) => next[key] !== was[key])) return;
+    this.view = next;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+/** Where the machine's count may be at a step that was not recorded, between the nearest that are known. */
+function guessRan({ first, count, rans, seen, seenRan }: Recording, step: number): number {
+  const last = count - 1;
+  const [from, to] =
+    step < first
+      ? [[0, 0], [first, rans[0]]]
+      : [[first + last, rans[last]], [seen, seenRan]];
+  return Math.round(from[1] + ((step - from[0]) / Math.max(1, to[0] - from[0])) * (to[1] - from[1]));
+}
