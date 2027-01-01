@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 const editorProps = vi.hoisted(() => ({
   current: null as null | {
     followCurrentLine?: boolean;
+    onToggleBreakpoint: (line: number) => void;
     onRunShortcut?: () => void;
     onChange?: (value: string, typed?: boolean) => void;
     onFormat?: () => void;
@@ -327,6 +328,25 @@ describe("a breakpoint the assemble dropped", () => {
     expect(toast.info).toHaveBeenCalledWith(
       "removed the breakpoint on main.asm line 2: no instruction runs at or after that line",
     );
+  });
+});
+
+describe("a breakpoint nothing can stop at", () => {
+  it("is refused with the line and the reason, in the gutter and in a frame", async () => {
+    const why = "no breakpoint on main.asm line 2: no instruction runs at or after that line";
+    const hub = makeHub({ toggleBreakpoint: vi.fn(() => false) });
+    await mountFull(hub);
+    act(() => editorProps.current!.onToggleBreakpoint(2));
+    expect(toast.info).toHaveBeenLastCalledWith(why);
+    cleanup();
+
+    toast.info.mockClear();
+    const { container } = render(<EmbeddablePlayground chrome="embed" startSource={SOURCE} />);
+    act(() => {
+      fireEvent.mouseDown(container.firstChild as Element);
+    });
+    act(() => editorProps.current!.onToggleBreakpoint(2));
+    expect(toast.info).toHaveBeenLastCalledWith(why);
   });
 });
 
