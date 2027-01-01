@@ -157,7 +157,7 @@ export function useDebugPanes({
         notes={notKept ? [...emu.notes, notKept] : emu.notes}
         // A terminal session's calls happen in the terminal pane, which this
         // console's card would describe from the wrong place.
-        call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} isBeside={desk === "wide"} />}
+        call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} isBeside={desk !== undefined} />}
         blocked={emu.blocked}
         ownedByTerminal={ownedByTerminal}
         terminalOwnedFrom={terminalOwnedFrom}
@@ -225,7 +225,7 @@ export function useDebugPanes({
   );
   const converterBlock = (
     <ErrorBoundary label="converter">
-      <BaseConverter />
+      <BaseConverter isLow={desk !== undefined} />
     </ErrorBoundary>
   );
   const savesBlock = (
