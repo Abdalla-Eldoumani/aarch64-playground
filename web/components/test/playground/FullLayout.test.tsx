@@ -8,11 +8,12 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
 
 type Layout = Record<string, number>;
+type Report = (layout: Layout, how: { isUserInteraction: boolean }) => void;
 
 // Same shape as the ResizableLayout suite's mock: the real Group needs a
 // ResizeObserver jsdom does not have, so the layout callback is parked on the
 // group's node instead of being reached through a synthetic drag.
-const dragHandlers = vi.hoisted(() => new WeakMap<Element, (l: Layout) => void>());
+const dragHandlers = vi.hoisted(() => new WeakMap<Element, Report>());
 
 // Every layout pushed through a group's imperative handle: the way a stored
 // split reaches a group that is already mounted.
@@ -23,16 +24,17 @@ vi.mock("react-resizable-panels", async () => {
   return {
     useGroupRef: () =>
       useRef<{ getLayout: () => Layout; setLayout: (l: Layout) => Layout } | null>(null),
+    usePanelRef: () => useRef(null),
     Group: ({
       orientation,
       defaultLayout,
-      onLayoutChange,
+      onLayoutChanged,
       groupRef,
       children,
     }: {
       orientation: string;
       defaultLayout: Layout;
-      onLayoutChange: (l: Layout) => void;
+      onLayoutChanged: Report;
       groupRef?: { current: { getLayout: () => Layout; setLayout: (l: Layout) => Layout } | null };
       children: ReactNode;
     }) => (
@@ -41,7 +43,7 @@ vi.mock("react-resizable-panels", async () => {
         data-layout={JSON.stringify(defaultLayout)}
         ref={(el) => {
           if (!el) return;
-          dragHandlers.set(el, onLayoutChange);
+          dragHandlers.set(el, onLayoutChanged);
           if (groupRef) {
             groupRef.current = {
               getLayout: () => defaultLayout,
@@ -119,6 +121,9 @@ function layout(breakpoint: Breakpoint, phone: PhoneShape = null) {
     <FullLayout
       breakpoint={breakpoint}
       phone={phone}
+      isDesk={breakpoint === "lg" || breakpoint === "xl" || breakpoint === "2xl"}
+      tools={<span>TOOLS</span>}
+      report={<span>REPORT</span>}
       editor={<textarea aria-label="EDITOR" defaultValue="EDITOR" />}
       disassembly={<span>DISASM</span>}
       registers={<span>REGS</span>}
@@ -150,7 +155,7 @@ function group(paneId: string): HTMLElement {
 function drag(paneId: string, layout: Layout): void {
   const handler = dragHandlers.get(group(paneId));
   if (!handler) throw new Error(`no drag handler for ${paneId}`);
-  act(() => handler(layout));
+  act(() => handler(layout, { isUserInteraction: true }));
 }
 
 afterEach(() => {
@@ -183,7 +188,7 @@ describe("FullLayout", () => {
     expect(panel("panel-tabs").textContent).toBe("TABS");
   });
 
-  it("has the same two resize handles as the laptop layout", () => {
+  it("has a handle to drag on each of the two tear lines", () => {
     renderLayout("md");
     const labels = Array.from(document.querySelectorAll('[role="separator"]')).map(
       (el) => el.getAttribute("aria-label"),
@@ -194,7 +199,7 @@ describe("FullLayout", () => {
     ]);
     for (const seam of document.querySelectorAll('[role="separator"]')) {
       const cls = seam.getAttribute("class") ?? "";
-      expect(cls).toContain("h-1.5");
+      expect(cls).toContain("h-0.5");
       expect(cls).toContain("cursor-row-resize");
       expect(cls).not.toMatch(/outline-none|ring|shadow/);
     }
@@ -332,7 +337,8 @@ describe("FullLayout", () => {
       />
     );
     const { rerender } = render(probed("lg"));
-    expect([...mounted].sort()).toEqual(["DISASM", "REGS", "TABS"]);
+    // The disassembly is one of the tabs there.
+    expect([...mounted].sort()).toEqual(["REGS", "TABS"]);
     // The phone opens on its code view, which shows none of the three.
     rerender(probed("sm", "portrait"));
     expect([...mounted]).toEqual([]);
