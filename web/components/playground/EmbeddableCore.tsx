@@ -911,7 +911,7 @@ export function EmbeddableCore({
           isHalted: seen.isHalted,
           blocked: seen.blocked,
           exitCode: seen.exitCode,
-          stepCount: stepsDone ?? (isPictured && picture ? picture.steps : 0),
+          stepCount: isPictured && picture ? picture.steps : stepsDone,
           failed: seen.error != null && !seen.paused,
           paused: seen.paused,
           registers: seen.registers,
