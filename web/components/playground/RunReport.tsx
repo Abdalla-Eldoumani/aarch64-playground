@@ -13,7 +13,8 @@ const withCode = (text: string) =>
     .map((part, k) => (k % 2 && !part.includes("'") ? <code key={k} className="font-listing">{part.slice(1, -1)}</code> : part));
 
 export interface RunReportProps {
-  stepCount: number;
+  /** Null while something has run and it is not yet known how much. */
+  stepCount: number | null;
   isRunning: boolean;
   isHalted: boolean;
   blocked?: boolean;
@@ -64,12 +65,12 @@ export function RunReport({
     <div className={compact ? "contents" : "flex min-h-[34px] flex-none flex-col justify-center gap-1 px-3.5 py-1.5 min-[1181px]:px-[18px]"}>
       {!compact && (
         <p className="flex gap-2 text-label text-soft">
-          {stepCount > 0 ? (
+          {stepCount ? (
             <span role="status" aria-label={`${stepCount} ${stepCount === 1 ? "instruction" : "instructions"} executed`}>
               {formatSteps(stepCount)}
             </span>
           ) : (
-            <span>{isRunning ? "Running" : "Nothing has run yet"}</span>
+            <span>{isRunning ? "Running" : stepCount === 0 ? "Nothing has run yet" : "\u00a0"}</span>
           )}
           {isHalted && !error && <span role="status">halted</span>}
         </p>
@@ -86,15 +87,17 @@ export function RunReport({
           // Keyed by the message, and the held box has a key of its own, so
           // the next stop's alert mounts fresh and is said.
           key={error ?? `held:${shown}`}
-          className={`${error ? "" : "invisible"} min-w-0 rounded-[var(--radius-control)] border border-pencil bg-paper px-2.5 py-1.5`}
+          // In the machine's column it scrolls in itself, so that the registers
+          // and the next instruction stay in sight.
+          className={`${error ? "" : "invisible"} ${compact ? "" : "min-[861px]:max-h-[134px] min-[861px]:overflow-y-auto min-[861px]:[@media(max-height:780px)]:max-h-[94px]"} min-w-0 rounded-[var(--radius-control)] border border-pencil bg-paper px-2.5 py-1.5`}
         >
           {/* Long messages wrap in full view and scroll only past a few lines. */}
-          <p className={`${compact ? "max-h-16" : "max-h-40"} overflow-y-auto whitespace-pre-wrap break-words text-label text-pencil`}>
+          <p className={`${compact ? "max-h-16" : "max-h-40 min-[861px]:max-h-none"} overflow-y-auto whitespace-pre-wrap break-words text-label text-pencil`}>
             {error && saidCard ? <span role="alert">{withCode(shown)}</span> : withCode(shown)}
             {saidCard && <>{"\n"}{withCode(saidCard)}</>}
           </p>
           {explanation && (
-            <p className="mt-0.5 hidden max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-label text-ink sm:block">
+            <p className="mt-0.5 hidden max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-label text-ink min-[861px]:max-h-none sm:block">
               {withCode(explanation.fix)}
             </p>
           )}
