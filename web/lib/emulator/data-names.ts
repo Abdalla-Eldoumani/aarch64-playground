@@ -1,3 +1,4 @@
+import { formatFloatValue, type FloatWidth } from "@/lib/asm/ieee754";
 import { withoutComment } from "@/lib/asm/without-comment";
 import { formatWord32 } from "@/lib/emulator/format-hex";
 import { DATA_SIZES, LEADING_LABEL } from "@/lib/emulator/watch-expr";
@@ -62,16 +63,11 @@ export function dataNames(source: string): DataName[] {
   return [...names.values()];
 }
 
-/** Whether an element reads without a sign, by how the source writes it and so
- *  the same after a store: a byte does unless its label has a minus, a wider
- *  number only where it would not fit with one. Null for an expression, which
- *  may mean either. */
-function isUnsigned(element: string, size: number, hasMinus: boolean): boolean | null {
-  const [, minus, digits] = /^(-?)(0[xb][\da-f]+|\d+)$/i.exec(element) ?? [];
-  if (!digits && !element.startsWith("'")) return null;
-  if (minus) return false;
-  return (size === 1 && !hasMinus) || (!!digits && BigInt(digits) >= 1n << BigInt(8 * size - 1));
-}
+const NUMBER = /^-?(?:0[xb][\da-f]+|\d+)$/i;
+
+/** Whether the source writes a number that fits its size only without a sign. */
+const isLarge = (element: string, size: number) =>
+  NUMBER.test(element) && !element.startsWith("-") && BigInt(element) >= 1n << BigInt(8 * size - 1);
 
 /** What memory holds under a name now, as the source would write it, and
  *  nothing where that is not certain. */
@@ -96,17 +92,20 @@ export function readData(
   const bytes = getMemory(address, shown * size);
   if (bytes.length < shown * size) return "";
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const read = (at: number) => {
-    if (kind === "floats") return size === 4 ? Number(view.getFloat32(at, true).toPrecision(7)) : view.getFloat64(at, true);
-    return size === 8 ? view.getBigInt64(at, true) : size === 4 ? view.getInt32(at, true) : size === 2 ? view.getInt16(at, true) : view.getInt8(at);
-  };
-  const hasMinus = written.some((element) => element.startsWith("-"));
+  const read = (at: number) =>
+    size === 8 ? view.getBigUint64(at, true) : BigInt(size === 4 ? view.getUint32(at, true) : size === 2 ? view.getUint16(at, true) : view.getUint8(at));
+  // By how the source writes them, so that after a store the same bits are still
+  // the same number: without a minus among them, bytes have no sign, and wider
+  // numbers have none where one of them is too large for it.
+  const isSignless = !written.some((element) => element.startsWith("-")) && (size === 1 || written.some((element) => isLarge(element, size)));
   const numbers = Array.from({ length: shown }, (_, i) => {
-    const value = read(i * size);
-    if (kind === "floats" || value >= 0) return String(value);
-    const unsigned = isUnsigned(written[i], size, hasMinus);
+    const bits = read(i * size);
+    if (kind === "floats") return formatFloatValue(bits, (8 * size) as FloatWidth);
+    const signed = BigInt.asIntN(8 * size, bits);
+    if (signed >= 0n) return String(signed);
     // `.byte LIMIT` may mean 200 or -56.
-    return unsigned === null ? null : String(unsigned ? BigInt.asUintN(8 * size, BigInt(value)) : value);
+    if (!NUMBER.test(written[i]) && !written[i].startsWith("'")) return null;
+    return String(isSignless || isLarge(written[i], size) ? bits : signed);
   });
   if (numbers.includes(null)) return "";
   return numbers.join("  ") + (count > shown ? " ..." : "");
