@@ -83,3 +83,18 @@ it("draws a wavy line under the word at fault, over the same text, and leaves th
   rerender(editorOf(lines, null, [{ line: 2, message: "memory fault" }]));
   expect(container.querySelector(".squiggly-error")).toBeNull();
 });
+
+it("takes the tint off the stopped line while text is selected, and leaves its rule", () => {
+  const { container } = render(editorOf(["main:", "        ret // done"], 2));
+  const box = screen.getByLabelText<HTMLTextAreaElement>("assembly source");
+  const bands = container.querySelector('[class*="box-shadow:inset"]')?.parentElement;
+  const select = (from: number, to: number) => {
+    box.setSelectionRange(from, to);
+    fireEvent.select(box);
+  };
+  expect(bands?.className).not.toContain("bg-transparent");
+  select(0, box.value.length);
+  expect(bands?.className).toContain("[&>*]:!bg-transparent");
+  select(3, 3);
+  expect(bands?.className).not.toContain("bg-transparent");
+});
