@@ -1,6 +1,5 @@
-// Pins which bar the header band draws: the tools in the wide band, and in a
-// short window the home link and the site menu in their place, since that
-// window drops the site bar and moves the tools to the run row.
+// The header band off a phone: the program's controls and the tools, in one row
+// under the site bar.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
@@ -12,10 +11,9 @@ import { PlaygroundHeaderBand } from "@/components/playground/PlaygroundHeaderBa
 
 afterEach(() => cleanup());
 
-function band(short: boolean) {
+function band() {
   return render(
     <PlaygroundHeaderBand
-      short={short}
       onLoadProgram={vi.fn()}
       source="main: ret"
       files={[]}
@@ -23,10 +21,8 @@ function band(short: boolean) {
       onImport={vi.fn()}
       onImportMany={vi.fn()}
       recent={{ entries: [], open: vi.fn(), clear: vi.fn() }}
-      args=""
-      onArgsChange={vi.fn()}
-      runMode={null}
-      tools={<div role="group" aria-label="share and tools" />}
+      example={null}
+      runSetup={null}
       onShare={vi.fn()}
       onTutorials={vi.fn()}
       buildDiagnostic={vi.fn(async () => ({ source: "" }))}
@@ -39,17 +35,8 @@ function band(short: boolean) {
 
 describe("PlaygroundHeaderBand", () => {
   it("carries the tools under the site bar", () => {
-    band(false);
+    band();
     expect(screen.getByRole("group", { name: "share and tools" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "open navigation" })).toBeNull();
-  });
-
-  it("stands in for the site bar in a short window", () => {
-    band(true);
-    expect(screen.getByRole("link", { name: /home/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "open navigation" })).toBeTruthy();
-    expect(screen.queryByRole("group", { name: "share and tools" })).toBeNull();
-    // The program controls stay in the band.
-    expect(screen.getByRole("textbox", { name: "args (command-line arguments)" })).toBeTruthy();
   });
 });
