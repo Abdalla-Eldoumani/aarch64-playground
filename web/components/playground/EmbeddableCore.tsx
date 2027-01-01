@@ -375,6 +375,8 @@ export function EmbeddableCore({
     const { program, tryBuild, showRefusal, watchMachine } = emuRef.current;
     const text = combineSources(files.main, files.extras);
     if (!program || program.forTool || !hasAssemblableContent(text)) return false;
+    // It was built from this very text, so the press need not wait for a try.
+    if (program.source === text) return false;
     const isReplaced = watchMachine();
     const tried = await tryBuild(text, false);
     if (tried.success) return false;
