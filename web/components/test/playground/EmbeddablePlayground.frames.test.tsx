@@ -4,6 +4,7 @@
 // view, which draws the same card, leaves it to the alert, so its polite
 // status says nothing. Steps and lines are those of
 // lib/test/emulator/frame-cards.test.ts's array-overrun.
+import "@/components/test/playground/helpers/no-motion";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
