@@ -403,6 +403,8 @@ export async function loadExample(page, name, agree = true) {
   page.once("dialog", answer);
   await choose(page, "load an example program", name);
   await page.waitForTimeout(400);
+  // It is built by itself, and the sheet goes to the line that runs first.
+  await page.locator(".current-line-highlight, .listing-band").first().waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
   page.off("dialog", answer);
   return asked;
 }
