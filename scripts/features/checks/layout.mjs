@@ -83,6 +83,17 @@ export default (check) => {
     }
   });
 
+  check("the code keeps its height when a line too long for the sheet comes in sight", { open: "/playground" }, async ({ page, where }) => {
+    const tall = async () => (await where.editorSize(page)).height;
+    // It opens further down, at its run, and its longest line is the first.
+    await where.loadExample(page, "distance from zero");
+    await page.waitForTimeout(900);
+    const before = await tall();
+    await has(() => where.source(page), /^\/\/ distance\.s/, "the first line");
+    await page.waitForTimeout(300);
+    await is(tall, before, "the height");
+  });
+
   check("the terminal is higher than the other tabs, and higher still while a program has its screen", { open: "/playground" }, async ({ page, where }) => {
     const tab = () => height(page.getByRole("tabpanel").first());
     await where.loadExample(page, "snake");
