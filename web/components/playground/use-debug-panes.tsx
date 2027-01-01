@@ -139,6 +139,7 @@ export function useDebugPanes({
   const consoleBlock = (
     <ErrorBoundary label="console">
       <ConsolePanel
+        isQuiet={emu.isUnsaid}
         stdout={emu.stdout}
         stderr={emu.stderr}
         notes={notKept ? [...emu.notes, notKept] : emu.notes}
