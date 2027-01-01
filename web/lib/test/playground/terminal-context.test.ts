@@ -5,6 +5,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
+import { Presses } from "@/lib/emulator/newest-press";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
 import { combinedLineFor, combineSources, type Workspace } from "@/lib/playground/file-map";
 import {
@@ -34,6 +35,7 @@ function setup(
         return { ...hub };
       },
     },
+    presses: new Presses(),
     workspace: () => ({ main: SOURCE, extras: [] }),
     pinLayout: vi.fn(),
     applySeeds: vi.fn(),
@@ -753,6 +755,7 @@ describe("the context itself", () => {
     const machine = { current: hub };
     const ctx = createTerminalContext({
       machine,
+      presses: new Presses(),
       workspace: () => ({ main: SOURCE, extras: [] }),
       pinLayout: vi.fn(),
       applySeeds: vi.fn(),
