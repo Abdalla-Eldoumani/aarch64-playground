@@ -55,11 +55,12 @@ export const PICTURE_STYLE = `
 .run-drawing .newest{transform:translateX(calc(var(--end) + 9px - var(--moved)))}
 .run-drawing text{fill:var(--pen);stroke-width:4px;paint-order:stroke;font:${VALUE_SIZE}px var(--font-pen),ui-monospace,Consolas,monospace;font-feature-settings:normal;white-space:pre}
 .run-drawing .values text{--x:calc(var(--left) + var(--i)*var(--step));transform:translateX(calc(var(--x) + 7px));
-font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--ring,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1000,${VALUE_SIZE}px)}
-.run-timeline{height:${TIMELINE_HEIGHT}px}
-.run-timeline>svg{--long:calc((var(--last)*3px + 60px - 100cqw)*1000);
+font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--near,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1000,${VALUE_SIZE}px)}
+.run-timeline{height:${TIMELINE_HEIGHT}px;overflow:clip visible}
+.run-timeline>.tag{position:absolute;top:-18px;right:0;left:calc(2*(var(--left) + var(--wide)) - 100cqw);display:flex;direction:rtl;justify-content:safe center}
+.run-timeline>svg,.run-timeline>.tag{--step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px);--long:calc((var(--last)*3px + 60px - 100cqw)*1000);
 --left:calc(18px - clamp(0px,var(--long),10px));--wide:calc(min(var(--last)*var(--step),100cqw - 60px) + clamp(0px,var(--long),44px))}
-.run-timeline.part>svg{--wide:max(10px,var(--share)*(100cqw - 16px));
+.run-timeline.part>svg,.run-timeline.part>.tag{--wide:max(10px,var(--share)*(100cqw - 16px));
 --left:clamp(8px,8px + (var(--from) + var(--share)/2)*(100cqw - 16px) - var(--wide)/2,100cqw - 8px - var(--wide))}
 .run-timeline>.path{left:var(--left);width:max(1px,var(--wide))}
 .run-timeline .tint{x:calc(var(--left) - 4px);width:calc(var(--wide) + 4px)}
@@ -93,7 +94,7 @@ export function drawingSvg(run: DrawnRun, rowCount: number): string {
   const value = ({ i, row, next }: Mark) => {
     const text = run.label(i);
     const gap = next === null ? "" : `;--gap:${next - i}`;
-    const ring = newestText && row === newestRow ? `;--ring:${at - i}` : "";
+    const ring = newestText && row === newestRow ? `;--near:${at - i}` : "";
     return `<text y="${footOf(row)}" style="--i:${i};--cells:${[...text].length}${gap}${ring}">${escaped(text)}</text>`;
   };
   const values = (barred: boolean) =>
@@ -119,8 +120,8 @@ export function drawingSvg(run: DrawnRun, rowCount: number): string {
   );
 }
 
-/** The timeline of the run with all of its steps done. */
-export function timelineSvg({ first, count, total, outline, prints }: DrawnRun): string {
+/** The timeline of the run with all of its steps done, and over its end a tag. */
+export function timelineSvg({ first, count, total, outline, prints }: DrawnRun, tag = ""): string {
   if (!count) return "";
   const last = count - 1;
   const isPart = count < total;
@@ -134,7 +135,7 @@ export function timelineSvg({ first, count, total, outline, prints }: DrawnRun):
     `<svg class="path" viewBox="0 0 ${Math.max(last, 1)} ${TIMELINE_HEIGHT}" preserveAspectRatio="none">` +
     `<path stroke-width="1.3" d="${outline.map(([i, y], k) => `${k ? "L" : "M"}${i} ${y}`).join("")}"/>` +
     `<path stroke="var(--print)" stroke-width="2.5" stroke-linecap="butt" d="${prints.map((i) => `M${i} 20v4`).join("")}"/></svg>` +
-    `<svg>${isPart ? `<path class="start" ${bracket}3 .5H0v23H3"/><path class="end" ${bracket}-3 .5H0v23H-3"/>` : ""}<rect class="end" x="-2" width="4" height="${TIMELINE_HEIGHT}" fill="var(--hi)" stroke="none"/></svg></div>`
+    `<svg>${isPart ? `<path class="start" ${bracket}3 .5H0v23H3"/><path class="end" ${bracket}-3 .5H0v23H-3"/>` : ""}<rect class="end" x="-2" width="4" height="${TIMELINE_HEIGHT}" fill="var(--hi)" stroke="none"/></svg>${tag && `<div class="tag"><span dir="ltr">${escaped(tag)}</span></div>`}</div>`
   );
 }
 
