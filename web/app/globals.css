@@ -299,15 +299,17 @@ body {
     background: var(--btn);
     color: var(--btn-ink);
   }
+  /* Off is the dashed edge, as on any button. */
+  .segmented:has(> button:disabled) {
+    border: 1px dashed var(--edge);
+  }
   .segmented > button:disabled {
     background: none;
     color: var(--soft);
-    text-decoration: line-through;
   }
   .segmented > button[aria-pressed="true"]:disabled {
     background: var(--hover);
     color: var(--ink);
-    text-decoration: none;
   }
   .segmented-large > button {
     min-height: 36px;
@@ -335,8 +337,10 @@ body {
 
   /* The playground's two rows, its tools and its run buttons. The machine's
      column and what stands beside a row take from the window, so a row asks its
-     own room how much it can show: first the keys go, then the paddings close,
-     and then it wraps. Each bound is the width the row needs just above it. */
+     own room how much it can show, and gives up one thing at a time: a key, the
+     air round the words, the pictures. Each bound is the width the row needs
+     just above it, and a few pixels: "Pause" is longer than "Run", and may
+     reach into the gap after the row. */
   .row-room {
     flex: 1 1 0;
     min-width: 0;
@@ -353,7 +357,7 @@ body {
   }
   .tool-row .btn {
     min-height: 34px;
-    padding: 0 9px;
+    padding: 0 10px;
     box-shadow: none;
   }
   /* One width, so that the row stands still when another example is open. */
@@ -361,7 +365,20 @@ body {
     width: 172px;
   }
   .run-row {
-    gap: 4px;
+    gap: 6px;
+  }
+  .run-row .btn {
+    flex: none;
+  }
+  @media (max-width: 1620px) {
+    .run-row .btn:nth-child(n + 5) .keys {
+      display: none;
+    }
+  }
+  @media (max-width: 1500px) {
+    .run-row .btn:nth-child(4) .keys {
+      display: none;
+    }
   }
   @media (max-width: 1180px) {
     .tool-row .keys,
@@ -369,23 +386,65 @@ body {
       display: none;
     }
   }
-  @container (width < 1202px) {
-    .run-row .btn:nth-child(n + 5) .keys {
+  @container (width < 1184px) {
+    .run-row .btn:nth-child(8) .keys {
       display: none;
     }
   }
-  @container (width < 979px) {
-    .run-row .btn:nth-child(4) .keys,
+  @container (width < 1134px) {
+    .run-row .btn:nth-child(7) .keys {
+      display: none;
+    }
+  }
+  @container (width < 1089px) {
+    .run-row .btn:nth-child(6) .keys {
+      display: none;
+    }
+  }
+  @container (width < 1009px) {
+    .run-row .btn:nth-child(5) .keys {
+      display: none;
+    }
+  }
+  @container (width < 999px) {
+    .tool-row .btn {
+      padding: 0 9px;
+    }
+  }
+  @container (width < 981px) {
     .tool-row .keys {
       display: none;
     }
   }
-  @container (width < 940px) {
+  @container (width < 958px) {
+    .run-row .btn:nth-child(4) .keys {
+      display: none;
+    }
+  }
+  @container (width < 942px) {
     .tool-pick > span {
       display: none;
     }
   }
-  @container (width < 884px) {
+  /* With the keys in three of the buttons, and with none. */
+  @media (min-width: 1181px) {
+    @container (width < 899px) {
+      .run-row {
+        gap: 4px;
+      }
+      .run-row .btn {
+        gap: 6px;
+        padding: 0 9px;
+      }
+      .run-row .btn-main {
+        padding: 0 12px;
+      }
+    }
+  }
+  @container (width < 829px) {
+    .run-row {
+      gap: 4px;
+    }
     .run-row .btn {
       gap: 6px;
       padding: 0 9px;
@@ -394,7 +453,7 @@ body {
       padding: 0 12px;
     }
   }
-  @container (width < 867px) {
+  @container (width < 866px) {
     .tool-row .btn {
       padding: 0 6px;
     }
@@ -402,12 +461,12 @@ body {
       width: 140px;
     }
   }
-  @container (width < 812px) {
+  @container (width < 815px) {
     .run-row .keys {
       display: none;
     }
   }
-  @container (width < 746px) {
+  @container (width < 750px) {
     .run-row {
       gap: 3px;
     }
@@ -419,13 +478,33 @@ body {
       padding: 0 8px;
     }
   }
-  /* Beside the choice of where a program runs: the words stay, the pictures go. */
-  @container (580px <= width < 690px) {
-    .run-row .btn {
-      padding: 0 8px;
-    }
+  @container (width < 668px) {
     .run-row .btn svg {
       display: none;
+    }
+    .run-row .btn {
+      padding: 0 9px;
+    }
+  }
+  @container (width < 590px) {
+    .run-row .btn {
+      padding: 0 6px;
+    }
+  }
+  @container (width < 536px) {
+    .run-row .btn {
+      padding: 0 4px;
+      font-size: 13.5px;
+    }
+  }
+  /* Beside the choice of where a program runs, in the narrowest window with the
+     machine's column at the side. */
+  @media (1181px <= width < 1210px) {
+    .run-in .segmented > button {
+      padding: 0 8px;
+    }
+    .run-in + label > input {
+      width: 60px;
     }
   }
 
@@ -769,6 +848,17 @@ body:has(> .playground-shell) {
    code's. */
 .listing-in {
   --room: max(222px, 100cqw - var(--left) - 10px - clamp(50cqw, 100cqw - var(--left) - 300px, 690px));
+}
+/* The playground's sheet goes by the window: half of a wide one would be more
+   than a line of a program needs. */
+@media (min-width: 861px) {
+  .playground-shell .listing-in {
+    --column: clamp(400px, 78vw - 433px, 690px);
+    --room: max(222px, 100cqw - var(--left) - 10px - var(--column));
+  }
+  .playground-shell .listing-in[data-codes] {
+    --column: clamp(330px, 68vw - 420px, 620px);
+  }
 }
 @supports (width: round(down, 1px, 1px)) {
   .listing-in {
@@ -1409,9 +1499,17 @@ body:has(> .playground-shell) {
   content: "";
 }
 /* On the playground its room is kept with nothing to pull, so that the last row
-   stays when a long line comes in sight. */
+   stays when a long line comes in sight. Until then the sheet goes on through it,
+   and so does the editor's text, which is cut at the end of its padding. */
 .playground-shell .listing-scrollbar[data-across][hidden] {
   display: block;
+}
+.playground-shell .listing-scrollbar[data-across][hidden]::before {
+  display: none;
+}
+.playground-shell .listing-text:has([data-across][hidden]) :is(.overflow-guard, .editor-scrollable) {
+  box-sizing: content-box;
+  padding-bottom: 10px;
 }
 .listing-scrollbar[hidden] > span {
   display: none;
@@ -1423,7 +1521,7 @@ body:has(> .playground-shell) {
   width: 6px;
   height: var(--long);
   border-radius: 3px;
-  background: var(--tear);
+  background: var(--line);
 }
 .listing-scrollbar[data-across] > span {
   inset: 2px auto auto calc(var(--at) * (100% - var(--long)));
@@ -1667,7 +1765,7 @@ body:has(> .playground-shell) {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--tear);
+  background: var(--line);
   border-radius: 3px;
 }
 
