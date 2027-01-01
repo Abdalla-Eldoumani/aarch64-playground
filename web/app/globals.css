@@ -328,6 +328,151 @@ body {
     font-weight: 700;
   }
 
+  /* The playground's two rows, its tools and its run buttons. The machine's
+     column and what stands beside a row take from the window, so a row asks its
+     own room how much it can show: first the keys go, then the paddings close,
+     and then it wraps. Each bound is the width the row needs just above it. */
+  .row-room {
+    flex: 1 1 0;
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .tool-row,
+  .run-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .tool-row {
+    gap: 2px;
+  }
+  .tool-row .btn {
+    min-height: 34px;
+    padding: 0 9px;
+    box-shadow: none;
+  }
+  /* One width, so that the row stands still when another example is open. */
+  .tool-pick .btn {
+    width: 172px;
+  }
+  .run-row {
+    gap: 4px;
+  }
+  @media (max-width: 1180px) {
+    .tool-row .keys,
+    .run-row .keys {
+      display: none;
+    }
+  }
+  @container (width < 1202px) {
+    .run-row .btn:nth-child(n + 5) .keys {
+      display: none;
+    }
+  }
+  @container (width < 979px) {
+    .run-row .btn:nth-child(4) .keys,
+    .tool-row .keys {
+      display: none;
+    }
+  }
+  @container (width < 940px) {
+    .tool-pick > span {
+      display: none;
+    }
+  }
+  @container (width < 884px) {
+    .run-row .btn {
+      gap: 6px;
+      padding: 0 9px;
+    }
+    .run-row .btn-main {
+      padding: 0 12px;
+    }
+  }
+  @container (width < 867px) {
+    .tool-row .btn {
+      padding: 0 6px;
+    }
+    .tool-pick .btn {
+      width: 140px;
+    }
+  }
+  @container (width < 812px) {
+    .run-row .keys {
+      display: none;
+    }
+  }
+  @container (width < 746px) {
+    .run-row {
+      gap: 3px;
+    }
+    .run-row .btn {
+      gap: 5px;
+      padding: 0 5px;
+    }
+    .run-row .btn-main {
+      padding: 0 8px;
+    }
+  }
+  /* Beside the choice of where a program runs: the words stay, the pictures go. */
+  @container (580px <= width < 690px) {
+    .run-row .btn {
+      padding: 0 8px;
+    }
+    .run-row .btn svg {
+      display: none;
+    }
+  }
+
+  /* What a tab under the program shows. It asks its own room how wide it is,
+     since it also stands beside the program, and on a phone. */
+  .tab-body {
+    /* Words that are only said are placed in here, and not on a taller page. */
+    position: relative;
+    container-type: inline-size;
+    padding: 8px 14px 12px;
+    font: 400 14px/23px var(--font-controls), system-ui, sans-serif;
+  }
+  @media (min-width: 1181px) {
+    .tab-body {
+      padding-inline: 22px;
+    }
+  }
+  .tab-two {
+    display: flex;
+    align-items: flex-start;
+    gap: 28px;
+  }
+  .tab-two > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .tab-aside {
+    flex: none;
+    width: 300px;
+    padding-left: 20px;
+    border-left: 1px solid var(--line);
+  }
+  @container (width < 700px) {
+    .tab-two {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .tab-aside {
+      width: auto;
+      padding: 8px 0 0;
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+  }
+
+  /* What a tab's zoom makes larger. */
+  .tab-zoom {
+    font-size: calc(13.5px * var(--font-scale, 1));
+    line-height: 1.555;
+  }
+
   /* A link in a sentence. */
   .link {
     border-radius: 2px;
@@ -508,11 +653,10 @@ body:has(> .playground-shell) {
 
 /* =============================================================================
    PHONES AND TOUCH SCREENS
-   Under 768px wide the phone bar carries the site links; in a window 760px
-   tall or less (SHORT_SCREEN_MAX_HEIGHT, which takes in a phone on its side)
-   the phone bar or the short band does. Either way the site nav steps aside.
+   A phone, upright or on its side (phoneShape), has a bar of its own that
+   carries the site links, and the site nav steps aside.
 ============================================================================= */
-@media (max-width: 767.98px), (max-height: 760px) {
+@media (max-width: 767.98px), (max-height: 499.98px) {
   .playground-site-nav {
     display: none;
   }
