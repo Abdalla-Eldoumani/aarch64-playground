@@ -338,7 +338,7 @@ function floatSum(
   const shown = work(...read.map(asShown));
   const isOther = read.some(({ isRounded }) => isRounded) && Math.abs(shown - held) > Math.abs(held) / 1e4;
   const said = isOther ? read.map(allDigits) : read;
-  return made(step, say(...said), roundedLike(result, ...said));
+  return made(step, say(...said), shown === held ? result : roundedLike(result, ...said));
 }
 
 const FLOAT_MATH: Record<string, (a: number, b: number) => number> = {
@@ -432,7 +432,10 @@ export const acrossLanes: Pattern = (step) => {
   const kind = /add|max|min/.exec(op)![0];
   const how = `${{ add: "the sum", max: "the largest", min: "the smallest" }[kind]} of ${bare(step.name(1))}'s lanes`;
   if (op.startsWith("f")) return floatSum(step, lanes.map((lane) => float(lane, bits as FloatWidth)), FLOAT_MATH.add, () => how);
-  const [first, ...others] = lanes.map((lane) => (op.startsWith("s") ? BigInt.asIntN : BigInt.asUintN)(bits, lane));
+  // A sum is read as its register is: a word with its sign, a byte without.
+  const isSigned = kind === "add" ? bits === 32 : op.startsWith("s");
+  const [first, ...others] = lanes.map((lane) => (isSigned ? BigInt.asIntN : BigInt.asUintN)(bits, lane));
   const answer = others.reduce((so, each) => (kind === "add" ? so + each : (kind === "max") === each > so ? each : so), first);
+  if (kind === "add") return madeBy(step, how, answer);
   return isAnswer(step, answer) ? made(step, how) : null;
 };

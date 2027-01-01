@@ -143,6 +143,6 @@ export const isAnswer = (step: Step, answer: bigint): boolean => BigInt.asUintN(
 /** A sum and its answer, `2147483647 + 1, which wraps to −2147483648` for one the register has no room for. */
 export function madeBy(step: Step, sum: string, exact: bigint, result = step.after()): StepWords | null {
   if (!isAnswer(step, exact)) return null;
-  if (BigInt.asIntN(step.width, exact) === exact) return made(step, sum, result);
+  if (BigInt.asIntN(step.width, exact) === exact || result.value === exact) return made(step, sum, result);
   return { sentence: `${step.name(0)} = ${sum}, which wraps to ${result.text}`, label: result.label };
 }
