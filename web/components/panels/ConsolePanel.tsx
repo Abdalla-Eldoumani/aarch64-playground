@@ -254,7 +254,7 @@ export function ConsolePanel({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="inner-scroll flex-1 min-h-0 overflow-auto px-2 py-1 font-mono whitespace-pre-wrap"
+        className="inner-scroll flex-1 min-h-0 overflow-auto px-2 py-1 font-mono whitespace-pre-wrap focus-visible:-outline-offset-2"
       >
         {shownStdout && <span>{shownStdout}</span>}
         {terminalOwnedFrom != null && (
