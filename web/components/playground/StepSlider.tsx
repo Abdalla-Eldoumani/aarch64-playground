@@ -31,10 +31,10 @@ export function StepSlider({ tag, value, width, onGoTo, ...picture }: StepSlider
     const half = element.offsetWidth / 2;
     element.style.left = `${Math.max(half, Math.min(width - half, at))}px`;
   }, [at, width, tag]);
-  if (!line || width === 0) return null;
+  if (!line) return null;
   const across = acrossOf((x) => onGoTo(line.doneAt(x)));
   return (
-    <div className="listing-timeline">
+    <>
       <Timeline {...picture} width={width} />
       <input
         ref={input}
@@ -58,6 +58,6 @@ export function StepSlider({ tag, value, width, onGoTo, ...picture }: StepSlider
           across.onPointerDown(event);
         }}
       />
-    </div>
+    </>
   );
 }
