@@ -924,7 +924,7 @@ export function FullChromeSurface({
             isHalted: emu.isHalted,
             blocked: emu.blocked,
             exitCode: emu.exitCode,
-            stepCount: stepsDone ?? 0,
+            stepCount: stepsDone,
             failed: controlsError != null && !emu.paused,
             paused: emu.paused,
             registers: emu.registers,
