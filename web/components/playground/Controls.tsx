@@ -297,7 +297,7 @@ export function Controls({
           }`}
           style={{
             borderColor: "color-mix(in srgb, var(--danger) 45%, transparent)",
-            background: "color-mix(in srgb, var(--danger) 8%, transparent)",
+            background: "color-mix(in srgb, var(--danger) 8%, var(--bg-base))",
           }}
         >
           <p className="max-h-16 overflow-y-auto whitespace-pre-wrap break-words font-sans text-xs leading-snug text-[var(--danger)]">
