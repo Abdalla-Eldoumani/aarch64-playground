@@ -3,6 +3,7 @@
 // started it, and only right after a gcc, with nothing stopped, does it start
 // the editor's program. On the shipped hub, terminal pane and node build; the
 // editor and xterm are stubbed.
+import "@/components/test/playground/helpers/no-motion";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -212,34 +213,34 @@ const AT_DOT = ["stopped at the editor's breakpoint on line 14. go on with gdb c
 const T_RAN = ["terminal 77", "[exit 0]"];
 
 describe("run, after the terminal", () => {
-  // The editor's program takes 24 steps and t.s 25, and a dot or `print` on line
-  // 14 stops them after 14. A program that carried on has the steps of both runs.
+  // The editor's program takes 20 steps and t.s 21, each `bl printf` one of them, and
+  // a dot or `print` on line 14 stops them after 14. Each counts from its own start.
   it.each<[name: string, acts: string[], steps: string, console: string, terminal: string[]]>([
     // Nothing stands stopped: the editor's program, from the top.
-    ["gcc", [GCC, "run"], "24", "editor 3\n", []],
+    ["gcc", [GCC, "run"], "20", "editor 3\n", []],
     ["gcc and gdb b", [GCC, "gdb b print", "run"], "14", "", [expect.stringMatching(/^breakpoint 1 at/)]],
     ["gcc and a dot, to the dot", [GCC, "dot", "run"], "14", "", []],
-    ["gcc and a dot, twice", [GCC, "dot", "run", "run"], "24", "editor 3\n", []],
-    ["gcc of a program that asks", ["gcc ask.s -o ask", "run"], "24", "editor 3\n", []],
+    ["gcc and a dot, twice", [GCC, "dot", "run", "run"], "20", "editor 3\n", []],
+    ["gcc of a program that asks", ["gcc ask.s -o ask", "run"], "20", "editor 3\n", []],
     ["the page's program at a dot, and gcc", ["dot", "run", GCC, "run"], "14", "", []],
-    ["./t to its end", [GCC, "./t", "run"], "24", "editor 3\n", T_RAN],
-    ["./t to its end, and gcc", [GCC, "./t", GCC, "run"], "24", "editor 3\n", T_RAN],
-    ["gcc, a step over and reset", [GCC, "step over", "reset", "run"], "24", "editor 3\n", []],
-    ["an edit since the page's own run, gcc and a step", ["run", "edit", GCC, "step", "run"], "24", "editor 3\n", []],
+    ["./t to its end", [GCC, "./t", "run"], "20", "editor 3\n", T_RAN],
+    ["./t to its end, and gcc", [GCC, "./t", GCC, "run"], "20", "editor 3\n", T_RAN],
+    ["gcc, a step over and reset", [GCC, "step over", "reset", "run"], "20", "editor 3\n", []],
+    ["an edit since the page's own run, gcc and a step", ["run", "edit", GCC, "step", "run"], "20", "editor 3\n", []],
     // One stands stopped: that one goes on.
-    ["gcc and three steps", [GCC, "step", "step", "step", "run"], "25", "terminal 77\n", []],
-    ["gcc, two steps and one back", [GCC, "step", "step", "back", "run"], "25", "terminal 77\n", []],
-    ["the page's own run, gcc and a step", ["run", GCC, "step", "run"], "49", "editor 3\nterminal 77\n", []],
-    ["gcc and gdb c to a breakpoint", [GCC, "gdb b print", "gdb c", "run"], "25", "terminal 77\n", [expect.stringMatching(/^breakpoint 1 at/)]],
+    ["gcc and three steps", [GCC, "step", "step", "step", "run"], "21", "terminal 77\n", []],
+    ["gcc, two steps and one back", [GCC, "step", "step", "back", "run"], "21", "terminal 77\n", []],
+    ["the page's own run, gcc and a step", ["run", GCC, "step", "run"], "21", "editor 3\nterminal 77\n", []],
+    ["gcc and gdb c to a breakpoint", [GCC, "gdb b print", "gdb c", "run"], "21", "terminal 77\n", [expect.stringMatching(/^breakpoint 1 at/)]],
     ["gcc and gdb c in a loop, twice", ["gcc -g t.s -o t", "gdb b loop", "gdb c", "run", "run"], "10", "", [expect.stringMatching(/^breakpoint 1 at/)]],
-    ["the page's program at a dot, and gcc -c", ["dot", "run", "gcc -c t.s", "run"], "24", "editor 3\n", []],
-    ["./t at a dot", ["dot", GCC, "./t", "run"], "25", "", [...AT_DOT, ...T_RAN]],
-    ["./t at a dot and two steps", ["dot", GCC, "./t", "step", "step", "run"], "25", "", [...AT_DOT, ...T_RAN]],
-    ["./program at a dot", ["dot", "./program a b", "run"], "24", "", [...AT_DOT, "editor 3", "[exit 0]"]],
+    ["the page's program at a dot, and gcc -c", ["dot", "run", "gcc -c t.s", "run"], "20", "editor 3\n", []],
+    ["./t at a dot", ["dot", GCC, "./t", "run"], "21", "", [...AT_DOT, ...T_RAN]],
+    ["./t at a dot and two steps", ["dot", GCC, "./t", "step", "step", "run"], "21", "", [...AT_DOT, ...T_RAN]],
+    ["./program at a dot", ["dot", "./program a b", "run"], "20", "", [...AT_DOT, "editor 3", "[exit 0]"]],
     ["./program at a dot, twice", ["dot", "./program a b", "run", "run"], "14", "", [...AT_DOT, "editor 3", "[exit 0]"]],
-    ["./long at the step limit", ["gcc long.s -o long", "./long", "run"], "1200015", "", [STOPPED, "long 400000", "[exit 0]"]],
-    ["./slow paused", ["gcc slow.s -o slow", "./slow...", "pause", "run"], "96", "", [STOPPED, "slow 9", "[exit 0]"]],
-    ["gdb c of long, at the step limit", ["gcc long.s -o long", "gdb c", "run"], "1200015", "long 400000\n", []],
+    ["./long at the step limit", ["gcc long.s -o long", "./long", "run"], "1200011", "", [STOPPED, "long 400000", "[exit 0]"]],
+    ["./slow paused", ["gcc slow.s -o slow", "./slow...", "pause", "run"], "65", "", [STOPPED, "slow 9", "[exit 0]"]],
+    ["gdb c of long, at the step limit", ["gcc long.s -o long", "gdb c", "run"], "1200011", "long 400000\n", []],
   ])("%s", async (_, acts, count, console, terminal) => {
     await does(...acts);
     expect(steps()).toBe(`${count} instructions executed`);
@@ -276,10 +277,10 @@ describe("where a program of the terminal's stands", () => {
     expect([steps(), marks.line]).toEqual(["14 instructions executed", 14]);
     // One set since, on line 11: a step to the loop's first line, and to the one after it.
     await does("gcc editor.s help.s -o e", "dot in the loop", "gdb c");
-    expect([steps(), marks.line]).toEqual(["19 instructions executed", 11]);
+    expect([steps(), marks.line]).toEqual(["5 instructions executed", 11]);
     await does("dot in the loop");
     await does("gcc t.s help.s -o t", "gdb c");
-    expect([steps(), marks.dots]).toEqual(["44 instructions executed", [14]]);
+    expect([steps(), marks.dots]).toEqual(["21 instructions executed", [14]]);
     // It can be taken away and set there, and stops the editor's program again.
     await does("dot");
     expect(marks.dots).toEqual([]);
@@ -299,7 +300,7 @@ describe("a program of the terminal's that goes on", () => {
   it("stays at a read that a step came to, and asks in the console", async () => {
     await does("dot", "gcc ask.s -o ask", "./ask", ...Array(6).fill("step"));
     await turn(200);
-    expect(steps()).toBe("20 instructions executed");
+    expect(steps()).toBe("17 instructions executed");
     expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toMatch(/^console/);
     expect(inTerminal()).toEqual(AT_DOT);
   }, 40_000);
@@ -316,7 +317,7 @@ describe("a program of the terminal's that goes on", () => {
 
   it("leaves the page's own way back, and the focus on the button pressed", async () => {
     await does("dot in the loop", GCC, "./t");
-    expect(button("back").disabled).toBe(true);
+    expect(button("back").disabled).toBe(false);
     act(() => button("run").focus());
     await does("run");
     expect(steps()).toBe("8 instructions executed");
