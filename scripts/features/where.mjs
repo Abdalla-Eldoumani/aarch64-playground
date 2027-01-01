@@ -96,12 +96,33 @@ async function goTo(page, end) {
   const mac = (await cmd(page)) === "Meta" && !(await page.evaluate(() => document.activeElement.matches("[aria-label='assembly source' i]")));
   await page.keyboard.press(mac ? `Meta+Arrow${end ? "Down" : "Up"}` : `Control+${end ? "End" : "Home"}`);
 }
-/** The text of the open file, or of as much of it as is on screen. */
+/** The text of the open file, or of as much of it as is on screen. Where it opens further down, at the line that runs
+ *  first, all of it: what stands above is looked for too. */
 export async function source(page) {
   if (await touch(page)) return page.locator("textarea[aria-label='assembly source' i]").inputValue();
-  return page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line")]
-    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-    .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n"));
+  const rows = () => page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line")]
+    .map((line) => [parseFloat(line.style.top), line.textContent.replace(/\u00a0/g, " ")]));
+  const seen = new Map(await rows());
+  if ((await page.locator(".monaco-editor .line-numbers", { hasText: /^1$/ }).count()) === 0) await allRows(page, async () => { for (const [top, text] of await rows()) seen.set(top, text); });
+  return [...seen].sort(([a], [b]) => a - b).map(([, text]) => text).join("\n");
+}
+/** Reads the editor from its first row to its last, a sheet at a time, and leaves it where it stood. */
+async function allRows(page, read) {
+  const at = () => page.evaluate(() => -parseFloat(document.querySelector(".monaco-editor .lines-content").style.top) || 0);
+  const box = await page.locator(".monaco-editor").first().boundingBox();
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
+  const wheel = async (by) => {
+    const from = await at();
+    await page.mouse.wheel(0, by);
+    for (let n = 0; n < 8 && (await at()) === from; n++) await page.waitForTimeout(25);
+    return (await at()) - from;
+  };
+  const start = await at();
+  while ((await at()) > 0 && (await wheel(-box.height)) !== 0);
+  await read();
+  while ((await wheel(box.height / 2)) > 0) await read();
+  // As a wheel's notch is not the same way in every browser, the last ones are measured by what they moved.
+  for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) if ((await wheel(left)) === 0) break;
 }
 /** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
 export async function drawn(page) {
@@ -202,9 +223,15 @@ export async function suggestions(page) {
 }
 /** The words of the box that finds text in the file, when it is open. */
 export const findOpen = (page) => page.locator(".monaco-editor .find-widget.visible").isVisible();
-/** How many colours the program is written in. */
+/** How many colours the program is written in, from its first line to its last. */
 export async function colours(page) {
-  return page.evaluate(() => new Set([...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s).color)).size);
+  const seen = new Set();
+  const read = async () => {
+    const inks = await page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s).color));
+    for (const ink of inks) seen.add(ink);
+  };
+  await ((await touch(page)) ? read() : allRows(page, read));
+  return seen.size;
 }
 
 // The machine
