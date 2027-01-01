@@ -20,8 +20,7 @@ export interface EmbedLayoutProps {
   console: ReactNode;
   showRun: boolean;
   showReset: boolean;
-  /** Step and back. On by default; the hero's autoplay frame opts out so the
-   *  demo stays a two-button surface. */
+  /** Step and back. On by default; the landing's demo opts out. */
   showStep: boolean;
   showBack: boolean;
   /** Checker chrome only; the shell folds the chrome test into this flag. */
@@ -49,6 +48,8 @@ export interface EmbedLayoutProps {
   onCheck: () => void;
   /** A check is under way. */
   checking?: boolean;
+  /** The program was built with the typing, so its read brings nothing forward. */
+  isQuiet?: boolean;
   /** What the status line under a narrow frame's code reports. */
   runStatus: Omit<RunStatusProps, "showPeek" | "onOpenRegisters">;
   /** The program has printed something, so a finished run is worth
@@ -117,6 +118,7 @@ export function EmbedLayout({
   assembleSaid,
   onCheck,
   checking = false,
+  isQuiet = false,
   runStatus,
   hasOutput,
 }: EmbedLayoutProps) {
@@ -130,10 +132,11 @@ export function EmbedLayout({
   const pointer = useSlotPointer(useCallback(() => setStackSide(true), [setStackSide]), isRunning);
   // A read that blocks, or a run that finishes having printed, brings the
   // console forward in a narrow frame, the way the phone playground does.
-  const [seen, setSeen] = useState({ blocked: runStatus.blocked, running: isRunning });
-  if (seen.blocked !== runStatus.blocked || seen.running !== isRunning) {
-    setSeen({ blocked: runStatus.blocked, running: isRunning });
-    const readBlocked = runStatus.blocked && !seen.blocked;
+  const blocked = runStatus.blocked && !isQuiet;
+  const [seen, setSeen] = useState({ blocked, running: isRunning });
+  if (seen.blocked !== blocked || seen.running !== isRunning) {
+    setSeen({ blocked, running: isRunning });
+    const readBlocked = blocked && !seen.blocked;
     const runFinished = seen.running && !isRunning && runStatus.isHalted && hasOutput;
     if (readBlocked || runFinished) setPane("console");
   }
