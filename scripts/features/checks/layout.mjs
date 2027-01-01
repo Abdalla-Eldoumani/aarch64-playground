@@ -34,6 +34,36 @@ done:   ldr     x0, =last
         ret
 `;
 
+/** A program of `lines` and a return, with the words its printf takes. */
+const program = (...lines) => [
+  "        .data",
+  'fmt:    .string "%d %d %d %d %d %d %d\\n"',
+  "        .text",
+  "        .balign 4",
+  "        .global main",
+  "main:   stp     x29, x30, [sp, -16]!",
+  ...lines,
+  "        mov     w0, 0",
+  "        ldp     x29, x30, [sp], 16",
+  "        ret",
+  "",
+].join("\n");
+const FAULT = program("        mov     x1, 0", "        ldr     x2, [x1, 8]");
+const SEVEN = [1, 2, 3, 4, 5, 6, 7];
+const LONG = `        .data
+rows:   .string "${Array.from({ length: 30 }, (_, i) => `row ${i + 1}`).join("\\n")}\\n"
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =rows
+        bl      printf
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+const WIDE_CALL = program("        ldr     x0, =fmt", ...SEVEN.map((n) => `        mov     w${n}, ${n}00`), "        bl      printf");
+
 const height = async (part) => (await part.boundingBox()).height;
 const near = (read, want, what) => until(read, (got) => Math.abs(got - want) < 3, what, `about ${want}`);
 const DAY = 864e5;
@@ -145,6 +175,44 @@ export default (check) => {
   }, async ({ page }) => {
     await page.getByRole("combobox", named("load recent program")).click();
     await has(() => page.getByRole("listbox").innerText(), /^\s*today\s+from just now\s+this week\s+from three days ago\s+older\s+from a month ago\s/i, "the list");
+  });
+
+  for (const [what, source, key, go, box] of [
+    ["what went wrong", FAULT, "Tab", (page, where) => where.press(page, "run"), (page) => page.getByRole("alert", named("what went wrong"))],
+    ["what printf did", WIDE_CALL, "Shift+Tab", async (page, where) => {
+      await where.caretOn(page, lineOf(WIDE_CALL, "bl      printf"));
+      await where.press(page, "run to cursor");
+      await where.press(page, "step");
+    }, (page) => page.getByRole("group", named("what printf did"))],
+  ]) check(`a keyboard reaches ${what}, and reads it to its end`, { open: { source } }, async ({ page, where }) => {
+    await page.setViewportSize({ width: 861, height: 600 });
+    await go(page, where);
+    const part = box(page);
+    await holds(() => part.evaluate((el) => el.scrollHeight - el.clientHeight > 10), "more than the box shows");
+    await page.getByRole("textbox", named("standard input")).focus();
+    const isHere = () => part.evaluate((el) => el === document.activeElement);
+    for (let n = 0; n < 24 && !(await isHere()); n++) await page.keyboard.press(key);
+    await holds(isHere, "the focus in it");
+    await page.keyboard.press("End");
+    await until(() => part.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)), (left) => left <= 1, "what is left under its end", "0");
+  });
+
+  check("the console goes on following its output while the window changes its size", { open: { source: LONG } }, async ({ page, where }) => {
+    await where.press(page, "run");
+    const out = page.getByRole("tabpanel").getByText(/row 1\b/).first().locator("..");
+    const atEnd = (size) => until(() => out.evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop)), (left) => left <= 1, `what the output has under its end ${size}`, "0");
+    await atEnd("after the run");
+    for (const [width, tall] of [[1100, 800], [1440, 900], [1024, 768], [1300, 768], [1300, 1000], [1440, 600], [1440, 900]]) {
+      await page.setViewportSize({ width, height: tall });
+      await page.waitForTimeout(400);
+      await atEnd(`at ${width} by ${tall}`);
+    }
+    // And a reader who has gone up is left there.
+    await out.evaluate((el) => (el.scrollTop = 0));
+    await page.waitForTimeout(100);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await page.waitForTimeout(400);
+    await is(() => out.evaluate((el) => el.scrollTop), 0, "where the reader stopped");
   });
 
   check("a button beside the input ends it", { open: { source: ECHO } }, async ({ page, where }) => {
