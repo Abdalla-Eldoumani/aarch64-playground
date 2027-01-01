@@ -121,6 +121,12 @@ for (const { id, kind } of THEMES) {
       expect(shortfalls(pairs, bar)).toEqual([]);
     });
 
+    // Monaco tints those places twice, as the word and as the selection.
+    it("a chosen word stands out more than the other places it is in", () => {
+      const elsewhere = over(c["editor.selectionHighlightBackground"], over(c["editor.wordHighlightTextBackground"], bg));
+      expect(contrast(over(c["editor.selectionBackground"], bg), bg)).toBeGreaterThan(contrast(elsewhere, bg));
+    });
+
     // The lint marks: the default program shows a warning on first load.
     it("the squiggles, the caret and the gutter marks stand out at 3:1", () => {
       const pairs: [string, string, string][] = [];
