@@ -565,6 +565,7 @@ body:has(> .playground-shell) {
 .listing-in {
   --gutter: 60px;
   --left: var(--gutter);
+  --drawn: 0px;
   --code: calc(100cqw - var(--left));
   --letters: 14px;
   --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
@@ -592,17 +593,31 @@ body:has(> .playground-shell) {
     }
   }
 }
+/* The drawing has what the code leaves, 10px short of the edge, and never less
+   than the longest value beside its step. In whole pixels: the server's picture
+   goes by the width as it is, and a canvas by a rounded one. What is over is the
+   code's. */
+.listing-in {
+  --room: max(222px, 100cqw - var(--left) - 10px - clamp(50cqw, 100cqw - var(--left) - 300px, 690px));
+}
+@supports (width: round(down, 1px, 1px)) {
+  .listing-in {
+    --whole: round(down, var(--room), 1px);
+  }
+}
 @container listing (min-width: 560px) {
   .listing-in[data-codes] {
     --left: 210px;
   }
   .listing-in:not([data-codes]) {
-    --code: clamp(50cqw, 100cqw - var(--left) - 300px, 690px);
+    --drawn: var(--whole, var(--room));
+    --code: calc(100cqw - var(--left) - 10px - var(--drawn));
   }
 }
 @container listing (min-width: 680px) {
   .listing-in[data-codes] {
-    --code: clamp(50cqw, 100cqw - var(--left) - 300px, 690px);
+    --drawn: var(--whole, var(--room));
+    --code: calc(100cqw - var(--left) - 10px - var(--drawn));
   }
 }
 
@@ -742,11 +757,14 @@ body:has(> .playground-shell) {
 }
 .listing-timeline {
   position: absolute;
-  inset: 0 10px 0 calc(var(--left) + var(--code));
+  inset: 0 auto 0 calc(var(--left) + var(--code));
+  width: var(--drawn);
 }
 .listing-strip {
   position: absolute;
-  inset: auto 0 0;
+  inset: auto auto 0 0;
+  width: 100%;
+  width: round(down, 100%, 1px);
   height: 24px;
 }
 .listing-range {
@@ -817,6 +835,35 @@ body:has(> .playground-shell) {
     position: relative;
     inset: auto;
     flex: 1;
+    width: auto;
+    align-self: stretch;
+  }
+}
+/* The machine code in the drawing's place: the timeline keeps what the files and
+   the switch leave. */
+@container listing (min-width: 560px) and (max-width: 679.98px) {
+  [data-codes] > .listing-line {
+    display: flex;
+    align-items: flex-end;
+    padding-left: 60px;
+  }
+  [data-codes] .listing-files:has(+ .listing-switch) {
+    position: static;
+    flex: 0 1 auto;
+    max-width: none;
+    margin-bottom: -1px;
+  }
+  [data-codes] .listing-switch {
+    position: relative;
+    bottom: 3px;
+    left: 0;
+    flex: none;
+  }
+  [data-codes] .listing-timeline {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    width: auto;
     align-self: stretch;
   }
 }
@@ -1077,7 +1124,7 @@ body:has(> .playground-shell) {
   position: absolute;
   inset: 0 auto 0 calc(var(--left) + var(--code));
   z-index: 1;
-  width: calc(100cqw - var(--left) - var(--code) - 10px);
+  width: var(--drawn);
   overflow: hidden;
   pointer-events: none;
 }
