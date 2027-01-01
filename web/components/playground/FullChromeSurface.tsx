@@ -6,8 +6,10 @@ import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import type { IsVoid } from "@/lib/emulator/newest-press";
 import {
   DESK_MIN_WIDTH,
+  FIELD_WORDS_MIN_HEIGHT,
   WIDE_MIN_WIDTH,
   useBreakpoint,
+  useMinHeight,
   useMinWidth,
   usePhoneShape,
   useScreenHeight,
@@ -66,6 +68,11 @@ import { useSaves } from "@/components/playground/use-saves";
 import { useActiveFile } from "@/components/playground/use-active-file";
 import { useDebugPanes } from "@/components/playground/use-debug-panes";
 
+/** What the page says about the program, on one line over its files. */
+interface Note {
+  words: string;
+  isProblem?: boolean;
+}
 const NOT_SAVED =
   "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.";
 
@@ -243,6 +250,7 @@ export function FullChromeSurface({
   const height = useScreenHeight();
   const isDesk = useMinWidth(DESK_MIN_WIDTH) && phone === null;
   const isWide = useMinWidth(WIDE_MIN_WIDTH);
+  const hasFieldWords = useMinHeight(FIELD_WORDS_MIN_HEIGHT) || phone !== null;
   // A link that carried checks opens on them. A phone keeps its code view:
   // its layout takes no pane request from before it mounted.
   const [pickedTab, setActiveTab] = useState<RightTab>(() =>
@@ -306,18 +314,26 @@ export function FullChromeSurface({
   } = useLaunchMode({ args: argsText, setArgs: setArgsText });
   const importTarget = getImportTarget(activeFile);
   // What the page says about the program stands on the sheet until it is
-  // dismissed. A phone may be showing another view, so there it is a slip.
-  const [note, setNote] = useState<{ words: string; isProblem?: boolean } | null>(null);
+  // dismissed. A phone may be showing another view, so there it is a slip, and
+  // so is what comes while the line has a problem to tell: a remark, and under
+  // the notice that the program is not saved anything else.
+  const [note, setNote] = useState<Note | null>(null);
+  const noteRef = useRef<Note | null>(null);
+  const putNote = useCallback((next: Note | null) => {
+    noteRef.current = next;
+    setNote(next);
+  }, []);
   const notes = useMemo(
     () =>
       phone !== null
         ? toast
         : {
             ...toast,
-            show: (words: string) => setNote({ words }),
-            error: (words: string) => setNote({ words, isProblem: true }),
+            show: (words: string) => (noteRef.current?.isProblem ? toast.show(words) : putNote({ words })),
+            error: (words: string) =>
+              noteRef.current?.words === NOT_SAVED ? toast.error(words) : putNote({ words, isProblem: true }),
           },
-    [toast, phone],
+    [toast, phone, putNote],
   );
   const {
     noteLoaded,
@@ -366,10 +382,11 @@ export function FullChromeSurface({
     openProgram,
     useCallback(
       (isLost: boolean) => {
-        if (isLost) notes.error(NOT_SAVED);
-        else setNote((at) => (at?.words === NOT_SAVED ? null : at));
+        if (isLost && phone !== null) toast.error(NOT_SAVED);
+        else if (isLost) putNote({ words: NOT_SAVED, isProblem: true });
+        else if (noteRef.current?.words === NOT_SAVED) putNote(null);
       },
-      [notes],
+      [phone, toast, putNote],
     ),
   );
   // What programs write is kept for the next run.
@@ -647,7 +664,7 @@ export function FullChromeSurface({
         // A new line for new words, so that they are read out whole.
         <div key={note?.words} className="flex items-center justify-between gap-2 border-b border-line bg-paper py-1 pl-[22px] pr-2.5 text-button text-ink">
           <span className={note?.isProblem ? "text-pencil" : ""}>{note?.words ?? "loaded a shared program from the URL"}</span>
-          <button type="button" onClick={() => (note ? setNote(null) : setShareBanner(false))} className="tab">
+          <button type="button" onClick={() => (note ? putNote(null) : setShareBanner(false))} className="tab">
             Dismiss
           </button>
         </div>
@@ -751,10 +768,8 @@ export function FullChromeSurface({
               : null
           }
           sessionStarted={emu.programLoaded}
-          // The desk's column and a short window drop the field meanings (the
-          // line under the fields names the registers instead), so the list
-          // below keeps its rows mid-run.
-          compact={isDesk || (height === "short" && phone === null)}
+          // Without them the line under the fields names the registers.
+          compact={!hasFieldWords}
         />
         {/* A short pane (a phone on its side, a pane dragged to its floor, an
             iPad's tall touch strip) squeezed the list to nothing under the
@@ -925,7 +940,8 @@ export function FullChromeSurface({
   );
   const report = (
     <RunReport
-      stepCount={stepsDone ?? 0}
+      // A long run that has just stopped is still being counted.
+      stepCount={stepsDone ?? (emu.stepCount > 0 ? null : 0)}
       isRunning={emu.isRunning}
       isHalted={emu.isHalted}
       blocked={emu.blocked}
