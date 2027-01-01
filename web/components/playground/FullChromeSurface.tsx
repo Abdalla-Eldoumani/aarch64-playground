@@ -801,7 +801,11 @@ export function FullChromeSurface({
     const isTheirs = (name: string) => Object.hasOwn(workingFiles(), name);
     const isThisRuns = (name: string) => machine.programLoaded && writtenRef.current?.isThisRuns(name);
     return collectDiagnostic({
-      machine: { ...machine, vfsFiles: machine.vfsFiles.filter((name) => isTheirs(name) || isThisRuns(name)) },
+      machine: {
+        ...machine,
+        stepCount: run.stepsDone() ?? machine.stepCount,
+        vfsFiles: machine.vfsFiles.filter((name) => isTheirs(name) || isThisRuns(name)),
+      },
       workspace: { main: source, extras: extraFiles },
       assembled: assembledLayout,
       args: argsText,
