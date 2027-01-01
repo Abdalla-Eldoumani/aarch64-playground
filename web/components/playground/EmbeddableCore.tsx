@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from "react";
 import type { FullChromeBridge } from "@/components/playground/FullChromeSurface";
@@ -27,6 +28,7 @@ import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseArgs } from "@/lib/playground/args";
 import { formatAsm } from "@/lib/asm/asm-formatter";
 import { useAutoplay, useScrollHold } from "@/lib/playground/use-autoplay";
+import { usePageRun } from "@/lib/playground/use-page-run";
 import { useWorkingSet } from "@/lib/playground/use-working-set";
 import type { Action } from "@/lib/playground/commands";
 import { buildPaletteCommands } from "@/lib/playground/palette-commands";
@@ -37,6 +39,7 @@ import { StaticCodeView } from "@/components/playground/StaticCodeView";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { ConsolePanel } from "@/components/panels/ConsolePanel";
 import { EmbedLayout } from "@/components/playground/EmbedLayout";
+import { Sheet } from "@/components/playground/Sheet";
 import {
   combineSources,
   type SourceFile,
@@ -114,6 +117,9 @@ export function EmbeddableCore({
   const emu = useEmulator(engaged);
   // Engaged as well as loaded: the hub's test fake reports loaded from the start.
   const ready = engaged && emu.isLoaded;
+  const run = usePageRun(emu);
+  const stepsDone = useSyncExternalStore(run.subscribe, run.stepsDone, run.stepsDone);
+  const canStepBack = emu.programLoaded && !emu.isRunning && (stepsDone ?? emu.stepCount) > 0;
   // The hub as a latest-value ref (synced in the effect further down, with
   // the other such refs). Declared here because callbacks and hooks all the
   // way through the body read the machine through it: the hub is a NEW object
@@ -442,15 +448,13 @@ export function EmbeddableCore({
     return !stale || (await assembleEmbed());
   }, [emu, runKey, assembleEmbed]);
   const stepEmbed = useCallback(async () => {
-    if (await freshEmbed()) emu.step();
-  }, [emu, freshEmbed]);
+    if (await freshEmbed()) run.step(1);
+  }, [run, freshEmbed]);
 
   // Back cannot pass a blocked read (the machine just re-blocks), so while
   // stdin is awaited it no-ops. One guard, two callers: the imperative handle
   // and the embed's back button.
-  const handleStepBack = useCallback(() => {
-    if (!emuRef.current.blocked) emuRef.current.stepBack();
-  }, []);
+  const handleStepBack = useCallback(() => run.step(-1), [run]);
 
 
 
@@ -500,14 +504,14 @@ export function EmbeddableCore({
         blocked: emu.blocked,
         programLoaded: emu.programLoaded,
         isRunning: emu.isRunning,
-        canStepBack: emu.canStepBack,
+        canStepBack,
         launchable: fullRef.current?.launchable() ?? false,
         source,
         caretLine,
         toggleBreakpoint: toggleBreakpointAtCaret,
         assemble: () => void assembleWithHistory(),
-        step: () => emu.step(),
-        stepBack: () => emu.stepBack(),
+        step: () => run.step(1),
+        stepBack: () => run.step(-1),
         runUntil: (goal) => void runUntil(goal),
         run: () => runProgram(),
         pause: () => emu.pause(),
@@ -684,7 +688,7 @@ export function EmbeddableCore({
       },
       pause: () => emuRef.current.pause(),
       step: () => {
-        if (!emuRef.current.blocked) emuRef.current.step();
+        if (!emuRef.current.blocked) run.step(1);
       },
       stepBack: handleStepBack,
       runUntil: (goal: StepGoal) => {
@@ -843,9 +847,7 @@ export function EmbeddableCore({
         // Deliberately no programLoaded test: that is what keeps the
         // cold-start assemble-first press reachable by pointer.
         canStep={!emu.isRunning && !emu.blocked}
-        canStepBack={
-          emu.programLoaded && emu.canStepBack && !emu.isRunning && !emu.blocked
-        }
+        canStepBack={canStepBack}
         error={emu.error}
         onRun={() => pressWhenReady("run")}
         onReset={resetMachine}
@@ -862,7 +864,7 @@ export function EmbeddableCore({
           isHalted: emu.isHalted,
           blocked: emu.blocked,
           exitCode: emu.exitCode,
-          stepCount: emu.stepCount,
+          stepCount: stepsDone ?? 0,
           failed: emu.error != null && !emu.paused,
           paused: emu.paused,
           registers: emu.registers,
@@ -884,23 +886,27 @@ export function EmbeddableCore({
               loading editor...
             </div>
           ) : (
-            <Editor
-              value={source}
-              onChange={readOnly ? () => {} : setSource}
-              currentLine={emu.currentLine}
-              currentLineInCall={emu.externalCall != null}
-              breakpoints={emu.breakpoints}
-              onToggleBreakpoint={emu.toggleBreakpoint}
-              assemblyErrors={emu.assemblyErrors}
-              lintWarnings={lintWarnings}
-              semicolons={emu.semicolons[0]}
-              onCursorChange={setCursor}
-              focusRequest={errorFocus}
-              followCurrentLine={!emu.isRunning && emu.stepCount > 0}
-              onRunShortcut={readOnly ? undefined : handle.assembleAndRun}
-              readOnly={readOnly}
-              wrapLines
-            />
+            <Sheet run={run} files={null} currentLine={emu.currentLine}>
+              {(sheet) => (
+                <Editor
+                  sheet={sheet}
+                  value={source}
+                  onChange={readOnly ? () => {} : setSource}
+                  currentLine={sheet.lit}
+                  currentLineInCall={emu.externalCall != null}
+                  breakpoints={emu.breakpoints}
+                  onToggleBreakpoint={emu.toggleBreakpoint}
+                  assemblyErrors={emu.assemblyErrors}
+                  lintWarnings={lintWarnings}
+                  semicolons={emu.semicolons[0]}
+                  onCursorChange={setCursor}
+                  focusRequest={errorFocus}
+                  followCurrentLine={!emu.isRunning && emu.stepCount > 0}
+                  onRunShortcut={readOnly ? undefined : handle.assembleAndRun}
+                  readOnly={readOnly}
+                />
+              )}
+            </Sheet>
           )
         }
         registers={
@@ -966,6 +972,9 @@ export function EmbeddableCore({
       <FullChromeSurface
         emu={emu}
         emuRef={emuRef}
+        run={run}
+        stepsDone={stepsDone}
+        canStepBack={canStepBack}
         source={source}
         setSource={setSource}
         sourceRef={sourceRef}

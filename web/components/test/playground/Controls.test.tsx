@@ -633,11 +633,11 @@ describe("Controls while blocked on stdin", () => {
     return h;
   };
 
-  it("disables run, step, and back", () => {
+  it("disables run and step, and leaves back as the way to the steps before the read", () => {
     renderBlocked();
     expect(screen.getByRole("button", { name: "run" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "step" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "back" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "back" })).toHaveProperty("disabled", false);
   });
 
   it("keeps assemble and reset live as the two exits", () => {

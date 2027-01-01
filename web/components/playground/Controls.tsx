@@ -209,7 +209,7 @@ export function Controls({
             aria-keyshortcuts="Shift+F10"
             title="Shift+F10"
             className={share("flex-1")}
-            disabled={!programLoaded || isRunning || !canStepBack || blocked}
+            disabled={!programLoaded || !canStepBack}
           >
             <span>back</span>
             {chips && <ShortcutChip keys="Shift+F10" />}

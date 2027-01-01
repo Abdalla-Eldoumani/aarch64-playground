@@ -10,6 +10,7 @@ import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/rece
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
 import { keepWrittenFiles } from "@/lib/playground/written-files";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
+import type { PageRun } from "@/lib/playground/page-run";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
 import { collectDiagnostic } from "@/lib/playground/diagnostic-bundle";
@@ -22,6 +23,7 @@ import { useUnsavedNotice } from "@/lib/playground/use-unsaved-notice";
 import type { Built } from "@/lib/terminal/build";
 import { getImportTarget } from "@/lib/hooks/use-import-target";
 import { Editor } from "@/components/playground/lazy-editor";
+import { Sheet } from "@/components/playground/Sheet";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { Controls } from "@/components/playground/Controls";
 import { DecodeStrip } from "@/components/panels/DecodeStrip";
@@ -40,7 +42,6 @@ import {
 import {
   InstructionView,
   InterfaceWalkthrough,
-  ReplayScrubber,
   TutorialRunner,
 } from "@/components/playground/lazy-panels";
 import { validateFileName } from "@/lib/playground/file-map";
@@ -94,6 +95,11 @@ export interface FullChromeSurfaceProps {
    *  hub is a new object after every snapshot. */
   emu: EmulatorState;
   emuRef: React.RefObject<EmulatorState>;
+  /** The run as the page counts it, and how many of its steps are done: null
+   *  while nobody knows, as in a run. */
+  run: PageRun;
+  stepsDone: number | null;
+  canStepBack: boolean;
   source: string;
   /** `typed` marks the student's own edit, which leaving the page saves. */
   setSource: (next: string, typed?: Typed) => void;
@@ -158,6 +164,9 @@ const terminalBuilt = new Map<string, Built>();
 export function FullChromeSurface({
   emu,
   emuRef,
+  run,
+  stepsDone,
+  canStepBack,
   source,
   setSource,
   sourceRef,
@@ -469,6 +478,8 @@ export function FullChromeSurface({
     activeLint,
     activeSemicolons,
     activeCurrentLine,
+    rowOf,
+    codes,
     executing,
     activeBreakpoints,
     toggleBreakpointInActive,
@@ -522,76 +533,81 @@ export function FullChromeSurface({
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----
+  const fileTabs = (
+    <MultiFileTabs
+      files={extraFiles}
+      activeIndex={activeFile}
+      onSelect={setActiveFile}
+      onAdd={(name) => {
+        // A second tab with the same name strands one of them: a re-import
+        // refreshes only the first. A tab called main.asm is worse: it still
+        // concatenates, and `resolveLine` labels its diagnostics main.asm
+        // too, so the student hunts the error in the wrong buffer.
+        const reason = validateFileName(name, extraFiles);
+        if (reason) {
+          toast.error(reason);
+          return;
+        }
+        const clean = name.trim();
+        const next: SourceFile = { name: clean, body: fileStub(clean) };
+        const idx = extraFiles.length;
+        setExtraFiles([...extraFiles, next]);
+        setActiveFile(idx);
+      }}
+      onRemove={(idx) => {
+        const { name } = extraFiles[idx];
+        if (!fileBeforeRemoving(extraFiles[idx])) return;
+        setPaths({ ...paths, ...unusedPath(name) });
+        const next = extraFiles.filter((_, i) => i !== idx);
+        setExtraFiles(next);
+        if (activeFile === idx) setActiveFile(-1);
+        else if (activeFile > idx) setActiveFile(activeFile - 1);
+      }}
+      onRename={(idx, name) => {
+        const reason = validateFileName(name, extraFiles, idx);
+        if (reason) {
+          toast.error(reason);
+          return;
+        }
+        const clean = name.trim();
+        const was = extraFiles[idx].name;
+        setPaths({ ...paths, ...unusedPath(was), [clean]: pathOf(was) });
+        setExtraFiles(
+          extraFiles.map((f, i) => (i === idx ? { ...f, name: clean } : f)),
+        );
+      }}
+    />
+  );
   const editorBlock = (
-    <div className="h-full flex flex-col min-h-0">
-      <MultiFileTabs
-        files={extraFiles}
-        activeIndex={activeFile}
-        onSelect={setActiveFile}
-        onAdd={(name) => {
-          // A second tab with the same name strands one of them: a re-import
-          // refreshes only the first. A tab called main.asm is worse: it still
-          // concatenates, and `resolveLine` labels its diagnostics main.asm
-          // too, so the student hunts the error in the wrong buffer.
-          const reason = validateFileName(name, extraFiles);
-          if (reason) {
-            toast.error(reason);
-            return;
-          }
-          const clean = name.trim();
-          const next: SourceFile = { name: clean, body: fileStub(clean) };
-          const idx = extraFiles.length;
-          setExtraFiles([...extraFiles, next]);
-          setActiveFile(idx);
-        }}
-        onRemove={(idx) => {
-          const { name } = extraFiles[idx];
-          if (!fileBeforeRemoving(extraFiles[idx])) return;
-          setPaths({ ...paths, ...unusedPath(name) });
-          const next = extraFiles.filter((_, i) => i !== idx);
-          setExtraFiles(next);
-          if (activeFile === idx) setActiveFile(-1);
-          else if (activeFile > idx) setActiveFile(activeFile - 1);
-        }}
-        onRename={(idx, name) => {
-          const reason = validateFileName(name, extraFiles, idx);
-          if (reason) {
-            toast.error(reason);
-            return;
-          }
-          const clean = name.trim();
-          const was = extraFiles[idx].name;
-          setPaths({ ...paths, ...unusedPath(was), [clean]: pathOf(was) });
-          setExtraFiles(
-            extraFiles.map((f, i) => (i === idx ? { ...f, name: clean } : f)),
-          );
-        }}
-      />
-      <div className="flex-1 min-h-0" data-walkthrough="editor">
-        <Editor
-          value={editorValue}
-          path={isMain ? "main" : `${delivery}/${pathOf(extraFiles[activeFile]?.name ?? "")}`}
-          onChange={onEditorChange}
-          onDropFile={handleDrop}
-          currentLine={activeCurrentLine}
-          currentLineInCall={emu.externalCall != null}
-          breakpoints={activeBreakpoints}
-          onToggleBreakpoint={toggleBreakpointInActive}
-          assemblyErrors={activeErrors}
-          lintWarnings={activeLint}
-          semicolons={activeSemicolons}
-          onCursorChange={isMain ? setCursor : undefined}
-          focusRequest={errorFocus}
-          followCurrentLine={executing}
-          onRunShortcut={() => void assembleAndRun()}
-          onFormat={() => {
-            if (!isMain) return;
-            const next = formatAsm(source);
-            setSource(next, true);
-            toast.show("source formatted");
-          }}
-        />
-      </div>
+    <div className="h-full" data-walkthrough="editor">
+      <Sheet run={run} files={fileTabs} rowOf={rowOf} codes={codes} currentLine={activeCurrentLine}>
+        {(sheet) => (
+          <Editor
+            sheet={sheet}
+            value={editorValue}
+            path={isMain ? "main" : `${delivery}/${pathOf(extraFiles[activeFile]?.name ?? "")}`}
+            onChange={onEditorChange}
+            onDropFile={handleDrop}
+            currentLine={sheet.lit}
+            currentLineInCall={emu.externalCall != null}
+            breakpoints={activeBreakpoints}
+            onToggleBreakpoint={toggleBreakpointInActive}
+            assemblyErrors={activeErrors}
+            lintWarnings={activeLint}
+            semicolons={activeSemicolons}
+            onCursorChange={isMain ? setCursor : undefined}
+            focusRequest={errorFocus}
+            followCurrentLine={executing}
+            onRunShortcut={() => void assembleAndRun()}
+            onFormat={() => {
+              if (!isMain) return;
+              const next = formatAsm(source);
+              setSource(next, true);
+              toast.show("source formatted");
+            }}
+          />
+        )}
+      </Sheet>
     </div>
   );
 
@@ -643,11 +659,6 @@ export function FullChromeSurface({
           // fields names the registers instead), so the list below keeps
           // about nine rows mid-run.
           compact={short}
-        />
-        <ReplayScrubber
-          frames={emu.replayFrames}
-          currentStep={emu.stepCount}
-          onSeek={emu.seekReplay}
         />
         {/* A short pane (a phone on its side, a pane dragged to its floor, an
             iPad's tall touch strip) squeezed the list to nothing under the
@@ -787,9 +798,9 @@ export function FullChromeSurface({
   const controls = (
     <Controls
       onAssemble={assembleWithHistory}
-      onStep={emu.step}
-      onStepBack={emu.stepBack}
-      canStepBack={emu.canStepBack}
+      onStep={() => run.step(1)}
+      onStepBack={() => run.step(-1)}
+      canStepBack={canStepBack}
       onRunUntil={onRunUntil}
       stopReason={emu.stopReason}
       assembleSaid={emu.assembleSaid}
@@ -803,7 +814,7 @@ export function FullChromeSurface({
       blocked={emu.blocked}
       error={controlsError}
       errorCard={emu.errorCard}
-      stepCount={emu.stepCount}
+      stepCount={stepsDone ?? 0}
       compact={phone !== null}
       short={short}
       trailing={short ? placedTools : undefined}
@@ -889,7 +900,7 @@ export function FullChromeSurface({
             isHalted: emu.isHalted,
             blocked: emu.blocked,
             exitCode: emu.exitCode,
-            stepCount: emu.stepCount,
+            stepCount: stepsDone ?? 0,
             failed: controlsError != null && !emu.paused,
             paused: emu.paused,
             registers: emu.registers,
