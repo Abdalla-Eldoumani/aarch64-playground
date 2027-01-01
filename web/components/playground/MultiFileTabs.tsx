@@ -72,9 +72,8 @@ export function MultiFileTabs({
       role="group"
       aria-label="source files"
       data-walkthrough="files"
-      className="flex flex-wrap items-center gap-1 px-3 py-1 border-b border-[var(--border)] bg-[var(--bg-sunken)] text-[12px]"
+      className="listing-tabs"
     >
-      <span className="text-[var(--text-secondary)] mr-1">files:</span>
       <button
         type="button"
         aria-current={activeIndex === -1 ? "true" : undefined}
@@ -84,21 +83,12 @@ export function MultiFileTabs({
         }}
         onClick={() => onSelect(-1)}
         onKeyDown={(e) => onTabKeyDown(e, -1)}
-        className={`touch-target px-2 py-0.5 rounded ${
-          activeIndex === -1
-            ? "bg-[var(--cyan)] text-[var(--on-cyan)]"
-            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        }`}
+        className="listing-file"
       >
         main.asm
       </button>
       {files.map((f, i) => (
-        <span
-          key={`${f.name}-${i}`}
-          className={`inline-flex items-center rounded ${
-            activeIndex === i ? "bg-[var(--cyan)] text-[var(--on-cyan)]" : ""
-          }`}
-        >
+        <span key={`${f.name}-${i}`} className="listing-file">
           <button
             type="button"
             aria-current={activeIndex === i ? "true" : undefined}
@@ -118,7 +108,6 @@ export function MultiFileTabs({
               }
               onTabKeyDown(e, i);
             }}
-            className="touch-target px-2 py-0.5"
           >
             {f.name}
           </button>
@@ -129,9 +118,11 @@ export function MultiFileTabs({
               onRemove(i);
             }}
             aria-label={`remove ${f.name}`}
-            className="touch-target inline-flex items-center justify-center min-w-[24px] min-h-[24px] px-1 text-[var(--text-secondary)] hover:text-[var(--danger)]"
+            className="listing-remove"
           >
-            x
+            <svg viewBox="0 0 10 10" aria-hidden="true" focusable={false}>
+              <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+            </svg>
           </button>
         </span>
       ))}
@@ -142,12 +133,10 @@ export function MultiFileTabs({
             onAdd(pending.trim());
             setPending("");
           } else {
-            // "+" with no name did nothing at all; send the student to the
-            // box the name goes in.
+            // The box the name goes in opens when it has the focus.
             nameInputRef.current?.focus();
           }
         }}
-        className="inline-flex items-center gap-1 ml-1"
       >
         <input
           ref={nameInputRef}
@@ -161,13 +150,8 @@ export function MultiFileTabs({
           autoCorrect="off"
           autoCapitalize="off"
           aria-label="new file name"
-          className="touch-target w-20 [@media(pointer:coarse)]:w-28 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-1 py-0.5 text-[12px] text-[var(--text-primary)]"
         />
-        <button
-          type="submit"
-          className="touch-target inline-flex items-center justify-center min-w-[24px] min-h-[24px] px-1 text-[var(--text-secondary)] hover:text-[var(--cyan)]"
-          aria-label="add file"
-        >
+        <button type="submit" aria-label="add file" title="add a file">
           +
         </button>
       </form>

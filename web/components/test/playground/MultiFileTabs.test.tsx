@@ -1,5 +1,5 @@
 // pins the multi-file tab strip: main.asm always leads, the active tab
-// carries the cyan fill, select/remove/add/rename report through their
+// stands on the paper, select/remove/add/rename report through their
 // callbacks with trimmed names, and combineSources joins main and the
 // extras with file-boundary comments.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,12 +64,12 @@ describe("MultiFileTabs", () => {
 
   it("fills the active tab cyan: main at -1, the file wrapper at its index", () => {
     renderTabs(-1);
-    expect(screen.getByText("main.asm").className).toContain("bg-[var(--cyan)]");
+    // The stylesheet draws the open file's tab off this attribute.
+    const open = () => [...document.querySelectorAll(".listing-file")].filter((tab) => tab.matches("[aria-current], :has([aria-current])"));
+    expect(open().map((tab) => tab.textContent)).toEqual(["main.asm"]);
     cleanup();
     renderTabs(1);
-    expect(screen.getByText("main.asm").className).not.toContain("bg-[var(--cyan)]");
-    const wrapper = screen.getByText("util.asm").closest("span") as HTMLElement;
-    expect(wrapper.className).toContain("bg-[var(--cyan)]");
+    expect(open()).toEqual([screen.getByText("util.asm").closest("span")]);
   });
 
   it("selects main.asm as index -1 and files by their index", () => {
