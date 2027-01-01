@@ -339,7 +339,7 @@ export function ConsolePanel({
         <button
           type="submit"
           disabled={ownedByTerminal}
-          className="button button-filled"
+          className="button button-paper"
         >
           send
         </button>
