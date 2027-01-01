@@ -170,7 +170,7 @@ async function does(...acts: string[]) {
     if (/^(gcc|gdb|\d|\.\/)/.test(line)) {
       for (const key of [...line]) xterm.type(key, key);
       xterm.type("\r", "Enter");
-    } else if (/^(stack|console)$/.test(line)) fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${line}`) }));
+    } else if (/^(stack|console)$/.test(line)) fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${line}`, "i") }));
     else await act(async () => void fireEvent.click(button(line)));
     await turn();
     if (line === what) await waitFor(() => expect(isDone() || isAsking()).toBe(true), { timeout: 10_000 });
@@ -184,7 +184,7 @@ beforeEach(async () => {
   xterm.written = "";
   xterm.type = () => {};
   render(<EmbeddablePlayground chrome="full" startSource={program("editor")} />);
-  fireEvent.click(await screen.findByRole("tab", { name: "term" }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }, { timeout: 5000 }));
   await waitFor(() => expect(atPrompt()).toBe(true));
   await turn(200);
 });
@@ -199,7 +199,7 @@ afterEach(async () => {
 
 /** The console's text, without the site's own words. */
 const inConsole = () => {
-  fireEvent.click(screen.getByRole("tab", { name: /^console/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Console/ }));
   const first = page().querySelector(".inner-scroll.font-mono.whitespace-pre-wrap")?.firstElementChild;
   return first?.tagName === "SPAN" ? first.textContent : "";
 };
@@ -292,7 +292,7 @@ describe("where a program of the terminal's stands", () => {
 describe("a program of the terminal's that goes on", () => {
   it("asks where its output is, whichever tab is in front", async () => {
     await does("dot", "gcc ask.s -o ask", "./ask", "stack", "run");
-    expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toBe("term");
+    expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toBe("Terminal");
     await does("42");
     expect([inConsole(), ...inTerminal()]).toEqual(["", ...AT_DOT, "42", "asked 42", "[exit 0]"]);
   }, 40_000);
@@ -301,7 +301,7 @@ describe("a program of the terminal's that goes on", () => {
     await does("dot", "gcc ask.s -o ask", "./ask", ...Array(6).fill("step"));
     await turn(200);
     expect(steps()).toBe("17 instructions executed");
-    expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toMatch(/^console/);
+    expect(screen.getAllByRole("tab", { selected: true }).at(-1)?.textContent).toMatch(/^Console/);
     expect(inTerminal()).toEqual(AT_DOT);
   }, 40_000);
 
