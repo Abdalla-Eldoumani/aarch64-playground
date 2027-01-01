@@ -128,8 +128,6 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     restoreBookmark: vi.fn(async () => ({ success: true, stepped: 0 })),
     clearConsole: vi.fn(),
     dirtyAddrs: [],
-    replayFrames: [],
-    seekReplay: vi.fn(),
     ...overrides,
   };
 }
