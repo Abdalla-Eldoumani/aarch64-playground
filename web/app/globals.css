@@ -141,8 +141,11 @@ body {
     justify-content: center;
     gap: 8px;
     min-height: 38px;
-    /* In a full row its words keep their room, and the words beside it wrap. */
+    /* In a full row its words keep their room, and the words beside it wrap;
+       its own wrap only where the whole row is too narrow for them. */
     flex-shrink: 0;
+    max-width: 100%;
+    text-align: center;
     padding: 0 12px;
     border: 1px solid var(--edge);
     border-radius: var(--radius-action);
@@ -176,7 +179,8 @@ body {
   }
   .btn-large {
     min-height: 48px;
-    padding: 0 24px;
+    /* The 6px is for two lines of words, on a narrow phone. */
+    padding: 6px 24px;
     border-radius: var(--radius-card);
     font-size: 17px;
     box-shadow: var(--thick-large);
