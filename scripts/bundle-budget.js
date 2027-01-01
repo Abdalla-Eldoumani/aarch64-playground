@@ -78,8 +78,7 @@ const ROUTES = [
     // page's own run, the build that follows the typing, the timeline and the
     // drawing beside the code, less the demo's walk: 220,065 -> 226,301 B locally.
     // Raised 2,235 B (2027-01-01) for the line of presses that the newest one
-    // wins, what is pressed and typed before the editor is there, and the sheet's
-    // own scrollbars: 226.30 -> 228.53 kB locally.
+    // wins, and what is pressed and typed before the editor is there: 226.30 -> 228.53 kB locally.
     limit: 228_590,
   },
   {
