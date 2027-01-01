@@ -15,6 +15,7 @@ import {
   middleOf,
   newest,
   NEWEST_LEFT,
+  newestFits,
   newestMoves,
   placeOf,
   ringRound,
@@ -118,7 +119,7 @@ export function paintDrawing(canvas: HTMLCanvasElement, run: DrawnRun | null, sh
 
   const nextRow = run.rows[at + 1];
   const newestRow = run.rows[at];
-  const newestText = newestRow && !isMoving ? run.label(at) : "";
+  const newestText = newestRow && !isMoving ? newestFits(width, run.label(at)) : "";
   const moved = newestText ? newestMoves(width, x(at), widthOf(newestText)) : 0;
   pen.font = colours.font;
   for (const mark of marksOf(run, from, at)) {
