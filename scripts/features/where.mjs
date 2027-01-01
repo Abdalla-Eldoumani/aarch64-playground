@@ -591,7 +591,7 @@ export async function seenOfRun(page) {
   const picture = await pictured(page, clip);
   return picture.evaluate(({ width, scale, row, isInk }, rows) => {
     const read = rows.map(({ line, top }) => ({ line, ...row(top) }));
-    const [dot, high, flat] = [3, 2, 6].map((n) => Math.round(n * scale));
+    const [dot, high, flat] = [3, 2, 4].map((n) => Math.round(n * scale));
     const marks = [], ringed = [];
     for (const { line, from, to } of read) {
       const middle = Math.round((from + to) / 2);
