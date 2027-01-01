@@ -26,7 +26,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -354,7 +359,7 @@ describe("the console", () => {
   it("passes its answer to resumeAfterInput, so a run waiting at a read continues", async () => {
     const hub = makeHub({ programLoaded: true });
     await mountFull(hub);
-    fireEvent.click(screen.getByRole("tab", { name: /^console\b/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Console\b/ }));
     consoleProps.current!.onInputSent!();
     expect(hub.resumeAfterInput).toHaveBeenCalledTimes(1);
   });
@@ -365,29 +370,29 @@ describe("the console", () => {
     // The memory tab is up; a run prints.
     useEmulatorMock.mockReturnValue(makeHub({ programLoaded: true, stdout: "Sum = 7\n" }));
     act(() => rerender());
-    const tab = screen.getByRole("tab", { name: "console, new output" });
+    const tab = screen.getByRole("tab", { name: "Console, new output" });
 
     fireEvent.click(tab);
-    expect(screen.getByRole("tab", { name: "console" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Console" })).toBeTruthy();
 
     // Back on memory, the same text does not raise the mark again.
-    fireEvent.click(screen.getByRole("tab", { name: "memory" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Memory" }));
     act(() => rerender());
-    expect(screen.getByRole("tab", { name: "console" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Console" })).toBeTruthy();
   });
 
   it("marks its tab when an assemble notes something behind another tab", async () => {
     const { rerender } = await mountFull(makeHub());
     useEmulatorMock.mockReturnValue(makeHub({ programLoaded: true, notes: ["Line 3: the text after ;"] }));
     act(() => rerender());
-    expect(screen.getByRole("tab", { name: "console, new output" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Console, new output" })).toBeTruthy();
   });
 
   it("says 'waiting for input' on the tab while a read waits", async () => {
     const hub = makeHub({ programLoaded: true, blocked: true });
     await mountFull(hub);
-    fireEvent.click(screen.getByRole("tab", { name: "memory" }));
-    expect(screen.getByRole("tab", { name: "console, waiting for input" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Memory" }));
+    expect(screen.getByRole("tab", { name: "Console, waiting for input" })).toBeTruthy();
   });
 });
 
