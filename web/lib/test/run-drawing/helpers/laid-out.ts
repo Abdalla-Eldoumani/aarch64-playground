@@ -13,6 +13,11 @@ for (const [, selectors, body] of PICTURE_STYLE.replace(/@media[^]*$/, "").match
   }
 }
 
+/** What each token is under forced colours. */
+export const FORCED = readDeclarations(/@media \(forced-colors:active\)\{[^{]*\{([^}]*)\}/.exec(PICTURE_STYLE)![1]);
+/** What a rule says, as it is written. */
+export const ruleOf = (selector: string) => RULES.get(selector)!;
+
 /** A CSS length in pixels, for a picture `width` wide. */
 function lengthOf(value: string, properties: Properties, width: number): number {
   let text = value;

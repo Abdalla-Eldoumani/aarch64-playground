@@ -11,7 +11,8 @@
  * are drawn one unit to a step and stretched, with strokes that do not stretch.
  *
  * CSS has no "if" for a length. `clamp(0px, (a - b) * 1000, c)` is one: `c`
- * where a is larger than b, and otherwise nothing.
+ * where a is larger than b, and otherwise nothing. The larger `c` is, the larger
+ * the factor has to be.
  */
 
 import {
@@ -21,6 +22,7 @@ import {
   drawPath,
   firstInSight,
   isBarred,
+  LEFT_OVER,
   marksOf,
   middleOf,
   placeOf,
@@ -37,29 +39,30 @@ import {
   type Mark,
 } from "@/lib/run-drawing/positions";
 
-/** Wider than any sheet at rest, since a page is 1,440px at most: what is out of
- *  sight there, or has no room, is not sent. */
-const WIDEST_SHEET = 1_440;
+/** What is out of sight on a sheet this wide, or has no room, is not sent.
+ *  shortcut: on a wider sheet, which takes a screen of over 2,560px, a run of
+ *  over 840 steps lacks its left end; revisit when students have such screens. */
+const WIDEST_SHEET = 2_560;
 
 /** Once on a page, in a style element, however many pictures there are. */
 export const PICTURE_STYLE = `
 .run-drawing,.run-timeline{position:relative;container-type:inline-size;overflow:hidden}
 .run-drawing>svg,.run-timeline>svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--pen);stroke-linecap:round;stroke-linejoin:round;
 --step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px)}
-.run-drawing>svg{--left:calc(18px - max(0px,var(--last)*var(--step) + 60px - 100cqw));
+.run-drawing>svg{--left:calc(18px - clamp(0px,(var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4,var(--last)*3px + 60px - 100cqw));
 --end:calc(var(--left) + var(--last)*var(--step));
---moved:clamp(0px,(var(--end) + 17px + var(--newest) - 100cqw)*1000,min(var(--newest) + 18px,var(--end) + 1px))}
+--moved:clamp(0px,(var(--end) + 17px + var(--newest) - 100cqw)*1e4,min(var(--newest) + 18px,var(--end) + 1px))}
 .run-drawing>.path{left:var(--left);width:calc((var(--last) + 1)*var(--step))}
 .run-drawing>.path path,.run-timeline>.path path{vector-effect:non-scaling-stroke}
 .run-drawing .end{transform:translateX(var(--end))}
 .run-drawing .newest{transform:translateX(calc(var(--end) + 9px - var(--moved)))}
 .run-drawing text{fill:var(--pen);stroke-width:4px;paint-order:stroke;font:${VALUE_SIZE}px var(--font-pen),ui-monospace,Consolas,monospace;font-feature-settings:normal;white-space:pre}
 .run-drawing .values text{--x:calc(var(--left) + var(--i)*var(--step));transform:translateX(calc(var(--x) + 7px));
-font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--near,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1000,${VALUE_SIZE}px)}
+font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--ring,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1000,${VALUE_SIZE}px)}
 .run-timeline{height:${TIMELINE_HEIGHT}px;overflow:clip visible}
 .run-timeline>.tag{position:absolute;top:-18px;right:0;left:calc(2*(var(--left) + var(--wide)) - 100cqw);display:flex;direction:rtl;justify-content:safe center}
-.run-timeline>svg,.run-timeline>.tag{--step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px);--long:calc((var(--last)*3px + 60px - 100cqw)*1000);
---left:calc(18px - clamp(0px,var(--long),10px));--wide:calc(min(var(--last)*var(--step),100cqw - 60px) + clamp(0px,var(--long),44px))}
+.run-timeline>svg,.run-timeline>.tag{--step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px);--long:calc((var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4);
+--left:calc(18px - clamp(0px,var(--long),10px));--wide:min(var(--last)*var(--step) + clamp(0px,var(--long),20px),100cqw - 16px)}
 .run-timeline.part>svg,.run-timeline.part>.tag{--wide:max(10px,var(--share)*(100cqw - 16px));
 --left:clamp(8px,8px + (var(--from) + var(--share)/2)*(100cqw - 16px) - var(--wide)/2,100cqw - 8px - var(--wide))}
 .run-timeline>.path{left:var(--left);width:max(1px,var(--wide))}
@@ -86,15 +89,17 @@ export function drawingSvg(run: DrawnRun, rowCount: number): string {
   const newestText = newestRow ? run.label(at) : "";
   const newestWidth = widthOf(newestText);
 
+  // A run that fits with little to spare has more room at its right edge on a
+  // narrower sheet, where it scrolls: that edge is the stylesheet's to judge.
   const isWritten = (mark: Mark) => {
     const text = run.label(mark.i);
     if (!text || (newestText && mark.i === at)) return false;
-    return roomBeside(WIDEST_SHEET, widest, mark, widthOf(text), newestText && mark.row === newestRow ? { at, moved: 0 } : undefined) > 0;
+    return roomBeside(Infinity, widest, mark, widthOf(text), newestText && mark.row === newestRow ? { at, moved: 0 } : undefined) > 0;
   };
   const value = ({ i, row, next }: Mark) => {
     const text = run.label(i);
     const gap = next === null ? "" : `;--gap:${next - i}`;
-    const ring = newestText && row === newestRow ? `;--near:${at - i}` : "";
+    const ring = newestText && row === newestRow ? `;--ring:${at - i}` : "";
     return `<text y="${footOf(row)}" style="--i:${i};--cells:${[...text].length}${gap}${ring}">${escaped(text)}</text>`;
   };
   const values = (barred: boolean) =>

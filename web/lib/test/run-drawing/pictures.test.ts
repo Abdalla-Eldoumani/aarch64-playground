@@ -1,10 +1,10 @@
 // The canvas and the picture in the server's HTML draw the same thing.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { paintDrawing, paintTimeline, type Sheet, type Shown } from "@/lib/run-drawing/canvas";
-import { CROSS, type DrawnRun } from "@/lib/run-drawing/positions";
+import { CROSS, ringRound, type DrawnRun } from "@/lib/run-drawing/positions";
 import { smallDrawing, smallSvg } from "@/lib/run-drawing/small";
 import { drawingSvg, timelineSvg } from "@/lib/run-drawing/svg";
-import { laidOut, linesOf } from "@/lib/test/run-drawing/helpers/laid-out";
+import { FORCED, laidOut, linesOf, ruleOf } from "@/lib/test/run-drawing/helpers/laid-out";
 import { madeRun } from "@/lib/test/run-drawing/helpers/made-run";
 import { seenOn } from "@/lib/test/run-drawing/helpers/seen-canvas";
 
@@ -25,12 +25,12 @@ const RUNS: Record<string, DrawnRun> = {
   "a run that fits": madeRun(wandering(87), { labels: LABELS, prints: [3, 40, 86] }),
   "a loop of 40 passes": madeRun(looping(214), { labels: LABELS.slice(1), prints: [213] }),
   "2,500 steps": madeRun(wandering(2_500), { labels: LABELS, prints: [0, 2_000] }),
-  "the middle of a longer run": madeRun(looping(2_500), { labels: LABELS, first: 698_750, total: 1_700_000 }),
+  "the middle of a longer run": madeRun(looping(2_500), { labels: LABELS, first: 698_750, total: 1_700_000, prints: [100, 1_500] }),
   "steps in another file": madeRun(wandering(60).map((row, i) => (i % 11 > 7 ? 0 : row)), { labels: LABELS }),
   "an end without a value": madeRun([3, 4, 5, 3, 4, 3], { labels: ["1", "2", "3", "4", "5", ""] }),
   "a fault": madeRun([3, 4, 5, 6], { labels: ["1", "2", "3", ""], isStopped: true }),
 };
-const WIDTHS = [180, 300, 333.5, 480, 657, 800, 1_017.25, 1_440];
+const WIDTHS = [180, 300, 333.5, 480, 657, 1_017.25, 1_744, 2_560];
 
 const draw = (run: DrawnRun | null, shown: Partial<Shown> = {}, sheet: Partial<Sheet> = {}, isForced = false) =>
   seenOn(
@@ -70,17 +70,29 @@ describe.each(Object.entries(RUNS))("the drawing of %s", (_, run) => {
       expectSame(seen.dots.filter((dot) => dot.r === r).map((dot) => [dot.x, dot.y]), dots, width);
     }
 
-    const values = [...html.matchAll(/<text y="([\d.]+)" style="([^"]*)">([^<]*)</g)].flatMap(([, y, style, text]) => {
-      const size = of(" .values text", "font-size", style);
-      return size > 0 ? [`${text} ${of(" .values text", "transform", style).toFixed(1)} ${y}`] : [];
+    const written = (text: string, left: number, y: number, halo: string) => `${text} ${left.toFixed(1)} ${Math.round(y * 100) / 100} ${halo}`;
+    const letters = ruleOf(".run-drawing text");
+    const values = [...html.matchAll(/<g class="values" stroke="var\(--(\w+)\)">(.*?)<\/g>/g)].flatMap(([, behind, texts]) =>
+      [...texts.matchAll(/<text y="([\d.]+)" style="([^"]*)">([^<]*)</g)].flatMap(([, y, style, text]) => {
+        const size = of(" .values text", "font-size", style);
+        const halo = `${behind} ${parseFloat(letters["stroke-width"])}`;
+        return size > 0 ? [written(text, of(" .values text", "transform", style), Number(y), halo)] : [];
+      }),
+    );
+    // What goes with the newest step: the ring and its value, or the cross.
+    const MARK = /<g class="(newest|end)">.*?translate\(0 ([\d.]+)\)"(.*?) d="([^"]*)"\/>(?:<text[^>]*>([^<]*)<)?/g;
+    const shapes = [...html.matchAll(MARK)].map(([, name, y, style, d, text]) => {
+      const left = of(` .${name}`, "transform");
+      if (text) values.push(written(text, left, Number(y) + 4.7, ""));
+      const colour = (property: string) => new RegExp(`${property}="var\\(--(\\w+)`).exec(style)?.[1];
+      const width = Number(/stroke-width="([\d.]+)/.exec(style)![1]);
+      return { d, x: expect.closeTo(left, 1), y: Number(y), colour: colour("stroke") ?? "pen", width, fill: colour("fill") ?? "" };
     });
-    const newest = /class="newest"><g transform="translate\(0 ([\d.]+)\)".*<text[^>]*>([^<]*)</.exec(html);
-    if (newest) values.push(`${newest[2]} ${of(" .newest", "transform").toFixed(1)} ${Number(newest[1]) + 4.7}`);
-    const plain = (text: string) => text.replaceAll("<", "&lt;");
-    expect(values.sort()).toEqual(seen.texts.map(({ text, x: at, y }) => `${plain(text)} ${at.toFixed(1)} ${Math.round(y * 100) / 100}`).sort());
-
+    expect(values.sort()).toEqual(seen.texts.map(({ text, x: at, y, halo }) => written(text.replaceAll("<", "&lt;"), at, y, halo)).sort());
+    expect(seen.shapes).toEqual(shapes);
+    const face = letters.font.replace(/var\(--([\w-]+)\)/, "$1").replaceAll(",", ", ");
+    expect(seen.texts.filter(({ font, colour }) => font !== face || colour !== "pen")).toEqual([]);
     expect(seen.bars[0].x + 0.5).toBeCloseTo(of(" .end", "transform"), 5);
-    expect(html.includes(CROSS)).toBe(seen.shapes.some(({ d }) => d === CROSS));
   });
 
   it.each(WIDTHS)("has the same timeline, %dpx wide", (width) => {
@@ -104,14 +116,42 @@ describe.each(Object.entries(RUNS))("the drawing of %s", (_, run) => {
   });
 });
 
+// The design's limit, said again: 18px at both ends, and 3px a step at least.
+describe.each([290, 306, 390.25, 603, 1_104])("a run about as long as a sheet %dpx wide", (width) => {
+  const longest = Math.floor((width - 36) / 3) + 1;
+  it.each([-28, -9, -8, -1, 0, 1, 2].map((more) => longest + more))("has the marker on the step's line while it fits: %d steps", (count) => {
+    const run = madeRun(looping(count), { labels: LABELS });
+    const isLong = count > longest;
+    for (const done of [0, 1, Math.ceil(count / 2), count]) {
+      const marker = seenOn((canvas) => paintTimeline(canvas, run, width, { done })).bars.at(-1)!.x + 2;
+      const seen = draw(run, { done }, { width });
+      const line = done ? seen.bars[0].x + 0.5 : 18;
+      if (isLong) expect(marker).toBeCloseTo(8 + (Math.max(0, done - 1) / (count - 1)) * (width - 16), 5);
+      else expect([marker, Math.min(...seen.lines.map(({ at }) => at[0]))]).toEqual([expect.closeTo(line, 5), 18]);
+      if (done < count) continue;
+      const [drawing, timeline] = [drawingSvg(run, ROWS), timelineSvg(run)].map((html) => laidOut(html, width));
+      const ends = [drawing, timeline].flatMap(({ of }) => [of(">.path", "left"), of(" .end", "transform")]);
+      const wanted = isLong ? [width - 42 - (count - 1) * 3, width - 42, 8, width - 8] : [18, line, 18, line];
+      expect(ends).toEqual(wanted.map((x) => expect.closeTo(x, 5)));
+    }
+  });
+});
+
 describe("the canvas", () => {
   const run = madeRun([3, 4, 5, 3, 4, 5], { labels: ["1", "2", ""], wrote: (register, i) => register === 19 && i % 3 === 0 });
 
   it("draws nothing without a run, and without a step", () => {
     const empty = { texts: [], dots: [], lines: [], bars: [], shapes: [] };
-    expect(draw(null)).toEqual(empty);
-    expect(draw(madeRun([]))).toEqual(empty);
+    expect(draw(null)).toMatchObject(empty);
+    expect(draw(madeRun([]))).toMatchObject(empty);
     expect(drawingSvg(madeRun([]), ROWS) + timelineSvg(madeRun([])) + smallSvg({ count: 0, path: [] })).toBe("");
+  });
+
+  it("is as sharp as the screen, and has nothing left of what it drew before", () => {
+    const sheet = { width: 800, height: 200, top: 0 };
+    const twice = seenOn((canvas) => [6, 2].forEach((done) => paintDrawing(canvas, run, sheet, { done })));
+    expect(twice).toEqual(draw(run, { done: 2 }, sheet));
+    expect(twice.size).toEqual([1_600, 400, 2]);
   });
 
   it("has only the path to come before the first step", () => {
@@ -124,7 +164,7 @@ describe("the canvas", () => {
   it("rings the newest value, and writes the next line's in the marker's ink", () => {
     const seen = draw(run, { done: 4 });
     expect(seen.shapes).toHaveLength(1);
-    expect(seen.texts.map(({ text, colour }) => `${text} ${colour}`)).toEqual(["2 hi-ink", "1 pen", "1 pen"]);
+    expect(seen.texts.map(({ text, colour, halo }) => `${text} ${colour} on ${halo}`)).toEqual(["2 hi-ink on hi 4", "1 pen on bar 4", "1 pen on "]);
     expect(seen.lines.filter(({ alpha }) => alpha < 0.3)).toHaveLength(2);
   });
 
@@ -138,7 +178,8 @@ describe("the canvas", () => {
     const seen = draw(run, { register: 19, done: 5 });
     expect(seen.texts.map(({ text, alpha }) => [text, alpha])).toEqual([["1", 1], ["2", 0.22], ["1", 1], ["2", 1]]);
     expect(seen.dots.map(({ alpha }) => alpha)).toEqual([0.22, 1, 0.22, 0.22, 1]);
-    expect(seen.lines.filter(({ alpha }) => alpha === 1)).toHaveLength(2);
+    const under = [seen.dots[1], seen.dots[4]].map(({ x, y }) => [x + 6, y + 9, x + 7 + 4.03, y + 7, x + 7 + 10.06, y + 9]);
+    expect(seen.lines.filter(({ alpha }) => alpha === 1).map(({ at }) => at)).toEqual(under.map((at) => at.map((value) => expect.closeTo(value, 5))));
     // The path itself stays as it was.
     expect(seen.lines.filter(({ alpha }) => alpha === 0.78 || alpha === 0.42)).toHaveLength(4);
   });
@@ -155,6 +196,7 @@ describe("the canvas", () => {
     const seen = draw(tall, {}, { top: 3_000, height: 200 });
     expect(seen.dots.length).toBeLessThan(15);
     expect(Math.max(...seen.dots.map(({ y }) => y))).toBeLessThan(230);
+    expect(seen.bars).toMatchObject([{ y: 0, height: 200 }]);
     // A drawing beside rows of another height.
     expect(draw(run, {}, { row: 24 }).dots.at(-1)!.y).toBe(2.5 * 24);
   });
@@ -165,9 +207,27 @@ describe("the canvas", () => {
     expect(seen.lines.filter(({ alpha }) => Math.abs(alpha - 0.3 * 0.42) < 1e-9).map(({ at }) => [at[0], at[6]])).toEqual([[18 + 99 * 3, 18 + 700 * 3]]);
   });
 
-  it("has the system's colours where they are forced", () => {
-    const seen = draw(RUNS["a fault"], { done: 3 }, {}, true);
-    expect(new Set([...seen.texts, ...seen.lines, ...seen.shapes, ...seen.bars].map(({ colour }) => colour))).toEqual(new Set(["CanvasText"]));
+  it("has the timeline dark up to the marker, and light after it", () => {
+    const seen = seenOn((canvas) => paintTimeline(canvas, RUNS["a run that fits"], 800, { done: 40 }));
+    const here = seen.bars.at(-1)!.x + 2;
+    expect(new Set(seen.lines.map(({ alpha, clip }) => `${alpha} ${clip}`))).toEqual(new Set([`1 0,${here}`, `0.38 ${here},800`]));
+  });
+
+  it("has the system's colours where they are forced, and the HTML has the same", () => {
+    const coloursOf = (isForced: boolean) => {
+      const timeline = seenOn((canvas) => paintTimeline(canvas, RUNS["the middle of a longer run"], 800, { done: 700_000 }), { isForced });
+      const pictures = [draw(RUNS["a fault"], {}, {}, isForced), draw(RUNS["a few steps"], {}, {}, isForced), timeline];
+      return pictures.flatMap(({ texts, dots, lines, bars, shapes }) => [
+        ...[...texts, ...dots, ...lines, ...bars, ...shapes].map(({ colour }) => colour),
+        ...[...texts.map(({ halo }) => halo.split(" ")[0]), ...shapes.map(({ fill }) => fill)].filter(Boolean),
+      ]);
+    };
+    const named = coloursOf(false);
+    expect(new Set(named)).toEqual(new Set(["pen", "pencil", "ink", "print", "paper", "bar", "hi"]));
+    expect(coloursOf(true)).toEqual(named.map((name) => FORCED[`--${name}`]));
+    expect(FORCED).toMatchObject({ "forced-color-adjust": "none", "--pen": "CanvasText", "--paper": "Canvas", "--hi": "Highlight" });
+    // The next line's band is an outline there, so its value's halo is the sheet's.
+    expect(draw(run, { done: 4 }, {}, true).texts[0]).toMatchObject({ colour: "CanvasText", halo: "Canvas 4" });
   });
 });
 
@@ -179,10 +239,17 @@ describe("the picture in the HTML", () => {
     expect(html).not.toMatch(/<[bi]>/);
   });
 
+  it("has a ring that goes the long way round, and does not quite close", () => {
+    const [x0, y0, across, down, turn, isLong, isOnward, x1, y1] = ringRound(40).match(/-?[\d.]+/g)!.map(Number);
+    expect([across, down, turn, isLong, isOnward]).toEqual([27, 10.8, -1.7, 1, 1]);
+    expect(Math.hypot(x1 - x0, y1 - y0)).toBeLessThan(8);
+    expect(Math.min(x0, x1)).toBeGreaterThan(35);
+  });
+
   it("leaves out the steps and the values no width of a page has room for", () => {
     const html = drawingSvg(RUNS["2,500 steps"], ROWS);
-    expect(html.match(/M\d+ \d+h0/g)!.length).toBeLessThan(500);
-    expect(html.match(/<\w+/g)!.length).toBeLessThan(200);
+    expect(html.match(/M\d+ \d+h0/g)!.length).toBeLessThan(900);
+    expect(html.match(/<\w+/g)!.length).toBeLessThan(350);
   });
 });
 
@@ -192,8 +259,11 @@ describe("a run the size of a stamp", () => {
     const drawing = smallDrawing([3, 5], source);
     expect(drawing).toEqual({ count: 2, path: [[0, 3], [1, 5]], code: [[2, 0, 2], [3, 8, 9], [5, 0, 200], [6, 0, 1]] });
     const code = /stroke="var\(--ink\)"[^>]*/.exec(smallSvg(drawing))![0];
-    const lines = [...code.matchAll(/M([\d.]+) [\d.]+h([\d.]+)/g)].map(([, x, wide]) => Number(x) + Number(wide));
-    expect(Math.max(...lines)).toBeLessThanOrEqual(54);
+    const lines = [...code.matchAll(/M([\d.]+) ([\d.]+)h([\d.]+)/g)].map((match) => match.slice(1).map(Number));
+    expect(Math.max(...lines.map(([x, , wide]) => x + wide))).toBeLessThanOrEqual(54);
+    // Six rows of 9px, so the code's lines and the path go down with the program's.
+    expect(lines.map(([, y]) => y)).toEqual([13.5, 22.5, 40.5, 49.5]);
+    expect(linesOf(/stroke-linejoin="round" d="([^"]*)"/.exec(smallSvg(drawing))![1])).toEqual([[62, 22.5, 144, 40.5]]);
   });
 
   it("is 160 points at most, on its own when there is no program to show", () => {
@@ -204,6 +274,11 @@ describe("a run the size of a stamp", () => {
     const html = smallSvg(drawing);
     expect(html).toContain('viewBox="0 0 78 34"');
     expect(linesOf(/stroke-linejoin="round" d="([^"]*)"/.exec(html)![1])).toHaveLength(drawing.path.length - 1);
+  });
+
+  it("has dots while they are few enough to tell apart", () => {
+    const dots = (count: number) => smallSvg(smallDrawing(wandering(count))).match(/h0/g)?.length ?? 0;
+    expect([dots(59), dots(60)]).toEqual([59, 0]);
   });
 
   it("has nothing but numbers in it, whatever was stored", () => {
