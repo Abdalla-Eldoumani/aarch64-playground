@@ -9,8 +9,9 @@ import type { ProgramFiles } from "@/lib/playground/file-map";
 export interface Breakpoints {
   /** The gutter lines carrying a dot. */
   breakpoints: Set<number>;
-  /** False where no stop is possible: no instruction at or after the line. */
-  toggleBreakpoint: (line: number) => boolean;
+  /** False where no stop is possible: no instruction at or after the line.
+   *  A text ahead of its build keeps the dot, and the build has the word. */
+  toggleBreakpoint: (line: number, isAhead?: boolean) => boolean;
   remapBreakpoints: (remap: (line: number) => number | null) => void;
   clearAllBreakpoints: () => void;
   setBreakpointAddress: (addr: number) => Promise<void>;
@@ -116,7 +117,7 @@ export function useBreakpoints({
   );
 
   const toggleBreakpoint = useCallback(
-    (line: number) => {
+    (line: number, isAhead = false) => {
       const backend = backendRef.current;
       if (!backend) return true;
       const next = new Set(linesRef.current);
@@ -124,11 +125,11 @@ export function useBreakpoints({
       if (addr === null) {
         // With a program loaded, a line that resolves nowhere cannot stop
         // anything, and gdb refuses it too ("No line 99 in the current file").
-        // Before one is, or in a file the terminal's program does not have,
-        // nothing resolves yet: the dot is the student's intent, and the
-        // assemble's re-key arms or drops it.
+        // Before one is, in a file the terminal's program does not have, or
+        // in a text typed since, nothing resolves yet: the dot is the
+        // student's intent, and the assemble's re-key arms or drops it.
         if (!next.delete(line)) {
-          if (programLoadedRef.current && inProgram(line) !== null) return false;
+          if (!isAhead && programLoadedRef.current && inProgram(line) !== null) return false;
           next.add(line);
         }
         commit(next);

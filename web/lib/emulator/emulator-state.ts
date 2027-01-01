@@ -262,8 +262,9 @@ export interface EmulatorState {
   assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
-  /** False where no stop is possible: no instruction at or after the line. */
-  toggleBreakpoint: (line: number) => boolean;
+  /** False where no stop is possible: no instruction at or after the line.
+   *  A text ahead of its build keeps the dot, and the build has the word. */
+  toggleBreakpoint: (line: number, isAhead?: boolean) => boolean;
   /** Drop every breakpoint, gutter and CPU alike (program switch). */
   clearAllBreakpoints: () => void;
   /** Move every breakpoint line through `remap` (null drops it). Lines count
