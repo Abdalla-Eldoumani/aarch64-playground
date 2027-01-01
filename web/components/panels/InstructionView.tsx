@@ -90,7 +90,7 @@ export function InstructionView({
           follows the program counter
         </p>
       )}
-      <table className="whitespace-pre font-mono text-label leading-[21px]">
+      <table className="w-full whitespace-pre font-mono text-label leading-[21px]">
         <thead className="sr-only">
           <tr>
             <th>address</th>
