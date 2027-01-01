@@ -178,6 +178,20 @@ export class PageRun {
     this.tell();
   }
 
+  /** The student's step where the machine's is `ran`, once it stands there in
+   *  another program than `last`. */
+  arrivesAt(ran: number, last: AssembledProgram | null): Promise<number> {
+    return new Promise((done) => {
+      const look = () => {
+        if (this.hub?.program === last || this.hub?.stepCount !== ran || this.view.taken === null) return;
+        stop();
+        done(this.view.taken);
+      };
+      const stop = this.subscribe(look);
+      look();
+    });
+  }
+
   /** What is drawn stays as it is until `release`, while the text is built again. */
   hold(): StandsAt {
     const { run, shown } = this.view;
