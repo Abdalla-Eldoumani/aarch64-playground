@@ -121,16 +121,18 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
     "editorLightBulbAutoFix.foreground": t.pen,
     "editorLightBulbAi.foreground": t.pen,
 
-    // The match the find box is on is selected, so it takes the selection
-    // fill; the other matches are outlined and keep the paper under the code.
-    // A named ink replaces the token colours, so both are ink.
-    "editor.findMatchBackground": t.sel,
+    // The match the find box is on is selected, and the selection's tint lies
+    // under it already: a second one left too little under its letters. The
+    // other matches keep the paper, and an outline tells which is which. A
+    // named ink replaces the token colours, so both are ink.
+    "editor.findMatchBackground": clear,
     "editor.findMatchForeground": t.ink,
     "editor.findMatchBorder": t.pen,
     "editor.findMatchHighlightBackground": clear,
     "editor.findMatchHighlightForeground": t.ink,
     "editor.findMatchHighlightBorder": t.soft,
-    "editor.findRangeHighlightBackground": echo,
+    // High contrast draws the edge below around the lines searched, and no fill.
+    "editor.findRangeHighlightBackground": hc ? clear : echo,
     "editor.findRangeHighlightBorder": activeEdge,
     "editor.wordHighlightBackground": echo,
     "editor.wordHighlightStrongBackground": echo,
