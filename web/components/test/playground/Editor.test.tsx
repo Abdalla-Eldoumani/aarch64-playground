@@ -1,6 +1,6 @@
 // Pins the phone fallback editor (under 480px, Monaco is replaced by a
-// textarea plus a synced gutter): the gutter numbers every line of a real
-// program, follows the textarea's scroll, renders a bounded number of rows no
+// textarea beside a gutter, in one box that scrolls both): the gutter numbers
+// every line of a real program, follows that scroll, renders a bounded number of rows no
 // matter how many lines the buffer carries, and is one 44px-wide control
 // that toggles the tapped line or, from the keyboard, the caret's line. Its
 // changes are called typed, a file dropped on it is not.
@@ -59,10 +59,12 @@ function makeScrollable(el: HTMLElement, clientHeight: number): void {
   Object.defineProperty(el, "clientHeight", { configurable: true, value: clientHeight });
 }
 
+/** What scrolls: the text, its numbers and its run together. */
+const scroller = () => screen.getByLabelText("assembly source").closest<HTMLElement>(".listing-scroll")!;
+
 function scrollTo(pixels: number): void {
-  const textarea = screen.getByLabelText("assembly source");
-  Object.defineProperty(textarea, "scrollTop", { configurable: true, value: pixels });
-  fireEvent.scroll(textarea);
+  Object.defineProperty(scroller(), "scrollTop", { configurable: true, value: pixels });
+  fireEvent.scroll(scroller());
 }
 
 describe("Editor fallback typing", () => {
@@ -181,8 +183,8 @@ describe("Editor fallback gutter", () => {
 
   it("follows the textarea's scroll so the numbers stay correct", () => {
     renderFallback("\n".repeat(49_999));
-    // 24px lines: 24000px down puts line 1000 at the top of the view.
-    scrollTo(24_000);
+    // 20px lines: 20000px down puts line 1000 at the top of the view.
+    scrollTo(20_000);
     const lines = gutterLines();
     expect(lines.length).toBeLessThan(300);
     expect(lines[0]).toBeGreaterThan(1);
@@ -205,8 +207,7 @@ describe("Editor fallback gutter", () => {
         assemblyErrors={[]}
       />,
     );
-    const textarea = screen.getByLabelText("assembly source");
-    makeScrollable(textarea, 240);
+    makeScrollable(scroller(), 240);
 
     const withLine = (line: number) =>
       rerender(
@@ -220,15 +221,15 @@ describe("Editor fallback gutter", () => {
         />,
       );
 
-    // Line 60 starts at 12 + 59*24 = 1428 and ends at 1452; the nearest
-    // scroll that brings its bottom into a 240px window is 1212. Centring
-    // would land on 1308.
+    // Line 60 starts at 59*20 = 1180 and ends at 1200; the nearest scroll
+    // that brings its bottom into a 240px window is 960. Centring would land
+    // on 1070.
     withLine(60);
-    expect(textarea.scrollTop).toBe(1212);
+    expect(scroller().scrollTop).toBe(960);
 
     // Line 59 is already inside the window, so the buffer must not move.
     withLine(59);
-    expect(textarea.scrollTop).toBe(1212);
+    expect(scroller().scrollTop).toBe(960);
   });
 
   it("holds the pc reveal while following is off, and reveals once it turns on", () => {
@@ -248,12 +249,11 @@ describe("Editor fallback gutter", () => {
       />
     );
     const { rerender } = render(at(false));
-    const textarea = screen.getByLabelText("assembly source");
-    makeScrollable(textarea, 240);
+    makeScrollable(scroller(), 240);
     rerender(at(false));
-    expect(textarea.scrollTop).toBe(0);
+    expect(scroller().scrollTop).toBe(0);
     rerender(at(true));
-    expect(textarea.scrollTop).toBe(1212);
+    expect(scroller().scrollTop).toBe(960);
   });
 
   it("jumps to a requested error line: centred, caret at its start, focused", () => {
@@ -272,10 +272,10 @@ describe("Editor fallback gutter", () => {
     );
     const { rerender } = render(at(null));
     const textarea = screen.getByLabelText("assembly source") as HTMLTextAreaElement;
-    makeScrollable(textarea, 240);
+    makeScrollable(scroller(), 240);
     rerender(at({ line: 76, nonce: 1 }));
-    // Line 76 starts at 12 + 75*24 = 1812; centred in 240px: 1812 - 108.
-    expect(textarea.scrollTop).toBe(1704);
+    // Line 76 starts at 75*20 = 1500; centred in 240px: 1500 - 110.
+    expect(scroller().scrollTop).toBe(1390);
     expect(document.activeElement).toBe(textarea);
     // Each earlier line is "  mov x0, N" plus its newline.
     const start = program.split("\n").slice(0, 75).join("\n").length + 1;
@@ -301,7 +301,7 @@ describe("Editor fallback gutter", () => {
 
   it("keeps the numbers on the lines the window actually shows", () => {
     renderFallback("\n".repeat(49_999));
-    scrollTo(24_000);
+    scrollTo(20_000);
     const first = document.querySelector("[data-gutter-line]");
     expect(first?.textContent).toBe(String(gutterLines()[0]));
   });
@@ -309,11 +309,11 @@ describe("Editor fallback gutter", () => {
   it("toggles the line under a tap, counting the textarea's scroll", () => {
     const onToggleBreakpoint = vi.fn();
     renderFallback("\n".repeat(99), { onToggleBreakpoint });
-    scrollTo(240);
-    // 12px of padding, then 24px lines: 60px down the gutter is line 3, and
-    // scrolled ten lines it is line 13.
-    vi.spyOn(gutter(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 44, 400));
-    fireEvent.click(gutter(), { clientY: 160, detail: 1 });
+    scrollTo(200);
+    // 20px lines: 50px down the view is line 3, and with the gutter scrolled
+    // ten lines up with the text it is line 13.
+    vi.spyOn(gutter(), "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100 - 200, 44, 2000));
+    fireEvent.click(gutter(), { clientY: 150, detail: 1 });
     expect(onToggleBreakpoint).toHaveBeenCalledWith(13);
   });
 
