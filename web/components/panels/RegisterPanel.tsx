@@ -25,7 +25,6 @@ import {
 import { sliceLanes, upperHalfMoved } from "@/lib/emulator/vector-lanes";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
-import { scrollNow, type ScrollHold } from "@/lib/playground/use-autoplay";
 import { ZoomControl } from "@/components/ui/ZoomControl";
 import { RegisterRow } from "@/components/panels/RegisterRow";
 import { DRegisterRow } from "@/components/panels/DRegisterRow";
@@ -78,9 +77,9 @@ interface RegisterPanelProps {
   /** The label's heading level, one below the host's own section heading, so
    *  an embedded panel reads as part of that section rather than a sibling. */
   headingLevel?: 2 | 3 | 4;
-  /** When the follow may move the list; the landing demo waits for a reader
-   *  who is scrolling the page. Straight away by default. */
-  holdScroll?: ScrollHold;
+  /** The program was built with the typing: its last write is shown, and not
+   *  followed or said until the student acts on it. */
+  isQuiet?: boolean;
 }
 
 // nzcv packs N at bit 3, Z at bit 2, C at bit 1, V at bit 0 (see the
@@ -203,7 +202,7 @@ export function RegisterPanel({
   currentLine = null,
   running = false,
   headingLevel = 2,
-  holdScroll = scrollNow,
+  isQuiet = false,
 }: RegisterPanelProps) {
   const Heading = `h${headingLevel}` as const;
   // 16 nibbles like every other row: PC renders through the same RegisterRow
@@ -379,11 +378,12 @@ export function RegisterPanel({
       dispatchView({ kind: "run" });
       return;
     }
+    if (isQuiet) return;
     const last = followedSnap.current;
     if (last?.[0] === changedRegs && last[1] === followedVecRegs) return;
     followedSnap.current = [changedRegs, followedVecRegs];
     followWrite(changedRegs, followedVecRegs, last !== null);
-  }, [changedRegs, followedVecRegs, running]);
+  }, [changedRegs, followedVecRegs, running, isQuiet]);
 
   const pickView = useCallback((next: RegView) => {
     dispatchView({ kind: "show", view: next });
@@ -417,8 +417,8 @@ export function RegisterPanel({
     // The grid's children are the rows in register order, SP at 31.
     const reveal = () =>
       revealRows(body, pending.rows.map((i) => grid.children[i]).filter((row) => row != null), smooth);
-    let cancelReveal = holdScroll(reveal);
-    if (pending.rows.length === 0 || typeof ResizeObserver === "undefined") return cancelReveal;
+    reveal();
+    if (pending.rows.length === 0 || typeof ResizeObserver === "undefined") return;
     // The decode strip above the panel can settle a frame after the step,
     // shrinking the box or the pane under a row just shown.
     const pane = hostPane(body);
@@ -429,19 +429,15 @@ export function RegisterPanel({
       boxes.forEach((box, i) => {
         heights[i] = box.clientHeight;
       });
-      if (Date.now() - userScrolledAt.current >= USER_SCROLL_HOLD_MS) {
-        cancelReveal();
-        cancelReveal = holdScroll(reveal);
-      }
+      if (Date.now() - userScrolledAt.current >= USER_SCROLL_HOLD_MS) reveal();
     });
     for (const box of boxes) observer.observe(box);
     const settled = setTimeout(() => observer.disconnect(), SETTLE_MS);
     return () => {
-      cancelReveal();
       clearTimeout(settled);
       observer.disconnect();
     };
-  }, [pending, view, running, follow, holdScroll]);
+  }, [pending, view, running, follow]);
 
   // Said once per write, and not at all mid-run. A second, identical write
   // would leave the text unchanged and unspoken, so each new write flips a
