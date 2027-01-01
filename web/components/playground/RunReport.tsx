@@ -82,16 +82,16 @@ export function RunReport({
       </p>
       {shown && (
         <div
-          role={error ? (saidCard ? "group" : "alert") : undefined}
-          aria-label={error ? "what went wrong" : undefined}
+          role={error && !saidCard ? "alert" : "group"}
+          aria-label="what went wrong"
           aria-hidden={error ? undefined : true}
-          tabIndex={error && !compact ? 0 : undefined}
+          tabIndex={compact ? undefined : 0}
           // Keyed by the message, and the held box has a key of its own, so
           // the next stop's alert mounts fresh and is said.
           key={error ?? `held:${shown}`}
           // In the machine's column it scrolls in itself, so that the registers
           // and the next instruction stay in sight.
-          className={`${error ? "" : "invisible"} ${compact ? "" : "min-[861px]:max-h-[134px] min-[861px]:overflow-y-auto min-[861px]:[@media(max-height:780px)]:max-h-[94px]"} min-w-0 rounded-[var(--radius-control)] border border-pencil bg-paper px-2.5 py-1.5 focus-visible:-outline-offset-2`}
+          className={`${error ? "" : "invisible"} ${compact ? "" : "min-[861px]:max-h-[134px] min-[861px]:overflow-y-auto min-[861px]:[@media(max-height:780px)]:max-h-[94px]"} min-w-0 rounded-[var(--radius-control)] border border-pencil bg-paper px-2.5 py-1.5`}
         >
           {/* Long messages wrap in full view and scroll only past a few lines. */}
           <p className={`${compact ? "max-h-16" : "max-h-40 min-[861px]:max-h-none"} overflow-y-auto whitespace-pre-wrap break-words text-label text-pencil`}>
