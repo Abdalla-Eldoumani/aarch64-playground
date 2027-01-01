@@ -380,7 +380,7 @@ answer. It carries, in place of `starter`/`acceptance`:
   function's `mov fp, sp`, so its offsets count from `fp`.
 - `slots`: the named slots the reader places, each
   `{ "name": "sum_s", "hint": "..." }`, lowest offset first, as the
-  program lays them out. A name is the one the stack tab's frames view
+  program lays them out. A name is the one the stack's frames view
   shows: the equate written as the offset (`sum_s` in `[fp, sum_s]`), a
   record's field after its base (`rect_s.rect_width` for
   `[x9, rect_width]` with `x9 = fp + rect_s`), or an array element
