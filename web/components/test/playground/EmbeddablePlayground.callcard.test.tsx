@@ -43,7 +43,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -134,7 +139,7 @@ describe("the call card in the console", () => {
   it("in the playground's console tab, after stepping through locals.s's scanf", async () => {
     setWidth(800);
     render(<EmbeddablePlayground chrome="full" startSource={LOCALS} onStateChange={track} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "console" }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Console" }, { timeout: 5000 }));
     // The playground steps only what was assembled.
     fireEvent.click((await screen.findAllByLabelText("assemble", {}, { timeout: 5000 }))[0]);
     await waitFor(() => expect(screen.getByLabelText("step")).toHaveProperty("disabled", false), { timeout: 5000 });
