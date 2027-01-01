@@ -773,7 +773,6 @@ body:has(> .playground-shell) {
   margin: 0;
   background: none;
   appearance: none;
-  outline-offset: -2px;
   pointer-events: none;
 }
 .listing-range::-webkit-slider-thumb {
@@ -904,17 +903,18 @@ body:has(> .playground-shell) {
 .listing-gutter {
   position: absolute;
   inset: 0 auto 0 0;
-  display: block;
+  /* A button puts its words halfway down it. */
+  display: flex;
+  flex-direction: column;
   width: var(--gutter);
   color: var(--print);
   font: 400 var(--number)/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
   text-align: right;
-  vertical-align: top;
   touch-action: manipulation;
 }
 .listing-gutter > span {
   position: relative;
-  display: block;
+  flex: none;
   height: var(--row);
   padding-right: var(--beside);
 }
@@ -963,7 +963,6 @@ body:has(> .playground-shell) {
   inset: 0 auto 0 var(--left);
   width: var(--code);
   overflow: auto hidden;
-  outline-offset: -2px;
   scrollbar-width: none;
 }
 @container listing (min-width: 560px) {

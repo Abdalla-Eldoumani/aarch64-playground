@@ -90,6 +90,7 @@ export function PlainListing({
   boxRef,
   children,
 }: PlainListingProps) {
+  const goal = sheet ? sheet.goal : currentLine;
   const lines = useMemo(() => value.split("\n"), [value]);
   const columns = useMemo(() => widest(lines), [lines]);
   const [top, setTop] = useState(0);
@@ -126,11 +127,11 @@ export function PlainListing({
   // scrollIntoView scrolls the page as well.
   useEffect(() => {
     const box = boxRef.current;
-    if (!box || currentLine == null || !followCurrentLine) return;
-    const at = (currentLine - 1) * ROW;
+    if (!box || goal == null || !followCurrentLine) return;
+    const at = (goal - 1) * ROW;
     if (at < box.scrollTop) box.scrollTop = at;
     else if (at + ROW > box.scrollTop + box.clientHeight) box.scrollTop = at + ROW - box.clientHeight;
-  }, [boxRef, currentLine, followCurrentLine]);
+  }, [boxRef, goal, followCurrentLine]);
 
   // The numbers are one control, as tall as the program: a button per 20px line
   // was a target a fingertip could not hit reliably.
@@ -168,7 +169,7 @@ export function PlainListing({
           aria-label={`breakpoints${
             marked.length ? ` on line${marked.length > 1 ? "s" : ""} ${marked.join(", ")}` : ", none set"
           }: ${isTyped ? "tap a line number to set or clear one, or press Enter for the caret's line" : "press a line number to set or clear one"}`}
-          className="listing-gutter"
+          className="listing-gutter focus-visible:-outline-offset-2"
           style={{ paddingTop: first * ROW }}
           data-walkthrough="gutter"
         >
@@ -187,7 +188,7 @@ export function PlainListing({
         </button>
         {/* Arrow keys scroll the nearest box that can go their way, so this one
             takes the focus for both directions. */}
-        <div className="listing-code" {...(isTyped ? {} : { role: "group", "aria-label": "program source", tabIndex: 0 })}>
+        <div className="listing-code focus-visible:-outline-offset-2" {...(isTyped ? {} : { role: "group", "aria-label": "program source", tabIndex: 0 })}>
           <div className="listing-source" data-typed={isTyped || undefined} style={{ width: `${columns + 2}ch` }}>
             <pre aria-hidden={isTyped || undefined} style={{ paddingTop: below(first) }}>
               {words.map((word, i) => (

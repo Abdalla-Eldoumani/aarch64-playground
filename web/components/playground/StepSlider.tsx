@@ -45,7 +45,7 @@ export function StepSlider({ tag, value, width, onGoTo, ...picture }: StepSlider
         onChange={(event) => onGoTo(Number(event.target.value))}
         aria-label="replay step slider"
         aria-valuetext={value}
-        className="listing-range"
+        className="listing-range focus-visible:-outline-offset-2"
       />
       <span ref={label} className="listing-tag" aria-hidden="true">
         {tag}
