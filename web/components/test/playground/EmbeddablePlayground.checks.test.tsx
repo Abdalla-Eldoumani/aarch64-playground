@@ -23,7 +23,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
   ConsolePanel: () => <div data-testid="console" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -82,7 +87,7 @@ describe("checks in the full playground", () => {
   it("opens a share link on the checks tab with its checks loaded", async () => {
     const ref = createRef<EmbeddablePlaygroundHandle>();
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="ret" startChecks={SHARED} fromShare />);
-    const tab = await screen.findByRole("tab", { name: "checks" });
+    const tab = await screen.findByRole("tab", { name: "Checks" });
     expect(tab.getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByText("prints seven")).toBeTruthy();
     expect(ref.current?.getChecks()).toEqual(SHARED);
@@ -90,20 +95,20 @@ describe("checks in the full playground", () => {
 
   it("opens on the memory tab when the link carries no checks", async () => {
     render(<EmbeddablePlayground chrome="full" startSource="ret" fromShare />);
-    expect((await screen.findByRole("tab", { name: "memory" })).getAttribute("aria-selected")).toBe("true");
+    expect((await screen.findByRole("tab", { name: "Memory" })).getAttribute("aria-selected")).toBe("true");
   });
 
   it("replaces the list on every delivery, and shows a delivery's own checks", async () => {
     const ref = createRef<EmbeddablePlaygroundHandle>();
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="ret" startChecks={SHARED} />);
-    await screen.findByRole("tab", { name: "memory" });
+    await screen.findByRole("tab", { name: "Memory" });
     // The last program's checks would only fail on this one.
     act(() => ref.current?.loadProgram({ source: "nop" }));
     expect(ref.current?.getChecks()).toEqual([]);
     const next: ProgramCheck[] = [{ name: "prints eight", stdin: "", args: "", stdout: "8\n" }];
     act(() => ref.current?.loadProgram({ source: "nop", checks: next, fromShare: true }));
     expect(ref.current?.getChecks()).toEqual(next);
-    expect(screen.getByRole("tab", { name: "checks" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Checks" }).getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByText("prints eight")).toBeTruthy();
   });
 
@@ -125,11 +130,11 @@ describe("checks in the full playground", () => {
     });
     const ref = createRef<EmbeddablePlaygroundHandle>();
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="ret" />);
-    await screen.findByRole("tab", { name: "memory" });
+    await screen.findByRole("tab", { name: "Memory" });
     act(() =>
       ref.current?.loadProgram({ source: "nop", vfs: { "input.txt": "7\n" }, checks: SHARED, fromShare: true }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: "run checks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run checks" }));
     await waitFor(() =>
       expect(runner.runChecks).toHaveBeenCalledWith({ main: "nop", extras: [] }, SHARED, {
         "input.txt": new TextEncoder().encode("7\n"),
@@ -141,10 +146,10 @@ describe("checks in the full playground", () => {
     runner.runChecks.mockResolvedValue({ kind: "assemble-error", message: "main.asm line 1: unknown mnemonic" });
     const ref = createRef<EmbeddablePlaygroundHandle>();
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource="ret" startChecks={SHARED} fromShare />);
-    fireEvent.click(await screen.findByRole("button", { name: "run checks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run checks" }));
     expect(await screen.findByText("main.asm line 1: unknown mnemonic")).toBeTruthy();
     act(() => ref.current?.loadProgram({ source: "nop" }));
-    expect(await screen.findByText("No checks yet.")).toBeTruthy();
+    expect(await screen.findByText(/^No checks yet/)).toBeTruthy();
     expect(screen.queryByText("main.asm line 1: unknown mnemonic")).toBeNull();
     expect(screen.queryByText("the program does not assemble, so no check ran")).toBeNull();
   });
@@ -152,7 +157,7 @@ describe("checks in the full playground", () => {
   it("asks before a load from recents drops the checks, and keeps them on no", async () => {
     const ref = createRef<EmbeddablePlaygroundHandle>();
     render(<EmbeddablePlayground ref={ref} chrome="full" startSource={"// first\nret\n"} />);
-    await screen.findByRole("tab", { name: "memory" });
+    await screen.findByRole("tab", { name: "Memory" });
     // The first program goes to recents; the second arrives with checks and no edits.
     act(() => ref.current?.loadProgram({ source: "// second\nret\n", checks: SHARED }));
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
