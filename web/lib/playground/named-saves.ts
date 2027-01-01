@@ -16,7 +16,10 @@ export interface NamedSave {
   source: string;
   args?: string;
   stdin?: string;
+  /** The machine's count, which a restore goes to. */
   stepCount: number;
+  /** The same moment as the page counts it. Older bookmarks have none. */
+  step?: number;
   /** ISO-8601 timestamp; the UI sorts by this when present. */
   savedAt: string;
 }
@@ -65,6 +68,7 @@ function isValidSave(v: unknown): v is NamedSave {
     Number.isInteger(o.stepCount) &&
     o.stepCount >= 0 &&
     o.stepCount <= 10_000_000 &&
+    (o.step === undefined || (Number.isInteger(o.step) && (o.step as number) >= 0)) &&
     // args/stdin are optional strings; an imported bundle is untrusted, and
     // a non-string here would later crash the restore (`args.split(...)`).
     (o.args === undefined || typeof o.args === "string") &&
