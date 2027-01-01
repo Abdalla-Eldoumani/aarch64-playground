@@ -178,14 +178,15 @@ export function Sheet({
   if (hasMonaco && (!children || isTouched)) setHasMonaco(false);
 
   // The stylesheet says where the code starts and ends. On a narrow sheet it has
-  // all of the width, and the drawing's box measures 0.
+  // all of the width, and the drawing's box measures 0. The server's picture
+  // needs none of it, and a page of frames is not laid out once for each.
   const body = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ left: 0, right: 0, width: 0, height: 0, strip: 0 });
   useLayoutEffect(() => {
     const element = body.current;
-    if (!element) return;
+    if (!element || !isAwake) return;
     const measure = () => {
       const width = box.current?.offsetWidth ?? 0;
       const next = {
@@ -203,7 +204,7 @@ export function Sheet({
     observer.observe(element);
     if (strip.current) observer.observe(strip.current);
     return () => observer.disconnect();
-  }, [showsCodes, isPlain]);
+  }, [showsCodes, isPlain, isAwake]);
 
   const ruling = useRef<HTMLDivElement>(null);
   const behind = useRef<HTMLDivElement>(null);
