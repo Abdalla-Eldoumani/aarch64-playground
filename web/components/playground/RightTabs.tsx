@@ -87,45 +87,47 @@ export function RightTabs({
 
   return (
     <div className="flex h-full flex-col">
-      {/* Nine names lie closer together where the row is short. */}
-      <div className="flex flex-none items-start gap-1 pl-3 pr-2.5 pt-1.5 [container-type:inline-size]">
-        <div
-          className="flex min-w-0 flex-1 flex-wrap gap-px [@container(width<880px)]:[&>.tab]:px-1"
-          role="tablist"
-          aria-label="debug view"
-        >
-          {tabs.map(({ id, words }) => {
-            const selected = activeTab === id;
-            // The dot is drawn for sight; the same fact rides in the tab's
-            // name for a screen reader, since a colored dot alone says nothing.
-            const dotReason =
-              id !== "console" || selected
-                ? null
-                : consoleBlocked
-                  ? "waiting for input"
-                  : consoleUnread
-                    ? "new output"
-                    : null;
-            return (
-              <button
-                key={id}
-                id={`right-tab-${id}`}
-                role="tab"
-                aria-selected={selected}
-                aria-controls={`right-panel-${id}`}
-                className="tab relative focus-visible:-outline-offset-2"
-                onClick={() => onSelectTab(id)}
-              >
-                {words}
-                {dotReason && (
-                  <>
-                    <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-pen" />
-                    <span className="sr-only">, {dotReason}</span>
-                  </>
-                )}
-              </button>
-            );
-          })}
+      <div className="flex flex-none items-start gap-1 pl-3 pr-2.5 pt-1.5">
+        <div className="min-w-0 flex-1 [container-type:inline-size]">
+          {/* Nine names lie closer together where the row is short. */}
+          <div
+            className="flex flex-wrap gap-px [@container(660px<=width<732px)]:[&>.tab]:px-1.5 [@container(width<660px)]:[&>.tab]:px-1"
+            role="tablist"
+            aria-label="debug view"
+          >
+            {tabs.map(({ id, words }) => {
+              const selected = activeTab === id;
+              // The dot is drawn for sight; the same fact rides in the tab's
+              // name for a screen reader, since a colored dot alone says nothing.
+              const dotReason =
+                id !== "console" || selected
+                  ? null
+                  : consoleBlocked
+                    ? "waiting for input"
+                    : consoleUnread
+                      ? "new output"
+                      : null;
+              return (
+                <button
+                  key={id}
+                  id={`right-tab-${id}`}
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`right-panel-${id}`}
+                  className="tab relative focus-visible:-outline-offset-2"
+                  onClick={() => onSelectTab(id)}
+                >
+                  {words}
+                  {dotReason && (
+                    <>
+                      <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-pen" />
+                      <span className="sr-only">, {dotReason}</span>
+                    </>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
         {actions}
       </div>
