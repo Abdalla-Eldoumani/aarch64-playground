@@ -45,8 +45,8 @@ export interface FullLayoutProps {
   /** The stack tab is showing the frames, which open a tablet's debug column
    *  on their own split. */
   framesOpen?: boolean;
-  /** A program has taken over the terminal's screen. */
-  isScreenTaken?: boolean;
+  /** The terminal is in front, or a program has taken over its screen. */
+  terminal?: "open" | "taken";
   panes: DebugPanes;
   consoleBlocked: boolean;
   consoleUnread?: boolean;
@@ -173,7 +173,7 @@ export function FullLayout({
   registers,
   rightTabs,
   framesOpen = false,
-  isScreenTaken,
+  terminal,
   panes,
   consoleBlocked,
   consoleUnread = false,
@@ -238,7 +238,7 @@ export function FullLayout({
             report={report}
             registers={placedRegs}
             stack={panes.stack}
-            isScreenTaken={isScreenTaken}
+            terminal={terminal}
           />
         </section>
       ) : (

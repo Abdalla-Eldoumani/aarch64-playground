@@ -28,9 +28,9 @@ export interface ResizableLayoutProps {
   report: ReactNode;
   registers: ReactNode;
   stack: ReactNode;
-  /** A program has taken over the terminal's screen: the tabs get most of the
-   *  height while it has it, under a size of its own. */
-  isScreenTaken?: boolean;
+  /** The terminal in front gets more height than the other tabs, and the most
+   *  while a program has taken over its screen, under a size of its own. */
+  terminal?: "open" | "taken";
 }
 
 /** What one draggable pair is: its panes, its opening split (percent, with
@@ -136,10 +136,10 @@ export const FRAMES_SPLIT: SplitSpec = {
 // still dragging. z-10, so that a finger's wider target lies over the panes.
 const GAP_CLASS =
   "relative z-10 w-2.5 cursor-col-resize bg-clip-content px-1 transition-colors min-[1181px]:w-3.5 min-[1181px]:px-1.5 " +
-  "hover:bg-edge data-[separator=active]:bg-ink data-[separator=focus]:bg-ink";
+  "hover:bg-edge data-[separator=active]:bg-ink focus-visible:-outline-offset-2";
 const TEAR_CLASS =
   "relative z-10 h-0.5 cursor-row-resize border-t-2 border-dashed border-tear bg-paper transition-colors " +
-  "hover:border-ink data-[separator=active]:border-ink data-[separator=focus]:border-ink";
+  "hover:border-ink data-[separator=active]:border-ink focus-visible:-outline-offset-2";
 
 // On a touch screen a grip takes a finger across 44px: a transparent ::before
 // reaches past each edge, and the group's resizeTargetMinimumSize widens the
@@ -321,7 +321,7 @@ export function ResizableLayout({
   report,
   registers,
   stack,
-  isScreenTaken = false,
+  terminal,
 }: ResizableLayoutProps) {
   return (
     <div className="flex h-full min-h-0 flex-col px-2.5 pb-[var(--safe-bottom)] min-[1181px]:px-3.5">
@@ -341,8 +341,10 @@ export function ResizableLayout({
                 <PaneSplit
                   orientation="vertical"
                   spec={TABS_SPLIT}
-                  storageKey={`${breakpoint}-${isScreenTaken ? "screen" : "left"}`}
-                  opens={isScreenTaken ? "60%" : height === "short" ? 172 : 206}
+                  storageKey={`${breakpoint}-${terminal === "taken" ? "screen" : "left"}`}
+                  // The terminal opens on the share of the height it had in a
+                  // column of its own, which shows a build and two runs whole.
+                  opens={terminal === "taken" ? "60%" : terminal === "open" ? "40%" : height === "short" ? 172 : 206}
                   height={height}
                   first={program}
                   second={tabs}
@@ -358,7 +360,8 @@ export function ResizableLayout({
                   orientation="vertical"
                   spec={STACK_SPLIT}
                   storageKey={`${breakpoint}-right`}
-                  opens="40%"
+                  // A short window leaves the registers about nine rows mid-run.
+                  opens={height === "short" ? "30%" : "40%"}
                   height={height}
                   first={registers}
                   second={

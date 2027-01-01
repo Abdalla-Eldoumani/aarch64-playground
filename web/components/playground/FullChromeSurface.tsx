@@ -631,18 +631,22 @@ export function FullChromeSurface({
   );
   const helper = extraFiles[activeFile]?.name;
   const older = live.older && (isMain ? live.older.main : (live.older.extras.find(({ name }) => name === helper)?.body ?? ""));
+  const noteLine = (
+    <div role="status" className="flex-none">
+      {(note !== null || shareBanner) && (
+        // A new line for new words, so that they are read out whole.
+        <div key={note?.words} className="flex items-center justify-between gap-2 border-b border-line bg-paper py-1 pl-[22px] pr-2.5 text-button text-ink">
+          <span className={note?.isProblem ? "text-pencil" : ""}>{note?.words ?? "loaded a shared program from the URL"}</span>
+          <button type="button" onClick={() => (note ? setNote(null) : setShareBanner(false))} className="tab">
+            Dismiss
+          </button>
+        </div>
+      )}
+    </div>
+  );
   const editorBlock = (
     <div className="flex h-full flex-col" data-walkthrough="editor">
-      <div role="status" className="flex-none">
-        {(note !== null || shareBanner) && (
-          <div className="flex items-center justify-between gap-2 border-b border-line bg-paper py-1 pl-[22px] pr-2.5 text-button text-ink">
-            <span className={note?.isProblem ? "text-pencil" : ""}>{note?.words ?? "loaded a shared program from the URL"}</span>
-            <button type="button" onClick={() => (note ? setNote(null) : setShareBanner(false))} className="tab">
-              Dismiss
-            </button>
-          </div>
-        )}
-      </div>
+      {phone === null && noteLine}
       <div className="min-h-0 flex-1">
         <Sheet
           run={run}
@@ -954,7 +958,8 @@ export function FullChromeSurface({
           isDesk={isDesk}
           isWide={isWide}
           height={height}
-          tools={tools}
+          // A phone may have another view than the code on screen.
+          tools={phone === null ? tools : <>{tools}{noteLine}</>}
           controls={controls}
           report={report}
           editor={editorBlock}
@@ -962,7 +967,7 @@ export function FullChromeSurface({
           registers={regsBlock}
           rightTabs={rightTabs}
           framesOpen={activeTab === "stack" && !showBytes}
-          isScreenTaken={activeTab === "term" && emu.wantsTerminal}
+          terminal={activeTab !== "term" ? undefined : emu.wantsTerminal ? "taken" : "open"}
           panes={panes}
           consoleBlocked={emu.blocked}
           consoleUnread={consoleUnread}
