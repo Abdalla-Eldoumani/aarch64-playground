@@ -574,14 +574,17 @@ body:has(> .playground-shell) {
   min-height: 0;
   overflow: hidden;
 }
+/* `--digits` is how many the last line's number has: from the third on the
+   numbers move to the edge, and then their column grows, so that none of them
+   reaches the wedge or the hole. */
 .listing-in {
-  --gutter: 60px;
+  --gutter: calc(60px + max(0, var(--digits, 2) - 3) * 8px);
   --left: var(--gutter);
   --drawn: 0px;
   --code: calc(100cqw - var(--left));
   --letters: 14px;
   --number: 12.5px;
-  --beside: 12px;
+  --beside: clamp(6px, 24px - var(--digits, 2) * 6px, 12px);
   --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
   --hole-top: color-mix(in srgb, var(--ink) 50%, var(--desk));
   --hole-lit: color-mix(in srgb, var(--hi-ink) 55%, transparent);
@@ -594,7 +597,7 @@ body:has(> .playground-shell) {
 @media (pointer: coarse), (max-width: 479.98px) {
   @container listing (max-width: 559.98px) {
     .listing-in {
-      --gutter: 44px;
+      --gutter: calc(44px + max(0, var(--digits, 2) - 2) * 8px);
       --letters: 12.8px;
       /* The number stands where the wedge would. */
       --wedge: none;
@@ -617,7 +620,7 @@ body:has(> .playground-shell) {
 }
 @container listing (min-width: 560px) {
   .listing-in[data-codes] {
-    --left: 210px;
+    --left: calc(var(--gutter) + 150px);
   }
   .listing-in:not([data-codes]) {
     --drawn: var(--whole, var(--room));
@@ -630,24 +633,38 @@ body:has(> .playground-shell) {
     --code: calc(100cqw - var(--left) - 10px - var(--drawn));
   }
 }
+/* A program whose run is not drawn has the whole sheet for its code. */
+.listing-in[data-bare] {
+  --drawn: 0px;
+  --code: calc(100cqw - var(--left));
+}
 
-/* The top line: files, the machine code's switch, the timeline. */
+/* The top line: files, the machine code's switch, the timeline. Files that do not
+   fit beside the other two have lines of their own over them. */
 .listing-line {
-  position: relative;
+  display: flex;
   flex: none;
-  height: 44px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  min-height: 44px;
   border-bottom: 1px solid var(--line);
 }
 .listing-files {
-  position: absolute;
-  bottom: -1px;
-  left: 60px;
-  max-width: calc(var(--left) + var(--code) - 60px);
-  overflow: auto hidden;
-  scrollbar-width: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: -1px;
+  padding-left: 60px;
+  /* The line that each row of tabs stands on, the last one's over the border. */
+  background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px var(--tabs, 34px));
 }
-.listing-files:has(+ .listing-switch) {
-  max-width: calc(var(--left) + var(--code) - 246px);
+.listing-tools {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 43px;
+  margin-left: auto;
+  padding-right: 10px;
 }
 .listing-name {
   display: flex;
@@ -659,8 +676,10 @@ body:has(> .playground-shell) {
 .listing-tabs,
 .listing-tabs form {
   display: flex;
-  width: max-content;
-  height: 34px;
+}
+.listing-tabs {
+  position: relative;
+  flex-wrap: wrap;
 }
 .listing-file {
   display: flex;
@@ -729,7 +748,11 @@ body:has(> .playground-shell) {
 /* A fingertip has the line's whole height, and the tabs keep their own. */
 @media (pointer: coarse) {
   .listing-files {
+    --tabs: 44px;
     padding-top: 10px;
+  }
+  .listing-tabs {
+    row-gap: 10px;
   }
   .listing-tabs button {
     position: relative;
@@ -754,13 +777,14 @@ body:has(> .playground-shell) {
   }
 }
 .listing-switch {
-  position: absolute;
-  bottom: 4px;
-  left: calc(var(--left) + var(--code) - 176px);
+  position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
+  width: 146px;
   height: 28px;
+  margin: 0 30px 4px 0;
   padding: 0 9px 0 8px;
   color: var(--soft);
   font: 500 13.5px/1 var(--font-controls), system-ui, sans-serif;
@@ -793,8 +817,8 @@ body:has(> .playground-shell) {
   background: var(--hi-ink);
 }
 .listing-timeline {
-  position: absolute;
-  inset: 0 auto 0 calc(var(--left) + var(--code));
+  position: relative;
+  align-self: stretch;
   width: var(--drawn);
 }
 .listing-strip {
@@ -851,58 +875,57 @@ body:has(> .playground-shell) {
 /* With no room for the drawing there is none for a switch either, and the
    timeline has what the files leave of the line. */
 @container listing (max-width: 559.98px) {
-  .listing-line {
-    display: flex;
-    align-items: flex-end;
+  .listing-files {
     padding-left: 8px;
-  }
-  .listing-files,
-  .listing-files:has(+ .listing-switch) {
-    position: static;
-    flex: 0 1 auto;
-    max-width: 62%;
-    margin-bottom: -1px;
   }
   .listing-switch,
   .listing-codes {
     display: none;
   }
+  /* All that is over, where the files are on the same line. */
+  .listing-tools {
+    flex: 1000 0 38%;
+  }
   .listing-timeline {
-    position: relative;
-    inset: auto;
     flex: 1;
-    width: auto;
-    margin-right: 10px;
-    align-self: stretch;
+  }
+}
+/* On a phone the files are one strip that scrolls, with the open one in sight
+   (MultiFileTabs.tsx), and it fades where it is cut. */
+@media (pointer: coarse), (max-width: 479.98px) {
+  @container listing (max-width: 559.98px) {
+    .listing-line {
+      flex-wrap: nowrap;
+    }
+    .listing-tabs {
+      --fade-left: 0px;
+      --fade-right: 0px;
+      flex-wrap: nowrap;
+      overflow: auto hidden;
+      scrollbar-width: none;
+    }
+    .listing-tabs > * {
+      flex: none;
+    }
+    .listing-tabs[data-cut~="left"] {
+      --fade-left: 24px;
+    }
+    .listing-tabs[data-cut~="right"] {
+      --fade-right: 24px;
+    }
+    .listing-tabs[data-cut] {
+      mask: linear-gradient(90deg, transparent, black var(--fade-left), black calc(100% - var(--fade-right)), transparent);
+    }
   }
 }
 /* The machine code in the drawing's place: the timeline keeps what the files and
    the switch leave. */
 @container listing (min-width: 560px) and (max-width: 679.98px) {
-  [data-codes] > .listing-line {
-    display: flex;
-    align-items: flex-end;
-    padding-left: 60px;
-  }
-  [data-codes] .listing-files:has(+ .listing-switch) {
-    position: static;
-    flex: 0 1 auto;
-    max-width: none;
-    margin-bottom: -1px;
-  }
-  [data-codes] .listing-switch {
-    position: relative;
-    bottom: 3px;
-    left: 0;
-    flex: none;
+  [data-codes] .listing-tools {
+    flex: 1000 0 320px;
   }
   [data-codes] .listing-timeline {
-    position: relative;
-    inset: auto;
     flex: 1;
-    width: auto;
-    margin-right: 10px;
-    align-self: stretch;
   }
 }
 
@@ -944,10 +967,15 @@ body:has(> .playground-shell) {
   overflow: hidden auto;
   overscroll-behavior-y: auto;
 }
-/* Opened at its foot by the server, before there is a script to scroll it. */
-.listing-scroll[data-foot] {
-  display: flex;
-  flex-direction: column-reverse;
+/* Opened further down by the server, before there is a script to scroll it
+   (PlainListing.tsx). */
+@media (scripting: enabled) {
+  .listing-scroll[data-foot] {
+    overflow: hidden;
+  }
+  .listing-scroll[data-foot] > .listing-page {
+    top: min(0px, 100% - var(--foot));
+  }
 }
 .listing-page {
   position: relative;
@@ -1088,7 +1116,8 @@ body:has(> .playground-shell) {
   color: transparent;
 }
 /* A value stands at the end of its row, over the code, on the row's own ground,
-   which reaches to the edge so that no letter shows beside it. */
+   which reaches to the edge so that no letter shows beside it. The code fades
+   out before it, so the two are not read as one. */
 .listing-values {
   z-index: 1;
   pointer-events: none;
@@ -1097,17 +1126,24 @@ body:has(> .playground-shell) {
   position: absolute;
   right: 0;
   height: var(--row);
-  padding: 0 14px 0 12px;
-  background: var(--paper);
+  padding: 0 14px 0 2px;
+  background: var(--ground);
   color: var(--pen);
   font: 14px/var(--row) var(--font-pen), ui-monospace, Consolas, monospace;
   white-space: pre;
+  --ground: var(--paper);
+}
+.listing-values > span::before {
+  position: absolute;
+  inset: 0 100% 0 -30px;
+  background: linear-gradient(90deg, transparent, var(--ground));
+  content: "";
 }
 .listing-values > [data-barred] {
-  background: var(--bar);
+  --ground: var(--bar);
 }
 .listing-values > [data-lit] {
-  background: var(--hi);
+  --ground: var(--hi);
 }
 @container listing (min-width: 560px) {
   .listing-in:not([data-codes]) .listing-values {
@@ -1139,6 +1175,9 @@ body:has(> .playground-shell) {
   background: var(--hi);
   transition: transform var(--motion-band) linear;
 }
+.listing-band[data-penned] {
+  transition: none;
+}
 .listing-band::before {
   position: absolute;
   top: 4px;
@@ -1149,12 +1188,47 @@ body:has(> .playground-shell) {
   display: var(--wedge, block);
   content: "";
 }
-.listing-text + .listing-codes ~ .listing-drawing .listing-glass {
-  bottom: 12px;
+/* Beside Monaco's text: one at the sheet's edge, where no drawing reaches, and one
+   under the code while a line of it is too long. */
+.listing-scrollbar {
+  --long: max(24px, var(--seen) * 100%);
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 2;
+  width: 10px;
+  touch-action: none;
+}
+.listing-scrollbar[hidden] {
+  display: none;
+}
+.listing-scrollbar[data-across] {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: var(--code);
+  height: 10px;
+  margin-left: var(--left);
+}
+.listing-scrollbar > span {
+  position: absolute;
+  top: calc(var(--at) * (100% - var(--long)));
+  right: 2px;
+  width: 6px;
+  height: var(--long);
+  border-radius: 3px;
+  background: var(--tear);
+}
+.listing-scrollbar[data-across] > span {
+  inset: 2px auto auto calc(var(--at) * (100% - var(--long)));
+  width: var(--long);
+  height: 6px;
+}
+.listing-scrollbar:is(:hover, :active) > span {
+  background: var(--soft);
 }
 .listing-codes {
   position: absolute;
-  inset: 0 auto 0 60px;
+  inset: 0 auto 0 var(--gutter);
   z-index: 1;
   width: 136px;
   border-right: 1px solid var(--line);
@@ -1184,7 +1258,6 @@ body:has(> .playground-shell) {
 .listing-body[data-ahead] :is(.listing-drawing, .listing-values, .listing-codes) {
   opacity: 0.3;
 }
-/* Clear of the editor's own sideways scrollbar. */
 .listing-glass {
   position: absolute;
   inset: 0;
@@ -1202,6 +1275,12 @@ body:has(> .playground-shell) {
     background: none;
     outline: 2px solid Highlight;
     outline-offset: -2px;
+  }
+  .listing-values > span::before {
+    background: linear-gradient(90deg, transparent, Canvas);
+  }
+  .listing-scrollbar > span {
+    background: CanvasText;
   }
 }
 
