@@ -71,8 +71,11 @@ const ROUTES = [
     // programs write: what a snapshot carries of them, how they go back on the
     // machine, and which had no room there: 219,093 -> 219,781 B locally. Raised
     // 73 B (2026-12-27) for the lines of a terminal program, which the hub
-    // counts in the editor's files: 219,795 -> 219,868 B locally.
-    limit: 219_888,
+    // counts in the editor's files: 219,795 -> 219,868 B locally. Raised
+    // 1,100 B (2026-12-31) for the hub's two functions that record a run and go
+    // to a step of it, and the line of what a student does meanwhile:
+    // 219.84 -> 220.94 kB locally.
+    limit: 220_988,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -104,7 +107,9 @@ const ROUTES = [
     // 234,191 -> 234,622 B locally. Raised 699 B (2026-12-27) for the same files
     // programs write as above: 234,652 -> 235,351 B locally. Raised 70 B
     // (2026-12-27) for the same lines as above: 235,375 -> 235,445 B locally.
-    limit: 235_472,
+    // Raised 1,110 B (2026-12-31) for the same two functions and their line as
+    // above: 235.41 -> 236.52 kB locally.
+    limit: 236_582,
   },
 ];
 

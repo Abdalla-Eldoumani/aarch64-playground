@@ -72,6 +72,9 @@ const wasm = vi.hoisted(() => {
     is_blocked() {
       return false;
     }
+    steps_taken() {
+      return 0;
+    }
     get_all_registers() {
       return { gpr: [], sp: "0x0", pc: "0x0", nzcv: 0 };
     }
@@ -203,7 +206,10 @@ describe("the emulator worker", () => {
     await send({ id: 1, kind: "assemble", source: "ret", args: [] });
     wasm.state.stepThrows = new Error("unreachable executed");
     expect(await send({ id: 2, kind: "step" })).toMatchObject({ kind: "error" });
-    expect((await send({ id: 3, kind: "assemble", source: "ret", args: [] })).kind).toBe("ok");
+    // The run of the dead one is over with it.
+    expect(await send({ id: 3, kind: "record" })).toMatchObject({ kind: "ok", value: "none" });
+    expect(await send({ id: 4, kind: "seek", step: 1 })).toMatchObject({ kind: "ok", value: { seekResult: "none" } });
+    expect((await send({ id: 5, kind: "assemble", source: "ret", args: [] })).kind).toBe("ok");
     expect(wasm.state.built).toBe(2);
   });
 

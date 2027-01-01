@@ -451,6 +451,23 @@ impl RegisterFile {
         }
     }
 
+    /// The registers written since `start_changes`, another value or not: bit
+    /// N for xN, 31 for sp, 32 + N for vN.
+    pub fn written(&self) -> u64 {
+        self.written
+    }
+
+    /// What register `bit` (numbered as in `written`) held before the step's
+    /// first write to it, when it wrote it, and what it holds now.
+    pub fn before_and_now(&self, bit: usize) -> [u128; 2] {
+        let i = bit & 31;
+        match bit {
+            0..=30 => [self.before_gpr[i].into(), self.gpr[i].into()],
+            31 => [self.before_gpr[31].into(), self.sp.into()],
+            _ => [self.before_fpr[i], self.fpr[i]],
+        }
+    }
+
     fn log(&mut self, edit: RegEdit) {
         if self.recording {
             self.undo.edits.push(edit);

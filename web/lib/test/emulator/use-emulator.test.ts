@@ -318,6 +318,9 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       const s = fire({ canStepBack: true });
       return Promise.resolve({ stepResult: cfg.stepResult, snapshot: s });
     },
+    // use-emulator.seek.test.ts has these two, on a real machine.
+    record: async () => "none",
+    seek: async () => ({ seekResult: "none" }),
     stepBack() {
       epoch++;
       calls.stepBack++;

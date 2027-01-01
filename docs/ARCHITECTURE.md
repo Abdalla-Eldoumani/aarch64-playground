@@ -77,6 +77,7 @@ All paths below are under `web/`.
 | A panel | `components/panels/`, one file per panel; the register panel's view and stored settings are in `register-view-state.ts` and `register-panel-settings.ts` |
 | The playground's layout | `components/playground/FullLayout.tsx` picks `ResizableLayout.tsx` on a wide screen or `PhoneLayout.tsx` on a phone; `EmbedLayout.tsx` lays out the editors in lessons and exercises |
 | How a program loads, runs, and steps | `lib/emulator/use-emulator.ts`, which `components/playground/EmbeddableCore.tsx` owns |
+| What a step of a recorded run says | `lib/run-words/words.ts` (its header has the rules, and its table names the pattern of each instruction); a pattern's sentence has a case in `lib/test/run-words/instructions.test.ts` |
 | The full debugger on `/playground` | `components/playground/FullChromeSurface.tsx` and its hooks: `use-workspace-import.ts`, `use-full-chrome-run.ts`, `use-active-file.ts`, `use-debug-panes.tsx` |
 | The editor | `components/playground/Editor.tsx`; Monaco's language, completion, and hover setup is `monaco-setup.ts`; phones use `TouchEditor.tsx` |
 | A keyboard shortcut | `app/playground/page.tsx`, the command palette's rows in `lib/playground/palette-commands.ts`, and the help list in `components/playground/ShortcutsHelp.tsx` |
@@ -285,6 +286,78 @@ and not in the editor, so its save holds the code the editor had at that moment.
 When the machine holds another program, the save's own is assembled first, which
 gives the line map, the machine code list, and the frame layout, and then the
 machine goes back.
+
+## Recording a run and going to a step
+
+Nothing a program does depends on the clock or on chance: the clock is
+virtual and the random numbers are seeded. A program given the same input and
+files at the same steps therefore makes the same run again.
+`web/lib/emulator/run-recorder.ts` keeps that log for the program on the page,
+and uses it for two requests that no part of the site asks for yet.
+
+`record` makes the run again on a machine of its own and returns what every
+step did: its line, the registers and flags before and after, the bytes it
+left in memory, what it printed, and how deep in calls it was. A library call is
+one step with its `bl`. The whole recording is one array of numbers
+(`emulator/src/record.rs` writes it, `web/lib/emulator/recording.ts` reads
+it), so it crosses from the worker without a copy. It holds 2,500 steps; of a
+longer run it holds the stretch around the step asked for. It says why it
+ends: the program's end, a fault, one of the limits above, a read with no
+input yet, a program that takes over the terminal, or a run longer than a
+million steps past the one asked for. The last two leave the run's length
+unknown, and the recording says how far it looked instead.
+
+A recording counts the program's steps. The machine counts its own, more of
+them, since a library call is several: that is the count beside the controls, the
+one a bookmark holds, and the one `seek` takes. `ranAt` and `stepAt` in
+`recording.ts` go from one to the other.
+
+`seek` puts the page's machine at any step of the run, back or forward. A
+second machine runs there from the program's start, and the two change places,
+so the page never shows a step in between. Each start is the whole program: its
+state, its labels, its library calls and where its code ends. So the second
+machine makes the right run whatever program it changed places with last, also
+after a named save brought back an older one. Breakpoints, named saves, and what
+the console already shows stay with the page.
+
+At a read, `seek` stands before the input the run got there. Run or step gives
+the program the same input again at that step and the later input at its own;
+anything the student gives it instead drops the later input, and the run goes
+another way from there. When input or a file comes while a recording or a seek is
+being made, it is made again with that.
+
+Each answer belongs to the ask it was made for. The newest seek and the newest
+recording count, and an older one says so ("newer"), as one does whose run an
+assemble, a reset or a named save replaced ("changed"). What the student does
+while a seek is on its way waits for the landing
+(`web/lib/emulator/seek-turns.ts`). A newer seek drops the steps and runs asked
+since the last input, file or save in that line and keeps the rest; Pause drops
+every step and run; another program drops everything.
+
+Without a worker the page loads `run-recorder.ts` in a file of its own, on every
+page with the emulator, and both requests run on the page's thread in turns of
+10 ms.
+
+## The words of a recorded run
+
+`web/lib/run-words/` turns a recording into what a student reads beside it: a
+short sentence and a label for each step (`words.ts`), and the registers in
+groups (`registers.ts`). It is made of plain functions, and no page uses it
+yet. A page makes one `ProgramText` of the program it assembled, one
+`readRun` of each recording, and asks for the words of the steps it shows,
+since a long run has thousands that nobody looks at.
+
+A recording has only numbers, so `trace.ts` follows an address back to the
+line that made it to call it `nums[1]` or `a_s`. Where that gives no name, the
+sentence has the register or the brackets as the student wrote them.
+
+A sentence that says how a result was made (a sum, whole or float, a
+conversion, a shift, a choice, a comparison) is worked out again from the
+values the step found, and held to what the register or the flags then had.
+When the two differ, the sentence is only `x9 = 42`, or `sets the flags`. A
+float instruction is told by the bits it read, as it read them, so 15 that was
+never converted is `7.4e−323` in a sum. What a library call wrote is told as
+the call's work, never as the line's own.
 
 ## Keeping the page in step
 
