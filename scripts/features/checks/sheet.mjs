@@ -229,6 +229,8 @@ export default (check) => {
     const end = page.locator(".monaco-editor .view-line", { hasText: "end of the wide line" }).locator("span span").last();
     await holds(() => end.isVisible(), "its last line");
     await is(() => where.barsOverCode(page), [], "the scrollbars over the code, as the sheet moves");
+    // The editor measures its lines 0.2 s after they have come to rest, and only then is the bar as long as the line.
+    await page.waitForTimeout(700);
     await holds(() => where.pullBar(page, "across", 1), "there is a bar for the long line");
     const { from, to } = await where.codeColumn(page);
     await until(() => end.boundingBox(), ({ x, width }) => x + width > from && x + width <= to, "where the long line ends", "inside the code's column");
