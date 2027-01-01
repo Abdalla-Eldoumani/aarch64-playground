@@ -39,6 +39,25 @@ describe("RecentPrograms", () => {
     expect(options).toContain("clear history");
   });
 
+  it("lists them under today, this week and older, and says no day that has none", () => {
+    const day = 24 * 60 * 60 * 1000;
+    const groups = (entries: number[]) => {
+      render(
+        <RecentPrograms
+          entries={entries.map((ago, i) => ({ id: `${i}`, name: `${ago}.s`, body: `${ago}`, savedAt: Date.now() - ago * day }))}
+          onLoad={() => {}}
+          onClear={() => {}}
+        />,
+      );
+      const listed = new Set(Array.from(openList().querySelectorAll('[role="option"]')).map((option) => option.parentElement!));
+      const said = [...listed].map((group) => Array.from(group.children).map((line) => line.textContent));
+      cleanup();
+      return said;
+    };
+    expect(groups([0, 2, 3, 30])).toEqual([["Today", "0.s"], ["This week", "2.s", "3.s"], ["Older", "30.s"], ["clear history"]]);
+    expect(groups([0])).toEqual([["Today", "0.s"], ["clear history"]]);
+  });
+
   it("calls onLoad with the entry body when picked", () => {
     const onLoad = vi.fn();
     const entries = [{ id: "a", name: "first.asm", body: "// the body", savedAt: 1 }];
