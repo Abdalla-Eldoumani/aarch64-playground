@@ -55,7 +55,32 @@ export default (check) => {
         await is(() => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]), [0, 0], `what the page has outside the window with ${tab} ${size}`);
         await holds(() => page.getByRole("group", named("stack")).isVisible(), `the stack beside ${tab} ${size}`);
       }
+      await where.view(page, "console");
+      const line = page.getByRole("tabpanel").getByText(/^add2\(/).first();
+      await holds(() => line.evaluate((el) => {
+        const { left, top } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(left + 4, top + 8));
+      }), `the line that printf printed, beside the call's card ${size}`);
+      const fields = page.getByRole("img", { name: /^instruction encoding/ });
+      await is(() => fields.evaluate((el) => el.scrollWidth - el.clientWidth), 0, `what the next instruction's fields have out of sight ${size}`);
     }
+  });
+
+  check("the run buttons stand on one line, beside the choice of where to run too, and while a program runs", { open: "/playground" }, async ({ page, where }) => {
+    await where.loadExample(page, "snake");
+    const line = async (what) => {
+      for (const [width, tall] of DESKS) {
+        await page.setViewportSize({ width, height: tall });
+        await page.waitForTimeout(200);
+        const box = (name) => page.getByRole("button", named(name)).first().boundingBox();
+        const [first, last, next] = [await box("assemble"), await box("reset"), await box("run in the console")];
+        await is(async () => [Math.round(last.y - first.y), last.x + last.width <= next.x], [0, true], `reset under assemble, and clear of "Run in", ${what} at ${width} by ${tall}`);
+      }
+    };
+    await line("before a run");
+    await where.press(page, "run");
+    await holds(() => page.getByRole("button", named("pause")).isVisible(), "the button to pause");
+    await line("in a run");
   });
 
   check("each split is dragged, moved by key and kept, and goes back with a double click", { open: { source: ADD2 } }, async ({ page, where }) => {
