@@ -111,6 +111,16 @@ const EMPTY = "empty; the other fields keep the last value until you type one";
 
 const LABEL = "text-label text-soft";
 
+/** In a low tab the readings share one row, each as wide as its longest number
+ *  of 32 bits. */
+const LOW_WIDTHS: Partial<Record<Rep, string>> = {
+  unsigned: "w-[108px]",
+  signed: "w-[117px]",
+  hex: "w-[115px]",
+  octal: "w-[117px]",
+  binary: "w-[360px]",
+};
+
 interface Message {
   /** The field it belongs to, or "width" for a width switch. */
   key: string;
@@ -126,9 +136,13 @@ interface Message {
  */
 export function BaseConverter({
   className = "",
+  isLow = false,
   view,
 }: {
   className?: string;
+  /** In a tab a few rows high: the bits in one row of the tab's width, every
+   *  field right under them, and the words about them after that. */
+  isLow?: boolean;
   /** Open at this part, as a link to it would: scrolled to and focused. */
   view?: ConverterView;
 }) {
@@ -251,7 +265,11 @@ export function BaseConverter({
     hexDigit: hexChars[g],
   }));
   const sign = signBit(bits, width);
-  const binaryWidth = width === 8 ? undefined : width === 16 ? "w-[170px]" : width === 32 ? "w-[314px]" : "w-[602px]";
+  const widthOf = (rep: Rep) => {
+    if (isLow && width <= 32) return LOW_WIDTHS[rep];
+    if (rep !== "binary") return width === 64 ? "w-[210px]" : undefined;
+    return { 8: undefined, 16: "w-[200px]", 32: "w-[385px]", 64: "w-[757px]" }[width];
+  };
 
   // One labelled input with its own message line underneath, so a refusal
   // shows where the student is typing even when the panel is taller than
@@ -273,7 +291,7 @@ export function BaseConverter({
     const text = draft?.key === spec.key ? draft.text : spec.formatted;
     return (
       <div className={`flex max-w-full flex-col gap-0.5 ${spec.width ?? "w-[130px]"}`}>
-        <label htmlFor={id} className={LABEL}>
+        <label htmlFor={id} className={`${LABEL} ${isLow ? "leading-4" : ""}`}>
           {spec.label}
           {spec.more && <span className="sr-only">{spec.more}</span>}
         </label>
@@ -295,7 +313,7 @@ export function BaseConverter({
             autoCorrect="off"
             aria-invalid={own?.tone === "error" ? true : undefined}
             aria-describedby={`${id}-message`}
-            className="field field-code field-low min-w-0 text-body"
+            className={`field field-code field-low min-w-0 ${isLow ? "!min-h-[30px] text-code" : "text-body"}`}
           />
         </div>
         <p
@@ -323,7 +341,7 @@ export function BaseConverter({
       <>
         {/* The pattern cut where the hardware cuts it: the same three
             fields the inputs below edit, in binary. */}
-        <div className="flex max-w-[620px] gap-2 text-label">
+        <div className={`flex max-w-[620px] gap-2 text-label ${isLow ? "order-1 w-full" : ""}`}>
           {strip.map((part) => (
             <div
               key={part.name}
@@ -358,7 +376,7 @@ export function BaseConverter({
           ))}
         </div>
 
-        <dl className="flex flex-col gap-1.5 text-label">
+        <dl className={`flex flex-col gap-1.5 text-label ${isLow ? "order-1 w-full" : ""}`}>
           <div>
             <dt className={LABEL}>Class</dt>
             <dd>
@@ -384,18 +402,22 @@ export function BaseConverter({
   }
 
   return (
-    <div className={`tab-body ${className}`}>
+    <div className={`tab-body ${isLow ? "flex flex-col !py-1" : ""} ${className}`}>
       <h2 className="sr-only">Base converter</h2>
       <div
         ref={gridRef}
         role="group"
         aria-label={`bit pattern, ${width} bits; arrow keys move, enter or space flips`}
         onKeyDown={onGridKeyDown}
-        className="mb-1.5 mt-1 flex flex-wrap gap-x-3 gap-y-2 [@media(pointer:coarse)]:gap-x-1.5"
+        className={
+          isLow
+            ? "mb-1 flex flex-wrap gap-1.5 [@media(pointer:fine)]:grid [@media(pointer:fine)]:grid-cols-[repeat(4,minmax(0,113px))] [@media(pointer:fine)]:[@container(width>=624px)]:grid-cols-[repeat(8,minmax(0,113px))] [@media(pointer:fine)]:[@container(width>=900px)]:gap-x-3"
+            : "mb-1.5 mt-1 flex flex-wrap gap-x-3 gap-y-2 [@media(pointer:coarse)]:gap-x-1.5"
+        }
       >
         {nibbles.map((nibble) => (
           <span key={nibble.indices[0]} className="flex flex-col items-center gap-0.5">
-            <span className="flex gap-[3px] [@media(pointer:coarse)]:gap-px">
+            <span className="flex w-full gap-[3px] [@media(pointer:coarse)]:gap-px">
               {nibble.indices.map((i) => {
                 const isSign = i === width - 1;
                 const on = bitAt(bits, i) === 1;
@@ -410,7 +432,7 @@ export function BaseConverter({
                     title={isSign ? `sign bit ${i}` : `bit ${i}`}
                     onClick={() => onBitClick(i)}
                     onFocus={() => setFocusBit(i)}
-                    className={`touch-target h-[34px] w-[26px] rounded-sm border font-mono text-body leading-none ${
+                    className={`touch-target ${isLow ? "h-[30px] w-[26px] [@media(pointer:fine)]:w-auto [@media(pointer:fine)]:min-w-0 [@media(pointer:fine)]:flex-1" : "h-[34px] w-[26px]"} rounded-sm border font-mono text-body leading-none ${
                       on ? "border-hi bg-hi font-bold text-hi-ink" : "border-line hover:border-ink hover:bg-hover"
                     } ${isSign ? "border-t-[3px] border-t-ink" : ""}`}
                   >
@@ -428,9 +450,9 @@ export function BaseConverter({
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
+      <div className={`flex flex-wrap gap-y-1 ${isLow ? "gap-x-2.5" : "gap-x-4"}`}>
         <div className="flex flex-col gap-0.5">
-          <span aria-hidden="true" className={LABEL}>
+          <span aria-hidden="true" className={`${LABEL} ${isLow ? "leading-4" : ""}`}>
             bits
           </span>
           <Segmented
@@ -443,7 +465,7 @@ export function BaseConverter({
             }))}
             value={String(width)}
             onChange={(next) => onWidthChange(Number(next) as (typeof WIDTHS)[number])}
-            className="self-start [&>button]:min-h-8"
+            className={`self-start ${isLow ? "[&>button]:min-h-7" : "[&>button]:min-h-8"}`}
           />
         </div>
         {FIELDS.map(({ rep, label, more, prefix }) => (
@@ -458,7 +480,7 @@ export function BaseConverter({
               label,
               more,
               prefix,
-              width: rep === "binary" ? binaryWidth : width === 64 ? "w-[210px]" : undefined,
+              width: widthOf(rep),
               formatted: formatRep(rep, bits, width),
               parse: (text) => parseRep(rep, text, width),
             })}
@@ -466,12 +488,12 @@ export function BaseConverter({
         ))}
       </div>
 
-      <p className="mt-1 text-label text-soft">
+      <p className={`mt-1 text-label text-soft ${isLow ? "order-1" : ""}`}>
         <span className={sign === 1 ? "font-semibold text-ink" : ""}>sign bit {sign}</span>
         {sign === 1 ? ": the signed reading goes negative" : ": signed and unsigned read the same"}
       </p>
 
-      <p role="status" className={`min-h-[1.25em] text-label ${message?.key === "width" ? "text-pencil" : "text-soft"}`}>
+      <p role="status" className={`min-h-[1.25em] text-label ${message?.key === "width" ? "text-pencil" : `text-soft ${isLow ? "order-1" : ""}`}`}>
         {message?.key === "width" ? message.text : HINT}
       </p>
 
@@ -480,9 +502,9 @@ export function BaseConverter({
         tabIndex={view === "ieee754" ? -1 : undefined}
         role="group"
         aria-labelledby={`${uid}-ieee`}
-        className="mt-2 flex scroll-mt-24 flex-col gap-2 border-t border-line pt-2"
+        className={`flex scroll-mt-24 gap-2 ${isLow ? "mt-1 flex-wrap gap-x-2.5" : "mt-2 flex-col border-t border-line pt-2"}`}
       >
-        <h3 id={`${uid}-ieee`} className={`${LABEL} font-semibold`}>
+        <h3 id={`${uid}-ieee`} className={`${LABEL} font-semibold ${isLow ? "w-[126px] leading-4" : ""}`}>
           IEEE-754 float
           {isFloatWidth(width) && (
             <span>, {FLOAT_TITLES[width]}</span>
