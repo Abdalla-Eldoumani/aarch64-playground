@@ -92,6 +92,23 @@ describe("readData", () => {
     expect(readings("x: .hword 5", 250, 255)).toEqual(["x -6"]);
   });
 
+  it("reads the same bits as the same number along a row", () => {
+    expect(readings("x: .hword 5, 65535", 255, 255, 255, 255)).toEqual(["x 65535  65535"]);
+    expect(readings("x: .word 5, 0xffffffff", 254, 255, 255, 255, 255, 255, 255, 255)).toEqual(["x 4294967294  4294967295"]);
+    expect(readings("x: .hword 5, -1", 255, 255, 255, 255)).toEqual(["x -1  -1"]);
+  });
+
+  it("writes a real number in the fewest digits that read back to it", () => {
+    const values = [16777216, 12345678, 123456.789, -0, 0.1, 1e-45, 3.4028234663852886e38, Infinity, -Infinity, NaN];
+    const row = (directive: string) => `x: ${directive} ${values.map(() => "0").join()}`;
+    expect(readings(row(".single"), ...new Uint8Array(Float32Array.from(values).buffer))).toEqual([
+      "x 16777216  12345678  123456.79  -0  0.1  1e-45  3.4028235e+38  inf  -inf  nan",
+    ]);
+    expect(readings(row(".double"), ...new Uint8Array(Float64Array.from(values).buffer))).toEqual([
+      "x 16777216  12345678  123456.789  -0  0.1  1e-45  3.4028234663852886e+38  inf  -inf  nan",
+    ]);
+  });
+
   it("leaves out a label whose data is not all of one kind and size", () => {
     const zeros = Array<number>(16).fill(0);
     expect(readings("rec: .word 1\n.byte 2\n.word 3\nnext: .word 1", 1, ...zeros)).toEqual(["rec ", "next 1"]);
@@ -128,11 +145,11 @@ const MIXED = `        .data
 bytes:  .byte 200, -56, 0xff, 5, 'a', ',', '\\'', ';'
 plain:  .byte 200
 minus:  .byte -1
-half:   .hword 65535
+half:   .hword 5, 65535
 words:  .word 1, -2, 0x80000000, 4294967295, 'A'
 quads:  .quad -1, 0xffffffffffffffff, 9223372036854775808
-reals:  .double 1.5, -0.25, 1e300
-small:  .single 0.1
+reals:  .double 1.5, -0.25, 1e300, -0.0
+small:  .single 0.1, 16777216, 12345678, 123456.789, -0.0
 named:  .dword words, main
 rec:    .word 1
         .byte 2
