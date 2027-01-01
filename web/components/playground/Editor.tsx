@@ -412,8 +412,18 @@ export function Editor({
         const top = at ? editor.getTopForLineNumber(at.lineNumber) - editor.getScrollTop() : -HOLE;
         if (text) text.style.maskPosition = `0 0, 100% 0, 0 100%, 0 ${top}px`;
       };
+      // The code is moved sideways no longer than the caret needs it: it has a
+      // part of the sheet, and its labels would be out of sight. A press leaves
+      // it where the student is reading.
+      const comeBack = ({ lineNumber, column }: { lineNumber: number; column: number }) => {
+        const upto = editor.getModel()?.getLineContent(lineNumber).slice(0, column - 1).replace(/\t/g, "    ") ?? "";
+        const { fontInfo, layoutInfo, revealHorizontalRightPadding } = monaco.editor.EditorOption;
+        const room = editor.getOption(layoutInfo).contentWidth - editor.getOption(revealHorizontalRightPadding);
+        if (upto.length * editor.getOption(fontInfo).maxDigitWidth < room) editor.setScrollLeft(0);
+      };
       editor.onDidChangeCursorPosition((e) => {
         clearCaret();
+        if (e.source !== "mouse" && editor.getScrollLeft() > 0) comeBack(e.position);
         onCursorChangeRef.current?.({ line: e.position.lineNumber, column: e.position.column });
       });
       editor.onDidFocusEditorText(clearCaret);
