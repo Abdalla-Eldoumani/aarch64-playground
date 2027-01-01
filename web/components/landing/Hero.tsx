@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { HeroDemo } from "@/components/landing/HeroDemo";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
+import type { RunPicture } from "@/lib/content/run-pictures";
 import { buildShareHash } from "@/lib/playground/share";
 
-// The program the demo walks, as a playground link. It is built on the
+// The demo's program, as a playground link. It is built on the
 // server, so the landing ships the finished href and never the codec.
 const PLAYGROUND_HREF = `/playground${buildShareHash({ source: HERO_PROGRAM })}`;
 
 /**
  * The landing hero. A server component: only the demo frame (HeroDemo) ships
- * script. The embed brings its own loading state and reduced-motion fallback,
- * so the hero adds no motion of its own; it only frames it.
+ * script. `picture` is the finished run of its program.
  */
-export function Hero() {
+export function Hero({ picture }: { picture?: RunPicture }) {
   return (
     <section
       aria-labelledby="hero-heading"
@@ -30,7 +30,7 @@ export function Hero() {
         </p>
       </div>
 
-      <HeroDemo />
+      <HeroDemo picture={picture} />
 
       <div className="flex flex-wrap items-center gap-4">
         <Link
