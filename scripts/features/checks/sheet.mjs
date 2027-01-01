@@ -178,7 +178,7 @@ export default (check) => {
     await has(() => where.atStep(page), "step 0 of 18", "the timeline");
     await where.history(page, 17);
     await where.wheelOverRun(page, 300);
-    await page.setViewportSize({ width: 900, height: 900 });
+    await page.setViewportSize({ width: 880, height: 900 });
     // In w19, or compared with it: the last turn's.
     await until(() => where.latestValues(page), (values) => values.length === 5, "the values", "one for each line that ran");
     await is(async () => (await where.latestValues(page)).map(([line]) => line), [4, 5, 6, 7, 8].map((line) => 40 + line), "the lines they stand beside");
