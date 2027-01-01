@@ -21,11 +21,16 @@ const editorOf = (lines: string[], currentLine: number | null = null, errors: As
   />
 );
 
+/** What scrolls: the numbers, the code and its text in one box. */
+const scroller = () => screen.getByLabelText("assembly source").closest<HTMLElement>(".listing-scroll")!;
+function scrollTo(top: number): void {
+  scroller().scrollTop = top;
+  fireEvent.scroll(scroller());
+}
+
 function drawnAt(lines: string[], line: number): { text: string; classes: string[] } {
   const { container } = render(editorOf(lines));
-  const box = screen.getByLabelText("assembly source");
-  box.scrollTop = line * 24;
-  fireEvent.scroll(box);
+  scrollTo(line * 20);
   const numbers = [...container.querySelectorAll("[data-gutter-line]")];
   const row = container.querySelectorAll("pre > div")[numbers.findIndex((n) => n.getAttribute("data-gutter-line") === String(line))];
   return { text: row.textContent ?? "", classes: [...row.querySelectorAll("span")].map((span) => span.className) };
@@ -50,23 +55,22 @@ it.each([
   ["no text at all", [""]],
 ])("takes %s in place of a long one that was scrolled far down", (_, lines) => {
   const { container, rerender } = render(editorOf(FILE));
-  const box = screen.getByLabelText("assembly source");
-  box.scrollTop = 500 * 24;
-  fireEvent.scroll(box);
+  scrollTo(500 * 20);
   rerender(editorOf(lines));
-  expect(box).toHaveProperty("value", lines[0]);
+  expect(screen.getByLabelText("assembly source")).toHaveProperty("value", lines[0]);
   // The browser moves the shorter text back into view, and says so.
-  box.scrollTop = 0;
-  fireEvent.scroll(box);
+  scrollTo(0);
   expect(container.querySelector("pre")?.textContent).toBe(lines[0]);
 });
 
 it("keeps the code under the text when the machine steps to a line the text no longer has", () => {
   const { container, rerender } = render(editorOf(["ret"], 600));
   // As in a browser, a text that fits cannot be scrolled.
-  Object.defineProperty(screen.getByLabelText("assembly source"), "scrollTop", { get: () => 0, set: () => {} });
+  Object.defineProperty(scroller(), "scrollTop", { get: () => 0, set: () => {} });
   rerender(editorOf(["ret"], 601));
-  expect(container.querySelector("pre")?.style.transform).toBe("translate(0px, 12px)");
+  expect(container.querySelector("pre")?.textContent).toBe("ret");
+  expect(container.querySelector("pre")?.style.paddingTop).toBe("calc(0 * var(--high))");
+  expect(container.querySelector("[data-gutter-line]")?.textContent).toBe("1");
 });
 
 it("draws a wavy line under the word at fault, over the same text, and leaves the rows as they are", () => {
@@ -76,7 +80,7 @@ it("draws a wavy line under the word at fault, over the same text, and leaves th
   const word = container.querySelector("pre .squiggly-error")!;
   expect(word.textContent).toBe("mvo");
   expect(word.parentElement).toHaveProperty("textContent", "\tmvo");
-  expect(word.parentElement).toHaveProperty("style.top", "24px");
+  expect(word.parentElement).toHaveProperty("style.top", "calc(1 * var(--high))");
   expect([...container.querySelectorAll("pre > div")].map((row) => row.textContent)).toEqual(lines);
 
   // A fault has a line and no word.
@@ -84,17 +88,20 @@ it("draws a wavy line under the word at fault, over the same text, and leaves th
   expect(container.querySelector(".squiggly-error")).toBeNull();
 });
 
-it("takes the tint off the stopped line while text is selected, and leaves its rule", () => {
-  const { container } = render(editorOf(["main:", "        ret // done"], 2));
-  const box = screen.getByLabelText<HTMLTextAreaElement>("assembly source");
-  const bands = container.querySelector('[class*="box-shadow:inset"]')?.parentElement;
+it("takes the tint off a wrong line while text is selected, and leaves its number and its word marked", () => {
+  const mistake = { line: 2, column: 9, length: 3, what: "There is no instruction called `rte`." };
+  const { container } = render(editorOf(["main:", "        rte // done"], null, [{ line: 2, message: mistake.what, mistake }]));
+  const field = screen.getByLabelText<HTMLTextAreaElement>("assembly source");
+  const page = container.querySelector<HTMLElement>(".listing-page")!;
   const select = (from: number, to: number) => {
-    box.setSelectionRange(from, to);
-    fireEvent.select(box);
+    field.setSelectionRange(from, to);
+    fireEvent.select(field);
   };
-  expect(bands?.className).not.toContain("bg-transparent");
-  select(0, box.value.length);
-  expect(bands?.className).toContain("[&>*]:!bg-transparent");
+  expect(page.dataset.selecting).toBeUndefined();
+  select(0, field.value.length);
+  expect(page.dataset.selecting).toBe("true");
+  expect(page.querySelector("[data-wrong]")?.textContent).toBe("2");
+  expect(page.querySelector(".squiggly-error")?.textContent).toBe("rte");
   select(3, 3);
-  expect(bands?.className).not.toContain("bg-transparent");
+  expect(page.dataset.selecting).toBeUndefined();
 });
