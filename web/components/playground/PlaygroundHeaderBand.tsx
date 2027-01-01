@@ -142,7 +142,7 @@ export function PlaygroundHeaderBand({
           aria-haspopup="dialog"
           data-walkthrough="menu"
           aria-expanded={sheetOpen}
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control text-ink hover:bg-desk-hover focus-visible:-outline-offset-2"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-desk-hover focus-visible:-outline-offset-2"
         >
           <MenuIcon />
         </button>
