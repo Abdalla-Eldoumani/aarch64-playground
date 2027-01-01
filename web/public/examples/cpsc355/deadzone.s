@@ -3,7 +3,7 @@
 // https://github.com/Abdalla-Eldoumani/deadzone
 //
 // how to run: press assemble, then run. The game takes over the terminal
-// pane and grabs the keyboard.  Or from the terminal tab:  ./program
+// pane and grabs the keyboard.  Or from the term tab:  ./program
 //
 // how to play: any key past the title, w/s picks a menu item, enter starts.
 // wasd moves and the gun aims itself; space bombs, f freezes, 1/2/3 take an
