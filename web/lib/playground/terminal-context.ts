@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import { withoutComment } from "@/lib/asm/without-comment";
 import { runs } from "@/lib/emulator/activity";
+import type { Presses } from "@/lib/emulator/newest-press";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import { semicolonWarning, type EmulatorState } from "@/lib/emulator/use-emulator";
 import type { Built } from "@/lib/terminal/build";
@@ -64,6 +65,8 @@ export type TerminalContextDeps = {
    *  below would poll an isRunning that can never change and report the pre-run
    *  stdout and exit code. */
   machine: RefObject<EmulatorState>;
+  /** The student's presses on the page (newest-press.ts). */
+  presses: Presses;
   /** The editor's live workspace: main plus any extra files. */
   workspace: () => Workspace;
   /** Has the page count the machine's lines in these files of the editor. */
@@ -162,10 +165,11 @@ const tried = ({ success, error, error_line }: AssembleResultPayload, workspace:
  * the terminal pane under an open session.
  */
 export function createTerminalContext(deps: TerminalContextDeps): DispatchContext {
-  const { machine, applySeeds, driveForeground } = deps;
+  const { machine, presses, applySeeds, driveForeground } = deps;
   // Whether the page has put another program in the machine since this command
   // began: each one gets a context of its own.
   let isTaken = machine.current.watchMachine();
+  let isPressed = presses.watchAll();
   // Made on the first gdb b, delete, list, gcc, n or s; until then the hub has none.
   const gdbBreakpoints = () => {
     const ref = machine.current.gdbLabels;
@@ -209,6 +213,8 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
       ? program
       : await besideEditor(program, editor, (body) => machine.current.m4Expand(body));
     return (args: string[]) => {
+      // The terminal's line is the newest press from here.
+      presses.clear();
       deps.pinLayout(editor.main, editor.extras);
       return machine.current.assembleForTool(text, args, files);
     };
@@ -413,10 +419,10 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
     assembleSource: async (text: string, workspace: Workspace = { main: text, extras: [] }) => {
       const assemble = await assembler(text, workspace);
       const { activity, isAssembling } = machine.current;
-      if (!isTaken() && !isAssembling && !runs(activity) && activity !== "waiting") {
+      if (!isTaken() && !isPressed() && !isAssembling && !runs(activity) && activity !== "waiting") {
         const assembling = assemble([]);
         // This assemble puts another program there itself.
-        isTaken = machine.current.watchMachine();
+        [isTaken, isPressed] = [machine.current.watchMachine(), presses.watchAll()];
         const { success, error, errorLine } = await assembling;
         if (!isTaken()) {
           // The gcc assemble wiped the home directory with the rest of the
@@ -426,7 +432,7 @@ export function createTerminalContext(deps: TerminalContextDeps): DispatchContex
           return { success, errors: listed(error, errorLine) };
         }
       }
-      // The page runs a program, or has begun to while this command worked, and
+      // The page runs a program, or had a press while this command worked, and
       // keeps the machine: the verdict comes from beside it.
       return { ...tried(await machine.current.tryBuild(text, false), workspace), busy: true };
     },

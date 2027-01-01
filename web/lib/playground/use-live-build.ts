@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import type { AssembledProgram, AssemblyError, EmulatorState, InputPart } from "@/lib/emulator/emulator-state";
+import type { IsVoid } from "@/lib/emulator/newest-press";
 import { readRefusal } from "@/lib/emulator/mistake";
 import { hasAssemblableContent } from "@/lib/emulator/source-lines";
 import { parseArgs } from "@/lib/playground/args";
@@ -34,8 +35,6 @@ interface LiveBuildParams {
   isTaken: () => boolean;
   /** Where a program stands that took no other's place. */
   opensAt: () => StandsAt;
-  /** Counts what drops a press that waits: a reset, another program. */
-  resetsRef: RefObject<number>;
   applySeeds: () => void;
   /** Called with what the machine has now, before it is shown. */
   onBuilt: (files: Workspace, args: string) => void;
@@ -50,9 +49,16 @@ export interface LiveBuild {
   /** The hub to show: as it was, while a build takes its place, and with the
    *  mark of a text that does not build. */
   shown: EmulatorState;
-  /** A press that acts on the program. It waits for a text that is not built
-   *  yet, and has a mistake marked wherever the caret is. */
-  act: (press: () => void) => void;
+  /** A press that goes on from where the program stands. It waits for the press
+   *  before it and for a text that is not built yet, and has a mistake marked
+   *  wherever the caret is. */
+  act: (press: (isVoid: IsVoid) => unknown) => void;
+  /** A step, or back where `by` is negative. */
+  step: (by: number) => void;
+  /** To a step of the run, or to the one that `step` finds once the run is there. */
+  goTo: (step: number | (() => number | null)) => void;
+  /** Ends the run, and what waits for it. */
+  pause: () => void;
   /** Empties the machine, and has the program stand at its start again. */
   restart: (reset: () => void) => void;
 }
@@ -118,16 +124,18 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
 
   // Shown in place of the hub while a build is on its way, as broken as it was.
   const [held, setHeld] = useState<{ hub: EmulatorState; isBroken: boolean } | null>(null);
-  const now = { ...params, isDue, isHeld: held !== null, refusal, again, isRefused };
+  const now = { ...params, program, isDue, isHeld: held !== null, refusal, again, isRefused };
   const latest = useRef(now);
   useLayoutEffect(() => {
     latest.current = now;
   });
 
   const build = useCallback(async () => {
-    const { emuRef, files, args, again, isRefused, opensAt, applySeeds, onBuilt } = latest.current;
     if (!latest.current.isDue) return;
-    if (latest.current.isTaken() || emuRef.current.isBuilding()) return;
+    // Another's build may make this one needless, and says where the program stands.
+    await run.known(() => false);
+    const { emuRef, files, args, again, isRefused, opensAt, applySeeds, onBuilt, isDue, isTaken } = latest.current;
+    if (!isDue || isTaken()) return;
     const typed = { source: combineSources(files.main, files.extras), args: parseArgs(args), workspace: files };
     const next = isRefused && again ? again : typed;
     if (next === typed) {
@@ -141,6 +149,7 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     }
     const { program, inputParts, assembleTyped, pushStdin, closeStdin, watchMachine } = emuRef.current;
     const stood = run.hold();
+    const isVoid = run.presses.watch();
     const standsAt = program ? stood : opensAt();
     const given = program ? inputParts() : [];
     setHeld({ hub: emuRef.current, isBroken: latest.current.refusal !== null });
@@ -152,7 +161,7 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
         if (isEnd) closeStdin();
         else pushStdin(text, isTyped);
       }
-      await run.comeBack(standsAt, isReplaced);
+      await run.comeBack(standsAt, () => isReplaced() || isVoid());
       if (isReplaced()) return;
       onBuilt(next.workspace, args);
       if (next === typed) setRefusal(null);
@@ -161,7 +170,7 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
       // The panels first: the sheet follows in the same frame.
       flushSync(() => setHeld(null));
       run.release();
-      if (again) void run.goTo(0);
+      if (again) void run.goTo(0, isVoid);
     }
   }, [run]);
 
@@ -193,14 +202,44 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
   }, [isHolding, run]);
 
   const act = useCallback(
-    (press: () => void) => {
+    (press: (isVoid: IsVoid) => unknown) => {
       setSaid(latest.current.refusal);
-      const { resetsRef, isDue, isHeld } = latest.current;
-      const resets = resetsRef.current;
-      if (isDue || isHeld) void flush().then(() => resetsRef.current === resets && press());
-      else press();
+      const isBuilt = () => !latest.current.isDue && !latest.current.isHeld;
+      // It acts on what the page shows, which has to be what the press before it came to.
+      const wait = async (isVoid: IsVoid) => {
+        if (!isBuilt()) await flush();
+        await run.seen(isVoid);
+        return isVoid() ? undefined : press(isVoid);
+      };
+      run.presses.follow((isVoid) => (isBuilt() && !latest.current.emuRef.current.isAhead() ? press(isVoid) : wait(isVoid)));
     },
-    [flush],
+    [flush, run],
+  );
+  const goTo = useCallback(
+    (step: number | (() => number | null), isStep = false) => {
+      // Told again for each pixel of a drag.
+      if (typeof step === "number" && run.nearest(step) === run.goesTo) return;
+      void run.presses.begin(async (isVoid) => {
+        if (latest.current.program === null) await flush();
+        await run.released(isVoid);
+        await run.known(isVoid);
+        const to = typeof step === "number" ? step : step();
+        if (to !== null && !isVoid()) await run.goTo(to, isVoid, isStep);
+      });
+    },
+    [flush, run],
+  );
+  const pause = useCallback(() => {
+    run.presses.stop();
+    latest.current.emuRef.current.pause();
+  }, [run]);
+  const step = useCallback(
+    (by: number) => {
+      // From where a jump goes, and not once it is there: a key that is held down would fall behind.
+      if (run.goesTo !== null && run.presses.isLast) goTo(run.goesTo + by, true);
+      else act((isVoid) => run.step(by, isVoid));
+    },
+    [act, goTo, run],
   );
   const restart = useCallback(
     (reset: () => void) => {
@@ -223,5 +262,5 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     return { ...hub, assemblyErrors: said?.errors ?? [], errorsIn: said?.files ?? null, error: isOld ? null : hub.error };
   }, [hub, said, isOfText]);
   const older = held ? (held.hub.program?.workspace ?? null) : isOfText ? null : drawn;
-  return { older, isBroken: held ? held.isBroken : refusal !== null, shown, act, restart };
+  return { older, isBroken: held ? held.isBroken : refusal !== null, shown, act, step, goTo, pause, restart };
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
+import type { IsVoid } from "@/lib/emulator/newest-press";
 import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-breakpoint";
 import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
@@ -136,6 +137,8 @@ export interface FullChromeSurfaceProps {
   pinAssembledLayout: (main: string, extras: SourceFile[]) => void;
   /** The shell's assemble, which pins that layout and pushes to recents. */
   assemble: () => Promise<boolean>;
+  /** The same as part of another press, which a newer one makes void. */
+  assembleNow: (isVoid: IsVoid) => Promise<boolean>;
   /** `isSave` when a save is what brings the program back. */
   loadProgram: (payload: HandoffPayload, isSave?: boolean) => void;
   recent: ReturnType<typeof useRecentPrograms>;
@@ -201,6 +204,7 @@ export function FullChromeSurface({
   assembledLayout,
   pinAssembledLayout,
   assemble: assembleWithHistory,
+  assembleNow,
   loadProgram,
   recent,
   openProgram,
@@ -375,16 +379,15 @@ export function FullChromeSurface({
     loadedRef,
     noteAssembled,
     handleRun,
-    handleRunRef,
     launchable,
   } = useFullChromeRun({
-    emu,
     emuRef,
+    presses: run.presses,
     act: live.act,
     source,
     extraFiles,
     argsText,
-    assembleWithHistory,
+    assembleNow,
     requestPane,
     requestTerminalRun,
     launchMode,
@@ -392,6 +395,7 @@ export function FullChromeSurface({
 
   const tabStaysRef = useRef(false);
   const saves = useSaves({
+    run,
     emu,
     emuRef,
     source,
@@ -427,6 +431,7 @@ export function FullChromeSurface({
     assembleAndRun,
     launchable,
     launchInteractive,
+    handleRun,
     mayOpen,
     launch: launchMode === "terminal" ? launchMode : undefined,
   });
@@ -441,6 +446,7 @@ export function FullChromeSurface({
       assembleAndRun,
       launchable,
       launchInteractive,
+      handleRun,
       mayOpen,
       launch: launchMode === "terminal" ? launchMode : undefined,
     };
@@ -475,17 +481,17 @@ export function FullChromeSurface({
       onSourceReplaced: () => liveRef.current.resetLaunch(),
       resetMachine: () => liveRef.current.resetMachine(),
       hasSession: () => liveRef.current.foregroundLive,
-      run: () => handleRunRef.current(),
-      assembleAndRun: () => void liveRef.current.assembleAndRun(),
+      run: () => liveRef.current.handleRun(),
+      assembleAndRun: () => liveRef.current.assembleAndRun(),
       launchable: () => liveRef.current.launchable,
-      launchInteractive: () => void liveRef.current.launchInteractive(),
+      launchInteractive: () => liveRef.current.launchInteractive(),
       openConverter: () => requestPane("convert"),
       openTutorials: () => setTutorialOpen(true),
       openWalkthrough,
     };
     registerBridge(bridge);
     return () => registerBridge(null);
-  }, [registerBridge, requestPane, openWalkthrough, noteLoaded, loadedFilesRef, loadedChecksRef, handleRunRef]);
+  }, [registerBridge, requestPane, openWalkthrough, noteLoaded, loadedFilesRef, loadedChecksRef]);
 
   const {
     isMain,
@@ -537,6 +543,7 @@ export function FullChromeSurface({
     () =>
       createTerminalContext({
         machine: emuRef,
+        presses: run.presses,
         workspace: () => ({ main: sourceRef.current, extras: extraFilesRef.current }),
         pinLayout: pinAssembledLayout,
         applySeeds,
@@ -548,7 +555,7 @@ export function FullChromeSurface({
         driveForeground,
         built: terminalBuilt,
       }),
-    [stageVfsFile, copyVfsFile, removeVfsFile, writtenRef, applySeeds, workingFiles, driveForeground, emuRef, sourceRef, extraFilesRef, pinAssembledLayout],
+    [stageVfsFile, copyVfsFile, removeVfsFile, writtenRef, applySeeds, workingFiles, driveForeground, emuRef, run, sourceRef, extraFilesRef, pinAssembledLayout],
   );
 
   // ---- full chrome: the maximal configuration (the playground) ----
@@ -603,6 +610,7 @@ export function FullChromeSurface({
     <div className="h-full" data-walkthrough="editor">
       <Sheet
         run={run}
+        onGoTo={live.goTo}
         files={fileTabs}
         rowOf={rowOf}
         codes={codes}
@@ -635,7 +643,7 @@ export function FullChromeSurface({
             onCursorChange={isMain ? setCursor : undefined}
             focusRequest={errorFocus}
             followCurrentLine={isFollowing}
-            onRunShortcut={() => void assembleAndRun()}
+            onRunShortcut={assembleAndRun}
             onFormat={() => {
               if (!isMain) return;
               const next = formatAsm(source);
@@ -842,14 +850,14 @@ export function FullChromeSurface({
   const controls = (
     <Controls
       onAssemble={assembleWithHistory}
-      onStep={() => live.act(() => run.step(1))}
-      onStepBack={() => live.act(() => run.step(-1))}
+      onStep={() => live.step(1)}
+      onStepBack={() => live.step(-1)}
       canStepBack={canStepBack}
       onRunUntil={onRunUntil}
       stopReason={emu.stopReason}
       assembleSaid={emu.assembleSaid}
       onRun={handleRun}
-      onPause={emu.pause}
+      onPause={live.pause}
       onReset={restart}
       isRunning={emu.isRunning}
       isAssembling={emu.isAssembling}
