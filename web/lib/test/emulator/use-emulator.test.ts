@@ -2542,6 +2542,24 @@ describe("useEmulator breakpoints", () => {
     expect(fake.calls.setBreakpoint).toEqual([]);
   });
 
+  it("keeps a dot on a line typed since the program was built, for the next build to judge", async () => {
+    const fake = makeBackend();
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      await result.current.assemble(HOSTED_SOURCE);
+    });
+
+    act(() => {
+      expect(result.current.toggleBreakpoint(99, true)).toBe(true);
+    });
+    expect([...result.current.breakpoints]).toEqual([99]);
+    expect(fake.calls.setBreakpoint).toEqual([]);
+    act(() => {
+      expect(result.current.toggleBreakpoint(99, true)).toBe(true);
+    });
+    expect(result.current.breakpoints.size).toBe(0);
+  });
+
   it("keeps a dot set before the first assemble and arms it once the program assembles", async () => {
     const fake = makeBackend();
     const { result } = await mountLoaded(fake);
