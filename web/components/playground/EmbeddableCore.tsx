@@ -856,6 +856,12 @@ export function EmbeddableCore({
   // way back to the start: not during a run, not where an assemble leaves the
   // student, and not for a build that came with the typing.
   const isFollowing = isBackAtStart || (!shown.isRunning && shown.stepCount > 0 && !shown.isUnsaid);
+  // Before the first step it shows where the program begins, or the mistake that
+  // stops it, for a text that somebody else wrote and for an Assemble.
+  const isAtStart = !shown.isRunning && shown.stepCount === 0;
+  const isAssembled = !shown.isUnsaid && shown.program !== null;
+  const isNew = typed === false && (chrome === "full" || !engaged);
+  const opensFor = !isAtStart ? null : isAssembled ? shown.program : isNew ? source : null;
 
   if (emu.loadError) {
     return (
@@ -953,12 +959,14 @@ export function EmbeddableCore({
             codes={codes}
             currentLine={seen.currentLine}
             older={live.older?.main}
+            isBroken={live.isBroken}
             isQuiet={seen.isUnsaid}
             source={written}
             breakpoints={seen.breakpoints}
             onToggleBreakpoint={toggleBreakpoint}
             assemblyErrors={seen.assemblyErrors}
             followCurrentLine={isFollowing}
+            opensFor={opensFor}
             picture={isPictured ? picture : undefined}
             // Monaco loads only once the frame is in use.
             isAwake={engaged}
@@ -1052,6 +1060,7 @@ export function EmbeddableCore({
         run={run}
         stepsDone={stepsDone}
         isFollowing={isFollowing}
+        opensFor={opensFor}
         live={live}
         restart={resetMachine}
         canStepBack={canStepBack}

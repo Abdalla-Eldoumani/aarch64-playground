@@ -103,6 +103,8 @@ export interface FullChromeSurfaceProps {
   stepsDone: number | null;
   /** The tab and the sheet go along with the line that runs next. */
   isFollowing: boolean;
+  /** As the sheet takes it. */
+  opensFor: unknown;
   live: LiveBuild;
   /** Reset, which has the program stand at its start again. */
   restart: () => void;
@@ -176,6 +178,7 @@ export function FullChromeSurface({
   run,
   stepsDone,
   isFollowing,
+  opensFor,
   live,
   restart,
   canStepBack,
@@ -606,12 +609,14 @@ export function FullChromeSurface({
         keepsCodes
         currentLine={activeCurrentLine}
         older={older}
+        isBroken={live.isBroken}
         isQuiet={emu.isUnsaid}
         source={editorValue}
         breakpoints={activeBreakpoints}
         onToggleBreakpoint={toggleBreakpointInActive}
         assemblyErrors={activeErrors}
         followCurrentLine={isFollowing}
+        opensFor={opensFor}
       >
         {(sheet) => (
           <Editor
