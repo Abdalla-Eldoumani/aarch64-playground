@@ -49,6 +49,8 @@ export interface PageRunView {
   shown: number;
   /** The pen draws the rest of the path. */
   isMoving: boolean;
+  /** At the start, and the student went back there. */
+  isBackAtStart: boolean;
 }
 
 /** What a recording is made of, and the machine's step it was asked around. */
@@ -70,7 +72,7 @@ const SEEN_MS = 1_000;
 /** A longer run's step is looked for by its place among those that are known. */
 const MOST_LOOKS = 8;
 
-const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false };
+const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false, isBackAtStart: false };
 
 /** How many steps are known of a run: all of them, or as far as it was looked at. */
 export const lengthOf = ({ total, seen }: Recording) => total ?? seen;
@@ -95,6 +97,8 @@ export class PageRun {
   private isHeld = false;
   /** The program that stood here when the hold began. */
   private left: AssembledProgram | null = null;
+  /** The program a press took to its start. */
+  private restarted: AssembledProgram | null = null;
   private back: { to: StandsAt; isOver: () => boolean; done: () => void; isGoing?: boolean } | null = null;
 
   constructor(private readonly load: () => Promise<DrawnProgram>) {}
@@ -107,6 +111,7 @@ export class PageRun {
   };
   read = () => this.view;
   stepsDone = () => this.view.taken;
+  isBackAtStart = () => this.view.isBackAtStart;
 
   /** The hub as it is now, after each of its renders. */
   sync(hub: RunHub): void {
@@ -155,6 +160,7 @@ export class PageRun {
     this.pen = this.setOut = null;
     this.waiting = 0;
     const to = Math.max(0, Math.min(step, lengthOf(kept.run.recording)));
+    if (!this.isHeld) this.restarted = to === 0 ? kept.program : null;
     if (to === (this.aim ?? this.stepNow())) {
       this.tell();
       return;
@@ -338,6 +344,7 @@ export class PageRun {
       taken: this.taken(),
       shown: run ? Math.min(shown, lengthOf(run.recording)) : 0,
       isMoving: this.pen !== null,
+      isBackAtStart: step === 0 && this.restarted !== null && this.restarted === this.hub?.program,
     };
     const was = this.view;
     if (!(Object.keys(next) as Array<keyof PageRunView>).some((key) => next[key] !== was[key])) return;

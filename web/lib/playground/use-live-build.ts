@@ -113,18 +113,18 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
 
   // Shown in place of the hub while a build is on its way.
   const [held, setHeld] = useState<EmulatorState | null>(null);
-  const now = { ...params, isDue, isHeld: held !== null, refusal, again: isRefused ? again : null };
+  const now = { ...params, isDue, isHeld: held !== null, refusal, again, isRefused };
   const latest = useRef(now);
   useLayoutEffect(() => {
     latest.current = now;
   });
 
   const build = useCallback(async () => {
-    const { emuRef, files, args, again, opensAt, applySeeds, onBuilt } = latest.current;
+    const { emuRef, files, args, again, isRefused, opensAt, applySeeds, onBuilt } = latest.current;
     if (!latest.current.isDue) return run.release();
     if (latest.current.isTaken() || emuRef.current.isBuilding()) return;
     const typed = { source: combineSources(files.main, files.extras), args: parseArgs(args), workspace: files };
-    const next = again ?? typed;
+    const next = isRefused && again ? again : typed;
     if (next === typed) {
       const isReplaced = emuRef.current.watchMachine();
       const tried = hasAssemblableContent(typed.source) ? await emuRef.current.tryBuild(typed.source, false) : null;
@@ -156,6 +156,7 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
       // The panels first: the sheet follows in the same frame.
       flushSync(() => setHeld(null));
       run.release();
+      if (again) void run.goTo(0);
     }
   }, [run]);
 
