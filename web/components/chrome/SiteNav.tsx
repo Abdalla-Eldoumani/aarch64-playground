@@ -55,7 +55,7 @@ export function SiteNav({ stars = null }: { stars?: number | null }) {
       className="relative z-30 h-[calc(50px+var(--safe-top))] w-full bg-desk pt-[var(--safe-top)] md:[@media(min-height:781px)]:h-[calc(52px+var(--safe-top))]"
     >
       <div className="flex h-full w-full items-center gap-0.5 pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] md:pl-5 md:pr-3.5">
-        <Wordmark className="mr-auto md:mr-3 lg:mr-[22px]" />
+        <Wordmark className="mr-auto md:mr-3 lg:mr-4" />
 
         <ul className="mr-auto hidden items-center gap-0.5 self-stretch md:flex">
           {NAV_ROUTES.map((route) => {
@@ -87,7 +87,7 @@ export function SiteNav({ stars = null }: { stars?: number | null }) {
                 ? "source on github"
                 : `source on github, ${stars} ${stars === 1 ? "star" : "stars"}`
             }
-            className="group btn btn-quiet hidden min-h-[36px] font-semibold md:inline-flex"
+            className="group btn btn-quiet hidden min-h-[36px] text-body font-semibold md:inline-flex"
           >
             <GitHubIcon className="h-[17px] w-[17px]" />
             <span aria-hidden="true" className="hidden min-[1181px]:inline">
