@@ -231,6 +231,7 @@ export function useDebugPanes({
         onLoadProgram={loadProgramWithConfirm}
         onRestoreBookmark={async (params) => {
           pinAssembledLayout(params.source, []);
+          run.presses.clear();
           const verdict = await emu.restoreBookmark(params, applySeeds);
           // The restore assembled the bookmark's own program, so a run press
           // carries on from the restored step instead of starting over.
