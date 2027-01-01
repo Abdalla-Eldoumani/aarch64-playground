@@ -555,18 +555,34 @@ body:has(> .playground-shell) {
   overflow: hidden;
 }
 .listing-in {
-  --left: 60px;
+  --gutter: 60px;
+  --left: var(--gutter);
   --code: calc(100cqw - var(--left));
+  --letters: 14px;
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
   background: var(--paper);
 }
-.listing-in[data-codes] {
-  --left: 210px;
+@media (pointer: coarse), (max-width: 479.98px) {
+  @container listing (max-width: 559.98px) {
+    .listing-in {
+      --gutter: 44px;
+      --letters: 12.8px;
+    }
+    .listing-gutter {
+      font-size: 11.5px;
+    }
+    .listing-gutter > span {
+      padding-right: 7px;
+    }
+  }
 }
 @container listing (min-width: 560px) {
+  .listing-in[data-codes] {
+    --left: 210px;
+  }
   .listing-in:not([data-codes]) {
     --code: clamp(50cqw, 100cqw - var(--left) - 300px, 690px);
   }
@@ -594,6 +610,13 @@ body:has(> .playground-shell) {
 }
 .listing-files:has(+ .listing-switch) {
   max-width: calc(var(--left) + var(--code) - 246px);
+}
+.listing-name {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 4px;
+  font: 600 14px/1 var(--font-listing), ui-monospace, Consolas, monospace;
 }
 .listing-tabs,
 .listing-tabs form {
@@ -699,8 +722,7 @@ body:has(> .playground-shell) {
 }
 .listing-strip {
   position: absolute;
-  bottom: 0;
-  left: 0;
+  inset: auto 0 0;
   height: 24px;
 }
 .listing-range {
@@ -712,7 +734,8 @@ body:has(> .playground-shell) {
   opacity: 0;
   pointer-events: none;
 }
-.listing-tag {
+.listing-tag,
+.run-timeline > .tag > span {
   position: absolute;
   top: 1px;
   height: 19px;
@@ -725,6 +748,11 @@ body:has(> .playground-shell) {
   white-space: nowrap;
   transform: translateX(-50%);
 }
+/* The server's tag is placed by the box round it (svg.ts). */
+.run-timeline > .tag > span {
+  position: static;
+  transform: none;
+}
 .listing-range:focus-visible + .listing-tag {
   outline: 2.5px solid var(--pen);
   outline-offset: 1px;
@@ -735,9 +763,35 @@ body:has(> .playground-shell) {
   cursor: ew-resize;
   touch-action: none;
 }
+/* With no room for the drawing there is none for a switch either, and the
+   timeline has what the files leave of the line. */
+@container listing (max-width: 559.98px) {
+  .listing-line {
+    display: flex;
+    align-items: flex-end;
+    padding-left: 8px;
+  }
+  .listing-files,
+  .listing-files:has(+ .listing-switch) {
+    position: static;
+    flex: 0 1 auto;
+    max-width: 62%;
+    margin-bottom: -1px;
+  }
+  .listing-switch,
+  .listing-codes {
+    display: none;
+  }
+  .listing-timeline {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    align-self: stretch;
+  }
+}
 
-/* The paper. The program's text scrolls itself, and the layers behind and over
-   it are moved by as much in the same turn. */
+/* The paper. Monaco scrolls itself, and the layers behind it and over it are
+   moved by as much in the same turn. A plain text has them in its scroller. */
 .listing-body {
   position: relative;
   flex: 1;
@@ -746,9 +800,183 @@ body:has(> .playground-shell) {
   overflow: hidden;
 }
 .listing-ruling,
-.listing-text {
+.listing-text,
+.listing-scroll {
   position: absolute;
   inset: 0;
+}
+/* Unseen and not hidden, so that it can take the focus as it is shown. */
+.listing-text[data-waits] {
+  opacity: 0;
+  pointer-events: none;
+}
+.listing-scroll {
+  overflow: hidden auto;
+  overscroll-behavior-y: auto;
+}
+/* Opened at its foot by the server, before there is a script to scroll it. */
+.listing-scroll[data-foot] {
+  display: flex;
+  flex-direction: column-reverse;
+}
+.listing-page {
+  position: relative;
+  flex: none;
+  min-height: 100%;
+}
+.listing-gutter {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  width: var(--gutter);
+  color: var(--print);
+  font: 400 12.5px/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
+  text-align: right;
+  vertical-align: top;
+  touch-action: manipulation;
+}
+.listing-gutter > span {
+  position: relative;
+  display: block;
+  height: var(--row);
+  padding-right: 12px;
+}
+.listing-gutter > span::before {
+  position: absolute;
+  top: 5.5px;
+  left: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--desk);
+  box-shadow: inset 0 1px 1.5px var(--shade), 0 0 0 0.5px color-mix(in srgb, var(--ink) 30%, transparent);
+  content: "";
+}
+@media (hover: hover) {
+  .listing-gutter > span:hover::before {
+    box-shadow: 0 0 0 2.5px var(--pencil);
+  }
+}
+.listing-gutter > [data-wrong] {
+  color: var(--pencil);
+}
+.listing-gutter > [data-lit] {
+  color: var(--hi-ink);
+  font-weight: 700;
+}
+.listing-gutter > [data-lit]::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--hi-ink) 55%, transparent);
+}
+.listing-gutter > [data-set]::before {
+  background: var(--pencil);
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--pencil);
+}
+.listing-wrong {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--row);
+  background: color-mix(in srgb, var(--pencil) 15%, transparent);
+}
+.listing-code {
+  position: absolute;
+  inset: 0 auto 0 var(--left);
+  width: var(--code);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+@container listing (min-width: 560px) {
+  .listing-code:not(:focus-within) {
+    mask: linear-gradient(90deg, black calc(100% - 30px), transparent);
+  }
+}
+.listing-source {
+  --high: var(--row);
+  position: relative;
+  min-width: 100%;
+  height: 100%;
+  font: 400 var(--letters) / var(--high) var(--font-listing), ui-monospace, Consolas, monospace;
+  font-variant-ligatures: none;
+  tab-size: 4;
+  white-space: pre;
+}
+/* Under 16px a field that takes the focus zooms the page on an iPhone, so it is
+   set larger and drawn smaller, and the letters under it with it. */
+.listing-source[data-typed] {
+  --high: calc(var(--row) / 0.8);
+  min-width: 125%;
+  height: 125%;
+  font-size: calc(var(--letters) / 0.8);
+  transform: scale(0.8);
+  transform-origin: 0 0;
+}
+.listing-source > pre {
+  margin: 0;
+  font: inherit;
+}
+.listing-source [data-line] {
+  height: var(--high);
+}
+.listing-source [data-current] span {
+  color: var(--hi-ink);
+}
+.listing-field {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+  caret-color: var(--ink);
+  font: inherit;
+  font-variant-ligatures: inherit;
+  letter-spacing: inherit;
+  tab-size: inherit;
+  white-space: pre;
+  overflow: hidden;
+  outline: none;
+  resize: none;
+}
+.listing-code:focus-visible {
+  box-shadow: inset 0 0 0 2.5px var(--pen);
+}
+.listing-field::selection {
+  background: var(--sel);
+  color: transparent;
+}
+/* A value stands at the end of its row, over the code, on the row's own ground. */
+.listing-values {
+  z-index: 1;
+  pointer-events: none;
+}
+.listing-values > span {
+  position: absolute;
+  right: 14px;
+  height: var(--row);
+  padding-left: 8px;
+  background: var(--paper);
+  color: var(--pen);
+  font: 14px/var(--row) var(--font-pen), ui-monospace, Consolas, monospace;
+  white-space: pre;
+}
+.listing-values > [data-barred] {
+  background: var(--bar);
+}
+.listing-values > [data-lit] {
+  background: var(--hi);
+}
+@container listing (min-width: 560px) {
+  .listing-in:not([data-codes]) .listing-values {
+    display: none;
+  }
+}
+@container listing (min-width: 680px) {
+  .listing-values {
+    display: none;
+  }
 }
 .listing-ruling::after {
   position: absolute;
@@ -779,6 +1007,9 @@ body:has(> .playground-shell) {
   border-left: 8px solid var(--hi-ink);
   content: "";
 }
+.listing-text + .listing-codes ~ .listing-drawing .listing-glass {
+  bottom: 12px;
+}
 .listing-codes {
   position: absolute;
   inset: 0 auto 0 60px;
@@ -794,19 +1025,27 @@ body:has(> .playground-shell) {
   position: absolute;
   color: var(--hi-ink);
 }
+/* As wide whether or not a scrollbar stands beside it. */
 .listing-drawing {
   position: absolute;
-  inset: 0 10px 0 calc(var(--left) + var(--code));
+  inset: 0 auto 0 calc(var(--left) + var(--code));
   z-index: 1;
+  width: calc(100cqw - var(--left) - var(--code) - 10px);
+  overflow: hidden;
   pointer-events: none;
 }
-.listing-body[data-text="typing"] .listing-drawing {
+.listing-drawing canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.listing-body[data-ahead] :is(.listing-drawing, .listing-values) {
   opacity: 0.3;
 }
 /* Clear of the editor's own sideways scrollbar. */
 .listing-glass {
   position: absolute;
-  inset: 0 0 12px;
+  inset: 0;
   cursor: ew-resize;
   pointer-events: auto;
   touch-action: pan-y;
@@ -977,9 +1216,9 @@ body:has(> .playground-shell) {
     }
   }
 }
-/* The landing demo steps on its own. Until the reader clicks, taps or focuses
+/* The landing's demo is only read. Until the reader clicks, taps or focuses
    into it, a wheel or a swipe over its scroll boxes passes through them and
-   scrolls the page; the walk still moves the boxes from script. */
+   scrolls the page. */
 [data-hands-off] .inner-scroll {
   pointer-events: none;
 }
