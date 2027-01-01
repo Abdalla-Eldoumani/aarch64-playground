@@ -100,7 +100,7 @@ function parseZoom(raw: string | null): number {
 // The bottom line's controls stay one 16px line on a mouse, so full screen
 // keeps the rows a game needs; a touch screen gets 44px targets.
 const CONTROL =
-  "touch-target h-4 px-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
+  "touch-target h-4 rounded-sm px-1 text-soft hover:bg-hover hover:text-ink";
 
 /**
  * The xterm.js shell pane. lazy-panels.tsx loads it on demand so the xterm
@@ -603,13 +603,13 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
   return (
     <div
       ref={rootRef}
-      className={`flex h-full w-full flex-col bg-[var(--bg-base)]${full ? " fixed inset-0" : ""}`}
+      className={`flex h-full w-full flex-col bg-paper${full ? " fixed inset-0" : ""}`}
       style={full ? { zIndex: 45 } : undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape" && fullRef.current && !document.fullscreenElement) leaveFull();
       }}
     >
-      <div className="min-h-0 flex-1 overflow-hidden pl-2 pt-1">
+      <div className="min-h-0 flex-1 overflow-hidden pl-3.5 pt-1 min-[1181px]:pl-[22px]">
         <div
           className="h-full w-full overflow-hidden"
           ref={containerRef}
@@ -617,9 +617,9 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
           role="application"
         />
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-2 py-0.5 font-mono text-[12px] leading-4">
-        <p id={leaveHintId} className="text-[var(--text-tertiary)] [@media(pointer:coarse)]:hidden">
-          <kbd className="font-mono text-[var(--text-secondary)]">Ctrl+M</kbd>, then Tab, leaves the terminal
+      <div className="flex shrink-0 items-center gap-2 border-t border-line px-3.5 py-0.5 text-value leading-4 min-[1181px]:px-[22px]">
+        <p id={leaveHintId} className="text-soft [@media(pointer:coarse)]:hidden">
+          <kbd className="font-controls font-semibold">Ctrl+M</kbd>, then Tab, leaves the terminal
         </p>
         <div className="ml-auto flex items-center">
           <button type="button" aria-pressed={full} onClick={toggleFull} className={CONTROL}>
