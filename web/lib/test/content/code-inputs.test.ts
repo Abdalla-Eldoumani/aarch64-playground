@@ -23,7 +23,7 @@ const CODE_INPUTS = [
   { what: "a check's arguments", file: "components/playground/ChecksPanel.tsx", marker: "id={`${base}-args`}" },
   { what: "a check's stdin", file: "components/playground/ChecksPanel.tsx", marker: "id={`${base}-stdin`}" },
   { what: "a check's expected output", file: "components/playground/ChecksPanel.tsx", marker: "id={`${base}-stdout`}" },
-  { what: "the touch editor", file: "components/playground/TouchEditor.tsx", marker: "ref={taRef}" },
+  { what: "the touch editor", file: "components/playground/TouchEditor.tsx", marker: "ref={field}" },
   { what: "a blank's answer", file: "components/practice/BlanksBlock.tsx", marker: "<input" },
   { what: "a prediction's answer", file: "components/practice/PredictionBlock.tsx", marker: "<input" },
   { what: "a frame drawing's number", file: "components/practice/FrameExerciseView.tsx", marker: 'inputMode="numeric"' },
