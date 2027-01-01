@@ -10,18 +10,30 @@ interface PaneSwitchProps {
   /** Whether the second view is the one showing. */
   second: boolean;
   onChange: (second: boolean) => void;
+  /** Two panes in one place look like tabs; two versions of one are a switch. */
+  tabs?: boolean;
 }
 
-/** A pane's two versions, one row over what it shows. */
-export function PaneSwitch({ label, names, second, onChange }: PaneSwitchProps) {
+/** One row over a pane that shows one of two things. */
+export function PaneSwitch({ label, names, second, onChange, tabs = false }: PaneSwitchProps) {
   return (
     <div className="border-b border-line bg-paper px-2 py-1">
-      <Segmented
-        label={label}
-        options={names.map((name) => ({ value: name, label: name }))}
-        value={names[second ? 1 : 0]}
-        onChange={(name) => onChange(name === names[1])}
-      />
+      {tabs ? (
+        <div role="group" aria-label={label} className="flex gap-0.5">
+          {names.map((name, at) => (
+            <button key={name} type="button" aria-pressed={second === (at === 1)} onClick={() => onChange(at === 1)} className="tab">
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <Segmented
+          label={label}
+          options={names.map((name) => ({ value: name, label: name }))}
+          value={names[second ? 1 : 0]}
+          onChange={(name) => onChange(name === names[1])}
+        />
+      )}
     </div>
   );
 }
