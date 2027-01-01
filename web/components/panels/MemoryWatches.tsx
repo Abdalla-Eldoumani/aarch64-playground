@@ -141,7 +141,7 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
         />
         <button
           type="submit"
-          className="button button-paper"
+          className="btn btn-paper"
         >
           add
         </button>

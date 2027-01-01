@@ -83,7 +83,7 @@ export function SavesPanel({
         />
         <button
           type="submit"
-          className="button button-paper"
+          className="btn btn-paper"
         >
           save
         </button>
@@ -218,7 +218,7 @@ export function SavesPanel({
         />
         <button
           type="submit"
-          className="button button-paper"
+          className="btn btn-paper"
         >
           bookmark
         </button>

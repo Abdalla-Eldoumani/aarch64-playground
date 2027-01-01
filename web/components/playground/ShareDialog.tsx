@@ -136,7 +136,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
           <button
             type="button"
             onClick={onClose}
-            className="button button-quiet"
+            className="btn btn-quiet"
           >
             close
           </button>
@@ -145,7 +145,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
               type="button"
               onClick={share}
               disabled={refused}
-              className="button button-paper"
+              className="btn btn-paper"
             >
               share
             </button>
@@ -154,7 +154,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
             type="button"
             onClick={copy}
             disabled={refused}
-            className="button button-main"
+            className="btn btn-main"
           >
             {copied ? "copied" : "copy link"}
           </button>

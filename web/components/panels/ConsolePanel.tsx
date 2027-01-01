@@ -339,7 +339,7 @@ export function ConsolePanel({
         <button
           type="submit"
           disabled={ownedByTerminal}
-          className="button button-paper"
+          className="btn btn-paper"
         >
           send
         </button>
@@ -347,7 +347,7 @@ export function ConsolePanel({
           <button
             type="button"
             onClick={endInput}
-            className="button button-paper whitespace-nowrap"
+            className="btn btn-paper whitespace-nowrap"
           >
             end input
           </button>

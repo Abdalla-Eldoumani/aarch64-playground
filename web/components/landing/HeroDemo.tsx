@@ -18,7 +18,7 @@ const CONTROL: Record<WalkState, { label: string; name: string; command: WalkCom
   stepping: { label: "step through it", name: "step through it", command: "step" },
 };
 
-const CONTROL_CLASS = "button button-paper";
+const CONTROL_CLASS = "btn btn-paper";
 
 // The control is two buttons, one per motion setting, both mounted for the
 // page's life: a reader can tab to it before the walk reports, and swapping

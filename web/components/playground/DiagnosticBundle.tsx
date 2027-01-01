@@ -153,7 +153,7 @@ function BundleDialog({
           <button
             type="button"
             onClick={onClose}
-            className="button button-quiet"
+            className="btn btn-quiet"
           >
             close
           </button>
@@ -161,7 +161,7 @@ function BundleDialog({
             <button
               type="button"
               onClick={() => void copy("link", link)}
-              className="button button-paper"
+              className="btn btn-paper"
             >
               copy link
             </button>
@@ -170,7 +170,7 @@ function BundleDialog({
             type="button"
             disabled={!ready}
             onClick={() => ready && void copy("report", ready.markdown)}
-            className="button button-main"
+            className="btn btn-main"
           >
             copy report
           </button>

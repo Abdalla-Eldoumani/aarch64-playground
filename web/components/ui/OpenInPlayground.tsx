@@ -14,7 +14,7 @@ export function OpenInPlayground({
   className?: string;
 }) {
   return (
-    <Link href={href} className={`button button-paper whitespace-nowrap ${className}`}>
+    <Link href={href} className={`btn btn-paper whitespace-nowrap ${className}`}>
       Open in playground
     </Link>
   );

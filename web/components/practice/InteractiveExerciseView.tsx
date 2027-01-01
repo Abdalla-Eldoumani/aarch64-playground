@@ -244,7 +244,7 @@ export function InteractiveExerciseView({
                 : "smooth",
             })
           }
-          className="button button-quiet"
+          className="btn btn-quiet"
         >
           Back to top
         </button>

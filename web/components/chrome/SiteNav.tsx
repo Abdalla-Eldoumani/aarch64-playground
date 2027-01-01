@@ -87,7 +87,7 @@ export function SiteNav({ stars = null }: { stars?: number | null }) {
                 ? "source on github"
                 : `source on github, ${stars} ${stars === 1 ? "star" : "stars"}`
             }
-            className="button button-quiet hidden min-h-[36px] font-semibold md:inline-flex"
+            className="btn btn-quiet hidden min-h-[36px] font-semibold md:inline-flex"
           >
             <GitHubIcon className="h-[17px] w-[17px]" />
             <span aria-hidden="true" className="hidden lg:inline">

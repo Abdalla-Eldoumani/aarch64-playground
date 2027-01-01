@@ -81,8 +81,8 @@ const STACK_KEY = "aarch64-playground:embed-stack";
 // button an exercise needs, past the right edge of every phone.
 const SHARE = "min-w-[3.5rem] flex-1 max-sm:min-h-[44px] sm:flex-none";
 
-const MAIN = `button button-main ${SHARE}`;
-const SECONDARY = `button ${SHARE}`;
+const MAIN = `btn btn-main ${SHARE}`;
+const SECONDARY = `btn ${SHARE}`;
 
 /**
  * The embedded frame: code, registers, console, and a few controls. The

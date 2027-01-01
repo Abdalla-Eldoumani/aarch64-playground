@@ -204,7 +204,7 @@ export function WatchPanel({
         />
         <button
           type="submit"
-          className="button button-paper"
+          className="btn btn-paper"
         >
           add
         </button>
