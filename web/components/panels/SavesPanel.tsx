@@ -91,7 +91,7 @@ export function SavesPanel({
               value={saveName}
               onChange={(e) => setSaveName(e.target.value)}
               placeholder="before the loop"
-              className="field field-low min-w-0 max-w-[420px] flex-1 text-button"
+              className="field field-code field-low min-w-0 max-w-[420px] flex-1 text-button"
               aria-label="save state name"
             />
             <button type="submit" className="btn btn-paper">
@@ -104,7 +104,7 @@ export function SavesPanel({
           <ul className="max-w-[520px]">
             {savedStates.map((name) => (
               <li key={name} className="flex items-center gap-1">
-                <span className="mr-auto min-w-0 truncate font-semibold">{name}</span>
+                <span className="mr-auto min-w-0 truncate font-listing font-semibold">{name}</span>
                 <button type="button" onClick={() => onLoadState(name)} aria-label="load" className="tab touch-target">
                   Load
                 </button>
@@ -152,7 +152,7 @@ export function SavesPanel({
               value={bookmarkName}
               onChange={(e) => setBookmarkName(e.target.value)}
               placeholder="lab 4"
-              className="field field-low min-w-0 flex-1 text-button"
+              className="field field-code field-low min-w-0 flex-1 text-button"
               aria-label="bookmark name"
             />
             <button type="submit" className="btn btn-paper">
@@ -163,7 +163,7 @@ export function SavesPanel({
             {namedSaves.saves.map((s) => (
               <li key={s.name} className="flex items-center gap-1">
                 <span
-                  className="mr-auto min-w-0 truncate font-semibold"
+                  className="mr-auto min-w-0 truncate font-listing font-semibold"
                   title={`${s.step === undefined ? "" : `step ${s.step}, `}saved ${s.savedAt}`}
                 >
                   {s.name}
