@@ -83,8 +83,14 @@ const ON_DESK_HOVER = (() => {
   // A key's name is soft at rest.
   if (!/\.btn-quiet:hover \.keys::after/.test(stylesheet)) inks.add("soft");
   const gather = (node: ts.Node): void => {
-    if (ts.isStringLiteralLike(node)) {
-      const named = (prefix: string) => [...node.text.matchAll(new RegExp(`(?<![\\w:-])${prefix}text-(${TEXT.join("|")})(?![\\w-])`, "g"))].map(([, ink]) => ink as Token);
+    // Names written with `${}` too: what is put in there is a string of its own, read below.
+    const text = ts.isTemplateExpression(node)
+      ? [node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join(" ")
+      : ts.isStringLiteralLike(node)
+        ? node.text
+        : null;
+    if (text !== null) {
+      const named = (prefix: string) => [...text.matchAll(new RegExp(`(?<![\\w:-])${prefix}text-(${TEXT.join("|")})(?![\\w-])`, "g"))].map(([, ink]) => ink as Token);
       const turned = named("(?:group-)?hover:");
       for (const ink of turned.length > 0 ? turned : named("")) inks.add(ink);
     }

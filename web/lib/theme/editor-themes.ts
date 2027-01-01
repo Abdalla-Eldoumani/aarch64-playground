@@ -36,7 +36,8 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
   const hover = t.hover;
   const chosen = mix(t.ink, 0.16, t.paper);
   // Other places the word or match under the caret appears: the selection, fainter.
-  const echo = `${t.pen}1a`;
+  // Monaco lays it twice there once the word is chosen, and that stays the fainter too.
+  const echo = `${t.pen}11`;
   const shadow = hc ? clear : light ? `${t.ink}29` : `${t.desk}b3`;
 
   const named: Record<string, string> = {

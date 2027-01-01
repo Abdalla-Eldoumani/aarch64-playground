@@ -1,16 +1,21 @@
 import { ADD2 } from "../programs.mjs";
 import { holds, is } from "../say.mjs";
 
-/** The buttons, and the links drawn as one, whose words stand outside their box. Words for a screen
- *  reader, and words a button cuts short itself, with an ellipsis, are left out. */
-const spilled = (page) =>
-  page.evaluate(() => {
+/** The buttons, and the links drawn as one, whose words stand outside their box, and those that stand
+ *  outside the page themselves. Words for a screen reader, words a button cuts short itself, with an
+ *  ellipsis, and a button in a box that scrolls are left out. `width` is the screen's as it was opened:
+ *  a phone's `innerWidth` grows with whatever sticks out. */
+const spilled = (page, width) =>
+  page.evaluate((width) => {
+    const scrolls = (el) => el !== document.body && (/auto|scroll/.test(getComputedStyle(el).overflowX) || scrolls(el.parentElement));
     const wrong = [];
     let seen = 0;
     for (const el of document.querySelectorAll("button, a, [role=button]")) {
       if (el.closest(".monaco-editor") || !el.checkVisibility({ visibilityProperty: true })) continue;
       if (el.matches("a") && parseFloat(getComputedStyle(el).borderLeftWidth) === 0) continue;
       const box = el.getBoundingClientRect();
+      const off = Math.max(-box.left, box.right - width);
+      if (off > 0.5 && box.width > 1 && !scrolls(el)) wrong.push(`"${el.textContent.trim().slice(0, 40)}" is ${Math.round(off)} px off the page at ${width}`);
       const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       while (texts.nextNode()) {
         const around = [];
@@ -22,18 +27,18 @@ const spilled = (page) =>
         if (!words.width) continue;
         seen++;
         const over = Math.max(box.left - words.left, words.right - box.right);
-        if (over > 0.5) wrong.push(`"${texts.currentNode.textContent.trim().slice(0, 40)}" is ${Math.round(over)} px outside its button at ${innerWidth}`);
+        if (over > 0.5) wrong.push(`"${texts.currentNode.textContent.trim().slice(0, 40)}" is ${Math.round(over)} px outside its button at ${width}`);
       }
     }
     return { seen, wrong };
-  });
+  }, width);
 
 export default (check) => {
   // A third of the pages to a check, so that none of them runs for long.
   for (const [third, which] of [[0, "the first"], [1, "the second"], [2, "the last"]]) {
-    check(`no button's words leave its box, on ${which} third of the pages`, { at: ["wide", "phone"] }, async ({ page, open, site }) => {
+    check(`no button's words leave its box, and no button the page, on ${which} third of the pages`, { at: ["wide", "phone"] }, async ({ page, open, site }) => {
       const { width: own, height } = page.viewportSize();
-      const widths = own < 768 ? [320, 390] : [1440];
+      const widths = own < 768 ? [320, 344, 360, 390] : [1440];
       let buttons = 0;
       const map = await (await page.request.get(`${site}/sitemap.xml`)).text();
       const pages = [...map.matchAll(/<loc>([^<]+)/g)].map(([, address]) => new URL(address).pathname);
@@ -43,7 +48,7 @@ export default (check) => {
         await page.evaluate(() => document.fonts.ready);
         for (const width of widths) {
           await page.setViewportSize({ width, height });
-          const { seen, wrong } = await spilled(page);
+          const { seen, wrong } = await spilled(page, width);
           await is(async () => wrong.slice(0, 5), [], address);
           buttons += seen;
         }
@@ -52,7 +57,7 @@ export default (check) => {
       await open({ source: ADD2 });
       for (const width of widths) {
         await page.setViewportSize({ width, height });
-        await is(async () => (await spilled(page)).wrong.slice(0, 5), [], "the playground");
+        await is(async () => (await spilled(page, width)).wrong.slice(0, 5), [], "the playground");
       }
     });
   }
