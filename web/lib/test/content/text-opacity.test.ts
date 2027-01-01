@@ -23,6 +23,11 @@ const ALLOWED: { file: string; fade: string; reason: string }[] = [
     fade: "opacity: 1",
     reason: "not a fade: it lifts Monaco's own 40% fade off the find box's disabled toggle, which keeps the disabled ink",
   },
+  {
+    file: "app/globals.css",
+    fade: "opacity: 0.3",
+    reason: "the last run's drawing while the text beside it is ahead of it, which says that it is not of this text",
+  },
 ];
 
 function walk(dir: string, out: string[] = []): string[] {
