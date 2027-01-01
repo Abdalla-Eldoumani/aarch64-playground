@@ -44,9 +44,9 @@ export function pointerChips({ frames, frameLayout, registers, sp, pc, point }: 
         onFocus={() => point(reg)}
         onBlur={() => point(null)}
         onClick={() => point(reg, true)}
-        className="group relative min-w-0 max-w-full focus:outline-none [@media(pointer:coarse)]:my-[calc((1.25em_-_44px)/2)] [@media(pointer:coarse)]:min-w-[44px] [@media(pointer:coarse)]:py-[calc((44px_-_1.25em)/2)]"
+        className="group relative min-w-0 max-w-full focus-visible:-outline-offset-2 [@media(pointer:coarse)]:my-[calc((1.25em_-_44px)/2)] [@media(pointer:coarse)]:min-w-[44px] [@media(pointer:coarse)]:py-[calc((44px_-_1.25em)/2)]"
       >
-        <span className="relative block truncate px-[0.25ch] text-[var(--cyan)] [box-shadow:inset_0_0_0_1px_var(--cyan)] group-hover:bg-[var(--bg-elevated)] group-focus-visible:[box-shadow:inset_0_0_0_2px_var(--focus)] [@media(pointer:coarse)]:z-[1]">
+        <span className="relative block truncate px-[0.25ch] text-[var(--cyan)] [box-shadow:inset_0_0_0_1px_var(--cyan)] group-hover:bg-[var(--bg-elevated)] [@media(pointer:coarse)]:z-[1]">
           {target.slot}
           <span className="[@container(max-width:12ch)]:hidden"> · {target.owner}</span>
         </span>
