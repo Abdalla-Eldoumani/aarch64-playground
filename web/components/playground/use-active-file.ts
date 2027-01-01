@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import {
   breakpointsForFile,
   combinedLineFor,
+  countLines,
   diagnosticsForFile,
   errorWithLocation,
   MAIN_FILE,
@@ -113,24 +114,25 @@ export function useActiveFile({
     const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
     return loc.file === activeFile ? loc.line : null;
   }, [emu.currentLine, machineMain, machineExtras, activeFile]);
+  // Where the file shown begins in the program, and how many rows it has there.
+  const [first, count] = useMemo(() => {
+    const body = isMain ? machineMain : machineExtras[activeFile]?.body;
+    return [combinedLineFor(activeFile, 1, machineMain, machineExtras), body === undefined ? 0 : countLines(body)];
+  }, [isMain, machineMain, machineExtras, activeFile]);
   // The row of a program's line on the sheet, 0 when it is in another file.
   const toEditor = emu.program?.workspace.toEditor;
   const rowOf = useCallback(
     (programLine: number) => {
       const line = toEditor ? toEditor(programLine) : programLine;
-      if (!line) return 0;
-      const at = resolveLine(line, machineMain, machineExtras);
-      return at.file === activeFile ? at.line : 0;
+      const row = line ? line - first + 1 : 0;
+      return row > 0 && row <= count ? row : 0;
     },
-    [toEditor, machineMain, machineExtras, activeFile],
+    [toEditor, first, count],
   );
   // The address and machine code of each of its rows. The terminal's own files
   // are not the ones on the tabs, so its program has none here.
-  const { instructions, programLines } = emu;
-  const codes = useMemo(() => {
-    const file = isMain ? { name: null, body: machineMain } : machineExtras[activeFile];
-    return rowCodes(file ?? { name: null, body: "" }, toEditor ? [] : instructions, programLines);
-  }, [instructions, programLines, toEditor, isMain, machineMain, machineExtras, activeFile]);
+  const { instructions } = emu;
+  const codes = useMemo(() => rowCodes(count, toEditor ? [] : instructions, rowOf), [instructions, toEditor, count, rowOf]);
   // Bring forward the tab the pc is in, and never one closed since the assemble;
   // keyed on the pc's line so a tab picked while paused stays picked.
   useEffect(() => {

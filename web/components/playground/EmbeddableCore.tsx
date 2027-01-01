@@ -45,7 +45,7 @@ import {
   type SourceFile,
 } from "@/components/playground/MultiFileTabs";
 import { FullChromeSurface } from "@/components/playground/lazy-full-chrome";
-import { MAIN_FILE, resolveLine, type Workspace } from "@/lib/playground/file-map";
+import { countLines, MAIN_FILE, resolveLine, type Workspace } from "@/lib/playground/file-map";
 import { useEmbeddableState } from "@/components/playground/use-embeddable-state";
 import { useToast } from "@/components/ui/Toast";
 import type {
@@ -837,10 +837,8 @@ export function EmbeddableCore({
     [shown.noteRows, sharedRegisters],
   );
   // An embed's own rows. Before its program is there they are empty.
-  const codes = useMemo(
-    () => rowCodes({ name: null, body: source }, shown.instructions, shown.programLines),
-    [source, shown.instructions, shown.programLines],
-  );
+  const rows = useMemo(() => countLines(source), [source]);
+  const codes = useMemo(() => rowCodes(rows, shown.instructions), [rows, shown.instructions]);
 
   const written = useSyncExternalStore(never, () => source, () => serverSource ?? source);
   // The sheet goes along with the line that runs next after a step, a stop or a

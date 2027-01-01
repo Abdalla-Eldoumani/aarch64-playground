@@ -1,16 +1,12 @@
 import type { DecodedInstruction } from "@/lib/emulator/disassembly";
-import type { ProgramLines } from "@/lib/emulator/frame-cards";
 
-/** The address and machine code of each row of a program's file, "" where there is none. */
-export function rowCodes(
-  { name, body }: { name: string | null; body: string },
-  instructions: DecodedInstruction[],
-  programLines: ProgramLines,
-): string[] {
-  const rows = body.split("\n").map(() => "");
-  for (const { address, hex } of instructions) {
-    const at = programLines.linePlace(address);
-    if (at && at.file === name && !rows[at.line - 1]) rows[at.line - 1] = `${address.toString(16)} ${hex.slice(2)}`;
+/** The address and machine code of each of a file's `count` rows, "" where there
+ *  is none. `rowOf` is the row of a line of the program, 0 for another file's. */
+export function rowCodes(count: number, instructions: DecodedInstruction[], rowOf = (line: number) => line): string[] {
+  const rows = Array<string>(count).fill("");
+  for (const { address, hex, line } of instructions) {
+    const row = line && rowOf(line);
+    if (row && row <= count) rows[row - 1] ||= `${address.toString(16)} ${hex.slice(2)}`;
   }
   return rows;
 }
