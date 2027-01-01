@@ -313,7 +313,8 @@ export async function endInput(page) {
   await box.press("Control+d");
 }
 export async function waiting(page) {
-  return page.getByText("waiting for input").first().isVisible();
+  // The timeline says it too, and a phone hides it with the code while the console shows.
+  return page.getByText("waiting for input").filter({ visible: true }).first().isVisible();
 }
 export async function setArgs(page, text) {
   if (await isPhone(page)) await openMenu(page);
