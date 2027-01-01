@@ -12,6 +12,8 @@ export type CallCardProps = Pick<
 > & {
   /** The card shown, and not said, while the last step ran no call. */
   resting?: Card | null;
+  /** Beside the output, a column of its own, and not under it. */
+  isBeside?: boolean;
 };
 
 // The calls said, per program load, outside any one card, so a console
@@ -21,10 +23,9 @@ export type CallCardProps = Pick<
 const saidPerLoad = new WeakMap<object, Set<string>>();
 
 /**
- * What the printf or scanf call the last step ran did, under the console's
+ * What the printf or scanf call the last step ran did, with the console's
  * output: the format as written, then each conversion with its register,
- * its value, and what it printed or where it stored. The external-call
- * card's look, since it is the same call, now returned. Said once, politely.
+ * its value, and what it printed or where it stored. Said once, politely.
  * One that cannot be drawn leaves the console around it standing.
  */
 export function CallCard(props: CallCardProps) {
@@ -35,7 +36,7 @@ export function CallCard(props: CallCardProps) {
   );
 }
 
-function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, memoryRegions, lineLabel, isRunning, resting }: CallCardProps) {
+function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, memoryRegions, lineLabel, isRunning, resting, isBeside = false }: CallCardProps) {
   const ran = useMemo(() => {
     if (!numbers || isRunning) return null;
     const stack = frameBoxes(frames, frameLayout, registers, sp, pc);
@@ -63,24 +64,26 @@ function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, me
         <div
           role="group"
           aria-label={`what ${card.name} did`}
-          className="mt-1 flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--amber)] px-2 py-1.5 font-mono text-[12px] leading-[1.6] whitespace-pre-wrap break-words"
-          style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, var(--bg-base))" }}
+          className={`whitespace-pre-wrap break-words font-mono text-label leading-[23px] text-ink ${
+            isBeside ? "w-[300px] flex-none overflow-y-auto border-l border-line pl-5" : "mt-1.5 border-t border-line pt-1.5"
+          }`}
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span className="min-w-0 text-[13px] font-medium text-[var(--amber)]">{card.title}</span>
-            {card.line && <span className="text-[var(--text-secondary)]">{card.line}</span>}
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 font-controls text-label text-soft">
+            <h3 className="font-semibold">What {card.name} just did</h3>
+            {card.line && <span>{card.line}</span>}
           </div>
+          <p>{card.title}</p>
           {card.rows.length > 0 && (
-            <ul className="flex flex-col gap-0.5 text-[var(--text-primary)]">
+            <ul>
               {card.rows.map((row, i) => (
                 <li key={i}>
                   {row.text}
-                  {row.problem && <span className="block font-sans text-[var(--warning)]">{row.problem}</span>}
+                  {row.problem && <span className="block font-controls text-pencil">{row.problem}</span>}
                 </li>
               ))}
             </ul>
           )}
-          <span className="text-[var(--text-secondary)]">{card.outcome}</span>
+          <p className="text-soft">{card.outcome}</p>
         </div>
       )}
       {/* The space on every other card makes the same words in a loop's
