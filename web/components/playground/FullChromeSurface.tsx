@@ -11,6 +11,8 @@ import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
 import { keepWrittenFiles } from "@/lib/playground/written-files";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { PageRun } from "@/lib/playground/page-run";
+import type { LiveBuild } from "@/lib/playground/use-live-build";
+import type { Workspace } from "@/lib/playground/file-map";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseFrameSlots } from "@/lib/emulator/frame-labels";
 import { collectDiagnostic } from "@/lib/playground/diagnostic-bundle";
@@ -65,7 +67,7 @@ export type FullChromeBridge = {
   onProgramLoaded: (payload: HandoffPayload) => string;
   /** An assemble of the workspace on screen is about to reset the machine
    *  and empty the console. */
-  onAssemble: () => void;
+  onAssemble: (files: Workspace, args: string) => void;
   /** Whether a program from a link may take the place of the one on screen,
    *  asking the student when something would be gone for good. */
   mayOpen: (payload: HandoffPayload) => boolean;
@@ -74,10 +76,10 @@ export type FullChromeBridge = {
   /** The buffer was replaced without a payload, so the launch mode it
    *  belonged to goes with it. */
   onSourceReplaced: () => void;
-  /** Reset through the drive, so a live foreground session stands down, and
-   *  restart the program when the workspace still matches what was
-   *  assembled. */
+  /** Empty the machine through the drive, so a live foreground session stands down. */
   resetMachine: () => void;
+  /** A session in the terminal pane has the machine. */
+  hasSession: () => boolean;
   /** Run, which in terminal mode hands the pane over instead. */
   run: () => void;
   /** Ctrl+Enter: assemble, then run the way a run press would. */
@@ -99,6 +101,9 @@ export interface FullChromeSurfaceProps {
    *  while nobody knows, as in a run. */
   run: PageRun;
   stepsDone: number | null;
+  live: LiveBuild;
+  /** Reset, which has the program stand at its start again. */
+  restart: () => void;
   canStepBack: boolean;
   source: string;
   /** `typed` marks the student's own edit, which leaving the page saves. */
@@ -166,6 +171,8 @@ export function FullChromeSurface({
   emuRef,
   run,
   stepsDone,
+  live,
+  restart,
   canStepBack,
   source,
   setSource,
@@ -350,6 +357,7 @@ export function FullChromeSurface({
     onMove: emu.onMove,
     launchModeRef,
     terminalTabActive: shownPane === "term",
+    isUnsaid: emu.isUnsaid,
     requestPane,
   });
   const {
@@ -359,19 +367,17 @@ export function FullChromeSurface({
     noteAssembled,
     handleRun,
     handleRunRef,
-    restartProgram,
     launchable,
   } = useFullChromeRun({
     emu,
     emuRef,
+    act: live.act,
     source,
     extraFiles,
     argsText,
     assembleWithHistory,
     requestPane,
     requestTerminalRun,
-    resetMachine,
-    foregroundLive,
     launchMode,
   });
 
@@ -407,7 +413,8 @@ export function FullChromeSurface({
     dropTerminalWatermark,
     noteAssembled,
     resetLaunch,
-    restartProgram,
+    resetMachine,
+    foregroundLive,
     assembleAndRun,
     launchable,
     launchInteractive,
@@ -420,7 +427,8 @@ export function FullChromeSurface({
       dropTerminalWatermark,
       noteAssembled,
       resetLaunch,
-      restartProgram,
+      resetMachine,
+      foregroundLive,
       assembleAndRun,
       launchable,
       launchInteractive,
@@ -449,14 +457,15 @@ export function FullChromeSurface({
         if (payload.checks) loadedChecksRef.current = payload.checks;
         return nextArgs;
       },
-      onAssemble: () => {
+      onAssemble: (files, args) => {
         liveRef.current.dropTerminalWatermark();
-        liveRef.current.noteAssembled();
+        liveRef.current.noteAssembled(files, args);
       },
       mayOpen: (payload) => liveRef.current.mayOpen(payload),
       launch: () => liveRef.current.launch,
       onSourceReplaced: () => liveRef.current.resetLaunch(),
-      resetMachine: () => liveRef.current.restartProgram(),
+      resetMachine: () => liveRef.current.resetMachine(),
+      hasSession: () => liveRef.current.foregroundLive,
       run: () => handleRunRef.current(),
       assembleAndRun: () => void liveRef.current.assembleAndRun(),
       launchable: () => liveRef.current.launchable,
@@ -580,7 +589,21 @@ export function FullChromeSurface({
   );
   const editorBlock = (
     <div className="h-full" data-walkthrough="editor">
-      <Sheet run={run} files={fileTabs} rowOf={rowOf} codes={codes} currentLine={activeCurrentLine}>
+      <Sheet
+        run={run}
+        files={fileTabs}
+        rowOf={rowOf}
+        codes={codes}
+        keepsCodes
+        currentLine={activeCurrentLine}
+        isAhead={live.isAhead}
+        isQuiet={emu.isUnsaid}
+        source={editorValue}
+        breakpoints={activeBreakpoints}
+        onToggleBreakpoint={toggleBreakpointInActive}
+        assemblyErrors={activeErrors}
+        followCurrentLine={executing}
+      >
         {(sheet) => (
           <Editor
             sheet={sheet}
@@ -680,6 +703,7 @@ export function FullChromeSurface({
             frames={emu.frames}
             frameLayout={emu.frameLayout}
             running={emu.isRunning}
+            isQuiet={emu.isUnsaid}
           />
         </div>
       </div>
@@ -798,15 +822,15 @@ export function FullChromeSurface({
   const controls = (
     <Controls
       onAssemble={assembleWithHistory}
-      onStep={() => run.step(1)}
-      onStepBack={() => run.step(-1)}
+      onStep={() => live.act(() => run.step(1))}
+      onStepBack={() => live.act(() => run.step(-1))}
       canStepBack={canStepBack}
       onRunUntil={onRunUntil}
       stopReason={emu.stopReason}
       assembleSaid={emu.assembleSaid}
       onRun={handleRun}
       onPause={emu.pause}
-      onReset={restartProgram}
+      onReset={restart}
       isRunning={emu.isRunning}
       isAssembling={emu.isAssembling}
       isHalted={emu.isHalted}
