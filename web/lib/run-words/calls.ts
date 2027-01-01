@@ -84,7 +84,8 @@ export const call: Pattern = (step) => {
   const { run, i } = step;
   const library = step.callee();
   if (library !== null) return libraryCall(step, library);
-  const target = step.register(0);
+  // A function may have a register's name, as `bl b1`.
+  const target = step.op === "blr" ? step.register(0) : null;
   const at = target?.number != null ? run.held(target.number, i) : 0n;
   const name = target ? (run.functionAt(Number(at)) ?? `the function at ${hex(at)}`) : step.name(0);
   const back = run.text.program.lineLabel(run.recording.pcs[i] + 4);
