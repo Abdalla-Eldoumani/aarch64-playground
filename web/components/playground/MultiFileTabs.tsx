@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { combineSources, type SourceFile } from "@/lib/playground/file-map";
 
 // Re-exported so the tab strip stays the one import site for the
@@ -17,6 +17,9 @@ export interface MultiFileTabsProps {
   onRemove: (idx: number) => void;
   onRename: (idx: number, name: string) => void;
 }
+
+/** How much of an end the strip fades over where it is cut, as in globals.css. */
+const FADE = 24;
 
 /**
  * Tab strip for the helper files joined onto main.asm before assembling, for
@@ -41,6 +44,30 @@ export function MultiFileTabs({
     }
     removingRef.current = false;
   }, [files, activeIndex]);
+
+  // On a phone the tabs are one strip that scrolls: the open file's stays in
+  // sight, and the strip says at which of its ends there is more.
+  const strip = useRef<HTMLDivElement>(null);
+  const sayCut = () => {
+    const box = strip.current;
+    if (!box) return;
+    const rest = box.scrollWidth - box.clientWidth - box.scrollLeft;
+    box.dataset.cut = `${box.scrollLeft > 1 ? "left" : ""} ${rest > 1 ? "right" : ""}`;
+  };
+  const showOpen = useCallback(() => {
+    const [box, tab] = [strip.current, tabRefs.current[activeIndex]?.closest<HTMLElement>(".listing-file")];
+    if (!box || !tab) return;
+    const [start, end] = [tab.offsetLeft - FADE, tab.offsetLeft + tab.offsetWidth + FADE];
+    box.scrollLeft = Math.min(start, Math.max(box.scrollLeft, end - box.clientWidth));
+    sayCut();
+  }, [activeIndex]);
+  useLayoutEffect(showOpen, [showOpen, files]);
+  useEffect(() => {
+    if (!strip.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(showOpen);
+    observer.observe(strip.current);
+    return () => observer.disconnect();
+  }, [showOpen]);
 
   function promptRename(idx: number, current: string) {
     const next = window.prompt("rename file", current);
@@ -69,6 +96,8 @@ export function MultiFileTabs({
     // file is stated with `aria-current`, which carries the same not-by-
     // color-alone fact without the tab contract.
     <div
+      ref={strip}
+      onScroll={sayCut}
       role="group"
       aria-label="source files"
       data-walkthrough="files"
