@@ -35,6 +35,18 @@ vi.mock("@/lib/emulator/use-emulator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/emulator/use-emulator")>();
   return { ...real, useEmulator: (start?: boolean) => (seen.hub = real.useEmulator(start)) };
 });
+/** Holds the tries of a text until the returned function is called. They answer in order, as a worker's do. */
+const holdTries = () => {
+  const emu = hub();
+  const { tryBuild } = emu;
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  emu.tryBuild = async (...text) => {
+    await held;
+    return tryBuild(...text);
+  };
+  return () => act(async () => answer());
+};
 const hub = () => seen.hub as EmulatorState;
 
 interface EditorProps {
@@ -222,6 +234,34 @@ describe("a change of the text", () => {
     type(ASKS.replace("        ldp ", "        mov     w0, 0\n        ldp "));
     await stands(all + 1, all + 1);
     expect(hub().stdout).toBe("42");
+  });
+});
+
+describe("a press on Assemble", () => {
+  it("empties the console at once where the text is the one that is built", async () => {
+    await open(TWO, STEPS);
+    await press("run");
+    await stands(STEPS, STEPS);
+    const answer = holdTries();
+    await press("assemble");
+    expect(hub().stdout).toBe("");
+    await answer();
+    await stands(0, STEPS);
+  });
+
+  it("whose text took long to try does not undo the run that was pressed after it", async () => {
+    await open(TWO, STEPS);
+    await press("step");
+    await stands(1, STEPS);
+    type(TWO.replace("w19, 7", "w19, 6"));
+    const answer = holdTries();
+    await press("assemble");
+    await press("run");
+    await act(() => new Promise<void>((done) => setTimeout(done, 400)));
+    await answer();
+    await act(() => new Promise<void>((done) => setTimeout(done, 400)));
+    await stands(STEPS + 6, STEPS + 6);
+    expect(hub().stdout).toBe("6 7 8 ");
   });
 });
 
