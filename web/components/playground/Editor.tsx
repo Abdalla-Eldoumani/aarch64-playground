@@ -1,7 +1,7 @@
 "use client";
 
 import MonacoEditor, { type EditorProps as MonacoProps, type OnMount } from "@monaco-editor/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
@@ -204,13 +204,13 @@ export function Editor({
   // The place of the caret that was told with the text it came with.
   const toldRef = useRef<{ lineNumber: number; column: number } | null>(null);
   const sheetRef = useRef(sheet);
-  const wheelRef = sheet?.wheelRef;
   useLayoutEffect(() => {
     sheetRef.current = sheet;
   }, [sheet]);
-  useEffect(() => {
-    if (!wheelRef) return;
-    wheelRef.current = (event) => {
+  // What a turn of the wheel over the drawing does.
+  useImperativeHandle(
+    sheet?.wheelRef,
+    () => (event: WheelEvent) => {
       const editor = editorRef.current;
       if (!editor) return;
       const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? HOLE : 1;
@@ -218,11 +218,9 @@ export function Editor({
       editor.setScrollPosition({ scrollTop: top + event.deltaY * unit, scrollLeft: across + event.deltaX * unit });
       // At its end the page takes over, as it does from the editor itself.
       if (editor.getScrollTop() !== top || editor.getScrollLeft() !== across) event.preventDefault();
-    };
-    return () => {
-      wheelRef.current = null;
-    };
-  }, [wheelRef]);
+    },
+    [],
+  );
   // Three of its digits are as wide as the numbers' column.
   const [digit, setDigit] = useState(FONT_SIZE * 0.62);
   const digits = Math.max(3, String(value.split("\n").length).length);
