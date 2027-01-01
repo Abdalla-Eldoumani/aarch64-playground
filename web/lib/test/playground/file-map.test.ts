@@ -11,6 +11,7 @@ import {
   definesMain,
   errorWithLocation,
   fileNameShapeError,
+  mainRow,
   placeLines,
   resolveLine,
   sameWorkspace,
@@ -279,6 +280,15 @@ describe("definesMain", () => {
     expect(definesMain("// main: the entry\n")).toBe(false);
     expect(definesMain("mainloop:\ndomain:\n")).toBe(false);
     expect(definesMain("        .global main\n        bl main\n")).toBe(false);
+  });
+});
+
+describe("mainRow", () => {
+  it("is the line of the main label, or of _start where there is none", () => {
+    expect(mainRow("        .global main\n\nmain:   ret\nother:  ret")).toBe(3);
+    expect(mainRow("_start: nop\n  main :\n")).toBe(2);
+    expect(mainRow("        .text\r\n_start:\r\n        ret")).toBe(2);
+    expect(mainRow("// main: the entry\nhelper: ret")).toBeNull();
   });
 });
 
