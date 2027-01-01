@@ -42,6 +42,9 @@ export interface PageRunView {
   /** The step the machine stands at. Null while nobody knows it: the program
    *  runs, its recording is on the way, or the terminal has it. */
   step: number | null;
+  /** How many steps are behind the student: that step, or where nothing is
+   *  recorded as many as the machine took. Null while nobody knows it. */
+  taken: number | null;
   /** The step drawn: where a jump goes, or where the pen is. */
   shown: number;
   /** The pen draws the rest of the path. */
@@ -67,7 +70,7 @@ const SEEN_MS = 1_000;
 /** A longer run's step is looked for by its place among those that are known. */
 const MOST_LOOKS = 8;
 
-const AT_REST: PageRunView = { lib: null, run: null, step: null, shown: 0, isMoving: false };
+const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false };
 
 /** How many steps are known of a run: all of them, or as far as it was looked at. */
 export const lengthOf = ({ total, seen }: Recording) => total ?? seen;
@@ -103,7 +106,7 @@ export class PageRun {
     };
   };
   read = () => this.view;
-  stepsDone = () => this.view.step;
+  stepsDone = () => this.view.taken;
 
   /** The hub as it is now, after each of its renders. */
   sync(hub: RunHub): void {
@@ -225,6 +228,13 @@ export class PageRun {
     return lib.stepAt(kept.run.recording, hub.stepCount);
   }
 
+  private taken(): number | null {
+    const { hub, asked, kept } = this;
+    if (!hub?.program || this.isOn()) return null;
+    if (kept && this.hasTerminal()) return kept.run.recording.seen + hub.stepCount - kept.run.recording.seenRan;
+    return this.stepNow() ?? (asked?.isMissed && asked.program === hub.program ? hub.stepCount : null);
+  }
+
   /** Past the step where the program took the terminal over, nothing is recorded. */
   private hasTerminal(): boolean {
     const recording = this.isFresh ? this.kept?.run.recording : undefined;
@@ -325,6 +335,7 @@ export class PageRun {
       lib,
       run,
       step,
+      taken: this.taken(),
       shown: run ? Math.min(shown, lengthOf(run.recording)) : 0,
       isMoving: this.pen !== null,
     };
