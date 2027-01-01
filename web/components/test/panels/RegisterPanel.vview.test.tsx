@@ -218,7 +218,7 @@ describe("RegisterPanel auto-switch across three views", () => {
     // The student was reading the x view and stays there.
     expect(screen.getByText("X0")).toBeTruthy();
     const vCell = screen.getByRole("button", { name: "v0–v31 changed" });
-    expect(vCell.innerHTML).toContain("var(--changed)");
+    expect(vCell.innerHTML).toContain("bg-pen");
     // Opening the flagged view clears its dot.
     fireEvent.click(vCell);
     expect(screen.getByRole("button", { name: "v0–v31" })).toBeTruthy();
