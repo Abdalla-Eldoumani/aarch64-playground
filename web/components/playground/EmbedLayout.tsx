@@ -171,6 +171,7 @@ export function EmbedLayout({
             // The single-pane switch above carries the same choice there.
             <div className="embed-side">
               <PaneSwitch
+                tabs
                 label="registers or stack"
                 names={["registers", "stack"]}
                 second={stackSide}
