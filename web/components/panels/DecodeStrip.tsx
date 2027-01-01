@@ -104,7 +104,8 @@ export function DecodeStrip({
         </div>
       ) : decoded ? (
         <div
-          className="flex w-full overflow-x-auto"
+          // Each row after the first stands on the line of the one above it.
+          className="flex w-full flex-wrap pb-px"
           role="img"
           aria-label={`instruction encoding ${encodingHex ?? ""}`}
         >
@@ -117,35 +118,32 @@ export function DecodeStrip({
               // amber bar and the --changed ink for a write that happened.
               <div
                 key={`${field.label}-${index}`}
-                className={`flex min-w-max flex-col items-center border py-1 ${
+                className={`-mb-px flex min-w-max flex-col items-center border py-1 ${
                   dest
                     ? "border-dashed border-[var(--amber)] z-10"
                     : "border-[var(--border)]"
                 } ${index > 0 ? "-ml-px" : ""}`}
                 style={{
+                  // By its bits, and never narrower than its words: what does
+                  // not fit goes on in a row of its own.
                   flexGrow: field.bits,
-                  // Floor per field so 1-bit boxes keep their labels legible;
-                  // min-w-max above is the harder floor, so a cell can never be
-                  // squeezed under its own bit string. The row scrolls
-                  // horizontally when the floors overflow.
-                  flexBasis: `${Math.max(34, field.bits * 8)}px`,
                 }}
               >
                 <span
-                  className={`px-1 text-label font-semibold ${
+                  className={`px-0.5 text-label font-semibold ${
                     dest ? "text-[var(--amber)]" : "text-[var(--text-tertiary)]"
                   }`}
                 >
                   {field.label}
                 </span>
                 <span
-                  className="whitespace-nowrap px-1 font-mono text-[12px] font-medium tabular-nums text-ink"
+                  className="whitespace-nowrap px-0.5 font-mono text-[12px] font-medium tabular-nums text-ink"
                 >
                   {field.value}
                 </span>
                 {!compact && field.meaning ? (
                   <span
-                    className={`px-1 font-mono text-[12px] ${
+                    className={`px-0.5 font-mono text-[12px] ${
                       field.kind === "register"
                         ? "text-ink"
                         : "text-[var(--text-tertiary)]"
