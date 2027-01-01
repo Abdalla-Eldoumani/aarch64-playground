@@ -5,7 +5,7 @@
 // load (the first lint of the default program often lands while Monaco is
 // still loading, and those warnings must still reach the model once the
 // editor mounts, not wait for the next edit), the site theme it follows,
-// when it wraps long lines, how its hover cards and colour swatches draw,
+// that a line keeps to one row, how its hover cards and colour swatches draw,
 // and when the hover card fetches its C line.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +43,12 @@ const fake = vi.hoisted(() => {
     pushUndoStop: () => void state.log.push("undo stop"),
     getDomNode: () => null,
     onDidChangeCursorPosition: vi.fn(),
+    onDidFocusEditorText: vi.fn(),
+    onDidBlurEditorText: vi.fn(),
+    onDidScrollChange: vi.fn(),
+    hasTextFocus: () => false,
+    getTopForLineNumber: (line: number) => (line - 1) * 20,
+    getOption: () => ({ maxDigitWidth: 8 }),
     addCommand: vi.fn(),
     getPosition: () => ({ lineNumber: 2, column: 5 }),
     createContextKey: () => ({ set: vi.fn() }),
@@ -71,7 +77,9 @@ const fake = vi.hoisted(() => {
       defineTheme: (name: string) => void state.definedThemes.push(name),
       setTheme: vi.fn(),
       setModelMarkers: vi.fn(),
-      MouseTargetType: { GUTTER_GLYPH_MARGIN: 2 },
+      MouseTargetType: { GUTTER_GLYPH_MARGIN: 2, GUTTER_LINE_NUMBERS: 3 },
+      EditorOption: { fontInfo: 1 },
+      getModels: () => [],
     },
     MarkerSeverity: { Warning: 4 },
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
@@ -299,18 +307,16 @@ describe("Editor lint markers", () => {
   });
 });
 
-describe("Editor line wrap", () => {
+describe("Editor lines", () => {
   afterEach(() => {
     cleanup();
   });
 
-  // A frame in a reading column cuts a trailing comment off at its edge, so
-  // the embed asks for wrapping; the full playground keeps one line per row.
-  it("wraps long lines only when the host asks", async () => {
+  // The drawing beside the code has one row a line, in a frame as in the
+  // playground, so a long line runs on under it and the code scrolls sideways.
+  it("keeps each line on one row", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
-    const { rerender } = render(<Editor {...base} wrapLines />);
-    await waitFor(() => expect(fake.options?.wordWrap).toBe("on"));
-    rerender(<Editor {...base} />);
+    render(<Editor {...base} />);
     await waitFor(() => expect(fake.options?.wordWrap).toBe("off"));
   });
 });
