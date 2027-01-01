@@ -1078,7 +1078,7 @@ body:has(> .playground-shell) {
   max-width: calc(100% - var(--left));
   overflow: auto hidden;
   /* The caret comes out from under a value. */
-  scroll-padding-right: calc(var(--beneath) + 10px);
+  scroll-padding-right: var(--beneath);
   scrollbar-width: none;
 }
 @container listing (min-width: 560px) {
@@ -1165,16 +1165,13 @@ body:has(> .playground-shell) {
   white-space: pre;
   --ground: var(--paper);
 }
-.listing-values > span::before {
+/* The line that is written in ends at its value, and does not fade. */
+.listing-values > :not([data-caret])::before {
   position: absolute;
   inset: 0 100% 0 -30px;
   background: var(--ground);
   mask: linear-gradient(90deg, transparent, black);
   content: "";
-}
-/* The line that is written in ends there, and does not fade. */
-.listing-values > [data-caret]::before {
-  display: none;
 }
 .listing-values > [data-barred] {
   --ground: var(--bar);
@@ -1249,7 +1246,7 @@ body:has(> .playground-shell) {
 /* All parts of the last row end where this one begins. */
 .listing-scrollbar[data-across]::before {
   position: absolute;
-  inset: 0 -100vw 0 calc(-1 * var(--left));
+  inset: 0 -100vw;
   z-index: -1;
   background: var(--paper);
   content: "";
