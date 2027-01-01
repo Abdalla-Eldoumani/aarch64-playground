@@ -1461,11 +1461,13 @@ body:has(> .playground-shell) {
   pointer-events: none;
 }
 /* The sheet's holes and its run take the first press, so that one does not
-   scroll in another way. */
+   scroll in another way, but for the keyboard once that is in it. */
 [data-hands-off] .listing-scroll {
-  overflow: hidden;
   scrollbar-gutter: stable;
   pointer-events: auto;
+}
+[data-hands-off] .listing-scroll:not(:has(:focus-visible)) {
+  overflow: hidden;
 }
 
 ::-webkit-scrollbar {
