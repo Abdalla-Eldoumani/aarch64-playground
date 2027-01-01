@@ -176,10 +176,14 @@ export default (check) => {
     await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
     await where.history(page, TOTAL - 2);
     const next = lineOf(ADD2, "ldp     fp, lr, [sp], 16");
-    await is(() => where.markedLine(page), next, "the line that runs next");
+    const isInSight = async () => (await where.rowsInSight(page)).some(({ line }) => line === next);
+    await holds(isInSight, "the line that runs next, in sight");
     const { width, height } = page.viewportSize();
     await page.setViewportSize({ width, height: Math.round(height * 0.6) });
-    await holds(async () => (await where.rowsInSight(page)).some(({ line }) => line === next), "the same line, in the lower window");
+    // So much lower that the line was under the sheet's new foot.
+    await page.waitForTimeout(600);
+    await holds(isInSight, "the same line, in the lower window");
+    await is(() => where.markedLine(page), next, "the line that runs next");
   });
 
   check("a narrower window keeps each line's newest value beside it, and the step", { open: { source: `${notes(40)}${LOOP}${notes(60)}` } }, async ({ page, where }) => {
