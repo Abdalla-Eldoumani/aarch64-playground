@@ -694,6 +694,8 @@ export function Editor({
         .listing .monaco-editor .line-numbers.error-line-number { color: var(--pencil); font-weight: 700; }
         .listing .monaco-editor .line-numbers.current-line-number { color: var(--hi-ink); font-weight: 700; }
         .listing .monaco-editor .line-numbers.current-line-number::before { border-color: var(--hole-lit); background: none; }
+        /* Monaco gives its field a width only where lines wrap. With none it is no field to what reads the screen. */
+        .listing .monaco-editor .native-edit-context { min-width: 1ch; }
         .monaco-editor .current-line-words { color: var(--hi-ink) !important; }
         /* A chosen word is not echoed on top of itself: two tints on it, and it no longer reads. */
         .view-overlays > div:has(> .selected-text) > .wordHighlightText { background-color: transparent !important; }
