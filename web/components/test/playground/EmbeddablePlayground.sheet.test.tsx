@@ -30,7 +30,7 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
     loadMemoryMap: async () => normalizeMemoryMap(wasm.memoryMap()),
   };
 });
-const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown }));
+const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[] }));
 vi.mock("@/lib/emulator/use-emulator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/emulator/use-emulator")>();
   return { ...real, useEmulator: (start?: boolean) => (seen.hub = real.useEmulator(start)) };
@@ -47,6 +47,7 @@ interface EditorProps {
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: EditorProps) => {
     seen.editor = props;
+    if (seen.lines.at(-1) !== props.currentLine) seen.lines.push(props.currentLine);
     return <div />;
   },
 }));
@@ -174,6 +175,18 @@ describe("the steps of a run", () => {
     await stands(0, STEPS);
     await waitFor(() => expect([editor().currentLine, editor().followCurrentLine]).toEqual([lineOf("main:"), true]));
     expect(hub().stdout).toBe("");
+  });
+
+  it("are walked by the marker to where the run came to, and it does not go there and come back", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as never);
+    await open(TWO, STEPS);
+    seen.lines = [lineOf("main:")];
+    await press("run");
+    await waitFor(() => expect(seen.lines.at(-1)).toBeNull(), { timeout: 3000 });
+    await act(() => new Promise<void>((done) => setTimeout(done, 700)));
+    // Over the program's lines, and off it once: at its end no line runs next.
+    expect(seen.lines.length).toBeGreaterThan(4);
+    expect(seen.lines.indexOf(null)).toBe(seen.lines.length - 1);
   });
 });
 
