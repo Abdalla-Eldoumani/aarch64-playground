@@ -5,7 +5,7 @@ export function Wordmark({ className = "" }: { className?: string }) {
   return (
     <Link
       href="/"
-      className={`inline-flex items-center whitespace-nowrap rounded-[4px] font-book text-wordmark text-ink [@media(pointer:coarse)]:min-h-[44px] ${className}`}
+      className={`-mx-1 inline-flex items-center whitespace-nowrap rounded-[4px] px-1 font-book text-wordmark text-ink focus-visible:-outline-offset-2 [@media(pointer:coarse)]:min-h-[44px] ${className}`}
     >
       AArch64 Playground
       <span className="sr-only"> home</span>
