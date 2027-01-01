@@ -581,6 +581,8 @@ body:has(> .playground-shell) {
     .listing-in {
       --gutter: 44px;
       --letters: 12.8px;
+      /* The number stands where the wedge would. */
+      --wedge: none;
     }
     .listing-gutter {
       font-size: 12px;
@@ -991,16 +993,17 @@ body:has(> .playground-shell) {
   background: var(--sel);
   color: transparent;
 }
-/* A value stands at the end of its row, over the code, on the row's own ground. */
+/* A value stands at the end of its row, over the code, on the row's own ground,
+   which reaches to the edge so that no letter shows beside it. */
 .listing-values {
   z-index: 1;
   pointer-events: none;
 }
 .listing-values > span {
   position: absolute;
-  right: 14px;
+  right: 0;
   height: var(--row);
-  padding-left: 8px;
+  padding: 0 14px 0 12px;
   background: var(--paper);
   color: var(--pen);
   font: 14px/var(--row) var(--font-pen), ui-monospace, Consolas, monospace;
@@ -1049,7 +1052,7 @@ body:has(> .playground-shell) {
   border: 6px solid transparent;
   border-right-width: 0;
   border-left: 8px solid var(--hi-ink);
-  content: "";
+  content: var(--wedge);
 }
 .listing-text + .listing-codes ~ .listing-drawing .listing-glass {
   bottom: 12px;
