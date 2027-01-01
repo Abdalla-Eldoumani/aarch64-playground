@@ -285,7 +285,6 @@ body {
   }
   .segmented > button:hover {
     background: var(--hover);
-    color: var(--ink);
   }
   .segmented > button[aria-pressed="true"] {
     background: var(--btn);
@@ -726,17 +725,18 @@ body:has(> .playground-shell) {
   background: var(--soft);
 }
 
-/* Focus is the pen's, on whatever can take it, with that thing's own corners.
-   One rule for the site, so no part writes a ring of its own; where a box would
-   cut it off, it goes inside with `focus-visible:-outline-offset-2`. In a row
-   it lies over the next one, which would paint over its end; any z-index of a
-   part's own still wins. */
+/* Focus is the pen's, on whatever can take it, with that thing's own corners
+   or, where it has none, small ones. One rule for the site, so no part writes a
+   ring of its own; where a box would cut it off, it goes inside with
+   `focus-visible:-outline-offset-2`. In a row it lies over the next one, which
+   would paint over its end; any z-index of a part's own still wins. */
 :focus-visible {
   outline: 2px solid var(--pen);
   outline-offset: 2px;
 }
 :where(:focus-visible) {
   z-index: 1;
+  border-radius: 4px;
 }
 
 /* Forced colors (Windows High Contrast): a ruling and the marker's fill are
