@@ -170,6 +170,11 @@ describe("the canvas", () => {
     expect(seen.lines.filter(({ alpha }) => alpha < 0.3)).toHaveLength(2);
   });
 
+  it("has the words of the step that is shown in the ring, and not those of the one before", () => {
+    const four = madeRun([3, 4, 5, 6], { labels: ["a", "b", "c", "d"] });
+    expect([1, 2, 3, 4].map((done) => draw(four, { done }).texts.at(-1))).toMatchObject(["a", "b", "c", "d"].map((text) => ({ text, halo: "" })));
+  });
+
   it("rings nothing while the pen is on its way", () => {
     const seen = draw(run, { done: 5, isMoving: true });
     expect(seen.shapes).toEqual([]);
