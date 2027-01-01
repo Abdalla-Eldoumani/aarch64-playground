@@ -435,7 +435,7 @@ sends one after every chunk.
 
 ## The stack frames view
 
-The stack tab's frames, the stack view in lesson and exercise editors, the
+The playground's stack frames, the stack view in lesson and exercise editors, the
 terminal's `bt` and `info frame`, and the frame drawing exercises all read one
 call stack, which the emulator keeps while the program runs. Three parts meet
 in the picture a student sees:
