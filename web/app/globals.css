@@ -1408,6 +1408,14 @@ body:has(> .playground-shell) {
   background: var(--paper);
   content: "";
 }
+/* On the playground its room is kept with nothing to pull, so that the last row
+   stays when a long line comes in sight. */
+.playground-shell .listing-scrollbar[data-across][hidden] {
+  display: block;
+}
+.listing-scrollbar[hidden] > span {
+  display: none;
+}
 .listing-scrollbar > span {
   position: absolute;
   top: calc(var(--at) * (100% - var(--long)));
