@@ -183,7 +183,7 @@ export function ThemeControl({
         {/* The server cannot know the name, so its place is held. A phone has
             the sheet alone, and so has a tablet on its end, whose bar has no
             room for the longest name. */}
-        <span className="hidden min-w-[2.5rem] whitespace-nowrap text-left font-semibold min-[860px]:inline">{hydrated ? sentence(name) : ""}</span>
+        <span className="hidden min-w-8 whitespace-nowrap text-left font-semibold min-[860px]:inline">{hydrated ? sentence(name) : ""}</span>
       </button>
       <ThemeRadios
         id={pickerId}
