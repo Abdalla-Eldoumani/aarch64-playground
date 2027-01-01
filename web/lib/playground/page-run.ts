@@ -237,9 +237,9 @@ export class PageRun {
   }
 
   /** Resolves once it is also known which step of the run that is. */
-  async known(isVoid: IsVoid): Promise<void> {
-    await this.seen(isVoid);
-    await this.until(() => isVoid() || !this.hub?.program || this.isKnown());
+  known(isVoid: IsVoid): Promise<void> {
+    // Both at once: another program can be on its way by the time the steps are known.
+    return this.until(() => isVoid() || (!this.hub?.isAhead() && (!this.hub?.program || this.isKnown())));
   }
 
   /** Resolves once the page shows that a run is on, which refuses the next press,
