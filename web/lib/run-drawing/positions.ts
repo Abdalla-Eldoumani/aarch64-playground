@@ -38,6 +38,10 @@ const EDGE = 18;
 const TAIL = 24;
 const NARROWEST = 3;
 const WIDEST = 34;
+/** A run fits, and is not scrolled, while its steps at their narrowest leave so
+ *  much of the sheet: an edge at both ends, and a hair less, so that a width no
+ *  browser rounds over it. The last values may have no room there. */
+export const LEFT_OVER = 2 * EDGE - 0.01;
 /** A run of a few steps is not spread over the whole sheet. */
 const FEWEST = 16;
 /** Where the newest step stands, of the width, in a drawing that scrolls. */
@@ -76,14 +80,15 @@ export interface Place {
 }
 
 const roomIn = (sheet: number) => sheet - 2 * EDGE - TAIL;
+const fits = (count: number, sheet: number) => (count - 1) * NARROWEST <= sheet - LEFT_OVER;
 
 /** Where the steps go on a sheet this wide while `at` is the newest: over all of
  *  it, and in a run too long for that, scrolled. */
 export function placeOf({ count }: DrawnRun, sheet: number, at: number): Place {
   const room = roomIn(sheet);
   const width = clamp(room / Math.max(count - 1, FEWEST), NARROWEST, WIDEST);
-  const scrolled = clamp(EDGE + Math.max(at, 0) * width - HERE * sheet, 0, Math.max(0, (count - 1) * width - room));
-  return { left: EDGE - scrolled, width };
+  if (fits(count, sheet)) return { left: EDGE, width };
+  return { left: EDGE - clamp(EDGE + Math.max(at, 0) * width - HERE * sheet, 0, (count - 1) * width - room), width };
 }
 
 /** The first step to draw: its value reaches into the sheet, or the line out of it does. */
@@ -207,8 +212,7 @@ export function timelineOf(run: DrawnRun, sheet: number): Timeline {
     return scale([0, first, first + count - 1, last], [ends[0], from, from + wide, ends[1]], total, [from, from + wide]);
   }
   const { left, width } = placeOf(run, sheet, 0);
-  const isLong = (count - 1) * NARROWEST > roomIn(sheet);
-  return scale([0, last], isLong ? ends : [left, left + last * width], total, null);
+  return scale([0, last], fits(count, sheet) ? [left, left + last * width] : ends, total, null);
 }
 
 function scale(steps: number[], places: number[], total: number, part: Timeline["part"]): Timeline {
