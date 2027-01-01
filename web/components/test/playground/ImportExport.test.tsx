@@ -150,7 +150,7 @@ describe("ImportExport export path", () => {
 
     setup("ldr x0, [sp]\n");
     const button = screen.getByRole("button", { name: "copy source to clipboard" });
-    expect(button.textContent).toBe("copy");
+    expect(button.textContent).toBe("Copy");
 
     fireEvent.click(button);
     await act(async () => {
@@ -161,7 +161,7 @@ describe("ImportExport export path", () => {
     // The aria-label is stable, so the same button is found after the flip.
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "copy source to clipboard" }).textContent).toBe(
-        "copied",
+        "Copied",
       ),
     );
   });
