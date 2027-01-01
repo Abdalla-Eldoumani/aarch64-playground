@@ -32,9 +32,9 @@ export function DiagnosticBundle({ build }: DiagnosticBundleProps) {
         onClick={() => setRequest(Promise.resolve().then(build))}
         aria-haspopup="dialog"
         data-walkthrough="diagnostic"
-        className="touch-target text-xs rounded px-2 py-1 bg-[var(--bg-sunken)] hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border)] whitespace-nowrap"
+        className="btn btn-quiet"
       >
-        diagnostic bundle
+        Diagnostic bundle
       </button>
       {/* Portalled to the body, so no masked or clipping ancestor can cut
           the fixed dialog down to its own box. */}
