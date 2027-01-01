@@ -29,13 +29,13 @@ const EmbeddablePlayground = lazy(() =>
 // min-w-0 lets a panel shrink below its longest code line, which then
 // scrolls inside its block instead of pushing the page sideways on a phone.
 const WRONG_PANEL =
-  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] p-3";
+  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,var(--bg-base))] p-3";
 const RIGHT_PANEL =
-  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,transparent)] p-3";
+  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,var(--bg-base))] p-3";
 const LABEL_CLASS =
   "text-label font-semibold text-[var(--text-primary)]";
 const LINK_CLASS =
-  "text-[var(--cyan)] underline decoration-[color-mix(in_srgb,var(--cyan)_45%,transparent)] underline-offset-2 hover:decoration-[var(--cyan)] focus-visible:outline-none focus-visible:[box-shadow:var(--ring)]";
+  "text-[var(--cyan)] underline decoration-[color-mix(in_srgb,var(--cyan)_45%,transparent)] underline-offset-2 hover:decoration-[var(--cyan)]";
 
 export type PitfallVariant = "broken" | "fixed";
 
