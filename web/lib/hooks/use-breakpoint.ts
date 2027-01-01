@@ -80,6 +80,19 @@ export function useMinWidth(width: number): boolean {
   );
 }
 
+/** From here up the next instruction says what each of its fields holds. In a
+ *  lower window the registers need the room. */
+export const FIELD_WORDS_MIN_HEIGHT = 761;
+
+/** Whether the window is this tall, as `useMinWidth` has it for the width. */
+export function useMinHeight(height: number): boolean {
+  return useSyncExternalStore(
+    subscribeResize,
+    () => window.innerHeight >= height,
+    () => true,
+  );
+}
+
 /** A laptop window this short (browser bars take 100 to 130px of a 768 to 900px
  *  screen) has lower rows and tabs, so that the program keeps its lines. */
 export const SHORT_SCREEN_MAX_HEIGHT = 780;
