@@ -341,7 +341,7 @@ export function ConsolePanel({
         {(desk || (reading && coarsePointer)) && (
           <button
             type="button"
-            aria-label="end input"
+            aria-label={coarsePointer ? "end input" : "end input (Ctrl+D)"}
             onClick={endInput}
             disabled={ownedByTerminal}
             className="btn btn-paper whitespace-nowrap"
