@@ -77,7 +77,9 @@ const ROUTES = [
     // 219.84 -> 220.94 kB locally. Raised 5,312 B (2026-12-31) for the sheet: the
     // page's own run, the build that follows the typing, the timeline and the
     // drawing beside the code, less the demo's walk: 220,065 -> 226,301 B locally.
-    limit: 226_355,
+    // Raised 425 B (2027-01-01) for the signs on the run buttons, and the run's
+    // report in a file of its own: 226,301 -> 226,725 B locally.
+    limit: 226_780,
   },
   {
     name: "playground document js (every chunk /playground loads)",
