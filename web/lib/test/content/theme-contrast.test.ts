@@ -123,8 +123,10 @@ for (const { id } of THEMES) {
       const pairs = (["paper", "bar", "desk", "hover"] as const).map(
         (under): Pair => [`ink on the selection over ${under}`, t.ink, over(t.sel, t[under])],
       );
-      // Selected code keeps its inks. The desktop editor lays the selection under
-      // the letters; the touch editor's lies over them, and washes both.
+      // The line that runs next, written in one ink on the marker.
+      pairs.push(["hi-ink on the selection over hi", t["hi-ink"], over(t.sel, t.hi)]);
+      // Selected code keeps its inks, which both editors write over the selection.
+      // A browser that paints a field's selection over what lies on it washes both.
       for (const ink of ["ink", "soft", "print", "code-number", "code-string"] as const) {
         for (const under of ["paper", "bar"] as const) {
           pairs.push([`${ink} on the selection over ${under}`, t[ink], over(t.sel, t[under])]);
