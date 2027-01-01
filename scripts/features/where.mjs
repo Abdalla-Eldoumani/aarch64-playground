@@ -128,6 +128,8 @@ async function fromTop(page, read) {
   };
   const start = await at();
   while ((await at()) > 0 && (await wheel(-box.height)) !== 0);
+  // The rows are drawn a moment after they have moved.
+  await page.locator(".monaco-editor .line-numbers", { hasText: /^1$/ }).first().waitFor({ timeout: 2000 }).catch(() => {});
   while ((await read()) && (await wheel(box.height / 2)) > 0);
   // A wheel's notch is not the same way in every browser, so the way back is measured.
   for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) if ((await wheel(left)) === 0) break;
