@@ -394,8 +394,8 @@ export function Sheet({
     () => (drawn ? (width === 0 ? lastValues(view, drawn) : []) : (atRest?.values ?? [])),
     [drawn, width, view, atRest],
   );
-  // The letters of 14 px are 0.62 of that wide at most, with 16 px round them.
-  const beneath = values.length > 0 ? 16 + Math.ceil(8.7 * Math.max(...values.map(([, label]) => label.length))) : 0;
+  // The letters of 14 px are 0.62 of that wide at most, with 16 px round them and 10 for the caret.
+  const beneath = values.length > 0 ? 26 + Math.ceil(8.7 * Math.max(...values.map(([, label]) => label.length))) : 0;
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
   const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
