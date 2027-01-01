@@ -330,8 +330,8 @@ describe("the look comes from the tokens and the parts", () => {
 
   it("draws focus in one place", () => {
     const css = stylesheet();
-    const marks = [...css.matchAll(/([^{};]*:focus[^{]*)\{([^}]*)\}/g)].filter(([, , body]) => /outline(?!-offset)|box-shadow|border/.test(body));
-    // The rule itself, the system's colour where a system chooses, and the link that shows on focus.
-    expect(marks.map(([, selector]) => selector.trim().split("\n").at(-1)?.trim())).toEqual([".skip-link:focus", ":focus-visible", ":focus-visible"]);
+    const marks = [...css.matchAll(/([^{};]*:focus[^{]*)\{([^}]*)\}/g)].filter(([, , body]) => /outline(?!-offset)|box-shadow|border(?!-radius)/.test(body));
+    // The rule itself, and the system's colour where a system chooses. Corners are no mark.
+    expect(marks.map(([, selector]) => selector.trim().split("\n").at(-1)?.trim())).toEqual([":focus-visible", ":focus-visible"]);
   });
 });
