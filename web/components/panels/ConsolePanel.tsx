@@ -174,12 +174,20 @@ export function ConsolePanel({
   }, []);
 
   // While a desk's window changes its size, the split makes this box higher for
-  // a moment and then lower again, which leaves the output short of its end:
-  // that scroll is not the reader's.
+  // a moment and then lower again, which leaves the output short of its end.
+  // That scroll is not the reader's: it comes just after the window's resize, or
+  // with a box of another size than was last seen.
   const isDesk = desk !== undefined;
   const isResizingRef = useRef(false);
+  const seenSizeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isDesk) return;
+    const box = scrollRef.current;
+    if (!isDesk || !box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      seenSizeRef.current = sizeOf(box);
+      follow();
+    });
+    observer.observe(box);
     let timer = 0;
     const onResize = () => {
       isResizingRef.current = true;
@@ -191,16 +199,18 @@ export function ConsolePanel({
     };
     window.addEventListener("resize", onResize);
     return () => {
+      observer.disconnect();
       window.removeEventListener("resize", onResize);
       window.clearTimeout(timer);
       isResizingRef.current = false;
+      seenSizeRef.current = null;
     };
   }, [isDesk]);
 
   // Still following at or past where following would scroll to.
   const handleScroll = () => {
     const el = scrollRef.current;
-    if (!el || isResizingRef.current) return;
+    if (!el || isResizingRef.current || sizeOf(el) !== (seenSizeRef.current ?? sizeOf(el))) return;
     autoScrollRef.current = el.scrollTop > followTo(el, callRef.current) - 4;
   };
 
@@ -379,6 +389,8 @@ export function ConsolePanel({
     </div>
   );
 }
+
+const sizeOf = (box: HTMLElement) => `${box.clientWidth}x${box.clientHeight}`;
 
 /**
  * Where following the output scrolls the box to: its end, or the top of a
