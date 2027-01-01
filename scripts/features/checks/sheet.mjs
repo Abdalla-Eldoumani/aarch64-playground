@@ -111,6 +111,7 @@ export default (check) => {
     await where.press(page, "reset");
     await is(() => where.steps(page), 0, "the steps");
     await is(() => where.markedLine(page), 64, "main's first line, on the screen");
+    await is(() => where.bandAndWedge(page), { across: true, wedge: true }, "its mark");
   });
 
   check("the home page and a lesson come with their run drawn, and load nothing heavy until it is used", { at: ["wide", "phone"] }, async ({ page, site, where }) => {
