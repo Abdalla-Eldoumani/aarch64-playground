@@ -6,7 +6,9 @@ import { useRef, type PointerEvent, type RefObject } from "react";
 export function showScrolled(bar: HTMLElement | null, at: number, seen: number, all: number) {
   if (!bar) return;
   const rest = all - seen;
-  bar.hidden = rest < 1;
+  // The one across takes its height from the editor, which may be telling of its
+  // size this moment: a browser logs an error where that changes meanwhile.
+  requestAnimationFrame(() => void (bar.hidden = rest < 1));
   bar.style.setProperty("--at", String(Math.min(1, at / Math.max(1, rest))));
   bar.style.setProperty("--seen", String(seen / Math.max(1, all)));
 }
