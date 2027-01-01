@@ -133,6 +133,8 @@ describe.each([290, 306, 390.25, 603, 1_104])("a run about as long as a sheet %d
       const ends = [drawing, timeline].flatMap(({ of }) => [of(">.path", "left"), of(" .end", "transform")]);
       const wanted = isLong ? [width - 42 - (count - 1) * 3, width - 42, 8, width - 8] : [18, line, 18, line];
       expect(ends).toEqual(wanted.map((x) => expect.closeTo(x, 5)));
+      // A browser at 67% has 100cqw up to 0.031px under the sheet's width.
+      expect(laidOut(drawingSvg(run, ROWS), width - 0.031).of(">.path", "left")).toBeCloseTo(ends[0], 1);
     }
   });
 });
@@ -237,6 +239,11 @@ describe("the picture in the HTML", () => {
     expect(html).toContain('>"&lt;b&gt;&amp;"</text>');
     expect(html).toContain(">a&lt;i&gt;</text>");
     expect(html).not.toMatch(/<[bi]>/);
+  });
+
+  it("has a value in its full size where there is only a hair of room for it", () => {
+    const { of } = laidOut(drawingSvg(madeRun([3, 3], { labels: ["7", ""] }), ROWS), 60 + 16 * (9 + 8.06 + 0.004));
+    expect(of(" .values text", "font-size", "--i:0;--cells:1;--gap:1")).toBe(13);
   });
 
   it("has a ring that goes the long way round, and does not quite close", () => {
