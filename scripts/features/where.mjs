@@ -6,7 +6,8 @@ import { named } from "./say.mjs";
 
 const button = (page, name) => page.getByRole("button", named(name));
 const low = (text) => text.trim().toLowerCase();
-const DEBUG_TAB = { disassembly: "disassembly", memory: "memory", stack: "stack", bytes: "stack", console: "console", terminal: "term", watches: "watches", "memory watches": "memwatch", converter: "convert", saves: "saves", checks: "checks" };
+/** A tab beside or under the code, by its words; the console's can say more after them. */
+const debugTab = (page, name) => page.getByRole("tablist", named("debug view")).getByRole("tab", { name: new RegExp(`^${name}(,|$)`, "i") });
 
 // Opening the playground
 
@@ -216,17 +217,18 @@ export async function view(page, name) {
     return page.getByRole("group", named("register values"));
   }
   if (name === "next instruction") return page.getByLabel("next instruction");
-  if (name === "disassembly" && !(await isPhone(page))) return page.getByRole("group", named("disassembly"));
   if (await isPhone(page)) {
     await phoneTab(page, name === "console" ? "console" : "more");
     if (name !== "console") await phoneMore(page, name);
     return page.locator("#phone-panel");
   }
-  await page.getByRole("tab", { name: new RegExp(`^${DEBUG_TAB[name]}\\b`) }).click();
-  if (name === "stack" || name === "bytes") {
-    const choice = button(page, name === "bytes" ? "bytes" : "frames");
-    await choice.click();
-  }
+  const isStack = name === "stack" || name === "bytes";
+  const tab = debugTab(page, isStack ? "stack" : name);
+  // On a desk the stack is in the machine's column; on a tablet the disassembly is under the code.
+  const hasTab = (await tab.count()) > 0;
+  if (hasTab) await tab.click();
+  if (isStack) await button(page, name === "bytes" ? "bytes" : "frames").click();
+  if (!hasTab) return page.getByRole("group", named(isStack ? "stack" : name));
   // A part is fetched the first time it is opened.
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
@@ -294,7 +296,7 @@ export async function stackNotes(page) {
 /** What the program has printed, with nothing the site adds. */
 export async function output(page) {
   if (await isPhone(page)) await phoneTab(page, "console");
-  else await page.getByRole("tab", { name: /^console\b/ }).click();
+  else await debugTab(page, "console").click();
   const box = page.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first();
   return box.evaluate((el) => (el.firstElementChild?.tagName === "SPAN" ? el.firstElementChild.textContent : ""));
 }
@@ -542,7 +544,8 @@ export async function drop(page, name, text) {
 /** Picks a file for the program to open, from the console. */
 export async function uploadFile(page, file) {
   const chooser = page.waitForEvent("filechooser");
-  await (await view(page, "console")).getByText("upload file").click();
+  await view(page, "console");
+  await button(page, "upload file").click();
   await (await chooser).setFiles(file);
 }
 
@@ -582,7 +585,7 @@ export async function laneWidth(page, width) {
 }
 /** The address of the row marked as next in the machine code list. */
 export async function markedCode(page) {
-  return (await page.getByRole("group", named("disassembly")).locator("tr", { hasText: "▶" }).locator("td").nth(1).innerText()).trim();
+  return (await (await view(page, "disassembly")).locator("tr[aria-current=true] td").first().innerText()).trim();
 }
 export async function memoryPlaces(page) {
   await (await view(page, "memory")).getByRole("combobox", named("jump to section")).click();
@@ -605,7 +608,8 @@ export async function slotSize(page, bits) {
 }
 /** "frames" or "bytes": what the stack's part opens on. */
 export async function stackShown(page) {
-  await page.getByRole("tab", { name: /^stack\b/ }).click();
+  const tab = debugTab(page, "stack");
+  if ((await tab.count()) > 0) await tab.click();
   return low(await page.getByRole("group", named("frames or bytes")).getByRole("button", { pressed: true }).innerText());
 }
 /** Presses the name of the stack slot a register points to. */
@@ -703,12 +707,13 @@ export async function shellText(page) {
 
 /** "open" when the console is on screen, "marked" when its name carries a mark, else "none". */
 export async function consoleNews(page) {
-  const tab = page.getByRole("tab", { name: /^console\b/ });
+  const tab = debugTab(page, "console");
   if ((await tab.getAttribute("aria-selected")) === "true") return "open";
-  return (await tab.innerText()).trim() !== "console" || (await tab.locator("span").count()) > 0 ? "marked" : "none";
+  return low(await tab.innerText()) !== "console" ? "marked" : "none";
 }
 export async function clearConsole(page) {
-  await (await view(page, "console")).getByRole("button", named("clear")).click();
+  await view(page, "console");
+  await button(page, "clear").click();
 }
 /** What the page says the last library call did. */
 export async function callNote(page) {
