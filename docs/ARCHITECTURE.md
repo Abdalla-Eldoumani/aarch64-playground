@@ -79,8 +79,10 @@ All paths below are under `web/`.
 | How a program loads, runs, and steps | `lib/emulator/use-emulator.ts`, which `components/playground/EmbeddableCore.tsx` owns |
 | What a step of a recorded run says | `lib/run-words/words.ts` (its header has the rules, and its table names the pattern of each instruction); a pattern's sentence has a case in `lib/test/run-words/instructions.test.ts` |
 | The drawing of a run | `lib/run-drawing/positions.ts` has every place and rule; `canvas.ts` paints from them on the page and `svg.ts` writes the same picture for the server's HTML, and a test holds the two together. `small.ts` is the drawing beside a lesson |
+| The sheet a program stands on, with its run drawn beside it | `components/playground/Sheet.tsx` (see [The sheet](#the-sheet)) |
+| When the program is built while it is typed | `lib/playground/use-live-build.ts` |
 | The full debugger on `/playground` | `components/playground/FullChromeSurface.tsx` and its hooks: `use-workspace-import.ts`, `use-full-chrome-run.ts`, `use-active-file.ts`, `use-debug-panes.tsx` |
-| The editor | `components/playground/Editor.tsx`; Monaco's language, completion, and hover setup is `monaco-setup.ts`; phones use `TouchEditor.tsx` |
+| The editor | `components/playground/Editor.tsx`; Monaco's language, completion, and hover setup is `monaco-setup.ts`; phones use `TouchEditor.tsx`. That one and the text that is only read (`StaticCodeView.tsx`) are both `PlainListing.tsx` |
 | A keyboard shortcut | `app/playground/page.tsx`, the command palette's rows in `lib/playground/palette-commands.ts`, and the help list in `components/playground/ShortcutsHelp.tsx` |
 | The menu and the page list | `lib/content/site.ts` |
 | What works offline | `lib/playground/sw.js` and `scripts/write-precache-list.js` (see [Offline](#offline)) |
@@ -97,10 +99,43 @@ programs load or run reaches every page at once.
 
 The full debugger's panels and dialogs live in `FullChromeSurface.tsx`, which
 `next/dynamic` loads only on `/playground` (`lazy-full-chrome.tsx`). The
-Monaco editor is loaded the same way (`lazy-editor.tsx`). The home page draws its program as static text
-(`StaticCodeView.tsx`), so it downloads no editor code at all. Both lazy parts
+Monaco editor is loaded the same way (`lazy-editor.tsx`), on the home page and
+in a lesson only once the reader touches the program. Both lazy parts
 wait for the web fonts before they appear, so a late font swap cannot shift the
 page after it has drawn.
+
+## The sheet
+
+`Sheet.tsx` draws a program and its run on ruled paper, on every page that has
+the component above. Under the top line (the files, the switch for the machine
+code, the timeline) every layer has 20px rows: the ruling, the marker, the text,
+the machine code, the drawing. One of three texts stands between the layers. A
+plain copy (`StaticCodeView.tsx`) stands there until the editor can be written
+in, so a page shows its program in its first paint. On a wide screen Monaco
+takes its place, and tells the sheet how far it is scrolled in the same turn. On
+a touch screen `TouchEditor.tsx` does, and there the layers lie in the text's own
+scroller, so they cannot come apart from it.
+
+What is drawn is read off `web/lib/playground/page-run.ts`, one `PageRun` for
+each component. It has the recording of the program the machine holds and answers
+which step the page is at. It keeps no step of its own: it reads the step off
+the recording and the machine's count, which are two different numbers (see
+[below](#recording-a-run-and-going-to-a-step)). **step**, **back** and the
+timeline are all `goTo`, which finds the machine's count at a step and has the
+hub `seek` it. **run** is the machine's own run. The pen draws what it did once
+it is over, and the registers and the console show the end at once.
+
+`use-live-build.ts` builds the program 220 ms after the last key. It asks
+`try_build` first, which leaves the machine alone. A text that does not build
+changes nothing but a mark on its line: the drawing fades and stays, and the
+machine keeps the program that is drawn. A text that builds is assembled, given
+the input the last one had, and taken to the step the student was at. The hub
+and the sheet show the old program until the new one stands there.
+
+The home page and the lessons come with their run drawn.
+`web/lib/content/run-pictures.ts` runs the program while the site is built, and
+`svg.ts` writes the drawing into the page at the places the canvas uses. Nothing
+of the emulator or of Monaco loads until the reader touches the program.
 
 The `/learn` and `/practice` index pages receive a short summary row for each
 lesson and exercise (`LessonIndexRow`, `ExerciseIndexRow`), not the whole file,
@@ -108,8 +143,8 @@ so prompts, starters, and answers stay off the index pages.
 
 ## From source to a running program
 
-1. The student presses **assemble**. `use-emulator.ts` calls the backend's
-   `assemble`, which reaches `Emulator::assemble_and_load` in
+1. The student presses **assemble**, or stops typing. `use-emulator.ts` calls the
+   backend's `assemble`, which reaches `Emulator::assemble_and_load` in
    `emulator/src/lib.rs`.
 2. `detect_hosted_mode` picks the path. Source with any directive the parser
    knows, an m4 `define(`, or a `bl` to a library function goes through the
@@ -294,7 +329,7 @@ Nothing a program does depends on the clock or on chance: the clock is
 virtual and the random numbers are seeded. A program given the same input and
 files at the same steps therefore makes the same run again.
 `web/lib/emulator/run-recorder.ts` keeps that log for the program on the page,
-and uses it for two requests that no part of the site asks for yet.
+and uses it for the two requests that the sheet makes.
 
 `record` makes the run again on a machine of its own and returns what every
 step did: its line, the registers and flags before and after, the bytes it
@@ -308,10 +343,10 @@ input yet, a program that takes over the terminal, or a run longer than a
 million steps past the one asked for. The last two leave the run's length
 unknown, and the recording says how far it looked instead.
 
-A recording counts the program's steps. The machine counts its own, more of
-them, since a library call is several: that is the count beside the controls, the
-one a bookmark holds, and the one `seek` takes. `ranAt` and `stepAt` in
-`recording.ts` go from one to the other.
+A recording counts the program's steps, and so does everything the page says of
+them. The machine counts its own, more of them, since a library call is several:
+that is the count a bookmark goes back to, and the one `seek` takes. `ranAt` and
+`stepAt` in `recording.ts` go from one to the other.
 
 `seek` puts the page's machine at any step of the run, back or forward. A
 second machine runs there from the program's start, and the two change places,
@@ -343,10 +378,11 @@ page with the emulator, and both requests run on the page's thread in turns of
 
 `web/lib/run-words/` turns a recording into what a student reads beside it: a
 short sentence and a label for each step (`words.ts`), and the registers in
-groups (`registers.ts`). It is made of plain functions, and no page uses it
-yet. A page makes one `ProgramText` of the program it assembled, one
-`readRun` of each recording, and asks for the words of the steps it shows,
-since a long run has thousands that nobody looks at.
+groups (`registers.ts`). It is made of plain functions, and a page loads them
+with the drawing's, in one file (`web/lib/playground/drawn-program.ts`), once
+its first program is built. It makes one `ProgramText` of the program it
+assembled, one `readRun` of each recording, and asks for the words of the steps
+it shows, since a long run has thousands that nobody looks at.
 
 A recording has only numbers, so `trace.ts` follows an address back to the
 line that made it to call it `nums[1]` or `a_s`. Where that gives no name, the
