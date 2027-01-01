@@ -497,6 +497,11 @@ export async function bandAndWedge(page) {
     return { across: box.left <= left && box.right >= right, wedge: getComputedStyle(band, "::before").display !== "none" };
   });
 }
+/** Turns the wheel over the drawing beside the code. */
+export async function wheelOverRun(page, by) {
+  await page.locator(".listing-glass").hover();
+  await page.mouse.wheel(0, by);
+}
 /** What the timeline of the page, or of a frame, says of the step it is at, whatever part a phone shows. */
 export async function atStep(page) {
   return page.getByRole("slider", { ...named("replay step slider"), includeHidden: true }).getAttribute("aria-valuetext", { timeout: 1500 });
