@@ -1,0 +1,258 @@
+// The sheet on the shipped hub and the node build, with the editor stubbed: how
+// the page counts a run's steps, and what becomes of them while the student types.
+import "@/components/test/playground/helpers/no-motion";
+import { createRequire } from "node:module";
+import path from "node:path";
+import type { ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
+import type { EmulatorState } from "@/lib/emulator/emulator-state";
+
+const nodeRequire = createRequire(import.meta.url);
+const wasm = nodeRequire(path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js")) as typeof import(
+  "@/lib/wasm-node/aarch64_emulator"
+);
+const machines: InstanceType<typeof wasm.Emulator>[] = [];
+
+// The web build of the wasm cannot load under node, so the hub's machine is
+// a node one.
+vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/emulator")>();
+  return {
+    ...real,
+    loadEmulator: async () => {
+      const emu = new wasm.Emulator();
+      machines.push(emu);
+      return new real.EmulatorInstance(emu);
+    },
+    detectHostedMode: async (source: string) => wasm.detectHostedMode(source),
+    loadMemoryMap: async () => normalizeMemoryMap(wasm.memoryMap()),
+  };
+});
+const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown }));
+vi.mock("@/lib/emulator/use-emulator", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/use-emulator")>();
+  return { ...real, useEmulator: (start?: boolean) => (seen.hub = real.useEmulator(start)) };
+});
+const hub = () => seen.hub as EmulatorState;
+
+interface EditorProps {
+  currentLine: number | null;
+  followCurrentLine: boolean;
+  assemblyErrors: { line: number }[];
+  onChange: (value: string, typed?: boolean) => void;
+  onCursorChange: (at: { line: number; col: number }) => void;
+}
+vi.mock("@/components/playground/lazy-editor", () => ({
+  Editor: (props: EditorProps) => {
+    seen.editor = props;
+    return <div />;
+  },
+}));
+const editor = () => seen.editor as EditorProps;
+
+vi.mock("@/components/playground/lazy-full-chrome", async () => ({
+  FullChromeSurface: (await import("@/components/playground/FullChromeSurface")).FullChromeSurface,
+}));
+vi.mock("@/components/panels/RegisterPanel", () => ({ RegisterPanel: () => <div /> }));
+vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => <div /> }));
+vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => <div /> }));
+vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
+  ResizableLayout: ({ editor }: { editor: ReactNode }) => <div>{editor}</div>,
+  PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
+    <div>
+      {first}
+      {second}
+    </div>
+  ),
+}));
+vi.mock("@/lib/playground/vfs-persist", () => ({
+  loadPersistedVfs: vi.fn(async () => null),
+  savePersistedVfs: vi.fn(async () => {}),
+}));
+
+import { EmbeddablePlayground, type EmbeddablePlaygroundHandle } from "@/components/playground/EmbeddablePlayground";
+
+/** Prints 7, then 8. */
+const TWO = `        .data
+fmt:    .string "%d "
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        mov     x29, sp
+        mov     w19, 7
+next:   ldr     x0, =fmt
+        mov     w1, w19
+        bl      printf
+        add     w19, w19, 1
+        cmp     w19, 9
+        b.lt    next
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+/** As many steps as the page counts: three, six for each number, and three. */
+const STEPS = 18;
+/** Prints the number it reads. */
+const ASKS = `        .data
+in:     .string "%d"
+        .bss
+n:      .skip   4
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =in
+        ldr     x1, =n
+        bl      scanf
+        ldr     x0, =in
+        ldr     x1, =n
+        ldr     w1, [x1]
+        bl      printf
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+const lineOf = (text: string) => TWO.split("\n").findIndex((line) => line.includes(text)) + 1;
+
+let page: EmbeddablePlaygroundHandle;
+const slider = () => screen.getByRole<HTMLInputElement>("slider", { name: "replay step slider" });
+const stands = (step: number, of: number) =>
+  waitFor(() => expect([slider().value, slider().max]).toEqual([String(step), String(of)]), { timeout: 3000 });
+const isFaded = () => document.querySelector(".listing-body")!.hasAttribute("data-ahead");
+const type = (text: string) => act(() => editor().onChange(text, true));
+const press = async (name: string) => {
+  fireEvent.click(screen.getAllByRole("button", { name })[0]);
+  await act(() => new Promise<void>((done) => setTimeout(done, 20)));
+};
+const open = async (source: string, of: number) => {
+  render(<EmbeddablePlayground ref={(handle) => void (page = handle!)} chrome="full" startSource={source} startFiles={[]} />);
+  await stands(0, of);
+};
+
+beforeEach(() => {
+  window.localStorage.setItem("aarch64-playground:backend", "main");
+  // A sheet as wide as a screen has: jsdom gives every box the width 0.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 24));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+  for (const emu of machines.splice(0)) emu.free();
+  window.localStorage.clear();
+});
+
+describe("the steps of a run", () => {
+  it("are there with no press, and a library call is one of them", async () => {
+    await open(TWO, STEPS);
+    expect(hub().stepCount).toBe(0);
+    act(() => void fireEvent.change(slider(), { target: { value: "6" } }));
+    await waitFor(() => expect(hub().stdout).toBe("7 "));
+    await stands(6, STEPS);
+    // The machine takes printf's own steps too, and the page shows none of them.
+    expect(hub().stepCount).toBeGreaterThan(6);
+    expect(screen.getByLabelText("6 instructions executed")).toBeTruthy();
+    expect(slider().getAttribute("aria-valuetext")).toMatch(/^step 6 of 18, line 11: /);
+
+    await press("back");
+    await stands(5, STEPS);
+    expect(hub().stdout).toBe("");
+    expect(hub().stepCount).toBe(5);
+  });
+
+  it("go back as far as the start, and the line that runs next is followed there", async () => {
+    await open(TWO, STEPS);
+    // Nobody asked to be taken to main when the page opened.
+    expect(editor().followCurrentLine).toBe(false);
+    await press("run");
+    await stands(STEPS, STEPS);
+    expect(editor().currentLine).toBeNull();
+    await press("reset");
+    await stands(0, STEPS);
+    await waitFor(() => expect([editor().currentLine, editor().followCurrentLine]).toEqual([lineOf("main:"), true]));
+    expect(hub().stdout).toBe("");
+  });
+});
+
+describe("a change of the text", () => {
+  it("is built by itself, and the run stands at the same step of it", async () => {
+    await open(TWO, STEPS);
+    act(() => void fireEvent.change(slider(), { target: { value: "6" } }));
+    await waitFor(() => expect(hub().stdout).toBe("7 "));
+    type(TWO.replace("w19, 7", "w19, 5"));
+    expect(isFaded()).toBe(true);
+    await stands(6, STEPS + 12);
+    expect(hub().stdout).toBe("5 ");
+    expect(isFaded()).toBe(false);
+    // A build that came with the typing scrolls nothing.
+    expect(editor().followCurrentLine).toBe(false);
+  });
+
+  it("leaves a finished run at its end", async () => {
+    await open(TWO, STEPS);
+    await press("run");
+    await stands(STEPS, STEPS);
+    type(TWO.replace("w19, 9", "w19, 8"));
+    await stands(STEPS - 6, STEPS - 6);
+    expect(hub().stdout).toBe("7 ");
+  });
+
+  it("has the input that was given to the run before", async () => {
+    await open(ASKS, 4);
+    act(() => hub().pushStdin("42\n"));
+    await press("run");
+    await waitFor(() => expect(hub().stdout).toBe("42"));
+    const all = Number(slider().max);
+    type(ASKS.replace("        ldp ", "        mov     w0, 0\n        ldp "));
+    await stands(all + 1, all + 1);
+    expect(hub().stdout).toBe("42");
+  });
+});
+
+describe("a text that does not build", () => {
+  const WRONG = TWO.replace("mov     w1, w19", "mov     w1,");
+  const AT = lineOf("mov     w1, w19");
+
+  it("keeps the last drawing, and a step goes on in the program it is of", async () => {
+    await open(TWO, STEPS);
+    const { program } = hub();
+    act(() => editor().onCursorChange({ line: AT, col: 20 }));
+    type(WRONG);
+    await act(() => new Promise<void>((done) => setTimeout(done, 400)));
+    expect(isFaded()).toBe(true);
+    expect(hub().program).toBe(program);
+    // The caret is still on the line, so it may only be half typed.
+    expect(editor().assemblyErrors).toEqual([]);
+
+    await press("step");
+    await stands(1, STEPS);
+    expect(hub().program).toBe(program);
+    expect(editor().assemblyErrors).toMatchObject([{ line: AT }]);
+
+    type(TWO);
+    await waitFor(() => expect(isFaded()).toBe(false));
+    expect(editor().assemblyErrors).toEqual([]);
+    await stands(1, STEPS);
+  });
+
+  it("says so once the caret leaves the line", async () => {
+    await open(TWO, STEPS);
+    act(() => editor().onCursorChange({ line: AT, col: 20 }));
+    type(WRONG);
+    await act(() => new Promise<void>((done) => setTimeout(done, 400)));
+    expect(editor().assemblyErrors).toEqual([]);
+    act(() => editor().onCursorChange({ line: 1, col: 1 }));
+    expect(editor().assemblyErrors).toMatchObject([{ line: AT }]);
+  });
+
+  it("names no line that has other words by now as the one that runs next", async () => {
+    await open(TWO, STEPS);
+    expect(editor().currentLine).toBe(lineOf("main:"));
+    type(`\n${TWO.replace("main:   stp ", "main:   stpp ")}`);
+    expect(editor().currentLine).toBeNull();
+    expect(page.getFiles()).toEqual([]);
+  });
+});
