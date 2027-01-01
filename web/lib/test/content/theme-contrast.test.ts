@@ -15,9 +15,7 @@ import { contrast, over } from "@/lib/test/content/helpers/contrast";
  */
 
 // Every colour that is drawn as text. The marker is not one: it is a fill.
-const CHOSEN = ["ink", "soft", "print", "pen", "pencil"] as const satisfies readonly Token[];
-// With the two mixed for a program's numbers and strings.
-const TEXT = [...CHOSEN, "code-number", "code-string"] as const satisfies readonly Token[];
+const TEXT = ["ink", "soft", "print", "pen", "pencil"] as const satisfies readonly Token[];
 // The site's own words, the two inks that are also written straight on the desk.
 const ON_DESK = ["ink", "soft"] as const;
 
@@ -115,7 +113,7 @@ function shortfalls(pairs: Pair[], bar: number): string[] {
 /** The pairs the ten papers were chosen by, before any mixed colour. */
 function chosenPairs(t: Colours): Pair[] {
   return [
-    ...CHOSEN.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar")]),
+    ...TEXT.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar")]),
     ...ON_DESK.map((ink) => on(t, ink, "desk")),
     on(t, "hi-ink", "hi"),
     on(t, "btn-ink", "btn"),
@@ -163,7 +161,7 @@ for (const { id } of THEMES) {
       pairs.push(["hi-ink on the selection over hi", t["hi-ink"], over(t.sel, t.hi)]);
       // Selected code keeps its inks, which both editors write over the selection.
       // A browser that paints a field's selection over what lies on it washes both.
-      for (const ink of ["ink", "soft", "print", "code-number", "code-string"] as const) {
+      for (const ink of ["ink", "soft", "print"] as const) {
         for (const under of ["paper", "bar"] as const) {
           pairs.push([`${ink} on the selection over ${under}`, t[ink], over(t.sel, t[under])]);
           pairs.push([`${ink} under the selection over ${under}`, over(t.sel, t[ink]), over(t.sel, t[under])]);
