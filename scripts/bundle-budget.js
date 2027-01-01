@@ -79,7 +79,8 @@ const ROUTES = [
     // drawing beside the code, less the demo's walk: 220,065 -> 226,301 B locally.
     // Raised 2,235 B (2027-01-01) for the line of presses that the newest one
     // wins, and what is pressed and typed before the editor is there: 226.30 -> 228.53 kB locally.
-    limit: 228_590,
+    // Raised 60 B (2027-01-01) for the width of the values at the rows' ends: 228.61 kB locally.
+    limit: 228_650,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -115,7 +116,8 @@ const ROUTES = [
     // above: 235.41 -> 236.52 kB locally. Raised 4,733 B (2026-12-31) for the same
     // sheet as above: 235,356 -> 241,317 B locally. Raised 2,240 B (2027-01-01)
     // for the same three things as above: 241.32 -> 243.55 kB locally.
-    limit: 243_610,
+    // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally.
+    limit: 243_670,
   },
 ];
 
