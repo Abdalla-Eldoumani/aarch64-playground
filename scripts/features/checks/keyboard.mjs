@@ -117,6 +117,8 @@ export default (check) => {
   check("the line a program stopped on gives way to the selection, and stays marked", { open: { source: ADD2 } }, async ({ page, where }) => {
     await where.press(page, "assemble");
     await where.press(page, "step");
+    // The line marked before the step stands elsewhere, and the step scrolls.
+    await is(() => where.markedLine(page), ADD2.split("\n").findIndex((text) => text.startsWith("main:")) + 2, "the line after the step");
     const line = page.locator(".current-line-highlight").first();
     const drawn = () => line.evaluate((el) => ((s) => [s.backgroundColor === "rgba(0, 0, 0, 0)" ? "no tint" : "a tint", s.boxShadow === "none" ? "no rule" : "a rule"])(getComputedStyle(el)));
     await is(drawn, ["a tint", "a rule"], "the stopped line");
