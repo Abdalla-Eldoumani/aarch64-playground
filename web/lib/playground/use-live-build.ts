@@ -42,8 +42,11 @@ interface LiveBuildParams {
 }
 
 export interface LiveBuild {
-  /** The files the run is of, where the text has changed since. */
+  /** The files the run that is drawn is of, where the text has changed since. */
   older: Workspace | null;
+  /** The text was tried and does not build, or one before it did not and this
+   *  one is not drawn yet. */
+  isBroken: boolean;
   /** The hub to show: as it was, while a build takes its place, and with the
    *  mark of a text that does not build. */
   shown: EmulatorState;
@@ -113,8 +116,8 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     !emu.isRunning &&
     (program === null ? !isRefused || again !== null : !isOfText && !program.forTool && !isRefused);
 
-  // Shown in place of the hub while a build is on its way.
-  const [held, setHeld] = useState<EmulatorState | null>(null);
+  // Shown in place of the hub while a build is on its way, as broken as it was.
+  const [held, setHeld] = useState<{ hub: EmulatorState; isBroken: boolean } | null>(null);
   const now = { ...params, isDue, isHeld: held !== null, refusal, again, isRefused };
   const latest = useRef(now);
   useLayoutEffect(() => {
@@ -140,7 +143,7 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     const stood = run.hold();
     const standsAt = program ? stood : opensAt();
     const given = program ? inputParts() : [];
-    setHeld(emuRef.current);
+    setHeld({ hub: emuRef.current, isBroken: latest.current.refusal !== null });
     try {
       if (!(await assembleTyped(next.source, next.args, next.workspace))) return;
       const isReplaced = watchMachine();
@@ -212,12 +215,13 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     [run],
   );
 
-  const hub = held ?? emu;
+  const hub = held?.hub ?? emu;
   const shown = useMemo(() => {
     // An alert of a text that has changed since goes, and this one's is the mark.
     const isOld = hub.errorsIn !== null && (isOfText || (said !== null && hub.assemblyErrors[0]?.message !== said.errors[0]?.message));
     if (!said && !isOld) return hub;
     return { ...hub, assemblyErrors: said?.errors ?? [], errorsIn: said?.files ?? null, error: isOld ? null : hub.error };
   }, [hub, said, isOfText]);
-  return { older: isOfText ? null : drawn, shown, act, restart };
+  const older = held ? (held.hub.program?.workspace ?? null) : isOfText ? null : drawn;
+  return { older, isBroken: held ? held.isBroken : refusal !== null, shown, act, restart };
 }
