@@ -156,7 +156,7 @@ describe("ConsolePanel controls and state", () => {
 
   it("invokes clearConsole when the clear button is pressed", () => {
     const { clearConsole } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     expect(clearConsole).toHaveBeenCalledTimes(1);
   });
 
