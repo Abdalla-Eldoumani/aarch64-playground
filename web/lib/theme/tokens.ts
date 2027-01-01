@@ -228,6 +228,23 @@ const MIXES = {
   "code-string": ["ink", 0.1, "print"],
 } as const satisfies Record<string, readonly [keyof Paper, number, keyof Paper]>;
 
+/**
+ * Selected text: how much of the pen lies over the paper. As much as leaves
+ * every ink of a program readable on it, since an editor keeps its colours.
+ */
+const SELECTION: Record<ThemeId, number> = {
+  dark: 0.2,
+  light: 0.14,
+  "high-contrast": 0.28,
+  midnight: 0.24,
+  ember: 0.24,
+  forest: 0.14,
+  dusk: 0.24,
+  paper: 0.22,
+  glacier: 0.24,
+  rose: 0.2,
+};
+
 /** Colours the browser lays over others, so they carry their alpha (#RRGGBBAA). */
 type Laid = "sel" | "rule" | "rule-across";
 export type Token = Exclude<keyof Paper, "ruling" | "rule"> | keyof typeof MIXES | Laid;
@@ -246,15 +263,17 @@ export function mix(over: string, share: number, under: string): string {
     .join("")}`;
 }
 
-function resolve({ ruling, rule, ...paper }: Paper): Record<Token, string> {
+const alpha = (share: number) => Math.floor(share * 255).toString(16).padStart(2, "0");
+
+function resolve(id: ThemeId, { ruling, rule, ...paper }: Paper): Record<Token, string> {
   const mixes = Object.fromEntries(
     Object.entries(MIXES).map(([name, [over, share, under]]) => [name, mix(paper[over], share, paper[under])]),
   ) as Record<keyof typeof MIXES, string>;
   return {
     ...paper,
     ...mixes,
-    // Selected text: 28% of the pen, see-through so marks under it show.
-    sel: `${paper.pen}47`,
+    // See-through, so marks under it show.
+    sel: `${paper.pen}${alpha(SELECTION[id])}`,
     rule: ruling === "bands" ? NONE : (rule ?? paper.line),
     "rule-across": ruling === "grid" ? (rule ?? paper.line) : NONE,
   };
@@ -262,7 +281,7 @@ function resolve({ ruling, rule, ...paper }: Paper): Record<Token, string> {
 
 /** Each theme's colours, the mixed ones worked out. */
 export const THEME_TOKENS = Object.fromEntries(
-  Object.entries(PAPERS).map(([id, paper]) => [id, resolve(paper)]),
+  Object.entries(PAPERS).map(([id, paper]) => [id, resolve(id as ThemeId, paper)]),
 ) as Record<ThemeId, Record<Token, string>>;
 
 /**
