@@ -74,6 +74,17 @@ export default (check) => {
     await is(async () => (await unmarked(page)).wrong.slice(0, 5), [], "the share box");
   });
 
+  // The coloured program lies under the box a phone types in, whose own letters are clear. Left to
+  // the site's colour for what is selected, they came back over the others and blurred them.
+  check("a selected letter on a phone is drawn once", { at: ["phone"], open: { source: ADD2 } }, async ({ page }) => {
+    const box = page.getByRole("textbox", { name: "assembly source" });
+    await box.focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await holds(() => box.evaluate((el) => el.selectionEnd - el.selectionStart > 100), "the program is selected");
+    await is(() => box.evaluate((el) => [getComputedStyle(el), getComputedStyle(el, "::selection")].map((s) => s.color)), ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"], "the box's own letters, at rest and selected");
+    await holds(() => box.evaluate((el) => getComputedStyle(el, "::selection").backgroundColor !== "rgba(0, 0, 0, 0)"), "the selection has a ground");
+  });
+
   check("the keyboard stays in the site's menu until it is closed", { at: ["phone"] }, async ({ page, site, where }) => {
     await page.goto(`${site}/learn`);
     await where.siteMenu(page);
