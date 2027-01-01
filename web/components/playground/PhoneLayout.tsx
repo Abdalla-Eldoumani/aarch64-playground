@@ -48,7 +48,7 @@ export interface PhoneLayoutProps {
 }
 
 const TAB_BUTTON =
-  "relative flex-1 min-w-0 h-11 px-1 font-sans text-[13px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pen";
+  "relative flex-1 min-w-0 h-11 px-1 font-sans text-[13px] font-medium transition-colors focus-visible:-outline-offset-2";
 
 /**
  * Upright and on its side are one element tree placed by the grid, so turning
@@ -154,7 +154,7 @@ export function PhoneLayout({
                 key={m.id}
                 type="button"
                 onClick={() => setMore(m.id)}
-                className="touch-target min-h-[44px] rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-left font-sans text-[14px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+                className="touch-target min-h-[44px] rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-left font-sans text-[14px] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               >
                 {m.label}
               </button>
@@ -191,7 +191,7 @@ export function PhoneLayout({
       <div
         role="tablist"
         aria-label="playground view"
-        className={`${place.tabs} flex border-t border-[var(--border)] bg-[var(--bg-sunken)]`}
+        className={`${place.tabs} flex border-t border-edge bg-desk`}
       >
         {tabs.map((t) => {
           const selected = side === t.id;
@@ -210,8 +210,8 @@ export function PhoneLayout({
               }}
               className={`${TAB_BUTTON} ${
                 selected
-                  ? "text-[var(--cyan)] [box-shadow:inset_0_2px_0_0_var(--cyan)]"
-                  : "text-[var(--text-secondary)]"
+                  ? "font-bold text-ink [box-shadow:inset_0_3px_0_0_var(--ink)]"
+                  : "text-soft"
               }`}
             >
               {t.label}
