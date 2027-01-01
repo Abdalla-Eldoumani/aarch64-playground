@@ -365,6 +365,7 @@ body {
     width: 172px;
   }
   .run-row {
+    flex-wrap: nowrap;
     gap: 6px;
   }
   .run-row .btn {
@@ -497,8 +498,13 @@ body {
       font-size: 13.5px;
     }
   }
-  /* Beside the choice of where a program runs, in the narrowest window with the
-     machine's column at the side. */
+  /* A tablet, beside the choice of where a program runs. */
+  @container (width < 460px) {
+    .run-row {
+      flex-wrap: wrap;
+    }
+  }
+  /* The same choice, in the narrowest window with the machine's column beside it. */
   @media (1181px <= width < 1210px) {
     .run-in .segmented > button {
       padding: 0 8px;
@@ -1507,7 +1513,7 @@ body:has(> .playground-shell) {
 .playground-shell .listing-scrollbar[data-across][hidden]::before {
   display: none;
 }
-.playground-shell .listing-text:has([data-across][hidden]) :is(.overflow-guard, .editor-scrollable) {
+.monaco-editor:is(.playground-shell .listing-text:has([data-across][hidden]) *) :is(.overflow-guard, .editor-scrollable) {
   box-sizing: content-box;
   padding-bottom: 10px;
 }
