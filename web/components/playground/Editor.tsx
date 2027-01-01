@@ -670,13 +670,15 @@ export function Editor({
             linear-gradient(black 0 0) 0 -${HOLE}px / 100% ${HOLE}px no-repeat;
         }
         .listing .monaco-editor .line-numbers { width: 28px !important; color: var(--print); font-size: 12.5px; cursor: pointer; }
-        .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border-radius: 50%; background: var(--desk); box-shadow: inset 0 1px 1.5px var(--shade), 0 0 0 .5px color-mix(in srgb, var(--ink) 30%, transparent); content: ""; }
-        .listing .monaco-editor .margin-view-overlays > div:hover .line-numbers::before { box-shadow: 0 0 0 2.5px var(--pencil); }
+        .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border: 1px solid; border-color: var(--hole-top) var(--hole) var(--hole); border-radius: 50%; background: var(--desk); content: ""; }
+        .listing .monaco-editor .margin-view-overlays > div:hover .line-numbers::before { outline: 2.5px solid var(--pencil); }
         .listing .monaco-editor .line-numbers.current-line-number { color: var(--hi-ink); font-weight: 700; }
-        .listing .monaco-editor .line-numbers.current-line-number::before { background: none; box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--hi-ink) 55%, transparent); }
+        .listing .monaco-editor .line-numbers.current-line-number::before { border-color: var(--hole-lit); background: none; }
         .monaco-editor .current-line-words { color: var(--hi-ink) !important; }
-        .breakpoint-glyph { width: 9px !important; height: 9px !important; margin: 5.5px 0 0 6px; border-radius: 50%; background: var(--pencil); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--pencil); pointer-events: none; }
+        .breakpoint-glyph { width: 13px !important; height: 13px !important; margin: 3.5px 0 0 4px; border: 2px solid var(--paper); border-radius: 50%; background: var(--pencil); background-clip: padding-box; outline: 1.5px solid var(--pencil); pointer-events: none; }
         .error-line-highlight { background: color-mix(in srgb, var(--pencil) 15%, transparent) !important; }
+        /* The selection is a tint too, and on top of this one the words no longer read: the line keeps its mark alone. */
+        .view-overlays > div:has(> .selected-text) > .error-line-highlight { background: none !important; }
         .error-glyph { background: var(--pencil); border-radius: 2px; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
       `}</style>
       {monacoReady && (
