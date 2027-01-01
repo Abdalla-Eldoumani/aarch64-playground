@@ -89,6 +89,9 @@ export type EmbeddablePlaygroundHandle = {
 export type EmbeddablePlaygroundProps = {
   chrome: EmbeddableChrome;
   startSource?: string;
+  /** What the server has in the place of a `startSource` that only this browser
+   *  knows, as a kept answer. Shown until the page's scripts take over. */
+  serverSource?: string;
   /** Extra files a share-link boot carried. Defined (even empty) means
    *  "replace the persisted files strip"; undefined leaves it alone. */
   startFiles?: SourceFile[];

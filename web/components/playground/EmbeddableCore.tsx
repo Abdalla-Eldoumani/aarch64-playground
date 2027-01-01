@@ -70,6 +70,7 @@ const cameFrom = (source: string, { stem, files }: Pick<OpenProgram, "stem" | "f
 
 const NOTHING_SHARED: readonly number[] = [];
 const NO_FILES: SourceFile[] = [];
+const never = () => () => {};
 
 type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
   registerHandle: (handle: EmbeddablePlaygroundHandle | null) => void;
@@ -80,6 +81,7 @@ type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
 export function EmbeddableCore({
   chrome,
   startSource,
+  serverSource,
   startFiles,
   startSaved,
   startArgs,
@@ -840,6 +842,7 @@ export function EmbeddableCore({
     [source, shown.instructions, shown.programLines],
   );
 
+  const written = useSyncExternalStore(never, () => source, () => serverSource ?? source);
   // The sheet goes along with the line that runs next after a step, a stop or a
   // way back to the start: not during a run, not where an assemble leaves the
   // student, and not for a build that came with the typing.
@@ -879,6 +882,10 @@ export function EmbeddableCore({
     // Until the reader touches it, the frame shows its program's finished run.
     // A read that the run stands at takes no focus yet.
     const seen = isPictured && picture ? { ...shown, ...picture.end, blocked: false } : shown;
+    // Where that run ended, in the page's picture or on the machine.
+    const isAtPicture =
+      picture !== undefined &&
+      (isPictured || (source === startSource && stepsDone === picture.steps && seen.stdout === picture.end.stdout));
     // A host that names the file its program writes gets the d and v views
     // too; every other embed keeps the x registers alone.
     const floatFiles =
@@ -938,7 +945,7 @@ export function EmbeddableCore({
             currentLine={seen.currentLine}
             older={live.older?.main}
             isQuiet={seen.isUnsaid}
-            source={source}
+            source={written}
             breakpoints={seen.breakpoints}
             onToggleBreakpoint={toggleBreakpoint}
             assemblyErrors={seen.assemblyErrors}
@@ -1009,7 +1016,7 @@ export function EmbeddableCore({
             stdout={seen.stdout}
             stderr={seen.stderr}
             notes={notes}
-            call={seen.hostedMode && <CallCard {...seen} />}
+            call={(seen.hostedMode || isAtPicture) && <CallCard {...seen} resting={isAtPicture ? picture.lastCall : null} />}
             blocked={seen.blocked}
             isQuiet={seen.isUnsaid}
             exitCode={seen.exitCode}

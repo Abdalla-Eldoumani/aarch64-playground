@@ -282,9 +282,8 @@ export function ExerciseView({
   const embedRef = useRef<EmbeddablePlaygroundHandle>(null);
   const specHeadingId = useId();
 
-  // Read once, on this client component's first render. The checker paints no
-  // program text before the hub engages, so a buffer the server could not see
-  // cannot mismatch the hydrated DOM.
+  // Read once, on this client component's first render. The server cannot see
+  // it, so the page comes with the starter.
   const [startSource] = useState(() => openingSource(exercise.slug, exercise.starter));
   const lastSavedRef = useRef(startSource);
   // What the student typed and no save has taken yet.
@@ -499,6 +498,7 @@ export function ExerciseView({
             ref={embedRef}
             chrome="checker"
             startSource={startSource}
+            serverSource={exercise.starter}
             startArgs={exercise.args}
             startStdin={safeStdin(exercise.stdin)}
             showArgs={Boolean(exercise.args)}
