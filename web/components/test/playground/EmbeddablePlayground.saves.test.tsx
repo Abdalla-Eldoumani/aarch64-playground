@@ -3,6 +3,7 @@
 // listing, the breakpoints, the console and the step count. What was on screen
 // is kept first, and where the editor holds that text already nothing in it
 // moves. On the shipped hub and the node build, with the editor stubbed.
+import "@/components/test/playground/helpers/no-motion";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
