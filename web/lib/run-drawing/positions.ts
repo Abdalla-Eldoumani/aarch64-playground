@@ -162,6 +162,14 @@ export function roomBeside(sheet: number, { left, width }: Place, { i, next }: M
   return Math.min(x + VALUE_LEFT, room - wide);
 }
 
+/** As much of the newest value as fits between the edges. Digits cut off at one,
+ *  with nothing to say so, would be another number. */
+export function newestFits(sheet: number, text: string): string {
+  const cells = Math.floor((sheet - 16) / CELL);
+  const letters = [...text];
+  return letters.length > cells ? `${letters.slice(0, cells - 1).join("")}…` : text;
+}
+
 /** The newest value is always written: how far to the left it goes when it
  *  would run over the edge, which is to the other side of its dot. */
 export function newestMoves(sheet: number, x: number, wide: number): number {
