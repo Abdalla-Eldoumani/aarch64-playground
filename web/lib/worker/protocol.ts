@@ -307,7 +307,7 @@ export interface StateSnapshot {
   callCard?: number[];
   /**
    * `(addr, len)` pairs of memory ranges written since the previous
-   * snapshot. Drives memory-cell diff highlighting in the replay scrubber.
+   * snapshot. Drives memory-cell diff highlighting.
    * Flat array of `[addr, len, addr, len, ...]`.
    */
   dirtyAddrs: number[];
