@@ -564,6 +564,8 @@ export function Editor({
       revealHorizontalRightPadding: right + FADE,
       scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
       scrollBeyondLastLine: false,
+      // In Firefox, Monaco takes no press on the pixel right under the last line.
+      padding: { bottom: 1 },
       automaticLayout: true,
       tabSize: 4,
       wordWrap: "off",
