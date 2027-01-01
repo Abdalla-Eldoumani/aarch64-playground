@@ -567,6 +567,9 @@ body:has(> .playground-shell) {
   --left: var(--gutter);
   --code: calc(100cqw - var(--left));
   --letters: 14px;
+  --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
+  --hole-top: color-mix(in srgb, var(--ink) 50%, var(--desk));
+  --hole-lit: color-mix(in srgb, var(--hi-ink) 55%, transparent);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -580,7 +583,7 @@ body:has(> .playground-shell) {
       --letters: 12.8px;
     }
     .listing-gutter {
-      font-size: 11.5px;
+      font-size: 12px;
     }
     .listing-gutter > span {
       padding-right: 7px;
@@ -666,28 +669,27 @@ body:has(> .playground-shell) {
   width: 10px;
   height: 10px;
   fill: none;
-  stroke: currentColor;
+  stroke: currentcolor;
   stroke-width: 1.5;
+}
+/* The strip would cut an outline that stands outside its controls. */
+.listing-tabs :is(button, input) {
+  outline-offset: -2px;
+}
+.listing-tabs input {
+  align-self: center;
+  width: 130px;
+  min-height: 28px;
+  margin-left: 6px;
+  font-size: 14px;
 }
 /* The box for a new file's name is there for the keyboard, and opens once it
    has the focus: a press on the plus gives it that. */
-.listing-tabs input {
-  align-self: center;
+.listing-tabs input:placeholder-shown:not(:focus) {
   width: 1px;
-  height: 28px;
-  border: 0;
-  background: none;
-  font: 14px/1 var(--font-listing), ui-monospace, Consolas, monospace;
-  opacity: 0;
-}
-.listing-tabs input:is(:focus, :not(:placeholder-shown)) {
-  width: 130px;
-  margin-left: 6px;
-  padding: 0 8px;
-  border: 1.5px solid var(--soft);
-  border-radius: 6px;
-  background: var(--paper);
-  opacity: 1;
+  margin: 0;
+  padding: 0;
+  clip-path: inset(50%);
 }
 .listing-tabs form > button {
   min-width: 34px;
@@ -714,7 +716,15 @@ body:has(> .playground-shell) {
   height: 16px;
   border: 1.5px solid var(--soft);
   border-radius: 9px;
-  background: radial-gradient(circle at 7px 50%, var(--soft) 4.2px, transparent 4.8px);
+  content: "";
+}
+.listing-switch::after {
+  position: absolute;
+  left: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--soft);
   content: "";
 }
 .listing-switch[aria-checked="true"] {
@@ -722,7 +732,11 @@ body:has(> .playground-shell) {
 }
 .listing-switch[aria-checked="true"]::before {
   border-color: var(--ink);
-  background: radial-gradient(circle at 18px 50%, var(--hi-ink) 4.2px, transparent 4.8px), var(--hi);
+  background: var(--hi);
+}
+.listing-switch[aria-checked="true"]::after {
+  left: 23px;
+  background: var(--hi-ink);
 }
 .listing-timeline {
   position: absolute;
@@ -739,8 +753,19 @@ body:has(> .playground-shell) {
   width: 100%;
   height: 100%;
   margin: 0;
-  opacity: 0;
+  background: none;
+  appearance: none;
+  outline-offset: -2px;
   pointer-events: none;
+}
+.listing-range::-webkit-slider-thumb {
+  width: 1px;
+  appearance: none;
+}
+.listing-range::-moz-range-thumb {
+  width: 0;
+  border: 0;
+  background: none;
 }
 .listing-tag,
 .run-timeline > .tag > span {
@@ -748,11 +773,11 @@ body:has(> .playground-shell) {
   top: 1px;
   height: 19px;
   padding: 0 8px;
+  border-bottom: 1px solid var(--hi-edge);
   border-radius: 3px;
   background: var(--hi);
-  box-shadow: 0 1px 2px var(--hi-edge);
   color: var(--hi-ink);
-  font: 600 12.5px/19px var(--font-controls), system-ui, sans-serif;
+  font: 600 12.5px/18px var(--font-controls), system-ui, sans-serif;
   white-space: nowrap;
   transform: translateX(-50%);
 }
@@ -760,10 +785,6 @@ body:has(> .playground-shell) {
 .run-timeline > .tag > span {
   position: static;
   transform: none;
-}
-.listing-range:focus-visible + .listing-tag {
-  outline: 2.5px solid var(--pen);
-  outline-offset: 1px;
 }
 .listing-grip {
   position: absolute;
@@ -815,8 +836,7 @@ body:has(> .playground-shell) {
 }
 /* Unseen and not hidden, so that it can take the focus as it is shown. */
 .listing-text[data-waits] {
-  opacity: 0;
-  pointer-events: none;
+  clip-path: inset(50%);
 }
 .listing-scroll {
   overflow: hidden auto;
@@ -855,14 +875,15 @@ body:has(> .playground-shell) {
   left: 6px;
   width: 9px;
   height: 9px;
+  border: 1px solid;
+  border-color: var(--hole-top) var(--hole) var(--hole);
   border-radius: 50%;
   background: var(--desk);
-  box-shadow: inset 0 1px 1.5px var(--shade), 0 0 0 0.5px color-mix(in srgb, var(--ink) 30%, transparent);
   content: "";
 }
 @media (hover: hover) {
   .listing-gutter > span:hover::before {
-    box-shadow: 0 0 0 2.5px var(--pencil);
+    outline: 2.5px solid var(--pencil);
   }
 }
 .listing-gutter > [data-wrong] {
@@ -873,12 +894,19 @@ body:has(> .playground-shell) {
   font-weight: 700;
 }
 .listing-gutter > [data-lit]::before {
+  border-color: var(--hole-lit);
   background: none;
-  box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--hi-ink) 55%, transparent);
 }
+/* Filled, with the paper's width round it and a ring round that. */
 .listing-gutter > [data-set]::before {
+  top: 3.5px;
+  left: 4px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--paper);
   background: var(--pencil);
-  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--pencil);
+  background-clip: padding-box;
+  outline: 1.5px solid var(--pencil);
 }
 .listing-wrong {
   position: absolute;
@@ -886,11 +914,17 @@ body:has(> .playground-shell) {
   height: var(--row);
   background: color-mix(in srgb, var(--pencil) 15%, transparent);
 }
+/* The selection is a tint too, and on top of this one the words no longer
+   read. The line's number and its word keep their marks. */
+.listing-page[data-selecting] .listing-wrong {
+  background: none;
+}
 .listing-code {
   position: absolute;
   inset: 0 auto 0 var(--left);
   width: var(--code);
   overflow: auto hidden;
+  outline-offset: -2px;
   scrollbar-width: none;
 }
 @container listing (min-width: 560px) {
@@ -918,9 +952,15 @@ body:has(> .playground-shell) {
   transform: scale(0.8);
   transform-origin: 0 0;
 }
+/* Over the field, so that its selection lies under the letters. */
 .listing-source > pre {
+  position: relative;
+  z-index: 1;
   margin: 0;
   font: inherit;
+}
+.listing-source[data-typed] > pre {
+  pointer-events: none;
 }
 .listing-source [data-line] {
   height: var(--high);
@@ -941,15 +981,11 @@ body:has(> .playground-shell) {
   caret-color: var(--ink);
   font: inherit;
   font-variant-ligatures: inherit;
-  letter-spacing: inherit;
   tab-size: inherit;
   white-space: pre;
   overflow: hidden;
   outline: none;
   resize: none;
-}
-.listing-code:focus-visible {
-  box-shadow: inset 0 0 0 2.5px var(--pen);
 }
 .listing-field::selection {
   background: var(--sel);
