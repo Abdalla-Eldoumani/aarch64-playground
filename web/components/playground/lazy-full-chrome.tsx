@@ -16,7 +16,7 @@ export const FullChromeSurface = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex flex-1 min-h-0 items-center justify-center text-[var(--text-secondary)]">
+      <div className="flex flex-1 min-h-0 items-center justify-center text-body text-soft">
         loading emulator...
       </div>
     ),

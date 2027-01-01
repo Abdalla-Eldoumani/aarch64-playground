@@ -1,10 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import type { EmulatorState } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
-import { useBreakpoint, usePhoneShape, useScreenHeight } from "@/lib/hooks/use-breakpoint";
+import {
+  DESK_MIN_WIDTH,
+  WIDE_MIN_WIDTH,
+  useBreakpoint,
+  useMinWidth,
+  usePhoneShape,
+  useScreenHeight,
+} from "@/lib/hooks/use-breakpoint";
 import type { Typed, useRecentPrograms } from "@/lib/playground/auto-save";
 import type { NextProgram, OpenProgram, WithTheirs } from "@/lib/playground/recent-programs";
 import { forgetBackup, programFromBackup } from "@/lib/playground/old-backup";
@@ -30,9 +36,12 @@ import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { Controls } from "@/components/playground/Controls";
 import { DecodeStrip } from "@/components/panels/DecodeStrip";
 import { FirstRunState } from "@/components/playground/FirstRunState";
-import { FullLayout, HostSlot, PASS_THROUGH, useHostNode } from "@/components/playground/FullLayout";
+import { FullLayout } from "@/components/playground/FullLayout";
 import { PlaygroundHeaderBand } from "@/components/playground/PlaygroundHeaderBand";
-import { Toolbar } from "@/components/playground/Toolbar";
+import { ArgsInput } from "@/components/playground/ArgsInput";
+import { ConsoleActions } from "@/components/panels/ConsolePanel";
+import { RunModeControl } from "@/components/playground/RunModeControl";
+import { RunReport } from "@/components/playground/RunReport";
 import { RightTabs, type RightTab } from "@/components/playground/RightTabs";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
 import { BYTES_KEY } from "@/components/playground/StackTab";
@@ -55,6 +64,10 @@ import { useSaves } from "@/components/playground/use-saves";
 
 import { useActiveFile } from "@/components/playground/use-active-file";
 import { useDebugPanes } from "@/components/playground/use-debug-panes";
+
+const NOT_SAVED =
+  "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.";
+
 /**
  * The full-chrome actions the shell defers to. This surface loads lazily, so
  * it publishes them upward on mount and the shell reads them through a ref,
@@ -221,13 +234,17 @@ export function FullChromeSurface({
   const bp = useBreakpoint();
   const phone = usePhoneShape();
   const height = useScreenHeight();
-  // A phone has its own compact chrome; the short layout is for the rest.
-  const short = height === "short" && phone === null;
+  const isDesk = useMinWidth(DESK_MIN_WIDTH) && phone === null;
+  const isWide = useMinWidth(WIDE_MIN_WIDTH);
   // A link that carried checks opens on them. A phone keeps its code view:
   // its layout takes no pane request from before it mounted.
-  const [activeTab, setActiveTab] = useState<RightTab>(() =>
-    fromShare && checks.length > 0 ? "checks" : "memory",
+  const [pickedTab, setActiveTab] = useState<RightTab>(() =>
+    fromShare && checks.length > 0 ? "checks" : isDesk ? "console" : "memory",
   );
+  // The desk shows the stack beside the program and has no tab for it, and a
+  // tablet shows the disassembly so: a window resized across the line between
+  // them goes to the console.
+  const activeTab = pickedTab === (isDesk ? "stack" : "disasm") ? "console" : pickedTab;
   // The view the phone layout has on screen; the desktop tab state above
   // says nothing about a phone.
   const [phonePane, setPhonePane] = useState("code");
@@ -244,12 +261,13 @@ export function FullChromeSurface({
     setActiveTab(pane);
     setPaneRequest({ pane, nonce: Date.now() });
   }, []);
-  // A pressed pointer chip opens the stack tab on its frames.
+  // A pressed pointer chip shows the stack's frames. The desk has the stack on
+  // screen already, and its tab stays in front.
   const pointer = useSlotPointer(
     useCallback(() => {
-      requestPane("stack");
+      if (!isDesk) requestPane("stack");
       setShowBytes(false);
-    }, [requestPane, setShowBytes]),
+    }, [isDesk, requestPane, setShowBytes]),
     emu.isRunning,
   );
   const [shareBanner, setShareBanner] = useState(Boolean(fromShare));
@@ -272,6 +290,7 @@ export function FullChromeSurface({
   // the mode belongs to, and the args box the two-faced examples move.
   const {
     mode: launchMode,
+    stem: exampleStem,
     modeRef: launchModeRef,
     offersControl: offersRunMode,
     changeMode: handleLaunchModeChange,
@@ -279,6 +298,20 @@ export function FullChromeSurface({
     reset: resetLaunch,
   } = useLaunchMode({ args: argsText, setArgs: setArgsText });
   const importTarget = getImportTarget(activeFile);
+  // What the page says about the program stands on the sheet until it is
+  // dismissed. A phone may be showing another view, so there it is a slip.
+  const [note, setNote] = useState<{ words: string; isProblem?: boolean } | null>(null);
+  const notes = useMemo(
+    () =>
+      phone !== null
+        ? toast
+        : {
+            ...toast,
+            show: (words: string) => setNote({ words }),
+            error: (words: string) => setNote({ words, isProblem: true }),
+          },
+    [toast, phone],
+  );
   const {
     noteLoaded,
     loadedFilesRef,
@@ -307,7 +340,7 @@ export function FullChromeSurface({
     fileProgram,
     withTheirs,
     setArgsText,
-    toast,
+    toast: notes,
     onPhone: phone !== null,
     resetLaunch,
     loadProgram,
@@ -325,9 +358,11 @@ export function FullChromeSurface({
     assembledLayout,
     openProgram,
     useCallback(
-      () =>
-        toast.error("The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it."),
-      [toast],
+      (isLost: boolean) => {
+        if (isLost) notes.error(NOT_SAVED);
+        else setNote((at) => (at?.words === NOT_SAVED ? null : at));
+      },
+      [notes],
     ),
   );
   // What programs write is kept for the next run.
@@ -597,49 +632,61 @@ export function FullChromeSurface({
   const helper = extraFiles[activeFile]?.name;
   const older = live.older && (isMain ? live.older.main : (live.older.extras.find(({ name }) => name === helper)?.body ?? ""));
   const editorBlock = (
-    <div className="h-full" data-walkthrough="editor">
-      <Sheet
-        run={run}
-        files={fileTabs}
-        rowOf={rowOf}
-        codes={codes}
-        keepsCodes
-        currentLine={activeCurrentLine}
-        older={older}
-        isQuiet={emu.isUnsaid}
-        source={editorValue}
-        breakpoints={activeBreakpoints}
-        onToggleBreakpoint={toggleBreakpointInActive}
-        assemblyErrors={activeErrors}
-        followCurrentLine={isFollowing}
-      >
-        {(sheet) => (
-          <Editor
-            sheet={sheet}
-            value={editorValue}
-            path={isMain ? "main" : `${delivery}/${pathOf(extraFiles[activeFile]?.name ?? "")}`}
-            onChange={onEditorChange}
-            onDropFile={handleDrop}
-            currentLine={sheet.lit}
-            currentLineInCall={emu.externalCall != null}
-            breakpoints={activeBreakpoints}
-            onToggleBreakpoint={toggleBreakpointInActive}
-            assemblyErrors={activeErrors}
-            lintWarnings={activeLint}
-            semicolons={activeSemicolons}
-            onCursorChange={isMain ? setCursor : undefined}
-            focusRequest={errorFocus}
-            followCurrentLine={isFollowing}
-            onRunShortcut={() => void assembleAndRun()}
-            onFormat={() => {
-              if (!isMain) return;
-              const next = formatAsm(source);
-              setSource(next, true);
-              toast.show("source formatted");
-            }}
-          />
+    <div className="flex h-full flex-col" data-walkthrough="editor">
+      <div role="status" className="flex-none">
+        {(note !== null || shareBanner) && (
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-paper py-1 pl-[22px] pr-2.5 text-button text-ink">
+            <span className={note?.isProblem ? "text-pencil" : ""}>{note?.words ?? "loaded a shared program from the URL"}</span>
+            <button type="button" onClick={() => (note ? setNote(null) : setShareBanner(false))} className="tab">
+              Dismiss
+            </button>
+          </div>
         )}
-      </Sheet>
+      </div>
+      <div className="min-h-0 flex-1">
+        <Sheet
+          run={run}
+          files={fileTabs}
+          rowOf={rowOf}
+          codes={codes}
+          keepsCodes
+          currentLine={activeCurrentLine}
+          older={older}
+          isQuiet={emu.isUnsaid}
+          source={editorValue}
+          breakpoints={activeBreakpoints}
+          onToggleBreakpoint={toggleBreakpointInActive}
+          assemblyErrors={activeErrors}
+          followCurrentLine={isFollowing}
+        >
+          {(sheet) => (
+            <Editor
+              sheet={sheet}
+              value={editorValue}
+              path={isMain ? "main" : `${delivery}/${pathOf(extraFiles[activeFile]?.name ?? "")}`}
+              onChange={onEditorChange}
+              onDropFile={handleDrop}
+              currentLine={sheet.lit}
+              currentLineInCall={emu.externalCall != null}
+              breakpoints={activeBreakpoints}
+              onToggleBreakpoint={toggleBreakpointInActive}
+              assemblyErrors={activeErrors}
+              lintWarnings={activeLint}
+              semicolons={activeSemicolons}
+              onCursorChange={isMain ? setCursor : undefined}
+              focusRequest={errorFocus}
+              followCurrentLine={isFollowing}
+              onRunShortcut={() => void assembleAndRun()}
+              onFormat={() => {
+                if (!isMain) return;
+                const next = formatAsm(source);
+                setSource(next, true);
+                toast.show("source formatted");
+              }}
+            />
+          )}
+        </Sheet>
+      </div>
     </div>
   );
 
@@ -647,7 +694,7 @@ export function FullChromeSurface({
   const disasmBlock =
     emu.instructions.length === 0 ? (
       // Cold load / nothing assembled: FirstRunState replaces
-      // InstructionView's bare "no program assembled" line with a
+      // InstructionView's bare line with a
       // what-this-is / what-to-press lead.
       <div className="h-full overflow-auto">
         <FirstRunState onAssemble={assembleWithHistory} />
@@ -687,10 +734,10 @@ export function FullChromeSurface({
               : null
           }
           sessionStarted={emu.programLoaded}
-          // A short window drops the field meanings (the line under the
-          // fields names the registers instead), so the list below keeps
-          // about nine rows mid-run.
-          compact={short}
+          // The desk's column and a short window drop the field meanings (the
+          // line under the fields names the registers instead), so the list
+          // below keeps its rows mid-run.
+          compact={isDesk || (height === "short" && phone === null)}
         />
         {/* A short pane (a phone on its side, a pane dragged to its floor, an
             iPad's tall touch strip) squeezed the list to nothing under the
@@ -752,6 +799,7 @@ export function FullChromeSurface({
     pinAssembledLayout,
     saves,
     toast,
+    desk: isDesk ? (isWide ? "wide" : "narrow") : undefined,
   });
 
   // Output or a note that lands while another tab is up (a run's printf behind
@@ -787,6 +835,10 @@ export function FullChromeSurface({
       consoleBlocked={emu.blocked}
       consoleUnread={consoleUnread}
       panes={panes}
+      disassembly={isDesk ? disasmBlock : undefined}
+      actions={
+        isDesk && isWide && <ConsoleActions uploadVfsFile={stageVfsFile} clearConsole={clearConsoleAll} />
+      }
     />
   );
 
@@ -813,27 +865,60 @@ export function FullChromeSurface({
     });
   };
 
-  // The tools' actions, shared by the header band and, in a short window,
-  // the run row that carries the tools instead.
-  const openShare = () => onOpenShareDialog?.();
-  const openTutorials = () => setTutorialOpen(true);
-  const openCommandPalette = () => onOpenCommandPalette?.();
-  const openShortcuts = () => onOpenShortcutsHelp?.();
-  // One toolbar for both homes, so crossing the short line moves it without a
-  // remount and a focused button keeps the focus. The phone menu has its own.
-  const toolsHost = useHostNode(PASS_THROUGH);
+  const runSetup = (
+    <>
+      {offersRunMode && (
+        <RunModeControl
+          mode={launchMode}
+          onChange={handleLaunchModeChange}
+          // A live session owns the pane; flipping the mode under it
+          // would move the console's ownership badge mid-run.
+          disabled={foregroundLive}
+        />
+      )}
+      <ArgsInput source={source} value={argsText} onChange={setArgsText} />
+    </>
+  );
   const tools = (
-    <Toolbar
-      className={short ? "sm:ml-auto" : "ml-auto"}
-      onShare={openShare}
-      onTutorials={openTutorials}
+    <PlaygroundHeaderBand
+      compact={phone !== null}
+      onLoadProgram={loadProgramWithConfirm}
+      example={exampleStem}
+      source={source}
+      files={extraFiles}
+      importTarget={importTarget}
+      onImport={handleImport}
+      onImportMany={handleImportMany}
+      recent={{
+        entries: recent.entries,
+        open: openRecent,
+        clear: () => {
+          recent.clear();
+          forgetBackup();
+        },
+      }}
+      runSetup={runSetup}
+      onShare={() => onOpenShareDialog?.()}
+      onTutorials={() => setTutorialOpen(true)}
       buildDiagnostic={buildDiagnostic}
-      onOpenCommandPalette={openCommandPalette}
-      onOpenShortcuts={openShortcuts}
+      onOpenCommandPalette={() => onOpenCommandPalette?.()}
+      onOpenShortcuts={() => onOpenShortcutsHelp?.()}
+      onWalkthrough={openWalkthrough}
     />
   );
-  const placedTools = toolsHost ? <HostSlot host={toolsHost} className={PASS_THROUGH} /> : tools;
-
+  const report = (
+    <RunReport
+      stepCount={stepsDone ?? 0}
+      isRunning={emu.isRunning}
+      isHalted={emu.isHalted}
+      blocked={emu.blocked}
+      error={controlsError}
+      errorCard={emu.errorCard}
+      stopReason={emu.stopReason}
+      assembleSaid={emu.assembleSaid}
+      compact={phone !== null}
+    />
+  );
   const controls = (
     <Controls
       onAssemble={assembleWithHistory}
@@ -841,8 +926,6 @@ export function FullChromeSurface({
       onStepBack={() => live.act(() => run.step(-1))}
       canStepBack={canStepBack}
       onRunUntil={onRunUntil}
-      stopReason={emu.stopReason}
-      assembleSaid={emu.assembleSaid}
       onRun={handleRun}
       onPause={emu.pause}
       onReset={restart}
@@ -851,83 +934,35 @@ export function FullChromeSurface({
       isHalted={emu.isHalted}
       programLoaded={emu.programLoaded}
       blocked={emu.blocked}
-      error={controlsError}
-      errorCard={emu.errorCard}
-      stepCount={stepsDone ?? 0}
       compact={phone !== null}
-      short={short}
-      trailing={short ? placedTools : undefined}
-    />
+      beside={runSetup}
+    >
+      {!isDesk && report}
+    </Controls>
   );
 
   return (
     <>
-      {/* Ahead of the header band, so the first-visit offer is the first
+      {/* Ahead of the tools, so the first-visit offer is the first
           stop a Tab from the top reaches. */}
       <InterfaceWalkthrough openRequest={walkthroughRequest} />
-      <PlaygroundHeaderBand
-        compact={phone !== null}
-        short={short}
-        onLoadProgram={loadProgramWithConfirm}
-        source={source}
-        files={extraFiles}
-        importTarget={importTarget}
-        onImport={handleImport}
-        onImportMany={handleImportMany}
-        recent={{
-          entries: recent.entries,
-          open: openRecent,
-          clear: () => {
-            recent.clear();
-            forgetBackup();
-          },
-        }}
-        args={argsText}
-        onArgsChange={setArgsText}
-        runMode={
-          offersRunMode
-            ? {
-                mode: launchMode,
-                onChange: handleLaunchModeChange,
-                disabled: foregroundLive,
-              }
-            : null
-        }
-        tools={placedTools}
-        onShare={openShare}
-        onTutorials={openTutorials}
-        buildDiagnostic={buildDiagnostic}
-        onOpenCommandPalette={openCommandPalette}
-        onOpenShortcuts={openShortcuts}
-        onWalkthrough={openWalkthrough}
-      />
-
-      {shareBanner && (
-        <div
-          role="status"
-          className="px-4 py-1 text-[12px] text-[var(--cyan)] border-b border-[var(--border)] bg-[var(--bg-sunken)] flex items-center justify-between"
-        >
-          <span>loaded a shared program from the URL</span>
-          <button
-            type="button"
-            onClick={() => setShareBanner(false)}
-            className="touch-target text-[var(--text-secondary)] hover:text-[var(--text-primary)] text-[12px] px-1"
-          >
-            dismiss
-          </button>
-        </div>
-      )}
 
       <PointerContext.Provider value={pointer}>
         <FullLayout
           breakpoint={bp}
           phone={phone}
+          isDesk={isDesk}
+          isWide={isWide}
           height={height}
+          tools={tools}
+          controls={controls}
+          report={report}
           editor={editorBlock}
           disassembly={disasmBlock}
           registers={regsBlock}
           rightTabs={rightTabs}
           framesOpen={activeTab === "stack" && !showBytes}
+          isScreenTaken={activeTab === "term" && emu.wantsTerminal}
           panes={panes}
           consoleBlocked={emu.blocked}
           consoleUnread={consoleUnread}
@@ -946,10 +981,8 @@ export function FullChromeSurface({
             sp: emu.sp,
             changedRegs: emu.changedRegs,
           }}
-          controls={controls}
         />
       </PointerContext.Provider>
-      {phone === null && toolsHost && createPortal(tools, toolsHost)}
 
       <TutorialRunner
         open={tutorialOpen}

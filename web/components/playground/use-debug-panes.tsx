@@ -61,6 +61,7 @@ export function useDebugPanes({
   pinAssembledLayout,
   saves,
   toast,
+  desk,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
@@ -94,6 +95,8 @@ export function useDebugPanes({
   loadedRef: ReturnType<typeof useFullChromeRun>["loadedRef"];
   saves: ReturnType<typeof useSaves>;
   toast: ReturnType<typeof useToast>;
+  /** The desk, and how wide, where the tabs lie under the program. */
+  desk?: "wide" | "narrow";
 }): DebugPanes {
   const memoryBlock = (
     <ErrorBoundary label="memory">
@@ -102,6 +105,11 @@ export function useDebugPanes({
         dirtyAddrs={emu.dirtyAddrs}
         regions={emu.memoryRegions}
         sp={emu.sp}
+        names={{
+          source: [source, ...extraFiles.map((file) => file.body)].join("\n"),
+          resolveLabel: emu.resolveLabel,
+          program: emu.instructions,
+        }}
       />
     </ErrorBoundary>
   );
@@ -149,7 +157,7 @@ export function useDebugPanes({
         notes={notKept ? [...emu.notes, notKept] : emu.notes}
         // A terminal session's calls happen in the terminal pane, which this
         // console's card would describe from the wrong place.
-        call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} />}
+        call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} isBeside={desk === "wide"} />}
         blocked={emu.blocked}
         ownedByTerminal={ownedByTerminal}
         terminalOwnedFrom={terminalOwnedFrom}
@@ -161,6 +169,7 @@ export function useDebugPanes({
         closeStdin={emu.closeStdin}
         uploadVfsFile={stageVfsFile}
         clearConsole={clearConsoleAll}
+        desk={desk}
       />
     </ErrorBoundary>
   );

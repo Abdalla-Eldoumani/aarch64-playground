@@ -18,19 +18,10 @@ const ITEM = "btn btn-paper min-h-[44px] rounded-[7px] px-3.5 text-body font-sem
 
 /**
  * The phone menu, one sheet under the bar, hidden at md and up where the wide
- * bar shows the routes inline. `everywhere` keeps it at every width, for the
- * short-window playground band that stands in for the site bar; there it is a
- * sheet down the right side. `stars` comes from SiteNav,
- * which has it only on server-rendered mounts; without it the source row
- * shows no count.
+ * bar shows the routes inline. `stars` comes from SiteNav, which has it only on
+ * server-rendered mounts; without it the source row shows no count.
  */
-export function MobileNavDrawer({
-  stars = null,
-  everywhere = false,
-}: {
-  stars?: number | null;
-  everywhere?: boolean;
-}) {
+export function MobileNavDrawer({ stars = null }: { stars?: number | null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -67,7 +58,7 @@ export function MobileNavDrawer({
   useFocusTrap(open, panelRef, dismiss);
 
   return (
-    <div className={everywhere ? undefined : "md:hidden"}>
+    <div className="md:hidden">
       <button
         ref={toggleRef}
         type="button"
@@ -97,13 +88,13 @@ export function MobileNavDrawer({
             role="dialog"
             aria-modal="true"
             aria-label="site navigation"
-            className="fixed inset-0 z-[70] flex flex-col overflow-y-auto overscroll-contain bg-paper pb-[calc(2.5rem+var(--safe-bottom))] md:left-auto md:w-[26rem]"
+            className="fixed inset-0 z-[70] flex flex-col overflow-y-auto overscroll-contain bg-paper pb-[calc(2.5rem+var(--safe-bottom))]"
           >
             {/* The sheet covers the bar, so its first row is the bar again and
                 its close button takes the toggle's spot: a second tap there
                 closes. */}
             <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between bg-desk pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] pt-[var(--safe-top)]">
-              <span aria-hidden="true" className="flex h-[50px] items-center font-book text-wordmark md:invisible">
+              <span aria-hidden="true" className="flex h-[50px] items-center font-book text-wordmark">
                 {SITE_NAME}
               </span>
               <button

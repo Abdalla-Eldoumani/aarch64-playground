@@ -8,8 +8,6 @@ import { useSyncExternalStore } from "react";
  */
 export type Breakpoint = "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
 
-const ORDER: Breakpoint[] = ["xs", "sm", "md", "lg", "xl", "2xl"];
-
 function classify(width: number): Breakpoint {
   if (width >= 1536) return "2xl";
   if (width >= 1280) return "xl";
@@ -39,10 +37,6 @@ export function useBreakpoint(): Breakpoint {
   );
 }
 
-export function isAtLeast(bp: Breakpoint, min: Breakpoint): boolean {
-  return ORDER.indexOf(bp) >= ORDER.indexOf(min);
-}
-
 /** How a phone is held, or null when the screen is big enough for the
  *  tablet split and up. */
 export type PhoneShape = "portrait" | "landscape" | null;
@@ -69,13 +63,26 @@ export function usePhoneShape(): PhoneShape {
   );
 }
 
-/**
- * A laptop window this short (browser bars take 100 to 130px of a 768 to
- * 900px screen) left the editor about 15 lines under the site bar, the
- * header band and the run row, so the playground merges that chrome. The
- * same bound is `(max-height: 760px)` in globals.css.
- */
-export const SHORT_SCREEN_MAX_HEIGHT = 760;
+/** From here up the playground is a desk: the sheet, its tabs under it, and the
+ *  machine at the right. Below it a tablet has two halves. */
+export const DESK_MIN_WIDTH = 861;
+/** From here up the machine's column is wider and stands beside the two rows of
+ *  tools, which run the whole width below it. */
+export const WIDE_MIN_WIDTH = 1181;
+
+/** Whether the window is this wide, tracking resizes; true on the server and in
+ *  a hydrating render, like useBreakpoint's `lg`. */
+export function useMinWidth(width: number): boolean {
+  return useSyncExternalStore(
+    subscribeResize,
+    () => window.innerWidth >= width,
+    () => true,
+  );
+}
+
+/** A laptop window this short (browser bars take 100 to 130px of a 768 to 900px
+ *  screen) has lower rows and tabs, so that the program keeps its lines. */
+export const SHORT_SCREEN_MAX_HEIGHT = 780;
 /** From this height the register list ends well above its pane's floor, so
  *  the panes below it get the larger share. */
 export const TALL_SCREEN_MIN_HEIGHT = 1200;

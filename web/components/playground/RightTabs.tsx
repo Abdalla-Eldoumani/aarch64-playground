@@ -3,17 +3,18 @@
 import type { ReactNode } from "react";
 import { useState } from "react";
 
-/** The right-hand tab strip's panes, in the order the strip renders them. */
+/** The panes that take turns beside or under the code. */
 export type RightTab =
-  | "memory"
-  | "stack"
   | "console"
   | "term"
+  | "memory"
+  | "stack"
   | "watches"
-  | "convert"
   | "memwatch"
+  | "convert"
   | "saves"
-  | "checks";
+  | "checks"
+  | "disasm";
 
 /**
  * Rendered nodes, not hub fields: the shell owns the one `useEmulator()` hub,
@@ -31,6 +32,21 @@ export interface DebugPanes {
   checks: ReactNode;
 }
 
+// In the order the strip shows them, with the pane each one brings forward. The
+// first two fill their panel and scroll inside it.
+const TABS: readonly { id: RightTab; words: string; pane?: keyof DebugPanes | "disassembly" }[] = [
+  { id: "console", words: "Console" },
+  { id: "term", words: "Terminal" },
+  { id: "memory", words: "Memory", pane: "memory" },
+  { id: "stack", words: "Stack", pane: "stack" },
+  { id: "watches", words: "Watches", pane: "watches" },
+  { id: "memwatch", words: "Memory watches", pane: "memwatch" },
+  { id: "convert", words: "Converter", pane: "converter" },
+  { id: "saves", words: "Saves", pane: "saves" },
+  { id: "checks", words: "Checks", pane: "checks" },
+  { id: "disasm", words: "Disassembly", pane: "disassembly" },
+];
+
 export interface RightTabsProps {
   activeTab: RightTab;
   onSelectTab: (tab: RightTab) => void;
@@ -39,19 +55,12 @@ export interface RightTabsProps {
   /** Marks the console tab when output arrived while another tab was up. */
   consoleUnread?: boolean;
   panes: DebugPanes;
+  /** The disassembly, where it has a tab. There the stack has a place of its
+   *  own in the machine's column, and no tab. */
+  disassembly?: ReactNode;
+  /** At the right of the tabs, whichever is in front. */
+  actions?: ReactNode;
 }
-
-const TABS: readonly RightTab[] = [
-  "memory",
-  "stack",
-  "console",
-  "term",
-  "watches",
-  "convert",
-  "memwatch",
-  "saves",
-  "checks",
-];
 
 /**
  * The shell owns the selected tab so a command-palette action can bring a
@@ -63,7 +72,11 @@ export function RightTabs({
   consoleBlocked,
   consoleUnread = false,
   panes,
+  disassembly,
+  actions,
 }: RightTabsProps) {
+  const tabs = TABS.filter((tab) => tab.id !== (disassembly === undefined ? "disasm" : "stack"));
+  const pane = tabs.find((tab) => tab.id === activeTab)?.pane;
   // The terminal mounts lazily on first use and then stays mounted (it hides
   // with CSS in the panel below): a live session must survive tab switches.
   // A latch adjusted during render, not in an effect: the flip only ever
@@ -73,90 +86,66 @@ export function RightTabs({
   if (activeTab === "term" && !termOpened) setTermOpened(true);
 
   return (
-    <div className="h-full flex flex-col">
-      <div
-        className="flex flex-wrap border-b border-line bg-paper p-0.5 [container-type:inline-size]"
-        role="tablist"
-        aria-label="debug view"
-      >
-        {TABS.map((tab) => {
-          const selected = activeTab === tab;
-          // The dot is drawn for sight; the same fact rides in the tab's
-          // name for a screen reader, since a colored dot alone says nothing.
-          const dotReason =
-            tab !== "console" || selected
-              ? null
-              : consoleBlocked
-                ? "waiting for input"
-                : consoleUnread
-                  ? "new output"
-                  : null;
-          const showDot = dotReason !== null;
-          return (
-            <button
-              key={tab}
-              id={`right-tab-${tab}`}
-              role="tab"
-              aria-selected={selected}
-              aria-controls={`right-panel-${tab}`}
-              // The nine labels take 460px. Closer together they keep to one
-              // row in a 1280px window (a 573px strip); narrower they wrap.
-              className="tab relative focus-visible:-outline-offset-2 [@container(width<=40rem)]:px-1.5"
-              onClick={() => onSelectTab(tab)}
-            >
-              {tab}
-              {showDot && (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-pen"
-                  />
-                  <span className="sr-only">, {dotReason}</span>
-                </>
-              )}
-            </button>
-          );
-        })}
+    <div className="flex h-full flex-col">
+      {/* Nine names lie closer together where the row is short. */}
+      <div className="flex flex-none items-start gap-1 pl-3 pr-2.5 pt-1.5 [container-type:inline-size]">
+        <div
+          className="flex min-w-0 flex-1 flex-wrap gap-px [@container(width<880px)]:[&>.tab]:px-1"
+          role="tablist"
+          aria-label="debug view"
+        >
+          {tabs.map(({ id, words }) => {
+            const selected = activeTab === id;
+            // The dot is drawn for sight; the same fact rides in the tab's
+            // name for a screen reader, since a colored dot alone says nothing.
+            const dotReason =
+              id !== "console" || selected
+                ? null
+                : consoleBlocked
+                  ? "waiting for input"
+                  : consoleUnread
+                    ? "new output"
+                    : null;
+            return (
+              <button
+                key={id}
+                id={`right-tab-${id}`}
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`right-panel-${id}`}
+                className="tab relative focus-visible:-outline-offset-2"
+                onClick={() => onSelectTab(id)}
+              >
+                {words}
+                {dotReason && (
+                  <>
+                    <span aria-hidden="true" className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-pen" />
+                    <span className="sr-only">, {dotReason}</span>
+                  </>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {actions}
       </div>
       <div
-        className="flex-1 min-h-0 overflow-hidden"
+        className="min-h-0 flex-1 overflow-hidden"
         role="tabpanel"
         id={`right-panel-${activeTab}`}
         aria-labelledby={`right-tab-${activeTab}`}
       >
-        {activeTab === "memory" && (
-          <div className="h-full overflow-auto">{panes.memory}</div>
-        )}
-        {activeTab === "stack" && (
-          <div className="h-full overflow-auto">{panes.stack}</div>
-        )}
-        {activeTab === "console" && (
-          <div className="h-full flex flex-col">{panes.console}</div>
-        )}
+        {activeTab === "console" && <div className="flex h-full flex-col">{panes.console}</div>}
         {/* The terminal stays MOUNTED once opened and hides with CSS.
             Unmounting it disposed xterm and dropped the io registration, so
             switching to another tab mid-session killed a running program's
             screen and its input, so the student had to re-run it. `hidden`
             keeps the DOM node (and the session) alive. */}
-        {termOpened && (
-          <div className={activeTab === "term" ? "h-full" : "hidden"}>
-            {panes.terminal}
+        {termOpened && <div className={activeTab === "term" ? "h-full" : "hidden"}>{panes.terminal}</div>}
+        {pane && (
+          <div key={activeTab} className="h-full overflow-auto">
+            {pane === "disassembly" ? disassembly : panes[pane]}
           </div>
-        )}
-        {activeTab === "watches" && (
-          <div className="h-full overflow-auto">{panes.watches}</div>
-        )}
-        {activeTab === "convert" && (
-          <div className="h-full overflow-auto">{panes.converter}</div>
-        )}
-        {activeTab === "memwatch" && (
-          <div className="h-full overflow-auto">{panes.memwatch}</div>
-        )}
-        {activeTab === "saves" && (
-          <div className="h-full overflow-auto">{panes.saves}</div>
-        )}
-        {activeTab === "checks" && (
-          <div className="h-full overflow-auto">{panes.checks}</div>
         )}
       </div>
     </div>

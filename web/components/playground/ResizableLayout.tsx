@@ -6,6 +6,7 @@ import {
   Panel,
   Separator,
   useGroupRef,
+  usePanelRef,
   type Layout,
 } from "react-resizable-panels";
 import type { Breakpoint, ScreenHeight } from "@/lib/hooks/use-breakpoint";
@@ -16,13 +17,20 @@ export interface ResizableLayoutProps {
   /** A short or tall window (useScreenHeight) opens on its own splits and
    *  saves its own. */
   height?: ScreenHeight;
-  editor: ReactNode;
-  disassembly: ReactNode;
+  /** The rows of tools stand beside the machine's column (WIDE_MIN_WIDTH) and
+   *  not over it. */
+  isWide: boolean;
+  /** The two rows of tools. */
+  rows: ReactNode;
+  program: ReactNode;
+  tabs: ReactNode;
+  /** What the last run said, over the registers. */
+  report: ReactNode;
   registers: ReactNode;
-  rightTabs: ReactNode;
-  /** The stack tab is showing the frames: the debug column opens, and
-   *  saves, on FRAMES_SPLIT. */
-  framesOpen?: boolean;
+  stack: ReactNode;
+  /** A program has taken over the terminal's screen: the tabs get most of the
+   *  height while it has it, under a size of its own. */
+  isScreenTaken?: boolean;
 }
 
 /** What one draggable pair is: its panes, its opening split (percent, with
@@ -43,16 +51,38 @@ export interface SplitSpec {
   label: string;
 }
 
+// The desk's three splits open on the sizes ResizableLayout gives them. Their
+// `defaults` are the percentages 2.11.0 opened the same keys on, which 2.10.0
+// stored unasked: nobody chose them, so they are read as no choice at all.
 // The floors are pixels, so a pane keeps a usable size on any screen: a
 // percentage floor let the disassembly shrink to two rows on a short laptop
 // and grow a wasted band on a tall one.
 export const MAIN_SPLIT: SplitSpec = {
   ids: ["panel-left", "panel-right"],
   defaults: [55, 45],
-  minSizes: [360, 320],
+  minSizes: [400, 280],
   label: "resize editor and debug column",
 };
 
+export const TABS_SPLIT: SplitSpec = {
+  ids: ["panel-editor", "panel-tabs"],
+  defaults: [70, 30],
+  byHeight: { short: [76, 24] },
+  minSizes: [160, 120],
+  // The row of tabs is 44px under a finger, and the console's input another.
+  coarseMinSizes: [160, 240],
+  label: "resize program and tabs",
+};
+
+export const STACK_SPLIT: SplitSpec = {
+  ids: ["panel-regs", "panel-stack"],
+  defaults: [60, 40],
+  byHeight: { short: [73, 27], tall: [44, 56] },
+  minSizes: [160, 140],
+  label: "resize registers and stack",
+};
+
+// The two halves of a tablet.
 // A short window gives the editor more of its column: at 1366x657 the
 // authored 70% left it 15 lines, and 76% keeps 18 or more.
 export const EDITOR_SPLIT: SplitSpec = {
@@ -100,40 +130,24 @@ export const FRAMES_SPLIT: SplitSpec = {
   coarseOpenFloor: 400,
 };
 
-// A bare <Separator /> is a zero-width transparent div, so the band is drawn
-// here. The library's data-separator states cover what :hover cannot: a
-// pointer that has left the grip mid-drag is still dragging.
-const SEPARATOR_CLASS = [
-  // z-10 so a finger's wider target lies over the panes beside the band.
-  "group/grip relative z-10 flex items-center justify-center",
-  "bg-[var(--border)] transition-colors",
-  "hover:bg-[var(--cyan)]",
-  "data-[separator=hover]:bg-[var(--cyan)]",
-  "data-[separator=active]:bg-[var(--cyan)]",
-  "data-[separator=focus]:bg-[var(--cyan)]",
-  "focus-visible:-outline-offset-2",
-].join(" ");
+// Between two sheets the grip is the desk itself, with a line down it under the
+// pointer. Inside a sheet it is the tear line. The library's data-separator
+// states cover what :hover cannot: a pointer that has left the grip mid-drag is
+// still dragging. z-10, so that a finger's wider target lies over the panes.
+const GAP_CLASS =
+  "relative z-10 w-2.5 cursor-col-resize bg-clip-content px-1 transition-colors min-[1181px]:w-3.5 min-[1181px]:px-1.5 " +
+  "hover:bg-edge data-[separator=active]:bg-ink data-[separator=focus]:bg-ink";
+const TEAR_CLASS =
+  "relative z-10 h-0.5 cursor-row-resize border-t-2 border-dashed border-tear bg-paper transition-colors " +
+  "hover:border-ink data-[separator=active]:border-ink data-[separator=focus]:border-ink";
 
-// The mark is a notch of the page surface cut out of the band, not a lighter
-// line drawn on it: --border-strong reads as white on white in high-contrast,
-// where it and --border are the same #FFFFFF, while --bg-base is the one
-// token guaranteed to contrast with --border in every theme, because being
-// visible against the base surface is what --border is for.
-const GRIP_CLASS = [
-  "pointer-events-none block bg-[var(--bg-base)] transition-colors",
-  "group-hover/grip:bg-[var(--cyan-dim)]",
-  "group-data-[separator=hover]/grip:bg-[var(--cyan-dim)]",
-  "group-data-[separator=active]/grip:bg-[var(--cyan-dim)]",
-  "group-data-[separator=focus]/grip:bg-[var(--cyan-dim)]",
-].join(" ");
-
-// On a touch screen the band keeps its 6px look but takes a finger across
-// 44px: a transparent ::before reaches 19px past each edge, and the group's
-// resizeTargetMinimumSize widens the library's own hit test to match.
+// On a touch screen a grip takes a finger across 44px: a transparent ::before
+// reaches past each edge, and the group's resizeTargetMinimumSize widens the
+// library's own hit test to match.
 const TOUCH_HIT_X =
-  "[@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-y-0 [@media(pointer:coarse)]:before:-inset-x-[19px]";
+  "[@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-y-0 [@media(pointer:coarse)]:before:-inset-x-[17px]";
 const TOUCH_HIT_Y =
-  "[@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-x-0 [@media(pointer:coarse)]:before:-inset-y-[19px]";
+  "[@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-x-0 [@media(pointer:coarse)]:before:-inset-y-[21px]";
 const HIT_SIZE = { coarse: 44, fine: 10 };
 
 const COARSE_POINTER = "(pointer: coarse)";
@@ -171,6 +185,11 @@ export interface PaneSplitProps {
   spec: SplitSpec;
   /** localStorage scope: one entry per breakpoint per group. */
   storageKey: string;
+  /** What the second pane opens on, in pixels, which it keeps as the window is
+   *  resized, or in percent. Without it the spec's `defaults` open the split. */
+  opens?: number | `${number}%`;
+  /** Each pane is a sheet of its own, whose shadow falls outside it. */
+  isSheets?: boolean;
   /** A short or tall window keeps a split of its own, opening on the spec's
    *  split for that height. */
   height?: ScreenHeight;
@@ -186,6 +205,8 @@ export function PaneSplit({
   orientation,
   spec,
   storageKey,
+  opens,
+  isSheets = false,
   height = "regular",
   first,
   second,
@@ -194,91 +215,89 @@ export function PaneSplit({
   const coarse = useCoarsePointer();
   const minSizes = (coarse && spec.coarseMinSizes) || spec.minSizes;
   const defaults = spec.byHeight?.[height] ?? spec.defaults;
-  const [sizes, save, , ready] = useLayoutPersistence(
-    height === "regular" ? storageKey : `${storageKey}-${height}`,
-    defaults,
-  );
+  const scope = height === "regular" ? storageKey : `${storageKey}-${height}`;
+  const [sizes, save, , ready] = useLayoutPersistence(scope, defaults);
   const groupRef = useGroupRef();
+  const secondRef = usePanelRef();
   // The opening split, frozen at mount. A Panel re-registers with the group
   // whenever its `defaultSize` prop changes, and re-registering mid-drag
   // restarts the drag from the pointer's current position: fed the live
   // sizes, every grip moved one pointer event per drag and no further.
-  const [opening] = useState(sizes);
+  const [opening] = useState({ sizes, opens });
 
   // The library's own double-click resets a panel to its `defaultSize`, which
-  // here IS the persisted size, so it would be a no-op after the first drag.
-  // Ours goes back to the authored split and writes that through.
-  const reset = useCallback(() => {
-    save(defaults);
-    groupRef.current?.setLayout(toLayout(defaults, ids));
-  }, [defaults, groupRef, ids, save]);
+  // may be the persisted size. Ours writes the authored split through, and the
+  // effect below moves the panes to it.
+  const reset = useCallback(() => save(defaults), [defaults, save]);
 
   // The saved split loads in an effect, after the group has read its default
   // layout at mount, so it is applied here once `ready`. The drift check stops
-  // a loop: a drag saves new sizes, which run this effect again. At the
-  // default split the first pane grows to its opening floor, worked out from
-  // its current pixels and share. That push is never saved, so each opening
-  // works it out again for the window it opens in.
+  // a loop: a drag saves new sizes, which run this effect again. Where nobody
+  // has chosen a size the second pane takes what it opens on, or the first pane
+  // grows to its opening floor, worked out from its current pixels and share.
   const firstPane = useRef<HTMLDivElement>(null);
-  const floored = useRef<number[] | null>(null);
   const floor = (coarse && spec.coarseOpenFloor) || spec.openFloor?.[height];
   useEffect(() => {
     if (!ready) return;
     const handle = groupRef.current;
     if (!handle) return;
+    const isUnchosen = sizes.every((v, i) => v === defaults[i]);
+    if (isUnchosen && opens !== undefined) {
+      secondRef.current?.resize(opens);
+      return;
+    }
     const current = handle.getLayout();
     let target = sizes;
     const shown = firstPane.current?.clientHeight ?? 0;
     const share = current[ids[0]] ?? 0;
-    if (floor && sizes.every((v, i) => v === defaults[i]) && shown > 0 && share > 0) {
+    if (isUnchosen && floor && shown > 0 && share > 0) {
       const wanted = Math.min(100, (floor / shown) * share);
-      if (wanted > sizes[0]) target = floored.current = [wanted, 100 - wanted];
+      if (wanted > sizes[0]) target = [wanted, 100 - wanted];
     }
     const drifted = ids.some(
       (id, i) => Math.abs((current[id] ?? 0) - (target[i] ?? 0)) > 0.01,
     );
     if (drifted) handle.setLayout(toLayout(target, ids));
-  }, [defaults, floor, groupRef, ids, ready, sizes]);
+  }, [defaults, floor, groupRef, ids, opens, ready, secondRef, sizes]);
 
   const horizontal = orientation === "horizontal";
+  const overflow = isSheets ? "visible" : undefined;
+  const share = (at: 0 | 1) => `${opening.sizes[at] ?? defaults[at]}%`;
 
   return (
     <Group
       orientation={orientation}
       groupRef={groupRef}
-      defaultLayout={toLayout(opening, ids)}
-      onLayoutChange={(layout) => {
-        const next = toArray(layout, ids, sizes);
-        if (!floored.current?.every((v, i) => Math.abs(v - next[i]) <= 0.01)) save(next);
+      defaultLayout={opening.opens === undefined ? toLayout(opening.sizes, ids) : undefined}
+      // What a student did, and never what a window's resize or an opening did.
+      onLayoutChanged={(layout, { isUserInteraction }) => {
+        if (isUserInteraction) save(toArray(layout, ids, sizes));
       }}
       resizeTargetMinimumSize={HIT_SIZE}
-      style={{ height: "100%" }}
+      style={{ height: "100%", overflow }}
     >
       <Panel
         id={ids[0]}
         elementRef={firstPane}
         minSize={minSizes[0]}
-        defaultSize={`${opening[0] ?? defaults[0]}%`}
+        defaultSize={opening.opens === undefined ? share(0) : undefined}
+        style={{ overflow }}
       >
         {first}
       </Panel>
       <Separator
         aria-label={label}
-        className={`${SEPARATOR_CLASS} ${
-          horizontal ? `w-1.5 cursor-col-resize ${TOUCH_HIT_X}` : `h-1.5 cursor-row-resize ${TOUCH_HIT_Y}`
-        }`}
+        className={horizontal ? `${GAP_CLASS} ${TOUCH_HIT_X}` : `${TEAR_CLASS} ${TOUCH_HIT_Y}`}
         disableDoubleClick
         onDoubleClick={reset}
-      >
-        <span
-          aria-hidden="true"
-          className={`${GRIP_CLASS} ${horizontal ? "h-6 w-0.5" : "h-0.5 w-6"}`}
-        />
-      </Separator>
+      />
       <Panel
         id={ids[1]}
+        panelRef={secondRef}
         minSize={minSizes[1]}
-        defaultSize={`${opening[1] ?? defaults[1]}%`}
+        defaultSize={opening.opens ?? share(1)}
+        groupResizeBehavior={typeof opens === "number" ? "preserve-pixel-size" : undefined}
+        style={{ overflow }}
       >
         {second}
       </Panel>
@@ -287,44 +306,72 @@ export function PaneSplit({
 }
 
 /**
- * Each grip saves its position per breakpoint, and per short or tall window,
- * so resizing at laptop width leaves the tablet split alone.
+ * The playground from DESK_MIN_WIDTH up: the sheet with its tabs under the tear
+ * line, and the machine's column at the right. Each grip saves its position per
+ * breakpoint, and per short or tall window, so resizing at laptop width leaves a
+ * big screen's split alone.
  */
 export function ResizableLayout({
   breakpoint,
   height = "regular",
-  editor,
-  disassembly,
+  isWide,
+  rows,
+  program,
+  tabs,
+  report,
   registers,
-  rightTabs,
-  framesOpen = false,
+  stack,
+  isScreenTaken = false,
 }: ResizableLayoutProps) {
   return (
-    <PaneSplit
-      orientation="horizontal"
-      spec={MAIN_SPLIT}
-      storageKey={breakpoint}
-      height={height}
-      first={
+    <div className="flex h-full min-h-0 flex-col px-2.5 pb-[var(--safe-bottom)] min-[1181px]:px-3.5">
+      {!isWide && rows}
+      <div className="min-h-0 flex-1">
         <PaneSplit
-          orientation="vertical"
-          spec={EDITOR_SPLIT}
-          storageKey={`${breakpoint}-left`}
+          orientation="horizontal"
+          spec={MAIN_SPLIT}
+          storageKey={breakpoint}
+          opens={isWide ? 342 : 308}
+          isSheets
           height={height}
-          first={editor}
-          second={disassembly}
+          first={
+            <div className="flex h-full min-h-0 flex-col">
+              {isWide && rows}
+              <div className="sheet min-h-0 flex-1 overflow-hidden">
+                <PaneSplit
+                  orientation="vertical"
+                  spec={TABS_SPLIT}
+                  storageKey={`${breakpoint}-${isScreenTaken ? "screen" : "left"}`}
+                  opens={isScreenTaken ? "60%" : height === "short" ? 172 : 206}
+                  height={height}
+                  first={program}
+                  second={tabs}
+                />
+              </div>
+            </div>
+          }
+          second={
+            <div className="sheet flex h-full min-h-0 flex-col overflow-hidden">
+              {report}
+              <div className="min-h-0 flex-1">
+                <PaneSplit
+                  orientation="vertical"
+                  spec={STACK_SPLIT}
+                  storageKey={`${breakpoint}-right`}
+                  opens="40%"
+                  height={height}
+                  first={registers}
+                  second={
+                    <div role="group" aria-label="stack" className="h-full overflow-auto">
+                      {stack}
+                    </div>
+                  }
+                />
+              </div>
+            </div>
+          }
         />
-      }
-      second={
-        <PaneSplit
-          orientation="vertical"
-          spec={framesOpen ? FRAMES_SPLIT : DEBUG_SPLIT}
-          storageKey={`${breakpoint}-${framesOpen ? "frames" : "right"}`}
-          height={height}
-          first={registers}
-          second={rightTabs}
-        />
-      }
-    />
+      </div>
+    </div>
   );
 }
