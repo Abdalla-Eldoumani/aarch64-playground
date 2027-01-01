@@ -10,6 +10,7 @@
 
 import type { JSX, ReactNode } from "react";
 import type { Lesson } from "@/lib/content/lesson-schema";
+import type { RunPicture } from "@/lib/content/run-pictures";
 import { extractToc } from "@/lib/content/lesson-toc";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { CodeBlock } from "@/components/ui/CodeBlock";
@@ -35,12 +36,15 @@ const ANSWERS_SUMMARY = "fold-summary font-medium text-[var(--cyan)] hover:under
 export function LessonArticle({
   lesson,
   sheetNumber = "4.x",
+  pictures = [],
   children,
 }: {
   lesson: Lesson;
   /** The lesson's number, e.g. "4.3" (its place in the sorted order); it
    *  numbers the kicker and the contents. */
   sheetNumber?: string;
+  /** Beside each block that is a program, its finished run. */
+  pictures?: Array<RunPicture | undefined>;
   /** The foot of the article, after the last block. A slot rather than a
    *  prop of data, so the page can render it on the server. */
   children?: ReactNode;
@@ -145,6 +149,7 @@ export function LessonArticle({
                       startSource={block.starter}
                       startArgs={block.args}
                       startStdin={safeStdin(block.stdin)}
+                      picture={pictures[index]}
                       readOnly={false}
                       registerHeadingLevel={3}
                     />
