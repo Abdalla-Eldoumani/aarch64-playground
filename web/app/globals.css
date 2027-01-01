@@ -573,6 +573,7 @@ body:has(> .playground-shell) {
   --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
   --hole-top: color-mix(in srgb, var(--ink) 50%, var(--desk));
   --hole-lit: color-mix(in srgb, var(--hi-ink) 55%, transparent);
+  --wedge: "";
   display: flex;
   flex: 1;
   flex-direction: column;
