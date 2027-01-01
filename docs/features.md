@@ -9,8 +9,7 @@ repository root.
 | Feature | Files |
 | --- | --- |
 | Home page (`/`) | `web/app/(site)/page.tsx`, `web/components/landing/Hero.tsx`, `FeatureCatalog.tsx`, `web/lib/content/landing-content.ts` |
-| Home page program, drawn as static text so `/` loads no editor | `web/components/playground/StaticCodeView.tsx` |
-| Home page demo that steps on its own, with pause and replay | `web/components/landing/HeroDemo.tsx` |
+| Home page demo, its finished run drawn in the page so `/` loads no emulator and no editor until it is used | `web/components/landing/HeroDemo.tsx`, `web/lib/content/run-pictures.ts` |
 | Menu, footer, and page list | `web/lib/content/site.ts`, `web/components/chrome/SiteNav.tsx`, `SiteFooter.tsx`, `MobileNavDrawer.tsx` |
 | GitHub star count in the menu (read once per build, hidden when it cannot be read) | `web/lib/content/github.ts`, `web/components/chrome/StarCount.tsx`, `.github/workflows/refresh-stars.yml` |
 | Skip-to-content link | `web/app/layout.tsx`, `.skip-link` in `web/app/globals.css` |
@@ -53,8 +52,11 @@ repository root.
 | Assemble, run, step, back, and reset | `web/components/playground/Controls.tsx`, `web/lib/emulator/use-emulator.ts` |
 | Breakpoints | `web/components/playground/Editor.tsx`, `web/lib/emulator/use-breakpoints.ts` |
 | Step over (`Ctrl+F10`: run the call on this line in one go), step out (`Ctrl+Shift+F10`: run until this function returns) and run to cursor (`Ctrl+F9`: run until the caret's line), at run speed; each stops early at a breakpoint, a read waiting for input, the program's end, or a `ret` through an overwritten lr, and says why it stopped; after 1,000,000 steps one pauses, and pressing it again goes on to the same place. On a phone they sit behind the ellipsis button, **…** (read out as "more ways to step"), in the run row | `run_until` in `emulator/src/cpu/control.rs`, `run_to` in `emulator/src/lib.rs`, `runUntil` in `web/lib/emulator/use-emulator.ts`, `web/lib/emulator/stop-reason.ts`, `web/components/playground/Controls.tsx` |
-| Step back (the last 128 instructions) | `emulator/src/snapshot.rs` |
-| Replay slider | `web/components/playground/ReplayScrubber.tsx`, `web/lib/emulator/replay.ts` |
+| Step back, to the program's start; the last 128 instructions where a run is not recorded (a program that has the terminal) | `web/lib/playground/page-run.ts`, `emulator/src/snapshot.rs` |
+| The run drawn beside the code, one value a step, with the line that runs next marked | `web/components/playground/Sheet.tsx`, `RunDrawing.tsx`, `web/lib/playground/page-run.ts`, `web/lib/run-drawing/` |
+| Timeline over the drawing: a slider to any step of the run, by mouse, finger or keyboard, with the step said in words | `web/components/playground/StepSlider.tsx`, `web/lib/playground/page-run.ts`, `web/lib/run-words/words.ts` |
+| "Machine code" switch: the address and machine code of each line, on from the start on a screen of 1600px or more | `web/components/playground/Sheet.tsx`, `web/lib/playground/row-codes.ts` |
+| The program built and drawn again as it is typed, at the step the student was at | `web/lib/playground/use-live-build.ts`, `try_build` in `emulator/src/lib.rs` |
 | Save states (each brings its program's code back too) and bookmarks | `web/components/panels/SavesPanel.tsx`, `web/components/playground/use-saves.ts`, `web/lib/playground/named-saves.ts`, `web/lib/hooks/use-named-saves.ts` |
 | Diagnostic bundle (a report and a link to reopen the run) | `web/components/playground/DiagnosticBundle.tsx`, `web/lib/playground/diagnostic-bundle.ts`, `bundle-markdown.ts` |
 | Stepping through a library call (names the call, keeps the `bl` line marked) | `host_call_context` in `emulator/src/lib.rs`, `web/components/panels/DecodeStrip.tsx` |
