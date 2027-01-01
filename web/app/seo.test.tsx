@@ -229,8 +229,8 @@ function expectLearningResource(node: Node, fields: { name: string; route: strin
 }
 
 describe("structured data per route type", () => {
-  it("names the site on the home page", () => {
-    const [payload] = structuredData(<LandingPage />);
+  it("names the site on the home page", async () => {
+    const [payload] = structuredData(await LandingPage());
     expect(payload.graph).toHaveLength(1);
     const [site] = payload.graph;
     expect(site["@type"]).toBe("WebSite");
@@ -277,7 +277,7 @@ describe("structured data per route type", () => {
 
   it("gives out only https addresses on the bare domain, with no raw < in the payload", async () => {
     const payloads = [
-      ...structuredData(<LandingPage />),
+      ...structuredData(await LandingPage()),
       ...structuredData(await PlaygroundLayout({ children: null })),
       ...structuredData(await LessonPage(slugParams(lessons[0].slug))),
       ...structuredData(await ExercisePage(slugParams(exercises[0].slug))),
