@@ -66,7 +66,7 @@ export function RunStatus(props: RunStatusProps) {
           type="button"
           onClick={onOpenRegisters}
           aria-label={props.isRunning ? "open the registers" : `last step wrote ${spoken}. open the registers`}
-          className="flex h-11 min-w-[44px] flex-1 items-center gap-1.5 overflow-hidden rounded-[var(--radius-control)] px-2 text-left focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="flex h-11 min-w-[44px] flex-1 items-center gap-1.5 overflow-hidden rounded-[var(--radius-control)] px-2 text-left"
         >
           {props.isRunning || writes.length === 0 ? (
             // A run streams snapshots; chips that change many times a second

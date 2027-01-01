@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { THEMES } from "@/lib/theme/themes";
-import { THEME_TOKENS } from "@/lib/theme/tokens";
-import { ciede2000, deltaE2000, oklchHue } from "@/lib/test/content/helpers/contrast";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { THEME_TOKENS, themeCssBlocks, type Token } from "@/lib/theme/tokens";
+import { ciede2000, deltaE2000, oklchHue, over } from "@/lib/test/content/helpers/contrast";
 
 /**
  * The colours that mean something stay apart: at least 20 CIEDE2000 between
@@ -12,8 +14,8 @@ import { ciede2000, deltaE2000, oklchHue } from "@/lib/test/content/helpers/cont
 
 const ROLES = ["pen", "pencil", "hi"] as const;
 
-// Kraft's orange marker sits near its red pencil. The marker is only ever a
-// fill with dark letters on it and the pencil only ever a line or a letter, so
+// Kraft's orange marker sits near its red pencil. The marker is a solid fill
+// with dark letters on it, the pencil a line, a letter or a faint tint, so
 // nothing is read by this pair's colour; it is held to what it was chosen at.
 const NEAR: Record<string, number> = { "ember: pencil / hi": 15 };
 
@@ -41,6 +43,27 @@ describe("role colours stay distinct", () => {
       expect(ciede2000(ink, number), `${id}: ink / number`).toBeGreaterThan(14.9);
       expect(ciede2000(ink, string), `${id}: ink / string`).toBeGreaterThan(19);
       expect(ciede2000(number, string), `${id}: number / string`).toBeGreaterThan(6);
+    }
+  });
+
+  // A register map's key: small fills of 35%, told apart by nothing but colour
+  // until the words beside them are read. The closest two of 2.11.0 were 8.8 apart.
+  it("the fills of a register map's key stand apart in every theme", () => {
+    const old = themeCssBlocks()[":root, [data-theme]"];
+    for (const file of ["RegisterFileDiagram", "FpRegisterFileDiagram"]) {
+      const source = readFileSync(path.join(process.cwd(), `components/diagrams/${file}.tsx`), "utf8");
+      const key = /FAMILY_TINT[^=]*= \{([^}]*)\}/.exec(source)?.[1] ?? "";
+      const names = [...key.matchAll(/var\(--([\w-]+)\)/g)].map(([, name]) => /var\(--([\w-]+)\)/.exec(old[`--${name}`] ?? "")?.[1] ?? name);
+      expect(names.length).toBeGreaterThan(2);
+      for (const { id } of THEMES) {
+        const t = THEME_TOKENS[id];
+        const fills = names.map((name) => over(t[name as Token], t.paper, 0.35));
+        for (const [i, a] of fills.entries()) {
+          for (const [j, b] of fills.entries()) {
+            if (j > i) expect(ciede2000(a, b), `${file}, ${id}: ${names[i]} / ${names[j]}`).toBeGreaterThan(8.8);
+          }
+        }
+      }
     }
   });
 

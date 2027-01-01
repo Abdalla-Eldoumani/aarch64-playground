@@ -46,10 +46,6 @@ export function DiagnosticBundle({ build }: DiagnosticBundleProps) {
 
 type Report = { markdown: string; link: string | null };
 
-const ACTION =
-  "text-xs rounded px-3 min-h-[44px] sm:min-h-[36px] [@media(pointer:coarse)]:min-h-[44px] disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-pen";
-
 function BundleDialog({
   request,
   onClose,
@@ -141,7 +137,7 @@ function BundleDialog({
             placeholder="reading the machine state..."
             aria-label="diagnostic report"
             aria-busy={ready === null}
-            className="w-full h-[min(50svh,24rem)] min-h-[5rem] resize-none text-[12px] leading-snug font-mono bg-[var(--bg-base)] border border-[var(--border)] rounded p-2 text-[var(--text-primary)]"
+            className="field field-code h-[min(50svh,24rem)] min-h-[5rem] resize-none p-2"
           />
         )}
         {ready && ready.link === null && (
@@ -157,7 +153,7 @@ function BundleDialog({
           <button
             type="button"
             onClick={onClose}
-            className={`${ACTION} text-[var(--text-secondary)] hover:text-[var(--text-primary)]`}
+            className="button button-quiet"
           >
             close
           </button>
@@ -165,7 +161,7 @@ function BundleDialog({
             <button
               type="button"
               onClick={() => void copy("link", link)}
-              className={`${ACTION} text-[var(--cyan)] border border-[var(--border)] hover:bg-[var(--bg-elevated)]`}
+              className="button button-paper"
             >
               copy link
             </button>
@@ -174,7 +170,7 @@ function BundleDialog({
             type="button"
             disabled={!ready}
             onClick={() => ready && void copy("report", ready.markdown)}
-            className={`${ACTION} text-[var(--text-primary)] bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)]`}
+            className="button button-main"
           >
             copy report
           </button>

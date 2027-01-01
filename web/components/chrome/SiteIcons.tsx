@@ -21,7 +21,7 @@ export function GitHubIcon({ className = "h-4 w-4" }: IconProps) {
   );
 }
 
-export function MenuIcon({ className = "h-5 w-5" }: IconProps) {
+export function MenuIcon({ className = "h-6 w-6" }: IconProps) {
   return (
     <svg
       viewBox="0 0 24 24"

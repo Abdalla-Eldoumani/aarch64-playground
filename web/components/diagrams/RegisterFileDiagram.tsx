@@ -2,8 +2,8 @@ import type { JSX } from "react";
 
 /**
  * Static integer register map. Its role split matches REGISTER_ROLES in
- * LessonMarkdown.tsx so the hover definitions and this diagram agree. No
- * amber here: amber means execution, and this diagram never runs.
+ * LessonMarkdown.tsx so the hover definitions and this diagram agree. No pen
+ * here: the pen marks what a run wrote, and this diagram never runs.
  */
 
 type Family = "args" | "caller" | "callee" | "special";
@@ -59,7 +59,7 @@ const GROUPS: RoleGroup[] = [
 const FAMILY_TINT: Record<Family, string> = {
   args: "var(--cyan)",
   caller: "var(--danger)",
-  callee: "var(--success)",
+  callee: "var(--print)",
   special: "var(--border-strong)",
 };
 

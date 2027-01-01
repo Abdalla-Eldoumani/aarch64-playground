@@ -17,7 +17,6 @@ export const metadata: Metadata = pageMetadata({
 // The id ExerciseIndex gives the frame side's heading, as its jump link uses.
 const FRAME_SIDE_HREF = `#${slugify(PRACTICE_SIDES.find((side) => side.id === "frame")?.title ?? "")}`;
 
-// Hover thickens the underline, as a lesson's links do.
 // Server page: the server-only loader validates every exercise at build time and
 // the already-validated, order-sorted exercises are handed to the client index as
 // plain data, so no client component ever imports the loader.

@@ -1,8 +1,8 @@
 import type { JSX } from "react";
 
 /**
- * The reference page's register rail. Cyan: registers you pass values in;
- * amber: ones the callee must preserve; dashed: ones to leave alone. The
+ * The reference page's register rail. "cyan" is registers you pass values in,
+ * "amber" ones the callee must preserve, dashed ones to leave alone. The
  * tokens' hues differ by theme, so the caption names roles, never colours.
  * The rows are the content, so they live here rather than in a data module.
  */
@@ -37,7 +37,7 @@ const ROWS: RailRow[] = [
 /** Per-tint chrome: border and range ink; the note stays quiet throughout. */
 const TINT: Record<Tint, { row: string; range: string; note: string }> = {
   cyan: {
-    row: "border-[color-mix(in_srgb,var(--cyan)_45%,transparent)] bg-[color-mix(in_srgb,var(--cyan)_8%,transparent)]",
+    row: "border-[color-mix(in_srgb,var(--cyan)_45%,transparent)] bg-[color-mix(in_srgb,var(--cyan)_8%,var(--bg-base))]",
     range: "text-[var(--cyan)]",
     note: "text-[var(--text-secondary)]",
   },
@@ -53,13 +53,13 @@ const TINT: Record<Tint, { row: string; range: string; note: string }> = {
     note: "text-[var(--text-tertiary)]",
   },
   amber: {
-    row: "border-[color-mix(in_srgb,var(--amber)_45%,transparent)] bg-[color-mix(in_srgb,var(--amber)_7%,transparent)]",
-    range: "text-[var(--amber)]",
+    row: "border-[color-mix(in_srgb,var(--print)_45%,transparent)] bg-[color-mix(in_srgb,var(--print)_7%,var(--bg-base))]",
+    range: "text-print",
     note: "text-[var(--text-secondary)]",
   },
   "amber-strong": {
-    row: "border-[var(--amber)]",
-    range: "text-[var(--amber)]",
+    row: "border-print",
+    range: "text-print",
     note: "text-[var(--text-secondary)]",
   },
 };
@@ -102,20 +102,20 @@ export function AapcsRail({
           </li>
         ))}
       </ul>
-      <p className="mt-1 font-serif text-[13px] italic leading-relaxed text-[var(--text-secondary)]">
+      <p className="mt-1 font-serif text-[13px] leading-relaxed text-[var(--text-secondary)]">
         Colour marks the registers every function call depends on: one
         colour for the argument rows and one for the callee-saved rows, where
         the callee is the function being called. The callee must
         preserve the callee-saved rows and the frame record, and the argument
         rows are yours to pass and receive. Each{" "}
-        <span className="font-mono not-italic">x</span> row is one register
-        with a <span className="font-mono not-italic">w</span> view of its low
-        32 bits, and each <span className="font-mono not-italic">d</span> row is
+        <span className="font-mono">x</span> row is one register
+        with a <span className="font-mono">w</span> view of its low
+        32 bits, and each <span className="font-mono">d</span> row is
         one register with an{" "}
-        <span className="font-mono not-italic">s</span> view of its low 32 bits.
-        The <span className="font-mono not-italic">v</span> rows are those same
+        <span className="font-mono">s</span> view of its low 32 bits.
+        The <span className="font-mono">v</span> rows are those same
         registers at their full 128 bits, named{" "}
-        <span className="font-mono not-italic">q</span> when read as one value.
+        <span className="font-mono">q</span> when read as one value.
       </p>
     </aside>
   );

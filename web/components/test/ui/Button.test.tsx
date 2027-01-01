@@ -26,7 +26,7 @@ describe("Button", () => {
     // paint), so no variant may say anything else about it.
     const css = readFileSync("app/globals.css", "utf8");
     const off = css.match(/\.button:disabled,\s*\.button\[aria-disabled="true"\] \{([^}]*)\}/)?.[1] ?? "";
-    expect(off).toContain("1px dashed var(--soft)");
+    expect(off).toContain("1px dashed var(--edge)");
     expect(off).toContain("background: none");
     expect(off).toContain("color: var(--soft)");
     for (const variant of ["primary", "secondary", "ghost", "paper", "filled"] as const) {

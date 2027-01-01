@@ -136,15 +136,16 @@ for (const { id, kind } of THEMES) {
       expect(shortfalls(pairs, 3)).toEqual([]);
     });
 
-    // Monaco paints selected text in editor.selectionForeground unless that
-    // is transparent, which would leave a comment under the bar.
+    // Monaco paints selected text in editor.selectionForeground in its
+    // high-contrast themes alone; in the others every word keeps its own ink.
+    // The caret's line loses its fill once something is selected.
     it(`selected text reads on the selection at ${bar}:1`, () => {
-      const ink = c["editor.selectionForeground"];
-      expect(ink).toBe(THEME_TOKENS[id].ink);
-      const pairs = [bg, caretLine].map((under): [string, string, string] => [
-        `selected text over ${under}`,
+      expect(c["editor.selectionForeground"]).toBe(THEME_TOKENS[id].ink);
+      const inks = [["plain text", c["editor.foreground"]], ...theme.rules.map((rule) => [rule.token, `#${rule.foreground}`])];
+      const pairs = inks.map(([name, ink]): [string, string, string] => [
+        `selected ${name}`,
         ink,
-        over(c["editor.selectionBackground"], under),
+        over(c["editor.selectionBackground"], bg),
       ]);
       expect(shortfalls(pairs, bar)).toEqual([]);
     });

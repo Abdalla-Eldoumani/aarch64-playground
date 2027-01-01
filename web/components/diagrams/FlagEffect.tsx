@@ -143,7 +143,7 @@ const PANEL_LABEL =
 /** Amber = the machine acting: a lit flag or a branch the machine would take. */
 const LIT_STYLE = {
   borderColor: "var(--amber)",
-  backgroundColor: "color-mix(in srgb, var(--amber) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--amber) 12%, var(--bg-base))",
 } as const;
 
 const FLAG_WORDS: Record<keyof Flags, string> = {
@@ -382,7 +382,7 @@ export function FlagEffect({
       {condHref && (
         <a
           href={condHref}
-          className="inline-flex min-h-[44px] items-center gap-1 self-start font-mono text-[13px] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 self-start font-mono text-[13px] text-[var(--cyan)] underline underline-offset-4"
         >
           what each of these conditions really asks: see b.cond{" "}
           <span aria-hidden="true">{"→"}</span>

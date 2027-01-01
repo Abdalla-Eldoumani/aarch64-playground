@@ -34,17 +34,9 @@ type Report =
   /** `ran` is the list as it stood, so an edited check stops showing a stale result. */
   | { kind: "ran"; ran: ProgramCheck[]; verdicts: CheckVerdict[] };
 
-const FIELD =
-  "touch-target w-full bg-[var(--bg-raised)] border border-[var(--border-control)] rounded px-2 py-1 " +
-  "text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-pen";
+const FIELD = "field field-code field-low";
 const LABEL = "block mb-0.5 text-[12px] text-[var(--text-secondary)]";
 const CAP_NOTE = "mt-0.5 text-[12px] text-[var(--warning)]";
-const ACTION =
-  "touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] text-[var(--text-primary)] " +
-  "hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] disabled:bg-[var(--bg-sunken)] " +
-  "disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-pen";
 const QUIET =
   "touch-target px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] " +
   "disabled:text-[var(--text-tertiary)]";
@@ -237,7 +229,7 @@ export function ChecksPanel({ checks, onChange, workspace, workingFiles }: Check
           </button>
           <button
             type="button"
-            className={ACTION}
+            className="button button-filled"
             onClick={() => void runAll()}
             disabled={busy !== null || checks.length === 0}
           >

@@ -75,7 +75,7 @@ export function RightTabs({
   return (
     <div className="h-full flex flex-col">
       <div
-        className="flex flex-wrap border-b border-[var(--border)] bg-[var(--bg-sunken)] overflow-x-auto [container-type:inline-size]"
+        className="flex flex-wrap border-b border-line bg-paper p-0.5 [container-type:inline-size]"
         role="tablist"
         aria-label="debug view"
       >
@@ -99,17 +99,9 @@ export function RightTabs({
               role="tab"
               aria-selected={selected}
               aria-controls={`right-panel-${tab}`}
-              // The nine labels take 396px. px-3 fits them on one row from a
-              // 616px strip; narrower (a 1280px window's is 573px) the padding
-              // tightens to 6px, and between 28.5rem and 31.5rem (a 1024px
-              // window's 458px) to 2px, which still fits a coarse pointer's
-              // 44px floors (451px). A strip too narrow for one row even
-              // then wraps, and keeps 6px so the tabs stay apart.
-              className={`touch-target relative min-h-[2.25rem] px-3 py-1 text-xs transition-colors [@container(31.5rem<width<=38.5rem)]:px-1.5 [@container(28.5rem<width<=31.5rem)]:px-[2px] [@container(width<=28.5rem)]:px-1.5 ${
-                selected
-                  ? "text-[var(--cyan)] border-b border-[var(--cyan)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
+              // The nine labels take 460px. Closer together they keep to one
+              // row in a 1280px window (a 573px strip); narrower they wrap.
+              className="tab relative focus-visible:-outline-offset-2 [@container(width<=40rem)]:px-1.5"
               onClick={() => onSelectTab(tab)}
             >
               {tab}
@@ -117,7 +109,7 @@ export function RightTabs({
                 <>
                   <span
                     aria-hidden="true"
-                    className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-[var(--cyan)]"
+                    className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-pen"
                   />
                   <span className="sr-only">, {dotReason}</span>
                 </>

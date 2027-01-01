@@ -336,7 +336,7 @@ export function InterfaceWalkthrough({ openRequest }: InterfaceWalkthroughProps)
             type="button"
             onClick={close}
             aria-label="close the walkthrough"
-            className="touch-target absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+            className="touch-target absolute right-1 top-1 inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <CloseIcon className="h-4 w-4" />
           </button>

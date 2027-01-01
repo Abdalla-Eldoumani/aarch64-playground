@@ -151,7 +151,7 @@ const STEPS: PrologueState[] = [
 /** Amber tint: the machine changed this register on the current step. */
 const CHANGED_STYLE = {
   borderColor: "var(--amber)",
-  backgroundColor: "color-mix(in srgb, var(--amber) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--amber) 12%, var(--bg-base))",
 } as const;
 
 /** Non-breaking spaces inside each [fp, 16]: a phone broke it after the comma. */

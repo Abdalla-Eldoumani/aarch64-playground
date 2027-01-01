@@ -383,7 +383,8 @@ describe("ResizableLayout", () => {
       expect(cls).toContain("bg-[var(--border)]");
       expect(cls).toContain("hover:bg-[var(--cyan)]");
       expect(cls).toContain("data-[separator=active]:bg-[var(--cyan)]");
-      expect(cls).toContain("focus-visible:[box-shadow:var(--ring)]");
+      // The ring is the stylesheet's outline, which the seam leaves alone.
+      expect(cls).not.toMatch(/outline-none|ring|shadow/);
       // The mark's rest ink is --bg-base, not --border-strong: high-contrast
       // gives both border tokens the same #FFFFFF, so a --border-strong mark
       // is white on a white band.

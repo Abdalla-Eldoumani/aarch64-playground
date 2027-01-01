@@ -132,7 +132,7 @@ export function PlaygroundHeaderBand({
     return (
       // The phone bar replaces both the site bar and the band, so it carries
       // the top safe area and the home link itself.
-      <div className="pt-[var(--safe-top)] flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-sunken)] pl-[max(0.75rem,var(--safe-left))] pr-[max(0.25rem,var(--safe-right))]">
+      <div className="flex min-h-[calc(50px+var(--safe-top))] items-center gap-2 bg-desk pt-[var(--safe-top)] pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] max-[359px]:gap-1 max-[359px]:pl-2 max-[359px]:pr-0">
         <Wordmark className="shrink-0 min-h-[44px]" />
         <ExampleLoader onLoad={onLoadProgram} fill />
         <button
@@ -142,7 +142,7 @@ export function PlaygroundHeaderBand({
           aria-haspopup="dialog"
           data-walkthrough="menu"
           aria-expanded={sheetOpen}
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-desk-hover focus-visible:-outline-offset-2"
         >
           <MenuIcon />
         </button>
@@ -172,15 +172,15 @@ export function PlaygroundHeaderBand({
     );
   }
 
-  // No top padding under the site bar, which carries the top safe area and
-  // the name, so the band opens on the examples: a label here repeated the
+  // Only the outline's room under the site bar, which carries the top safe area
+  // and the name, so the band opens on the examples: a label here repeated the
   // bar's mark and, at 12px, pushed the 1440px band to a second row. A short
   // window drops that bar, so the band takes the safe area, the home link and
   // the site menu, and its tools move to the run row.
   return (
     <div
-      className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 pb-2 border-b border-[var(--border)] bg-[var(--bg-sunken)] ${
-        short ? "pt-[max(0.5rem,var(--safe-top))]" : ""
+      className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-3 sm:px-4 pb-1 border-b border-[var(--border)] bg-[var(--bg-sunken)] ${
+        short ? "pt-[max(0.25rem,var(--safe-top))]" : "pt-1"
       }`}
     >
       {short && <Wordmark className="shrink-0" />}

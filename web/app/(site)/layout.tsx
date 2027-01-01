@@ -18,7 +18,7 @@ export default async function SiteLayout({
 
   return (
     <div className="flex flex-col min-h-dvh">
-      <SiteNav variant="full" stars={stars} />
+      <SiteNav stars={stars} />
       {/* tabIndex -1 makes the landmark focusable, so the skip link moves
           the caret and not just the scroll position. */}
       <main id="main" tabIndex={-1} className="flex-1">

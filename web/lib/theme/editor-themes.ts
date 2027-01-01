@@ -60,8 +60,8 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
     "editor.selectionBackground": t.sel,
     "editor.inactiveSelectionBackground": t.sel,
     "selection.background": t.sel,
-    // Selected text is all ink, as it is on the page: the softer inks fall under
-    // 4.5:1 on the selection's fill in two of the themes.
+    // Monaco reads this in its high-contrast themes alone. In the others a
+    // selected word keeps its own ink, which the selection is faint enough for.
     "editor.selectionForeground": t.ink,
     "editorLineNumber.foreground": t.soft,
     "editorLineNumber.activeForeground": t.soft,

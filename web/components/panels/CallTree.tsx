@@ -58,7 +58,7 @@ export function CallTree({ calls }: { calls: DrawnCalls }) {
       <ol
         aria-labelledby={label}
         data-calls=""
-        className="inner-scroll relative overscroll-contain [@container(height>=110px)]:max-h-[40cqh] [@container(height>=110px)]:overflow-y-auto focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--focus)]"
+        className="inner-scroll relative overscroll-contain [@container(height>=110px)]:max-h-[40cqh] [@container(height>=110px)]:overflow-y-auto focus-visible:-outline-offset-2"
       >
         <Rows rows={calls.rows} />
       </ol>

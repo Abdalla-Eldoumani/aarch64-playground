@@ -80,11 +80,10 @@ const STACK_KEY = "aarch64-playground:embed-stack";
 // On a phone the run buttons share the frame's width and wrap to a second
 // row rather than scroll: the old single scrolling strip put check, the one
 // button an exercise needs, past the right edge of every phone.
-const SHARE = "flex-1 min-w-[3.5rem] sm:flex-none";
+const SHARE = "min-w-[3.5rem] flex-1 max-sm:min-h-[44px] sm:flex-none";
 
-// One secondary-control string for step, back, and reset.
-const SECONDARY =
-  `${SHARE} min-h-[44px] px-2 sm:px-4 rounded border border-[var(--border)] text-[var(--text-primary)] text-sm disabled:text-[var(--text-tertiary)]`;
+const MAIN = `button button-main ${SHARE}`;
+const SECONDARY = `button ${SHARE}`;
 
 /**
  * The embedded frame: code, registers, console, and a few controls. The
@@ -148,7 +147,7 @@ export function EmbedLayout({
       <div
         role="group"
         aria-label="view"
-        className="embed-view border-b border-[var(--border)] bg-[var(--bg-sunken)]"
+        className="embed-view border-b border-line bg-paper"
       >
         {VIEWS.filter((v) => showStep || v.stack !== true).map((v) => {
           const on = pane === v.pane && (v.stack === undefined || v.stack === showStack);
@@ -161,11 +160,7 @@ export function EmbedLayout({
                 setPane(v.pane);
                 if (v.stack !== undefined) setStackSide(v.stack);
               }}
-              className={`h-11 flex-1 font-sans text-[13px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pen ${
-                on
-                  ? "text-[var(--cyan)] [box-shadow:inset_0_-2px_0_0_var(--cyan)]"
-                  : "text-[var(--text-secondary)]"
-              }`}
+              className="tab min-h-[44px] flex-1 focus-visible:-outline-offset-2"
             >
               {v.label}
             </button>
@@ -179,6 +174,7 @@ export function EmbedLayout({
             // The single-pane switch above carries the same choice there.
             <div className="embed-side">
               <PaneSwitch
+                tabs
                 label="registers or stack"
                 names={["registers", "stack"]}
                 second={stackSide}
@@ -222,7 +218,7 @@ export function EmbedLayout({
                 autoCorrect="off"
                 autoCapitalize="off"
                 autoComplete="off"
-                className="min-h-[44px] w-36 rounded border border-[var(--border)] bg-[var(--bg-base)] px-2 font-mono text-[12px] text-[var(--text-primary)] sm:w-44"
+                className="field field-code field-low w-36 sm:w-44"
               />
             </label>
           )}
@@ -235,7 +231,8 @@ export function EmbedLayout({
               onClick={onRun}
               disabled={isRunning}
               aria-label="run"
-              className={`${SHARE} min-h-[44px] px-4 rounded bg-[var(--cyan)] text-[var(--bg-base)] text-sm font-medium disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)]`}
+              // One main button in a place: an exercise's is check.
+              className={showCheck ? SECONDARY : MAIN}
             >
               run
             </button>
@@ -281,7 +278,7 @@ export function EmbedLayout({
               onClick={onCheck}
               aria-label="check"
               aria-busy={checking}
-              className="basis-full min-h-[44px] px-4 rounded bg-[var(--cyan)] text-[var(--bg-base)] text-sm font-medium sm:basis-auto"
+              className={`${MAIN} basis-full sm:basis-auto`}
             >
               {checking ? "checking…" : "check"}
             </button>

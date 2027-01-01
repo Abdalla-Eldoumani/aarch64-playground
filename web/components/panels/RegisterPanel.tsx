@@ -25,6 +25,7 @@ import {
 import { sliceLanes, upperHalfMoved } from "@/lib/emulator/vector-lanes";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
+import { Segmented } from "@/components/ui/Segmented";
 import { ZoomControl } from "@/components/ui/ZoomControl";
 import { RegisterRow } from "@/components/panels/RegisterRow";
 import { DRegisterRow } from "@/components/panels/DRegisterRow";
@@ -93,6 +94,11 @@ const USER_SCROLL_HOLD_MS = 5000;
 /** How long after a follow the list still re-shows the write when its box
  *  or the host's pane changes height. */
 const SETTLE_MS = 1000;
+
+const DEC_HEX = [
+  { value: "dec", label: "dec" },
+  { value: "hex", label: "hex" },
+];
 
 const VIEW_LABELS: Record<RegView, string> = {
   x: "x0–x30",
@@ -479,20 +485,6 @@ export function RegisterPanel({
     .slice(0, CALLER_SAVED_X)
     .some((hex) => hex.slice(2).toLowerCase() === CLOBBER_HEX);
 
-  // shrink-0 + whitespace-nowrap: under flex pressure the cells collapsed far
-  // enough to wrap "x0–x30" onto two lines and push the second cell out of
-  // the group's overflow-hidden box.
-  const segmentCell =
-    "shrink-0 whitespace-nowrap px-2 py-0.5 font-mono text-[12px] transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] focus-visible:z-10";
-  const groupShell =
-    "inline-flex shrink-0 items-stretch overflow-hidden rounded-[var(--radius-control)] border border-[var(--border)]";
-  const selectedCell = "bg-[var(--cyan)] text-[var(--on-cyan)]";
-  const restCell = "text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
-  const toggleOn = "bg-[var(--bg-elevated)] text-[var(--text-primary)]";
-  // A short cell under a mouse keeps the header to two lines; a finger gets
-  // the full 44px each way.
-  const touchTall = "min-h-[22px] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] [@media(pointer:coarse)]:justify-center";
-
   const availableViews = (["x", "d", "v"] as RegView[]).filter(
     (id) => id === "x" || (id === "d" && hasFp) || (id === "v" && hasVec),
   );
@@ -502,26 +494,12 @@ export function RegisterPanel({
     decPressed: boolean,
     onPick: (dec: boolean) => void,
   ) => (
-    <div role="group" aria-label={label} className={groupShell}>
-      <button
-        type="button"
-        aria-pressed={decPressed}
-        onClick={() => onPick(true)}
-        className={`${segmentCell} ${touchTall} ${decPressed ? toggleOn : restCell}`}
-      >
-        dec
-      </button>
-      <button
-        type="button"
-        aria-pressed={!decPressed}
-        onClick={() => onPick(false)}
-        className={`${segmentCell} ${touchTall} border-l border-[var(--border)] ${
-          !decPressed ? toggleOn : restCell
-        }`}
-      >
-        hex
-      </button>
-    </div>
+    <Segmented
+      label={label}
+      options={DEC_HEX}
+      value={decPressed ? "dec" : "hex"}
+      onChange={(next) => onPick(next === "dec")}
+    />
   );
 
   // A column appears only when a whole row fits it, measured in the row's own
@@ -551,40 +529,28 @@ export function RegisterPanel({
             Registers
           </Heading>
           {hasFp ? (
-            <div
-              role="group"
-              aria-label="register view"
-              aria-describedby="regfile-view-help"
-              className={groupShell}
-            >
-              {availableViews.map((id, i) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={view === id}
-                  // The dot is ink; the word is the same fact for a reader who
-                  // never sees it. It contains the visible label, so the cell
-                  // is still addressable by the name on it.
-                  aria-label={flagged.has(id) ? `${VIEW_LABELS[id]} changed` : undefined}
-                  title={VIEW_HELP[id]}
-                  onClick={() => pickView(id)}
-                  className={`${segmentCell} ${touchTall} ${
-                    i > 0 ? "border-l border-[var(--border)]" : ""
-                  } ${view === id ? selectedCell : restCell}`}
-                >
-                  {VIEW_LABELS[id]}
-                  {/* Another class wrote while the student was reading this
-                      one: a dot in --changed ink, with the word carried by the
-                      cell's own label above. */}
-                  {flagged.has(id) ? (
-                    <span
-                      aria-hidden="true"
-                      className="ml-1 inline-block h-1 w-1 align-middle bg-[var(--changed)]"
-                    />
-                  ) : null}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="register view"
+              describedBy="regfile-view-help"
+              options={availableViews.map((id) => ({
+                value: id,
+                title: VIEW_HELP[id],
+                // Another class wrote while the student was reading this one:
+                // a dot for sight, and the word, which holds the visible
+                // label, for a reader who never sees it.
+                ariaLabel: flagged.has(id) ? `${VIEW_LABELS[id]} changed` : undefined,
+                label: flagged.has(id) ? (
+                  <>
+                    {VIEW_LABELS[id]}
+                    <span aria-hidden="true" className="ml-1 inline-block h-1 w-1 bg-pen align-middle" />
+                  </>
+                ) : (
+                  VIEW_LABELS[id]
+                ),
+              }))}
+              value={view}
+              onChange={pickView}
+            />
           ) : null}
           {view === "x"
             ? formatToggle("integer value format", xDec, setXDec)
@@ -592,24 +558,16 @@ export function RegisterPanel({
               ? formatToggle("fp value format", !hexMode, (dec) => setHexMode(!dec))
               : formatToggle("vector value format", vDec, setVDec)}
           {view === "v" ? (
-            <div role="group" aria-label="lane arrangement" className={groupShell}>
-              {ARRANGEMENT_IDS.map((id, i) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={arrangementId === id}
-                  onClick={() => setArrangementId(id)}
-                  className={`${segmentCell} ${touchTall} ${
-                    i > 0 ? "border-l border-[var(--border)]" : ""
-                  } ${arrangementId === id ? toggleOn : restCell}`}
-                >
-                  <span aria-hidden="true">{ARRANGEMENTS[id].label}</span>
-                  <span className="sr-only">
-                    {ARRANGEMENTS[id].label}, {ARRANGEMENTS[id].help}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label="lane arrangement"
+              options={ARRANGEMENT_IDS.map((id) => ({
+                value: id,
+                label: ARRANGEMENTS[id].label,
+                ariaLabel: `${ARRANGEMENTS[id].label}, ${ARRANGEMENTS[id].help}`,
+              }))}
+              value={arrangementId}
+              onChange={setArrangementId}
+            />
           ) : null}
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -638,13 +596,13 @@ export function RegisterPanel({
           </div>
           <div className="ml-auto flex items-center gap-2">
             <label
-              className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-mono text-[12px] text-[var(--text-secondary)] ${touchTall}`}
+              className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-mono text-[12px] text-[var(--text-secondary)] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px]`}
             >
               <input
                 type="checkbox"
                 checked={follow}
                 onChange={(e) => setFollow(e.target.checked)}
-                className="h-3 w-3 accent-[var(--cyan)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+                className="h-3 w-3"
               />
               follow changes
             </label>
@@ -683,7 +641,7 @@ export function RegisterPanel({
         role="group"
         aria-label="register values"
         tabIndex={0}
-        className="inner-scroll register-list min-h-[4.75em] flex-1 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-gutter:stable] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--focus)]"
+        className="inner-scroll register-list min-h-[4.75em] flex-1 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-gutter:stable] focus-visible:-outline-offset-2"
         onWheel={(e) => {
           if (!e.ctrlKey) markUserScroll();
         }}

@@ -41,7 +41,7 @@ const BAR = "grid h-8 grid-cols-[repeat(16,minmax(0,1fr))] gap-[3px]";
 // Solid ink for the bits a name reads, a dashed outline for the bits it
 // leaves alone. Both strokes keep 3:1 against the card in every theme.
 const NAMED =
-  "flex items-center justify-center rounded-[var(--radius-control)] border border-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)]";
+  "flex items-center justify-center rounded-[var(--radius-control)] border border-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_10%,var(--bg-base))]";
 const UNNAMED = "rounded-[var(--radius-control)] border border-dashed border-[var(--text-tertiary)]";
 const HEADING = "text-label font-semibold text-soft";
 
