@@ -3,6 +3,7 @@
 // reaches the shell instead of the source. A fault from the run button still
 // takes the student to the line. On the shipped hub and the node build, with
 // the touch editor (a real focusable textarea) and xterm stubbed.
+import "@/components/test/playground/helpers/no-motion";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -179,7 +180,7 @@ function typeAtFocus(text: string): void {
 const source = () => (screen.getByLabelText("assembly source") as HTMLTextAreaElement).value;
 /** Whether the editor's gutter marks line n as an error's. */
 const marked = (n: number) =>
-  document.querySelector(`[data-gutter-line="${n}"]`)!.className.includes("text-[var(--danger)] font-bold");
+  document.querySelector(`[data-gutter-line="${n}"]`)!.hasAttribute("data-wrong");
 const pane = () => screen.getByRole("application", { name: "shell terminal" });
 const exits = () => xterm.writes.filter((w) => w.includes("[no exit")).length;
 
