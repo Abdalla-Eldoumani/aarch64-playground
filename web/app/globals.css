@@ -581,7 +581,6 @@ body:has(> .playground-shell) {
   --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
   --hole-top: color-mix(in srgb, var(--ink) 50%, var(--desk));
   --hole-lit: color-mix(in srgb, var(--hi-ink) 55%, transparent);
-  --wedge: "";
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -1101,7 +1100,8 @@ body:has(> .playground-shell) {
   border: 6px solid transparent;
   border-right-width: 0;
   border-left: 8px solid var(--hi-ink);
-  content: var(--wedge);
+  display: var(--wedge, block);
+  content: "";
 }
 .listing-text + .listing-codes ~ .listing-drawing .listing-glass {
   bottom: 12px;
