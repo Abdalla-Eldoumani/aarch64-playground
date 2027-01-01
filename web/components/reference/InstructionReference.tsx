@@ -97,9 +97,9 @@ function reveal(node: HTMLElement | null | undefined, block: ScrollLogicalPositi
 }
 
 const ITEM_BASE =
-  "touch-target flex min-h-[36px] w-full items-center px-3 text-left font-mono text-[13px] outline-none transition-colors focus-visible:[box-shadow:var(--ring)]";
+  "touch-target flex min-h-[36px] w-full items-center px-3 text-left font-mono text-[13px] transition-colors focus-visible:-outline-offset-2";
 const ITEM_SELECTED =
-  "bg-[color-mix(in_srgb,var(--cyan)_8%,transparent)] text-[var(--cyan)] [box-shadow:inset_2px_0_0_0_var(--cyan)]";
+  "bg-[color-mix(in_srgb,var(--cyan)_8%,var(--bg-base))] text-[var(--cyan)] [box-shadow:inset_2px_0_0_0_var(--cyan)]";
 const ITEM_IDLE = "text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
 const GROUP_LABEL =
   "px-2 text-label font-semibold text-soft";
@@ -110,17 +110,17 @@ const LABEL =
 const CHIP =
   "self-start rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)] px-3 py-1.5 font-mono text-[var(--text-primary)]";
 const ACTION_LINK =
-  "ml-auto inline-flex min-h-[44px] items-center gap-1 font-mono text-[12px] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]";
+  "ml-auto inline-flex min-h-[44px] items-center gap-1 font-mono text-[12px] text-[var(--cyan)] underline underline-offset-4";
 // NZCV in register order, the four condition-flag chips of the FLAGS row.
 const NZCV = ["N", "Z", "C", "V"] as const;
 const PERMALINK =
-  "touch-target inline-flex min-h-[44px] items-center font-mono text-[13px] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]";
+  "touch-target inline-flex min-h-[44px] items-center font-mono text-[13px] text-[var(--cyan)] underline underline-offset-4";
 // The pitfall chips' look, a size down to fit the index column; a coarse
 // pointer still gets 44px.
 const GROUP_CHIP =
-  "touch-target inline-flex min-h-[32px] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border)] px-2 text-[var(--text-secondary)] outline-none [font:var(--type-small)] hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
+  "touch-target inline-flex min-h-[32px] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border)] px-2 text-[var(--text-secondary)] [font:var(--type-small)] hover:border-[var(--cyan)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
 const TEXT_ACTION =
-  "touch-target inline-flex min-h-[32px] items-center self-start text-left [font:var(--type-small)] text-[var(--cyan)] underline underline-offset-4 outline-none focus-visible:[box-shadow:var(--ring)]";
+  "touch-target inline-flex min-h-[32px] items-center self-start text-left [font:var(--type-small)] text-[var(--cyan)] underline underline-offset-4";
 // How many near rows a search that finds nothing offers instead.
 const CLOSEST = 6;
 
@@ -424,7 +424,7 @@ export function InstructionReference({
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(15rem,17rem)_minmax(0,1fr)]">
-      <div className="flex flex-col gap-3 lg:sticky lg:top-24 lg:h-fit lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto">
+      <div className="flex flex-col gap-3 lg:sticky lg:top-24 lg:-m-1 lg:h-fit lg:max-h-[calc(100vh-8rem)] lg:overflow-y-auto lg:p-1">
         <label
           htmlFor={filterId}
           className="text-label font-semibold text-soft"
@@ -447,7 +447,7 @@ export function InstructionReference({
             autoCorrect="off"
             autoCapitalize="off"
             aria-keyshortcuts="/"
-            className="block min-h-[44px] w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] py-0 pl-3 pr-9 font-mono text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus-visible:border-[var(--focus)] focus-visible:[box-shadow:var(--ring)]"
+            className="field field-code pr-9"
           />
           <kbd
             aria-hidden="true"
