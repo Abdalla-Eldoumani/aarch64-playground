@@ -23,15 +23,15 @@ export function FirstRunState({ onAssemble }: FirstRunStateProps) {
       <p className="font-book text-prose">
         step through AArch64 assembly, right in this tab
       </p>
-      <p className="max-w-sm font-sans text-[13px] leading-relaxed text-[var(--text-secondary)]">
+      <p className="max-w-sm text-body text-soft">
         write or paste a program in the editor, then press{" "}
-        <span className="font-mono text-[var(--text-primary)]">assemble</span> to
+        <b className="font-semibold text-ink">Assemble</b> to
         load it. press step to advance one instruction at a time, or run to go
         to the end, and the registers, stack, and memory update as it executes.
       </p>
       {onAssemble && (
         <Button variant="secondary" onClick={onAssemble} aria-label="assemble">
-          assemble
+          Assemble
         </Button>
       )}
     </div>
