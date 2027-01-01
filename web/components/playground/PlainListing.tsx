@@ -24,6 +24,8 @@ export interface PlainListingProps {
   assemblyErrors?: AssemblyError[];
   /** Keep that line in view: off while a run drives and until the first step. */
   followCurrentLine?: boolean;
+  /** Letters are selected in the field. */
+  isSelecting?: boolean;
   /** The line Enter on the numbers is for. */
   keyLine: () => number;
   sheet?: SheetFrame;
@@ -85,6 +87,7 @@ export function PlainListing({
   onToggleBreakpoint,
   assemblyErrors = [],
   followCurrentLine = true,
+  isSelecting = false,
   keyLine,
   sheet,
   boxRef,
@@ -160,7 +163,7 @@ export function PlainListing({
       data-foot={sheet?.startsAtFoot ? "" : undefined}
       onScroll={(event) => scrolled(event.currentTarget.scrollTop)}
     >
-      <div className="listing-page" style={{ height: lines.length * ROW }}>
+      <div className="listing-page" data-selecting={isSelecting || undefined} style={{ height: lines.length * ROW }}>
         {sheet?.behind}
         {assemblyErrors.map(({ line }) => (
           <div key={line} aria-hidden="true" className="error-line-highlight listing-wrong" style={{ top: (line - 1) * ROW }} />
