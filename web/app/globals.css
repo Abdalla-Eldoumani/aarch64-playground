@@ -407,12 +407,12 @@ body {
       display: none;
     }
   }
-  @container (width < 999px) {
+  @container (width < 1003px) {
     .tool-row .btn {
       padding: 0 9px;
     }
   }
-  @container (width < 981px) {
+  @container (width < 985px) {
     .tool-row .keys {
       display: none;
     }
@@ -422,7 +422,7 @@ body {
       display: none;
     }
   }
-  @container (width < 942px) {
+  @container (width < 946px) {
     .tool-pick > span {
       display: none;
     }
@@ -454,7 +454,7 @@ body {
       padding: 0 12px;
     }
   }
-  @container (width < 866px) {
+  @container (width < 870px) {
     .tool-row .btn {
       padding: 0 6px;
     }
@@ -505,7 +505,7 @@ body {
     }
   }
   /* The same choice, in the narrowest window with the machine's column beside it. */
-  @media (1181px <= width < 1210px) {
+  @media (1181px <= width < 1220px) {
     .run-in .segmented > button {
       padding: 0 8px;
     }
