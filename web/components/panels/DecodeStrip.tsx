@@ -85,7 +85,7 @@ export function DecodeStrip({
         // panel does not turn into a warning box.
         <div
           className="flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--amber)] px-2 py-1.5"
-          style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, transparent)" }}
+          style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, var(--bg-base))" }}
         >
           <span className="font-mono text-[13px] font-medium text-[var(--amber)]">
             {externalCall.name}
