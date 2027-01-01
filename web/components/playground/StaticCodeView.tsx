@@ -61,7 +61,7 @@ export function StaticCodeView({
       role="group"
       aria-label="program source"
       tabIndex={0}
-      className="inner-scroll relative h-full w-full min-h-0 overflow-auto bg-[var(--bg-base)] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--focus)]"
+      className="inner-scroll relative h-full w-full min-h-0 overflow-auto bg-[var(--bg-base)] focus-visible:-outline-offset-2"
     >
       <pre className="min-w-full font-mono text-[14px] leading-[21px] text-[var(--text-primary)]">
         <code>
