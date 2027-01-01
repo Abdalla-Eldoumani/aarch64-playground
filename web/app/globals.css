@@ -899,6 +899,8 @@ body:has(> .playground-shell) {
   position: relative;
   flex: none;
   min-height: 100%;
+  /* The run of a longer text than this one reaches below it. */
+  overflow: clip;
 }
 .listing-gutter {
   position: absolute;
