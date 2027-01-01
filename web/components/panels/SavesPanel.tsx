@@ -105,10 +105,10 @@ export function SavesPanel({
             {savedStates.map((name) => (
               <li key={name} className="flex items-center gap-1">
                 <span className="mr-auto min-w-0 truncate font-semibold">{name}</span>
-                <button type="button" onClick={() => onLoadState(name)} className="tab touch-target">
+                <button type="button" onClick={() => onLoadState(name)} aria-label="load" className="tab touch-target">
                   Load
                 </button>
-                <button type="button" onClick={() => onDeleteState(name)} className="tab touch-target">
+                <button type="button" onClick={() => onDeleteState(name)} aria-label="delete" className="tab touch-target">
                   Delete
                 </button>
               </li>
@@ -204,11 +204,12 @@ export function SavesPanel({
                       toast.error(`restore failed for ${s.name}`);
                     }
                   }}
+                  aria-label="load"
                   className="tab touch-target"
                 >
                   Load
                 </button>
-                <button type="button" onClick={() => namedSaves.remove(s.name)} className="tab touch-target">
+                <button type="button" onClick={() => namedSaves.remove(s.name)} aria-label="delete" className="tab touch-target">
                   Delete
                 </button>
               </li>
