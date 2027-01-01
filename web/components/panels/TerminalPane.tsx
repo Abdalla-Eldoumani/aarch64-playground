@@ -612,7 +612,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       <div className="min-h-0 flex-1 overflow-hidden pl-3.5 pt-1 min-[1181px]:pl-[22px]">
         {/* As wide as a line is still easy to follow; full screen has the rest. */}
         <div
-          className={`h-full w-full overflow-hidden${full ? "" : " max-w-[940px]"}`}
+          className={`h-full w-full overflow-hidden${full ? "" : " max-w-[880px]"}`}
           ref={containerRef}
           aria-label="shell terminal"
           role="application"
