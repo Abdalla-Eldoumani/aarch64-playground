@@ -48,7 +48,7 @@ export interface PhoneLayoutProps {
 }
 
 const TAB_BUTTON =
-  "relative flex-1 min-w-0 h-11 px-1 font-sans text-[13px] font-medium transition-colors focus-visible:-outline-offset-2";
+  "relative flex-1 min-w-0 h-11 px-1 font-sans text-button transition-colors focus-visible:-outline-offset-2";
 
 /**
  * Upright and on its side are one element tree placed by the grid, so turning
@@ -211,7 +211,7 @@ export function PhoneLayout({
               className={`${TAB_BUTTON} ${
                 selected
                   ? "font-bold text-ink [box-shadow:inset_0_3px_0_0_var(--ink)]"
-                  : "text-soft"
+                  : "font-medium text-soft"
               }`}
             >
               {t.label}
