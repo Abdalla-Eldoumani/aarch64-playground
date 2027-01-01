@@ -179,7 +179,7 @@ export function Sheet({
         right: width && element.clientWidth - (box.current?.offsetLeft ?? 0),
         width,
         height: element.clientHeight,
-        strip: strip.current?.offsetWidth ?? 0,
+        strip: Math.floor(strip.current?.getBoundingClientRect().width ?? 0),
       };
       setSize((was) => (Object.keys(next) as Array<keyof typeof next>).every((key) => was[key] === next[key]) ? was : next);
     };
