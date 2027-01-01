@@ -39,6 +39,8 @@ export interface SelectProps {
   ariaLabel: string;
   disabled?: boolean;
   size?: "sm" | "xs";
+  /** In a row of tools: no box until the pointer is on it. */
+  quiet?: boolean;
   className?: string;
 }
 
@@ -77,6 +79,7 @@ export function Select({
   ariaLabel,
   disabled = false,
   size = "sm",
+  quiet = false,
   className = "",
 }: SelectProps) {
   const baseId = useId();
@@ -264,7 +267,7 @@ export function Select({
         onBlur={() => setFocused(false)}
         onClick={() => (open ? close() : openList())}
         onKeyDown={handleKeyDown}
-        className={`btn w-full max-w-[14rem] justify-between shadow-none aria-disabled:pointer-events-none ${sizing}`}
+        className={`btn ${quiet ? "btn-quiet" : ""} w-full max-w-[14rem] justify-between shadow-none aria-disabled:pointer-events-none ${sizing}`}
       >
         <span className="truncate">
           {triggerLabel ?? (selected ? selected.label : placeholder)}
