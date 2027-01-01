@@ -220,8 +220,8 @@ export function useEmulator(start = true): EmulatorState {
   const haltedRef = useRef(false);
   // Run, step, and step back do nothing until an assemble succeeds: an empty
   // machine decodes zeroed memory ("unknown instruction: 0x00000000") and
-  // fills the replay ring with steps that never ran. A ref, like haltedRef,
-  // so callbacks captured before an awaited assemble see the fresh flag.
+  // counts steps that never ran. A ref, like haltedRef, so callbacks captured
+  // before an awaited assemble see the fresh flag.
   const programLoadedRef = useRef(false);
   // The latest snapshot's canStepBack flag, for the same reason as haltedRef:
   // Back acts on it before a render lands.
@@ -316,7 +316,7 @@ export function useEmulator(start = true): EmulatorState {
   const keptFilesRef = useRef<KeptFiles | null>(null);
   const [savedStates, setSavedStates] = useState<string[]>([]);
   // Most-recent snapshot's `(addr, len)` writes. Drives memory-cell
-  // diff highlighting in the replay scrubber and MemoryPanel. Cleared
+  // diff highlighting in the MemoryPanel and the frames. Cleared
   // whenever a snapshot reports no writes (assemble, reset, or a
   // non-storing step) so stale ranges never linger.
   const [dirtyAddrs, setDirtyAddrs] = useState<Array<[number, number]>>([]);
@@ -366,12 +366,7 @@ export function useEmulator(start = true): EmulatorState {
     vectorRegisters,
     currentLine,
     applyRegisters,
-    latestSnapRef,
-    markCurrentLine: markEditorLine,
-    pushReplayFrame,
-    readReplayFrames,
-    resetReplayHistory,
-    seekReplay,
+    pcRef,
     setCurrentLine,
   } = useCpuView();
   /** A line of the machine's program as the editor counts it, null when the
@@ -381,8 +376,8 @@ export function useEmulator(start = true): EmulatorState {
     return line && toEditor ? toEditor(line) : (line ?? null);
   }, []);
   const markCurrentLine = useCallback(
-    (line: number | null) => markEditorLine(inEditor(line)),
-    [inEditor, markEditorLine],
+    (line: number | null) => setCurrentLine(inEditor(line)),
+    [inEditor, setCurrentLine],
   );
   const {
     breakpoints,
@@ -535,8 +530,8 @@ export function useEmulator(start = true): EmulatorState {
       }
     }
     // dirtyAddrs are kept apart from the memory cache so the memory
-    // panel + replay scrubber can highlight changed cells without
-    // forcing a full memory cache invalidation.
+    // panel can highlight changed cells without forcing a full memory
+    // cache invalidation.
     if (snap.dirtyAddrs && snap.dirtyAddrs.length > 0) {
       // The flat array is `[addr, len, addr, len, ...]`.
       const pairs: Array<[number, number]> = [];
@@ -679,10 +674,6 @@ export function useEmulator(start = true): EmulatorState {
       // The old program stops counting the moment an attempt starts; the flag
       // comes back only on success. A failed assemble leaves the controls gated.
       markProgramLoaded(false);
-      // The replay ring is the editor's scrubber history and seeking only
-      // repaints React state (never the CPU), so a terminal build leaves it
-      // standing beside the counter it belongs to.
-      if (by !== "terminal") resetReplayHistory();
       // Drop any prior line map; a failed assemble or the bare-metal path
       // then falls back to the legacy line-count heuristic.
       lineMapRef.current = emptyLineMap();
@@ -754,7 +745,7 @@ export function useEmulator(start = true): EmulatorState {
           // Recompute the entry marker from the live PC now: through the map
           // when there is one, through the index fallback when the program
           // is bare-metal, so the entry frame highlights without a step.
-          const entryPc = latestSnapRef.current.pc;
+          const entryPc = pcRef.current;
           const entryLine = mapped
             ? pcToSourceLineFromMap(entryPc, map)
             : pcToSourceLine((entryPc - base) / 4, source);
@@ -808,12 +799,11 @@ export function useEmulator(start = true): EmulatorState {
       takeUnsaid,
       clearScrollback,
       preserveScrollback,
-      latestSnapRef,
+      pcRef,
       markCurrentLine,
       rekeyAfterAssemble,
       dropStrays,
       gdbLabels,
-      resetReplayHistory,
       markProgramLoaded,
       move,
       replaceMachine,
@@ -878,9 +868,8 @@ export function useEmulator(start = true): EmulatorState {
     const backend = backendRef.current;
     // Gate on a loaded program (through the ref, like run) so the controls,
     // shortcuts, palette, and terminal all share one no-program guard. A
-    // halted machine executes nothing, so a step there must not count one
-    // or capture a replay frame of a step that never happened. A step in the
-    // middle of a run would leave a bookmark one step too far.
+    // halted machine executes nothing, so a step there must not count one. A
+    // step in the middle of a run would leave a bookmark one step too far.
     if (!backend || !programLoadedRef.current || haltedRef.current || runs(activityRef.current)) return;
     tellBuild();
     move("step");
@@ -898,19 +887,12 @@ export function useEmulator(start = true): EmulatorState {
         if (stepResult.stood) return;
         // A goal sent in the same task counts on from here before this renders.
         stepCountRef.current += 1;
-        setStepCount((c) => {
-          const next = c + 1;
-          // currentLineRef + latestSnapRef are already updated because
-          // notifyAndReturn fires the listener before the promise
-          // resolves.
-          pushReplayFrame(next);
-          return next;
-        });
+        setStepCount((c) => c + 1);
       })
       .catch((e: unknown) => {
         setError(e instanceof Error ? e.message : String(e));
       });
-  }, [move, pushReplayFrame, surfaceRuntimeError, tellBuild, watchMachine]);
+  }, [move, surfaceRuntimeError, tellBuild, watchMachine]);
 
   const stepBack = useCallback(() => {
     const backend = backendRef.current;
@@ -1003,13 +985,11 @@ export function useEmulator(start = true): EmulatorState {
       if (save.isBuilt) move("build");
       givenRef.current = save.input;
       save.showConsole();
-      // The counter goes back to the save's own count, and the replay
-      // frames describe a timeline the machine is no longer on.
+      // The counter goes back to the save's own count.
       setStepCount(save.steps);
-      resetReplayHistory();
     }
     return true;
-  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, resetReplayHistory, takeUnsaid, watchProgram]);
+  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, takeUnsaid, watchProgram]);
 
   const seek = useCallback((step: number, isStep = false): Promise<number | Missed> => {
     const backend = backendRef.current;
@@ -1036,15 +1016,13 @@ export function useEmulator(start = true): EmulatorState {
         setError(null);
         setAssemblyErrors([]);
         if (seekResult.error) surfaceRuntimeError(seekResult.error, seekResult.error_line, false);
-        resetReplayHistory();
-        pushReplayFrame(at);
         return at;
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : String(e));
         return "failed";
       }
     });
-  }, [move, pushReplayFrame, replaceMachine, resetReplayHistory, surfaceRuntimeError, watchMachine, watchProgram]);
+  }, [move, replaceMachine, surfaceRuntimeError, watchMachine, watchProgram]);
 
   const record = useCallback(async (around?: number): Promise<Uint32Array | Missed> => {
     const backend = backendRef.current;
@@ -1174,7 +1152,6 @@ export function useEmulator(start = true): EmulatorState {
         }
         showCall();
         setStepCount((c) => {
-          const next = c + total;
           if (runResult.error) surfaceRuntimeError(runResult.error, runResult.error_line);
           // A goal's pause has its own words, from stopReason below.
           else if (runResult.step_limit_reached && !goal) {
@@ -1187,11 +1164,7 @@ export function useEmulator(start = true): EmulatorState {
               ),
             );
           }
-          // Approximate replay capture: only the final frame of the run
-          // chunk is captured. Per-step granularity would require a
-          // Rust delta in the snapshot.
-          pushReplayFrame(next);
-          return next;
+          return c + total;
         });
         if (!goal) return null;
         // The count the setter above lands on; its effect has not run yet.
@@ -1219,7 +1192,7 @@ export function useEmulator(start = true): EmulatorState {
       if (driveRef.current === mine) move("stops");
       return null;
     });
-  }, [move, programLines, pushReplayFrame, settle, showCall, surfaceRuntimeError, tellBuild]);
+  }, [move, programLines, settle, showCall, surfaceRuntimeError, tellBuild]);
 
   // Step over and step out aim at a call depth, run to cursor at the
   // instruction the line stands for, and gdb's n and s off the line.
@@ -1274,18 +1247,15 @@ export function useEmulator(start = true): EmulatorState {
     setError(null);
     setAssemblyErrors([]);
     setInstructions([]);
-    // The marker's state clears, but the ref keeps describing the live CPU
-    // until the next assemble re-derives both.
     setCurrentLine(null);
     clearScrollback();
     setSemicolons([]);
     setAssembleSaid(null);
     setStepCount(0);
     markProgramLoaded(false);
-    resetReplayHistory();
     // Not before: the answer brings what the program wrote last.
     void replaceMachine(backend, () => backend.reset()).then(() => keptFilesRef.current?.ended());
-  }, [clearScrollback, setCurrentLine, resetReplayHistory, markProgramLoaded, move, replaceMachine, takeUnsaid]);
+  }, [clearScrollback, setCurrentLine, markProgramLoaded, move, replaceMachine, takeUnsaid]);
 
   const restoreBookmark = useCallback(
     async (
@@ -1299,7 +1269,6 @@ export function useEmulator(start = true): EmulatorState {
     ): Promise<{ success: boolean; stepped: number }> => {
       const backend = backendRef.current;
       if (!backend) return { success: false, stepped: 0 };
-      resetReplayHistory();
       // Tokenize with the shared quoting-aware parser, not a bare
       // whitespace split: a bookmarked `"hello world"` is one argv entry
       // everywhere else, so the restore must not split it into two.
@@ -1365,10 +1334,9 @@ export function useEmulator(start = true): EmulatorState {
       if (isReplaced()) return { success: true, stepped };
       setStepCount(stepped);
       showCall();
-      pushReplayFrame(stepped);
       return { success: true, stepped };
     },
-    [assembleWith, move, pushReplayFrame, replaceMachine, resetReplayHistory, settle, showCall, watchMachine, watchProgram],
+    [assembleWith, move, replaceMachine, settle, showCall, watchMachine, watchProgram],
   );
 
   // What moves the machine or gives it something, each at once, or in its turn
@@ -1513,8 +1481,6 @@ export function useEmulator(start = true): EmulatorState {
       restoreBookmark,
       clearConsole,
       dirtyAddrs,
-      replayFrames: readReplayFrames(),
-      seekReplay,
     }),
     [
       isLoaded, loadError, registers, fpRegisters, changedFpRegs, vectorRegisters, sp, pc, nzcv, changedRegs,
@@ -1529,7 +1495,7 @@ export function useEmulator(start = true): EmulatorState {
       getMemory, getMemoryMapped, readMemory,
       stdinGiven, inputParts, setSnapshotsPaused, setRealTime, setWindowSize, lint, putFilesBack, readVfsFile, resolveLabel, m4Expand, tryBuild, watchProgram,
       setBreakpointAddress, clearBreakpointAddress, resolveBreakpointAddr, gdbLabels, restoreBookmark,
-      clearConsole, dirtyAddrs, readReplayFrames, seekReplay,
+      clearConsole, dirtyAddrs,
     ],
   );
 }

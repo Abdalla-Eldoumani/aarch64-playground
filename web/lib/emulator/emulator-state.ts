@@ -6,7 +6,6 @@ import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import type { Mistake } from "@/lib/emulator/mistake";
-import type { ReplayFrame } from "@/lib/emulator/replay";
 import type { Missed } from "@/lib/emulator/run-recorder";
 import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
@@ -365,19 +364,8 @@ export interface EmulatorState {
   ) => Promise<{ success: boolean; stepped: number }>;
   clearConsole: () => void;
   /**
-   * Most-recent snapshot's `(addr, len)` memory writes. Drives the
-   * replay scrubber's memory-diff highlighting
+   * Most-recent snapshot's `(addr, len)` memory writes, marked in the
+   * memory panel and the frames.
    */
   dirtyAddrs: Array<[number, number]>;
-  /**
-   * Last N captured frames for the replay scrubber. Populated after
-   * every step and run stop. Capacity 128.
-   */
-  replayFrames: ReplayFrame[];
-  /**
-   * Apply a captured frame's registers/PC/currentLine to React state
-   * for visual scrubbing. Does not touch the underlying CPU; the next
-   * forward `step` resumes from the live PC.
-   */
-  seekReplay: (frameIndex: number) => void;
 }
