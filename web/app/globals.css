@@ -310,7 +310,7 @@ body {
     font: 500 14px/20px var(--font-controls), system-ui, sans-serif;
   }
   .tab:hover {
-    color: var(--ink);
+    background: var(--hover);
   }
   .tab[aria-selected="true"],
   .tab[aria-pressed="true"] {
