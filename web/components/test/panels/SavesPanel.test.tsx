@@ -41,7 +41,7 @@ describe("SavesPanel bookmark load", () => {
       });
     });
     const props = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    fireEvent.click(screen.getByRole("button", { name: "load" }));
     // One handoff carries source, args, and stdin, so a later re-assemble
     // reuses the bookmark's inputs, not the previous program's.
     expect(props.onLoadProgram).toHaveBeenCalledWith({
@@ -76,7 +76,7 @@ describe("SavesPanel bookmark load", () => {
     const said = vi.spyOn(toast, "success").mockReturnValue("");
     const verdict = vi.fn(async () => ({ success: true, stepped: 30, step: 9, hasFiles: true }));
     renderPanel({ onRestoreBookmark: verdict });
-    const load = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "Load" })));
+    const load = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "load" })));
     await load();
     verdict.mockResolvedValue({ success: true, stepped: 12, step: 4, hasFiles: true });
     await load();
@@ -94,7 +94,7 @@ describe("SavesPanel bookmark load", () => {
       putSave({ name: "walk", source: "ret", stepCount: 2, savedAt: new Date().toISOString() });
     });
     const props = renderPanel({ onLoadProgram: vi.fn(() => false) });
-    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    fireEvent.click(screen.getByRole("button", { name: "load" }));
     expect(props.onLoadProgram).toHaveBeenCalledTimes(1);
     // A declined load keeps the current program, so stepping it to the
     // bookmark's step would walk the wrong program.
@@ -112,7 +112,7 @@ describe("SavesPanel bookmark load", () => {
       });
     });
     const props = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Load" }));
+    fireEvent.click(screen.getByRole("button", { name: "load" }));
     // No args and no stdin in the save means none in the handoff: the
     // delivery clears the previous program's inputs rather than keeping them.
     expect(props.onLoadProgram).toHaveBeenCalledWith({
