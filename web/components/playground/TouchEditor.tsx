@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { PlainListing, ROW, type PlainListingProps } from "@/components/playground/PlainListing";
 import { toggleLineComment } from "@/lib/asm/line-comment";
 
-export interface TouchEditorProps extends Omit<PlainListingProps, "keyLine" | "boxRef" | "isSelecting" | "children"> {
+export interface TouchEditorProps extends Omit<PlainListingProps, "keyLine" | "boxRef" | "children"> {
   onChange: (value: string) => void;
   onDrop: (e: React.DragEvent) => void;
   onCursorChange?: (pos: { line: number; column: number }) => void;
@@ -28,7 +28,6 @@ export function TouchEditor({ onChange, onDrop, onCursorChange, readOnly = false
   const field = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const onCaret = listing.sheet?.onCaret;
-  const [isSelecting, setIsSelecting] = useState(false);
   // A comment toggle changes the controlled `value`, so the DOM selection is
   // lost on the re-render. Stash the target range and reapply it after the new
   // value lands (before paint, so the caret never visibly jumps).
@@ -76,7 +75,7 @@ export function TouchEditor({ onChange, onDrop, onCursorChange, readOnly = false
   };
 
   return (
-    <PlainListing {...listing} boxRef={boxRef} isSelecting={isSelecting} keyLine={() => (field.current ? caretOf(field.current).line : 1)}>
+    <PlainListing {...listing} boxRef={boxRef} keyLine={() => (field.current ? caretOf(field.current).line : 1)}>
       <textarea
         ref={field}
         // The glyphs are transparent so the coloured layer shows through.
@@ -94,7 +93,6 @@ export function TouchEditor({ onChange, onDrop, onCursorChange, readOnly = false
         onDragOver={(e) => e.preventDefault()}
         onDrop={onDrop}
         onSelect={(e) => {
-          setIsSelecting(e.currentTarget.selectionStart !== e.currentTarget.selectionEnd);
           const at = caretOf(e.currentTarget);
           onCaret?.(at.line);
           onCursorChange?.(at);
