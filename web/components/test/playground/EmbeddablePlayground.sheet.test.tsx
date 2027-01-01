@@ -1,6 +1,7 @@
 // The sheet on the shipped hub and the node build, with the editor stubbed: how
 // the page counts a run's steps, and what becomes of them while the student types.
 import "@/components/test/playground/helpers/no-motion";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -8,6 +9,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
+import { mainRow } from "@/lib/playground/file-map";
+import type { SheetFrame } from "@/components/playground/Sheet";
 
 const nodeRequire = createRequire(import.meta.url);
 const wasm = nodeRequire(path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js")) as typeof import(
@@ -58,6 +61,7 @@ interface EditorProps {
   assemblyErrors: { line: number }[];
   onChange: (value: string, typed?: boolean) => void;
   onCursorChange: (at: { line: number; col: number }) => void;
+  sheet: SheetFrame;
 }
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: EditorProps) => {
@@ -153,6 +157,16 @@ beforeEach(() => {
   // A sheet as wide as a screen has: jsdom gives every box the width 0.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 24));
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  // jsdom has no pointer capture.
+  const held = new Set<Element>();
+  Object.assign(HTMLElement.prototype, {
+    setPointerCapture(this: Element) {
+      held.add(this);
+    },
+    hasPointerCapture(this: Element) {
+      return held.has(this);
+    },
+  });
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -206,18 +220,102 @@ describe("the steps of a run", () => {
   });
 });
 
+describe("a drag over the timeline", () => {
+  it("moves the run, and one that only comes past it does not", async () => {
+    await open(TWO, STEPS);
+    const grip = document.querySelector(".listing-grip")!;
+    const drag = { buttons: 1, clientX: 200 };
+    fireEvent.pointerMove(grip, drag);
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
+    await stands(0, STEPS);
+    fireEvent.pointerDown(grip, { button: 0, buttons: 1, clientX: 2 });
+    fireEvent.pointerMove(grip, drag);
+    await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(4));
+  });
+});
+
+describe("a program that takes the terminal over", () => {
+  it("is code only, with no step that nobody knows", async () => {
+    await open(TWO, STEPS);
+    const snake = readFileSync(path.join(process.cwd(), "public/examples/cpsc355/snake.s"), "utf8");
+    type(snake);
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "replay step slider" })).toBeNull(), { timeout: 3000 });
+    expect(document.querySelector(".listing-tag")).toBeNull();
+    // Its first instruction, two rows under the label.
+    expect(editor().currentLine).toBe(mainRow(snake)! + 2);
+  });
+});
+
+describe("the row that is brought into view", () => {
+  const MAIN = lineOf("main:");
+
+  it("is the program's first line as the page opens, with what follows it, and typing asks for none", async () => {
+    await open(TWO, STEPS);
+    const { goal } = editor().sheet;
+    expect(goal).toEqual({ row: MAIN, foot: MAIN + 3 });
+    type(`\n${TWO}`);
+    await act(() => new Promise<void>((done) => setTimeout(done, 400)));
+    expect(hub().program?.source).toBe(`\n${TWO}`);
+    expect(editor().sheet.goal?.row ?? MAIN).toBe(MAIN);
+  });
+
+  it("is that line again after an Assemble", async () => {
+    await open(TWO, STEPS);
+    type(`\n${TWO}`);
+    await press("assemble");
+    await waitFor(() => expect(editor().sheet.goal).toEqual({ row: MAIN + 1, foot: MAIN + 4 }));
+    await press("step");
+    await stands(1, STEPS);
+    expect(editor().sheet.goal).toEqual({ row: MAIN + 2, foot: MAIN + 2 });
+  });
+
+  it("is the line that stops the build of a program that opens with a mistake", async () => {
+    const wrong = TWO.replace("mov     w1, w19", "mov     w1,");
+    render(<EmbeddablePlayground chrome="full" startSource={wrong} startFiles={[]} />);
+    await waitFor(() => expect(editor().assemblyErrors).toMatchObject([{ line: lineOf("mov     w1, w19") }]));
+    expect(editor().sheet.goal?.row).toBe(lineOf("mov     w1, w19"));
+  });
+
+  it("is the line with main before there is a build, in a frame too", async () => {
+    let load = () => {};
+    seen.loading = new Promise<void>((done) => (load = done));
+    const { container } = render(<EmbeddablePlayground chrome="embed" startSource={TWO} />);
+    expect(container.querySelector<HTMLElement>(".listing-page")!.style.getPropertyValue("--foot")).toBe(`${(MAIN + 3) * 20}px`);
+    load();
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
+  });
+});
+
 describe("a change of the text", () => {
   it("is built by itself, and the run stands at the same step of it", async () => {
     await open(TWO, STEPS);
     act(() => void fireEvent.change(slider(), { target: { value: "6" } }));
     await waitFor(() => expect(hub().stdout).toBe("7 "));
+    const next = editor().currentLine;
+    expect(next).not.toBeNull();
     type(TWO.replace("w19, 7", "w19, 5"));
-    expect(isFaded()).toBe(true);
+    // Nobody knows yet that it does not build, so nothing of the run goes.
+    expect([isFaded(), editor().currentLine]).toEqual([false, next]);
     await stands(6, STEPS + 12);
     expect(hub().stdout).toBe("5 ");
     expect(isFaded()).toBe(false);
     // A build that came with the typing scrolls nothing.
     expect(editor().followCurrentLine).toBe(false);
+  });
+
+  it("takes the run along with the lines it moves, before it is built", async () => {
+    await open(TWO, STEPS);
+    act(() => void fireEvent.change(slider(), { target: { value: "6" } }));
+    await waitFor(() => expect(hub().stdout).toBe("7 "));
+    const next = editor().currentLine!;
+    const answer = holdTries();
+    type(`\n\n${TWO}`);
+    expect(editor().currentLine).toBe(next + 2);
+    type(`\n${TWO}`);
+    expect(editor().currentLine).toBe(next + 1);
+    await answer();
+    await stands(6, STEPS);
+    expect(editor().currentLine).toBe(next + 1);
   });
 
   it("leaves a finished run at its end", async () => {
@@ -360,8 +458,13 @@ describe("a text that does not build", () => {
   it("names no line that has other words by now as the one that runs next", async () => {
     await open(TWO, STEPS);
     expect(editor().currentLine).toBe(lineOf("main:"));
+    type(`\n${TWO}`);
     type(`\n${TWO.replace("main:   stp ", "main:   stpp ")}`);
-    expect(editor().currentLine).toBeNull();
+    await waitFor(() => expect(editor().currentLine).toBeNull());
+    // The other lines do, and the run stands beside them.
+    type(`\n${TWO.replace("mov     w1, w19", "mov     w1,")}`);
+    await waitFor(() => expect(editor().currentLine).toBe(lineOf("main:") + 1));
+    expect(isFaded()).toBe(true);
     expect(page.getFiles()).toEqual([]);
   });
 });
