@@ -1075,8 +1075,9 @@ export async function frameSource(box) {
   const editor = box.locator(".monaco-editor").first();
   if (!(await editor.isVisible())) return lines();
   await editor.click({ position: { x: 160, y: 40 } });
-  // Read after the press, which waits for the editor to hold still: one that has only just come has no lines yet, and
-  // the next read finds it at its end.
+  // The press waits for the editor to hold still, and a program opens at the line that runs first.
+  await goTo(box.page());
+  await box.page().waitForTimeout(150);
   const top = await lines();
   await goTo(box.page(), true);
   await box.page().waitForTimeout(150);
