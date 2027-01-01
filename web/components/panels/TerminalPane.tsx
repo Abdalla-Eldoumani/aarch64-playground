@@ -100,7 +100,7 @@ function parseZoom(raw: string | null): number {
 // The bottom line's controls stay one 16px line on a mouse, so full screen
 // keeps the rows a game needs; a touch screen gets 44px targets.
 const CONTROL =
-  "touch-target h-4 px-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]";
+  "touch-target h-4 px-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
 
 /**
  * The xterm.js shell pane. lazy-panels.tsx loads it on demand so the xterm
