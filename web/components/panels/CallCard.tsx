@@ -22,6 +22,21 @@ export type CallCardProps = Pick<
 // an edit starts a new set.
 const saidPerLoad = new WeakMap<object, Set<string>>();
 
+/** In a sentence of the card (call-cards.ts): a value, and the code's own names. */
+const VALUE = /"(?:\\.|[^"\\])*"|(?<=(?:printed|stored|returned|read|for) )(?!nothing|only|\d+ char)\S+?(?=[\s,:]|$)|(?<=\bis )0x\S+/;
+const NAME = /%\S+|(?<=(?:at|from|in) )(?!the )[\w.$]+/;
+const PARTS = new RegExp(`(${VALUE.source})|(${NAME.source})`);
+
+/** The sentence with its values in the pen and its names as the listing has them. */
+const inHands = (sentence: string) =>
+  sentence.split(PARTS).map((part, i) =>
+    part === undefined || i % 3 === 0 ? part : (
+      <span key={i} className={i % 3 === 1 ? "font-pen text-body leading-5 text-pen" : `font-listing ${part.startsWith("%") ? "" : "font-semibold"}`}>
+        {part}
+      </span>
+    ),
+  );
+
 /**
  * What the printf or scanf call the last step ran did, with the console's
  * output: the format as written, then each conversion with its register,
@@ -64,26 +79,26 @@ function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, me
         <div
           role="group"
           aria-label={`what ${card.name} did`}
-          className={`whitespace-pre-wrap break-words font-mono text-label leading-[23px] text-ink ${
-            isBeside ? "w-[300px] flex-none overflow-y-auto border-l border-line pl-5" : "mt-1.5 border-t border-line pt-1.5"
+          className={`whitespace-pre-wrap break-words font-controls text-label text-ink ${
+            isBeside ? "w-[300px] max-w-[45%] flex-none overflow-y-auto border-l border-line pl-5" : "mt-1.5 border-t border-line pt-1.5"
           }`}
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 font-controls text-label text-soft">
+          <div className="mb-[3px] flex flex-wrap items-baseline justify-between gap-x-3 text-soft">
             <h3 className="font-semibold">What {card.name} just did</h3>
             {card.line && <span>{card.line}</span>}
           </div>
-          <p>{card.title}</p>
+          <p className="font-listing">{card.title}</p>
           {card.rows.length > 0 && (
             <ul>
               {card.rows.map((row, i) => (
                 <li key={i}>
-                  {row.text}
-                  {row.problem && <span className="block font-controls text-pencil">{row.problem}</span>}
+                  {inHands(row.text)}
+                  {row.problem && <span className="block text-pencil">{row.problem}</span>}
                 </li>
               ))}
             </ul>
           )}
-          <p className="text-soft">{card.outcome}</p>
+          <p className="text-soft">{inHands(card.outcome)}</p>
         </div>
       )}
       {/* The space on every other card makes the same words in a loop's
