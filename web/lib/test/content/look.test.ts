@@ -22,50 +22,29 @@ const ROOT = process.cwd();
  */
 const NOT_YET_REDRAWN: Record<string, string[]> = {
   "the playground": [
-    "components/panels/BaseConverter.tsx",
-    "components/panels/CallCard.tsx",
     "components/panels/CallTree.tsx",
-    "components/panels/ConsolePanel.tsx",
     "components/panels/DecodeStrip.tsx",
     "components/panels/DRegisterRow.tsx",
     "components/panels/frame-styles.ts",
     "components/panels/FrameRow.tsx",
     "components/panels/FramesView.tsx",
-    "components/panels/InstructionView.tsx",
-    "components/panels/MemoryPanel.tsx",
-    "components/panels/MemoryWatches.tsx",
     "components/panels/PointerChips.tsx",
     "components/panels/RegisterPanel.tsx",
     "components/panels/RegisterRow.tsx",
-    "components/panels/SavesPanel.tsx",
     "components/panels/StackPanel.tsx",
-    "components/panels/TerminalPane.tsx",
     "components/panels/VRegisterRow.tsx",
-    "components/panels/WatchPanel.tsx",
-    "components/playground/ArgsInput.tsx",
-    "components/playground/ChecksPanel.tsx",
     "components/playground/CommandPalette.tsx",
-    "components/playground/Controls.tsx",
     "components/playground/DiagnosticBundle.tsx",
     "components/playground/Editor.tsx",
     "components/playground/EmbeddableCore.tsx",
     "components/playground/EmbedLayout.tsx",
-    "components/playground/ExampleLoader.tsx",
-    "components/playground/FirstRunState.tsx",
-    "components/playground/FullChromeSurface.tsx",
-    "components/playground/FullLayout.tsx",
-    "components/playground/ImportExport.tsx",
     "components/playground/InterfaceWalkthrough.tsx",
-    "components/playground/lazy-full-chrome.tsx",
     "components/playground/monaco-setup.ts",
     "components/playground/MoreSheet.tsx",
     "components/playground/PhoneLayout.tsx",
-    "components/playground/PlaygroundHeaderBand.tsx",
-    "components/playground/ResizableLayout.tsx",
     "components/playground/RunStatus.tsx",
     "components/playground/ShareDialog.tsx",
     "components/playground/ShortcutsHelp.tsx",
-    "components/playground/Toolbar.tsx",
     "components/playground/TutorialRunner.tsx",
     "lib/asm/explain-line.ts",
     "lib/asm/instruction-docs.ts",
@@ -117,6 +96,7 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
 /** What stays although a rule below names it, each with its reason. */
 const ALLOWED: { file: string; text: string; reason: string }[] = [
   { file: "components/playground/ExampleLoader.tsx", text: "uppercase a line", reason: "an example's name, not a class" },
+  { file: "components/panels/TerminalPane.tsx", text: "fontSize: 13", reason: "xterm draws on a canvas and takes its size in pixels" },
   { file: "app/layout.tsx", text: "%s · ", reason: "a document's title, read in a tab and not on the page" },
   { file: "lib/content/seo.ts", text: " · ", reason: "the same title, taken apart" },
 ];
@@ -230,7 +210,7 @@ function oldLookIn(file: string, source: string): string[] {
       return breaks(text, [...(styled ? STYLE_RULES : []), ...(text.includes("\n") && !file.endsWith(".tsx") ? [] : TEXT_RULES)]);
     }),
     // A style's value has been read as a string above; what is left is what its name makes of it.
-    ...(styled ? styles : []).flatMap(([name, value]) => [
+    ...(styled ? styles : []).filter(([name, value]) => !allowed.includes(`${name}: ${value}`)).flatMap(([name, value]) => [
       ...(/^(?:fontSize|boxShadow|textShadow|\w*[oO]pacity)$/.test(name) ? breaks(`${name}: ${value}`, STYLE_RULES) : []),
       ...(/^(?:fontStyle|textTransform|letterSpacing)$/.test(name) ? [`another face: ${name}: ${value}`] : []),
       ...(namesAColour(name, value) ? [`a colour of its own: ${name}: ${value}`] : []),
