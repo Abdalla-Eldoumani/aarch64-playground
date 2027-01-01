@@ -120,15 +120,13 @@ describe("LessonMarkdown", () => {
     }
   });
 
-  // Tailwind reads a shadow utility over var(--ring) as a shadow colour and
-  // paints no ring, so the ring has to be set as the box-shadow itself.
+  // Focus is the stylesheet's one outline, so both only have to leave it alone.
   it("rings a link and a hover definition on keyboard focus", () => {
     const { container } = render(
       <LessonMarkdown markdown="see [the stack](/learn/stack) and the `mov` instruction" />,
     );
-    // A link takes the stylesheet's outline, so it only has to leave it alone.
     expect(container.querySelector("a")?.className).toBe("link");
-    expect(container.querySelector('[role="note"]')?.className).toContain("focus-visible:[box-shadow:var(--ring)]");
+    expect(container.querySelector('[role="note"]')?.className).not.toMatch(/outline-none|ring|shadow/);
   });
 
   it("makes a register a focusable hover definition that names its role", () => {
