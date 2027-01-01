@@ -73,8 +73,8 @@ export class RunTrace {
   private readonly calledByAddress = new Map<number, string>();
   private readonly hasLines: boolean;
   private readonly origins = new Map<number, Origin>();
-  /** The registers some line that ran loads or stores by. */
-  private bases: Set<number> | null = null;
+  /** The registers the run loads and stores by, and the addresses they held as it did. */
+  private bases: Set<number | bigint> | null = null;
   private stores: Map<number, number[]> | null = null;
   /** By name and line, how the run finds its places under it (`reachOf`). */
   private reaches: Map<string, Map<number, number[]>> | null = null;
@@ -241,19 +241,17 @@ export class RunTrace {
   }
 
   /** In a recording that starts in the middle of a run, what no step says the source of is taken for an address only
-   *  in a register the program loads or stores by, and where it is a label's. */
+   *  in a register the program loads or stores by, where such a register or sp held it too, and where it is a label's. */
   private isUnseenNumber(register: number, value: bigint): boolean {
     if (this.recording.first === 0 || register >= FP || this.label(value)) return false;
     if (!this.bases) {
-      this.bases = new Set();
-      for (const line of new Set(Array.from({ length: this.count }, (_, i) => this.line(i)))) {
-        for (const { text } of this.text.instruction(line)?.operands ?? []) {
-          const base = /^\[\s*(\w+)/.exec(text);
-          if (base) this.bases.add(registerOf(base[1])?.number ?? -1);
-        }
+      this.bases = new Set([this.held(SP, 0)]);
+      for (let i = 0; i < this.count; i++) {
+        const base = this.access(i)?.base.number;
+        if (base != null) this.bases.add(base).add(this.held(base, i));
       }
     }
-    return !this.bases.has(register);
+    return !this.bases.has(register) && !this.bases.has(value);
   }
 
   private makerOf(register: number, i: number): Origin {
