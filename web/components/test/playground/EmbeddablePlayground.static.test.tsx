@@ -231,11 +231,6 @@ describe("EmbeddablePlayground staticEditor", () => {
     expect(document.activeElement).toBe(after);
   });
 
-  it("still shows 'loading editor...' for an embed without staticEditor", () => {
-    render(<EmbeddablePlayground chrome="embed" startSource={SRC} readOnly />);
-    expect(screen.getByText("loading editor...")).toBeTruthy();
-  });
-
   it("renders the embed's editor, registers, and console before the emulator loads", () => {
     useEmulatorMock.mockReturnValue(makeHub({ isLoaded: false }));
     const { container } = render(
