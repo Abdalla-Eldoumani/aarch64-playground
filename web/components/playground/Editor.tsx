@@ -201,6 +201,8 @@ export function Editor({
   useEffect(() => {
     onCursorChangeRef.current = onCursorChange;
   }, [onCursorChange]);
+  // The place of the caret that was told with the text it came with.
+  const toldRef = useRef<{ lineNumber: number; column: number } | null>(null);
   const sheetRef = useRef(sheet);
   const wheelRef = sheet?.wheelRef;
   useLayoutEffect(() => {
@@ -426,6 +428,9 @@ export function Editor({
       editor.onDidChangeCursorPosition((e) => {
         clearCaret();
         if (e.source !== "mouse" && editor.getScrollLeft() > 0) comeBack(e.position);
+        const told = toldRef.current;
+        toldRef.current = null;
+        if (told?.lineNumber === e.position.lineNumber && told.column === e.position.column) return;
         onCursorChangeRef.current?.({ line: e.position.lineNumber, column: e.position.column });
       });
       editor.onDidFocusEditorText(clearCaret);
@@ -704,8 +709,16 @@ export function Editor({
           value={value}
           path={path && `${mount}/${path}`}
           // Committed at once: a render that lands a key late hands the editor
-          // its older text back, which drops the keys typed since.
-          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush, e.isUndoing))}
+          // its older text back, which drops the keys typed since. With the caret,
+          // whose own event would render the page a second time for one key.
+          onChange={(v, e) =>
+            flushSync(() => {
+              handleChange(v ?? "", !e.isFlush, e.isUndoing);
+              const at = e.isFlush ? null : (editorRef.current?.getPosition() ?? null);
+              toldRef.current = at;
+              if (at) onCursorChangeRef.current?.({ line: at.lineNumber, column: at.column });
+            })
+          }
           onMount={handleMount}
           loading={null}
           options={options}
