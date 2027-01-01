@@ -141,6 +141,8 @@ body {
     justify-content: center;
     gap: 8px;
     min-height: 38px;
+    /* In a full row its words keep their room, and the words beside it wrap. */
+    flex-shrink: 0;
     padding: 0 12px;
     border: 1px solid var(--edge);
     border-radius: var(--radius-action);
@@ -229,8 +231,10 @@ body {
     color: var(--soft);
     font: 500 12px/1 var(--font-controls), system-ui, sans-serif;
   }
+  /* The soft ink does not read on a fill, nor on the desk under the pointer. */
   .btn-main .keys::after,
-  .btn-filled .keys::after {
+  .btn-filled .keys::after,
+  .btn-quiet:hover .keys::after {
     color: inherit;
   }
 
@@ -274,6 +278,7 @@ body {
     border-radius: 0 5px 5px 0;
   }
   .segmented > button {
+    flex-shrink: 0;
     min-height: 27px;
     padding: 0 9px;
     color: var(--soft);
@@ -302,6 +307,7 @@ body {
   }
 
   .tab {
+    flex-shrink: 0;
     min-height: 32px;
     padding: 0 10px;
     border-radius: 4px;
@@ -739,8 +745,8 @@ body:has(> .playground-shell) {
   border-radius: 4px;
 }
 
-/* Forced colors (Windows High Contrast): a ruling and the marker's fill are
-   taken away there. */
+/* Forced colors (Windows High Contrast): every fill is taken away there, the
+   marker's too, so what is chosen says so in the system's highlight. */
 @media (forced-colors: active) {
   :focus-visible {
     outline-color: Highlight;
@@ -750,6 +756,17 @@ body:has(> .playground-shell) {
   }
   .here::after {
     background: Highlight;
+    forced-color-adjust: none;
+  }
+  [role="tab"][aria-selected="true"],
+  .tab[aria-pressed="true"] {
+    border-block: 3px solid Highlight;
+    border-top-color: Canvas;
+  }
+  .segmented > button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: ButtonBorder;
     forced-color-adjust: none;
   }
 }
