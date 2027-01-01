@@ -28,7 +28,7 @@ export function RunModeControl({ mode, onChange, disabled = false }: RunModeCont
       className="run-in flex shrink-0 items-center gap-2"
       title={disabled ? "a terminal session is running" : undefined}
     >
-      <span className="hidden text-button font-medium whitespace-nowrap text-soft sm:inline">
+      <span className="hidden text-body font-medium whitespace-nowrap text-soft sm:inline">
         Run in
       </span>
       <Segmented
