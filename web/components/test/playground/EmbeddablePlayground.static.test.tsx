@@ -12,7 +12,12 @@ vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: () => <div data-testid="editor" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   // The tablet arrangement reaches the panel library through PaneSplit;
   // these suites want the panes it wraps, not the split itself.
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -243,7 +248,7 @@ describe("EmbeddablePlayground staticEditor", () => {
     // frame's layout is the same before and after the emulator loads.
     expect(screen.getByRole("heading", { name: "Registers" })).toBeTruthy();
     expect(container.querySelector(".embed-area-console")?.textContent).toContain(
-      "console",
+      "Console",
     );
   });
 
