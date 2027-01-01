@@ -1,5 +1,6 @@
 // The edit, assemble, run loop as a student meets it, tested through the
 // component with the emulator and the heavy panels mocked.
+import "@/components/test/playground/helpers/no-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -214,20 +215,30 @@ describe("Ctrl+Enter", () => {
 });
 
 describe("reset", () => {
-  it("starts an unchanged program over instead of demanding an assemble", async () => {
-    const hub = makeHub({ programLoaded: true });
-    const { ref } = await mountFull(hub);
-    await act(async () => {
-      ref.current!.assemble();
+  const PROGRAM = { source: SOURCE, args: [], workspace: { main: SOURCE, extras: [] }, forTool: false };
+  /** With the program in the machine, and without it once that was reset. */
+  async function mountBuilt() {
+    const hub = makeHub({ programLoaded: true, program: PROGRAM });
+    const mounted = await mountFull(hub);
+    vi.mocked(hub.reset).mockImplementation(() => {
+      useEmulatorMock.mockReturnValue({ ...hub, programLoaded: false, program: null });
+      mounted.rerender();
     });
-    expect(hub.assemble).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      mounted.ref.current!.assemble();
+    });
+    expect(hub.assembleTyped).not.toHaveBeenCalled();
+    return { hub, ref: mounted.ref };
+  }
 
+  it("starts an unchanged program over instead of demanding an assemble", async () => {
+    const { hub } = await mountBuilt();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "reset" }));
     });
     expect(hub.reset).toHaveBeenCalledTimes(1);
     // The same workspace went back in, which re-arms every breakpoint.
-    expect(hub.assemble).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(hub.assembleTyped).toHaveBeenCalledWith(SOURCE, [], PROGRAM.workspace));
     expect(hub.clearAllBreakpoints).not.toHaveBeenCalled();
   });
 
@@ -249,16 +260,12 @@ describe("reset", () => {
   });
 
   it("does the same from the keyboard and the command palette, which reach it through the handle", async () => {
-    const hub = makeHub({ programLoaded: true });
-    const { ref } = await mountFull(hub);
-    await act(async () => {
-      ref.current!.assemble();
-    });
+    const { hub, ref } = await mountBuilt();
     await act(async () => {
       ref.current!.reset();
     });
     expect(hub.reset).toHaveBeenCalledTimes(1);
-    expect(hub.assemble).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(hub.assembleTyped).toHaveBeenCalledWith(SOURCE, [], PROGRAM.workspace));
   });
 });
 
