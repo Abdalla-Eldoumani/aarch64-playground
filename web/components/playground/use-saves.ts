@@ -36,6 +36,7 @@ interface SavedPage {
  * last line of the save's program goes, as it goes when `gcc` builds that one.
  */
 export function useSaves({
+  run,
   emu,
   emuRef,
   source,
@@ -58,6 +59,7 @@ export function useSaves({
   toast,
 }: Pick<
   FullChromeSurfaceProps,
+  | "run"
   | "emu"
   | "emuRef"
   | "source"
@@ -125,6 +127,7 @@ export function useSaves({
     restoreArgs(workspace.main, args);
     // Before the hub assembles it: every line it reports counts in this one.
     pinAssembledLayout(layout.main, layout.extras);
+    run.presses.clear();
     const press = ++pressRef.current;
     const isBack = await emu.loadState(name);
     // A newer press has the page now, with its tab and its breakpoints.
