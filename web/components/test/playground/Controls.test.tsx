@@ -61,6 +61,14 @@ describe("Controls", () => {
     expect(screen.getByText("2 steps")).toBeTruthy();
   });
 
+  it("does not say that nothing has run while a run is still being counted", () => {
+    const props = { ...allHandlers(), canStepBack: true, isRunning: false, isHalted: false, programLoaded: true };
+    const { rerender } = render(<Controls {...props} stepCount={null} />);
+    expect(screen.queryByText("Nothing has run yet")).toBeNull();
+    rerender(<Controls {...props} stepCount={0} />);
+    expect(screen.getByText("Nothing has run yet")).toBeTruthy();
+  });
+
   it("keeps the names the browser smoke finds its buttons and step count by", () => {
     // scripts/browser-smoke.mjs reads these in a production build; vitest is
     // where a rename shows first.
