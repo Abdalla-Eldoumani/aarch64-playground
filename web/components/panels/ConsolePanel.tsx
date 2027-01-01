@@ -334,12 +334,12 @@ export function ConsolePanel({
           autoCorrect="off"
           autoCapitalize="off"
           aria-label="Standard input"
-          className="touch-target min-w-0 flex-1 bg-[var(--bg-base)] border border-[var(--border)] rounded px-2 py-0.5 outline-none focus-visible:border-[var(--cyan)] disabled:cursor-not-allowed"
+          className="field field-code field-low min-w-0 flex-1"
         />
         <button
           type="submit"
           disabled={ownedByTerminal}
-          className="touch-target px-2 py-0.5 rounded bg-[var(--cyan)] text-[var(--on-cyan)] hover:brightness-110 disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed"
+          className="button button-filled"
         >
           send
         </button>
@@ -347,7 +347,7 @@ export function ConsolePanel({
           <button
             type="button"
             onClick={endInput}
-            className="touch-target whitespace-nowrap px-2 py-0.5 rounded border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+            className="button button-paper whitespace-nowrap"
           >
             end input
           </button>
