@@ -76,7 +76,13 @@ vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => <div />
 vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => <div /> }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: ({ editor }: { editor: ReactNode }) => <div>{editor}</div>,
+  ResizableLayout: ({ rows, program, report }: { rows: ReactNode; program: ReactNode; report: ReactNode }) => (
+    <div>
+      {rows}
+      {program}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div>
       {first}
