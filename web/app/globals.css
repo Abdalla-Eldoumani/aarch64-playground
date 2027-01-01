@@ -555,6 +555,8 @@ body:has(> .playground-shell) {
 ============================================================================= */
 .listing {
   container: listing / inline-size;
+  /* Safari holds the page by a row in here too, and moved it as the code scrolled. */
+  overflow-anchor: none;
   position: relative;
   display: flex;
   flex-direction: column;
