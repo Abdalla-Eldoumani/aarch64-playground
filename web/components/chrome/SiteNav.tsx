@@ -52,7 +52,7 @@ export function SiteNav({ stars = null }: { stars?: number | null }) {
       // this bar. The height adds that inset back, so the row under it keeps
       // its full height and the menu toggle lines up with the menu's close
       // button. Above the page, so the theme picker opens over a sheet.
-      className="relative z-30 h-[calc(50px+var(--safe-top))] w-full bg-desk pt-[var(--safe-top)] md:h-[calc(52px+var(--safe-top))]"
+      className="relative z-30 h-[calc(50px+var(--safe-top))] w-full bg-desk pt-[var(--safe-top)] md:[@media(min-height:781px)]:h-[calc(52px+var(--safe-top))]"
     >
       <div className="flex h-full w-full items-center gap-0.5 pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] md:pl-5 md:pr-3.5">
         <Wordmark className="mr-auto md:mr-3 lg:mr-[22px]" />
@@ -90,7 +90,7 @@ export function SiteNav({ stars = null }: { stars?: number | null }) {
             className="group btn btn-quiet hidden min-h-[36px] font-semibold md:inline-flex"
           >
             <GitHubIcon className="h-[17px] w-[17px]" />
-            <span aria-hidden="true" className="hidden lg:inline">
+            <span aria-hidden="true" className="hidden min-[1181px]:inline">
               GitHub
             </span>
             {starCount === null ? null : (
