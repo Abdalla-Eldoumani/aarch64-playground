@@ -175,6 +175,11 @@ describe("the canvas", () => {
     expect([1, 2, 3, 4].map((done) => draw(four, { done }).texts.at(-1))).toMatchObject(["a", "b", "c", "d"].map((text) => ({ text, halo: "" })));
   });
 
+  it("says where the newest value is cut", () => {
+    const long = madeRun([3, 4], { labels: ["1", "-9223372036854775808"] });
+    expect([222, 136].map((width) => draw(long, {}, { width }).texts.at(-1)!.text)).toEqual(["-9223372036854775808", "-922337203685…"]);
+  });
+
   it("rings nothing while the pen is on its way", () => {
     const seen = draw(run, { done: 5, isMoving: true });
     expect(seen.shapes).toEqual([]);
