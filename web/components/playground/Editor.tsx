@@ -685,7 +685,9 @@ export function Editor({
         }
         .listing .monaco-editor .line-numbers { width: 28px !important; color: var(--print); font-size: 12.5px; cursor: pointer; }
         .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border: 1px solid; border-color: var(--hole-top) var(--hole) var(--hole); border-radius: 50%; background: var(--desk); content: ""; }
-        .listing .monaco-editor .margin-view-overlays > div:hover .line-numbers::before { outline: 2.5px solid var(--pencil); }
+        /* A press counts on the number and all of the hole's column, and not on the machine code after them. */
+        .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; content: ""; }
+        .listing .monaco-editor .line-numbers:hover::before { outline: 2.5px solid var(--pencil); }
         .listing .monaco-editor .line-numbers.error-line-number { color: var(--pencil); font-weight: 700; }
         .listing .monaco-editor .line-numbers.current-line-number { color: var(--hi-ink); font-weight: 700; }
         .listing .monaco-editor .line-numbers.current-line-number::before { border-color: var(--hole-lit); background: none; }
