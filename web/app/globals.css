@@ -920,6 +920,15 @@ body:has(> .playground-shell) {
       overflow: auto hidden;
       scrollbar-width: none;
     }
+    /* The room over a tab is inside what scrolls, which cuts what stands out of it. */
+    @media (pointer: coarse) {
+      .listing-files {
+        padding-top: 0;
+      }
+      .listing-tabs {
+        padding-top: 10px;
+      }
+    }
     .listing-tabs > * {
       flex: none;
     }
