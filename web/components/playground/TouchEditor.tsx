@@ -36,11 +36,11 @@ const WINDOW_ROWS = 240;
 const OVERSCAN = 20;
 
 // The textarea and the colour layer under it must lay text out identically or
-// the caret drifts off the letters: same face, size, line height, tab stops,
-// padding, and no ligatures. Weight and slant stay regular in the layer for
-// the same reason, since a bold or italic face need not share the advance.
+// the caret drifts off the letters: same size, line height, tab stops, padding,
+// and no ligatures. The layer may be bolder or in the pen's face: the listing's
+// two faces share one width at every weight.
 const TEXT_METRICS =
-  "font-mono text-[16px] leading-6 whitespace-pre pl-2 pr-3 [tab-size:4] [font-variant-ligatures:none]";
+  "font-listing text-[16px] leading-6 whitespace-pre pl-2 pr-3 [tab-size:4] [font-variant-ligatures:none]";
 
 /** The block comment still open after these lines, as tokenizeLine says it. Only a
  *  line with the next `/*` or its close can change it, so no other is tokenized. */
@@ -220,7 +220,7 @@ export function TouchEditor({
         aria-label={`breakpoints${
           marked.length ? ` on line${marked.length > 1 ? "s" : ""} ${marked.join(", ")}` : ", none set"
         }: tap a line number to set or clear one, or press Enter for the caret's line`}
-        className="flex-shrink-0 w-11 overflow-hidden border-r border-[var(--border)] bg-[var(--bg-sunken)] select-none relative cursor-pointer focus:outline-none focus-visible:[box-shadow:inset_0_0_0_2px_var(--focus)]"
+        className="flex-shrink-0 w-11 overflow-hidden border-r border-[var(--border)] bg-[var(--bg-sunken)] select-none relative cursor-pointer focus-visible:-outline-offset-2"
         data-walkthrough="gutter"
       >
         <div
@@ -256,7 +256,7 @@ export function TouchEditor({
                 key={n}
                 aria-hidden="true"
                 data-gutter-line={n}
-                className={`block w-full h-6 leading-6 text-right pr-2 text-[12px] tabular-nums ${cls}`}
+                className={`block w-full h-6 leading-6 text-right pr-2 font-listing text-[12px] tabular-nums ${cls}`}
               >
                 {isBreak ? "●" : n}
               </span>
@@ -285,7 +285,7 @@ export function TouchEditor({
         <pre
           ref={codeRef}
           aria-hidden="true"
-          className={`pointer-events-none absolute left-0 top-0 m-0 min-w-full text-[var(--text-primary)] will-change-transform [&_span]:font-normal [&_span]:not-italic ${TEXT_METRICS}`}
+          className={`pointer-events-none absolute left-0 top-0 m-0 min-w-full text-[var(--text-primary)] will-change-transform ${TEXT_METRICS}`}
           style={{
             transform: `translate(0px, ${PAD_Y - scrollTop}px)`,
             paddingTop: `${first * LINE_H}px`,
@@ -308,9 +308,9 @@ export function TouchEditor({
         </pre>
         <textarea
           ref={taRef}
-          // The glyphs are transparent so the coloured layer shows through;
-          // the caret keeps the amber of Monaco's block cursor.
-          className={`absolute inset-0 h-full w-full resize-none bg-transparent text-transparent [-webkit-text-fill-color:transparent] [caret-color:var(--amber)] selection:bg-[var(--selection)] focus:outline-none ${TEXT_METRICS}`}
+          // The glyphs are transparent, selected ones too, so the coloured layer
+          // is the only one read. No outline: the caret says where you are.
+          className={`absolute inset-0 h-full w-full resize-none bg-transparent text-transparent caret-pen outline-none [-webkit-text-fill-color:transparent] selection:text-transparent focus-visible:outline-none ${TEXT_METRICS}`}
           style={{
             WebkitAppearance: "none",
             paddingTop: `${PAD_Y}px`,
