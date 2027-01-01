@@ -176,8 +176,8 @@ describe("the case rule itself", () => {
 });
 
 describe("every route keeps the heading case", () => {
-  it("/", () => {
-    const { container } = render(<LandingPage />);
+  it("/", async () => {
+    const { container } = render(await LandingPage());
     expect(problems(container)).toEqual([]);
   });
 
