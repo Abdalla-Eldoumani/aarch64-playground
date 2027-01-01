@@ -3,7 +3,7 @@
 // https://github.com/Abdalla-Eldoumani/flappy-a64
 //
 // how to run: press run. The game takes over the terminal pane and grabs
-// the keyboard.  Or from the term tab:  ./program
+// the keyboard.  Or from the terminal tab:  ./program
 // The picture fits the pane: it needs at least 36 columns by 32 rows, and
 // a smaller pane shows the size it has and the size it needs until it
 // grows.  The pane's full screen button or zooming out gives it room.
