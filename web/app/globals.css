@@ -856,7 +856,7 @@ body:has(> .playground-shell) {
   --room: max(222px, 100cqw - var(--left) - 10px - clamp(50cqw, 100cqw - var(--left) - 300px, 690px));
 }
 /* The playground's sheet goes by the window: half of a wide one would be more
-   than a line of a program needs. */
+   than a line of a program needs. Beside the codes the drawing gives way first. */
 @media (min-width: 861px) {
   .playground-shell .listing-in {
     --column: clamp(400px, 78vw - 433px, 690px);
@@ -864,6 +864,7 @@ body:has(> .playground-shell) {
   }
   .playground-shell .listing-in[data-codes] {
     --column: clamp(330px, 68vw - 420px, 620px);
+    --room: max(136px, 100cqw - var(--left) - 10px - var(--column));
   }
 }
 @supports (width: round(down, 1px, 1px)) {
