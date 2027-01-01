@@ -998,7 +998,7 @@ body:has(> .playground-shell) {
 /* Opened further down by the server, before there is a script to scroll it
    (PlainListing.tsx). */
 @media (scripting: enabled) {
-  .listing-scroll[data-foot] {
+  .listing-scroll[data-foot]:not(:has(:focus-visible)) {
     overflow: hidden;
   }
   .listing-scroll[data-foot] > .listing-page {
