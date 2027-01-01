@@ -89,6 +89,9 @@ export function TouchEditor({
   const [scrollTop, setScrollTop] = useState(0);
   const [moreRight, setMoreRight] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  // The selection is a tint too, and on top of a line's own the words on it no
+  // longer read, so a line keeps its rule alone while text is selected.
+  const [selecting, setSelecting] = useState(false);
   const gutterRef = useRef<HTMLDivElement>(null);
   const bandsRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLPreElement>(null);
@@ -268,7 +271,7 @@ export function TouchEditor({
         <div
           ref={bandsRef}
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 right-0 top-0 will-change-transform"
+          className={`pointer-events-none absolute left-0 right-0 top-0 will-change-transform ${selecting ? "[&>*]:!bg-transparent" : ""}`}
           style={{ transform: `translateY(${PAD_Y - scrollTop}px)` }}
         >
           {shown.map((n) => {
@@ -337,8 +340,9 @@ export function TouchEditor({
             measureRight();
           }}
           onSelect={(e) => {
-            if (!onCursorChange) return;
             const ta = e.currentTarget;
+            setSelecting(ta.selectionStart !== ta.selectionEnd);
+            if (!onCursorChange) return;
             const upto = ta.value.slice(0, ta.selectionStart).split("\n");
             onCursorChange({ line: upto.length, column: (upto[upto.length - 1]?.length ?? 0) + 1 });
           }}
