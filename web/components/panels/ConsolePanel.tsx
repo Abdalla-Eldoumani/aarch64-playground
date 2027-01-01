@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { MAX_VFS_BYTES, checkUploadSize, validateStdin } from "@/lib/playground/upload-guard";
 import { stripEscapeSequences } from "@/lib/terminal/input-state";
@@ -48,15 +48,58 @@ interface ConsolePanelProps {
   closeStdin: () => void;
   uploadVfsFile: (path: string, data: Uint8Array) => void;
   clearConsole: () => void;
+  /** On the playground's desk the tab above names this panel. A wide one shows
+   *  the call beside the output, and has the actions at the end of the tabs; a
+   *  narrow one has them beside the input. */
+  desk?: "wide" | "narrow";
 }
 
 const NO_NOTES: string[] = [];
 
+/** What a student does to the console itself: hand the program a file, and
+ *  empty the output. */
+export function ConsoleActions({ uploadVfsFile, clearConsole }: Pick<ConsolePanelProps, "uploadVfsFile" | "clearConsole">) {
+  const toast = useToast();
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const sizeError = checkUploadSize(file.size, MAX_VFS_BYTES, "file");
+    if (sizeError) {
+      toast.error(sizeError);
+      e.target.value = "";
+      return;
+    }
+    const buf = await file.arrayBuffer();
+    uploadVfsFile(file.name, new Uint8Array(buf));
+    // Clear the input so the same file can be re-uploaded.
+    e.target.value = "";
+  };
+
+  return (
+    <div className="flex flex-none items-center gap-px">
+      <input
+        ref={fileRef}
+        type="file"
+        className="hidden"
+        onChange={handleFile}
+        aria-label="upload a file for the program to read"
+      />
+      <button type="button" onClick={() => fileRef.current?.click()} className="tab">
+        Upload file
+      </button>
+      <button type="button" onClick={clearConsole} className="tab">
+        Clear
+      </button>
+    </div>
+  );
+}
+
 /**
- * Console pane: scrollback for stdout/stderr, a stdin input row, a clear
- * button, and a file-upload dropzone that registers bytes into the virtual
- * filesystem. Auto-scrolls to the bottom when new output arrives, but
- * stops auto-scrolling once the user has scrolled up on their own.
+ * Console pane: what the program printed, and the row that answers what it
+ * reads. Auto-scrolls to the bottom when new output arrives, but stops
+ * auto-scrolling once the user has scrolled up on their own.
  */
 export function ConsolePanel({
   ownedByTerminal = false,
@@ -78,6 +121,7 @@ export function ConsolePanel({
   closeStdin,
   uploadVfsFile,
   clearConsole,
+  desk,
 }: ConsolePanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoScrollRef = useRef(true);
@@ -169,138 +213,102 @@ export function ConsolePanel({
       ? stdout
       : stripEscapeSequences(stdout.slice(0, terminalOwnedFrom));
   const buttons = stepButton ? "step or run" : "run";
+  const place = desk ? "above" : "under";
   // The read waits on this box. Its placeholder has room for a few words,
   // so the whole instruction goes under the output instead.
   const reading = blocked && !ownedByTerminal;
 
   // End of input, as Ctrl+D gives in a shell: a read-until-end loop sees
   // read return 0 and finishes. A phone keyboard has no Ctrl key, so under a
-  // finger the same thing is a button while a read waits; with a keyboard
-  // the box keeps its width for the placeholder.
+  // finger the same thing is a button while a read waits, and the desk has the
+  // button always; in a frame with a keyboard the box keeps its width.
   const endInput = () => {
     closeStdin();
     onInputSent?.();
   };
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const sizeError = checkUploadSize(file.size, MAX_VFS_BYTES, "file");
-    if (sizeError) {
-      toast.error(sizeError);
-      e.target.value = "";
-      return;
-    }
-    const buf = await file.arrayBuffer();
-    uploadVfsFile(file.name, new Uint8Array(buf));
-    // Clear the input so the same file can be re-uploaded.
-    e.target.value = "";
-  };
+  const inputId = useId();
+  const actions = <ConsoleActions uploadVfsFile={uploadVfsFile} clearConsole={clearConsole} />;
+  const pad = desk ? "px-3.5 min-[1181px]:px-[22px]" : "px-3.5";
+  const state = reading ? (
+    <span role="status" className="rounded-[var(--radius-control)] bg-hi px-1.5 font-controls text-label text-hi-ink">
+      waiting for input
+    </span>
+  ) : ownedByTerminal ? (
+    <span role="status" className="font-controls text-label text-soft">
+      running in the terminal
+    </span>
+  ) : null;
+  const ended = exitCode != null && <span className="font-controls text-label text-soft">exit {exitCode}</span>;
 
   return (
-    <div className="flex flex-col h-full min-h-0 text-xs">
-      <div className="flex items-center justify-between px-2 py-1 bg-[var(--bg-sunken)] border-b border-[var(--border)]">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold">console</span>
-          {blocked && !ownedByTerminal && (
-            <span
-              role="status"
-              className="px-1.5 py-0.5 rounded bg-[var(--cyan)] text-[var(--on-cyan)] text-[12px]"
-            >
-              waiting for input
-            </span>
-          )}
-          {ownedByTerminal && (
-            <span
-              role="status"
-              className="px-1.5 py-0.5 rounded bg-[var(--bg-raised)] text-[var(--text-secondary)] text-[12px]"
-            >
-              running in the terminal
-            </span>
-          )}
-          {exitCode != null && (
-            <span className="text-[var(--text-secondary)] text-[12px]">
-              exit {exitCode}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <label className="touch-target inline-flex items-center cursor-pointer text-[var(--cyan)] underline underline-offset-4">
-            upload file
-            <input
-              type="file"
-              className="hidden"
-              onChange={handleFile}
-              aria-label="upload a file for the program to read"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={clearConsole}
-            className="touch-target text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          >
-            clear
-          </button>
-        </div>
-      </div>
-      <div
-        ref={scrollRef}
-        onScroll={handleScroll}
-        className="inner-scroll flex-1 min-h-0 overflow-auto px-2 py-1 font-mono whitespace-pre-wrap focus-visible:-outline-offset-2"
-      >
-        {shownStdout && <span>{shownStdout}</span>}
-        {terminalOwnedFrom != null && (
-          <p className="font-sans text-[12px] text-[var(--text-secondary)]">
-            this run happened in the terminal tab
-          </p>
-        )}
-        {stderr && <span className="text-[var(--danger)]">{stderr}</span>}
-        {notes.map((note, i) => (
-          <p
-            key={i}
-            role="note"
-            className="mt-1 font-sans text-[12px] whitespace-normal text-[var(--text-primary)]"
-          >
-            <span className="font-semibold text-[var(--warning)]">note: </span>
-            {note}
-          </p>
-        ))}
-        {reading && (
-          <p className="mt-1 font-sans text-[12px] whitespace-normal text-[var(--text-primary)]">
-            {coarsePointer
-              ? "Your program is reading input. Type a line and tap send, or tap end input when there is nothing more to send."
-              : "Your program is reading input. Type a line and press Enter, or press Ctrl+D with the box empty to end the input."}
-          </p>
-        )}
-        {!reading && !shownStdout && !stderr && notes.length === 0 && terminalOwnedFrom == null && (
-          <div className="space-y-1">
-            <p className="font-serif text-[13px] text-[var(--text-primary)]">
-              Output prints here as your program runs.
-            </p>
-            <p className="font-sans text-[12px] text-[var(--text-secondary)]">
-              {coarsePointer
-                ? `Tap ${buttons} under the editor, or feed stdin from the box below.`
-                : keyHints
-                  ? "Step with F10, run with F5, or feed stdin from the box below."
-                  : `Press ${buttons} under the editor, or feed stdin from the box below.`}
-            </p>
+    <div className="flex h-full min-h-0 flex-col bg-paper text-ink [container-type:inline-size]">
+      {!desk && (
+        <div className="flex flex-none items-center justify-between gap-2 pl-3.5 pr-1.5 pt-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+            <span className="text-label font-semibold text-soft">Console</span>
+            {state}
+            {ended}
           </div>
-        )}
-        <div ref={callRef}>{call}</div>
+          {actions}
+        </div>
+      )}
+      <div className={`flex min-h-0 flex-1 gap-7 pt-2 ${pad}`}>
+        <div
+          ref={scrollRef}
+          onScroll={handleScroll}
+          className="inner-scroll min-w-0 flex-1 overflow-auto whitespace-pre-wrap font-mono text-code leading-[21px] focus-visible:-outline-offset-2"
+        >
+          {shownStdout && <span>{shownStdout}</span>}
+          {terminalOwnedFrom != null && (
+            <p className="font-controls text-label text-soft">this run happened in the terminal tab</p>
+          )}
+          {stderr && <span className="text-pencil">{stderr}</span>}
+          {notes.map((note, i) => (
+            <p key={i} role="note" className="mt-1 whitespace-normal font-controls text-label">
+              <b className="font-semibold">note: </b>
+              {note}
+            </p>
+          ))}
+          {desk && state && <p className="mt-1">{state}</p>}
+          {reading && (
+            <p className="mt-1 whitespace-normal font-controls text-label">
+              {coarsePointer
+                ? "Your program is reading input. Type a line and tap send, or tap end input when there is nothing more to send."
+                : "Your program is reading input. Type a line and press Enter, or press Ctrl+D with the box empty to end the input."}
+            </p>
+          )}
+          {!reading && !shownStdout && !stderr && notes.length === 0 && terminalOwnedFrom == null && (
+            <div className="whitespace-normal font-controls text-button text-soft">
+              <p>Output prints here as your program runs.</p>
+              <p>
+                {coarsePointer
+                  ? `Tap ${buttons} ${place} the editor, or feed stdin from the box below.`
+                  : keyHints
+                    ? "Step with F10, run with F5, or feed stdin from the box below."
+                    : `Press ${buttons} ${place} the editor, or feed stdin from the box below.`}
+              </p>
+            </div>
+          )}
+          {desk && ended && <p>{ended}</p>}
+          <div ref={callRef}>{desk !== "wide" && call}</div>
+        </div>
+        {desk === "wide" && call}
       </div>
       {/* Many files scroll in a line or two of a short window, where the output needs the room. */}
       {vfsFiles.length > 0 && (
-        <div className="max-h-[20%] overflow-y-auto px-2 py-1 border-t border-[var(--border)] bg-[var(--bg-sunken)] text-[12px] text-[var(--text-secondary)]">
+        <div className={`max-h-[20%] flex-none overflow-y-auto pt-1 text-label text-soft ${pad}`}>
           vfs: {vfsFiles.join(", ")}
           {filesNote}
         </div>
       )}
-      <form
-        onSubmit={handleSubmit}
-        className="flex gap-1 px-2 py-1 border-t border-[var(--border)] bg-[var(--bg-sunken)]"
-      >
+      <form onSubmit={handleSubmit} className={`flex flex-none items-center gap-1.5 pb-3 pt-2 ${pad}`}>
+        <label htmlFor={inputId} className={desk ? "flex-none text-code text-soft [@container(width<600px)]:sr-only" : "sr-only"}>
+          Standard input
+        </label>
         <input
           ref={stdinRef}
+          id={inputId}
           type="text"
           value={stdinValue}
           onChange={(e) => setStdinValue(e.target.value)}
@@ -319,31 +327,29 @@ export function ConsolePanel({
                 ? coarsePointer
                   ? "type a line"
                   : "type a line, or Ctrl+D to end"
-                : "stdin"
+                : "type here, then Send"
           }
           disabled={ownedByTerminal}
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          aria-label="Standard input"
-          className="field field-code field-low min-w-0 flex-1"
+          className="field field-code field-low min-w-0 max-w-[420px] flex-1 text-button"
         />
-        <button
-          type="submit"
-          disabled={ownedByTerminal}
-          className="btn btn-paper"
-        >
-          send
+        <button type="submit" aria-label="send" disabled={ownedByTerminal} className="btn btn-paper">
+          Send
         </button>
-        {reading && coarsePointer && (
+        {(desk || (reading && coarsePointer)) && (
           <button
             type="button"
+            aria-label="end input"
             onClick={endInput}
+            disabled={ownedByTerminal}
             className="btn btn-paper whitespace-nowrap"
           >
-            end input
+            End input
           </button>
         )}
+        {desk === "narrow" && <div className="ml-auto">{actions}</div>}
       </form>
     </div>
   );
