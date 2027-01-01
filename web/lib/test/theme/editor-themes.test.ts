@@ -108,7 +108,13 @@ for (const { id, kind } of THEMES) {
         ["line number", c["editorLineNumber.foreground"], bg],
         ["caret line's number", c["editorLineNumber.activeForeground"], caretLine],
         ["placeholder", c["editor.placeholder.foreground"], bg],
-        ["current find match", c["editor.findMatchForeground"], over(c["editor.findMatchBackground"], bg)],
+        // The word the find box stands on is the selection too. Its line has a
+        // fill, and so have the lines searched: Monaco lays all four.
+        [
+          "current find match",
+          c["editor.findMatchForeground"],
+          ["editor.selectionBackground", "editor.rangeHighlightBackground", "editor.findRangeHighlightBackground", "editor.findMatchBackground"].reduce((under, fill) => over(c[fill], under), bg),
+        ],
         ["other find matches", c["editor.findMatchHighlightForeground"], over(c["editor.findMatchHighlightBackground"], bg)],
         ["character under the block caret", c["editorCursor.background"], c["editorCursor.foreground"]],
       );
