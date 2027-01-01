@@ -4,7 +4,7 @@
 // table of the steps that went wrong before, and in walks at random.
 // WALKS=300 FROM=1000 runs more of them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, type ReactNode } from "react";
 
 type EditorProps = {
@@ -29,8 +29,6 @@ vi.mock("@/components/playground/FullLayout", async (original) => ({
 }));
 vi.mock("@/components/playground/use-debug-panes", () => ({ useDebugPanes: () => ({}) }));
 vi.mock("@/components/playground/Toolbar", () => ({ Toolbar: () => null }));
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), show: vi.fn(), info: vi.fn() }));
-vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
 vi.mock("@/lib/playground/vfs-persist", () => ({
   loadPersistedVfs: vi.fn(async () => null),
   savePersistedVfs: vi.fn(async () => {}),
@@ -122,6 +120,9 @@ function open(room: number) {
   return { steps, shown: (): Program => ({ body: handle().getSource(), files: handle().getFiles() }), room };
 }
 
+/** The sheet's one line: what the page has to say, or nothing. */
+const noted = () => screen.queryByRole("button", { name: "Dismiss" })?.previousElementSibling?.textContent ?? null;
+
 /** Takes the steps, each followed by the half second after which the page saves, and compares what it said. */
 async function walk(steps: string[], room: number) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
@@ -141,10 +142,10 @@ async function walk(steps: string[], room: number) {
     const shown = page.shown();
     const sites = EXAMPLES.map(({ source }) => ({ body: source, files: [] }));
     const isLost = ![...sites, stored(), ...storedList()].some((program) => isIn(shown, program));
-    const now = toast.error.mock.calls.filter(([text]) => text === NOTICE).length;
     const where = `room ${room}, ${steps.slice(0, i + 1).join(", ")}: ${isLost ? "stored nowhere" : "stored"}`;
-    expect(now - said, where).toBe(isLost && !wasLost ? 1 : 0);
-    [said, wasLost] = [now, isLost];
+    expect(noted() === NOTICE, where).toBe(isLost);
+    if (isLost && !wasLost) said += 1;
+    wasLost = isLost;
   }
   return said;
 }
@@ -211,11 +212,12 @@ describe("a program that the store has no room for", () => {
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     // Said at once is what the walk looks for.
     await expect(walk(["type much"], 0)).rejects.toThrow(/stored nowhere/);
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(noted()).toBeNull();
     hidden.mockReturnValue(false);
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
-    expect(toast.error.mock.calls).toEqual([[NOTICE]]);
+    expect(noted()).toBe(NOTICE);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     act(() => void document.dispatchEvent(new Event("visibilitychange")));
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(noted()).toBeNull();
   });
 });
