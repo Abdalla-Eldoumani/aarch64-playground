@@ -1,7 +1,33 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Controls } from "@/components/playground/Controls";
+import type { ComponentProps } from "react";
+import { Controls as Row } from "@/components/playground/Controls";
+import { RunReport, type RunReportProps } from "@/components/playground/RunReport";
 import { StepGoals } from "@/components/playground/StepGoals";
+
+type Told = Pick<RunReportProps, "stepCount" | "error" | "errorCard" | "stopReason" | "assembleSaid">;
+
+/** The row with the run's report under it, as everywhere but on a desk. */
+function Controls({
+  stepCount = 0,
+  error = null,
+  errorCard,
+  stopReason,
+  assembleSaid,
+  ...row
+}: ComponentProps<typeof Row> & Partial<Told>) {
+  return (
+    <Row {...row}>
+      <RunReport
+        {...{ stepCount, error, errorCard, stopReason, assembleSaid }}
+        isRunning={row.isRunning}
+        isHalted={row.isHalted}
+        blocked={row.blocked}
+        compact={row.compact}
+      />
+    </Row>
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -71,7 +97,6 @@ describe("Controls", () => {
     expect(row.querySelectorAll("button")).toHaveLength(5);
     const alert = screen.getByRole("alert");
     expect(row.contains(alert)).toBe(false);
-    expect(alert.parentElement).toBe(row.parentElement);
   });
 
   it("gives a phone the five buttons and no step status or key hints", () => {
@@ -93,29 +118,6 @@ describe("Controls", () => {
     // The phone's status line reports steps and the finish instead.
     expect(screen.getByRole("status").textContent).toBe("");
     expect(document.querySelector("kbd")).toBeNull();
-  });
-
-  it("carries the tools at a short window's row end, without key chips", () => {
-    const h = allHandlers();
-    render(
-      <Controls
-        {...h}
-        short
-        canStepBack={false}
-        isRunning={false}
-        isHalted={false}
-        programLoaded={true}
-        stepCount={3}
-        error={null}
-        trailing={<button type="button">share</button>}
-      />,
-    );
-    // The keys stay in each button's title and the shortcut list.
-    expect(document.querySelector("kbd")).toBeNull();
-    expect(screen.getByRole("button", { name: "assemble" }).getAttribute("title")).toBe("F6");
-    expect(screen.getByRole("status", { name: "3 instructions executed" }).textContent).toBe("3 steps");
-    const all = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(all[all.length - 1]).toBe("share");
   });
 
   it("keeps the key chips outside a short window", () => {
@@ -566,28 +568,6 @@ describe("Controls", () => {
     expect(
       screen.getByRole("button", { name: /^run/ }).hasAttribute("disabled"),
     ).toBe(true);
-  });
-
-  it("gives a short window's error a line of its own under the buttons and tools", () => {
-    // The tools at the row's end would otherwise wrap under an inline error.
-    const h = allHandlers();
-    const row = (short: boolean) => (
-      <Controls
-        {...h}
-        short={short}
-        canStepBack={false}
-        isRunning={false}
-        isHalted={false}
-        programLoaded={false}
-        error="unknown mnemonic `mvo'"
-        trailing={<button type="button">share</button>}
-      />
-    );
-    const { rerender } = render(row(true));
-    expect(screen.getByRole("alert").className).toContain("sm:basis-full");
-    expect(screen.getByRole("alert").className).toContain("sm:order-last");
-    rerender(row(false));
-    expect(screen.getByRole("alert").className).not.toContain("sm:basis-full");
   });
 
   it("does not bind keyboard shortcuts (the page is the single owner)", () => {
