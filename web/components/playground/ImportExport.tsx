@@ -166,7 +166,7 @@ export function ImportExport({
   );
 
   return (
-    <div className={`flex items-center gap-1 ${className}`} data-walkthrough="export">
+    <div className={`flex items-center gap-0.5 ${className}`} data-walkthrough="export">
       <input
         ref={fileRef}
         type="file"
@@ -179,15 +179,15 @@ export function ImportExport({
       <button
         type="button"
         onClick={() => fileRef.current?.click()}
-        className="touch-target text-[12px] [@media(pointer:coarse)]:text-[13px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-1.5 py-1"
+        className="btn btn-quiet"
         aria-label="import assembly file"
       >
-        import
+        Import
       </button>
       <Select
-        placeholder="export..."
+        placeholder="Export"
         ariaLabel="export the program"
-        size="xs"
+        quiet
         groups={[
           {
             options: [
@@ -205,14 +205,10 @@ export function ImportExport({
       <button
         type="button"
         onClick={copy}
-        className={`touch-target text-[12px] [@media(pointer:coarse)]:text-[13px] rounded px-1.5 py-1 ${
-          copied
-            ? "text-[var(--success)]"
-            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        }`}
+        className="btn btn-quiet"
         aria-label="copy source to clipboard"
       >
-        {copied ? "copied" : "copy"}
+        {copied ? "Copied" : "Copy"}
       </button>
     </div>
   );
