@@ -645,6 +645,11 @@ describe("a value", () => {
     expect((await said(source, "// small"))[0]).toMatch(/ = −5$/);
   });
 
+  it("in an s register is a float where the data has no directive that says so", async () => {
+    const source = program("        fmov s0, 1.25\n        ldr x9, =room\n        str s0, [x9]\n        ldr s1, [x9] // back", { data: "room:   .skip 8" });
+    expect((await said(source, "// back"))[0]).toMatch(/ = 1\.25$/);
+  });
+
   it("is about right when a digit was cut off, and exact when none was", async () => {
     const data = "pi:     .double 3.14159265358979\nbig:    .double 1.0e300\nnone:   .double 0.0";
     const body = `        ldr x9, =pi
@@ -654,7 +659,9 @@ describe("a value", () => {
         fmul d4, d2, d2 // over
         fneg d5, d4 // under
         fdiv d6, d3, d3 // nothing
-        fneg d7, d3 // minus`;
+        fneg d7, d3 // minus
+        fsub d16, d1, d1 // none
+        fsub d17, d1, d3 // whole`;
     const source = program(body, { data });
     expect(await said(source, "// pi")).toEqual(["d1 = pi ≈ 3.14159"]);
     expect(await said(source, "// big")).toEqual(["d2 = pi + 8 = 1e300"]);
@@ -662,6 +669,8 @@ describe("a value", () => {
     expect(await said(source, "// under")).toEqual(["d5 = −(infinity) = −infinity"]);
     expect(await said(source, "// nothing")).toEqual(["d6 = 0 ÷ 0 = NaN"]);
     expect(await said(source, "// minus")).toEqual(["d7 = −(0) = −0"]);
+    expect(await said(source, "// none")).toEqual(["d16 = 3.14159 − 3.14159 = 0"]);
+    expect(await said(source, "// whole")).toEqual(["d17 = 3.14159 − 0 ≈ 3.14159"]);
   });
 
   it("is text as the program has it, escaped, cut and never read as anything else", async () => {
@@ -742,6 +751,15 @@ show:   stp fp, lr, [sp, -16]!
     expect(await said(source, "// jumps")).toEqual(['jumps to printf, which prints "hi"']);
   });
 
+  it("is by the function's name where a register has it too", async () => {
+    const source = program("        bl b1 // byte\n        bl w3 // word\n        ldr x9, =b1\n        blr x9 // pointer", {
+      after: "b1:     mov w0, 2\n        ret\nw3:     mov w0, 6\n        ret",
+    });
+    expect(await said(source, "// byte")).toEqual(["calls b1; it will come back to line 10"]);
+    expect(await said(source, "// word")).toEqual(["calls w3; it will come back to line 11"]);
+    expect(await said(source, "// pointer")).toEqual(["calls b1; it will come back to line 13"]);
+  });
+
   it("puts a register away for the caller, and back", async () => {
     const after = `work:   stp fp, lr, [sp, -32]!
         mov fp, sp
@@ -776,13 +794,18 @@ show:   stp fp, lr, [sp, -16]!
         mov w21, w9
         add w22, w21, 1 // half
         fmov d1, d2 // float
-        fadd d3, d1, d1 // sum`, { data: 'text:   .string "four"' });
+        fadd d3, d1, d1 // sum
+        mov x10, 2
+        stp x10, x9, [fp, 16]
+        ldp x11, x12, [fp, 16]
+        mov x13, x12 // second`, { data: 'text:   .string "four"' });
     expect(await said(source, "// copy")).toEqual(["mov uses x9, which was lost in the call"]);
     expect(await said(source, "// compare")).toEqual(["cmp uses x19, which holds what a call left"]);
     expect(await said(source, "// back")).toEqual(["x20 = [fp, 16] = what a call left"]);
     expect(await said(source, "// half")).toEqual(["add uses w21, which holds what a call left"]);
     expect(await said(source, "// float")).toEqual(["fmov uses d2, which was lost in the call"]);
     expect(await said(source, "// sum")).toEqual(["fadd uses d1, which holds what a call left"]);
+    expect(await said(source, "// second")).toEqual(["mov uses x12, which holds what a call left"]);
     const { run } = await runOf(source);
     const rows = registerGroups(run, run.count - 1).flatMap((group) => group.rows);
     expect([9, 19].map((n) => rows.find(({ register }) => register === n)?.value)).toEqual(["lost in the call", "what a call left"]);
@@ -969,11 +992,21 @@ describe("a program of another shape", () => {
     const source = program(`        ldr x19, =5000000
         ldr x20, =spare
         add x21, fp, 16
+        mov x22, sp
+        mov x0, 9001
+        bl malloc
+        mov x23, x0
+        mov x25, x0
         mov w9, 0
         ldr w10, =9000
 again:  add x19, x19, 1 // sum
         ldr w11, [x20] // data
         str w11, [x21] // frame
+        mov x1, x22 // stack
+        mov x24, x23 // copy
+        ldr w12, [x24]
+        add x25, x25, 1 // walk
+        ldrb w12, [x25]
         add w9, w9, 1
         cmp w9, w10
         b.lt again`);
@@ -983,6 +1016,9 @@ again:  add x19, x19, 1 // sum
     expect(on("// sum")).toMatch(/^x19 = 500\d{4} \+ 1 = 500\d{4}$/);
     expect(on("// data")).toBe("w11 = spare = 0");
     expect(on("// frame")).toBe("[x21] = 0");
+    expect(on("// stack")).toMatch(/^x1 = x22 = 0x7f/);
+    expect(on("// copy")).toMatch(/^x24 = x23 = 0x90/);
+    expect(on("// walk")).toMatch(/^x25 = 0x90\w+ \+ 1 = 0x90/);
     expect(registerGroups(run, 0).flatMap(({ rows }) => rows).filter(({ register }) => register === 21)[0].value).toMatch(/^0x7ff/);
   });
 

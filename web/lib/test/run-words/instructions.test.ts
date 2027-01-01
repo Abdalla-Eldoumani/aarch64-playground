@@ -259,7 +259,12 @@ const CASES: Record<string, Array<[string, string, string]>> = {
   uqadd: [
     ["ldr x9, =bytes | ld1 {v1.16b}, [x9] | movi v2.16b, 9 | uqadd v0.16b, v1.16b, v2.16b", "v0 = [255, 16, 9, 9, …, 18]", "[255, 16, 9, 9, …, 18]"],
   ],
-  addv: [["ldr x9, =twos | ld1 {v1.4s}, [x9] | addv s0, v1.4s", "s0 = the sum of v1's lanes = 10", "10"]],
+  addv: [
+    ["ldr x9, =twos | ld1 {v1.4s}, [x9] | addv s0, v1.4s", "s0 = the sum of v1's lanes = 10", "10"],
+    ["mov w9, -2 | dup v1.4s, w9 | addv s0, v1.4s", "s0 = the sum of v1's lanes = −8", "−8"],
+    ["movi v1.8b, 25 | addv b0, v1.8b", "b0 = the sum of v1's lanes = 200", "200"],
+    ["movi v1.16b, 250 | addv b0, v1.16b", "b0 = the sum of v1's lanes, which wraps to 160", "160"],
+  ],
   umaxv: [["ldr x9, =bytes | ld1 {v1.16b}, [x9] | umaxv b0, v1.16b", "b0 = the largest of v1's lanes = 250", "250"]],
   faddp: [["ldr x9, =halfs | ld1 {v1.2d}, [x9] | faddp d0, v1.2d", "d0 = the sum of v1's lanes = 3", "3"]],
   ld1: [["ldr x9, =twos | ld1 {v0.4s}, [x9]", "v0 = [1, 2, 3, 4]", "[1, 2, 3, 4]"]],
