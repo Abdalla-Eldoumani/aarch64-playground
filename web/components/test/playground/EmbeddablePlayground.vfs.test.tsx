@@ -27,7 +27,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
   ),
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   // The tablet arrangement reaches the panel library through PaneSplit;
   // these suites want the panes it wraps, not the split itself.
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -108,7 +113,7 @@ function setWidth(px: number): void {
 }
 
 async function openTerminal(): Promise<NonNullable<typeof terminalProps.current>> {
-  fireEvent.click(await screen.findByRole("tab", { name: "term" }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }));
   await waitFor(() => expect(terminalProps.current).not.toBeNull());
   return terminalProps.current!;
 }
@@ -254,7 +259,7 @@ describe("a file the program wrote", () => {
     useEmulatorMock.mockReturnValue(hub);
     setWidth(800);
     render(<EmbeddablePlayground chrome="full" startSource="mov x0, 1" />);
-    fireEvent.click(await screen.findByRole("tab", { name: "console" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Console" }));
     const said = () => screen.getByTestId("console").textContent;
     await waitFor(() => expect(hub.keptFilesRef.current).not.toBeNull());
     expect(said()).toBe(" (to remove one, type rm and its name in the terminal)");
@@ -277,7 +282,7 @@ describe("a file the program wrote", () => {
     act(() => hub.keptFilesRef.current!.wrote([["best.sav", bytes("7")]]));
     await act(async () => ref.current!.assemble());
     act(() => hub.keptFilesRef.current!.wrote([["log.txt", bytes("8")]]));
-    const open = () => fireEvent.click(screen.getByRole("button", { name: "diagnostic bundle" }));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "Diagnostic bundle" }));
     const report = () => screen.getAllByRole<HTMLTextAreaElement>("textbox").map((box) => box.value).join("\n");
     open();
     await waitFor(() => expect(report()).toContain("what log.txt holds"));
