@@ -5,6 +5,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pickBackend } from "@/lib/emulator/backend";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
+import { Presses } from "@/lib/emulator/newest-press";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { StepTarget } from "@/lib/emulator/emulator-state";
 import { combineSources } from "@/lib/playground/file-map";
@@ -239,6 +240,7 @@ async function press(view: Pick<Hub, "result">, target: StepTarget): Promise<str
 
 async function gdb(view: Hub, command: string) {
   const ctx = createTerminalContext({
+    presses: new Presses(),
     machine: {
       get current() {
         return view.result.current;
@@ -943,6 +945,7 @@ describe("gdb n and s, stop for stop with gdb on a -g build", () => {
     // spin's line adds, and the next branches back to it, for as long as it runs.
     const view = await stoppedAt(SPIN.replace("spin:\n        b       spin", "spin:   add     w9, w9, 1\n        b       spin"), 19);
     const ctx = createTerminalContext({
+      presses: new Presses(),
       machine: {
         get current() {
           return view.result.current;
