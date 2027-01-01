@@ -516,26 +516,55 @@ describe("a press before the answer to the one before it", () => {
     expect(now()).toBe(at(6));
   });
 
+  /** Each line of the terminal gets one of its own. */
+  const context = () => (seen.terminal as () => DispatchContext)();
+
   it("leaves the machine to the page where the terminal's gcc ends after it", async () => {
     await openStopped();
-    const context = (seen.terminal as () => DispatchContext)();
-    await act(async () => void (await dispatchCommand("m4 main.asm > prog.s", context)));
+    act(() => context().writeVfs("prog.s", TWO));
     const wrong: string[] = [];
     for (const [name, { to }] of Object.entries(PRESSES)) {
       if (hub().program?.forTool) await press("assemble");
       await settled();
       await begin();
-      context.built.clear();
-      let gcc: Promise<unknown> = Promise.resolve();
-      await act(async () => void (gcc = dispatchCommand("gcc prog.s -o prog", context)));
+      context().built.clear();
+      let gcc: ReturnType<typeof dispatchCommand> | null = null;
+      await act(async () => void (gcc = dispatchCommand("gcc prog.s -o prog", context())));
       await press(name);
       await settled();
       await act(async () => void (await gcc));
+      expect(await gcc!).toMatchObject({ status: "ok" });
       await settled();
-      if (now() !== at(to(START)) || hub().program?.forTool) wrong.push(`${name}: ${now()}, not ${at(to(START))}`);
+      // What is typed runs nothing, so the terminal's program stays.
+      const isRight = name === "typing" ? hub().program?.forTool : now() === at(to(START)) && !hub().program?.forTool;
+      if (!isRight) wrong.push(`${name}: ${now()}, not ${at(to(START))}`);
     }
     expect(wrong).toEqual([]);
   }, 60_000);
+
+  it("leaves the machine to the program that the terminal starts as its gcc ends", async () => {
+    await open((text = TWO), STEPS);
+    act(() => context().writeVfs("prog.s", TWO));
+    /** One after the other, the ones named `but` not yet. */
+    const answer = async (isDone: () => boolean, but = "") => {
+      for (let n = 0; n < 400 && !isDone(); n++) {
+        const next = answers.late!.findIndex(({ name }) => name !== but);
+        if (next >= 0) await act(async () => answers.late!.splice(next, 1)[0].say());
+        await pause(5);
+      }
+    };
+    await begin();
+    let isBuilt = false;
+    await act(async () => void dispatchCommand("gcc prog.s -o prog", context()).then(({ status }) => (isBuilt = status === "ok")));
+    // The page has the program by then, and not what it does.
+    await answer(() => isBuilt, "record");
+    expect(isBuilt).toBe(true);
+    let said: string[] | null = null;
+    await act(async () => void dispatchCommand("./prog", context()).then(({ lines }) => (said = lines)));
+    await answer(() => said !== null);
+    expect(said).toEqual(["7 8 ", expect.stringMatching(/^\[exit \d+\]$/)]);
+    expect(hub().program?.forTool).toBe(true);
+  }, 30_000);
 });
 
 describe("a program that is not ready yet", () => {
