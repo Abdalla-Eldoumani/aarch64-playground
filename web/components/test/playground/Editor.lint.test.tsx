@@ -202,6 +202,22 @@ describe("Editor typing", () => {
     expect(fake.state.log).toEqual(["typed main: r", "typed main: ret", "undo stop", "set // an example"]);
   });
 
+  it("tells where the caret is with a key's text, and not again in the caret's own event", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const onCursorChange = vi.fn();
+    fake.editor.onDidChangeCursorPosition.mockClear();
+    render(<Editor {...base} onCursorChange={onCursorChange} />);
+    await waitFor(() => expect(fake.editor.onDidChangeCursorPosition).toHaveBeenCalled());
+    const [moved] = fake.editor.onDidChangeCursorPosition.mock.calls[0] as [(event: { source: string; position: { lineNumber: number; column: number } }) => void];
+    const move = (column: number) => moved({ source: "mouse", position: { lineNumber: 2, column } });
+    act(() => fake.type!("main: ret"));
+    move(5);
+    expect(onCursorChange.mock.calls).toEqual([[{ line: 2, column: 5 }]]);
+    move(9);
+    move(5);
+    expect(onCursorChange.mock.calls.slice(1)).toEqual([[{ line: 2, column: 9 }], [{ line: 2, column: 5 }]]);
+  });
+
   it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
     const onChange = vi.fn();
