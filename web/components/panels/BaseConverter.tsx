@@ -267,7 +267,7 @@ export function BaseConverter({
   const sign = signBit(bits, width);
   const widthOf = (rep: Rep) => {
     if (isLow && width <= 32) return LOW_WIDTHS[rep];
-    if (rep !== "binary") return width === 64 ? "w-[210px]" : undefined;
+    if (rep !== "binary") return width === 64 ? "w-[225px]" : undefined;
     return { 8: undefined, 16: "w-[200px]", 32: "w-[385px]", 64: "w-[757px]" }[width];
   };
 
@@ -368,7 +368,7 @@ export function BaseConverter({
                 key: `float-${field}`,
                 label,
                 prefix,
-                width: field === "value" ? "w-[220px]" : undefined,
+                width: field === "value" ? "w-[220px]" : w === 64 && field === "fraction" ? "w-[200px]" : undefined,
                 formatted: formatFloatField(field, bits, w),
                 parse: (text) => parseFloatField(field, text, bits, w),
               })}
