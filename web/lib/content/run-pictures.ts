@@ -21,7 +21,7 @@ import type { RunTrace } from "@/lib/run-words/trace";
 import * as wasm from "@/lib/wasm/aarch64_emulator";
 
 /** What the registers and the console show at the end of the run. */
-export type RunEnd = Pick<EmulatorState, "registers" | "sp" | "pc" | "nzcv" | "stdout" | "exitCode" | "blocked" | "isHalted">;
+type RunEnd = Pick<EmulatorState, "registers" | "sp" | "pc" | "nzcv" | "stdout" | "exitCode" | "blocked" | "isHalted">;
 
 export interface RunPicture {
   drawing: string;
