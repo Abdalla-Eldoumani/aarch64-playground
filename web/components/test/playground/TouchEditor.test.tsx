@@ -88,20 +88,10 @@ it("draws a wavy line under the word at fault, over the same text, and leaves th
   expect(container.querySelector(".squiggly-error")).toBeNull();
 });
 
-it("takes the tint off a wrong line while text is selected, and leaves its number and its word marked", () => {
+it("says a line stops the build on its number and under its word, with no colour behind either", () => {
   const mistake = { line: 2, column: 9, length: 3, what: "There is no instruction called `rte`." };
   const { container } = render(editorOf(["main:", "        rte // done"], null, [{ line: 2, message: mistake.what, mistake }]));
-  const field = screen.getByLabelText<HTMLTextAreaElement>("assembly source");
-  const page = container.querySelector<HTMLElement>(".listing-page")!;
-  const select = (from: number, to: number) => {
-    field.setSelectionRange(from, to);
-    fireEvent.select(field);
-  };
-  expect(page.dataset.selecting).toBeUndefined();
-  select(0, field.value.length);
-  expect(page.dataset.selecting).toBe("true");
-  expect(page.querySelector("[data-wrong]")?.textContent).toBe("2");
-  expect(page.querySelector(".squiggly-error")?.textContent).toBe("rte");
-  select(3, 3);
-  expect(page.dataset.selecting).toBeUndefined();
+  expect([...container.querySelectorAll("[data-wrong]")].map((number) => number.textContent)).toEqual(["2"]);
+  expect(container.querySelector(".squiggly-error")?.textContent).toBe("rte");
+  expect(container.querySelector(".error-line-highlight")).toBeNull();
 });
