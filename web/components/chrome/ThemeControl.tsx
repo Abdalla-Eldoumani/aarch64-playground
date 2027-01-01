@@ -52,7 +52,8 @@ function ThemeRadios({
   open?: boolean;
 }) {
   const at = THEMES.findIndex((t) => t.id === theme);
-  // From a tablet up the site bar's picker has the room to say which sheet each one is.
+  // The site bar's picker gives the longest name its line, down to 375px. From a
+  // tablet up it has the room to say which sheet each one is, too.
   const bar = open !== undefined;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -79,7 +80,7 @@ function ThemeRadios({
       data-open={open}
       inert={open === false}
       onKeyDown={onKeyDown}
-      className={`grid grid-cols-5 gap-1 ${bar ? "md:grid-cols-[repeat(5,auto)]" : ""} ${className}`}
+      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : "grid-cols-5 gap-1"} ${className}`}
     >
       {/* Closed, there is nothing to draw: ten sheets on every page of the
           site, for the few times the picker opens. */}
@@ -99,13 +100,13 @@ function ThemeRadios({
                 tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
                 onClick={() => setTheme(themeId)}
                 // A border, so the outline stays free for keyboard focus.
-                className={`flex flex-col items-center rounded-[8px] border-2 px-0.5 py-[5px] text-center text-ink hover:bg-hover ${bar ? "md:items-start md:whitespace-nowrap md:px-2.5 md:py-2 md:text-left" : ""} ${
+                className={`flex flex-col rounded-[8px] border-2 px-0.5 py-[5px] text-ink hover:bg-hover ${bar ? "items-start text-left md:whitespace-nowrap md:px-2.5 md:py-2" : "items-center text-center"} ${
                   checked ? "border-ink bg-hover forced-colors:border-[Highlight]" : "border-transparent forced-colors:border-[Canvas]"
                 }`}
               >
                 <SheetSample theme={themeId} />
-                <span className={`mt-2 text-value font-semibold ${bar ? "md:text-button" : ""}`}>{sentence(name)}</span>
-                {bar ? <span className="hidden text-value text-soft md:block">{sheet}</span> : null}
+                <span className={`mt-2 font-semibold leading-[1.3] ${bar ? "text-button" : "text-value"}`}>{sentence(name)}</span>
+                {bar ? <span className="hidden text-value leading-[1.3] text-soft md:block">{sheet}</span> : null}
               </button>
             );
           })}
@@ -190,7 +191,7 @@ export function ThemeControl({
         setTheme={setTheme}
         hydrated={hydrated}
         open={open}
-        className={`menu absolute inset-x-2 top-[calc(50px+var(--safe-top))] z-40 p-2.5 md:absolute md:left-auto md:right-0 md:top-[calc(100%+7px)] md:w-[560px] ${open ? "" : "hidden"}`}
+        className={`menu absolute inset-x-2 top-[calc(50px+var(--safe-top))] z-40 p-2 md:absolute md:left-auto md:right-0 md:top-[calc(100%+7px)] md:w-[560px] md:p-2.5 ${open ? "" : "hidden"}`}
       />
     </div>
   );

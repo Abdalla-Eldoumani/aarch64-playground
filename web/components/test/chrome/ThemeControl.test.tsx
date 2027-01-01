@@ -148,7 +148,7 @@ describe("ThemeControl in the site bar", () => {
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(strip.hasAttribute("inert")).toBe(false);
-    expect(strip.className).toContain("grid-cols-5");
+    expect(strip.className).toContain("grid-cols-[repeat(5,auto)]");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("dark");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
