@@ -7,8 +7,8 @@ import type { LaunchMode } from "@/lib/playground/playground-handoff";
 // out the sentence the control makes ("run in the terminal") and contains
 // the visible word, so speech input still matches what is on screen.
 const OPTIONS: { value: LaunchMode; label: string }[] = [
-  { value: "console", label: "console" },
-  { value: "terminal", label: "terminal" },
+  { value: "console", label: "Console" },
+  { value: "terminal", label: "Terminal" },
 ];
 
 interface RunModeControlProps {
@@ -28,12 +28,12 @@ export function RunModeControl({ mode, onChange, disabled = false }: RunModeCont
       className="flex shrink-0 items-center gap-2"
       title={disabled ? "a terminal session is running" : undefined}
     >
-      <span className="hidden text-label font-semibold whitespace-nowrap text-soft sm:inline">
+      <span className="hidden text-button font-medium whitespace-nowrap text-soft sm:inline">
         Run in
       </span>
       <Segmented
         label="run in"
-        options={OPTIONS.map(({ value, label }) => ({ value, label, ariaLabel: `run in the ${label}`, disabled }))}
+        options={OPTIONS.map(({ value, label }) => ({ value, label, ariaLabel: `run in the ${value}`, disabled }))}
         value={mode}
         onChange={onChange}
         large
