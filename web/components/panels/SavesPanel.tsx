@@ -78,12 +78,12 @@ export function SavesPanel({
           value={saveName}
           onChange={(e) => setSaveName(e.target.value)}
           placeholder="checkpoint name"
-          className="touch-target flex-1 bg-[var(--bg-sunken)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] text-[var(--text-primary)]"
+          className="field field-low min-w-0 flex-1"
           aria-label="save state name"
         />
         <button
           type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)]"
+          className="button button-paper"
         >
           save
         </button>
@@ -213,12 +213,12 @@ export function SavesPanel({
           value={bookmarkName}
           onChange={(e) => setBookmarkName(e.target.value)}
           placeholder="bookmark name"
-          className="touch-target flex-1 bg-[var(--bg-sunken)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] text-[var(--text-primary)]"
+          className="field field-low min-w-0 flex-1"
           aria-label="bookmark name"
         />
         <button
           type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)]"
+          className="button button-paper"
         >
           bookmark
         </button>
