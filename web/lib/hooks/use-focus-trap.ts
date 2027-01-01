@@ -2,12 +2,17 @@
 
 import { useEffect, type RefObject } from "react";
 
-const FOCUSABLE_SEL =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE_SEL = "a[href], button, input, select, textarea, [tabindex]";
 
+/** What Tab stops at, in order. A control that is off, out of the tab order
+ *  (the themes not chosen are, at -1) or not drawn is no stop: taken for the
+ *  dialog's last one, it let Tab out to the page behind. */
 function getFocusables(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SEL));
+  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(
+    // Optional call: jsdom has no checkVisibility.
+    (el) => el.tabIndex >= 0 && !el.matches(":disabled, [inert] *") && (el.checkVisibility?.({ visibilityProperty: true }) ?? true),
+  );
 }
 
 /** The usual double-click interval: a second press this soon after the

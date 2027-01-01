@@ -116,7 +116,7 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="touch-target w-20 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="field field-low w-20"
           aria-label="watch label"
         />
         <input
@@ -127,7 +127,7 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="touch-target w-28 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="field field-code field-low w-36"
           aria-label="watch address"
         />
         <input
@@ -137,11 +137,11 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
           value={length}
           onChange={(e) => setLength(parseInt(e.target.value, 10) || 1)}
           aria-label="watch byte length"
-          className="touch-target w-14 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] font-mono text-[var(--text-primary)]"
+          className="field field-code field-low w-[4.5rem]"
         />
         <button
           type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)]"
+          className="btn btn-paper"
         >
           add
         </button>

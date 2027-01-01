@@ -37,7 +37,7 @@ describe("SiteIcons", () => {
 
   it("sizes via the default class and lets className replace it", () => {
     expect(svgOf(<GitHubIcon />).getAttribute("class")).toBe("h-4 w-4");
-    expect(svgOf(<MenuIcon />).getAttribute("class")).toBe("h-5 w-5");
+    expect(svgOf(<MenuIcon />).getAttribute("class")).toBe("h-6 w-6");
     expect(svgOf(<GitHubIcon className="h-8 w-8" />).getAttribute("class")).toBe("h-8 w-8");
   });
 });

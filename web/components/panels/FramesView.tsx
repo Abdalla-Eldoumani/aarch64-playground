@@ -281,7 +281,7 @@ export function FramesView({
       role="group"
       aria-label="stack frames"
       tabIndex={0}
-      className="inner-scroll relative h-full overflow-y-auto overscroll-contain p-3 font-sans focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--focus)]"
+      className="inner-scroll relative h-full overflow-y-auto overscroll-contain p-3 font-sans focus-visible:-outline-offset-2"
     >
       <p className="mb-2 font-mono text-[12px] text-[var(--text-secondary)]">
         sp {formatWord32(spValue)} · fp {formatWord32(fpValue)}

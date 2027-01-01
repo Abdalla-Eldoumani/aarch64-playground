@@ -35,20 +35,12 @@ function HoverPrefetchLink({
 }
 
 /**
- * One bar for every page, on the desk. The playground's (`slim`) leaves out the
- * link to the playground. `stars` is optional because only server-rendered
- * mounts know it; null shows the link without a number, the same as a failed
- * lookup.
+ * One bar for every page, on the desk. `stars` is optional because only
+ * server-rendered mounts know it; null shows the link without a number, the
+ * same as a failed lookup.
  */
-export function SiteNav({
-  variant,
-  stars = null,
-}: {
-  variant: "full" | "slim";
-  stars?: number | null;
-}) {
+export function SiteNav({ stars = null }: { stars?: number | null }) {
   const pathname = usePathname();
-  const full = variant === "full";
   const starCount = stars === null ? null : formatStarCount(stars);
 
   return (
@@ -73,7 +65,7 @@ export function SiteNav({
                 <HoverPrefetchLink
                   href={route.href}
                   aria-current={active ? "page" : undefined}
-                  className={`relative flex items-center px-[13px] text-body font-semibold text-ink hover:bg-desk-hover ${active ? "here" : ""}`}
+                  className={`relative flex items-center px-[13px] text-body font-semibold text-ink hover:bg-desk-hover focus-visible:-outline-offset-2 ${active ? "here" : ""}`}
                 >
                   {route.label}
                 </HoverPrefetchLink>
@@ -83,12 +75,6 @@ export function SiteNav({
         </ul>
 
         <div className="flex items-center gap-0.5">
-          {full ? (
-            <Link href="/playground" className="button button-quiet hidden lg:inline-flex">
-              Open playground
-            </Link>
-          ) : null}
-
           {/* The count rides inside the same anchor, so there is one target.
               What shows is aria-hidden because the label already reads it,
               spelled out and pluralized. */}
@@ -101,14 +87,14 @@ export function SiteNav({
                 ? "source on github"
                 : `source on github, ${stars} ${stars === 1 ? "star" : "stars"}`
             }
-            className="button button-quiet hidden px-2.5 md:inline-flex"
+            className="group btn btn-quiet hidden min-h-[36px] font-semibold md:inline-flex"
           >
             <GitHubIcon className="h-[17px] w-[17px]" />
             <span aria-hidden="true" className="hidden lg:inline">
               GitHub
             </span>
             {starCount === null ? null : (
-              <span aria-hidden="true" className="text-label tabular-nums text-soft">
+              <span aria-hidden="true" className="text-label tabular-nums text-soft group-hover:text-ink">
                 {starCount}
               </span>
             )}

@@ -199,12 +199,12 @@ export function WatchPanel({
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="touch-target flex-1 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="field field-code field-low min-w-0 flex-1"
           aria-label="watch expression"
         />
         <button
           type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)]"
+          className="btn btn-paper"
         >
           add
         </button>

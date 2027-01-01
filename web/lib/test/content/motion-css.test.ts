@@ -119,7 +119,7 @@ describe("the single-pane frame in globals.css", () => {
 describe("focus in globals.css", () => {
   it("draws the cyan band on any control that has no focus style of its own", () => {
     expect(css).toMatch(
-      /:where\(a, button, input, select, textarea, summary, \[tabindex\]\):where\(:focus-visible\)\s*\{\s*outline: 2\.5px solid var\(--pen\);\s*outline-offset: 2px;\s*\}/,
+      /(?<=[}/]\s*):focus-visible\s*\{\s*outline: 2px solid var\(--pen\);\s*outline-offset: 2px;\s*\}/,
     );
   });
 });

@@ -49,6 +49,20 @@ const CASES: { name: string; saved: string | null; media: string[]; want: string
   { name: "otherwise dark", saved: null, media: [], want: "dark" },
 ];
 
+// A link can carry a theme to the playground, which reads it for itself. On any
+// other page it would change what the reader chose.
+test("the address names a theme on the playground only, never to the script or the store", async () => {
+  window.localStorage.setItem(KEY, "rose");
+  stubMedia([]);
+  for (const page of ["/", "/learn", "/practice/down-to-one-digit", "/reference"]) {
+    window.history.replaceState(null, "", `${page}?theme=forest`);
+    expect(runScript(), page).toBe("rose");
+    expect(await storeAnswer(), page).toBe("rose");
+    expect(window.localStorage.getItem(KEY), page).toBe("rose");
+  }
+  window.history.replaceState(null, "", "/");
+});
+
 describe("first-visit precedence", () => {
   for (const c of CASES) {
     test(`${c.name}, in the script and in the store`, async () => {

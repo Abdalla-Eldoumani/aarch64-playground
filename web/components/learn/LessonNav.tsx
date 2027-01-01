@@ -13,9 +13,9 @@ const CAPTION_CLASS =
 const TITLE_CLASS =
   "font-sans text-[15px] font-semibold text-[var(--text-primary)] group-hover:text-[var(--cyan)]";
 const PRACTICE_ROW_CLASS =
-  "group flex min-h-[52px] flex-col justify-center gap-0.5 px-4 py-3 outline-none hover:bg-hover focus-visible:[box-shadow:var(--ring)]";
+  "group flex min-h-[52px] flex-col justify-center gap-0.5 px-4 py-3 hover:bg-hover focus-visible:-outline-offset-2";
 const BUTTON_CLASS =
-  "group flex min-h-[72px] flex-col justify-center gap-1 rounded-[var(--radius-action)] border border-[var(--border-strong)] px-4 py-3 outline-none hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)]";
+  "group flex min-h-[72px] flex-col justify-center gap-1 rounded-[var(--radius-action)] border border-[var(--border-strong)] px-4 py-3 hover:border-[var(--cyan)]";
 
 function NeighbourButton({
   link,

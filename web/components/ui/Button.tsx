@@ -4,14 +4,14 @@ import type { ButtonHTMLAttributes } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "paper" | "filled";
 
-// The looks are in globals.css (.button), where a link that has to look like a
+// The looks are in globals.css (.btn), where a link that has to look like a
 // button takes them too.
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: "button button-main",
-  secondary: "button",
-  ghost: "button button-quiet",
-  paper: "button button-paper",
-  filled: "button button-filled",
+  primary: "btn btn-main",
+  secondary: "btn",
+  ghost: "btn btn-quiet",
+  paper: "btn btn-paper",
+  filled: "btn btn-filled",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

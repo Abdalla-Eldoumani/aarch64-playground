@@ -59,7 +59,8 @@ describe("FpRegisterFileDiagram", () => {
     const { container } = render(<FpRegisterFileDiagram />);
     const html = container.innerHTML;
     expect(html).toContain("var(--cyan)");
-    expect(html).toContain("var(--amber)");
+    // Callee-saved is a label's ink: the pen sat too near the arguments' colour.
+    expect(html).toContain("var(--print)");
     expect(html).toContain("var(--border-strong)");
     expect(html).not.toContain("var(--danger)");
   });

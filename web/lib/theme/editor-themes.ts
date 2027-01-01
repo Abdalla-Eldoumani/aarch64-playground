@@ -36,7 +36,8 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
   const hover = t.hover;
   const chosen = mix(t.ink, 0.16, t.paper);
   // Other places the word or match under the caret appears: the selection, fainter.
-  const echo = `${t.pen}1a`;
+  // Monaco lays it twice there once the word is chosen, and that stays the fainter too.
+  const echo = `${t.pen}11`;
   const shadow = hc ? clear : light ? `${t.ink}29` : `${t.desk}b3`;
 
   const named: Record<string, string> = {
@@ -60,8 +61,8 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
     "editor.selectionBackground": t.sel,
     "editor.inactiveSelectionBackground": t.sel,
     "selection.background": t.sel,
-    // Selected text is all ink, as it is on the page: the softer inks fall under
-    // 4.5:1 on the selection's fill in two of the themes.
+    // Monaco reads this in its high-contrast themes alone. In the others a
+    // selected word keeps its own ink, which the selection is faint enough for.
     "editor.selectionForeground": t.ink,
     "editorLineNumber.foreground": t.soft,
     "editorLineNumber.activeForeground": t.soft,
@@ -121,16 +122,18 @@ export function monacoTheme(id: ThemeId, colourIds: readonly string[]): MonacoTh
     "editorLightBulbAutoFix.foreground": t.pen,
     "editorLightBulbAi.foreground": t.pen,
 
-    // The match the find box is on is selected, so it takes the selection
-    // fill; the other matches are outlined and keep the paper under the code.
-    // A named ink replaces the token colours, so both are ink.
-    "editor.findMatchBackground": t.sel,
+    // The match the find box is on is selected, and the selection's tint lies
+    // under it already: a second one left too little under its letters. The
+    // other matches keep the paper, and an outline tells which is which. A
+    // named ink replaces the token colours, so both are ink.
+    "editor.findMatchBackground": clear,
     "editor.findMatchForeground": t.ink,
     "editor.findMatchBorder": t.pen,
     "editor.findMatchHighlightBackground": clear,
     "editor.findMatchHighlightForeground": t.ink,
     "editor.findMatchHighlightBorder": t.soft,
-    "editor.findRangeHighlightBackground": echo,
+    // High contrast draws the edge below around the lines searched, and no fill.
+    "editor.findRangeHighlightBackground": hc ? clear : echo,
     "editor.findRangeHighlightBorder": activeEdge,
     "editor.wordHighlightBackground": echo,
     "editor.wordHighlightStrongBackground": echo,

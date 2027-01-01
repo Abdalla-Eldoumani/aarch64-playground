@@ -127,7 +127,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
             readOnly
             value={url}
             rows={4}
-            className="w-full text-[12px] font-mono bg-[var(--bg-base)] border border-[var(--border)] rounded p-2 text-[var(--text-primary)]"
+            className="field field-code p-2"
             onFocus={(e) => e.currentTarget.select()}
             aria-label="shareable url"
           />
@@ -136,7 +136,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
           <button
             type="button"
             onClick={onClose}
-            className="touch-target text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-2 py-1"
+            className="btn btn-quiet"
           >
             close
           </button>
@@ -145,7 +145,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
               type="button"
               onClick={share}
               disabled={refused}
-              className="touch-target text-xs text-[var(--text-primary)] bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] rounded px-2 py-1 disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed"
+              className="btn btn-paper"
             >
               share
             </button>
@@ -154,11 +154,7 @@ export function ShareDialog({ open, state, onClose }: ShareDialogProps) {
             type="button"
             onClick={copy}
             disabled={refused}
-            className={`touch-target text-xs rounded px-2 py-1 disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed ${
-              copied
-                ? "text-[var(--success)]"
-                : "text-[var(--cyan)] underline underline-offset-4"
-            }`}
+            className="btn btn-main"
           >
             {copied ? "copied" : "copy link"}
           </button>

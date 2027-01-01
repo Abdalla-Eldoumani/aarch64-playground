@@ -29,6 +29,7 @@ import {
   powerOfTwoForm,
 } from "@/lib/asm/ieee754";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
+import { Segmented } from "@/components/ui/Segmented";
 
 const STORE_KEY = "aarch64-playground:base-converter";
 
@@ -289,9 +290,7 @@ export function BaseConverter({
             autoCorrect="off"
             aria-invalid={own?.tone === "error" ? true : undefined}
             aria-describedby={`${id}-message`}
-            className={`touch-target w-full min-w-0 rounded border bg-[var(--bg-raised)] px-2 py-1 font-mono text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
-              own?.tone === "error" ? "border-[var(--warning)]" : "border-[var(--border)]"
-            }`}
+            className="field field-code field-low min-w-0"
           />
         </div>
         <p
@@ -386,28 +385,17 @@ export function BaseConverter({
         <h2 className="text-soft text-label font-semibold">
           Base converter
         </h2>
-        <div role="group" aria-label="bit width" className="inline-flex items-center gap-1">
-          {WIDTHS.map((w) => {
-            const active = w === width;
-            return (
-              <button
-                key={w}
-                type="button"
-                aria-pressed={active}
-                aria-label={`${w} bits, ${WIDTH_TITLES[w]}`}
-                title={WIDTH_TITLES[w]}
-                onClick={() => onWidthChange(w)}
-                className={`touch-target inline-flex items-center justify-center rounded-[var(--radius-control)] min-h-[32px] px-2 font-mono text-[12px] transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
-                  active
-                    ? "bg-[var(--cyan)] text-[var(--on-cyan)]"
-                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {w}
-              </button>
-            );
-          })}
-        </div>
+        <Segmented
+          label="bit width"
+          options={WIDTHS.map((w) => ({
+            value: String(w),
+            label: w,
+            ariaLabel: `${w} bits, ${WIDTH_TITLES[w]}`,
+            title: WIDTH_TITLES[w],
+          }))}
+          value={String(width)}
+          onChange={(next) => onWidthChange(Number(next) as (typeof WIDTHS)[number])}
+        />
       </div>
 
       <div
@@ -434,7 +422,7 @@ export function BaseConverter({
                     title={isSign ? `sign bit ${i}` : `bit ${i}`}
                     onClick={() => onBitClick(i)}
                     onFocus={() => setFocusBit(i)}
-                    className={`touch-target h-6 w-5 rounded-sm border font-mono text-[12px] leading-none transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
+                    className={`touch-target h-6 w-5 rounded-sm border font-mono text-[12px] leading-none transition-colors ${
                       on
                         ? "border-[var(--cyan)] bg-[var(--bg-elevated)] font-semibold text-[var(--cyan)]"
                         : "border-[var(--border)] bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:border-[var(--cyan)]"
@@ -471,7 +459,7 @@ export function BaseConverter({
             key={rep}
             ref={rep === "octal" && view === "octal" ? viewRef : undefined}
             tabIndex={rep === "octal" && view === "octal" ? -1 : undefined}
-            className="scroll-mt-24 focus:outline-none"
+            className="scroll-mt-24"
           >
             {fieldRow({
               key: rep,
@@ -498,7 +486,7 @@ export function BaseConverter({
         tabIndex={view === "ieee754" ? -1 : undefined}
         role="group"
         aria-labelledby={`${uid}-ieee`}
-        className="flex scroll-mt-24 flex-col gap-2 border-t border-[var(--border)] pt-3 focus:outline-none"
+        className="flex scroll-mt-24 flex-col gap-2 border-t border-[var(--border)] pt-3"
       >
         <h3 id={`${uid}-ieee`} className={LABEL}>
           IEEE-754 float

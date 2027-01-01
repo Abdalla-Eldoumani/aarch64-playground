@@ -49,7 +49,7 @@ export function OnThisPage({
       {/* The rail scrolls on its own when it is taller than a short
           laptop's window, so its last links never sit out of reach; the
           padding keeps the focus outline inside the scroll box. */}
-      <div className="hidden lg:block lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:p-1">
+      <div className="hidden lg:block lg:max-h-[calc(100vh-7rem)] lg:-ml-3.5 lg:overflow-y-auto lg:py-1 lg:pl-3.5 lg:pr-1">
         <p className={`mb-1 ${TITLE_CLASS}`}>On this page</p>
         <ul className="-ml-2.5 flex flex-col">{links}</ul>
       </div>

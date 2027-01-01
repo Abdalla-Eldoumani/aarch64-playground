@@ -62,8 +62,9 @@ const config: Config = {
         key: ["12px", "1"],
         wordmark: ["var(--size-wordmark)", "1"],
       },
-      // The edge a sideways scroller fades into while there is more to see.
-      backgroundImage: { fade: "linear-gradient(to left, var(--paper), transparent)" },
+      // The edge a sideways scroller fades into while there is more to see: the
+      // tint it stands on (--ground, set by a note), or the paper.
+      backgroundImage: { fade: "linear-gradient(to left, var(--ground, var(--paper)), transparent)" },
       // The rounded scale resolves to the radius tokens in globals.css.
       borderRadius: {
         none: "0",

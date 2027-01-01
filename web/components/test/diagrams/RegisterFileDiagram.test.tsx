@@ -48,10 +48,10 @@ describe("RegisterFileDiagram", () => {
     const html = container.innerHTML;
     expect(html).toContain("var(--cyan)"); // arguments / return
     expect(html).toContain("var(--danger)"); // caller-saved
-    expect(html).toContain("var(--success)"); // callee-saved
-    // the special lr/sp group reads a neutral token; --amber stays reserved for
-    // surfaces where execution is implied, so this static page never spends it.
-    expect(html).not.toContain("var(--amber)");
+    expect(html).toContain("var(--print)"); // callee-saved
+    // the special lr/sp group reads a neutral token; the pen marks what a run
+    // wrote, so this static page never spends it.
+    expect(html).not.toMatch(/var\(--(?:amber|success|pen)\)/);
     expect(html).toContain("var(--border-strong)"); // special (lr / sp)
   });
 

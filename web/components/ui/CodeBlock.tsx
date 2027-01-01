@@ -70,7 +70,7 @@ export function CodeBlock({
         type="button"
         onClick={copy}
         aria-label="copy code to clipboard"
-        className="button button-quiet ml-2 md:absolute md:right-1 md:top-0 md:ml-0 md:min-h-[32px] md:bg-paper"
+        className="btn btn-quiet ml-2 md:absolute md:right-1 md:top-0 md:ml-0 md:min-h-[32px] md:bg-paper"
       >
         {copied ? "Copied" : "Copy"}
       </button>

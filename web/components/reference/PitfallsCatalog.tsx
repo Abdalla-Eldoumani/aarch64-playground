@@ -21,7 +21,7 @@ import { useHashFragment } from "@/lib/hooks/use-hash-fragment";
  */
 
 const CHIP_CLASS =
-  "inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-[var(--text-secondary)] outline-none [font:var(--type-small)] hover:border-[var(--cyan)] focus-visible:[box-shadow:var(--ring)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
+  "inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-[var(--text-secondary)] [font:var(--type-small)] hover:border-[var(--cyan)] aria-pressed:border-[var(--cyan)] aria-pressed:bg-[var(--cyan)] aria-pressed:text-[var(--on-cyan)]";
 
 interface OpenDemo {
   slug: string;
@@ -138,7 +138,7 @@ export function PitfallsCatalog({
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="block min-h-[44px] w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-raised)] px-3 py-0 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus-visible:border-[var(--focus)] focus-visible:[box-shadow:var(--ring)]"
+          className="field"
         />
         <div role="group" aria-label="filter by group" className="flex flex-wrap gap-2">
           {PITFALL_GROUPS.map((group) => (

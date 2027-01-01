@@ -570,6 +570,10 @@ export function Editor({
         .current-line-glyph-in-call { border: 1px solid var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         .breakpoint-glyph { background: var(--danger); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         .error-line-highlight { background: color-mix(in srgb, var(--danger) 15%, transparent) !important; }
+        /* The selection is a tint too, and with another on the same words they no
+           longer read: where text is selected, the line keeps its rule and its
+           mark alone, and a chosen word is not echoed on top of itself. */
+        .view-overlays > div:has(> .selected-text) > :is(.current-line-highlight, .current-line-in-call, .error-line-highlight, .wordHighlightText) { background-color: transparent !important; }
         .error-glyph { background: var(--danger); border-radius: 2px; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
         @media (pointer: coarse) {
           .monaco-editor .glyph-margin { width: 32px !important; }

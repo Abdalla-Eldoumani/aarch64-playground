@@ -51,7 +51,7 @@ export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
             type="button"
             onClick={onClose}
             aria-label="close"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <CloseIcon />
           </button>
@@ -71,7 +71,7 @@ export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
                 href={route.href}
                 onClick={onClose}
                 aria-current={route.href === "/playground" ? "page" : undefined}
-                className={`flex min-h-[44px] items-center rounded-[var(--radius-control)] border border-[var(--border)] px-3 font-sans text-[14px] focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
+                className={`flex min-h-[44px] items-center rounded-[var(--radius-control)] border border-[var(--border)] px-3 font-sans text-[14px] ${
                   route.href === "/playground" ? "text-[var(--cyan)]" : "text-[var(--text-secondary)]"
                 }`}
               >
@@ -84,7 +84,7 @@ export function MoreSheet({ open, onClose, sections }: MoreSheetProps) {
             href={REPO_URL}
             target="_blank"
             rel="noreferrer noopener"
-            className="flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] px-3 font-sans text-[14px] text-[var(--text-secondary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+            className="flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] px-3 font-sans text-[14px] text-[var(--text-secondary)]"
           >
             <GitHubIcon className="h-4 w-4" />
             source on github

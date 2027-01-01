@@ -108,11 +108,23 @@ for (const { id, kind } of THEMES) {
         ["line number", c["editorLineNumber.foreground"], bg],
         ["caret line's number", c["editorLineNumber.activeForeground"], caretLine],
         ["placeholder", c["editor.placeholder.foreground"], bg],
-        ["current find match", c["editor.findMatchForeground"], over(c["editor.findMatchBackground"], bg)],
+        // The word the find box stands on is the selection too. Its line has a
+        // fill, and so have the lines searched: Monaco lays all four.
+        [
+          "current find match",
+          c["editor.findMatchForeground"],
+          ["editor.selectionBackground", "editor.rangeHighlightBackground", "editor.findRangeHighlightBackground", "editor.findMatchBackground"].reduce((under, fill) => over(c[fill], under), bg),
+        ],
         ["other find matches", c["editor.findMatchHighlightForeground"], over(c["editor.findMatchHighlightBackground"], bg)],
         ["character under the block caret", c["editorCursor.background"], c["editorCursor.foreground"]],
       );
       expect(shortfalls(pairs, bar)).toEqual([]);
+    });
+
+    // Monaco tints those places twice, as the word and as the selection.
+    it("a chosen word stands out more than the other places it is in", () => {
+      const elsewhere = over(c["editor.selectionHighlightBackground"], over(c["editor.wordHighlightTextBackground"], bg));
+      expect(contrast(over(c["editor.selectionBackground"], bg), bg)).toBeGreaterThan(contrast(elsewhere, bg));
     });
 
     // The lint marks: the default program shows a warning on first load.
@@ -136,15 +148,16 @@ for (const { id, kind } of THEMES) {
       expect(shortfalls(pairs, 3)).toEqual([]);
     });
 
-    // Monaco paints selected text in editor.selectionForeground unless that
-    // is transparent, which would leave a comment under the bar.
+    // Monaco paints selected text in editor.selectionForeground in its
+    // high-contrast themes alone; in the others every word keeps its own ink.
+    // The caret's line loses its fill once something is selected.
     it(`selected text reads on the selection at ${bar}:1`, () => {
-      const ink = c["editor.selectionForeground"];
-      expect(ink).toBe(THEME_TOKENS[id].ink);
-      const pairs = [bg, caretLine].map((under): [string, string, string] => [
-        `selected text over ${under}`,
+      expect(c["editor.selectionForeground"]).toBe(THEME_TOKENS[id].ink);
+      const inks = [["plain text", c["editor.foreground"]], ...theme.rules.map((rule) => [rule.token, `#${rule.foreground}`])];
+      const pairs = inks.map(([name, ink]): [string, string, string] => [
+        `selected ${name}`,
         ink,
-        over(c["editor.selectionBackground"], under),
+        over(c["editor.selectionBackground"], bg),
       ]);
       expect(shortfalls(pairs, bar)).toEqual([]);
     });

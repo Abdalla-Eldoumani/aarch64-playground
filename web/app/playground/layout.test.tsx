@@ -19,7 +19,7 @@ import { useStarCount } from "@/components/chrome/StarCount";
 // The two lines the playground page itself carries: read the count the layout
 // looked up, hand it to the slim bar.
 function NavProbe() {
-  return <SiteNav variant="slim" stars={useStarCount()} />;
+  return <SiteNav stars={useStarCount()} />;
 }
 
 afterEach(() => {

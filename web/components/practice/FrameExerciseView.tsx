@@ -44,9 +44,7 @@ const MARK_WORD: Record<FieldMark, string> = {
   invalid: "not a number",
 };
 
-const INPUT_CLASS =
-  "min-h-[44px] w-[4.75rem] rounded-[var(--radius-control)] border bg-[var(--bg-elevated)] px-2 text-right " +
-  "font-mono text-[16px] text-[var(--text-primary)] outline-none focus-visible:[box-shadow:var(--ring)]";
+const INPUT_CLASS = "field field-code min-h-[44px] w-[4.75rem] text-right";
 
 const HEADING_CLASS =
   "border-b border-[var(--border-strong)] pb-2 text-label font-semibold text-soft";

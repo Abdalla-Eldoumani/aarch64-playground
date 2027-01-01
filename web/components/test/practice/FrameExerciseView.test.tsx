@@ -62,7 +62,8 @@ describe("FrameExerciseView", () => {
     expect(inputs).toHaveLength(6);
     for (const input of inputs) {
       expect(input.getAttribute("inputmode")).toBe("numeric");
-      expect(input.className).toContain("text-[16px]");
+      // The field part is 16px, so a phone does not zoom in on it.
+      expect(input.className.split(" ")).toContain("field");
       expect(input.className).toContain("min-h-[44px]");
     }
     // High address first: last_s on top, the saved fp at the bottom.

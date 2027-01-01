@@ -57,10 +57,10 @@ describe("PredictionBlock controlled answer", () => {
     expect(onValueChange).toHaveBeenCalledWith("0x10");
   });
 
-  // The answer box's own outline is off, so the ring is its only focus mark.
+  // Focus is the stylesheet's one outline, so the box only has to leave it alone.
   it("rings the answer box on keyboard focus", () => {
     render(<PredictionBlock {...PROPS} />);
-    expect(screen.getByLabelText(PROPS.question).className).toContain("focus-visible:[box-shadow:var(--ring)]");
+    expect(screen.getByLabelText(PROPS.question).className).not.toMatch(/outline-none|ring|shadow/);
   });
 
   // A phone shows no scrollbar until a swipe, so a snippet line cut at the

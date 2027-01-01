@@ -65,6 +65,34 @@ describe("useFocusTrap", () => {
     expect(document.activeElement).toBe(c);
   });
 
+  // The ten themes at the end of the phone's menu: only the chosen one is a
+  // tab stop. The last button in the list was taken for the last stop, so Tab
+  // on the chosen one went on to the page behind.
+  test("Tab on the last stop wraps when buttons that are no stop come after it", () => {
+    function Menu() {
+      const ref = useRef<HTMLDivElement>(null);
+      useFocusTrap(true, ref, () => {});
+      return (
+        <div ref={ref}>
+          <button tabIndex={-1}>not a stop</button>
+          <button data-testid="first">close</button>
+          <button role="radio" aria-checked data-testid="chosen">dark</button>
+          <button role="radio" aria-checked={false} tabIndex={-1}>light</button>
+          <button disabled>off</button>
+        </div>
+      );
+    }
+    render(<Menu />);
+    const first = screen.getByTestId("first");
+    const chosen = screen.getByTestId("chosen");
+    expect(document.activeElement).toBe(first);
+    chosen.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(chosen);
+  });
+
   test("does nothing when closed", () => {
     const onClose = vi.fn();
     render(<Modal open={false} onClose={onClose} />);

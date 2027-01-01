@@ -252,8 +252,7 @@ describe("ExerciseIndex", () => {
     expect(screen.queryByText("Beta Exercise")).toBeNull();
   });
 
-  // Tailwind reads a shadow utility over var(--ring) as a shadow colour and
-  // paints no ring, so the ring has to be set as the box-shadow itself.
+  // Focus is the stylesheet's one outline, so a control only has to leave it alone.
   it("rings the search box and the difficulty chips on keyboard focus", () => {
     render(<ExerciseIndex exercises={exercises} blurbs={blurbsOf(exercises)} />);
     const controls = [
@@ -261,7 +260,7 @@ describe("ExerciseIndex", () => {
       screen.getByRole("button", { name: "intro" }),
     ];
     for (const control of controls) {
-      expect(control.className).toContain("focus-visible:[box-shadow:var(--ring)]");
+      expect(control.className).not.toMatch(/outline-none|ring|shadow/);
     }
   });
 

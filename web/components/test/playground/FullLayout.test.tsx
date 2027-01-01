@@ -196,7 +196,7 @@ describe("FullLayout", () => {
       const cls = seam.getAttribute("class") ?? "";
       expect(cls).toContain("h-1.5");
       expect(cls).toContain("cursor-row-resize");
-      expect(cls).toContain("focus-visible:[box-shadow:var(--ring)]");
+      expect(cls).not.toMatch(/outline-none|ring|shadow/);
     }
   });
 

@@ -380,7 +380,7 @@ export default function Home() {
             .playground-site-nav in globals.css). */}
         {!isEmbed && (
           <div className="playground-site-nav">
-            <SiteNav variant="slim" stars={stars} />
+            <SiteNav stars={stars} />
           </div>
         )}
         {/* This route's single main landmark and the root skip link's target.

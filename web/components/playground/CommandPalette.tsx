@@ -40,7 +40,7 @@ export function CommandPalette({ open, onClose, actions }: CommandPaletteProps) 
         <Command label="command palette" className="flex flex-col">
           <Command.Input
             placeholder="type a command..."
-            className="w-full bg-transparent px-4 py-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] border-b border-[var(--border)] focus:outline-none"
+            className="field min-h-[48px] rounded-none border-0 border-b px-4 focus-visible:-outline-offset-2"
           />
           <Command.List className="max-h-[50vh] overflow-auto">
             <Command.Empty className="px-4 py-6 text-center text-xs text-[var(--text-secondary)]">

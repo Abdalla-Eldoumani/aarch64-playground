@@ -36,13 +36,13 @@ const hex = (value: number): string => `0x${value.toString(16)}`;
 const ALIGNED_STYLE = {
   borderColor: "var(--success)",
   color: "var(--success)",
-  backgroundColor: "color-mix(in srgb, var(--success) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--success) 12%, var(--bg-base))",
 } as const;
 
 const MISALIGNED_STYLE = {
   borderColor: "var(--danger)",
   color: "var(--danger)",
-  backgroundColor: "color-mix(in srgb, var(--danger) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--danger) 12%, var(--bg-base))",
 } as const;
 
 export function StackAlignment({

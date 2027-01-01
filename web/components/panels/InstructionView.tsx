@@ -80,7 +80,7 @@ export function InstructionView({
       role="group"
       aria-labelledby={headingId}
       tabIndex={0}
-      className="h-full overflow-auto p-3 text-xs focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--focus)]"
+      className="h-full overflow-auto p-3 text-xs focus-visible:-outline-offset-2"
     >
       <h2
         id={headingId}
@@ -121,13 +121,11 @@ export function InstructionView({
                     ? `text-[var(--amber)]`
                     : "hover:bg-hover"
                 }
-                // Current instruction is execution state, so its highlight reads
-                // amber; color-mix keeps the tint theme-following across themes.
                 style={
                   isCurrent
                     ? {
                         backgroundColor:
-                          "color-mix(in srgb, var(--amber) 15%, transparent)",
+                          "color-mix(in srgb, var(--amber) 15%, var(--bg-base))",
                       }
                     : undefined
                 }
