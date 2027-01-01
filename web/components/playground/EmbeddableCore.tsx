@@ -332,6 +332,9 @@ export function EmbeddableCore({
   // What the embed last assembled, for the run and check gates further down.
   // Declared here because loadProgram clears it.
   const lastRunSourceRef = useRef<string | null>(null);
+  // Counts the resets and the programs that came: a press that waits for a build
+  // while one does is dropped.
+  const resetsRef = useRef(0);
   const loadProgram = useCallback(
     (payload: HandoffPayload, isSave = false) => {
       // The replaced program stays recoverable through recents, helper files
@@ -347,6 +350,7 @@ export function EmbeddableCore({
       // labels are looked up in its program as after any assemble.
       if (isSave) emuRef.current.remapBreakpoints(() => null);
       else emuRef.current.clearAllBreakpoints();
+      resetsRef.current++;
       emuRef.current.reset();
       // The payload's stdin and files become this program's seeds; the working
       // set decides which reach the machine (the full playground drops stdin so
@@ -370,7 +374,7 @@ export function EmbeddableCore({
   );
 
   // Whether the text does not build while the machine has a program: that one
-  // stays, and the student is told why.
+  // stays, and the student is told why. True too where a reset came meanwhile.
   const isRefused = useCallback(async (files: Workspace): Promise<boolean> => {
     const { program, tryBuild, showRefusal, watchMachine } = emuRef.current;
     const text = combineSources(files.main, files.extras);
@@ -378,7 +382,9 @@ export function EmbeddableCore({
     // It was built from this very text, so the press need not wait for a try.
     if (program.source === text) return false;
     const isReplaced = watchMachine();
+    const resets = resetsRef.current;
     const tried = await tryBuild(text, false);
+    if (resetsRef.current !== resets) return true;
     if (tried.success) return false;
     if (!isReplaced()) showRefusal(tried, files);
     return true;
@@ -455,6 +461,7 @@ export function EmbeddableCore({
     caretLine,
     isTaken: () => embedAssemblingRef.current || (fullRef.current?.hasSession() ?? false),
     opensAt: () => ({ step: 0, isAtEnd: opensAtEndRef.current }),
+    resetsRef,
     applySeeds,
     onBuilt: (files, args) => {
       opensAtEndRef.current = false;
@@ -519,7 +526,10 @@ export function EmbeddableCore({
     else emuRef.current.run();
   }, []);
   const { restart } = live;
+  const queuedRef = useRef<Press | null>(null);
   const resetMachine = useCallback(() => {
+    resetsRef.current++;
+    queuedRef.current = null;
     opensAtEndRef.current = false;
     setIsPictured(false);
     endCheck();
@@ -760,8 +770,7 @@ export function EmbeddableCore({
 
   // A press that needs the machine before it has loaded (the press that
   // engaged the frame, or one while the hub starts) is done once it can be.
-  // The last such press wins.
-  const queuedRef = useRef<Press | null>(null);
+  // The last such press wins, and a reset takes it back.
   const doPress = useCallback(
     (press: Press) => {
       if (press === "check") void startCheck();

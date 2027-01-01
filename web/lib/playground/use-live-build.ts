@@ -34,6 +34,8 @@ interface LiveBuildParams {
   isTaken: () => boolean;
   /** Where a program stands that took no other's place. */
   opensAt: () => StandsAt;
+  /** Counts what drops a press that waits: a reset, another program. */
+  resetsRef: RefObject<number>;
   applySeeds: () => void;
   /** Called with what the machine has now, before it is shown. */
   onBuilt: (files: Workspace, args: string) => void;
@@ -121,7 +123,7 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
 
   const build = useCallback(async () => {
     const { emuRef, files, args, again, isRefused, opensAt, applySeeds, onBuilt } = latest.current;
-    if (!latest.current.isDue) return run.release();
+    if (!latest.current.isDue) return;
     if (latest.current.isTaken() || emuRef.current.isBuilding()) return;
     const typed = { source: combineSources(files.main, files.extras), args: parseArgs(args), workspace: files };
     const next = isRefused && again ? again : typed;
@@ -181,10 +183,18 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     };
   }, [isDue, isFirst, files.main, files.extras, args, flush]);
 
+  // What a restart holds goes too where a press built the program first.
+  const isHolding = isDue || held !== null;
+  useEffect(() => {
+    if (!isHolding) run.release();
+  }, [isHolding, run]);
+
   const act = useCallback(
     (press: () => void) => {
       setSaid(latest.current.refusal);
-      if (latest.current.isDue || latest.current.isHeld) void flush().then(press);
+      const { resetsRef, isDue, isHeld } = latest.current;
+      const resets = resetsRef.current;
+      if (isDue || isHeld) void flush().then(() => resetsRef.current === resets && press());
       else press();
     },
     [flush],
