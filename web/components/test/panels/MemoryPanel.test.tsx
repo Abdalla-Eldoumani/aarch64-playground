@@ -127,9 +127,9 @@ describe("MemoryPanel", () => {
   it("tints exactly the bytes inside a recently written range", () => {
     renderPanel([[0x00400004, 2]]);
     // bytes at +4 and +5 hold 04 and 05; +6 sits just outside the range
-    expect(screen.getByText("04").className).toContain("bg-[var(--amber-dim)]");
-    expect(screen.getByText("05").className).toContain("bg-[var(--amber-dim)]");
-    expect(screen.getByText("06").className).not.toContain("bg-[var(--amber-dim)]");
+    expect(screen.getByText("04").className).toContain("bg-hi");
+    expect(screen.getByText("05").className).toContain("bg-hi");
+    expect(screen.getByText("06").className).not.toContain("bg-hi");
   });
 });
 
@@ -211,7 +211,8 @@ describe("MemoryPanel region label", () => {
       act(() => vi.runAllTimers());
       expect(byteHeaders()).toBe(8);
       cleanup();
-      width.mockReturnValue(600);
+      // Room for 16 in the 16px letters jsdom gives a panel.
+      width.mockReturnValue(700);
       renderPanel();
       act(() => vi.runAllTimers());
       expect(byteHeaders()).toBe(16);
