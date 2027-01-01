@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useToast } from "@/components/ui/Toast";
 import { useNamedSaves } from "@/lib/hooks/use-named-saves";
 import { MAX_BOOKMARK_JSON_BYTES, checkUploadSize } from "@/lib/playground/upload-guard";
@@ -63,239 +63,224 @@ export function SavesPanel({
   const [saveName, setSaveName] = useState("");
   const [bookmarkName, setBookmarkName] = useState("");
   const bookmarkImportRef = useRef<HTMLInputElement>(null);
+  const id = useId();
 
   return (
-    <div className="p-3 text-xs flex flex-col h-full overflow-auto">
-      <h2 className="text-soft text-label font-semibold mb-2">
-        Save states (this session)
-      </h2>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (saveName.trim()) {
-            onSaveState(saveName.trim());
-            setSaveName("");
-          }
-        }}
-        className="flex gap-1 mb-2"
-      >
-        <input
-          type="text"
-          value={saveName}
-          onChange={(e) => setSaveName(e.target.value)}
-          placeholder="checkpoint name"
-          className="field field-low min-w-0 flex-1"
-          aria-label="save state name"
-        />
-        <button
-          type="submit"
-          className="btn btn-paper"
-        >
-          save
-        </button>
-      </form>
-      <ul className="space-y-1 mb-4">
-        {savedStates.length === 0 && (
-          <li className="text-[12px] text-[var(--text-secondary)]">
-            no saved states yet.
-          </li>
-        )}
-        {savedStates.map((name) => (
-          <li
-            key={name}
-            className="flex items-center justify-between gap-2 font-mono"
-          >
-            <span className="text-[var(--text-primary)] truncate">{name}</span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onLoadState(name)}
-                className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
-              >
-                load
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteState(name)}
-                className="touch-target text-[12px] text-[var(--text-secondary)] hover:text-[var(--danger)]"
-              >
-                delete
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      <div className="flex items-center justify-between mb-2">
-        <h2 className="text-soft text-label font-semibold">
-          Bookmarks (persistent)
-        </h2>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={async () => {
-              const bundle = namedSaves.exportBundle();
-              try {
-                await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
-                toast.show(`exported ${bundle.saves.length} bookmark${bundle.saves.length === 1 ? "" : "s"} to clipboard`);
-              } catch {
-                toast.error("clipboard write failed");
+    <div className="tab-body">
+      <div className="tab-two">
+        <section aria-labelledby={`${id}-now`}>
+          <h2 id={`${id}-now`} className="mb-1 text-label font-semibold text-soft">
+            This moment
+          </h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (saveName.trim()) {
+                onSaveState(saveName.trim());
+                setSaveName("");
               }
             }}
-            className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
+            className="mb-1.5 flex items-center gap-1.5"
           >
-            export json
-          </button>
-          <button
-            type="button"
-            onClick={() => bookmarkImportRef.current?.click()}
-            className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
+            <label htmlFor={`${id}-save`} className="text-soft">
+              Name
+            </label>
+            <input
+              id={`${id}-save`}
+              type="text"
+              value={saveName}
+              onChange={(e) => setSaveName(e.target.value)}
+              placeholder="before the loop"
+              className="field field-low min-w-0 max-w-[420px] flex-1 text-button"
+              aria-label="save state name"
+            />
+            <button type="submit" className="btn btn-paper">
+              Save
+            </button>
+          </form>
+          {savedStates.length === 0 && (
+            <p className="text-soft">Come back to this exact step later in this visit.</p>
+          )}
+          <ul className="max-w-[520px]">
+            {savedStates.map((name) => (
+              <li key={name} className="flex items-center gap-1">
+                <span className="mr-auto min-w-0 truncate font-semibold">{name}</span>
+                <button type="button" onClick={() => onLoadState(name)} className="tab touch-target">
+                  Load
+                </button>
+                <button type="button" onClick={() => onDeleteState(name)} className="tab touch-target">
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section aria-labelledby={`${id}-kept`} className="tab-aside">
+          <h2 id={`${id}-kept`} className="mb-1 text-label font-semibold text-soft">
+            Bookmarks, kept on this computer
+          </h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = bookmarkName.trim();
+              if (!name) return;
+              const stored = namedSaves.put({
+                name,
+                source,
+                args: args || undefined,
+                stepCount,
+                step: step ?? undefined,
+                savedAt: new Date().toISOString(),
+              });
+              // An overwrite that failed to store keeps rendering the stale
+              // record; without the toast that reads as a successful update.
+              if (!stored) {
+                toast.error("bookmark not saved: browser storage is full or blocked. export json to keep this one, or delete old bookmarks");
+                return;
+              }
+              setBookmarkName("");
+            }}
+            className="mb-1.5 flex items-center gap-1.5"
           >
-            import json
-          </button>
-        </div>
-      </div>
-      <input
-        ref={bookmarkImportRef}
-        type="file"
-        accept="application/json,.json"
-        className="hidden"
-        onChange={async (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          const sizeError = checkUploadSize(file.size, MAX_BOOKMARK_JSON_BYTES, "bookmark file");
-          if (sizeError) {
-            toast.error(sizeError);
-            e.target.value = "";
-            return;
-          }
-          try {
-            const text = await file.text();
-            const parsed = JSON.parse(text);
-            const result = namedSaves.importBundle(parsed);
-            // Three real outcomes: a flat count would green-check a
-            // structurally wrong file.
-            if (!result.ok) {
-              toast.error("that file is not a bookmark bundle (expected version 1 with a saves list)");
-            } else if (!result.stored) {
-              toast.error("import failed: browser storage is full or blocked");
-            } else if (result.added === 0 && result.skipped > 0) {
-              toast.error(`no bookmarks imported: all ${result.skipped} entries were invalid or already saved`);
-            } else {
-              toast.show(`imported ${result.added}, skipped ${result.skipped}`);
-            }
-          } catch {
-            toast.error("invalid bookmark bundle");
-          } finally {
-            e.target.value = "";
-          }
-        }}
-        aria-label="import bookmark bundle"
-      />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const name = bookmarkName.trim();
-          if (!name) return;
-          const stored = namedSaves.put({
-            name,
-            source,
-            args: args || undefined,
-            stepCount,
-            step: step ?? undefined,
-            savedAt: new Date().toISOString(),
-          });
-          // An overwrite that failed to store keeps rendering the stale
-          // record; without the toast that reads as a successful update.
-          if (!stored) {
-            toast.error("bookmark not saved: browser storage is full or blocked. export json to keep this one, or delete old bookmarks");
-            return;
-          }
-          setBookmarkName("");
-        }}
-        className="flex gap-1 mb-2"
-      >
-        <input
-          type="text"
-          value={bookmarkName}
-          onChange={(e) => setBookmarkName(e.target.value)}
-          placeholder="bookmark name"
-          className="field field-low min-w-0 flex-1"
-          aria-label="bookmark name"
-        />
-        <button
-          type="submit"
-          className="btn btn-paper"
-        >
-          bookmark
-        </button>
-      </form>
-      <ul className="space-y-1">
-        {namedSaves.saves.length === 0 && (
-          <li className="text-[12px] text-[var(--text-secondary)]">
-            no bookmarks yet.
-          </li>
-        )}
-        {namedSaves.saves.map((s) => (
-          <li
-            key={s.name}
-            className="flex items-center justify-between gap-2 font-mono"
-          >
-            <span className="text-[var(--text-primary)] truncate" title={`${s.step === undefined ? "" : `step ${s.step} · `}saved ${s.savedAt}`}>
-              {s.name}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={async () => {
-                  // A bookmark is a program delivery: the handoff resets
-                  // the machine and installs the bookmark's args and
-                  // stdin as the current seeds, so a later manual
-                  // re-assemble replays the bookmark's inputs instead of
-                  // whatever program was loaded before it.
-                  const loaded = onLoadProgram({
-                    source: s.source,
-                    label: s.name,
-                    args: s.args,
-                    stdin: s.stdin,
-                  });
-                  if (!loaded) return;
-                  try {
-                    const verdict = await onRestoreBookmark({
+            <label htmlFor={`${id}-bookmark`} className="text-soft">
+              Name
+            </label>
+            <input
+              id={`${id}-bookmark`}
+              type="text"
+              value={bookmarkName}
+              onChange={(e) => setBookmarkName(e.target.value)}
+              placeholder="lab 4"
+              className="field field-low min-w-0 flex-1 text-button"
+              aria-label="bookmark name"
+            />
+            <button type="submit" className="btn btn-paper">
+              Bookmark
+            </button>
+          </form>
+          <ul>
+            {namedSaves.saves.map((s) => (
+              <li key={s.name} className="flex items-center gap-1">
+                <span
+                  className="mr-auto min-w-0 truncate font-semibold"
+                  title={`${s.step === undefined ? "" : `step ${s.step}, `}saved ${s.savedAt}`}
+                >
+                  {s.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    // A bookmark is a program delivery: the handoff resets
+                    // the machine and installs the bookmark's args and
+                    // stdin as the current seeds, so a later manual
+                    // re-assemble replays the bookmark's inputs instead of
+                    // whatever program was loaded before it.
+                    const loaded = onLoadProgram({
                       source: s.source,
+                      label: s.name,
                       args: s.args,
                       stdin: s.stdin,
-                      stepCount: s.stepCount,
                     });
-                    // Report what actually happened: a failed assemble and a
-                    // short walk each need their own message.
-                    const files = verdict.hasFiles ? ", with the files as they are now" : "";
-                    if (!verdict.success) {
-                      toast.error(`${s.name} no longer assembles. fix the source, then bookmark it again`);
-                    } else if (verdict.stepped < s.stepCount) {
-                      toast.show(`restored ${s.name} (stopped at step ${verdict.step}${s.step === undefined ? "" : ` of ${s.step}`})${files}`);
-                    } else {
-                      toast.show(`restored ${s.name} (step ${verdict.step})${files}`);
+                    if (!loaded) return;
+                    try {
+                      const verdict = await onRestoreBookmark({
+                        source: s.source,
+                        args: s.args,
+                        stdin: s.stdin,
+                        stepCount: s.stepCount,
+                      });
+                      // Report what actually happened: a failed assemble and a
+                      // short walk each need their own message.
+                      const files = verdict.hasFiles ? ", with the files as they are now" : "";
+                      if (!verdict.success) {
+                        toast.error(`${s.name} no longer assembles. fix the source, then bookmark it again`);
+                      } else if (verdict.stepped < s.stepCount) {
+                        toast.show(`restored ${s.name} (stopped at step ${verdict.step}${s.step === undefined ? "" : ` of ${s.step}`})${files}`);
+                      } else {
+                        toast.show(`restored ${s.name} (step ${verdict.step})${files}`);
+                      }
+                    } catch {
+                      toast.error(`restore failed for ${s.name}`);
                     }
-                  } catch {
-                    toast.error(`restore failed for ${s.name}`);
-                  }
-                }}
-                className="touch-target text-[12px] text-[var(--cyan)] underline underline-offset-4"
-              >
-                load
-              </button>
-              <button
-                type="button"
-                onClick={() => namedSaves.remove(s.name)}
-                className="touch-target text-[12px] text-[var(--text-secondary)] hover:text-[var(--danger)]"
-              >
-                delete
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
+                  }}
+                  className="tab touch-target"
+                >
+                  Load
+                </button>
+                <button type="button" onClick={() => namedSaves.remove(s.name)} className="tab touch-target">
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-1.5 flex gap-1.5">
+            <button
+              type="button"
+              aria-label="export json"
+              title="copy your bookmarks as json"
+              onClick={async () => {
+                const bundle = namedSaves.exportBundle();
+                try {
+                  await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
+                  toast.show(`exported ${bundle.saves.length} bookmark${bundle.saves.length === 1 ? "" : "s"} to clipboard`);
+                } catch {
+                  toast.error("clipboard write failed");
+                }
+              }}
+              className="btn btn-paper"
+            >
+              Export
+            </button>
+            <button
+              type="button"
+              aria-label="import json"
+              title="add bookmarks from a json file"
+              onClick={() => bookmarkImportRef.current?.click()}
+              className="btn btn-paper"
+            >
+              Import
+            </button>
+          </div>
+          <input
+            ref={bookmarkImportRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              const sizeError = checkUploadSize(file.size, MAX_BOOKMARK_JSON_BYTES, "bookmark file");
+              if (sizeError) {
+                toast.error(sizeError);
+                e.target.value = "";
+                return;
+              }
+              try {
+                const text = await file.text();
+                const parsed = JSON.parse(text);
+                const result = namedSaves.importBundle(parsed);
+                // Three real outcomes: a flat count would green-check a
+                // structurally wrong file.
+                if (!result.ok) {
+                  toast.error("that file is not a bookmark bundle (expected version 1 with a saves list)");
+                } else if (!result.stored) {
+                  toast.error("import failed: browser storage is full or blocked");
+                } else if (result.added === 0 && result.skipped > 0) {
+                  toast.error(`no bookmarks imported: all ${result.skipped} entries were invalid or already saved`);
+                } else {
+                  toast.show(`imported ${result.added}, skipped ${result.skipped}`);
+                }
+              } catch {
+                toast.error("invalid bookmark bundle");
+              } finally {
+                e.target.value = "";
+              }
+            }}
+            aria-label="import bookmark bundle"
+          />
+        </section>
+      </div>
     </div>
   );
 }
