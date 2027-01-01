@@ -17,12 +17,14 @@ vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => null })
 // The site bar holds no heading, and it needs the Next router for its links.
 vi.mock("@/components/chrome/SiteNav", () => ({ SiteNav: () => null }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: (slots: Record<"editor" | "disassembly" | "registers" | "rightTabs", ReactNode>) => (
+  ResizableLayout: (slots: Record<"rows" | "program" | "tabs" | "report" | "registers" | "stack", ReactNode>) => (
     <div>
-      {slots.editor}
-      {slots.disassembly}
+      {slots.rows}
+      {slots.program}
+      {slots.tabs}
+      {slots.report}
       {slots.registers}
-      {slots.rightTabs}
+      {slots.stack}
     </div>
   ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -229,7 +231,7 @@ describe("every route keeps the heading case", () => {
       fireEvent.click(tab);
       found.push(...problems(container));
     }
-    fireEvent.click(screen.getAllByRole("button", { name: "diagnostic bundle" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Diagnostic bundle" })[0]);
     await waitFor(() => expect(document.getElementById("diagnostic-bundle-title")).not.toBeNull());
     found.push(...problems(document.body));
     act(() => {
