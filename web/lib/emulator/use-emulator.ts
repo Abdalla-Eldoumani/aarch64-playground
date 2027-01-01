@@ -1254,7 +1254,10 @@ export function useEmulator(start = true): EmulatorState {
     setStepCount(0);
     markProgramLoaded(false);
     // Not before: the answer brings what the program wrote last.
-    void replaceMachine(backend, () => backend.reset()).then(() => keptFilesRef.current?.ended());
+    void replaceMachine(backend, () => backend.reset()).then(
+      () => keptFilesRef.current?.ended(),
+      () => {}, // It has not loaded yet, and has nothing to take away.
+    );
   }, [clearScrollback, setCurrentLine, markProgramLoaded, move, replaceMachine, takeUnsaid]);
 
   const restoreBookmark = useCallback(
