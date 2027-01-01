@@ -150,6 +150,7 @@ export function MultiFileTabs({
           autoCorrect="off"
           autoCapitalize="off"
           aria-label="new file name"
+          className="field field-code field-low"
         />
         <button type="submit" aria-label="add file" title="add a file">
           +
