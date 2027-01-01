@@ -578,7 +578,7 @@ body:has(> .playground-shell) {
    numbers move to the edge, and then their column grows, so that none of them
    reaches the wedge or the hole. */
 .listing-in {
-  --gutter: calc(60px + max(0, var(--digits, 2) - 3) * 8px);
+  --gutter: calc(60px + max(0, var(--digits, 2) - 3) * 9px);
   --left: var(--gutter);
   --drawn: 0px;
   --code: calc(100cqw - var(--left));
