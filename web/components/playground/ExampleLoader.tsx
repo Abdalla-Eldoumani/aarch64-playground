@@ -134,7 +134,7 @@ export function ExampleLoader({ onLoad, current = null, fill = false }: ExampleL
   return (
     <div className={fill ? "flex min-w-0 flex-1 items-center gap-2" : "tool-pick flex items-center gap-[7px]"}>
       {!fill && (
-        <span aria-hidden="true" className="pl-2.5 text-button font-medium text-soft">
+        <span aria-hidden="true" className="pl-2.5 text-body font-medium text-soft">
           Example
         </span>
       )}
