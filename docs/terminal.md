@@ -1,6 +1,6 @@
 # Terminal pane
 
-A small shell in the playground, beside the console. Open the **term** tab
+A small shell in the playground, beside the console. Open the **Terminal** tab
 (on a phone, **terminal**). The console still works as before; use whichever
 fits the task. Where its `gcc`, `as`, and gdb-lite differ from the course
 server's tools, the README's [Stepping and the terminal pane](../README.md#stepping-and-the-terminal-pane)
@@ -53,8 +53,8 @@ for input, and the ones it leaves are the next commands. Ctrl+C ends the command
 at work and takes the waiting lines back.
 
 Seven examples (snake, the data structures visualizer, calc, temp-convert,
-two-sum, deadzone, and flappy) can run in the terminal: set the `console | terminal`
-switch in the header to terminal, and **run** opens the term tab, clears it,
+two-sum, deadzone, and flappy) can run in the terminal: choose **Terminal** under
+**Run in**, beside the run buttons, and **Run** opens the Terminal tab, clears it,
 and starts the program there. Step back is off while such a session runs and
 comes back when it ends.
 
