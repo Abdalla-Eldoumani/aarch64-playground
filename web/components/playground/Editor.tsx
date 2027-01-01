@@ -11,6 +11,7 @@ import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
 import type { SheetFrame } from "@/components/playground/Sheet";
 import { TouchEditor } from "@/components/playground/TouchEditor";
+import { useTouchText } from "@/lib/hooks/use-touch-text";
 import { MAX_SOURCE_BYTES, checkUploadSize, validateSource } from "@/lib/playground/upload-guard";
 import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/components/playground/monaco-setup";
 
@@ -72,24 +73,9 @@ const FONT_SIZE = 14;
 const FADE = 30;
 const EDGE: Pick<SheetFrame, "left" | "right"> = { left: 60, right: 0 };
 
-function isCoarsePointer(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia("(pointer: coarse)").matches;
-}
-
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-// Touch screens get the textarea editor at every size: Monaco's caret jumps
-// lines when a soft keyboard shrinks the view, and its iPad keyboard button
-// sits on the code. Pointer type never changes on rotation, so the editor, its
-// caret, and its undo history survive a turn of the phone. A mouse gets it
-// only in a window too narrow for Monaco's gutter and code together.
-function wantsTouchEditor(): boolean {
-  if (typeof window === "undefined") return false;
-  return isCoarsePointer() || window.innerWidth < 480;
 }
 
 export function Editor({
@@ -186,7 +172,7 @@ export function Editor({
     };
     applySemicolonsRef.current();
   }, [semicolons, assemblyErrors, value, path]);
-  const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
+  const fallback = useTouchText();
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
   const onFormatRef = useRef(onFormat);
@@ -214,11 +200,11 @@ export function Editor({
   useEffect(() => {
     onCursorChangeRef.current = onCursorChange;
   }, [onCursorChange]);
-  const onScrollRef = useRef(sheet?.onScroll);
+  const sheetRef = useRef(sheet);
   const wheelRef = sheet?.wheelRef;
-  useEffect(() => {
-    onScrollRef.current = sheet?.onScroll;
-  }, [sheet?.onScroll]);
+  useLayoutEffect(() => {
+    sheetRef.current = sheet;
+  }, [sheet]);
   useEffect(() => {
     if (!wheelRef) return;
     wheelRef.current = (event) => {
@@ -277,15 +263,6 @@ export function Editor({
     },
     [onChange, toast],
   );
-
-  // Re-evaluate on resize so a desktop window dragged narrow or wide gets
-  // the editor that fits it.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onResize = () => setFallback(wantsTouchEditor());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   const updateDecorations = useCallback(() => {
     const editor = editorRef.current;
@@ -443,10 +420,9 @@ export function Editor({
       editor.onDidBlurEditorText(clearCaret);
       editor.onDidScrollChange((e) => {
         if (!e.scrollTopChanged) return;
-        onScrollRef.current?.(e.scrollTop);
+        sheetRef.current?.onScroll(e.scrollTop);
         clearCaret();
       });
-      onScrollRef.current?.(editor.getScrollTop());
       setDigit(editor.getOption(monaco.editor.EditorOption.fontInfo).maxDigitWidth);
 
       // Set an aria-label so screen readers announce the editor as more
@@ -530,6 +506,20 @@ export function Editor({
       updateDecorationsRef.current();
       applyLint();
       applySemicolonsRef.current();
+
+      // The plain copy of the text has stood here until now. What the reader did
+      // with it goes on in the editor: the scroll, the focus, the place they pressed.
+      if (sheetRef.current) {
+        const { topRef, takeOver } = sheetRef.current;
+        editor.setScrollTop(topRef.current ?? 0);
+        const { hadFocus, press } = takeOver();
+        if (hadFocus) {
+          editor.render(true);
+          const at = press && editor.getTargetAtClientPoint(press.x, press.y)?.position;
+          if (at) editor.setPosition(at);
+          editor.focus();
+        }
+      }
       applyFocusRequest();
     },
     [applyLint, applyFocusRequest, mount]
@@ -537,7 +527,7 @@ export function Editor({
 
   // Another file comes with its own place on the sheet.
   useEffect(() => {
-    if (editorRef.current) onScrollRef.current?.(editorRef.current.getScrollTop());
+    if (editorRef.current) sheetRef.current?.onScroll(editorRef.current.getScrollTop());
   }, [path]);
 
   const options = useMemo<MonacoProps["options"]>(
@@ -550,6 +540,9 @@ export function Editor({
       lineNumbersMinChars: 3,
       // The numbers' column grows with their digits, and the code stays where it is.
       lineDecorationsWidth: Math.max(0, left - HOLE - Math.round(digits * digit)),
+      // Each line keeps its row, which the drawing beside it counts on. The
+      // arrows would need 16px of their own at the numbers' right as well.
+      folding: false,
       // A press on a number is a breakpoint, as on its hole.
       selectOnLineNumbers: false,
       renderLineHighlight: "none",
@@ -644,7 +637,6 @@ export function Editor({
         value={value}
         onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
-        currentLineInCall={currentLineInCall}
         breakpoints={breakpoints}
         onToggleBreakpoint={onToggleBreakpoint}
         assemblyErrors={assemblyErrors}
@@ -653,6 +645,7 @@ export function Editor({
         readOnly={readOnly}
         focusRequest={focusRequest}
         followCurrentLine={followCurrentLine}
+        sheet={sheet}
       />
     );
   }
@@ -686,7 +679,7 @@ export function Editor({
         .error-line-highlight { background: color-mix(in srgb, var(--pencil) 15%, transparent) !important; }
         .error-glyph { background: var(--pencil); border-radius: 2px; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
       `}</style>
-      {monacoReady ? (
+      {monacoReady && (
         <MonacoEditor
           height="100%"
           language="arm64"
@@ -697,15 +690,9 @@ export function Editor({
           // its older text back, which drops the keys typed since.
           onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush, e.isUndoing))}
           onMount={handleMount}
+          loading={null}
           options={options}
         />
-      ) : (
-        <div
-          className="flex h-full items-center justify-center font-mono text-[12px] text-[var(--text-tertiary)]"
-          role="status"
-        >
-          loading editor...
-        </div>
       )}
     </div>
   );
