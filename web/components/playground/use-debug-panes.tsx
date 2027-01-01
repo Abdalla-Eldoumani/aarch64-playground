@@ -35,6 +35,8 @@ type Drive = ReturnType<typeof useTerminalDrive>;
  *  it calls none, because it takes the surface's refs. */
 export function useDebugPanes({
   emu,
+  run,
+  stepsDone,
   source,
   extraFiles,
   checks,
@@ -62,6 +64,8 @@ export function useDebugPanes({
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
+  | "run"
+  | "stepsDone"
   | "source"
   | "extraFiles"
   | "checks"
@@ -223,6 +227,7 @@ export function useDebugPanes({
         source={source}
         args={argsText}
         stepCount={emu.stepCount}
+        step={stepsDone}
         onLoadProgram={loadProgramWithConfirm}
         onRestoreBookmark={async (params) => {
           pinAssembledLayout(params.source, []);
@@ -235,7 +240,8 @@ export function useDebugPanes({
               args: params.args ?? "",
             };
           }
-          return { ...verdict, hasFiles: emu.vfsFiles.length > 0 };
+          const step = verdict.success ? await run.arrivesAt(verdict.stepped, emu.program) : 0;
+          return { ...verdict, step, hasFiles: emu.vfsFiles.length > 0 };
         }}
       />
     </ErrorBoundary>

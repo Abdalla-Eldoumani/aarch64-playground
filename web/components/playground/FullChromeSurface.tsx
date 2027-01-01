@@ -726,6 +726,8 @@ export function FullChromeSurface({
   // right fallback.
   const panes = useDebugPanes({
     emu,
+    run,
+    stepsDone,
     source,
     extraFiles,
     checks,

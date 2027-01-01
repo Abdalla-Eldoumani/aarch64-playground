@@ -15,7 +15,10 @@ export interface SavesPanelProps {
   /** Current editor buffer + args, captured into a persistent bookmark. */
   source: string;
   args: string;
+  /** How far the program is, as the machine counts it and as the page does:
+   *  null while nobody knows that one. */
   stepCount: number;
+  step: number | null;
   /** Delivers the bookmarked program (source, args, stdin) as a full
    *  program handoff, so the machine resets and the bookmark's inputs
    *  become the seeds every later assemble re-applies. False when the
@@ -29,6 +32,8 @@ export interface SavesPanelProps {
   }) => Promise<{
     success: boolean;
     stepped: number;
+    /** The step the page shows there. */
+    step: number;
     /** Files are kept, which may have changed since the bookmark was made. */
     hasFiles?: boolean;
   }>;
@@ -49,6 +54,7 @@ export function SavesPanel({
   source,
   args,
   stepCount,
+  step,
   onLoadProgram,
   onRestoreBookmark,
 }: SavesPanelProps) {
@@ -196,6 +202,7 @@ export function SavesPanel({
             source,
             args: args || undefined,
             stepCount,
+            step: step ?? undefined,
             savedAt: new Date().toISOString(),
           });
           // An overwrite that failed to store keeps rendering the stale
@@ -234,7 +241,7 @@ export function SavesPanel({
             key={s.name}
             className="flex items-center justify-between gap-2 font-mono"
           >
-            <span className="text-[var(--text-primary)] truncate" title={`step ${s.stepCount} · saved ${s.savedAt}`}>
+            <span className="text-[var(--text-primary)] truncate" title={`${s.step === undefined ? "" : `step ${s.step} · `}saved ${s.savedAt}`}>
               {s.name}
             </span>
             <div className="flex items-center gap-1">
@@ -266,9 +273,9 @@ export function SavesPanel({
                     if (!verdict.success) {
                       toast.error(`${s.name} no longer assembles. fix the source, then bookmark it again`);
                     } else if (verdict.stepped < s.stepCount) {
-                      toast.show(`restored ${s.name} (stopped at step ${verdict.stepped} of ${s.stepCount})${files}`);
+                      toast.show(`restored ${s.name} (stopped at step ${verdict.step}${s.step === undefined ? "" : ` of ${s.step}`})${files}`);
                     } else {
-                      toast.show(`restored ${s.name} (step ${verdict.stepped})${files}`);
+                      toast.show(`restored ${s.name} (step ${verdict.step})${files}`);
                     }
                   } catch {
                     toast.error(`restore failed for ${s.name}`);

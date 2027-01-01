@@ -19,6 +19,7 @@ function renderPanel(overrides: Partial<SavesPanelProps> = {}) {
     source: "// buffer\nret",
     args: "",
     stepCount: 0,
+    step: 0,
     onLoadProgram: vi.fn(() => true),
     onRestoreBookmark: vi.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -70,16 +71,16 @@ describe("SavesPanel bookmark load", () => {
 
   it("says that the program ran with the files as they are now, where there are any", async () => {
     act(() => {
-      putSave({ name: "walk", source: "ret", stepCount: 9, savedAt: new Date().toISOString() });
+      putSave({ name: "walk", source: "ret", stepCount: 30, step: 9, savedAt: new Date().toISOString() });
     });
     const said = vi.spyOn(toast, "success").mockReturnValue("");
-    const verdict = vi.fn(async () => ({ success: true, stepped: 9, hasFiles: true }));
+    const verdict = vi.fn(async () => ({ success: true, stepped: 30, step: 9, hasFiles: true }));
     renderPanel({ onRestoreBookmark: verdict });
     const load = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: "load" })));
     await load();
-    verdict.mockResolvedValue({ success: true, stepped: 4, hasFiles: true });
+    verdict.mockResolvedValue({ success: true, stepped: 12, step: 4, hasFiles: true });
     await load();
-    verdict.mockResolvedValue({ success: true, stepped: 9, hasFiles: false });
+    verdict.mockResolvedValue({ success: true, stepped: 30, step: 9, hasFiles: false });
     await load();
     expect(said.mock.calls.map(([words]) => words)).toEqual([
       "restored walk (step 9), with the files as they are now",
