@@ -139,7 +139,7 @@ export function ExampleLoader({ onLoad, fill = false }: ExampleLoaderProps) {
       {/* The phone bar leaves a 320px screen room for one word, and only just;
           the accessible name says the rest. */}
       <Select
-        className={fill ? "min-w-0 flex-1 focus-visible:[&>button]:-outline-offset-2 max-[359px]:[&>button]:gap-1 max-[359px]:[&>button]:px-1.5" : ""}
+        className={fill ? "min-w-0 flex-1 focus-visible:[&>button]:-outline-offset-2 max-[359px]:[&>button]:gap-1 max-[359px]:[&>button]:px-1" : ""}
         placeholder={fill ? "examples" : "load example..."}
         ariaLabel="load an example program"
         onSelect={(stem) => void handleSelect(stem)}
