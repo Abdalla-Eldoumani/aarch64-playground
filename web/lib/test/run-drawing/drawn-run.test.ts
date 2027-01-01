@@ -67,5 +67,13 @@ describe("a recorded run as the drawing takes it", () => {
     expect(drawn.first).toBe(60_000 - 1_250);
     expect(drawn.total).toBe(2 + 3 * 33_333 + 1);
     expect(drawn.isStopped).toBe(false);
+    // Only the loop's first line writes the counter.
+    const wrote = drawn.rows.map((_, i) => drawn.wrote(19, i));
+    expect(wrote).toEqual(drawn.rows.map((row) => row === 7));
+  });
+
+  it("is as long as it was looked at, where nobody knows its end", async () => {
+    const { run } = await runOf(program("top: b top"));
+    expect(drawnRun(run)).toMatchObject({ count: 2_500, total: 1_000_000 });
   });
 });
