@@ -333,7 +333,9 @@ export class PageRun {
       const ran = lib.ranAt(kept.run.recording, step);
       if (ran !== null) return ran;
       const run = await this.recordAt(hub, kept.program, guessRan(kept.run.recording, step));
-      if (!run || this.aim !== step || this.kept !== kept) return null;
+      // One that was asked for before the jump may have come meanwhile: this one has the step.
+      const isSame = this.kept?.program === kept.program && this.kept.gifts === kept.gifts;
+      if (!run || this.aim !== step || !isSame) return null;
       this.kept = { ...kept, run };
       this.tell();
     }
