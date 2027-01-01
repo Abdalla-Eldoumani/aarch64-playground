@@ -161,7 +161,7 @@ export function MultiFileTabs({
           autoCorrect="off"
           autoCapitalize="off"
           aria-label="new file name"
-          className="touch-target w-20 [@media(pointer:coarse)]:w-28 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-1 py-0.5 text-[12px] text-[var(--text-primary)]"
+          className="field field-low w-28"
         />
         <button
           type="submit"
