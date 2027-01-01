@@ -51,7 +51,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -216,7 +221,7 @@ afterEach(() => {
 /** The playground on STORE_NULL with the terminal pane open and focused. */
 async function atTheShell() {
   render(<EmbeddablePlayground chrome="full" startSource={STORE_NULL} />);
-  fireEvent.click(await screen.findByRole("tab", { name: "term" }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }, { timeout: 5000 }));
   const helper = await waitFor(() => {
     const t = pane().querySelector("textarea");
     expect(t).not.toBeNull();
