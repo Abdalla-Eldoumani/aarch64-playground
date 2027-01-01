@@ -12,6 +12,7 @@ import {
   workspaceShape,
   type Workspace,
 } from "@/lib/playground/file-map";
+import { rowCodes } from "@/lib/playground/row-codes";
 import { combineSources } from "@/components/playground/MultiFileTabs";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
 
@@ -90,10 +91,9 @@ export function useActiveFile({
   // when they belong to another file).
   // An error's line counts in the files of the moment it came: a build in the
   // terminal pins the ones on screen anew and leaves the editor's errors.
-  const [errorsIn, setErrorsIn] = useState({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
-  if (errorsIn.of !== emu.assemblyErrors) {
-    setErrorsIn({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
-  }
+  const its = { main: machineMain, extras: machineExtras, ...emu.errorsIn };
+  const [errorsIn, setErrorsIn] = useState({ of: emu.assemblyErrors, ...its });
+  if (errorsIn.of !== emu.assemblyErrors) setErrorsIn({ of: emu.assemblyErrors, ...its });
   const activeErrors = useMemo(
     () => diagnosticsForFile(errorsIn.of, errorsIn.main, errorsIn.extras, activeFile),
     [errorsIn, activeFile],
@@ -125,20 +125,14 @@ export function useActiveFile({
   const { instructions, programLines } = emu;
   const codes = useMemo(() => {
     const file = isMain ? { name: null, body: machineMain } : machineExtras[activeFile];
-    const rows = (file?.body ?? "").split("\n").map(() => "");
-    if (toEditor) return rows;
-    for (const { address, hex } of instructions) {
-      const at = programLines.linePlace(address);
-      if (at && at.file === file?.name && !rows[at.line - 1]) rows[at.line - 1] = `${address.toString(16)} ${hex.slice(2)}`;
-    }
-    return rows;
+    return rowCodes(file ?? { name: null, body: "" }, toEditor ? [] : instructions, programLines);
   }, [instructions, programLines, toEditor, isMain, machineMain, machineExtras, activeFile]);
   // Bring forward the tab the pc is in after a step or a stop. Not during a
   // run (the pc crosses files many times a second), not before the first
-  // step (assembling from a helper tab must not jump to main's entry), and
-  // never onto a tab closed since the assemble; keyed on the pc's line so a
-  // tab picked while paused stays picked.
-  const executing = emu.stepCount > 0 && !emu.isRunning;
+  // step (assembling from a helper tab must not jump to main's entry), not for
+  // a build that came with the typing, and never onto a tab closed since the
+  // assemble; keyed on the pc's line so a tab picked while paused stays picked.
+  const executing = emu.stepCount > 0 && !emu.isRunning && !emu.isUnsaid;
   useEffect(() => {
     if (!executing) return;
     const stays = tabStaysRef.current;
