@@ -65,14 +65,14 @@ const blank = (name: string): ProgramCheck => ({ name, stdin: "", args: "", stdo
 describe("ChecksPanel", () => {
   it("starts empty, with run checks off until a check exists", () => {
     render(<Harness />);
-    expect(screen.getByText("No checks yet.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "run checks" })).toHaveProperty("disabled", true);
+    expect(screen.getByText(/^No checks yet/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run checks" })).toHaveProperty("disabled", true);
   });
 
   it("adds a check opened for editing, every field labelled", () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
-    fireEvent.click(screen.getByRole("button", { name: "add check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add check" }));
     fireEvent.change(screen.getByLabelText("stdin"), { target: { value: "3\n" } });
     fireEvent.change(screen.getByLabelText("args (after the program name)"), { target: { value: "-n 2" } });
     fireEvent.change(screen.getByLabelText("expected output"), { target: { value: "6\n" } });
@@ -103,7 +103,7 @@ describe("ChecksPanel", () => {
       ],
     });
     render(<Harness start={checks} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(status()).toBe("2 of 4 checks pass"));
     expect(runner.runChecks).toHaveBeenCalledWith(WORKSPACE, checks, FILES);
     expect(screen.getAllByText("passes")).toHaveLength(1);
@@ -121,7 +121,7 @@ describe("ChecksPanel", () => {
   it("clips a long differing line", async () => {
     answer({ kind: "ran", outcomes: [outcome({ stdout: "y".repeat(5000) })] });
     render(<Harness start={[{ name: "a", stdin: "", args: "", stdout: "ok" }]} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(screen.getByText("wrong output")).toBeTruthy());
     expect(screen.getByText(`"${"y".repeat(200)}..."`)).toBeTruthy();
   });
@@ -130,7 +130,7 @@ describe("ChecksPanel", () => {
     const shared = "a".repeat(250);
     answer({ kind: "ran", outcomes: [outcome({ stdout: `${shared}${"c".repeat(50)}` })] });
     render(<Harness start={[{ name: "a", stdin: "", args: "", stdout: `${shared}${"b".repeat(50)}` }]} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(screen.getByText("wrong output")).toBeTruthy());
     expect(screen.getByText(`"...${"a".repeat(40)}${"b".repeat(50)}"`)).toBeTruthy();
     expect(screen.getByText(`"...${"a".repeat(40)}${"c".repeat(50)}"`)).toBeTruthy();
@@ -147,7 +147,7 @@ describe("ChecksPanel", () => {
       ],
     });
     render(<Harness start={checks} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(status()).toBe("0 of 2 checks pass"));
     expect(screen.getByText("crashed: lib.s line 1: segmentation fault at 0x0")).toBeTruthy();
     expect(screen.getByText("did not finish within 5,000,000 steps")).toBeTruthy();
@@ -156,7 +156,7 @@ describe("ChecksPanel", () => {
   it("reports a program that does not assemble and grades nothing", async () => {
     answer({ kind: "assemble-error", message: "lib.s line 1: unknown mnemonic" });
     render(<Harness start={[blank("a")]} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(status()).toBe("the program does not assemble, so no check ran"));
     expect(screen.getByText("lib.s line 1: unknown mnemonic")).toBeTruthy();
     expect(screen.queryByText("passed")).toBeNull();
@@ -166,7 +166,7 @@ describe("ChecksPanel", () => {
   it("hides a result once its check is edited, and stops counting it", async () => {
     answer({ kind: "ran", outcomes: [outcome({ stdout: "1\n" })] });
     render(<Harness start={[{ name: "a", stdin: "", args: "", stdout: "1\n" }]} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(screen.getByText("passes")).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "edit a" }));
     fireEvent.change(screen.getByLabelText("expected output"), { target: { value: "2\n" } });
@@ -182,11 +182,11 @@ describe("ChecksPanel", () => {
     );
     const { rerender } = render(panel([]));
     const addBlank = () => {
-      fireEvent.click(screen.getByRole("button", { name: "add check" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add check" }));
       rerender(panel(onChange.mock.lastCall![0]));
     };
     addBlank();
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() => expect(status()).toBe("1 of 1 check passes"));
     // The list is emptied from outside with no remount, so only identity can
     // keep the old verdict off the new blank check.
@@ -202,7 +202,7 @@ describe("ChecksPanel", () => {
     const onChange = vi.fn();
     render(<Harness start={[{ name: "a", stdin: "x", args: "", stdout: "" }]} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "edit a" }));
-    fireEvent.click(screen.getByRole("button", { name: "fill expected output from a run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill expected output from a run" }));
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith([{ name: "a", stdin: "x", args: "", stdout: "hello\n" }]),
     );
@@ -216,9 +216,9 @@ describe("ChecksPanel", () => {
     const onChange = vi.fn();
     render(<Harness start={[blank("a"), blank("b")]} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "edit a" }));
-    fireEvent.click(screen.getByRole("button", { name: "fill expected output from a run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill expected output from a run" }));
     fireEvent.click(screen.getByRole("button", { name: "remove b" }));
-    fireEvent.click(screen.getByRole("button", { name: "add check" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add check" }));
     finish({ kind: "ran", outcomes: [outcome({ stdout: "1\n" })] });
     await waitFor(() =>
       expect(onChange).toHaveBeenLastCalledWith([{ ...blank("a"), stdout: "1\n" }, blank("check 2")]),
@@ -230,7 +230,7 @@ describe("ChecksPanel", () => {
     const onChange = vi.fn();
     render(<Harness start={[blank("a")]} onChange={onChange} />);
     fireEvent.click(screen.getByRole("button", { name: "edit a" }));
-    fireEvent.click(screen.getByRole("button", { name: "fill expected output from a run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill expected output from a run" }));
     fireEvent.change(screen.getByLabelText("stdin"), { target: { value: "5\n" } });
     finish({ kind: "ran", outcomes: [outcome({ stdout: "1\n" })] });
     await waitFor(() => expect(status()).toBe("the check changed while the program ran, so nothing was filled"));
@@ -246,7 +246,7 @@ describe("ChecksPanel", () => {
     fireEvent.change(screen.getByLabelText("stdin"), { target: { value: over } });
     const note = screen.getByText("over 100 KiB, too long for a share link to carry");
     expect(screen.getByLabelText("stdin").getAttribute("aria-describedby")).toBe(note.id);
-    fireEvent.click(screen.getByRole("button", { name: "fill expected output from a run" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill expected output from a run" }));
     await waitFor(() =>
       expect(status()).toBe(
         "the program printed over 100 KiB, too long for a share link to carry, so nothing was filled",
@@ -277,7 +277,7 @@ describe("ChecksPanel", () => {
       now += 600;
       fireEvent.click(screen.getByRole("button", { name: "remove a" }));
       expect(onChange).toHaveBeenLastCalledWith([]);
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "add check" }));
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add check" }));
     } finally {
       clock.mockRestore();
     }
@@ -286,7 +286,7 @@ describe("ChecksPanel", () => {
   it("says so when the emulator cannot load", async () => {
     runner.runChecks.mockRejectedValue(new Error("offline"));
     render(<Harness start={[blank("a")]} />);
-    fireEvent.click(screen.getByRole("button", { name: "run checks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
     await waitFor(() =>
       expect(status()).toBe("the emulator did not load, so nothing ran. reload the page and try again"),
     );
