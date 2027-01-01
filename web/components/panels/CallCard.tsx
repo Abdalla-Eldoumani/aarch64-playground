@@ -2,14 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
-import { callCard, spokenCard } from "@/lib/emulator/call-cards";
+import { callCard, spokenCard, type CallCard as Card } from "@/lib/emulator/call-cards";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
 import { frameBoxes } from "@/lib/emulator/frame-boxes";
 
 export type CallCardProps = Pick<
   EmulatorState,
   "callCard" | "frames" | "frameLayout" | "registers" | "sp" | "pc" | "memoryRegions" | "lineLabel" | "isRunning"
->;
+> & {
+  /** The card shown, and not said, while the last step ran no call. */
+  resting?: Card | null;
+};
 
 // The calls said, per program load, outside any one card, so a console
 // mounted again (a phone's pane switch) or Back onto the call says none of
@@ -27,13 +30,13 @@ const saidPerLoad = new WeakMap<object, Set<string>>();
 export function CallCard(props: CallCardProps) {
   return (
     <ErrorBoundary label="call card">
-      <Card {...props} />
+      <CardNow {...props} />
     </ErrorBoundary>
   );
 }
 
-function Card({ callCard: numbers, frames, frameLayout, registers, sp, pc, memoryRegions, lineLabel, isRunning }: CallCardProps) {
-  const card = useMemo(() => {
+function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, memoryRegions, lineLabel, isRunning, resting }: CallCardProps) {
+  const ran = useMemo(() => {
     if (!numbers || isRunning) return null;
     const stack = frameBoxes(frames, frameLayout, registers, sp, pc);
     return callCard(numbers, { stack, regions: memoryRegions, lineLabel });
@@ -41,7 +44,8 @@ function Card({ callCard: numbers, frames, frameLayout, registers, sp, pc, memor
 
   const [mountKey] = useState(() => ({}));
   const loadKey = frameLayout ?? mountKey;
-  const unsaid = card && !saidPerLoad.get(loadKey)?.has(card.event) ? card : null;
+  const unsaid = ran && !saidPerLoad.get(loadKey)?.has(ran.event) ? ran : null;
+  const card = ran ?? resting;
   const [said, setSaid] = useState({ event: "", text: "", count: 0 });
   if (unsaid && unsaid.event !== said.event) {
     setSaid({ event: unsaid.event, text: spokenCard(unsaid), count: said.count + 1 });
