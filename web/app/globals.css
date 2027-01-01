@@ -540,6 +540,291 @@ body:has(> .playground-shell) {
 }
 
 /* =============================================================================
+   THE LISTING
+   A program with its run drawn beside it (components/playground/Sheet.tsx). The
+   host sets its width, so the queries follow the listing and not the window:
+   under 560px the code has all of it, and there is no drawing.
+============================================================================= */
+.listing {
+  container: listing / inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.listing-in {
+  --left: 60px;
+  --code: calc(100cqw - var(--left));
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+}
+.listing-in[data-codes] {
+  --left: 210px;
+}
+@container listing (min-width: 560px) {
+  .listing-in:not([data-codes]) {
+    --code: clamp(50cqw, 100cqw - var(--left) - 300px, 690px);
+  }
+}
+@container listing (min-width: 680px) {
+  .listing-in[data-codes] {
+    --code: clamp(50cqw, 100cqw - var(--left) - 300px, 690px);
+  }
+}
+
+/* The top line: files, the machine code's switch, the timeline. */
+.listing-line {
+  position: relative;
+  flex: none;
+  height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.listing-files {
+  position: absolute;
+  bottom: -1px;
+  left: 60px;
+  max-width: calc(var(--left) + var(--code) - 60px);
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.listing-files:has(+ .listing-switch) {
+  max-width: calc(var(--left) + var(--code) - 246px);
+}
+.listing-tabs,
+.listing-tabs form {
+  display: flex;
+  width: max-content;
+  height: 34px;
+}
+.listing-file {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--soft);
+  font: 600 14px/1 var(--font-listing), ui-monospace, Consolas, monospace;
+}
+.listing-file:hover {
+  color: var(--ink);
+}
+.listing-file[aria-current],
+.listing-file:has([aria-current]) {
+  border-color: var(--line) var(--line) var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+}
+.listing-remove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -9px 0 3px;
+  border-radius: 4px;
+}
+.listing-remove:hover {
+  background: var(--hover);
+}
+.listing-remove svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+/* The box for a new file's name is there for the keyboard, and opens once it
+   has the focus: a press on the plus gives it that. */
+.listing-tabs input {
+  align-self: center;
+  width: 1px;
+  height: 28px;
+  border: 0;
+  background: none;
+  font: 14px/1 var(--font-listing), ui-monospace, Consolas, monospace;
+  opacity: 0;
+}
+.listing-tabs input:is(:focus, :not(:placeholder-shown)) {
+  width: 130px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1.5px solid var(--soft);
+  border-radius: 6px;
+  background: var(--paper);
+  opacity: 1;
+}
+.listing-tabs form > button {
+  min-width: 34px;
+  color: var(--soft);
+  font: 600 17px/34px var(--font-listing), ui-monospace, Consolas, monospace;
+}
+.listing-tabs form > button:hover {
+  color: var(--ink);
+}
+.listing-switch {
+  position: absolute;
+  bottom: 4px;
+  left: calc(var(--left) + var(--code) - 176px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 9px 0 8px;
+  color: var(--soft);
+  font: 500 13.5px/1 var(--font-controls), system-ui, sans-serif;
+}
+.listing-switch::before {
+  width: 28px;
+  height: 16px;
+  border: 1.5px solid var(--soft);
+  border-radius: 9px;
+  background: radial-gradient(circle at 7px 50%, var(--soft) 4.2px, transparent 4.8px);
+  content: "";
+}
+.listing-switch[aria-checked="true"] {
+  color: var(--ink);
+}
+.listing-switch[aria-checked="true"]::before {
+  border-color: var(--ink);
+  background: radial-gradient(circle at 18px 50%, var(--hi-ink) 4.2px, transparent 4.8px), var(--hi);
+}
+.listing-timeline {
+  position: absolute;
+  inset: 0 10px 0 calc(var(--left) + var(--code));
+}
+.listing-strip {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 24px;
+}
+.listing-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.listing-tag {
+  position: absolute;
+  top: 1px;
+  height: 19px;
+  padding: 0 8px;
+  border-radius: 3px;
+  background: var(--hi);
+  box-shadow: 0 1px 2px var(--hi-edge);
+  color: var(--hi-ink);
+  font: 600 12.5px/19px var(--font-controls), system-ui, sans-serif;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.listing-range:focus-visible + .listing-tag {
+  outline: 2.5px solid var(--pen);
+  outline-offset: 1px;
+}
+.listing-grip {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+/* The paper. The program's text scrolls itself, and the layers behind and over
+   it are moved by as much in the same turn. */
+.listing-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding-left: var(--left);
+  overflow: hidden;
+}
+.listing-ruling,
+.listing-text {
+  position: absolute;
+  inset: 0;
+}
+.listing-ruling::after {
+  position: absolute;
+  inset: 0 auto 0 21px;
+  width: 1px;
+  background: var(--line);
+  content: "";
+}
+/* One turn of the ruling is a tile, so it can be moved by any amount. */
+.listing-ruling {
+  background-size: 100% calc(6 * var(--row));
+}
+.listing-rows {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.listing-band {
+  height: var(--row);
+  background: var(--hi);
+  transition: transform var(--motion-band) linear;
+}
+.listing-band::before {
+  position: absolute;
+  top: 4px;
+  left: 22px;
+  border: 6px solid transparent;
+  border-right-width: 0;
+  border-left: 8px solid var(--hi-ink);
+  content: "";
+}
+.listing-codes {
+  position: absolute;
+  inset: 0 auto 0 60px;
+  z-index: 1;
+  width: 136px;
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  color: var(--soft);
+  font: 400 12.5px/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
+  pointer-events: none;
+}
+.listing-codes .listing-lit {
+  position: absolute;
+  color: var(--hi-ink);
+}
+.listing-drawing {
+  position: absolute;
+  inset: 0 10px 0 calc(var(--left) + var(--code));
+  z-index: 1;
+  pointer-events: none;
+}
+.listing-body[data-text="typing"] .listing-drawing {
+  opacity: 0.3;
+}
+/* Clear of the editor's own sideways scrollbar. */
+.listing-glass {
+  position: absolute;
+  inset: 0 0 12px;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+@media (prefers-reduced-motion: reduce) {
+  .listing-band {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .listing-band {
+    background: none;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* =============================================================================
    EMBEDDED PLAYGROUND LAYOUT
    The host sets an embed's width, so container queries on the embed pick the
    arrangement. 38rem sits below the narrowest reading column (691px), and the
