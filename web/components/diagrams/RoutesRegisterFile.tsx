@@ -20,7 +20,7 @@ export function RoutesRegisterFile() {
               // state and this file is a server component on purpose. The nav
               // carries the hover path for pointer users.
               prefetch={false}
-              className="flex min-h-[56px] items-center px-5 text-said font-semibold underline-offset-4 -outline-offset-4 hover:bg-hover hover:underline"
+              className="flex min-h-[56px] items-center px-5 text-said font-semibold underline-offset-4 hover:bg-hover hover:underline focus-visible:-outline-offset-2"
             >
               {route.label}
             </Link>
