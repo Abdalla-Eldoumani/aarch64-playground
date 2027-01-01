@@ -111,7 +111,8 @@ export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving,
     element.style.top = page ? `${from.current}px` : "";
     lib?.paintDrawing(element, drawn, { width, height: tall, top: from.current }, { done, isMoving });
   });
-  useEffect(() => {
+  // Not a passive one: where the sheet gets lower, the editor scrolls in an effect of the same commit.
+  useLayoutEffect(() => {
     scrolledRef.current = () => {
       if (follow()) again();
     };
