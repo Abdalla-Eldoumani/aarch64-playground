@@ -650,7 +650,8 @@ describe("a save of the program on screen", () => {
     await save("paused");
     await load("paused");
     expect(hub().error).toBeNull();
-  });
+    // Each of the two runs is a million steps, and the sheet takes them once more.
+  }, 20_000);
 
   it("holds nothing before the program is assembled, and says why", async () => {
     await open();
