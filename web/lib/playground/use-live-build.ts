@@ -40,8 +40,8 @@ interface LiveBuildParams {
 }
 
 export interface LiveBuild {
-  /** The run that is shown is not of the text as it stands. */
-  isAhead: boolean;
+  /** The files the run is of, where the text has changed since. */
+  older: Workspace | null;
   /** The hub to show: as it was, while a build takes its place, and with the
    *  mark of a text that does not build. */
   shown: EmulatorState;
@@ -81,9 +81,11 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
   // and a check runs with args of its own: neither is out of date for that.
   const [came, setCame] = useState({ program, files, args });
   if (came.program !== program) setCame({ program, files, args });
+  const drawn = program?.forTool ? came.files : (program?.workspace ?? null);
   const isOfText =
     program !== null &&
-    sameWorkspace(program.forTool ? came.files : program.workspace, files) &&
+    drawn !== null &&
+    sameWorkspace(drawn, files) &&
     (program.forTool || came.args === args || isSameArgs(program.args, args));
 
   const [refusal, setRefusal] = useState<Refusal | null>(null);
@@ -206,5 +208,5 @@ export function useLiveBuild(params: LiveBuildParams): LiveBuild {
     if (!said && !isOld) return hub;
     return { ...hub, assemblyErrors: said?.errors ?? [], errorsIn: said?.files ?? null, error: isOld ? null : hub.error };
   }, [hub, said, isOfText]);
-  return { isAhead: program !== null && !isOfText, shown, act, restart };
+  return { older: isOfText ? null : drawn, shown, act, restart };
 }

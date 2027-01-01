@@ -494,10 +494,10 @@ export function EmbeddableCore({
     const { instructions, isHalted } = emuRef.current;
     const stale =
       instructions.length === 0 ||
-      (!live.isAhead && lastRunSourceRef.current !== runKey) ||
+      (!live.older && lastRunSourceRef.current !== runKey) ||
       isHalted;
     return !stale || (await assembleEmbed());
-  }, [live.isAhead, runKey, assembleEmbed]);
+  }, [live.older, runKey, assembleEmbed]);
   const stepEmbed = useCallback(async () => {
     if (await freshEmbed()) run.step(1);
   }, [run, freshEmbed]);
@@ -925,7 +925,7 @@ export function EmbeddableCore({
             files={null}
             codes={codes}
             currentLine={seen.currentLine}
-            isAhead={live.isAhead}
+            older={live.older?.main}
             isQuiet={seen.isUnsaid}
             source={source}
             breakpoints={seen.breakpoints}

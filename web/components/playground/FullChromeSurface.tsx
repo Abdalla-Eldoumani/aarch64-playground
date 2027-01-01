@@ -587,6 +587,8 @@ export function FullChromeSurface({
       }}
     />
   );
+  const helper = extraFiles[activeFile]?.name;
+  const older = live.older && (isMain ? live.older.main : (live.older.extras.find(({ name }) => name === helper)?.body ?? ""));
   const editorBlock = (
     <div className="h-full" data-walkthrough="editor">
       <Sheet
@@ -596,7 +598,7 @@ export function FullChromeSurface({
         codes={codes}
         keepsCodes
         currentLine={activeCurrentLine}
-        isAhead={live.isAhead}
+        older={older}
         isQuiet={emu.isUnsaid}
         source={editorValue}
         breakpoints={activeBreakpoints}

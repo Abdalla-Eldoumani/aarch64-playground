@@ -59,8 +59,8 @@ interface SheetProps {
   keepsCodes?: boolean;
   /** The machine's own line, for a run that is not recorded. */
   currentLine: number | null;
-  /** The text is no longer the one the run is of: it has changed since, or does not build. */
-  isAhead?: boolean;
+  /** The text the run is of, where this one has changed since or does not build. */
+  older?: string | null;
   /** The program was built with the typing, so its step is not said. */
   isQuiet?: boolean;
   /** The text and its marks, for the plain copy that stands here until the editor does. */
@@ -108,6 +108,7 @@ function litRow({ lib, run, step, shown }: PageRunView, drawn: DrawnRun | null, 
   return shown === run.recording.total && run.recording.end === "exited" ? null : currentLine;
 }
 
+const lineAt = (text: string, row: number) => text.split("\n")[row - 1];
 const rowAt = (row: number) => `translateY(calc(${row - 1} * var(--row)))`;
 
 /** The newest value of each row, for a sheet with no room for the drawing. */
@@ -135,7 +136,7 @@ export function Sheet({
   codes,
   keepsCodes = false,
   currentLine,
-  isAhead = false,
+  older = null,
   isQuiet = false,
   source,
   breakpoints,
@@ -151,7 +152,9 @@ export function Sheet({
   const drawn = useMemo(() => (lib && view.run ? lib.drawnRun(view.run, rowOf) : null), [lib, view.run, rowOf]);
   const words = useMemo(() => wordsOf(view), [view]);
   const atRest = drawn ? undefined : picture;
-  const lit = atRest ? null : litRow(view, drawn, currentLine);
+  // Until the changed text is drawn a row may hold another line, and that one does not run next.
+  const next = atRest ? null : litRow(view, drawn, currentLine);
+  const lit = next !== null && older !== null && lineAt(older, next) !== lineAt(source, next) ? null : next;
 
   const [stored, store] = useStoredSetting(CODES_KEY, (raw) => raw);
   const [own, setOwn] = useState(false);
@@ -290,7 +293,7 @@ export function Sheet({
             {atRest && <div className="listing-strip" aria-hidden="true" dangerouslySetInnerHTML={{ __html: atRest.timeline }} />}
           </div>
         </div>
-        <div ref={body} className="listing-body" data-ahead={isAhead || undefined}>
+        <div ref={body} className="listing-body" data-ahead={older !== null || undefined}>
           {!isPlain && under}
           {children && isAwake && !isTouched && (
             // Behind the copy until it can be written in.
