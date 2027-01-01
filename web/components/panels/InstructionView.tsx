@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { formatWord32 } from "@/lib/emulator/format-hex";
 import type { DecodedInstruction } from "@/lib/emulator/use-emulator";
 
@@ -33,7 +33,6 @@ export function InstructionView({
 }: InstructionViewProps) {
   // One address drives both the marker and the window.
   const marker = anchorPc ?? pc;
-  const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLTableRowElement>(null);
 
@@ -75,13 +74,12 @@ export function InstructionView({
     <div
       ref={boxRef}
       role="group"
-      aria-labelledby={headingId}
+      // Not by the heading: Firefox crashes when a script reads `ariaLabelledByElements` here.
+      aria-label="Disassembly"
       tabIndex={0}
       className="tab-body h-full overflow-auto focus-visible:-outline-offset-2"
     >
-      <h2 id={headingId} className="sr-only">
-        Disassembly
-      </h2>
+      <h2 className="sr-only">Disassembly</h2>
       {windowed && (
         <p role="status" className="mb-1 text-label text-soft">
           showing {(start + 1).toLocaleString()}-
