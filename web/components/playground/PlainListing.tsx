@@ -200,7 +200,7 @@ export function PlainListing({
         {/* Arrow keys scroll the nearest box that can go their way, so this one
             takes the focus for both directions. */}
         <div className="listing-code focus-visible:-outline-offset-2" {...(isTyped ? {} : { role: "group", "aria-label": "program source", tabIndex: 0 })}>
-          <div className="listing-source" data-typed={isTyped || undefined} style={{ width: `${columns + 2}ch` }}>
+          <div className="listing-source" data-typed={isTyped || undefined} style={{ "--columns": `${columns + 2}ch` } as CSSProperties}>
             <pre aria-hidden={isTyped || undefined} style={{ paddingTop: below(first) }}>
               {words.map((word, i) => (
                 <div key={first + i} data-line={first + i + 1} data-current={first + i + 1 === currentLine || undefined}>

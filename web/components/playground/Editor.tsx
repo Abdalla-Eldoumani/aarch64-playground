@@ -104,6 +104,7 @@ export function Editor({
 }: EditorProps) {
   const { left } = sheet ?? EDGE;
   const right = Math.max(BAR, (sheet ?? EDGE).right);
+  const beneath = sheet?.beneath ?? 0;
   const goal = useGoal(sheet, currentLine, followCurrentLine);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
@@ -552,12 +553,20 @@ export function Editor({
       // with it goes on in the editor: the scroll, the focus, the place they pressed,
       // and what they typed there.
       sheetRef.current?.takeOver(({ hadFocus, press, typed }) => {
-        const lines = editor.getModel()?.getLineCount();
-        if (!lines) return;
+        // Not in Monaco's own types.
+        const model = editor.getModel() as { getLineCount(): number; tokenization?: { forceTokenization(line: number): void } } | null;
+        if (!model) return;
+        const lines = model.getLineCount();
+        // Firefox has not measured it yet, and a place on an editor of no size is no place.
+        editor.layout();
         editor.setScrollTop(sheetRef.current?.topRef.current ?? 0);
-        if (!hadFocus && typed.length === 0) return;
         if (press && typed.length > 0) editor.revealLine(Math.min(lines, Math.ceil(press.y / ROW)), monaco.editor.ScrollType.Immediate);
+        // It colours what is in sight a moment after it has shown it, and the copy had its colours.
+        // shortcut: that reads from the file's start, so rows past the 5,000th come without; when programs get that long
+        const foot = Math.ceil((editor.getScrollTop() + editor.getLayoutInfo().height) / ROW);
+        if (foot < 5000) model.tokenization?.forceTokenization(Math.min(foot, lines));
         editor.render(true);
+        if (!hadFocus && typed.length === 0) return;
         const { left, top } = editor.getDomNode()!.getBoundingClientRect();
         const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop())?.position;
         if (at) editor.setPosition(at);
@@ -592,8 +601,8 @@ export function Editor({
       renderLineHighlight: "none",
       guides: { indentation: false },
       // A long line scrolls under the drawing, and its end comes out from there.
-      scrollBeyondLastColumn: Math.ceil((right + FADE) / digit),
-      revealHorizontalRightPadding: right + FADE,
+      scrollBeyondLastColumn: Math.ceil((Math.max(right, beneath) + FADE) / digit),
+      revealHorizontalRightPadding: Math.max(right, beneath) + FADE,
       // The bars are ours (ScrollBar.tsx). Monaco's keeps its width, for the marks
       // that stand there, and lies under ours unseen.
       scrollbar: { horizontal: "hidden", verticalScrollbarSize: BAR },
@@ -641,7 +650,7 @@ export function Editor({
       ariaLabel: "assembly source. Tab indents; press Escape, then Tab, to leave the editor",
       readOnly,
     }),
-    [digit, digits, left, right, readOnly],
+    [digit, digits, left, right, beneath, readOnly],
   );
 
   const onDrop = useCallback(
@@ -723,7 +732,7 @@ export function Editor({
         .listing .monaco-editor .editor-scrollable {
           mask:
             linear-gradient(90deg, black calc(100% - var(--right) - ${FADE}px), transparent calc(100% - var(--right))) no-repeat,
-            linear-gradient(black 0 0) 0 -${HOLE}px / calc(100% - ${BAR}px) ${HOLE}px no-repeat;
+            linear-gradient(black 0 0) 0 -${HOLE}px / calc(100% - var(--right)) ${HOLE}px no-repeat;
         }
         .listing .monaco-editor .editor-scrollable > .scrollbar { display: none; }
         .listing .monaco-editor .line-numbers { width: calc(var(--gutter) - var(--beside) - ${HOLE}px) !important; color: var(--print); font-size: 12.5px; cursor: pointer; }

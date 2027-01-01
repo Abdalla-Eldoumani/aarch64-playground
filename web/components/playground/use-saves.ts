@@ -127,10 +127,9 @@ export function useSaves({
     restoreArgs(workspace.main, args);
     // Before the hub assembles it: every line it reports counts in this one.
     pinAssembledLayout(layout.main, layout.extras);
-    run.presses.clear();
     const press = ++pressRef.current;
-    const isBack = await emu.loadState(name);
-    // A newer press has the page now, with its tab and its breakpoints.
+    const isBack = (await run.presses.begin(() => emu.loadState(name))) === true;
+    // A newer load has the page now, with its tab and its breakpoints.
     if (press !== pressRef.current) return;
     // They come with their text, also where an assemble took this load's place.
     if (sameWorkspace(workspace, { main: sourceRef.current, extras: extraFilesRef.current })) {

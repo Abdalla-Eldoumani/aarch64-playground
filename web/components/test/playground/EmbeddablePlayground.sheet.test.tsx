@@ -4,7 +4,7 @@ import "@/components/test/playground/helpers/no-motion";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
@@ -13,6 +13,7 @@ import type { RunPicture } from "@/lib/content/run-pictures";
 import { mainRow } from "@/lib/playground/file-map";
 import { doneAt, placeOf, type DrawnRun } from "@/lib/run-drawing/positions";
 import { dispatchCommand, type DispatchContext } from "@/lib/terminal/dispatch";
+import type { SavesPanel } from "@/components/panels/SavesPanel";
 import type { SheetFrame } from "@/components/playground/Sheet";
 
 const nodeRequire = createRequire(import.meta.url);
@@ -57,7 +58,7 @@ vi.mock("@/lib/emulator/backend", async (importOriginal) => {
     });
   return { ...real, pickBackend };
 });
-const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[], loading: Promise.resolve(), tries: null as Promise<void> | null, terminal: null as unknown }));
+const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[], loading: Promise.resolve(), tries: null as Promise<void> | null, terminal: null as unknown, saves: null as unknown }));
 vi.mock("@/lib/emulator/use-emulator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/emulator/use-emulator")>();
   const useEmulator = (start?: boolean) => {
@@ -102,7 +103,9 @@ vi.mock("@/components/playground/use-debug-panes", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/components/playground/use-debug-panes")>();
   const useDebugPanes: typeof real.useDebugPanes = (params) => {
     seen.terminal = params.buildTerminalContext;
-    return real.useDebugPanes(params);
+    const panes = real.useDebugPanes(params);
+    seen.saves = (panes.saves as ReactElement<{ children: ReactElement }>).props.children.props;
+    return panes;
   };
   return { ...real, useDebugPanes };
 });
@@ -413,9 +416,11 @@ describe("a press on Assemble", () => {
 describe("a press before the answer to the one before it", () => {
   // The program stands before its fifth line, with a breakpoint after each call.
   const START = 3;
+  const SAVED = 5;
   const next = (from: number, ...stops: number[]) => Math.min(...[6, 12, STEPS, ...stops].filter((step) => step > from));
   let text = TWO;
   let typed = 0;
+  const saves = () => seen.saves as ComponentProps<typeof SavesPanel>;
   /** What each press does, and the step it comes to from another. */
   const PRESSES: Record<string, { press: () => unknown; to: (from: number) => number; goesOn?: true; isRun?: true }> = {
     assemble: { press: () => page.assemble(), to: () => 0 },
@@ -428,9 +433,18 @@ describe("a press before the answer to the one before it", () => {
     "step over": { press: () => page.runUntil("over"), to: (from) => from + 1, goesOn: true, isRun: true },
     "step out": { press: () => page.runUntil("out"), to: (from) => next(from), goesOn: true, isRun: true },
     "run to cursor": { press: () => page.runUntil("cursor"), to: (from) => next(from, 5, 11), goesOn: true, isRun: true },
+    "load a save": { press: () => saves().onLoadState((text = TWO)), to: () => SAVED },
+    "restore a bookmark": {
+      press: () => {
+        editor().onChange((text = TWO));
+        return saves().onRestoreBookmark({ source: TWO, args: "", stdin: "", stepCount: SAVED });
+      },
+      to: () => SAVED,
+      isRun: true,
+    },
     typing: { press: () => editor().onChange((text = `${TWO}// ${typed++}\n`), true), to: (from) => from },
   };
-  const TOLD = ["tryBuild", "assemble", "record", "seek", "runUntilBreak", "reset"];
+  const TOLD = ["tryBuild", "assemble", "loadState", "record", "seek", "runUntilBreak", "reset"];
 
   const pause = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
   const now = () => `${screen.queryByRole<HTMLInputElement>("slider", { name: "replay step slider" })?.value} "${hub().stdout}"`;
@@ -439,7 +453,8 @@ describe("a press before the answer to the one before it", () => {
   const settled = async () => {
     const late = answers.late ?? [];
     answers.late = null;
-    await act(async () => late.forEach(({ say }) => say()));
+    // One after the other, as a worker's come.
+    for (const { say } of late) await act(async () => say());
     let was = "";
     for (let same = 0, looks = 0; same < 3 && looks < 400; looks++) {
       await pause(5);
@@ -473,6 +488,12 @@ describe("a press before the answer to the one before it", () => {
     await open(TWO, STEPS);
     act(() => hub().toggleBreakpoint(lineOf("add ")));
     act(() => editor().onCursorChange({ line: lineOf("bl "), col: 1 }));
+    act(() => void fireEvent.change(slider(), { target: { value: String(SAVED) } }));
+    await settled();
+    // Under the name that is its text.
+    act(() => saves().onSaveState(TWO));
+    act(() => void fireEvent.change(slider(), { target: { value: "0" } }));
+    await settled();
   };
 
   it("counts a step from where the run before it came to, where both waited in the line", async () => {

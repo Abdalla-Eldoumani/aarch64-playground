@@ -34,6 +34,8 @@ export interface SheetFrame {
   /** How far in the code starts, and how much of the text's right the drawing has, in pixels. */
   left: number;
   right: number;
+  /** How much of it a value at the end of a row can cover, where there is no room for the drawing. */
+  beneath: number;
   /** Called with how far down the text is scrolled, in the turn it moves. */
   onScroll: (top: number) => void;
   /** Where that is now: a text that takes another's place opens there. Null before the first one. */
@@ -392,6 +394,8 @@ export function Sheet({
     () => (drawn ? (width === 0 ? lastValues(view, drawn) : []) : (atRest?.values ?? [])),
     [drawn, width, view, atRest],
   );
+  // The letters of 14 px are 0.62 of that wide at most, with 16 px round them and 10 for the caret.
+  const beneath = values.length > 0 ? 26 + Math.ceil(8.7 * Math.max(...values.map(([, label]) => label.length))) : 0;
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
   const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
@@ -429,18 +433,22 @@ export function Sheet({
       </div>
       {values.length > 0 && (
         <div ref={last} className="listing-rows listing-values" aria-hidden="true">
-          {values.map(([row, label]) =>
-            row === caret ? null : (
-              <span key={row} data-lit={row === lit || undefined} data-barred={Math.floor((row - 1) / 3) % 2 === 0 || undefined} style={{ top: (row - 1) * ROW }}>
-                {label}
-              </span>
-            ),
-          )}
+          {values.map(([row, label]) => (
+            <span
+              key={row}
+              data-lit={row === lit || undefined}
+              data-barred={Math.floor((row - 1) / 3) % 2 === 0 || undefined}
+              data-caret={row === caret || undefined}
+              style={{ top: (row - 1) * ROW }}
+            >
+              {label}
+            </span>
+          ))}
         </div>
       )}
     </>
   );
-  const frame: SheetFrame = { lit, goal, left, right, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, opensAt };
+  const frame: SheetFrame = { lit, goal, left, right, beneath, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, opensAt };
   const copy = (
     <div
       ref={still}
@@ -464,7 +472,7 @@ export function Sheet({
   );
   return (
     <div className="listing">
-      <div className="listing-in" data-codes={showsCodes || undefined} data-bare={(view.run !== null && !isDrawn) || undefined} style={{ "--digits": digits } as CSSProperties}>
+      <div className="listing-in" data-codes={showsCodes || undefined} data-bare={(view.run !== null && !isDrawn) || undefined} style={{ "--digits": digits, "--beneath": `${beneath}px` } as CSSProperties}>
         <div className="listing-line">
           <div className="listing-files">{files}</div>
           <div className="listing-tools">
