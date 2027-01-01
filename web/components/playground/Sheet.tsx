@@ -104,8 +104,9 @@ function wordsOf({ lib, run, step, shown, isMoving }: PageRunView): { tag: strin
 }
 
 /** The row the marker is on: the next step's, or the machine's own line past what is recorded. */
-function litRow({ lib, run, step, shown }: PageRunView, drawn: DrawnRun | null, currentLine: number | null): number | null {
-  if (!lib || !run || !drawn || step === null || shown < drawn.first) return currentLine;
+function litRow({ lib, run, step, shown, isUnderWay }: PageRunView, drawn: DrawnRun | null, currentLine: number | null): number | null {
+  const isKnown = step !== null || isUnderWay;
+  if (!lib || !run || !drawn || !isKnown || shown < drawn.first) return isUnderWay ? null : currentLine;
   const next = lib.newest(drawn, shown) + 1;
   if (next < drawn.count) return drawn.rows[next] || null;
   return shown === run.recording.total && run.recording.end === "exited" ? null : currentLine;
