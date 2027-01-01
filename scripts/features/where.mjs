@@ -494,7 +494,7 @@ export async function bandAndWedge(page) {
   return page.locator(".listing-band").evaluate((band) => {
     const { left, right } = band.closest(".listing").getBoundingClientRect();
     const box = band.getBoundingClientRect();
-    return { across: box.left <= left && box.right >= right, wedge: getComputedStyle(band, "::before").content !== "none" };
+    return { across: box.left <= left && box.right >= right, wedge: getComputedStyle(band, "::before").display !== "none" };
   });
 }
 /** What the timeline of the page, or of a frame, says of the step it is at, whatever part a phone shows. */
