@@ -36,7 +36,9 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     isAssembling: false,
     isHalted: false,
     programLoaded: false,
-    program: null,
+    program: overrides.programLoaded
+      ? { source: "", args: [], workspace: { main: "", extras: [] }, forTool: false }
+      : null,
     gifts: 0,
     error: null,
     paused: false,
