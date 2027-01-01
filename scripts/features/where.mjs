@@ -50,8 +50,9 @@ export async function problem(page) {
 /** The line of the open file marked as the next to run, or null. */
 export async function markedLine(page) {
   if (await touch(page)) return page.evaluate(() => {
-    const band = document.querySelector("[data-gutter-line]")?.closest("button").nextElementSibling.querySelector("[style*='top:'][class*='--amber']");
-    return band ? Math.round(parseFloat(band.style.top) / band.offsetHeight) + 1 : null;
+    const band = document.querySelector(".listing-band")?.getBoundingClientRect().top;
+    const row = [...document.querySelectorAll("[data-gutter-line]")].find((number) => Math.abs(number.getBoundingClientRect().top - band) < 9);
+    return row ? Number(row.dataset.gutterLine) : null;
   });
   const mark = ".current-line-highlight, .current-line-in-call";
   let [line] = await marked(page, mark);
@@ -105,7 +106,7 @@ export async function source(page) {
 /** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
 export async function drawn(page) {
   return page.evaluate(() => {
-    const { top, bottom } = document.querySelector("textarea[aria-label='assembly source' i]").getBoundingClientRect();
+    const { top, bottom } = document.querySelector(".listing-scroll").getBoundingClientRect();
     const rows = [...document.querySelectorAll("pre[aria-hidden] > div")];
     const middle = (row) => (row.getBoundingClientRect().top + row.getBoundingClientRect().bottom) / 2;
     return rows.filter((row) => middle(row) > top && middle(row) < bottom).map((row) => row.textContent).join("\n");
@@ -485,7 +486,7 @@ export async function history(page, step) {
   await slider.fill(String(step));
 }
 export async function replay(page) {
-  await button(page, "replay the saved steps").click();
+  await button(page, "run").click();
 }
 
 /** Drops a file on the editor. */
