@@ -83,7 +83,7 @@ export function ArgsInput({ source, value, onChange }: ArgsInputProps) {
         autoCapitalize="off"
         autoCorrect="off"
         aria-label="args (command-line arguments)"
-        className="field field-code field-low w-[106px] text-code max-[1420px]:w-[78px] max-[1180px]:w-[90px] min-[861px]:min-h-8 min-[861px]:border min-[861px]:border-edge"
+        className="field field-code field-low w-[106px] text-code max-[1420px]:w-[78px] max-[1180px]:w-[90px] min-[861px]:min-h-8"
       />
     </label>
   );
