@@ -153,7 +153,7 @@ const TH_CLASS =
 const TD_CLASS =
   "border border-[var(--border)] px-3 py-2 align-top tabular-nums [@media(pointer:coarse)]:[&>[role=note]]:min-h-[44px] [@media(pointer:coarse)]:[&>[role=note]]:min-w-[44px] [@media(pointer:coarse)]:[&>[role=note]]:items-center";
 const HOVER_WRAP_CLASS =
-  "group relative inline-flex rounded-[var(--radius-control)] align-baseline outline-none focus-visible:[box-shadow:var(--ring)]";
+  "group relative inline-flex rounded-[var(--radius-control)] align-baseline";
 // `term-card` (globals.css) places the card along the bottom edge: hung off
 // the term it ran past the right edge on a phone and past the bottom edge for
 // a term low in a laptop window.
