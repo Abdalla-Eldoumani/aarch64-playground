@@ -61,7 +61,6 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
     "components/playground/MoreSheet.tsx",
     "components/playground/PhoneLayout.tsx",
     "components/playground/PlaygroundHeaderBand.tsx",
-    "components/playground/ReplayScrubber.tsx",
     "components/playground/ResizableLayout.tsx",
     "components/playground/RunStatus.tsx",
     "components/playground/ShareDialog.tsx",
