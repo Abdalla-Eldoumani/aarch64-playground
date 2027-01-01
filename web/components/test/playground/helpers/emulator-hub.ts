@@ -74,7 +74,7 @@ export function makeHub(overrides: Partial<EmulatorState> = {}): EmulatorState {
     tellBuild: vi.fn(),
     isUnsaid: false,
     showRefusal: vi.fn(),
-    isBuilding: vi.fn(() => false),
+    isAhead: vi.fn(() => false),
     assembleForTool: vi.fn(async () => ({
       success: true,
       error: null,

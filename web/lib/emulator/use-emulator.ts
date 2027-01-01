@@ -38,7 +38,7 @@ import { useMemoryCache } from "@/lib/emulator/use-memory-cache";
 import { formatSteps } from "@/lib/emulator/format-steps";
 import { yieldToEventLoop } from "@/lib/emulator/run-loop";
 import type { Missed } from "@/lib/emulator/run-recorder";
-import { SeekTurns } from "@/lib/emulator/seek-turns";
+import { Presses } from "@/lib/emulator/newest-press";
 import { parseArgs } from "@/lib/playground/args";
 import { MAX_STDIN_BYTES } from "@/lib/playground/upload-guard";
 import { placeLines, type ProgramFiles, type Workspace } from "@/lib/playground/file-map";
@@ -164,10 +164,7 @@ export function useEmulator(start = true): EmulatorState {
   // that act before a render lands, the state for everybody who reads.
   const activityRef = useRef<Activity>("idle");
   const [activity, setActivity] = useState<Activity>("idle");
-  // Counts the acts that put another machine in place. An answer that was
-  // asked for before the last of them comes too late, and changes nothing.
-  const machineRef = useRef(0);
-  // Counts those of them that brought another program, a save or the start again:
+  // Counts the acts that brought another program, a save or the start again:
   // what a seek leaves standing.
   const loadsRef = useRef(0);
   // `activity` reaches a component a render late, and a short run can be over
@@ -176,21 +173,18 @@ export function useEmulator(start = true): EmulatorState {
   const onMove = useCallback((listener: ((by: Move) => void) | null) => {
     moveListenerRef.current = listener;
   }, []);
-  // Seeks, and what the student does while one is on its way.
-  const turnsRef = useRef(new SeekTurns());
+  // Seeks, and what the student does while one is on its way. An answer that was
+  // asked for before another seek or program comes too late, and changes nothing.
+  const pressesRef = useRef(new Presses());
   const move = useCallback((by: Move) => {
     if (by === "replace") {
       loadsRef.current++;
-      turnsRef.current.clear();
+      pressesRef.current.clear();
     }
-    if (by === "replace" || by === "seek") machineRef.current++;
     setActivity((activityRef.current = moved(activityRef.current, by)));
     moveListenerRef.current?.(by);
   }, []);
-  const watchMachine = useCallback(() => {
-    const machine = machineRef.current;
-    return () => machineRef.current !== machine;
-  }, []);
+  const watchMachine = useCallback(() => pressesRef.current.watch(), []);
   const watchProgram = useCallback(() => {
     const loads = loadsRef.current;
     return () => loadsRef.current !== loads;
@@ -254,10 +248,16 @@ export function useEmulator(start = true): EmulatorState {
   const [isUnsaid, setIsUnsaid] = useState(false);
   const buildsRef = useRef(0);
   const markedRef = useRef(program);
-  const drawnRef = useRef(program);
-  useLayoutEffect(() => void (drawnRef.current = program));
-  // Also until the page has seen what came of it.
-  const isBuilding = useCallback(() => buildsRef.current > 0 || markedRef.current !== drawnRef.current, []);
+  // A run can be over before a render has seen it, and a seek can land where the
+  // count was, so they are counted.
+  const movesRef = useRef(0);
+  const [moves, setMoves] = useState(0);
+  const drawnRef = useRef({ program, activity, moves });
+  useLayoutEffect(() => void (drawnRef.current = { program, activity, moves }));
+  const isAhead = useCallback(() => {
+    const { program, activity, moves } = drawnRef.current;
+    return buildsRef.current > 0 || markedRef.current !== program || activityRef.current !== activity || movesRef.current !== moves;
+  }, []);
   const [canStepBack, setCanStepBack] = useState(false);
   const [stepCount, setStepCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -991,27 +991,33 @@ export function useEmulator(start = true): EmulatorState {
     return true;
   }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, takeUnsaid, watchProgram]);
 
-  const seek = useCallback((step: number, isStep = false): Promise<number | Missed> => {
+  const seek = useCallback((to: number | (() => Promise<number | null>), isStep = false): Promise<number | Missed> => {
     const backend = backendRef.current;
     if (!backend || !programLoadedRef.current) return Promise.resolve("none");
-    return turnsRef.current.seek(async () => {
+    return pressesRef.current.begin(async (isVoid) => {
+      const isGone = watchProgram();
+      const dropped = () => (isGone() ? "changed" : "newer");
+      // A run that is on goes on until it is known where to go instead.
+      const step = typeof to === "number" ? to : await to();
+      if (isVoid()) return dropped();
+      if (step === null) return "failed";
       const was = activityRef.current;
       move(isStep && !runs(was) ? "step" : "seek");
       setStopAt(-1);
       pausedAtRef.current = -1;
       goalRef.current = null;
-      const [isGone, isReplaced] = [watchProgram(), watchMachine()];
       try {
         const { seekResult, snapshot } = await replaceMachine(backend, () => backend.seek(step));
         const isMissed = typeof seekResult === "string";
         if (!isMissed && seekResult.error && snapshot?.frames?.[5] && !frameCards) await loadFrameCards();
-        if (isReplaced()) return isGone() ? "changed" : "newer";
+        if (isVoid()) return dropped();
         // A miss leaves a read that a step came to as it was.
         if (!isStep && (!isMissed || was !== "asking")) move("lands");
         // It has still ended the run that was on, wherever that had got to.
         const at = isMissed ? (snapshot?.frames?.[0] ?? stepCountRef.current) : seekResult.step;
         stepCountRef.current = at;
         setStepCount(at);
+        setMoves(++movesRef.current);
         if (isMissed) return seekResult;
         setError(null);
         setAssemblyErrors([]);
@@ -1022,7 +1028,7 @@ export function useEmulator(start = true): EmulatorState {
         return "failed";
       }
     });
-  }, [move, replaceMachine, surfaceRuntimeError, watchMachine, watchProgram]);
+  }, [move, replaceMachine, surfaceRuntimeError, watchProgram]);
 
   const record = useCallback(async (around?: number): Promise<Uint32Array | Missed> => {
     const backend = backendRef.current;
@@ -1059,6 +1065,7 @@ export function useEmulator(start = true): EmulatorState {
     setError(null);
     tellBuild();
     move("run");
+    setMoves(++movesRef.current);
     const mine = ++driveRef.current;
     const isOn = () => activityRef.current === "running" && driveRef.current === mine;
     const drive = async (): Promise<string | null> => {
@@ -1345,16 +1352,18 @@ export function useEmulator(start = true): EmulatorState {
   // What moves the machine or gives it something, each at once, or in its turn
   // while a seek is on its way.
   const inTurn = useMemo(() => {
-    const turns = turnsRef.current;
+    const presses = pressesRef.current;
+    const wait = (kind: "gift" | "move", go: () => unknown, drop?: () => void) =>
+      kind === "gift" ? presses.give(go, drop) : presses.follow(go, drop);
     const told = <A extends unknown[]>(kind: "gift" | "move", act: (...args: A) => unknown) => (...args: A): void => {
-      if (turns.isFree) act(...args);
-      else turns.wait(kind, () => act(...args));
+      if (presses.isFree) act(...args);
+      else wait(kind, () => act(...args));
     };
     const asked = <A extends unknown[], T>(kind: "gift" | "move", act: (...args: A) => Promise<T> | null, missed: T) =>
       (...args: A): Promise<T> | null =>
-        turns.isFree
+        presses.isFree
           ? act(...args)
-          : new Promise<T>((answer) => turns.wait(kind, () => answer(act(...args) ?? missed), () => answer(missed)));
+          : new Promise<T>((answer) => wait(kind, () => answer(act(...args) ?? missed), () => answer(missed)));
     return {
       // The next in line counts on from the step's answer.
       step: told("move", () => (step(), movingRef.current)),
@@ -1363,7 +1372,7 @@ export function useEmulator(start = true): EmulatorState {
       runUntil: asked("move", runUntil, null) as typeof runUntil,
       resumeAfterInput: told("move", resumeAfterInput),
       pause: () => {
-        turns.dropMoves();
+        presses.stop();
         pause();
       },
       pushStdin: told("gift", pushStdin),
@@ -1377,8 +1386,8 @@ export function useEmulator(start = true): EmulatorState {
         return deleteVfsFile(path);
       }, false) as typeof deleteVfsFile,
       saveState: (name: string) => {
-        if (turns.isFree) return saveState(name);
-        turns.wait("gift", () => void saveState(name));
+        if (presses.isFree) return saveState(name);
+        presses.give(() => void saveState(name));
         return programLoadedRef.current ? programRef.current : null;
       },
       deleteState: told("gift", deleteState),
@@ -1445,7 +1454,7 @@ export function useEmulator(start = true): EmulatorState {
       tellBuild,
       isUnsaid,
       showRefusal,
-      isBuilding,
+      isAhead,
       assembleForTool,
       ...inTurn,
       seek,
@@ -1493,7 +1502,7 @@ export function useEmulator(start = true): EmulatorState {
       stdout, stderr, notes, blocked,
       wantsTerminal, setOutputTap,
       exitCode, hostedMode, vfsFiles, canStepBack, stepCount,
-      savedStates, assemble, assembleTyped, tellBuild, isUnsaid, showRefusal, isBuilding, assembleForTool, inTurn, seek, record, loadState,
+      savedStates, assemble, assembleTyped, tellBuild, isUnsaid, showRefusal, isAhead, assembleForTool, inTurn, seek, record, loadState,
       onMove, stop, stopAt, semicolons, assembleSaid, reset, toggleBreakpoint, clearAllBreakpoints, remapBreakpoints,
       getMemory, getMemoryMapped, readMemory,
       stdinGiven, inputParts, setSnapshotsPaused, setRealTime, setWindowSize, lint, putFilesBack, readVfsFile, resolveLabel, m4Expand, tryBuild, watchProgram,

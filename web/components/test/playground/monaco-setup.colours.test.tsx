@@ -97,7 +97,7 @@ function editorSpans(opened: editor.ITextModel): Span[][] {
 function pageStyle(theme: ThemeId): (classes: string) => string {
   const tokens = new Map<string, string>(Object.entries(THEME_TOKENS[theme]));
   return (classes) => {
-    const colour = tokens.get(/\btext-(ink|soft|print|code-number|code-string)\b/.exec(classes)?.[1] ?? "ink") ?? "none";
+    const colour = tokens.get(/\btext-(ink|soft|print)\b/.exec(classes)?.[1] ?? "ink") ?? "none";
     return (
       colour.toUpperCase() +
       (/\bfont-semibold\b/.test(classes) ? " bold" : "") +
@@ -167,8 +167,8 @@ describe("the desktop editor's colours", () => {
       .split('<span class="block ')
       .slice(1);
     expect(inEditor).toEqual(block.map((line) => spansOf(line, pageStyle(id))));
-    // An instruction, a label, a string, a number, a comment, and the rest in plain ink.
-    expect(new Set(inEditor.flat().map(([, style]) => style)).size).toBe(6);
+    // An instruction, a label, a comment, and the rest in plain ink, a number and a string too.
+    expect(new Set(inEditor.flat().map(([, style]) => style)).size).toBe(4);
   });
 
   it("follow an edit that opens or closes a block comment above", () => {

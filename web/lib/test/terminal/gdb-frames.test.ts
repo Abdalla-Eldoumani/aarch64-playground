@@ -11,6 +11,7 @@ import { makeHub } from "@/components/test/playground/helpers/emulator-hub";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
 import { formatWord64 } from "@/lib/emulator/format-hex";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
+import { Presses } from "@/lib/emulator/newest-press";
 import { createTerminalContext } from "@/lib/playground/terminal-context";
 import { dispatchCommand } from "@/lib/terminal/dispatch";
 
@@ -98,6 +99,7 @@ function stoppedAt(source: string, line: number | null, stdin?: string) {
     lineLabel: lineOf,
   });
   const ctx = createTerminalContext({
+    presses: new Presses(),
     machine: { current: hub },
     workspace: () => ({ main: source, extras: [] }),
     pinLayout: vi.fn(),
@@ -354,6 +356,7 @@ describe("gdb-lite bt and info frame with no frame", () => {
 
   it("ask for a program before anything is loaded", async () => {
     const ctx = createTerminalContext({
+      presses: new Presses(),
       machine: { current: makeHub() },
       workspace: () => ({ main: "", extras: [] }),
       pinLayout: vi.fn(),

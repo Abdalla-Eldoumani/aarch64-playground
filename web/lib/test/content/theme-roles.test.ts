@@ -35,17 +35,6 @@ describe("role colours stay distinct", () => {
     });
   }
 
-  // A digit is one thin letter, so it needs more than two fills side by side do.
-  // A string is nearly a label's colour: it has its quotes, and a label is bold.
-  it("a number and a string stand apart from plain ink and from each other in every theme", () => {
-    for (const { id } of THEMES) {
-      const { ink, "code-number": number, "code-string": string } = THEME_TOKENS[id];
-      expect(ciede2000(ink, number), `${id}: ink / number`).toBeGreaterThan(14.9);
-      expect(ciede2000(ink, string), `${id}: ink / string`).toBeGreaterThan(19);
-      expect(ciede2000(number, string), `${id}: number / string`).toBeGreaterThan(6);
-    }
-  });
-
   // A register map's key: small fills of 35%, told apart by nothing but colour
   // until the words beside them are read. The closest two of 2.11.0 were 8.8 apart.
   it("the fills of a register map's key stand apart in every theme", () => {

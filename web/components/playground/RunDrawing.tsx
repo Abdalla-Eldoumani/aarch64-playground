@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent, type Ref, type RefObject } from "react";
 import type { DrawnProgram } from "@/lib/playground/page-run";
 import type { DrawnRun } from "@/lib/run-drawing/positions";
 
@@ -40,22 +40,34 @@ function usePainted(paint: () => void): () => void {
   return again;
 }
 
-/** A press and a drag, each told by how far across the element it is. */
-export function acrossOf(onMove: (x: number) => void) {
+interface GripProps {
+  ref?: Ref<HTMLDivElement>;
+  className: string;
+  onPress?: () => void;
+  onMove: (x: number) => void;
+}
+
+/** Tells of a press, and of a drag that began with one, by how far across it they are. */
+export function Grip({ ref, className, onPress, onMove }: GripProps) {
   const tell = (event: PointerEvent<HTMLElement>) =>
     onMove(event.clientX - event.currentTarget.getBoundingClientRect().left);
-  return {
-    onPointerDown: (event: PointerEvent<HTMLElement>) => {
-      if (event.button !== 0) return;
-      // The editor keeps the focus, and no text is selected.
-      event.preventDefault();
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-      tell(event);
-    },
-    onPointerMove: (event: PointerEvent<HTMLElement>) => {
-      if (event.buttons & 1) tell(event);
-    },
-  };
+  return (
+    <div
+      ref={ref}
+      className={className}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        // The editor keeps the focus, and no text is selected.
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onPress?.();
+        tell(event);
+      }}
+      onPointerMove={(event) => {
+        if (event.buttons & 1 && event.currentTarget.hasPointerCapture(event.pointerId)) tell(event);
+      }}
+    />
+  );
 }
 
 /** The timeline's strip, as wide as the drawing under it. */
@@ -76,12 +88,10 @@ interface RunDrawingProps extends Picture {
   /** How far the program is scrolled down, and the way to hear that it moved. */
   topRef: RefObject<number | null>;
   scrolledRef: RefObject<() => void>;
-  wheelRef: RefObject<((event: WheelEvent) => void) | null>;
-  onGoTo: (step: number) => void;
 }
 
 /** The run drawn beside its program. Not painted again for a key that leaves it as it was. */
-export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving, width, height, page, topRef, scrolledRef, wheelRef, onGoTo }: RunDrawingProps) {
+export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving, width, height, page, topRef, scrolledRef }: RunDrawingProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // In a scroller the picture goes with the code by itself. It is as tall as three
   // sights of it, and painted further down once one of its ends comes near.
@@ -109,22 +119,5 @@ export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving,
       scrolledRef.current = () => {};
     };
   }, [scrolledRef, follow, again]);
-  // The editor is under the glass, not around it, so it is handed the wheel. Not
-  // by React, whose own wheel listeners cannot hold the page still.
-  const glass = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const element = glass.current;
-    const onWheel = (event: WheelEvent) => wheelRef.current?.(event);
-    element?.addEventListener("wheel", onWheel, { passive: false });
-    return () => element?.removeEventListener("wheel", onWheel);
-  }, [wheelRef]);
-  const goTo = (x: number) => {
-    if (lib && drawn) onGoTo(lib.doneAt(drawn, lib.placeOf(drawn, width, lib.newest(drawn, done)), x));
-  };
-  return (
-    <>
-      <canvas ref={canvas} aria-hidden="true" style={{ width, height: tall }} />
-      <div ref={glass} className="listing-glass" {...acrossOf(goTo)} />
-    </>
-  );
+  return <canvas ref={canvas} aria-hidden="true" style={{ width, height: tall }} />;
 });

@@ -245,8 +245,9 @@ describe("KIND_CLASS", () => {
   it("names a --syntax-* custom property for every kind but plain text", () => {
     expect(KIND_CLASS.text).toBe("");
     for (const kind of (Object.keys(KIND_CLASS) as TokenKind[]).filter((k) => k !== "text")) {
-      expect(KIND_CLASS[kind], kind).toMatch(/\btext-(ink|soft|print|code-number|code-string)\b/);
+      expect(KIND_CLASS[kind], kind).toMatch(/\btext-(ink|soft|print)\b/);
     }
+    for (const kind of ["number", "string", "register"] as const) expect(KIND_CLASS[kind], kind).toBe("text-ink");
     expect(KIND_CLASS.keyword).toContain("font-semibold");
     expect(KIND_CLASS.comment).toContain("font-pen");
     expect(KIND_CLASS.label).toBe("font-semibold text-print");

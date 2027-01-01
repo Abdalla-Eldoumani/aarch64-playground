@@ -3,8 +3,10 @@
 // to that line, and the shared highlighter's colors.
 
 import type { ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import type { SheetFrame } from "@/components/playground/Sheet";
 import { StaticCodeView } from "@/components/playground/StaticCodeView";
 
 const view = (value: string, currentLine: number | null, more: Partial<ComponentProps<typeof StaticCodeView>> = {}) => (
@@ -79,6 +81,14 @@ describe("StaticCodeView", () => {
     rerender(view(program, 3));
     expect(box.scrollTop).toBe(40);
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("is drawn by the server at the row its sheet opens at, also in a long program", () => {
+    const program = Array.from({ length: 900 }, (_, i) => `row ${i + 1}`).join("\n");
+    const sheet = { opensAt: 700, goal: null } as SheetFrame;
+    const html = renderToStaticMarkup(view(program, null, { sheet }));
+    expect(html).toContain("--foot:14000px");
+    for (const row of [600, 700, 710]) expect(html).toContain(`data-line="${row}"`);
   });
 
   it("colors a mnemonic through the shared highlighter", () => {

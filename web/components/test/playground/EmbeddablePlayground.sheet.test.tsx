@@ -1,6 +1,7 @@
 // The sheet on the shipped hub and the node build, with the editor stubbed: how
 // the page counts a run's steps, and what becomes of them while the student types.
 import "@/components/test/playground/helpers/no-motion";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -8,6 +9,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { normalizeMemoryMap } from "@/lib/emulator/memory-map";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
+import type { RunPicture } from "@/lib/content/run-pictures";
+import { mainRow } from "@/lib/playground/file-map";
+import { doneAt, placeOf, type DrawnRun } from "@/lib/run-drawing/positions";
+import { dispatchCommand, type DispatchContext } from "@/lib/terminal/dispatch";
+import type { SheetFrame } from "@/components/playground/Sheet";
 
 const nodeRequire = createRequire(import.meta.url);
 const wasm = nodeRequire(path.join(process.cwd(), "lib/wasm-node/aarch64_emulator.js")) as typeof import(
@@ -31,7 +37,27 @@ vi.mock("@/lib/emulator/emulator", async (importOriginal) => {
     loadMemoryMap: async () => normalizeMemoryMap(wasm.memoryMap()),
   };
 });
-const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[], loading: Promise.resolve(), tries: null as Promise<void> | null }));
+// What the machine says while `late` is a list waits there, in the order it was said.
+const answers = vi.hoisted(() => ({ late: null as { name: string; say: () => void }[] | null }));
+vi.mock("@/lib/emulator/backend", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/emulator/backend")>();
+  const tell = (name: string, say: () => void) => void (answers.late ? answers.late.push({ name, say }) : say());
+  const pickBackend = () =>
+    new Proxy(real.pickBackend(), {
+      get(backend, name: string) {
+        const its: unknown = Reflect.get(backend, name, backend);
+        if (typeof its !== "function") return its;
+        if (name === "onSnapshot") return (hear: (snap: unknown) => void) => backend.onSnapshot((snap) => tell(name, () => hear(snap)));
+        return (...args: unknown[]) => {
+          const answer: unknown = its.apply(backend, args);
+          if (!(answer instanceof Promise)) return answer;
+          return new Promise((done, fail) => void answer.then((value) => tell(name, () => done(value)), fail));
+        };
+      },
+    });
+  return { ...real, pickBackend };
+});
+const seen = vi.hoisted(() => ({ hub: null as unknown, editor: null as unknown, lines: [] as (number | null)[], loading: Promise.resolve(), tries: null as Promise<void> | null, terminal: null as unknown }));
 vi.mock("@/lib/emulator/use-emulator", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/emulator/use-emulator")>();
   const useEmulator = (start?: boolean) => {
@@ -58,6 +84,7 @@ interface EditorProps {
   assemblyErrors: { line: number }[];
   onChange: (value: string, typed?: boolean) => void;
   onCursorChange: (at: { line: number; col: number }) => void;
+  sheet: SheetFrame;
 }
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: EditorProps) => {
@@ -71,6 +98,14 @@ const editor = () => seen.editor as EditorProps;
 vi.mock("@/components/playground/lazy-full-chrome", async () => ({
   FullChromeSurface: (await import("@/components/playground/FullChromeSurface")).FullChromeSurface,
 }));
+vi.mock("@/components/playground/use-debug-panes", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/components/playground/use-debug-panes")>();
+  const useDebugPanes: typeof real.useDebugPanes = (params) => {
+    seen.terminal = params.buildTerminalContext;
+    return real.useDebugPanes(params);
+  };
+  return { ...real, useDebugPanes };
+});
 vi.mock("@/components/panels/RegisterPanel", () => ({ RegisterPanel: () => <div /> }));
 vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => <div /> }));
 vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => <div /> }));
@@ -137,6 +172,8 @@ main:   stp     x29, x30, [sp, -16]!
         ldp     x29, x30, [sp], 16
         ret
 `;
+/** TWO's run, as far as it says where its steps lie. */
+const drawnRunOf = () => ({ first: 0, count: STEPS, total: STEPS }) as DrawnRun;
 const lineOf = (text: string) => TWO.split("\n").findIndex((line) => line.includes(text)) + 1;
 
 let page: EmbeddablePlaygroundHandle;
@@ -159,12 +196,24 @@ beforeEach(() => {
   // A sheet as wide as a screen has: jsdom gives every box the width 0.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 24));
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  // jsdom has no pointer capture.
+  const held = new Set<Element>();
+  Object.assign(HTMLElement.prototype, {
+    setPointerCapture(this: Element) {
+      held.add(this);
+    },
+    hasPointerCapture(this: Element) {
+      return held.has(this);
+    },
+  });
 });
 afterEach(() => {
   vi.restoreAllMocks();
   cleanup();
   for (const emu of machines.splice(0)) emu.free();
   seen.tries = null;
+  seen.loading = Promise.resolve();
+  answers.late = null;
   window.localStorage.clear();
 });
 
@@ -179,6 +228,8 @@ describe("the steps of a run", () => {
     expect(hub().stepCount).toBeGreaterThan(6);
     expect(screen.getByLabelText("6 instructions executed")).toBeTruthy();
     expect(slider().getAttribute("aria-valuetext")).toMatch(/^step 6 of 18, line 11: /);
+    // The band is on the row of the line that runs next, which is the twelfth.
+    expect(document.querySelector<HTMLElement>(".listing-band")!.style.transform).toBe("translateY(calc(11 * var(--row)))");
 
     await press("back");
     await stands(5, STEPS);
@@ -212,18 +263,102 @@ describe("the steps of a run", () => {
   });
 });
 
+describe("a drag over the timeline", () => {
+  it("moves the run, and one that only comes past it does not", async () => {
+    await open(TWO, STEPS);
+    const grip = document.querySelector(".listing-grip")!;
+    const drag = { buttons: 1, clientX: 200 };
+    fireEvent.pointerMove(grip, drag);
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
+    await stands(0, STEPS);
+    fireEvent.pointerDown(grip, { button: 0, buttons: 1, clientX: 2 });
+    fireEvent.pointerMove(grip, drag);
+    await waitFor(() => expect(Number(slider().value)).toBeGreaterThan(4));
+  });
+});
+
+describe("a program that takes the terminal over", () => {
+  it("is code only, with no step that nobody knows", async () => {
+    await open(TWO, STEPS);
+    const snake = readFileSync(path.join(process.cwd(), "public/examples/cpsc355/snake.s"), "utf8");
+    type(snake);
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "replay step slider" })).toBeNull(), { timeout: 3000 });
+    expect(document.querySelector(".listing-tag")).toBeNull();
+    // Its first instruction, two rows under the label.
+    expect(editor().currentLine).toBe(mainRow(snake)! + 2);
+  });
+});
+
+describe("the row that is brought into view", () => {
+  const MAIN = lineOf("main:");
+
+  it("is the program's first line as the page opens, with what follows it, and typing asks for none", async () => {
+    await open(TWO, STEPS);
+    const { goal } = editor().sheet;
+    expect(goal).toEqual({ row: MAIN, foot: MAIN + 3 });
+    type(`\n${TWO}`);
+    await act(() => new Promise<void>((done) => setTimeout(done, 400)));
+    expect(hub().program?.source).toBe(`\n${TWO}`);
+    expect(editor().sheet.goal?.row ?? MAIN).toBe(MAIN);
+  });
+
+  it("is that line again after an Assemble", async () => {
+    await open(TWO, STEPS);
+    type(`\n${TWO}`);
+    await press("assemble");
+    await waitFor(() => expect(editor().sheet.goal).toEqual({ row: MAIN + 1, foot: MAIN + 4 }));
+    await press("step");
+    await stands(1, STEPS);
+    expect(editor().sheet.goal).toEqual({ row: MAIN + 2, foot: MAIN + 2 });
+  });
+
+  it("is the line that stops the build of a program that opens with a mistake", async () => {
+    const wrong = TWO.replace("mov     w1, w19", "mov     w1,");
+    render(<EmbeddablePlayground chrome="full" startSource={wrong} startFiles={[]} />);
+    await waitFor(() => expect(editor().assemblyErrors).toMatchObject([{ line: lineOf("mov     w1, w19") }]));
+    expect(editor().sheet.goal?.row).toBe(lineOf("mov     w1, w19"));
+  });
+
+  it("is the line with main before there is a build, in a frame too", async () => {
+    let load = () => {};
+    seen.loading = new Promise<void>((done) => (load = done));
+    const { container } = render(<EmbeddablePlayground chrome="embed" startSource={TWO} />);
+    expect(container.querySelector<HTMLElement>(".listing-page")!.style.getPropertyValue("--foot")).toBe(`${(MAIN + 3) * 20}px`);
+    load();
+    await act(() => new Promise<void>((done) => setTimeout(done, 50)));
+  });
+});
+
 describe("a change of the text", () => {
   it("is built by itself, and the run stands at the same step of it", async () => {
     await open(TWO, STEPS);
     act(() => void fireEvent.change(slider(), { target: { value: "6" } }));
     await waitFor(() => expect(hub().stdout).toBe("7 "));
+    const next = editor().currentLine;
+    expect(next).not.toBeNull();
     type(TWO.replace("w19, 7", "w19, 5"));
-    expect(isFaded()).toBe(true);
+    // Nobody knows yet that it does not build, so nothing of the run goes.
+    expect([isFaded(), editor().currentLine]).toEqual([false, next]);
     await stands(6, STEPS + 12);
     expect(hub().stdout).toBe("5 ");
     expect(isFaded()).toBe(false);
     // A build that came with the typing scrolls nothing.
     expect(editor().followCurrentLine).toBe(false);
+  });
+
+  it("takes the run along with the lines it moves, before it is built", async () => {
+    await open(TWO, STEPS);
+    act(() => void fireEvent.change(slider(), { target: { value: "6" } }));
+    await waitFor(() => expect(hub().stdout).toBe("7 "));
+    const next = editor().currentLine!;
+    const answer = holdTries();
+    type(`\n\n${TWO}`);
+    expect(editor().currentLine).toBe(next + 2);
+    type(`\n${TWO}`);
+    expect(editor().currentLine).toBe(next + 1);
+    await answer();
+    await stands(6, STEPS);
+    expect(editor().currentLine).toBe(next + 1);
   });
 
   it("leaves a finished run at its end", async () => {
@@ -272,6 +407,220 @@ describe("a press on Assemble", () => {
     await act(() => new Promise<void>((done) => setTimeout(done, 400)));
     await stands(STEPS + 6, STEPS + 6);
     expect(hub().stdout).toBe("6 7 8 ");
+  });
+});
+
+describe("a press before the answer to the one before it", () => {
+  // The program stands before its fifth line, with a breakpoint after each call.
+  const START = 3;
+  const next = (from: number, ...stops: number[]) => Math.min(...[6, 12, STEPS, ...stops].filter((step) => step > from));
+  let text = TWO;
+  let typed = 0;
+  /** What each press does, and the step it comes to from another. */
+  const PRESSES: Record<string, { press: () => unknown; to: (from: number) => number; goesOn?: true; isRun?: true }> = {
+    assemble: { press: () => page.assemble(), to: () => 0 },
+    "assemble and run": { press: () => page.assembleAndRun(), to: () => 6, isRun: true },
+    reset: { press: () => page.reset(), to: () => 0 },
+    jump: { press: () => fireEvent.change(slider(), { target: { value: "9" } }), to: () => 9 },
+    step: { press: () => page.step(), to: (from) => from + 1, goesOn: true },
+    back: { press: () => page.stepBack(), to: (from) => Math.max(0, from - 1), goesOn: true },
+    run: { press: () => page.run(), to: (from) => next(from), goesOn: true, isRun: true },
+    "step over": { press: () => page.runUntil("over"), to: (from) => from + 1, goesOn: true, isRun: true },
+    "step out": { press: () => page.runUntil("out"), to: (from) => next(from), goesOn: true, isRun: true },
+    "run to cursor": { press: () => page.runUntil("cursor"), to: (from) => next(from, 5, 11), goesOn: true, isRun: true },
+    typing: { press: () => editor().onChange((text = `${TWO}// ${typed++}\n`), true), to: (from) => from },
+  };
+  const TOLD = ["tryBuild", "assemble", "record", "seek", "runUntilBreak", "reset"];
+
+  const pause = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+  const now = () => `${screen.queryByRole<HTMLInputElement>("slider", { name: "replay step slider" })?.value} "${hub().stdout}"`;
+  const at = (step: number) => `${step} "${step > 5 ? "7 " : ""}${step > 11 ? "8 " : ""}"`;
+  /** Lets the machine's answers come, and waits until nothing changes any more. */
+  const settled = async () => {
+    const late = answers.late ?? [];
+    answers.late = null;
+    await act(async () => late.forEach(({ say }) => say()));
+    let was = "";
+    for (let same = 0, looks = 0; same < 3 && looks < 400; looks++) {
+      await pause(5);
+      const is = now();
+      const isBuilt = hub().program?.forTool || hub().program?.workspace.main === text;
+      same = is === was && isBuilt && !hub().isRunning ? same + 1 : 0;
+      was = is;
+    }
+  };
+  /** Lets the next answer come that says something of the program. False where none is on its way. */
+  const hear = async () => {
+    for (let looks = 0; looks < 30; looks++) {
+      const late = answers.late!;
+      const upTo = late.findIndex(({ name }) => TOLD.includes(name));
+      if (upTo >= 0) {
+        await act(async () => late.splice(0, upTo + 1).forEach(({ say }) => say()));
+        return true;
+      }
+      await pause(10);
+    }
+    return false;
+  };
+  const press = (name: string) => act(async () => void PRESSES[name].press());
+  const begin = async () => {
+    act(() => void fireEvent.change(slider(), { target: { value: String(START) } }));
+    await settled();
+    answers.late = [];
+  };
+  const openStopped = async () => {
+    text = TWO;
+    await open(TWO, STEPS);
+    act(() => hub().toggleBreakpoint(lineOf("add ")));
+    act(() => editor().onCursorChange({ line: lineOf("bl "), col: 1 }));
+  };
+
+  it("counts a step from where the run before it came to, where both waited in the line", async () => {
+    await openStopped();
+    await begin();
+    for (const name of ["step", "run", "step"]) await press(name);
+    await settled();
+    // The run may still be on when the step's turn comes, which refuses it.
+    expect([at(6), at(7)]).toContain(now());
+  });
+
+  it.each(Object.keys(PRESSES))("%s: the newest press wins, or goes on from where that one goes", async (first) => {
+    await openStopped();
+    await begin();
+    await press(first);
+    let most = 0;
+    while (await hear()) most++;
+    expect(most).toBeGreaterThan(0);
+    await settled();
+    const wrong: string[] = [];
+    for (const [second, { to, goesOn }] of Object.entries(PRESSES)) {
+      // Before any answer, and while the last one is on its way.
+      for (const heard of new Set([0, most - 1])) {
+        await begin();
+        await press(first);
+        for (let n = 0; n < heard; n++) await hear();
+        await press(second);
+        await settled();
+        const there = PRESSES[first].to(START);
+        // A run that is on refuses what would go on from it.
+        const right = PRESSES[first].isRun && goesOn ? [at(there), at(to(there))] : [at(to(there))];
+        if (!right.includes(now())) wrong.push(`${second} after ${heard} answers: ${now()}, not ${right.join(" or ")}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 120_000);
+
+  it.each(["step", "back"])("refuses %s while a run is on", async (name) => {
+    await openStopped();
+    await begin();
+    await press("run");
+    await waitFor(() => expect(hub().isRunning).toBe(true));
+    await press(name);
+    await pause(100);
+    expect(hub().isRunning).toBe(true);
+    await settled();
+    expect(now()).toBe(at(6));
+  });
+
+  it("leaves the machine to the page where the terminal's gcc ends after it", async () => {
+    await openStopped();
+    const context = (seen.terminal as () => DispatchContext)();
+    await act(async () => void (await dispatchCommand("m4 main.asm > prog.s", context)));
+    const wrong: string[] = [];
+    for (const [name, { to }] of Object.entries(PRESSES)) {
+      if (hub().program?.forTool) await press("assemble");
+      await settled();
+      await begin();
+      context.built.clear();
+      let gcc: Promise<unknown> = Promise.resolve();
+      await act(async () => void (gcc = dispatchCommand("gcc prog.s -o prog", context)));
+      await press(name);
+      await settled();
+      await act(async () => void (await gcc));
+      await settled();
+      if (now() !== at(to(START)) || hub().program?.forTool) wrong.push(`${name}: ${now()}, not ${at(to(START))}`);
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+});
+
+describe("a program that is not ready yet", () => {
+  const PICTURE = { drawing: "<svg/>", timeline: "<svg/>", values: [], steps: STEPS, end: { registers: [] }, lastCall: null } as unknown as RunPicture;
+  const copy = () => document.querySelector(".listing-code")!;
+  const tick = () => act(() => new Promise<void>((done) => setTimeout(done, 5)));
+  /** A frame as the server sent it, with the machine on its way for as long as the returned function is not called. */
+  const openAtRest = () => {
+    let load = () => {};
+    seen.loading = new Promise<void>((done) => (load = done));
+    render(<EmbeddablePlayground chrome="embed" startSource={TWO} picture={PICTURE} />);
+    return load;
+  };
+
+  // The timeline is 400 wide in here, and its steps lie where the drawing has them.
+  it.each([
+    ["timeline", ".listing-grip"],
+    ["drawing", ".listing-glass"],
+  ])("goes to the step that was pressed on its %s", async (_, where) => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(400);
+    const load = openAtRest();
+    const on = document.querySelector(where)!;
+    fireEvent.pointerDown(on, { button: 0, buttons: 1, clientX: 20 });
+    await tick();
+    expect(document.querySelector(where)).toBe(on);
+    fireEvent.pointerMove(on, { buttons: 1, clientX: 200 });
+    fireEvent.pointerUp(on, { button: 0, clientX: 200 });
+    load();
+    await waitFor(() => expect(slider().max).toBe(String(STEPS)), { timeout: 3000 });
+    const asked = doneAt(drawnRunOf(), placeOf(drawnRunOf(), 400, STEPS - 1), 200);
+    expect(asked).toBeGreaterThan(4);
+    expect(asked).toBeLessThan(STEPS - 2);
+    await stands(asked, STEPS);
+  });
+
+  it("has the breakpoint that was set first, and stops at it", async () => {
+    const load = openAtRest();
+    const add = lineOf("add ");
+    fireEvent.click(screen.getByRole("button", { name: /^breakpoints, none set/ }), { detail: 1, clientY: add * 20 - 10 });
+    await tick();
+    expect(screen.getByRole("button", { name: new RegExp(`^breakpoints on line ${add}:`) })).toBeTruthy();
+    load();
+    await stands(STEPS, STEPS);
+    await press("run");
+    await stands(6, STEPS);
+  });
+
+  it("has Monaco take the copy's place after the press that is under way, with what was typed on it", async () => {
+    await open(TWO, STEPS);
+    const keys = [{ key: "a" }, { key: "B", shiftKey: true }, { key: "Enter" }, { key: "ArrowLeft", shiftKey: true }, { key: "Backspace" }, { key: "a", ctrlKey: true }];
+    // An arrow alone scrolls, before there is a caret that it could move.
+    expect(fireEvent.keyDown(copy(), { key: "ArrowDown" })).toBe(true);
+    fireEvent.pointerDown(copy(), { button: 0, clientX: 90, clientY: 30 });
+    // A place pressed on the sheet is one of Monaco's only once nothing lies over it.
+    let left: unknown = null;
+    const goOn = vi.fn((handed: unknown) => {
+      expect(document.querySelector("[data-gutter-line]")).toBeNull();
+      left = handed;
+    });
+    act(() => editor().sheet.takeOver(goOn));
+    await tick();
+    expect(goOn).not.toHaveBeenCalled();
+    for (const key of keys) expect(fireEvent.keyDown(copy(), key)).toBe(false);
+    expect(fireEvent.keyDown(copy(), { key: "F5" })).toBe(true);
+    fireEvent.paste(copy(), { clipboardData: { getData: () => "nop" } });
+    fireEvent.pointerUp(window);
+    await waitFor(() => expect(goOn).toHaveBeenCalledTimes(1));
+    expect(left).toMatchObject({
+      press: { x: 90, y: 30 },
+      typed: [
+        { id: "type", payload: { text: "a" } },
+        { id: "type", payload: { text: "B" } },
+        { id: "type", payload: { text: "\n" } },
+        { id: "cursorLeftSelect" },
+        { id: "deleteLeft" },
+        { id: "editor.action.selectAll" },
+        { id: "paste", payload: { text: "nop" } },
+      ],
+    });
   });
 });
 
@@ -363,11 +712,26 @@ describe("a text that does not build", () => {
     expect(editor().assemblyErrors).toMatchObject([{ line: AT }]);
   });
 
+  it("says so two seconds after the last key, and no sooner, with the caret still there", async () => {
+    await open(TWO, STEPS);
+    act(() => editor().onCursorChange({ line: AT, col: 20 }));
+    type(WRONG);
+    await waitFor(() => expect(isFaded()).toBe(true));
+    await act(() => new Promise<void>((done) => setTimeout(done, 1000)));
+    expect(editor().assemblyErrors).toEqual([]);
+    await waitFor(() => expect(editor().assemblyErrors).toMatchObject([{ line: AT }]), { timeout: 2000 });
+  });
+
   it("names no line that has other words by now as the one that runs next", async () => {
     await open(TWO, STEPS);
     expect(editor().currentLine).toBe(lineOf("main:"));
+    type(`\n${TWO}`);
     type(`\n${TWO.replace("main:   stp ", "main:   stpp ")}`);
-    expect(editor().currentLine).toBeNull();
+    await waitFor(() => expect(editor().currentLine).toBeNull());
+    // The other lines do, and the run stands beside them.
+    type(`\n${TWO.replace("mov     w1, w19", "mov     w1,")}`);
+    await waitFor(() => expect(editor().currentLine).toBe(lineOf("main:") + 1));
+    expect(isFaded()).toBe(true);
     expect(page.getFiles()).toEqual([]);
   });
 });

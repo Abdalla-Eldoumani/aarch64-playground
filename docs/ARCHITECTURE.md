@@ -364,11 +364,13 @@ being made, it is made again with that.
 
 Each answer belongs to the ask it was made for. The newest seek and the newest
 recording count, and an older one says so ("newer"), as one does whose run an
-assemble, a reset or a named save replaced ("changed"). What the student does
-while a seek is on its way waits for the landing
-(`web/lib/emulator/seek-turns.ts`). A newer seek drops the steps and runs asked
-since the last input, file or save in that line and keeps the rest; Pause drops
-every step and run; another program drops everything.
+assemble, a reset or a named save replaced ("changed"). The newest press wins
+(`web/lib/emulator/newest-press.ts`). One that says where the program is to
+stand, a jump or an assemble, begins at once, and what an older one still waits
+for changes nothing any more when it comes. One that goes on from where the
+program stands, a step or a run, waits in a line for the one before it. Input, a
+file or a save keeps its place in that line whatever else is dropped; Pause drops
+the steps and runs in it; another program drops everything.
 
 Without a worker the page loads `run-recorder.ts` in a file of its own, on every
 page with the emulator, and both requests run on the page's thread in turns of

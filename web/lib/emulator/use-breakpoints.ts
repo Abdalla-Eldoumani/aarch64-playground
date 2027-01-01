@@ -119,13 +119,12 @@ export function useBreakpoints({
   const toggleBreakpoint = useCallback(
     (line: number, isAhead = false) => {
       const backend = backendRef.current;
-      if (!backend) return true;
       const next = new Set(linesRef.current);
       const addr = resolveBreakpointAddr(line);
-      if (addr === null) {
+      if (!backend || addr === null) {
         // With a program loaded, a line that resolves nowhere cannot stop
         // anything, and gdb refuses it too ("No line 99 in the current file").
-        // Before one is, in a file the terminal's program does not have, or
+        // Before one is, or the machine itself, in a file the terminal's program does not have, or
         // in a text typed since, nothing resolves yet: the dot is the
         // student's intent, and the assemble's re-key arms or drops it.
         if (!next.delete(line)) {

@@ -1,22 +1,27 @@
 // The sheet a program stands on: its run drawn beside it, the timeline over that, and the machine code of each line.
-import { ADD2, lineOf } from "../programs.mjs";
-import { has, holds, is } from "../say.mjs";
+import { ADD2, LOOP, TYPO, lineOf } from "../programs.mjs";
+import { has, holds, is, until } from "../say.mjs";
 
 /** 24 steps of the page's count, and more of the machine's: printf is several of those. */
 const TOTAL = 24;
-/** Counts to 20,000 in w19, three steps a turn. */
-const LONG = `        .text
+/** Counts in w19, three steps a turn. */
+const counts = (turns) => `        .text
         .balign 4
         .global main
 main:   mov     w19, 0
-        mov     w20, 20000
+        ldr     w20, =${turns}
 top:    add     w19, w19, 1
         cmp     w19, w20
         b.lt    top
         mov     w0, 0
         ret
 `;
+const LONG = counts(20000);
 const LONG_TOTAL = 2 + 3 * 20000 + 2;
+/** The lines LOOP runs, one after the other. Each but the last one writes or compares something. */
+const LOOP_RUNS = [4, ...Array.from({ length: 5 }, () => [5, 6, 7]).flat(), 8, 9];
+/** So many lines that are only notes, to stand before or after a program. */
+const notes = (count, words = "a line to scroll past") => Array.from({ length: count }, (_, n) => `// ${n + 1}: ${words}\n`).join("");
 /** What a page may ask for only once its program is used. */
 const HEAVY = /\.wasm$|monaco|editor\.worker/;
 
@@ -31,6 +36,215 @@ export default (check) => {
     await is(() => where.markedLine(page), lineOf(ADD2, "mov     w0, 0"), "the line after the call");
     await is(() => where.atStep(page), `step ${TOTAL - 3} of ${TOTAL}, line ${lineOf(ADD2, "bl      printf")}: prints "add2(5) = 7"`, "the timeline's words");
     await is(() => where.output(page), "add2(5) = 7\n", "what it printed");
+  });
+
+  check("beside the code each step has its mark on the line that ran, the newest one its value, and the band is on the line that runs next", { open: { source: LOOP } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    for (const step of [0, 1, 5, 12, 17]) {
+      await where.history(page, step);
+      // Read off the screen: the marks from left to right are the lines in the order they ran.
+      await is(() => where.seenOfRun(page), { marks: LOOP_RUNS.slice(0, step), ringed: LOOP_RUNS.slice(0, step).slice(-1), band: [LOOP_RUNS[step]] }, `the picture after ${step} steps`);
+    }
+  });
+
+  check("while a run is drawn the band stands on whole rows, and its ink is on no other", { open: { source: ADD2 } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await page.evaluate(() => {
+      const places = (window.__places = []);
+      const apart = (window.__apart = []);
+      const look = () => {
+        const band = document.querySelector(".listing-band");
+        const top = band?.getBoundingClientRect().top;
+        if (band) places.push(top - band.parentElement.getBoundingClientRect().top);
+        for (const words of document.querySelectorAll(".current-line-words"))
+          if (band && Math.abs(words.getBoundingClientRect().top - top) > 9) apart.push(words.textContent);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await where.press(page, "run");
+    await has(() => where.atStep(page), `step ${TOTAL} of ${TOTAL}, line`, "the end");
+    const places = await page.evaluate(() => window.__places);
+    await holds(async () => new Set(places).size > 4, "it went along with the pen");
+    await is(async () => places.filter((place) => Math.abs(place / 20 - Math.round(place / 20)) > 0.05), [], "the places between two rows");
+    await is(() => page.evaluate(() => window.__apart), [], "the words in the band's ink that are not on it");
+  });
+
+  check("a run pressed while a jump is on its way goes to the end, and a step counts from where the jump goes", { open: { source: counts(300000) } }, async ({ page, where }) => {
+    const words = (step) => `step ${step.toLocaleString("en")} of 900,004`;
+    await has(() => where.atStep(page), words(0), "the timeline");
+    for (const [key, step] of [["F5", 900004], ["F10", 880001]]) {
+      await where.history(page, 880000);
+      await page.waitForTimeout(100);
+      await page.keyboard.press(key);
+      // A jump that came after all would do so within this time.
+      await page.waitForTimeout(1500);
+      await has(() => where.atStep(page), words(step), `after ${key}`);
+      await where.history(page, 0);
+      await has(() => where.atStep(page), words(0), "back at the start");
+    }
+  });
+
+  check("what is typed on the page before the editor is there goes into the code", { open: { source: ADD2 } }, async ({ page, where }) => {
+    await where.pressCopy(page, ADD2, lineOf(ADD2, "mov     w0, 5"), "end");
+    await page.mouse.up();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("6 // six", { delay: 30 });
+    await has(() => where.source(page), "mov     w0, 6 // six\n        bl      add2", "the code");
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.press(page, "run");
+    await is(() => where.output(page), "add2(5) = 8\n", "what the changed program prints");
+  });
+
+  check("a breakpoint pressed before the editor is there, and let go after, is set", { open: { source: ADD2 } }, async ({ page, where }) => {
+    const line = lineOf(ADD2, "add     w0, w9, 2");
+    await where.pressCopy(page, ADD2, line, "hole");
+    await page.waitForTimeout(4000);
+    await page.mouse.up();
+    await is(() => where.breakpoints(page), [line], "the breakpoint");
+    await where.press(page, "run");
+    await is(() => where.markedLine(page), line, "where the run stops");
+  });
+
+  check("a game has the sheet for its code alone", { open: "/playground?example=flappy&run=terminal" }, async ({ page, where }) => {
+    await where.press(page, "run");
+    await until(() => where.shellText(page), (text) => text.length > 200, "the terminal", "a drawn screen");
+    await is(() => where.isRunDrawn(page), false, "whether a run is drawn beside a game");
+    await where.press(page, "pause");
+    await holds(async () => (await where.markedLine(page)) !== null, "the line it is paused at");
+    await is(() => where.isRunDrawn(page), false, "the same, as it is paused");
+  });
+
+  check("the first press on a program at rest does what it says", {}, async ({ page, site, where }) => {
+    for (const path of ["/", "/learn/pretest-loop"]) {
+      await page.goto(`${site}${path}`);
+      let box = await where.frame(page);
+      const line = await where.pressHole(box);
+      await is(() => where.frameBreakpoints(box), [line], `the breakpoint on ${path}`);
+      await page.goto(`${site}${path}`);
+      box = await where.frame(page);
+      const total = Number(/\d+/.exec(await where.drawnAtRest(box))[0]);
+      await where.pressRun(box, "timeline", 0.5);
+      // The ends of the timeline stand for the run's.
+      await until(async () => Number(/^step (\d+)/.exec(await where.atStep(box))[1]), (step) => step > total * 0.3 && step < total * 0.8, `the step on ${path}`, `one near the middle of ${total}`);
+    }
+  });
+
+  check("a wheel over the home page's program scrolls the page until the program is used", {}, async ({ page, site, where }) => {
+    await page.goto(site);
+    const box = await where.frame(page);
+    const top = await page.evaluate(() => scrollY);
+    for (const part of [".listing-gutter", ".listing-glass"]) {
+      const before = await page.evaluate(() => scrollY);
+      const { x, width } = await box.locator(part).boundingBox();
+      const sheet = await box.locator(".listing-body").boundingBox();
+      await page.mouse.move(x + width / 2, sheet.y + 150);
+      await page.mouse.wheel(0, 60);
+      await holds(async () => (await page.evaluate(() => scrollY)) > before, `the page moved by a wheel over ${part}`);
+    }
+    await holds(async () => (await page.evaluate(() => scrollY)) >= top + 100, "by both turns");
+  });
+
+  check("the page opens with the line that runs first in sight, and typing does not scroll it", { at: ["wide", "tablet", "phone"], open: { source: `${notes(90)}${ADD2}` } }, async ({ page, where }) => {
+    const first = 90 + lineOf(ADD2, "main:");
+    const isInSight = async () => (await where.rowsInSight(page)).some(({ line }) => line === first);
+    await holds(isInSight, "main's first line, as the page opens");
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await holds(isInSight, "the same, once the program is built");
+    await where.caretOn(page, 1);
+    await where.press(page, "assemble");
+    await holds(isInSight, "the same, after Assemble");
+    await where.caretOn(page, 1);
+    await page.keyboard.type(" more", { delay: 40 });
+    await page.waitForTimeout(900);
+    await is(async () => (await where.rowsInSight(page))[0].line, 1, "the first line in sight, after typing there");
+  });
+
+  check("a program that opens with a mistake has it marked and in sight", { open: { source: `${notes(90)}${TYPO}` } }, async ({ page, where }) => {
+    await is(() => where.badLines(page), [90 + lineOf(TYPO, "prinf")], "the line that is marked");
+  });
+
+  check("a window made lower keeps the next line in sight", { at: ["wide", "phone"], open: { source: ADD2 } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.history(page, TOTAL - 2);
+    const next = lineOf(ADD2, "ldp     fp, lr, [sp], 16");
+    await is(() => where.markedLine(page), next, "the line that runs next");
+    const { width, height } = page.viewportSize();
+    await page.setViewportSize({ width, height: Math.round(height * 0.6) });
+    await holds(async () => (await where.rowsInSight(page)).some(({ line }) => line === next), "the same line, in the lower window");
+  });
+
+  check("a narrower window keeps each line's newest value beside it, and the step", { open: { source: `${notes(40)}${LOOP}${notes(60)}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await where.history(page, 17);
+    await where.wheelOverRun(page, 300);
+    await page.setViewportSize({ width: 900, height: 900 });
+    // In w19, or compared with it: the last turn's.
+    await until(() => where.latestValues(page), (values) => values.length === 5, "the values", "one for each line that ran");
+    await is(async () => (await where.latestValues(page)).map(([line]) => line), [4, 5, 6, 7, 8].map((line) => 40 + line), "the lines they stand beside");
+    await has(() => where.atStep(page), "step 17 of 18", "the step");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await has(() => where.atStep(page), "step 17 of 18", "the step, wide again");
+    await where.dragSplit(page, -160);
+    await has(() => where.atStep(page), "step 17 of 18", "the step, after a quick drag of the pane's edge over the drawing");
+  });
+
+  check("a long line fades out before the drawing, on the last row too", { open: { source: `${ADD2}${notes(60, "a note that is so long that it goes on under the drawing beside it, and on, and on, and on, and on, and on, and on, and on")}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.wheelOverRun(page, 1000);
+    const rows = async () => (await where.rowsInSight(page)).map(({ line }) => line);
+    await until(rows, (lines) => lines[0] > 46, "the lines in sight", "only notes");
+    const { from, to } = await where.codeColumn(page);
+    const lines = await rows();
+    for (const line of [lines[0], lines.at(-1)]) {
+      const whole = await where.strongest(page, line, from, from + 100);
+      await until(() => where.strongest(page, line, to - 6, to), (end) => end < whole / 2, `line ${line}'s letters at the edge`, `less than half of ${whole}`);
+    }
+  });
+
+  check("a long line and a long program scroll with the mouse alone, and no scrollbar lies over the code", { open: { source: `${notes(200)}${ADD2}// ${"wide ".repeat(60)}end of the wide line\n` } }, async ({ page, where }) => {
+    await where.caretOn(page, 1);
+    await is(async () => (await where.rowsInSight(page))[0].line, 1, "the first line in sight");
+    await page.keyboard.type(" ");
+    await is(() => where.barsOverCode(page), [], "the scrollbars over the code, while someone types");
+    await holds(() => where.pullBar(page, "down", 1), "there is a bar for the program");
+    await has(() => where.source(page), "wide wide", "its last line");
+    await is(() => where.barsOverCode(page), [], "the scrollbars over the code, as the sheet moves");
+    await holds(() => where.pullBar(page, "across", 1), "there is a bar for the long line");
+    const { from, to } = await where.codeColumn(page);
+    const end = page.locator(".monaco-editor .view-line", { hasText: "end of the wide line" }).locator("span span").last();
+    await until(() => end.boundingBox(), ({ x, width }) => x + width > from && x + width <= to, "where the long line ends", "inside the code's column");
+    await is(() => where.barsOverCode(page), [], "the scrollbars over the code, at the end of both");
+  });
+
+  check("a long program's numbers stand clear of their holes and of the wedge", { at: ["wide", "phone"], open: { source: `${notes(1200)}${ADD2}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await is(() => where.markedLine(page), 1200 + lineOf(ADD2, "main:"), "the line that runs next");
+    await holds(async () => (await where.roomBesideNumber(page)) >= 1, "its number stands clear");
+  });
+
+  check("every file of a program has its tab in sight", { at: ["wide"], open: { source: ADD2 } }, async ({ page, where }) => {
+    await where.loadExample(page, "data structures visualizer");
+    await until(() => where.files(page), (names) => names.length === 18, "the files", "18 of them");
+    await is(async () => (await where.tabsInSight(page)).sort(), (await where.files(page)).sort(), "the tabs in sight");
+  });
+
+  check("a phone keeps the open file's tab in sight", { at: ["phone"], open: { source: ADD2 } }, async ({ page, where }) => {
+    await where.loadExample(page, "data structures visualizer");
+    await until(() => where.files(page), (names) => names.length === 18, "the files", "18 of them");
+    const last = (await where.files(page)).at(-1);
+    await where.openFile(page, last);
+    await holds(async () => (await where.tabsInSight(page)).includes(last), "the last file's tab, once it is open");
+  });
+
+  check("on a phone a line of code ends before the value beside it", { at: ["phone"], open: { source: LOOP.replace("add     w19, w19, 1", "add     w19, w19, 1                  // one more for the whole turn") } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await where.history(page, 17);
+    await until(() => where.latestValues(page), (values) => values.some(([line]) => line === 5), "the values", "one beside line 5");
+    const { from } = await where.codeColumn(page);
+    const { x } = await page.locator(".listing-values > span").nth(1).boundingBox();
+    const whole = await where.strongest(page, 5, from, from + 100);
+    await until(() => where.strongest(page, 5, x - 5, x), (end) => end < whole / 2, "the letters next to the value", `less than half of ${whole}`);
   });
 
   check("the timeline goes to any step with the keyboard, and back to the start", { open: { source: ADD2 } }, async ({ page, where }) => {
@@ -104,7 +318,7 @@ export default (check) => {
     }
   });
 
-  check("reset goes back to the program's first line and shows it", { open: { source: `${"// a line to scroll past\n".repeat(60)}${LONG}${"// and one below\n".repeat(60)}` } }, async ({ page, where }) => {
+  check("reset goes back to the program's first line and shows it", { open: { source: `${notes(60)}${LONG}${notes(60)}` } }, async ({ page, where }) => {
     await has(() => where.atStep(page), "step 0 of", "the timeline");
     await where.press(page, "step");
     await where.caretOn(page, 1);

@@ -9,6 +9,8 @@ import { wordLint } from "@/lib/emulator/frame-check";
 import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
+import { ROW, useGoal } from "@/components/playground/PlainListing";
+import { ScrollBar, showScrolled } from "@/components/playground/ScrollBar";
 import type { SheetFrame } from "@/components/playground/Sheet";
 import { TouchEditor } from "@/components/playground/TouchEditor";
 import { useTouchText } from "@/lib/hooks/use-touch-text";
@@ -71,6 +73,8 @@ const HOLE = 20;
 const FONT_SIZE = 14;
 /** How much of its end a line fades over. */
 const FADE = 30;
+/** How wide the scrollbar is. */
+const BAR = 10;
 const EDGE: Pick<SheetFrame, "left" | "right"> = { left: 60, right: 0 };
 
 function prefersReducedMotion(): boolean {
@@ -98,8 +102,9 @@ export function Editor({
   onRunShortcut,
   sheet,
 }: EditorProps) {
-  const { left, right } = sheet ?? EDGE;
-  const goal = sheet ? sheet.goal : currentLine;
+  const { left } = sheet ?? EDGE;
+  const right = Math.max(BAR, (sheet ?? EDGE).right);
+  const goal = useGoal(sheet, currentLine, followCurrentLine);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
   // Before each path: the editor's own memory of a path (its caret, its scroll)
@@ -265,6 +270,7 @@ export function Editor({
     [onChange, toast],
   );
 
+  const inkedRef = useRef<number | null>(null);
   const updateDecorations = useCallback(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
@@ -322,6 +328,10 @@ export function Editor({
       decorationsRef.current,
       decorations
     );
+    // In this frame: the sheet's marker stands on its row by now, and the line
+    // it left would be written in the marker's ink on the paper.
+    if (sheetRef.current && inkedRef.current !== currentLine) editor.render();
+    inkedRef.current = currentLine;
   }, [currentLine, currentLineInCall, breakpoints, assemblyErrors]);
   const updateDecorationsRef = useRef(updateDecorations);
   useEffect(() => {
@@ -391,9 +401,15 @@ export function Editor({
   // by the nearest scroll, as the phone fallback does, so stepping through
   // visible code never scrolls. The cursor stays where the student left it.
   useEffect(() => {
-    if (goal == null || !followCurrentLine) return;
-    reveal(goal, "revealLine");
-  }, [goal, followCurrentLine, reveal]);
+    const editor = editorRef.current;
+    if (!editor || !goal) return;
+    const top = editor.getTopForLineNumber(goal.row) - editor.getScrollTop();
+    if (top < 0 || top + ROW > editor.getLayoutInfo().height) reveal(goal.foot, "revealLine");
+    reveal(goal.row, "revealLine");
+  }, [goal, reveal]);
+
+  const downRef = useRef<HTMLDivElement>(null);
+  const acrossRef = useRef<HTMLDivElement>(null);
 
   const handleMount: OnMount = useCallback(
     (editor, monaco) => {
@@ -412,7 +428,7 @@ export function Editor({
       const clearCaret = () => {
         const at = editor.hasTextFocus() ? editor.getPosition() : null;
         const top = at ? editor.getTopForLineNumber(at.lineNumber) - editor.getScrollTop() : -HOLE;
-        if (text) text.style.maskPosition = `0 0, 100% 0, 0 100%, 0 ${top}px`;
+        if (text) text.style.maskPosition = `0 0, 0 ${top}px`;
       };
       // The code is moved sideways no longer than the caret needs it: it has a
       // part of the sheet, and its labels would be out of sight. A press leaves
@@ -433,7 +449,15 @@ export function Editor({
       });
       editor.onDidFocusEditorText(clearCaret);
       editor.onDidBlurEditorText(clearCaret);
+      const showBars = () => {
+        const { height, contentWidth } = editor.getLayoutInfo();
+        showScrolled(downRef.current, editor.getScrollTop(), height, editor.getScrollHeight());
+        showScrolled(acrossRef.current, editor.getScrollLeft(), contentWidth, editor.getScrollWidth());
+      };
+      showBars();
+      editor.onDidLayoutChange(showBars);
       editor.onDidScrollChange((e) => {
+        showBars();
         if (!e.scrollTopChanged) return;
         sheetRef.current?.onScroll(e.scrollTop);
         clearCaret();
@@ -523,18 +547,21 @@ export function Editor({
       applySemicolonsRef.current();
 
       // The plain copy of the text has stood here until now. What the reader did
-      // with it goes on in the editor: the scroll, the focus, the place they pressed.
-      if (sheetRef.current) {
-        const { topRef, takeOver } = sheetRef.current;
-        editor.setScrollTop(topRef.current ?? 0);
-        const { hadFocus, press } = takeOver();
-        if (hadFocus) {
-          editor.render(true);
-          const at = press && editor.getTargetAtClientPoint(press.x, press.y)?.position;
-          if (at) editor.setPosition(at);
-          editor.focus();
-        }
-      }
+      // with it goes on in the editor: the scroll, the focus, the place they pressed,
+      // and what they typed there.
+      sheetRef.current?.takeOver(({ hadFocus, press, typed }) => {
+        const lines = editor.getModel()?.getLineCount();
+        if (!lines) return;
+        editor.setScrollTop(sheetRef.current?.topRef.current ?? 0);
+        if (!hadFocus && typed.length === 0) return;
+        if (press && typed.length > 0) editor.revealLine(Math.min(lines, Math.ceil(press.y / ROW)), monaco.editor.ScrollType.Immediate);
+        editor.render(true);
+        const { left, top } = editor.getDomNode()!.getBoundingClientRect();
+        const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop())?.position;
+        if (at) editor.setPosition(at);
+        if (hadFocus) editor.focus();
+        for (const { id, payload } of typed) editor.trigger("keyboard", id, payload);
+      });
       applyFocusRequest();
     },
     [applyLint, applyFocusRequest, mount]
@@ -565,7 +592,11 @@ export function Editor({
       // A long line scrolls under the drawing, and its end comes out from there.
       scrollBeyondLastColumn: Math.ceil((right + FADE) / digit),
       revealHorizontalRightPadding: right + FADE,
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+      // The bars are ours (ScrollBar.tsx). Monaco's keeps its width, for the marks
+      // that stand there, and lies under ours unseen.
+      scrollbar: { horizontal: "hidden", verticalScrollbarSize: BAR },
+      overviewRulerBorder: false,
+      hideCursorInOverviewRuler: true,
       scrollBeyondLastLine: false,
       // In Firefox and Safari, Monaco takes no press on the pixel right under the last line.
       padding: { bottom: 1 },
@@ -648,6 +679,14 @@ export function Editor({
     [handleChange, onDropFile, toast],
   );
 
+  const scrollTo = (at: number, way: "down" | "across") => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const { height, contentWidth } = editor.getLayoutInfo();
+    if (way === "down") editor.setScrollTop(at * (editor.getScrollHeight() - height));
+    else editor.setScrollLeft(at * (editor.getScrollWidth() - contentWidth));
+  };
+
   if (fallback) {
     return (
       <TouchEditor
@@ -669,7 +708,7 @@ export function Editor({
 
   return (
     <div
-      className="h-full"
+      className="flex h-full flex-col"
       style={{ "--right": `${right}px` } as CSSProperties}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
@@ -682,11 +721,10 @@ export function Editor({
         .listing .monaco-editor .editor-scrollable {
           mask:
             linear-gradient(90deg, black calc(100% - var(--right) - ${FADE}px), transparent calc(100% - var(--right))) no-repeat,
-            linear-gradient(black 0 0) 100% 0 / 10px 100% no-repeat,
-            linear-gradient(black 0 0) 0 100% / 100% 10px no-repeat,
-            linear-gradient(black 0 0) 0 -${HOLE}px / 100% ${HOLE}px no-repeat;
+            linear-gradient(black 0 0) 0 -${HOLE}px / calc(100% - ${BAR}px) ${HOLE}px no-repeat;
         }
-        .listing .monaco-editor .line-numbers { width: 28px !important; color: var(--print); font-size: 12.5px; cursor: pointer; }
+        .listing .monaco-editor .editor-scrollable > .scrollbar { display: none; }
+        .listing .monaco-editor .line-numbers { width: calc(var(--gutter) - var(--beside) - ${HOLE}px) !important; color: var(--print); font-size: 12.5px; cursor: pointer; }
         .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border: 1px solid; border-color: var(--hole-top) var(--hole) var(--hole); border-radius: 50%; background: var(--desk); content: ""; }
         /* A press counts on the number and all of the hole's column, and not on the machine code after them. */
         .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; content: ""; }
@@ -701,7 +739,7 @@ export function Editor({
         .view-overlays > div:has(> .selected-text) > .wordHighlightText { background-color: transparent !important; }
         .breakpoint-glyph { width: 13px !important; height: 13px !important; margin: 3.5px 0 0 4px; border: 2px solid var(--paper); border-radius: 50%; background: var(--pencil); background-clip: padding-box; outline: 1.5px solid var(--pencil); pointer-events: none; }
       `}</style>
-      {monacoReady && (
+      <div className="min-h-0 flex-1">{monacoReady && (
         <MonacoEditor
           height="100%"
           language="arm64"
@@ -723,7 +761,9 @@ export function Editor({
           loading={null}
           options={options}
         />
-      )}
+      )}</div>
+      <ScrollBar barRef={acrossRef} isAcross onPull={(at) => scrollTo(at, "across")} />
+      <ScrollBar barRef={downRef} onPull={(at) => scrollTo(at, "down")} />
     </div>
   );
 }
