@@ -173,10 +173,34 @@ export function ConsolePanel({
     return () => observer.disconnect();
   }, []);
 
+  // While a desk's window changes its size, the split makes this box higher for
+  // a moment and then lower again, which leaves the output short of its end:
+  // that scroll is not the reader's.
+  const isDesk = desk !== undefined;
+  const isResizingRef = useRef(false);
+  useEffect(() => {
+    if (!isDesk) return;
+    let timer = 0;
+    const onResize = () => {
+      isResizingRef.current = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        isResizingRef.current = false;
+        follow();
+      }, 200);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.clearTimeout(timer);
+      isResizingRef.current = false;
+    };
+  }, [isDesk]);
+
   // Still following at or past where following would scroll to.
   const handleScroll = () => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || isResizingRef.current) return;
     autoScrollRef.current = el.scrollTop > followTo(el, callRef.current) - 4;
   };
 
