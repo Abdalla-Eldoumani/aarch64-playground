@@ -104,15 +104,14 @@ export const FRAMES_SPLIT: SplitSpec = {
 // here. The library's data-separator states cover what :hover cannot: a
 // pointer that has left the grip mid-drag is still dragging.
 const SEPARATOR_CLASS = [
-  // z-10 so the focus ring paints over the neighbouring panes rather than
-  // under the edge of whichever one happens to come later in the flow.
+  // z-10 so a finger's wider target lies over the panes beside the band.
   "group/grip relative z-10 flex items-center justify-center",
   "bg-[var(--border)] transition-colors",
   "hover:bg-[var(--cyan)]",
   "data-[separator=hover]:bg-[var(--cyan)]",
   "data-[separator=active]:bg-[var(--cyan)]",
   "data-[separator=focus]:bg-[var(--cyan)]",
-  "focus-visible:outline-none focus-visible:[box-shadow:var(--ring)]",
+  "focus-visible:-outline-offset-2",
 ].join(" ");
 
 // The mark is a notch of the page surface cut out of the band, not a lighter
