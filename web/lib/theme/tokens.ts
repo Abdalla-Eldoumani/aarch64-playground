@@ -223,6 +223,8 @@ const MIXES = {
   "hi-hover": ["hi", 0.82, "paper"],
   "hi-edge": ["hi-ink", 0.55, "hi"],
   "btn-hover": ["btn", 0.86, "print"],
+  /** A number in a program, halfway from what is typed to what is printed. */
+  "code-number": ["ink", 0.45, "print"],
 } as const satisfies Record<string, readonly [keyof Paper, number, keyof Paper]>;
 
 /**
