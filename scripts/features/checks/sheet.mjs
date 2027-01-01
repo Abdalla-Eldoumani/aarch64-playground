@@ -114,6 +114,16 @@ export default (check) => {
     await is(() => where.bandAndWedge(page), { across: true, wedge: true }, "its mark");
   });
 
+  check("the wheel over the drawing moves the program with it", { open: { source: `${Array.from({ length: 80 }, (_, n) => `// line ${n + 1} of 80\n`).join("")}${ADD2}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.caretOn(page, 1);
+    await holds(async () => (await where.source(page)).startsWith("// line 1 of"), "the program is at its first line");
+    await where.wheelOverRun(page, 400);
+    await holds(async () => (await where.source(page)).startsWith("// line 21 of"), "twenty rows down");
+    await where.wheelOverRun(page, -400);
+    await holds(async () => (await where.source(page)).startsWith("// line 1 of"), "back at its first line");
+  });
+
   check("the home page and a lesson come with their run drawn, and load nothing heavy until it is used", { at: ["wide", "phone"] }, async ({ page, site, where }) => {
     for (const path of ["/", "/learn/pretest-loop"]) {
       const asked = [];
