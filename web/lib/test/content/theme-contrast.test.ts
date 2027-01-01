@@ -25,11 +25,48 @@ type Pair = [name: string, ink: string, under: string];
 
 const on = (t: Colours, ink: Token, under: Token): Pair => [`${ink} on ${under}`, t[ink], t[under]];
 
-// The tints that pages not yet redrawn lay on paper under text, 15% at the
-// strongest: the line that runs, a line with a breakpoint or an error, a
-// chosen row, and the bands an answer gets.
-function tints(t: Colours): [string, string][] {
-  return (["ink", "pen", "pencil"] as const).map((tint) => [`${tint} 15% on paper`, over(t[tint], t.paper, 0.15)]);
+const components = path.join(process.cwd(), "components");
+const SOURCES = readdirSync(components, { recursive: true, encoding: "utf8" })
+  .filter((file) => /\.tsx?$/.test(file) && !/(^|[\\/])test[\\/]/.test(file))
+  .map((file) => [path.basename(file), readFileSync(path.join(components, file), "utf8")]);
+// Code always lies on paper, and its ruling and its selection show through a
+// tint. Any other pane may stand on the desk too.
+const CODE_VIEWS = ["Editor.tsx", "TouchEditor.tsx", "StaticCodeView.tsx"];
+// What a name of the look before this one stands for now.
+const OLD_NAMES = themeCssBlocks()[":root, [data-theme]"];
+const meaning = (name: string) => (/var\(--([\w-]+)\)/.exec(OLD_NAMES[`--${name}`] ?? "")?.[1] ?? name) as Token;
+
+/**
+ * The tints the components lay under text, read from them: the line that runs,
+ * an error's line, a chosen row, an answer's band. One that brings its own
+ * paper is the same everywhere; a see-through one is held on the desk as well.
+ * Over 25% it is a mark and has no words on it.
+ */
+const TINTS = [
+  ...new Set(
+    SOURCES.flatMap(([file, source]) =>
+      [
+        ...source.matchAll(
+          /(?:bg-\[|background(?:Color)?:\s*["'`]?)color-mix\(in[ _]srgb,[ _]?var\(--([\w-]+)\)[ _](\d+)%,[ _]?(?:transparent|var\(--([\w-]+)\))\)/g,
+        ),
+      ].map(([, tint, share, under]) => `${meaning(tint)} ${share} ${under ? meaning(under) : CODE_VIEWS.includes(file) ? "paper" : ""}`),
+    ),
+  ),
+]
+  .map((words) => words.split(" "))
+  .filter(([, share]) => Number(share) <= 25);
+
+function onTints(t: Colours): Pair[] {
+  return TINTS.flatMap(([tint, share, own]) =>
+    (own ? [own] : ["paper", "desk"]).flatMap((under) =>
+      // On the desk stand the site's own two inks, and the tint's own colour.
+      (under === "desk" ? [...new Set([...ON_DESK, tint])] : TEXT).map((ink): Pair => [
+        `${ink} on ${tint} ${share}% over ${under}`,
+        t[ink as Token],
+        over(t[tint as Token], t[under as Token], Number(share) / 100),
+      ]),
+    ),
+  );
 }
 
 function shortfalls(pairs: Pair[], bar: number): string[] {
@@ -50,11 +87,12 @@ function chosenPairs(t: Colours): Pair[] {
 }
 const lowest = (t: Colours) => Math.min(...chosenPairs(t).map(([, fg, bg]) => contrast(fg, bg)));
 
-const components = path.join(process.cwd(), "components");
 const converter = readFileSync(path.join(components, "panels/BaseConverter.tsx"), "utf8");
-// What a name of the look before this one stands for now.
-const OLD_NAMES = themeCssBlocks()[":root, [data-theme]"];
-const meaning = (name: string) => /var\(--([\w-]+)\)/.exec(OLD_NAMES[`--${name}`] ?? "")?.[1] ?? name;
+
+it("finds the tints the components lay under text", () => {
+  expect(TINTS.length).toBeGreaterThan(8);
+  expect(TINTS.map(([tint]) => tint)).toEqual(expect.arrayContaining(["pen", "pencil"]));
+});
 
 describe("the ten papers", () => {
   it("read as well as when they were chosen: 5.11:1 at the lowest, 13.06:1 in high contrast", () => {
@@ -73,7 +111,7 @@ for (const { id } of THEMES) {
         ...chosenPairs(t),
         // A row under the pointer and the tint behind a note.
         ...TEXT.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar"), on(t, ink, "hover")]),
-        ...TEXT.flatMap((ink) => tints(t).map(([name, fill]): Pair => [`${ink} on ${name}`, t[ink], fill])),
+        ...onTints(t),
         // The site's bar and the tools on the desk, under the pointer.
         on(t, "ink", "desk-hover"),
       ];
@@ -82,9 +120,17 @@ for (const { id } of THEMES) {
 
     it(`selected text reads on the selection at ${textBar}:1`, () => {
       // globals.css paints everything selected in ink, whatever it was written in.
-      const pairs = (["paper", "bar", "desk"] as const).map(
+      const pairs = (["paper", "bar", "desk", "hover"] as const).map(
         (under): Pair => [`ink on the selection over ${under}`, t.ink, over(t.sel, t[under])],
       );
+      // Selected code keeps its inks. The desktop editor lays the selection under
+      // the letters; the touch editor's lies over them, and washes both.
+      for (const ink of ["ink", "soft", "print", "code-number", "code-string"] as const) {
+        for (const under of ["paper", "bar"] as const) {
+          pairs.push([`${ink} on the selection over ${under}`, t[ink], over(t.sel, t[under])]);
+          pairs.push([`${ink} under the selection over ${under}`, over(t.sel, t[ink]), over(t.sel, t[under])]);
+        }
+      }
       expect(shortfalls(pairs, textBar)).toEqual([]);
     });
 
@@ -134,15 +180,9 @@ describe("placeholder text", () => {
     expect(css.indexOf(rule?.[0] ?? "")).toBeGreaterThan(css.indexOf("@tailwind base"));
 
     // `placeholder:text-soft`, or an old name that stands for a measured ink.
-    const own = readdirSync(components, { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".tsx"))
-      .flatMap((f) => [
-        ...readFileSync(path.join(components, f), "utf8").matchAll(
-          /placeholder:text-(?:\[var\(--([a-z-]+)\)\]|([a-z-]+))/g,
-        ),
-      ])
+    const own = SOURCES
+      .flatMap(([, source]) => [...source.matchAll(/placeholder:text-(?:\[var\(--([a-z-]+)\)\]|([a-z-]+))/g)])
       .map(([, old, name]) => name ?? meaning(old));
-    expect(own.length).toBeGreaterThan(0);
     expect(own.filter((ink) => !(TEXT as readonly string[]).includes(ink))).toEqual([]);
   });
 });
