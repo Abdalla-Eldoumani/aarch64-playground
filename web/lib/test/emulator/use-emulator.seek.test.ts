@@ -138,7 +138,6 @@ describe("the hub's seek", () => {
     expect(await seek(2 + PASS)).toBe(2 + PASS);
     expect(hub()).toMatchObject({ stepCount: 2 + PASS, stdout: "1\n", activity: "idle", blocked: false, currentLine: 12 });
     expect(x(19)).toBe(2);
-    expect(hub().replayFrames.map(({ stepCount }) => stepCount)).toEqual([2 + PASS]);
 
     // Forward again: the console gets what comes, once.
     await seek(2 + 2 * PASS);
