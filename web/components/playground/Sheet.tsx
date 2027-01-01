@@ -201,10 +201,19 @@ export function Sheet({
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+    // In a task of its own, as the memory view does: React can answer a set state
+    // with work that waits, and WebKit reports that inside the observer's call as a loop.
+    let measuring: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(measuring);
+      measuring = setTimeout(measure);
+    });
     observer.observe(element);
     if (strip.current) observer.observe(strip.current);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(measuring);
+    };
   }, [showsCodes, isPlain, isAwake]);
 
   const ruling = useRef<HTMLDivElement>(null);
