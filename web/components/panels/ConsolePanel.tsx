@@ -4,7 +4,6 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import { useToast } from "@/components/ui/Toast";
 import { MAX_VFS_BYTES, checkUploadSize, validateStdin } from "@/lib/playground/upload-guard";
 import { stripEscapeSequences } from "@/lib/terminal/input-state";
-import { scrollNow, type ScrollHold } from "@/lib/playground/use-autoplay";
 import { useTypedBeforeHydration } from "@/lib/hooks/use-typed-before-hydration";
 
 interface ConsolePanelProps {
@@ -43,9 +42,8 @@ interface ConsolePanelProps {
   /** Whether the frame has a step button, so the empty state names only the
    *  buttons a reader can find. The landing demo has none. */
   stepButton?: boolean;
-  /** When new output may scroll the box; the landing demo waits for a reader
-   *  who is scrolling the page. Straight away by default. */
-  holdScroll?: ScrollHold;
+  /** The program was built with the typing, so its read takes no focus. */
+  isQuiet?: boolean;
   /** Signal end-of-input (wired to ctrl-d in the stdin box). */
   closeStdin: () => void;
   uploadVfsFile: (path: string, data: Uint8Array) => void;
@@ -76,7 +74,7 @@ export function ConsolePanel({
   echoStdin = true,
   keyHints = true,
   stepButton = true,
-  holdScroll = scrollNow,
+  isQuiet = false,
   closeStdin,
   uploadVfsFile,
   clearConsole,
@@ -89,13 +87,14 @@ export function ConsolePanel({
   // The machine just stalled in scanf/read: put the caret where the answer
   // goes. Focus only on the false->true edge so the student can still click
   // away while the program stays blocked.
+  const wantsFocus = blocked && !isQuiet;
   const lastBlockedRef = useRef(false);
   useEffect(() => {
-    if (blocked && !lastBlockedRef.current) {
+    if (wantsFocus && !lastBlockedRef.current) {
       stdinRef.current?.focus();
     }
-    lastBlockedRef.current = blocked;
-  }, [blocked]);
+    lastBlockedRef.current = wantsFocus;
+  }, [wantsFocus]);
   const [stdinValue, setStdinValue] = useState("");
   useTypedBeforeHydration(stdinRef, stdinValue, setStdinValue);
   const toast = useToast();
@@ -118,24 +117,17 @@ export function ConsolePanel({
     const el = scrollRef.current;
     if (el && autoScrollRef.current) el.scrollTop = followTo(el, callRef.current);
   });
-  useEffect(() => holdScroll(() => follow()), [stdout, stderr, notes, holdScroll]);
+  useEffect(() => follow(), [stdout, stderr, notes]);
 
   // A call card coming or going moves where the output ends, with no new
   // output when scanf only stored.
   useEffect(() => {
     const call = callRef.current;
     if (!call || typeof ResizeObserver === "undefined") return;
-    let cancel = () => {};
-    const observer = new ResizeObserver(() => {
-      cancel();
-      cancel = holdScroll(() => follow());
-    });
+    const observer = new ResizeObserver(() => follow());
     observer.observe(call);
-    return () => {
-      observer.disconnect();
-      cancel();
-    };
-  }, [holdScroll]);
+    return () => observer.disconnect();
+  }, []);
 
   // Still following at or past where following would scroll to.
   const handleScroll = () => {
