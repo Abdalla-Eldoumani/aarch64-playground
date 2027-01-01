@@ -937,6 +937,7 @@ body:has(> .playground-shell) {
 }
 .listing-gutter > [data-wrong] {
   color: var(--pencil);
+  font-weight: 700;
 }
 .listing-gutter > [data-lit] {
   color: var(--hi-ink);
@@ -956,17 +957,6 @@ body:has(> .playground-shell) {
   background: var(--pencil);
   background-clip: padding-box;
   outline: 1.5px solid var(--pencil);
-}
-.listing-wrong {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--row);
-  background: color-mix(in srgb, var(--pencil) 15%, transparent);
-}
-/* The selection is a tint too, and on top of this one the words no longer
-   read. The line's number and its word keep their marks. */
-.listing-page[data-selecting] .listing-wrong {
-  background: none;
 }
 .listing-code {
   position: absolute;
@@ -1133,7 +1123,7 @@ body:has(> .playground-shell) {
   top: 0;
   left: 0;
 }
-.listing-body[data-ahead] :is(.listing-drawing, .listing-values) {
+.listing-body[data-ahead] :is(.listing-drawing, .listing-values, .listing-codes) {
   opacity: 0.3;
 }
 /* Clear of the editor's own sideways scrollbar. */
