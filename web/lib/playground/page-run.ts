@@ -76,6 +76,8 @@ const SEEN_MS = 1_000;
 const FEW = 10;
 /** A longer run's step is looked for by its place among those that are known. */
 const MOST_LOOKS = 8;
+/** With reduced motion no pen draws the way. */
+const isStill = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
 
 const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false, isUnderWay: false, isBackAtStart: false };
 
@@ -272,7 +274,7 @@ export class PageRun {
   /** A run that the pen will draw: it set out not long ago, and it goes on or its recording is on the way. */
   private isUnderWay(): boolean {
     const isSoon = this.setOut !== null && performance.now() - this.setOut.at < SEEN_MS;
-    return isSoon && !this.asked?.isMissed && (this.isOn() || !this.isFresh);
+    return isSoon && !isStill() && !this.asked?.isMissed && (this.isOn() || !this.isFresh);
   }
 
   private async ask(): Promise<void> {
@@ -346,8 +348,7 @@ export class PageRun {
     this.setOut = null;
     const from = Math.min(setOut.step, to);
     const start = performance.now();
-    const isStill = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
-    if (isStill || to - from < FEW || from < kept.run.recording.first || start - setOut.at > SEEN_MS) return;
+    if (isStill() || to - from < FEW || from < kept.run.recording.first || start - setOut.at > SEEN_MS) return;
     const pen = (this.pen = { at: from });
     const move = () => {
       if (this.pen !== pen) return;
