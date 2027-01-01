@@ -1,5 +1,6 @@
 // The machine numbers lines across all the files joined into one text, so
 // every line number it reports has to be traced back to the right file.
+import "@/components/test/playground/helpers/no-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -17,6 +18,7 @@ const editorProps = vi.hoisted(() => ({
     assemblyErrors: Array<{ line: number; message: string }>;
   },
 }));
+vi.mock("@/lib/playground/use-live-build", () => import("@/components/test/playground/helpers/no-live-build"));
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: NonNullable<typeof editorProps.current>) => {
     editorProps.current = props;
