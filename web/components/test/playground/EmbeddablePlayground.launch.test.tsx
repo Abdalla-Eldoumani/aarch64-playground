@@ -1,6 +1,7 @@
 // Running in the console or the terminal: which examples offer the choice,
 // what run does in each mode, and that a program with no choice runs in the
 // console as it always has.
+import "@/components/test/playground/helpers/no-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -10,6 +11,7 @@ import type { ReactNode } from "react";
 const editorProps = vi.hoisted(() => ({
   current: null as null | { onChange: (next: string) => void },
 }));
+vi.mock("@/lib/playground/use-live-build", () => import("@/components/test/playground/helpers/no-live-build"));
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: { onChange: (next: string) => void }) => {
     editorProps.current = props;
