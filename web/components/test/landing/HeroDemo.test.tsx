@@ -27,6 +27,7 @@ describe("HeroDemo", () => {
     expect(container.querySelector(".run-drawing")).not.toBeNull();
     expect(container.querySelector(".run-timeline")?.textContent).toBe("end, step 87");
     expect(container.querySelector(".embed-area-console")?.textContent).toContain("tri(6) = 21");
+    expect(await screen.findByRole("group", { name: "what printf did" })).toBeTruthy();
     expect(useEmulatorMock.mock.calls.filter(([isStarted]) => isStarted)).toEqual([]);
     expect(screen.queryByTestId("editor")).toBeNull();
   });
