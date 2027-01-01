@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { ROW } from "@/components/playground/PlainListing";
 import { Grip, RunDrawing, type Picture } from "@/components/playground/RunDrawing";
 import { StaticCodeView } from "@/components/playground/StaticCodeView";
@@ -268,10 +269,9 @@ export function Sheet({
   const toggleCodes = () => (keepsCodes ? store(showsCodes ? "0" : "1") : setOwn(!showsCodes));
 
   const isTouched = useTouchText();
-  /** Set once Monaco has the copy's place: how it goes on from there, and whether the copy had the focus. */
-  const [monaco, setMonaco] = useState<{ goOn: (left: Handover) => void; hadFocus: boolean } | null>(null);
-  const isPlain = !children || isTouched || !monaco;
-  if (monaco && (!children || isTouched)) setMonaco(null);
+  const [hasMonaco, setHasMonaco] = useState(false);
+  const isPlain = !children || isTouched || !hasMonaco;
+  if (hasMonaco && (!children || isTouched)) setHasMonaco(false);
 
   // The stylesheet says where the code starts and ends. On a narrow sheet it has
   // all of the width, and the drawing's box measures 0. The server's picture
@@ -370,12 +370,17 @@ export function Sheet({
   // After each render: a layer that has just come in was not there when the text was scrolled.
   useLayoutEffect(moveLayers);
   const takeOver = useCallback((goOn: (left: Handover) => void) => {
-    onceLifted(() => setMonaco({ goOn, hadFocus: still.current?.contains(document.activeElement) ?? false }));
+    // All in one turn, so that no press and no key comes between: the copy goes, and only
+    // then is a place on the sheet one of Monaco's. React does not do that in an effect,
+    // where this is asked for.
+    queueMicrotask(() =>
+      onceLifted(() => {
+        const hadFocus = still.current?.contains(document.activeElement) ?? false;
+        flushSync(() => setHasMonaco(true));
+        goOn({ hadFocus, press: press.current, typed: keys.current.splice(0) });
+      }),
+    );
   }, []);
-  // Only now is the copy gone, and a place on the sheet one of Monaco's.
-  useLayoutEffect(() => {
-    monaco?.goOn({ hadFocus: monaco.hadFocus, press: press.current, typed: keys.current.splice(0) });
-  }, [monaco]);
   const [caret, onCaret] = useState<number | null>(null);
   // Not away from the caret, when the keys of a phone come up.
   useLayoutEffect(() => {

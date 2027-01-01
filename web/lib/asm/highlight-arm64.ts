@@ -112,11 +112,11 @@ export function tokenizeLines(lines: readonly string[], commentIn?: string): Tok
 export const drawnAs = ({ text, kind }: Token): TokenKind =>
   kind === "keyword" && !isInstruction(text) ? "label" : kind;
 
-/** An instruction is bold, a label is in the printer's ink, a comment is handwritten, and the rest is plain ink. */
+/** An instruction is bold, a label is in the printer's ink, a comment is handwritten, a number has an ink of its own, and the rest is plain ink. */
 export const KIND_CLASS: Record<TokenKind, string> = {
   keyword: "font-semibold text-ink",
   register: "text-ink",
-  number: "text-ink",
+  number: "text-code-number",
   string: "text-ink",
   comment: "font-pen text-soft",
   label: "font-semibold text-print",

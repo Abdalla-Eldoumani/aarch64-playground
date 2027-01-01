@@ -77,9 +77,12 @@ const ROUTES = [
     // 219.84 -> 220.94 kB locally. Raised 5,312 B (2026-12-31) for the sheet: the
     // page's own run, the build that follows the typing, the timeline and the
     // drawing beside the code, less the demo's walk: 220,065 -> 226,301 B locally.
-    // Raised 425 B (2027-01-01) for the signs on the run buttons, and the run's
-    // report in a file of its own: 226,301 -> 226,725 B locally.
-    limit: 226_780,
+    // Raised 2,235 B (2027-01-01) for the line of presses that the newest one
+    // wins, what is pressed and typed before the editor is there, and the sheet's
+    // own scrollbars: 226.30 -> 228.53 kB locally.
+    // Raised 425 B more (2027-01-01) for the signs on the run buttons, and the run's
+    // report in a file of its own.
+    limit: 229_015,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -113,8 +116,9 @@ const ROUTES = [
     // (2026-12-27) for the same lines as above: 235,375 -> 235,445 B locally.
     // Raised 1,110 B (2026-12-31) for the same two functions and their line as
     // above: 235.41 -> 236.52 kB locally. Raised 4,733 B (2026-12-31) for the same
-    // sheet as above: 235,356 -> 241,317 B locally.
-    limit: 241_370,
+    // sheet as above: 235,356 -> 241,317 B locally. Raised 2,240 B (2027-01-01)
+    // for the same three things as above: 241.32 -> 243.55 kB locally.
+    limit: 243_610,
   },
 ];
 

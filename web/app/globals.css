@@ -811,8 +811,7 @@ body:has(> .playground-shell) {
   min-width: 0;
   margin-bottom: -1px;
   padding-left: 60px;
-  /* The line that each row of tabs stands on, the last one's over the border. */
-  background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px var(--tabs, 34px));
+  overflow-x: clip;
 }
 .listing-tools {
   display: flex;
@@ -837,6 +836,22 @@ body:has(> .playground-shell) {
 .listing-tabs {
   position: relative;
   flex-wrap: wrap;
+  isolation: isolate;
+}
+/* The line that a row of tabs stands on, from each of them on to the sheet's edge
+   and under the open one. The last row's is the border. */
+.listing-tabs > .listing-file {
+  position: relative;
+}
+.listing-tabs > .listing-file::after {
+  position: absolute;
+  z-index: -1;
+  bottom: -1px;
+  left: -60px;
+  width: 200vw;
+  height: 1px;
+  background: var(--line);
+  content: "";
 }
 .listing-file {
   display: flex;
@@ -905,7 +920,6 @@ body:has(> .playground-shell) {
 /* A fingertip has the line's whole height, and the tabs keep their own. */
 @media (pointer: coarse) {
   .listing-files {
-    --tabs: 44px;
     padding-top: 10px;
   }
   .listing-tabs {
@@ -1063,8 +1077,20 @@ body:has(> .playground-shell) {
       overflow: auto hidden;
       scrollbar-width: none;
     }
+    /* The room over a tab is inside what scrolls, which cuts what stands out of it. */
+    @media (pointer: coarse) {
+      .listing-files {
+        padding-top: 0;
+      }
+      .listing-tabs {
+        padding-top: 10px;
+      }
+    }
     .listing-tabs > * {
       flex: none;
+    }
+    .listing-tabs > .listing-file::after {
+      display: none;
     }
     .listing-tabs[data-cut~="left"] {
       --fade-left: 24px;
@@ -1295,7 +1321,8 @@ body:has(> .playground-shell) {
 .listing-values > span::before {
   position: absolute;
   inset: 0 100% 0 -30px;
-  background: linear-gradient(90deg, transparent, var(--ground));
+  background: var(--ground);
+  mask: linear-gradient(90deg, transparent, black);
   content: "";
 }
 .listing-values > [data-barred] {
@@ -1434,9 +1461,6 @@ body:has(> .playground-shell) {
     background: none;
     outline: 2px solid Highlight;
     outline-offset: -2px;
-  }
-  .listing-values > span::before {
-    background: linear-gradient(90deg, transparent, Canvas);
   }
   .listing-scrollbar > span {
     background: CanvasText;
@@ -1603,11 +1627,13 @@ body:has(> .playground-shell) {
   pointer-events: none;
 }
 /* The sheet's holes and its run take the first press, so that one does not
-   scroll in another way. */
+   scroll in another way, but for the keyboard once that is in it. */
 [data-hands-off] .listing-scroll {
-  overflow: hidden;
   scrollbar-gutter: stable;
   pointer-events: auto;
+}
+[data-hands-off] .listing-scroll:not(:has(:focus-visible)) {
+  overflow: hidden;
 }
 
 ::-webkit-scrollbar {
