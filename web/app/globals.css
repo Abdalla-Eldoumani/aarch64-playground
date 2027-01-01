@@ -733,7 +733,7 @@ body:has(> .playground-shell) {
    has the focus: a press on the plus gives it that. */
 .listing-tabs input:placeholder-shown:not(:focus) {
   width: 1px;
-  margin: 0;
+  margin-left: 0;
   padding: 0;
   clip-path: inset(50%);
 }
@@ -771,8 +771,10 @@ body:has(> .playground-shell) {
   .listing-tabs form > button {
     min-width: 44px;
   }
+  /* As high as the line, in the room over a tab, so that the row stays a tab's. */
   .listing-tabs input {
     align-self: flex-end;
+    margin-top: -10px;
     font-size: 16px;
   }
 }
@@ -1442,6 +1444,13 @@ body:has(> .playground-shell) {
    scrolls the page. */
 [data-hands-off] .inner-scroll {
   pointer-events: none;
+}
+/* The sheet's holes and its run take the first press, so that one does not
+   scroll in another way. */
+[data-hands-off] .listing-scroll {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  pointer-events: auto;
 }
 
 ::-webkit-scrollbar {
