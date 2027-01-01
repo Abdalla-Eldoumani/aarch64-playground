@@ -48,9 +48,9 @@ interface ConsolePanelProps {
   closeStdin: () => void;
   uploadVfsFile: (path: string, data: Uint8Array) => void;
   clearConsole: () => void;
-  /** On the playground's desk the tab above names this panel. A wide one shows
-   *  the call beside the output, and has the actions at the end of the tabs; a
-   *  narrow one has them beside the input. */
+  /** On the playground's desk the tab above names this panel, and the call
+   *  stands beside the output, which is a few lines high. A wide one has the
+   *  actions at the end of the tabs, a narrow one beside the input. */
   desk?: "wide" | "narrow";
 }
 
@@ -231,7 +231,7 @@ export function ConsolePanel({
   const actions = <ConsoleActions uploadVfsFile={uploadVfsFile} clearConsole={clearConsole} />;
   const pad = desk ? "px-3.5 min-[1181px]:px-[22px]" : "px-3.5";
   const state = reading ? (
-    <span role="status" className="rounded-[var(--radius-control)] bg-hi px-1.5 font-controls text-label text-hi-ink">
+    <span role="status" className="font-controls text-label text-soft">
       waiting for input
     </span>
   ) : ownedByTerminal ? (
@@ -292,9 +292,9 @@ export function ConsolePanel({
             </div>
           )}
           {desk && ended && <p>{ended}</p>}
-          <div ref={callRef}>{desk !== "wide" && call}</div>
+          <div ref={callRef}>{!desk && call}</div>
         </div>
-        {desk === "wide" && call}
+        {desk && call}
       </div>
       {/* Many files scroll in a line or two of a short window, where the output needs the room. */}
       {vfsFiles.length > 0 && (
