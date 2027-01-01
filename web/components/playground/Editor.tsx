@@ -99,6 +99,7 @@ export function Editor({
   sheet,
 }: EditorProps) {
   const { left, right } = sheet ?? EDGE;
+  const goal = sheet ? sheet.goal : currentLine;
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
   // Before each path: the editor's own memory of a path (its caret, its scroll)
@@ -390,9 +391,9 @@ export function Editor({
   // by the nearest scroll, as the phone fallback does, so stepping through
   // visible code never scrolls. The cursor stays where the student left it.
   useEffect(() => {
-    if (currentLine == null || !followCurrentLine) return;
-    reveal(currentLine, "revealLine");
-  }, [currentLine, followCurrentLine, reveal]);
+    if (goal == null || !followCurrentLine) return;
+    reveal(goal, "revealLine");
+  }, [goal, followCurrentLine, reveal]);
 
   const handleMount: OnMount = useCallback(
     (editor, monaco) => {

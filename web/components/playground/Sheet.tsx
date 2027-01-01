@@ -17,6 +17,9 @@ import type { DrawnRun } from "@/lib/run-drawing/positions";
 export interface SheetFrame {
   /** The row of the line that runs next, null for none. */
   lit: number | null;
+  /** The row a text that follows the run brings into view: where the run came
+   *  to, at once, and not each row the pen goes through on its way there. */
+  goal: number | null;
   /** How far in the code starts, and how much of the text's right the drawing has, in pixels. */
   left: number;
   right: number;
@@ -108,6 +111,13 @@ function litRow({ lib, run, step, shown }: PageRunView, drawn: DrawnRun | null, 
   return shown === run.recording.total && run.recording.end === "exited" ? null : currentLine;
 }
 
+/** The row the run stands at with the pen done, its last one where it is over. */
+function goalRow(view: PageRunView, drawn: DrawnRun | null, currentLine: number | null): number | null {
+  const shown = view.step ?? view.shown;
+  const next = litRow({ ...view, shown }, drawn, currentLine);
+  return next ?? (drawn && shown === view.run?.recording.total ? drawn.rows[drawn.count - 1] || null : null);
+}
+
 const lineAt = (text: string, row: number) => text.split("\n")[row - 1];
 const rowAt = (row: number) => `translateY(calc(${row - 1} * var(--row)))`;
 
@@ -154,6 +164,7 @@ export function Sheet({
   const atRest = drawn ? undefined : picture;
   // Until the changed text is drawn a row may hold another line, and that one does not run next.
   const next = atRest ? null : litRow(view, drawn, currentLine);
+  const goal = atRest ? null : goalRow(view, drawn, currentLine);
   const lit = next !== null && older !== null && lineAt(older, next) !== lineAt(source, next) ? null : next;
 
   const [stored, store] = useStoredSetting(CODES_KEY, (raw) => raw);
@@ -264,7 +275,7 @@ export function Sheet({
       )}
     </>
   );
-  const frame: SheetFrame = { lit, left, right, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, startsAtFoot: picture !== undefined };
+  const frame: SheetFrame = { lit, goal, left, right, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, startsAtFoot: picture !== undefined };
   const copy = (
     <div ref={still} className="contents" onPointerDownCapture={(event: PointerEvent) => void (press.current = { x: event.clientX, y: event.clientY })}>
       <StaticCodeView
