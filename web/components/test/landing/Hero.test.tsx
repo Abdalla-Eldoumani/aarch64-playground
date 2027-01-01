@@ -16,6 +16,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
 
 import { Hero } from "@/components/landing/Hero";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
+import type { RunPicture } from "@/lib/content/run-pictures";
 import { readShareHash } from "@/lib/playground/share";
 
 afterEach(() => {
@@ -38,17 +39,18 @@ describe("Hero", () => {
     });
   });
 
-  it("composes the embeddable in embed chrome with autoplay, readOnly, and the hero program", () => {
-    render(<Hero />);
+  it("composes the embeddable in embed chrome with the finished run, readOnly, and the hero program", () => {
+    const picture = {} as RunPicture;
+    render(<Hero picture={picture} />);
     expect(screen.getByTestId("embed")).toBeTruthy();
     expect(embed.props).not.toBeNull();
     expect(embed.props!.chrome).toBe("embed");
-    expect(embed.props!.autoplay).toBeTruthy();
+    expect(embed.props!.picture).toBe(picture);
     expect(embed.props!.readOnly).toBeTruthy();
     // The hero is the one surface that draws its program without the editor,
     // so the landing never loads Monaco.
     expect(embed.props!.staticEditor).toBeTruthy();
-    // The walk has its own control in the title bar, so no step and no back.
+    // A demonstration: run and reset, so no step and no back.
     expect(embed.props!.showStep).toBe(false);
     expect(embed.props!.showBack).toBe(false);
     // The start program is fed from the single landing-content source, not
