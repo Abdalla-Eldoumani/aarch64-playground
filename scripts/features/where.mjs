@@ -6,8 +6,8 @@ import { named } from "./say.mjs";
 
 const button = (page, name) => page.getByRole("button", named(name));
 const low = (text) => text.trim().toLowerCase();
-/** A tab beside or under the code, by its words; the console's can say more after them. */
-const debugTab = (page, name) => page.getByRole("tablist", named("debug view")).getByRole("tab", { name: new RegExp(`^${name}(,|$)`, "i") });
+/** A tab, by its words; the console's can say more after a comma. */
+const debugTab = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}( ?,|$)`, "i") });
 
 // Opening the playground
 
