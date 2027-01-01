@@ -10,9 +10,9 @@
  * its end, so the newest step's own place in the scroll is not there. The paths
  * are drawn one unit to a step and stretched, with strokes that do not stretch.
  *
- * CSS has no "if" for a length. `clamp(0px, (a - b) * 1000, c)` is one: `c`
- * where a is larger than b, and otherwise nothing. The larger `c` is, the larger
- * the factor has to be.
+ * CSS has no "if" for a length. `clamp(0px, (a - b) * 1e6, c)` is one: `c` where
+ * a is larger than b, and otherwise nothing. With a small factor it is a part of
+ * `c` where a is larger by a hair.
  */
 
 import {
@@ -58,7 +58,7 @@ export const PICTURE_STYLE = `
 .run-drawing .newest{transform:translateX(calc(var(--end) + 9px - var(--moved)))}
 .run-drawing text{fill:var(--pen);stroke-width:4px;paint-order:stroke;font:${VALUE_SIZE}px var(--font-pen),ui-monospace,Consolas,monospace;font-feature-settings:normal;white-space:pre}
 .run-drawing .values text{--x:calc(var(--left) + var(--i)*var(--step));transform:translateX(calc(var(--x) + 7px));
-font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--ring,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1000,${VALUE_SIZE}px)}
+font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--ring,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1e6,${VALUE_SIZE}px)}
 .run-timeline{height:${TIMELINE_HEIGHT}px}
 .run-timeline>svg{--long:calc((var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4);
 --left:calc(18px - clamp(0px,var(--long),10px));--wide:min(var(--last)*var(--step) + clamp(0px,var(--long),20px),100cqw - 16px)}
