@@ -43,10 +43,11 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+  ResizableLayout: ({ rows, report, registers }: Record<"rows" | "report" | "registers", ReactNode>) => (
     <div data-testid="layout">
       {rows}
       {report}
+      {registers}
     </div>
   ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -151,5 +152,32 @@ describe("the call card in the console", () => {
     fireEvent.submit(input.closest("form")!);
     await stepTo(1);
     await scanfCardShown();
+  }, 30_000);
+});
+
+describe("the next instruction in the playground", () => {
+  const fields = async () => {
+    fireEvent.click((await screen.findAllByLabelText("assemble", {}, { timeout: 5000 }))[0]);
+    return await screen.findByRole("img", { name: /^instruction encoding 0x/ }, { timeout: 5000 });
+  };
+  afterEach(() => {
+    Object.defineProperty(window, "innerHeight", { value: 768, configurable: true, writable: true });
+  });
+
+  // locals.s begins with stp fp, lr, [sp, -16]!
+  it.each([800, 1024, 1440, 1920])("says what each of its fields holds in a window %i px wide", async (width) => {
+    setWidth(width);
+    render(<EmbeddablePlayground chrome="full" startSource={LOCALS} />);
+    const row = await fields();
+    for (const register of ["x29", "x30"]) expect(within(row).getByText(register)).toBeTruthy();
+  }, 30_000);
+
+  it("leaves that to the line under them in a low window, where the registers need the room", async () => {
+    setWidth(1440);
+    Object.defineProperty(window, "innerHeight", { value: 657, configurable: true, writable: true });
+    render(<EmbeddablePlayground chrome="full" startSource={LOCALS} />);
+    const row = await fields();
+    expect(within(row).queryByText("x29")).toBeNull();
+    expect(screen.getByLabelText("next instruction").textContent).toContain("fp = x29");
   }, 30_000);
 });
