@@ -56,11 +56,9 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
     "components/playground/FullLayout.tsx",
     "components/playground/ImportExport.tsx",
     "components/playground/InterfaceWalkthrough.tsx",
-    "components/playground/lazy-editor.tsx",
     "components/playground/lazy-full-chrome.tsx",
     "components/playground/monaco-setup.ts",
     "components/playground/MoreSheet.tsx",
-    "components/playground/MultiFileTabs.tsx",
     "components/playground/PhoneLayout.tsx",
     "components/playground/PlaygroundHeaderBand.tsx",
     "components/playground/ReplayScrubber.tsx",
@@ -68,9 +66,7 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
     "components/playground/RunStatus.tsx",
     "components/playground/ShareDialog.tsx",
     "components/playground/ShortcutsHelp.tsx",
-    "components/playground/StaticCodeView.tsx",
     "components/playground/Toolbar.tsx",
-    "components/playground/TouchEditor.tsx",
     "components/playground/TutorialRunner.tsx",
     "lib/asm/explain-line.ts",
     "lib/asm/instruction-docs.ts",
@@ -121,8 +117,6 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
 
 /** What stays although a rule below names it, each with its reason. */
 const ALLOWED: { file: string; text: string; reason: string }[] = [
-  { file: "components/playground/TouchEditor.tsx", text: "outline-none", reason: "its caret says where the keyboard is, as in every editor" },
-  { file: "components/playground/TouchEditor.tsx", text: "focus-visible:outline-none", reason: "the same" },
   { file: "components/playground/ExampleLoader.tsx", text: "uppercase a line", reason: "an example's name, not a class" },
   { file: "app/layout.tsx", text: "%s · ", reason: "a document's title, read in a tab and not on the page" },
   { file: "lib/content/seo.ts", text: " · ", reason: "the same title, taken apart" },
@@ -304,7 +298,8 @@ describe("the look comes from the tokens and the parts", () => {
     const css = stylesheet();
     const shadows = [...css.matchAll(/box-shadow:\s*([^;]+);/g)].map((m) => m[1]);
     expect(shadows.filter((shadow) => !/^(?:none|var\(--(?:lift|thick|thick-large)\))$/.test(shadow))).toEqual([]);
-    const outsideRuling = css.replace(/\.ruled \{[^}]*\}/g, "");
+    // A mask paints nothing: it ends the code where its column does.
+    const outsideRuling = css.replace(/\.ruled \{[^}]*\}|mask: [^;]*;/g, "");
     expect(outsideRuling).not.toMatch(/gradient/);
     expect(css).not.toMatch(/text-transform|letter-spacing|text-shadow/);
   });
