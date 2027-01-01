@@ -488,6 +488,30 @@ export async function history(page, step) {
 export async function replay(page) {
   await button(page, "run").click();
 }
+/** What the timeline of the page, or of a frame, says of the step it is at, whatever part a phone shows. */
+export async function atStep(page) {
+  return page.getByRole("slider", { ...named("replay step slider"), includeHidden: true }).getAttribute("aria-valuetext", { timeout: 1500 });
+}
+/** What the timeline says of a run the page came with, before it is used. */
+export async function drawnAtRest(box) {
+  return box.locator(".run-timeline .tag").textContent({ timeout: 1500 });
+}
+
+// Machine code
+
+/** The address and machine code of each row of the open file, "" for none, or null where they are not shown. */
+export async function machineCode(page) {
+  const column = page.locator(".listing-codes").first();
+  if (!(await column.isVisible())) return null;
+  // The marked line's is drawn apart from the others.
+  const line = await markedLine(page);
+  const rows = (await column.locator("pre").textContent()).split("\n");
+  if (line !== null) rows[line - 1] = await column.locator(".listing-lit").textContent();
+  return rows;
+}
+export async function showMachineCode(page) {
+  await page.getByRole("switch", named("machine code")).first().click();
+}
 
 /** Drops a file on the editor. */
 export async function drop(page, name, text) {
