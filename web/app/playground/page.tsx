@@ -56,7 +56,7 @@ const SHORTCUTS: Shortcut[] = [
   { keys: "F6", description: "assemble" },
   { keys: "Ctrl+Enter", description: "assemble and run, even from the editor" },
   { keys: "F10", description: "step" },
-  { keys: "Shift+F10", description: "step back (up to 128 instructions)" },
+  { keys: "Shift+F10", description: "step back" },
   { keys: "Ctrl+F10", description: "step over: run the call on this line in one go" },
   { keys: "Ctrl+Shift+F10", description: "step out: run until this function returns" },
   { keys: "Ctrl+F9", description: "run to the caret's line" },
