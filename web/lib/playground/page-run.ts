@@ -49,6 +49,9 @@ export interface PageRunView {
   shown: number;
   /** The pen draws the rest of the path. */
   isMoving: boolean;
+  /** A run is on its way and the pen will draw it, so the marker waits where it
+   *  set out. It would jump to the end and come back. */
+  isUnderWay: boolean;
   /** At the start, and the student went back there. */
   isBackAtStart: boolean;
 }
@@ -69,10 +72,12 @@ export interface StandsAt {
 
 /** A run that took longer than this was seen as it went, so no pen draws it after. */
 const SEEN_MS = 1_000;
+/** A way of fewer steps is shown at once, as one step is. */
+const FEW = 10;
 /** A longer run's step is looked for by its place among those that are known. */
 const MOST_LOOKS = 8;
 
-const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false, isBackAtStart: false };
+const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false, isUnderWay: false, isBackAtStart: false };
 
 /** How many steps are known of a run: all of them, or as far as it was looked at. */
 export const lengthOf = ({ total, seen }: Recording) => total ?? seen;
@@ -125,9 +130,12 @@ export class PageRun {
       // A program that was not drawn yet has just been assembled.
       const step = this.kept?.program === hub.program ? (this.view.step ?? this.view.shown) : 0;
       this.setOut = isRun ? (this.setOut ?? { step, at: performance.now() }) : null;
+      if (isRun) setTimeout(() => this.tell(), SEEN_MS);
     }
     if (this.back && (this.isOn() || this.back.isOver())) this.arrive();
     if (!this.isOn()) {
+      // It came to where nothing is recorded yet: its end is shown at once.
+      if (this.isFresh && this.stepNow() === null) this.setOut = null;
       void this.ask();
       this.settle();
     }
@@ -261,6 +269,12 @@ export class PageRun {
     return recording?.end === "terminal" && (this.hub?.stepCount ?? 0) >= recording.seenRan;
   }
 
+  /** A run that the pen will draw: it set out not long ago, and it goes on or its recording is on the way. */
+  private isUnderWay(): boolean {
+    const isSoon = this.setOut !== null && performance.now() - this.setOut.at < SEEN_MS;
+    return isSoon && !this.asked?.isMissed && (this.isOn() || !this.isFresh);
+  }
+
   private async ask(): Promise<void> {
     const { hub, asked: last } = this;
     if (!hub?.program || this.stepNow() !== null || this.hasTerminal()) return;
@@ -326,14 +340,14 @@ export class PageRun {
 
   /** Sets the pen going once it is known where the run came to. */
   private draw(): void {
-    const { setOut, lib } = this;
+    const { setOut, lib, kept } = this;
     const to = this.stepNow();
-    if (!setOut || !lib || to === null) return;
+    if (!setOut || !lib || !kept || to === null) return;
     this.setOut = null;
     const from = Math.min(setOut.step, to);
     const start = performance.now();
     const isStill = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
-    if (isStill || to - from < 2 || start - setOut.at > SEEN_MS) return;
+    if (isStill || to - from < FEW || from < kept.run.recording.first || start - setOut.at > SEEN_MS) return;
     const pen = (this.pen = { at: from });
     const move = () => {
       if (this.pen !== pen) return;
@@ -358,6 +372,7 @@ export class PageRun {
       taken: this.taken(),
       shown: run ? Math.min(shown, lengthOf(run.recording)) : 0,
       isMoving: this.pen !== null,
+      isUnderWay: this.isUnderWay(),
       isBackAtStart: step === 0 && this.restarted !== null && this.restarted === this.hub?.program,
     };
     const was = this.view;
