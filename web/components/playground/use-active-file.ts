@@ -20,6 +20,7 @@ import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeS
  *  across all of them: this is the active file's view of that machine. */
 export function useActiveFile({
   emu,
+  toggleBreakpoint,
   source,
   setSource,
   sourceRef,
@@ -35,6 +36,7 @@ export function useActiveFile({
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
+  | "toggleBreakpoint"
   | "source"
   | "setSource"
   | "sourceRef"
@@ -154,11 +156,11 @@ export function useActiveFile({
   );
   const toggleBreakpointInActive = useCallback(
     (line: number) => {
-      emu.toggleBreakpoint(
+      toggleBreakpoint(
         combinedLineFor(activeFile, line, sourceRef.current, extraFilesRef.current),
       );
     },
-    [emu, activeFile, sourceRef, extraFilesRef],
+    [toggleBreakpoint, activeFile, sourceRef, extraFilesRef],
   );
   // Breakpoints are combined-source lines, so adding lines to main.asm shifts
   // every dot in the helpers after it; this re-anchors them. Only line counts

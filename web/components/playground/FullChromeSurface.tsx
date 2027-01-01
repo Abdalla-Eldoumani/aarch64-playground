@@ -105,6 +105,8 @@ export interface FullChromeSurfaceProps {
   /** Reset, which has the program stand at its start again. */
   restart: () => void;
   canStepBack: boolean;
+  /** By the line in the files joined. Says why where none can be set. */
+  toggleBreakpoint: (line: number) => void;
   source: string;
   /** `typed` marks the student's own edit, which leaving the page saves. */
   setSource: (next: string, typed?: Typed) => void;
@@ -174,6 +176,7 @@ export function FullChromeSurface({
   live,
   restart,
   canStepBack,
+  toggleBreakpoint,
   source,
   setSource,
   sourceRef,
@@ -495,6 +498,7 @@ export function FullChromeSurface({
     controlsError,
   } = useActiveFile({
     emu,
+    toggleBreakpoint,
     source,
     setSource,
     sourceRef,

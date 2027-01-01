@@ -176,7 +176,7 @@ describe("EmbeddablePlayground", () => {
     );
     engage(container);
     act(() => ref.current!.toggleBreakpoint());
-    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(2);
+    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(2, false);
 
     const row = ref.current!.getCommands().find((command) => command.id === "toggle-breakpoint")!;
     expect(row.description).toBe("line 2, where the caret is: set or clear a breakpoint");

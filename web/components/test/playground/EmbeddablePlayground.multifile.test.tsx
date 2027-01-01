@@ -292,7 +292,7 @@ describe("multi-file line translation", () => {
     act(() => {
       editorProps.current!.onToggleBreakpoint(3);
     });
-    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(UTIL_COMBINED_LINE);
+    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(UTIL_COMBINED_LINE, false);
 
     // The hub now holds combined line 14. Five more lines in main.asm move it.
     const withBreakpoint: Hub = makeHub({

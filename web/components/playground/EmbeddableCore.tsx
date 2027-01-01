@@ -409,7 +409,6 @@ export function EmbeddableCore({
     pinAssembledLayout,
   ]);
 
-
   // An embed and a checker have main.asm alone: the helper files are the
   // playground's own.
   const runKey = `${argsText}\n${source}`;
@@ -526,10 +525,18 @@ export function EmbeddableCore({
     });
   }, [endCheck, restart]);
 
+  const toggleBreakpoint = useCallback(
+    (line: number) => {
+      if (emu.toggleBreakpoint(line, live.older !== null)) return;
+      const loc = resolveLine(line, sourceRef.current, extraFilesRef.current);
+      toast.info(`no breakpoint on ${loc.name} line ${loc.line}: no instruction runs at or after that line`);
+    },
+    [emu, live.older, toast],
+  );
   const toggleBreakpointAtCaret = useCallback(() => {
     if (caretLine == null) toast.show("put the caret on a line in the editor, then press F9");
-    else emu.toggleBreakpoint(caretLine);
-  }, [caretLine, emu, toast]);
+    else toggleBreakpoint(caretLine);
+  }, [caretLine, toggleBreakpoint, toast]);
   // Step over, step out and run to cursor. The embed's cold or finished
   // machine assembles first, as its step does; full chrome's wait for one.
   const runUntil = useCallback(
@@ -929,7 +936,7 @@ export function EmbeddableCore({
             isQuiet={seen.isUnsaid}
             source={source}
             breakpoints={seen.breakpoints}
-            onToggleBreakpoint={emu.toggleBreakpoint}
+            onToggleBreakpoint={toggleBreakpoint}
             assemblyErrors={seen.assemblyErrors}
             followCurrentLine={isFollowing}
             picture={isPictured ? picture : undefined}
@@ -946,7 +953,7 @@ export function EmbeddableCore({
                     currentLine={sheet.lit}
                     currentLineInCall={seen.externalCall != null}
                     breakpoints={seen.breakpoints}
-                    onToggleBreakpoint={emu.toggleBreakpoint}
+                    onToggleBreakpoint={toggleBreakpoint}
                     assemblyErrors={seen.assemblyErrors}
                     lintWarnings={lintWarnings}
                     semicolons={seen.semicolons[0]}
@@ -1027,6 +1034,7 @@ export function EmbeddableCore({
         live={live}
         restart={resetMachine}
         canStepBack={canStepBack}
+        toggleBreakpoint={toggleBreakpoint}
         source={source}
         setSource={setSource}
         sourceRef={sourceRef}
