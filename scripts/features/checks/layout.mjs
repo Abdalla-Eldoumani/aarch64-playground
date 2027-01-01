@@ -1,5 +1,5 @@
 // The playground's page from 861px up: the sheet with its tabs under the tear line, and the machine's column beside it.
-import { ADD2 } from "../programs.mjs";
+import { ADD2, lineOf } from "../programs.mjs";
 import { has, holds, is, named, until } from "../say.mjs";
 
 /** Every size of a desk the page is drawn for, and the narrowest. */
@@ -41,14 +41,18 @@ const kept = (name, days) => ({ id: name, name, body: `// ${name}`, savedAt: Dat
 
 export default (check) => {
   check("nothing of the page scrolls but its own parts, and each tab is there at every size of a desk", { open: { source: ADD2 } }, async ({ page, where }) => {
-    await where.press(page, "run");
+    // Just after a printf, which the console has the most to say of.
+    await where.caretOn(page, lineOf(ADD2, "bl      printf"));
+    await where.press(page, "run to cursor");
+    await where.press(page, "step");
+    await has(() => where.callNote(page), /%d/, "the call's card");
     for (const [width, tall] of DESKS) {
       await page.setViewportSize({ width, height: tall });
       await page.waitForTimeout(300);
       const size = `at ${width} by ${tall}`;
-      await is(() => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]), [0, 0], `what the page has outside the window ${size}`);
       for (const tab of TABS) {
         await where.view(page, tab);
+        await is(() => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]), [0, 0], `what the page has outside the window with ${tab} ${size}`);
         await holds(() => page.getByRole("group", named("stack")).isVisible(), `the stack beside ${tab} ${size}`);
       }
     }
