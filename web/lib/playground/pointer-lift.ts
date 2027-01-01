@@ -13,8 +13,9 @@ function onLift(event: Event): void {
   if (event.type === "pointermove" && (event as PointerEvent).buttons !== 0) return;
   isDown = false;
   for (const lift of LIFTS) window.removeEventListener(lift, onLift, true);
-  // The click comes after the lift, in the same task.
+  // The click comes after the lift, in the same task, and the next press may come at once.
   setTimeout(() => {
+    if (isDown) return;
     for (const go of waiting) go();
     waiting.clear();
   });
