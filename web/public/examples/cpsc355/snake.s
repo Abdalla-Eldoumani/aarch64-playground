@@ -5,7 +5,7 @@
 //
 // how to run: press assemble, then run. The game takes over the
 // terminal pane and grabs the keyboard. Or run it the course way
-// from the terminal tab:  ./program
+// from the term tab:  ./program
 //
 // how to play: pick a mode with w/s or the arrow keys, enter to
 // start, steer with wasd or the arrows, space pauses, q quits.
