@@ -178,11 +178,15 @@ export default (check) => {
     const next = lineOf(ADD2, "ldp     fp, lr, [sp], 16");
     const isInSight = async () => (await where.rowsInSight(page)).some(({ line }) => line === next);
     await holds(isInSight, "the line that runs next, in sight");
+    const isPhone = await where.isPhone(page);
+    const newest = isPhone ? [] : (await where.seenOfRun(page)).ringed;
+    if (!isPhone) await is(() => newest.length, 1, "the lines with a ring");
     const { width, height } = page.viewportSize();
     await page.setViewportSize({ width, height: Math.round(height * 0.6) });
     // So much lower that the line was under the sheet's new foot.
     await page.waitForTimeout(600);
     await holds(isInSight, "the same line, in the lower window");
+    if (!isPhone) await is(async () => (await where.seenOfRun(page)).ringed, newest, "the line that the drawing has the newest value on");
     await is(() => where.markedLine(page), next, "the line that runs next");
   });
 
@@ -222,11 +226,11 @@ export default (check) => {
     await page.keyboard.type(" ");
     await is(() => where.barsOverCode(page), [], "the scrollbars over the code, while someone types");
     await holds(() => where.pullBar(page, "down", 1), "there is a bar for the program");
-    await has(() => where.source(page), "wide wide", "its last line");
+    const end = page.locator(".monaco-editor .view-line", { hasText: "end of the wide line" }).locator("span span").last();
+    await holds(() => end.isVisible(), "its last line");
     await is(() => where.barsOverCode(page), [], "the scrollbars over the code, as the sheet moves");
     await holds(() => where.pullBar(page, "across", 1), "there is a bar for the long line");
     const { from, to } = await where.codeColumn(page);
-    const end = page.locator(".monaco-editor .view-line", { hasText: "end of the wide line" }).locator("span span").last();
     await until(() => end.boundingBox(), ({ x, width }) => x + width > from && x + width <= to, "where the long line ends", "inside the code's column");
     await is(() => where.barsOverCode(page), [], "the scrollbars over the code, at the end of both");
   });
