@@ -48,13 +48,13 @@ function renderPanel() {
 
 function addExpression(expr: string) {
   fireEvent.change(screen.getByLabelText("watch expression"), { target: { value: expr } });
-  fireEvent.click(screen.getByRole("button", { name: "add" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
 }
 
 describe("WatchPanel", () => {
   it("starts empty with the quiet hint and a zero count", () => {
     renderPanel();
-    expect(screen.getByText("Watches stay quiet until you ask.")).toBeTruthy();
+    expect(screen.getByText(/^Type a register/)).toBeTruthy();
     expect(screen.getByText("0")).toBeTruthy();
   });
 
@@ -209,7 +209,7 @@ describe("WatchPanel", () => {
     // mentions x0, returns instead)
     expect(screen.queryByText("0x000000000000002a")).toBeNull();
     expect(screen.queryByRole("button", { name: "remove watch x0" })).toBeNull();
-    expect(screen.getByText("Watches stay quiet until you ask.")).toBeTruthy();
+    expect(screen.getByText(/^Type a register/)).toBeTruthy();
     expect(JSON.parse(window.localStorage.getItem(STORE_KEY) ?? "null")).toEqual([]);
   });
 });
