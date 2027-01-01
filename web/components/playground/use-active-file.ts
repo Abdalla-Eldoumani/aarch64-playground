@@ -109,6 +109,30 @@ export function useActiveFile({
     const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
     return loc.file === activeFile ? loc.line : null;
   }, [emu.currentLine, machineMain, machineExtras, activeFile]);
+  // The row of a program's line on the sheet, 0 when it is in another file.
+  const toEditor = emu.program?.workspace.toEditor;
+  const rowOf = useCallback(
+    (programLine: number) => {
+      const line = toEditor ? toEditor(programLine) : programLine;
+      if (!line) return 0;
+      const at = resolveLine(line, machineMain, machineExtras);
+      return at.file === activeFile ? at.line : 0;
+    },
+    [toEditor, machineMain, machineExtras, activeFile],
+  );
+  // The address and machine code of each of its rows. The terminal's own files
+  // are not the ones on the tabs, so its program has none here.
+  const { instructions, programLines } = emu;
+  const codes = useMemo(() => {
+    const file = isMain ? { name: null, body: machineMain } : machineExtras[activeFile];
+    const rows = (file?.body ?? "").split("\n").map(() => "");
+    if (toEditor) return rows;
+    for (const { address, hex } of instructions) {
+      const at = programLines.linePlace(address);
+      if (at && at.file === file?.name && !rows[at.line - 1]) rows[at.line - 1] = `${address.toString(16)} ${hex.slice(2)}`;
+    }
+    return rows;
+  }, [instructions, programLines, toEditor, isMain, machineMain, machineExtras, activeFile]);
   // Bring forward the tab the pc is in after a step or a stop. Not during a
   // run (the pc crosses files many times a second), not before the first
   // step (assembling from a helper tab must not jump to main's entry), and
@@ -189,6 +213,8 @@ export function useActiveFile({
     activeLint,
     activeSemicolons,
     activeCurrentLine,
+    rowOf,
+    codes,
     executing,
     activeBreakpoints,
     toggleBreakpointInActive,
