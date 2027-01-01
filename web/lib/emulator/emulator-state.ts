@@ -90,6 +90,8 @@ export interface AssembledProgram {
   workspace: ProgramFiles;
   /** Built by the terminal, whose files are not the editor's. */
   forTool: boolean;
+  /** Built while the student typed, and nothing was said of it yet (`tellBuild`). */
+  isUnsaid?: boolean;
 }
 
 export interface EmulatorState {
@@ -119,6 +121,10 @@ export interface EmulatorState {
    *  is in the machine. `run`, `step`, and `stepBack` are inert without
    *  one; reset and a failed assemble drop the flag. */
   programLoaded: boolean;
+  /** That program, another object for each build and each loaded save, and how
+   *  often input or a file was given to it: what a recording is made of. */
+  program: AssembledProgram | null;
+  gifts: number;
   error: string | null;
   /** `error` is a long run's pause (Run's, or a step over's, step out's or
    *  run to cursor's after 1,000,000 steps), not a fault. */
@@ -193,6 +199,11 @@ export interface EmulatorState {
    *  `workspace` is the files `source` joins, when it joins more than one:
    *  the notes name lines per file through it. */
   assemble: (source: string, args?: string[], workspace?: Workspace) => Promise<boolean>;
+  /** Assemble a text that builds (`tryBuild`) while the student types: nothing
+   *  is said of it, and no breakpoint goes, before `tellBuild`, which the next
+   *  act on the program calls. */
+  assembleTyped: (source: string, args: string[], workspace: Workspace) => Promise<boolean>;
+  tellBuild: () => void;
   /** Assemble for the terminal toolchain: same machine bookkeeping, but
    *  the precise verdict comes back directly and the editor's error
    *  markers stay untouched. */
@@ -235,7 +246,8 @@ export interface EmulatorState {
   assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
-  toggleBreakpoint: (line: number) => void;
+  /** False where no stop is possible: no instruction at or after the line. */
+  toggleBreakpoint: (line: number) => boolean;
   /** Drop every breakpoint, gutter and CPU alike (program switch). */
   clearAllBreakpoints: () => void;
   /** Move every breakpoint line through `remap` (null drops it). Lines count

@@ -9,7 +9,8 @@ import type { ProgramFiles } from "@/lib/playground/file-map";
 export interface Breakpoints {
   /** The gutter lines carrying a dot. */
   breakpoints: Set<number>;
-  toggleBreakpoint: (line: number) => void;
+  /** False where no stop is possible: no instruction at or after the line. */
+  toggleBreakpoint: (line: number) => boolean;
   remapBreakpoints: (remap: (line: number) => number | null) => void;
   clearAllBreakpoints: () => void;
   setBreakpointAddress: (addr: number) => Promise<void>;
@@ -27,11 +28,17 @@ export interface Breakpoints {
    * source, so they are cleared and re-armed from the surviving lines.
    * Resolves the lines that had no instruction at or after them, in order.
    */
-  rekeyAfterAssemble: (params: {
-    base: number;
-    source: string;
-    map: LineMap;
-  }) => Promise<number[]>;
+  rekeyAfterAssemble: (params: RekeyOf) => Promise<number[]>;
+  /** Drops the dots that `keepsStrays` left where nothing runs, and answers with their lines. */
+  dropStrays: () => number[];
+}
+
+interface RekeyOf {
+  base: number;
+  source: string;
+  map: LineMap;
+  /** The student is typing: a dot with nothing to stop at yet stays. */
+  keepsStrays: boolean;
 }
 
 /**
@@ -111,18 +118,21 @@ export function useBreakpoints({
   const toggleBreakpoint = useCallback(
     (line: number) => {
       const backend = backendRef.current;
-      if (!backend) return;
+      if (!backend) return true;
       const next = new Set(linesRef.current);
       const addr = resolveBreakpointAddr(line);
       if (addr === null) {
         // With a program loaded, a line that resolves nowhere cannot stop
-        // anything. Before one is, or in a file the terminal's program does
-        // not have, nothing resolves yet: the dot is the student's intent, and
-        // the assemble's re-key arms or drops it.
-        if (programLoadedRef.current && inProgram(line) !== null) return;
-        if (!next.delete(line)) next.add(line);
+        // anything, and gdb refuses it too ("No line 99 in the current file").
+        // Before one is, or in a file the terminal's program does not have,
+        // nothing resolves yet: the dot is the student's intent, and the
+        // assemble's re-key arms or drops it.
+        if (!next.delete(line)) {
+          if (programLoadedRef.current && inProgram(line) !== null) return false;
+          next.add(line);
+        }
         commit(next);
-        return;
+        return true;
       }
       const byAddr = bpLinesByAddrRef.current;
       const lines = byAddr.get(addr) ?? new Set<number>();
@@ -145,9 +155,17 @@ export function useBreakpoints({
         byAddr.set(addr, lines);
       }
       commit(next);
+      return true;
     },
     [backendRef, inProgram, resolveBreakpointAddr, programLoadedRef, commit],
   );
+
+  const dropStrays = useCallback(() => {
+    const isStray = (line: number) => inProgram(line) !== null && resolveBreakpointAddr(line) === null;
+    const strays = [...linesRef.current].filter(isStray).sort((a, b) => a - b);
+    if (strays.length > 0) commit(new Set([...linesRef.current].filter((line) => !strays.includes(line))));
+    return strays;
+  }, [commit, inProgram, resolveBreakpointAddr]);
 
   /** Re-number the gutter lines without touching the CPU: the armed
    *  addresses still describe the program currently in memory, and the
@@ -203,7 +221,7 @@ export function useBreakpoints({
   );
 
   const rekeyAfterAssemble = useCallback(
-    async ({ base, source, map }: { base: number; source: string; map: LineMap }) => {
+    async ({ base, source, map, keepsStrays }: RekeyOf) => {
       const backend = backendRef.current;
       if (!backend) return [];
       const mapped = !isEmptyLineMap(map);
@@ -227,7 +245,8 @@ export function useBreakpoints({
               return idx === null ? null : base + idx * 4;
             })();
         if (addr === null) {
-          dropped.push(line);
+          if (keepsStrays) survivors.add(line);
+          else dropped.push(line);
           continue;
         }
         survivors.add(line);
@@ -253,5 +272,6 @@ export function useBreakpoints({
     gdbLabels,
     resolveBreakpointAddr,
     rekeyAfterAssemble,
+    dropStrays,
   };
 }
