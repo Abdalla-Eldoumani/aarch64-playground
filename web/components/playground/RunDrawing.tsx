@@ -40,7 +40,7 @@ function usePainted(paint: () => void): () => void {
   return again;
 }
 
-/** A press and a drag, each told by how far across the element it is. */
+/** A press and a drag that began with one, each told by how far across the element it is. */
 export function acrossOf(onMove: (x: number) => void) {
   const tell = (event: PointerEvent<HTMLElement>) =>
     onMove(event.clientX - event.currentTarget.getBoundingClientRect().left);
@@ -49,11 +49,11 @@ export function acrossOf(onMove: (x: number) => void) {
       if (event.button !== 0) return;
       // The editor keeps the focus, and no text is selected.
       event.preventDefault();
-      event.currentTarget.setPointerCapture?.(event.pointerId);
+      event.currentTarget.setPointerCapture(event.pointerId);
       tell(event);
     },
     onPointerMove: (event: PointerEvent<HTMLElement>) => {
-      if (event.buttons & 1) tell(event);
+      if (event.buttons & 1 && event.currentTarget.hasPointerCapture(event.pointerId)) tell(event);
     },
   };
 }
