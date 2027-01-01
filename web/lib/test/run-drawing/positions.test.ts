@@ -10,6 +10,7 @@ import {
   marksOf,
   middleOf,
   newest,
+  newestFits,
   newestMoves,
   outlineOf,
   penAt,
@@ -132,6 +133,18 @@ describe("the values", () => {
     const moved = newestMoves(800, 758, wide);
     expect(758 + 9 - moved + wide).toBeCloseTo(758 - 9);
     expect(20 + 9 - newestMoves(200, 20, wide)).toBeGreaterThanOrEqual(8);
+  });
+
+  it("end in three dots where the newest does not fit between the edges", () => {
+    const [value, sheet] = ["4611686018427387904", 136];
+    expect(newestFits(widthOf(value) + 17, value)).toBe(value);
+    const cut = newestFits(sheet, value);
+    expect(cut).toBe("4611686018427…");
+    for (const x of [18, 100]) {
+      const left = x + 9 - newestMoves(sheet, x, widthOf(cut));
+      expect(left).toBeGreaterThanOrEqual(8);
+      expect(left + widthOf(cut)).toBeLessThanOrEqual(sheet - 8);
+    }
   });
 
   it("are as wide as the pen's face, which has one width for all of its characters", () => {
