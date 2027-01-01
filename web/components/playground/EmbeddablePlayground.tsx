@@ -269,7 +269,8 @@ export const EmbeddablePlayground = forwardRef<
       observer.observe(node);
     }
     // A click with nothing before it is a screen reader's or voice control's press.
-    const asks = ["mousedown", "touchstart", "keydown", "focusin", "click"];
+    // A press on the run's picture is a pointer's alone: it is kept from selecting text.
+    const asks = ["pointerdown", "mousedown", "touchstart", "keydown", "focusin", "click"];
     for (const ask of asks) node.addEventListener(ask, engage, { once: true });
     return () => {
       observer?.disconnect();
