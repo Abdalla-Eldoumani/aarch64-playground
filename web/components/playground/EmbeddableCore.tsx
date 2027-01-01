@@ -115,6 +115,7 @@ export function EmbeddableCore({
   const ready = engaged && emu.isLoaded;
   const run = usePageRun(emu);
   const stepsDone = useSyncExternalStore(run.subscribe, run.stepsDone, run.stepsDone);
+  const isBackAtStart = useSyncExternalStore(run.subscribe, run.isBackAtStart, run.isBackAtStart);
   // The hub as a latest-value ref (synced in the effect further down, with
   // the other such refs). Declared here because callbacks and hooks all the
   // way through the body read the machine through it: the hub is a NEW object
@@ -839,7 +840,10 @@ export function EmbeddableCore({
     [source, shown.instructions, shown.programLines],
   );
 
-  const isFollowing = !shown.isRunning && shown.stepCount > 0 && !shown.isUnsaid;
+  // The sheet goes along with the line that runs next after a step, a stop or a
+  // way back to the start: not during a run, not where an assemble leaves the
+  // student, and not for a build that came with the typing.
+  const isFollowing = isBackAtStart || (!shown.isRunning && shown.stepCount > 0 && !shown.isUnsaid);
 
   if (emu.loadError) {
     return (
@@ -1031,6 +1035,7 @@ export function EmbeddableCore({
         emuRef={emuRef}
         run={run}
         stepsDone={stepsDone}
+        isFollowing={isFollowing}
         live={live}
         restart={resetMachine}
         canStepBack={canStepBack}

@@ -20,6 +20,7 @@ import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeS
  *  across all of them: this is the active file's view of that machine. */
 export function useActiveFile({
   emu,
+  isFollowing,
   toggleBreakpoint,
   source,
   setSource,
@@ -36,6 +37,7 @@ export function useActiveFile({
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
+  | "isFollowing"
   | "toggleBreakpoint"
   | "source"
   | "setSource"
@@ -129,14 +131,10 @@ export function useActiveFile({
     const file = isMain ? { name: null, body: machineMain } : machineExtras[activeFile];
     return rowCodes(file ?? { name: null, body: "" }, toEditor ? [] : instructions, programLines);
   }, [instructions, programLines, toEditor, isMain, machineMain, machineExtras, activeFile]);
-  // Bring forward the tab the pc is in after a step or a stop. Not during a
-  // run (the pc crosses files many times a second), not before the first
-  // step (assembling from a helper tab must not jump to main's entry), not for
-  // a build that came with the typing, and never onto a tab closed since the
-  // assemble; keyed on the pc's line so a tab picked while paused stays picked.
-  const executing = emu.stepCount > 0 && !emu.isRunning && !emu.isUnsaid;
+  // Bring forward the tab the pc is in, and never one closed since the assemble;
+  // keyed on the pc's line so a tab picked while paused stays picked.
   useEffect(() => {
-    if (!executing) return;
+    if (!isFollowing) return;
     const stays = tabStaysRef.current;
     tabStaysRef.current = false;
     if (emu.currentLine == null || stays) return;
@@ -149,7 +147,7 @@ export function useActiveFile({
     );
     if (loc.file !== MAIN_FILE && extraFilesRef.current[loc.file]?.name !== loc.name) return;
     setActiveFile(loc.file);
-  }, [emu.currentLine, executing, assembledLayout?.main, assembledLayout?.extras, setActiveFile, sourceRef, extraFilesRef, tabStaysRef]);
+  }, [emu.currentLine, isFollowing, assembledLayout?.main, assembledLayout?.extras, setActiveFile, sourceRef, extraFilesRef, tabStaysRef]);
   const activeBreakpoints = useMemo(
     () => breakpointsForFile(emu.breakpoints, source, extraFiles, activeFile),
     [emu.breakpoints, source, extraFiles, activeFile],
@@ -211,7 +209,6 @@ export function useActiveFile({
     activeCurrentLine,
     rowOf,
     codes,
-    executing,
     activeBreakpoints,
     toggleBreakpointInActive,
     controlsError,

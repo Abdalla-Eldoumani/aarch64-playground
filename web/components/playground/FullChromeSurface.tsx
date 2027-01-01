@@ -101,6 +101,8 @@ export interface FullChromeSurfaceProps {
    *  while nobody knows, as in a run. */
   run: PageRun;
   stepsDone: number | null;
+  /** The tab and the sheet go along with the line that runs next. */
+  isFollowing: boolean;
   live: LiveBuild;
   /** Reset, which has the program stand at its start again. */
   restart: () => void;
@@ -173,6 +175,7 @@ export function FullChromeSurface({
   emuRef,
   run,
   stepsDone,
+  isFollowing,
   live,
   restart,
   canStepBack,
@@ -492,12 +495,12 @@ export function FullChromeSurface({
     activeCurrentLine,
     rowOf,
     codes,
-    executing,
     activeBreakpoints,
     toggleBreakpointInActive,
     controlsError,
   } = useActiveFile({
     emu,
+    isFollowing,
     toggleBreakpoint,
     source,
     setSource,
@@ -608,7 +611,7 @@ export function FullChromeSurface({
         breakpoints={activeBreakpoints}
         onToggleBreakpoint={toggleBreakpointInActive}
         assemblyErrors={activeErrors}
-        followCurrentLine={executing}
+        followCurrentLine={isFollowing}
       >
         {(sheet) => (
           <Editor
@@ -626,7 +629,7 @@ export function FullChromeSurface({
             semicolons={activeSemicolons}
             onCursorChange={isMain ? setCursor : undefined}
             focusRequest={errorFocus}
-            followCurrentLine={executing}
+            followCurrentLine={isFollowing}
             onRunShortcut={() => void assembleAndRun()}
             onFormat={() => {
               if (!isMain) return;
