@@ -307,6 +307,8 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       cursorStyle: "block",
       fontFamily: monoFontFamily(),
       fontSize: 13,
+      // Rows of 16px, as far apart as they were in the face before this one.
+      lineHeight: 1.25,
       theme: currentXtermTheme(),
     });
     clampCounts(term);
