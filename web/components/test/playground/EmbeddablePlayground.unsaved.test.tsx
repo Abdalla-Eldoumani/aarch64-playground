@@ -25,10 +25,17 @@ vi.mock("@/components/playground/lazy-full-chrome", async () => ({
 // The machine's half of the page has no part in this.
 vi.mock("@/components/playground/FullLayout", async (original) => ({
   ...(await original<typeof import("@/components/playground/FullLayout")>()),
-  FullLayout: ({ editor: pane }: { editor: ReactNode }) => <div>{pane}</div>,
+  FullLayout: ({ tools, editor: pane }: { tools: ReactNode; editor: ReactNode }) => <div>{tools}{pane}</div>,
 }));
 vi.mock("@/components/playground/use-debug-panes", () => ({ useDebugPanes: () => ({}) }));
-vi.mock("@/components/playground/Toolbar", () => ({ Toolbar: () => null }));
+type Band = { onImportMany: (files: { name: string; body: string }[]) => void };
+const band = vi.hoisted(() => ({ current: null as null | Band }));
+vi.mock("@/components/playground/PlaygroundHeaderBand", () => ({
+  PlaygroundHeaderBand: (props: Band) => {
+    band.current = props;
+    return null;
+  },
+}));
 vi.mock("@/lib/playground/vfs-persist", () => ({
   loadPersistedVfs: vi.fn(async () => null),
   savePersistedVfs: vi.fn(async () => {}),
@@ -207,6 +214,24 @@ describe("a program that the store has no room for", () => {
     }
     expect(said).toBeGreaterThan(Number(WALKS) / 2);
   }, 120_000);
+
+  it("keeps the line from what is said after it, until it is dismissed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    window.localStorage.setItem(CURRENT, LAB);
+    leaveRoomFor(0);
+    const page = open(0);
+    page.steps["type much"]();
+    act(() => void vi.advanceTimersByTime(600));
+    expect(noted()).toBe(NOTICE);
+    const choose = (name: string) => act(() => band.current!.onImportMany([{ name, body: "help: ret\n" }]));
+    choose("one.s");
+    expect(page.shown().files.map(({ name }) => name)).toEqual(["one.s"]);
+    expect(noted()).toBe(NOTICE);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(noted()).toBeNull();
+    choose("two.s");
+    expect(noted()).toBe("imported two.s");
+  });
 
   it("is not told of behind another window, but once the page is in front again", async () => {
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
