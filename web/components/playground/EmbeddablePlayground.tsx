@@ -8,11 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
+import type { RunPicture } from "@/lib/content/run-pictures";
 import type { RegView, StepGoal } from "@/lib/emulator/emulator-state";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import type { SavedProgram } from "@/lib/playground/auto-save";
-import type { WalkCommand, WalkState } from "@/lib/playground/use-autoplay";
 import type { Action } from "@/lib/playground/commands";
 import { answerPress, takeEarlyPresses } from "@/lib/playground/early-press";
 import type { SourceFile } from "@/components/playground/MultiFileTabs";
@@ -84,9 +84,6 @@ export type EmbeddablePlaygroundHandle = {
    *  toasts dispatched there never reach the mounted Toaster; this component's
    *  binding reaches it. */
   notifyError(message: string): void;
-  /** The landing hero's walk: pause, resume, replay, or (under reduced
-   *  motion) take one step. A no-op on every surface without autoplay. */
-  walk(command: WalkCommand): void;
 };
 
 export type EmbeddablePlaygroundProps = {
@@ -106,11 +103,15 @@ export type EmbeddablePlaygroundProps = {
   startChecks?: ProgramCheck[];
   /** The host knows a program arrived from a share link; drives the banner. */
   fromShare?: boolean;
+  /** Embed chrome: the finished run of `startSource` as the server drew it
+   *  (`runPicture`), which the frame shows until the reader touches it. The page
+   *  draws `PICTURE_STYLE` once. Left out, the frame shows its code alone. */
+  picture?: RunPicture;
   /** Hero = read-only; lessons and exercises editable. */
   readOnly?: boolean;
-  /** Embed and checker only: show the program in StaticCodeView instead of
-   *  Monaco, so the code is in the server HTML and the landing hero never
-   *  loads the editor. The view takes no input, so pass `readOnly` too. */
+  /** Embed and checker only: the program stays in the plain view that every
+   *  frame begins with, and the editor never loads. It takes no input, so pass
+   *  `readOnly` too. */
   staticEditor?: boolean;
   /** Embed chrome: the register file the host's program writes (the reference
    *  bench knows it). Given, the registers panel carries the d and v views and
@@ -120,20 +121,9 @@ export type EmbeddablePlaygroundProps = {
    *  section heading (a lesson or reference entry passes 3, a pitfall card 4).
    *  Defaults to 2. */
   registerHeadingLevel?: 2 | 3 | 4;
-  /** Landing hero only: once the hub engages, assemble the start program and
-   *  step it on a timer with no user action. Off by default, so full and
-   *  checker chrome are unchanged. Under prefers-reduced-motion it waits for
-   *  the handle's `walk("step")` instead. */
-  autoplay?: boolean;
-  /** How many steps the autoplay walk takes (clamped to a small ceiling). */
-  autoplaySteps?: number;
-  /** Told each time the autoplay walk's state changes, so the host can label
-   *  its pause and replay control. */
-  onAutoplayChange?: (state: WalkState) => void;
   showRun?: boolean;
   showReset?: boolean;
-  /** Embed/checker step and back. On by default; the hero's autoplay frame
-   *  opts out so the demo stays a two-button surface. */
+  /** Embed/checker step and back. On by default; the landing's demo opts out. */
   showStep?: boolean;
   showBack?: boolean;
   /** Check only applies in checker chrome. */
@@ -199,11 +189,11 @@ export const EmbeddablePlayground = forwardRef<
     return () => clearTimeout(id);
   }, []);
 
-  // An autoplay frame keeps its scroll boxes out of the reader's way until the
-  // reader reaches in with a click, a tap, or focus (globals.css,
+  // A frame that is only read keeps its scroll boxes out of the reader's way
+  // until they reach in with a click, a tap, or focus (globals.css,
   // data-hands-off). A swipe or a wheel turn over the frame fires no click.
   const [readerIn, setReaderIn] = useState(false);
-  const handsOff = Boolean(props.autoplay) && !readerIn;
+  const handsOff = Boolean(props.staticEditor) && !readerIn;
   useEffect(() => {
     const node = wrapperRef.current;
     if (!handsOff || !node) return;
@@ -251,11 +241,12 @@ export const EmbeddablePlayground = forwardRef<
     const node = wrapperRef.current;
     if (!node) return;
 
-    // Coming into view is not a user asking. On the landing the observer fires
-    // the moment the tree hydrates, and starting the core's module worker
-    // in that same commit lands inside the hydration long task; one
-    // idle slot moves it clear, and the timeout bounds the wait so a busy
-    // thread cannot leave the hero dead.
+    // Coming into view is not a user asking, and a frame that is only read
+    // stays as the server drew it. An exercise is there to be worked on, so its
+    // editor comes then. The observer fires the moment the tree hydrates, and
+    // starting the core's module worker in that same commit lands inside the
+    // hydration long task; one idle slot moves it clear, and the timeout bounds
+    // the wait so a busy thread cannot leave the frame dead.
     let idleHandle: number | null = null;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const engageWhenIdle = () => {
@@ -268,7 +259,7 @@ export const EmbeddablePlayground = forwardRef<
       }
     };
     let observer: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== "undefined") {
+    if (chrome === "checker" && typeof IntersectionObserver !== "undefined") {
       observer = new IntersectionObserver((entries) => {
         if (entries.some((entry) => entry.isIntersecting)) engageWhenIdle();
       });
@@ -286,7 +277,7 @@ export const EmbeddablePlayground = forwardRef<
       if (idleTimer !== null) clearTimeout(idleTimer);
       for (const ask of asks) node.removeEventListener(ask, engage);
     };
-  }, [engaged, engage]);
+  }, [chrome, engaged, engage]);
 
   useImperativeHandle(
     ref,
@@ -313,7 +304,6 @@ export const EmbeddablePlayground = forwardRef<
       getChecks: () => innerHandleRef.current?.getChecks() ?? [],
       getCommands: () => innerHandleRef.current?.getCommands() ?? [],
       toggleBreakpoint: () => innerHandleRef.current?.toggleBreakpoint(),
-      walk: (command: WalkCommand) => runOrQueue((handle) => handle.walk(command)),
     }),
     [runOrQueue, startSource, startArgs],
   );
@@ -330,7 +320,7 @@ export const EmbeddablePlayground = forwardRef<
       onClickCapture={answerPress}
       className={joinClasses("flex flex-col flex-1 min-h-0", className)}
     >
-      <EmbeddableCore {...props} engaged={engaged} registerHandle={registerHandle} frameRef={wrapperRef} />
+      <EmbeddableCore {...props} engaged={engaged} registerHandle={registerHandle} />
     </div>
   );
 });
