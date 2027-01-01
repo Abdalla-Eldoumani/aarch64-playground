@@ -176,12 +176,13 @@ export function ThemeControl({
         aria-controls={pickerId}
         aria-label={hydrated ? `theme: ${name}` : "theme"}
         onClick={() => setOpen((o) => !o)}
-        className="button button-quiet min-h-[36px] px-2.5 focus-visible:-outline-offset-2 md:pl-2"
+        className="button button-quiet min-h-[36px] px-2.5 max-md:focus-visible:-outline-offset-2 md:pl-2"
       >
         <SheetSample small />
         {/* The server cannot know the name, so its place is held. A phone has
-            the sheet alone. */}
-        <span className="hidden min-w-[2.5rem] whitespace-nowrap text-left font-semibold md:inline">{hydrated ? sentence(name) : ""}</span>
+            the sheet alone, and so has a tablet on its end, whose bar has no
+            room for the longest name. */}
+        <span className="hidden min-w-[2.5rem] whitespace-nowrap text-left font-semibold min-[860px]:inline">{hydrated ? sentence(name) : ""}</span>
       </button>
       <ThemeRadios
         id={pickerId}
