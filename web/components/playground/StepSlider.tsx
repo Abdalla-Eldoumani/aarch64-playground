@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import { acrossOf, Timeline, type Picture } from "@/components/playground/RunDrawing";
 import type { DrawnRun } from "@/lib/run-drawing/positions";
 
@@ -18,7 +18,7 @@ interface StepSliderProps extends Picture {
  * the keys and the words for a screen reader. The strip over it takes the
  * pointer, since a run that fits has each step where the drawing under it does.
  */
-export function StepSlider({ tag, value, width, onGoTo, ...picture }: StepSliderProps) {
+export const StepSlider = memo(function StepSlider({ tag, value, width, onGoTo, ...picture }: StepSliderProps) {
   const { lib, drawn, done } = picture;
   const input = useRef<HTMLInputElement>(null);
   const label = useRef<HTMLSpanElement>(null);
@@ -60,4 +60,4 @@ export function StepSlider({ tag, value, width, onGoTo, ...picture }: StepSlider
       />
     </>
   );
-}
+});
