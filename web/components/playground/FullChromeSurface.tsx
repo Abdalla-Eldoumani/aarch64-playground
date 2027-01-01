@@ -315,8 +315,7 @@ export function FullChromeSurface({
   const importTarget = getImportTarget(activeFile);
   // What the page says about the program stands on the sheet until it is
   // dismissed. A phone may be showing another view, so there it is a slip, and
-  // so is what comes while the line has a problem to tell: a remark, and under
-  // the notice that the program is not saved anything else.
+  // so is what comes while the line has a problem to tell.
   const [note, setNote] = useState<Note | null>(null);
   const noteRef = useRef<Note | null>(null);
   const putNote = useCallback((next: Note | null) => {
@@ -330,8 +329,6 @@ export function FullChromeSurface({
         : {
             ...toast,
             show: (words: string) => (noteRef.current?.isProblem ? toast.show(words) : putNote({ words })),
-            error: (words: string) =>
-              noteRef.current?.words === NOT_SAVED ? toast.error(words) : putNote({ words, isProblem: true }),
           },
     [toast, phone, putNote],
   );
