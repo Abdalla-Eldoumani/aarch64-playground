@@ -28,9 +28,6 @@
   --radius-card:    8px;
   --radius-modal:   10px;
 
-  /* Focus, where a part cannot take the outline below. */
-  --ring: 0 0 0 2px var(--paper), 0 0 0 4.5px var(--pen);
-
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-ui: 160ms;
   /* The marker sliding to its line, and a small sheet lifting under the pointer. */
@@ -60,6 +57,9 @@
 html {
   /* 16px base on iOS kills form-field auto-zoom when the keyboard opens. */
   font-size: 16px;
+  /* No face here has a slant and the book has one weight: asked for more, the
+     browser draws a crooked letter of its own. */
+  font-synthesis: none;
 }
 
 ::selection {
@@ -75,17 +75,16 @@ html {
   textarea::placeholder {
     color: var(--soft);
   }
+  /* A word a sentence leans on. */
+  em {
+    font-style: normal;
+    font-weight: 600;
+  }
 }
 
 body {
   background: var(--desk);
   color: var(--ink);
-}
-
-/* The book face has one weight. Asked for a bolder one, the browser smears it. */
-.font-book,
-.font-serif {
-  font-synthesis-weight: none;
 }
 
 /* Paper's ruling: three rows on and three off, a line under every row, or the
@@ -212,11 +211,12 @@ body {
     border-color: var(--btn-hover);
     background: var(--btn-hover);
   }
-  /* Off is a shape, a dashed edge and no fill, and not only a colour. */
+  /* Off is a shape, a dashed edge and no fill, and not only a colour. The edge
+     stays the faint one of a button that is on; the words carry the state. */
   .button:disabled,
   .button[aria-disabled="true"] {
     transform: none;
-    border: 1px dashed var(--soft);
+    border: 1px dashed var(--edge);
     background: none;
     color: var(--soft);
     box-shadow: none;
@@ -246,28 +246,39 @@ body {
     font: 400 16px/20px var(--font-controls), system-ui, sans-serif;
   }
   .field-code {
-    font: 400 14.5px/20px var(--font-listing), ui-monospace, Consolas, monospace;
+    font-family: var(--font-listing), ui-monospace, Consolas, monospace;
+  }
+  /* In a panel, beside a button of the same height. */
+  .field-low {
+    min-height: 34px;
+    padding: 0 9px;
   }
   .field[aria-invalid="true"] {
     border-color: var(--pencil);
   }
   .field:disabled {
-    border-style: dashed;
+    border: 1px dashed var(--edge);
     color: var(--soft);
   }
 
   /* One of a few: the pressed button is filled. */
   .segmented {
     display: inline-flex;
-    overflow: hidden;
     border: 1px solid var(--line);
     border-radius: var(--radius-control);
+  }
+  .segmented > button:first-child {
+    border-radius: 5px 0 0 5px;
+  }
+  .segmented > button:last-child {
+    border-radius: 0 5px 5px 0;
   }
   .segmented > button {
     min-height: 27px;
     padding: 0 9px;
     color: var(--soft);
     font: 500 13px/1.2 var(--font-controls), system-ui, sans-serif;
+    white-space: nowrap;
   }
   .segmented > button + button {
     border-left: 1px solid var(--line);
@@ -285,10 +296,6 @@ body {
     color: var(--soft);
     text-decoration: line-through;
   }
-  /* Inside, since the group's corners cut what is outside. */
-  .segmented > button:focus-visible {
-    outline-offset: -2.5px;
-  }
   .segmented-large > button {
     min-height: 36px;
     padding: 0 13px;
@@ -305,7 +312,8 @@ body {
   .tab:hover {
     color: var(--ink);
   }
-  .tab[aria-selected="true"] {
+  .tab[aria-selected="true"],
+  .tab[aria-pressed="true"] {
     background: var(--hover);
     color: var(--ink);
     font-weight: 700;
@@ -328,7 +336,8 @@ body {
   .note {
     padding: 10px 16px;
     border-radius: var(--radius-control);
-    background: var(--hover);
+    background: var(--ground);
+    --ground: var(--hover);
     font: 400 17px/27px var(--font-controls), system-ui, sans-serif;
   }
   .note > b:first-child {
@@ -409,14 +418,14 @@ body {
   flex: none;
   overflow: hidden;
   border-radius: 3px;
-  outline: 1px solid color-mix(in srgb, var(--ink) 34%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--ink) 34%, var(--paper));
 }
 /* A small sheet in the theme picker lifts under the pointer. */
 @media (prefers-reduced-motion: no-preference) {
   .sheet-sample {
     transition: transform var(--motion-tilt) ease-out;
   }
-  :hover > .sheet-sample {
+  [role="radio"]:hover > .sheet-sample {
     transform: rotate(-1.6deg) translateY(-3px);
   }
 }
@@ -717,18 +726,24 @@ body:has(> .playground-shell) {
   background: var(--soft);
 }
 
-/* Focus is the pen's. Zero specificity, so a part's own focus rule still wins. */
-:where(a, button, input, select, textarea, summary, [tabindex]):where(:focus-visible) {
-  outline: 2.5px solid var(--pen);
+/* Focus is the pen's, on whatever can take it, with that thing's own corners.
+   One rule for the site, so no part writes a ring of its own; where a box would
+   cut it off, it goes inside with `focus-visible:-outline-offset-2`. In a row
+   it lies over the next one, which would paint over its end; any z-index of a
+   part's own still wins. */
+:focus-visible {
+  outline: 2px solid var(--pen);
   outline-offset: 2px;
 }
+:where(:focus-visible) {
+  z-index: 1;
+}
 
-/* Forced colors (Windows High Contrast): a focus ring drawn as a shadow, a
-   ruling and the marker's fill are all taken away there. */
+/* Forced colors (Windows High Contrast): a ruling and the marker's fill are
+   taken away there. */
 @media (forced-colors: active) {
-  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2.5px solid Highlight;
-    outline-offset: 2px;
+  :focus-visible {
+    outline-color: Highlight;
   }
   .ruled {
     background-image: none;
