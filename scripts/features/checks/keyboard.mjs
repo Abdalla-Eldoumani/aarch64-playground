@@ -85,16 +85,31 @@ export default (check) => {
     await holds(() => box.evaluate((el) => getComputedStyle(el, "::selection").backgroundColor !== "rgba(0, 0, 0, 0)"), "the selection has a ground");
   });
 
-  // Two tints, one on the other, leave too little between a comment and its ground.
-  check("the line a program stopped on gives way to the selection, and stays marked", { open: { source: ADD2 } }, async ({ page, where }) => {
+  // The marker lies under the letters and the selection over it: a comment's own ink, or the
+  // selection's, would leave too little between a letter and the two of them.
+  check("the line a program stopped on stays marked where it is selected, in the marker's own ink", { open: { source: ADD2 } }, async ({ page, where }) => {
     await where.press(page, "assemble");
     await where.press(page, "step");
     const line = page.locator(".current-line-highlight").first();
-    const drawn = () => line.evaluate((el) => ((s) => [s.backgroundColor === "rgba(0, 0, 0, 0)" ? "no tint" : "a tint", s.boxShadow === "none" ? "no rule" : "a rule"])(getComputedStyle(el)));
-    await is(drawn, ["a tint", "a rule"], "the stopped line");
+    const drawn = () => page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.cssText = "color: var(--hi-ink); background: var(--hi)";
+      const { color, backgroundColor } = getComputedStyle(probe);
+      probe.remove();
+      const band = document.querySelector(".listing-band");
+      const row = document.querySelector(".current-line-highlight").getBoundingClientRect();
+      const inks = [...document.querySelectorAll(".current-line-words")].map((el) => getComputedStyle(el).color);
+      return [
+        getComputedStyle(band).backgroundColor === backgroundColor ? "marked" : "not marked",
+        Math.abs(band.getBoundingClientRect().top - row.top) < 1 ? "on its row" : "off its row",
+        inks.length > 0 && inks.every((ink) => ink === color) ? "in its ink" : inks,
+      ];
+    });
+    await is(drawn, ["marked", "on its row", "in its ink"], "the stopped line");
     const at = await line.boundingBox();
     await page.mouse.click(at.x + 120, at.y + at.height / 2, { clickCount: 3 });
-    await is(drawn, ["no tint", "a rule"], "the stopped line, selected");
+    await holds(() => page.locator(".monaco-editor .selected-text").count(), "the line is selected");
+    await is(drawn, ["marked", "on its row", "in its ink"], "the stopped line, selected");
   });
 
   check("the keyboard stays in the site's menu until it is closed", { at: ["phone"] }, async ({ page, site, where }) => {
