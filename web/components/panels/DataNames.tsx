@@ -33,7 +33,8 @@ export function DataNames({ source, resolveLabel, program, getMemory }: DataName
   const at = found !== null && found.program === program ? found.at : null;
   const shown = names.flatMap((entry) => {
     const address = at?.get(entry.name);
-    return address == null ? [] : [{ entry, address }];
+    const text = address == null ? "" : readData(entry, address, getMemory);
+    return text === "" ? [] : [{ entry, text }];
   });
 
   return (
@@ -41,11 +42,11 @@ export function DataNames({ source, resolveLabel, program, getMemory }: DataName
       <h3 className="mb-0.5 text-label font-semibold text-soft">Your data, by name</h3>
       {shown.length === 0 && <p className="text-soft">None in this program.</p>}
       <dl>
-        {shown.map(({ entry, address }) => (
+        {shown.map(({ entry, text }) => (
           <div key={entry.name} className="break-words font-mono text-label leading-[23px]">
             <dt className="mr-2 inline font-semibold">{entry.name}</dt>
             <dd className={`inline ${entry.kind === "numbers" || entry.kind === "floats" ? "text-pen" : ""}`}>
-              {readData(entry, address, getMemory)}
+              {text}
             </dd>
           </div>
         ))}
