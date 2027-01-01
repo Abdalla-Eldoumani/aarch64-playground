@@ -21,7 +21,7 @@ function useClipboard(writeText = vi.fn().mockResolvedValue(undefined)) {
 async function openDialog(build: () => Promise<BundleData> = async () => bundle) {
   const view = render(<DiagnosticBundle build={build} />);
   // Pressed from the keyboard, the way focus return matters most.
-  const opener = screen.getByRole("button", { name: "diagnostic bundle" });
+  const opener = screen.getByRole("button", { name: "Diagnostic bundle" });
   opener.focus();
   fireEvent.click(opener);
   await act(async () => {
@@ -129,7 +129,7 @@ describe("DiagnosticBundle", () => {
     await openDialog();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "diagnostic bundle" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Diagnostic bundle" }));
   });
 
   it("carries no cookie, stored value, or address-bar query into the report or the link", async () => {
