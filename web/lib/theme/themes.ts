@@ -1,24 +1,25 @@
 /**
- * The themes a reader can pick, in the order the cycle and the pickers show
- * them. The first three ids predate the rest and must never change: saved
- * choices and `?theme=` links name them. Colours live in tokens.ts.
+ * The themes a reader can pick, in the order the picker shows them. The ids
+ * never change: saved choices and `?theme=` links name them. Colours live in
+ * tokens.ts.
  */
 export const THEMES = [
-  { id: "dark", name: "dark", kind: "dark", description: "near black, amber for the running program, sky blue for buttons and links" },
-  { id: "light", name: "light", kind: "light", description: "white with black text, dark gold for the running program, blue for buttons and links" },
-  { id: "high-contrast", name: "high contrast", kind: "dark", description: "pure black with white text, gold for the running program, light blue for buttons and links" },
-  { id: "midnight", name: "midnight", kind: "dark", description: "deep navy, gold for the running program, bright blue for buttons and links" },
-  { id: "ember", name: "ember", kind: "dark", description: "warm charcoal, orange for the running program, teal for buttons and links" },
-  { id: "forest", name: "forest", kind: "dark", description: "green-black, warm yellow for the running program, mint green for buttons and links" },
-  { id: "dusk", name: "dusk", kind: "dark", description: "dark plum, pink for the running program, lilac for buttons and links" },
-  { id: "paper", name: "paper", kind: "light", description: "warm cream with brown text, dark gold for the running program, teal for buttons and links" },
-  { id: "glacier", name: "glacier", kind: "light", description: "pale blue-green with navy text, orange for the running program, blue for buttons and links" },
-  { id: "rose", name: "rose", kind: "light", description: "soft pink with deep berry text, teal for the running program, berry for buttons and links" },
+  { id: "dark", name: "dark", kind: "dark", sheet: "Night copy" },
+  { id: "light", name: "light", kind: "light", sheet: "Green bar" },
+  { id: "high-contrast", name: "high contrast", kind: "dark", sheet: "Black and white" },
+  { id: "midnight", name: "midnight", kind: "dark", sheet: "Blueprint" },
+  { id: "ember", name: "ember", kind: "dark", sheet: "Kraft" },
+  { id: "forest", name: "forest", kind: "dark", sheet: "Chalkboard" },
+  { id: "dusk", name: "dusk", kind: "dark", sheet: "Carbon copy" },
+  { id: "paper", name: "paper", kind: "light", sheet: "Ruled pad" },
+  { id: "glacier", name: "glacier", kind: "light", sheet: "Engineering pad" },
+  { id: "rose", name: "rose", kind: "light", sheet: "Pink copy" },
 ] as const satisfies readonly {
   id: string;
   name: string;
   kind: "dark" | "light";
-  description: string;
+  /** The kind of paper it is, which the picker says under the name. */
+  sheet: string;
 }[];
 
 export type ThemeId = (typeof THEMES)[number]["id"];

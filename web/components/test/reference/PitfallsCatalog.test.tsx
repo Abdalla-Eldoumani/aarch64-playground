@@ -98,11 +98,11 @@ describe("PitfallsCatalog", { timeout: 15_000 }, () => {
     renderCatalog();
     const card = screen.getByRole("article", { name: FIRST.title });
     const text = card.textContent ?? "";
-    expect(text).toContain("wrong");
-    expect(text).toContain("right");
-    expect(text).toContain("on the server");
-    expect(text).toContain("in the playground");
-    expect(text).toContain("the fix");
+    expect(text).toContain("Wrong");
+    expect(text).toContain("Right");
+    expect(text).toContain("On the server");
+    expect(text).toContain("In the playground");
+    expect(text).toContain("The fix");
     expect(card.querySelectorAll("pre")).toHaveLength(2);
     // The server line reads as a sentence about the broken program.
     expect(text).toContain("The broken program prints");

@@ -1,6 +1,7 @@
 // Running in the console or the terminal: which examples offer the choice,
 // what run does in each mode, and that a program with no choice runs in the
 // console as it always has.
+import "@/components/test/playground/helpers/no-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -10,6 +11,7 @@ import type { ReactNode } from "react";
 const editorProps = vi.hoisted(() => ({
   current: null as null | { onChange: (next: string) => void },
 }));
+vi.mock("@/lib/playground/use-live-build", () => import("@/components/test/playground/helpers/no-live-build"));
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: { onChange: (next: string) => void }) => {
     editorProps.current = props;
@@ -25,7 +27,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   // The tablet arrangement reaches the panel library through PaneSplit;
   // these suites want the panes it wraps, not the split itself.
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -143,7 +150,7 @@ function runModeGroup(): HTMLElement | null {
 // props exist only once the console tab is the selected one. The tab's name
 // gains ", new output" when output lands behind another tab.
 function showConsole(): void {
-  fireEvent.click(screen.getByRole("tab", { name: /^console\b/ }));
+  fireEvent.click(screen.getByRole("tab", { name: /^Console\b/ }));
 }
 
 function makeIO() {
@@ -159,7 +166,7 @@ function makeIO() {
 // The real pane registers its io from an effect once xterm is allocated;
 // the mock hands it over on demand so a session can be driven.
 async function registerPaneIO(io: ReturnType<typeof makeIO>): Promise<void> {
-  fireEvent.click(screen.getByRole("tab", { name: "term" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
   await waitFor(() => expect(terminalProps.current).not.toBeNull());
   act(() => {
     terminalProps.current!.onRegisterIO(io);
@@ -244,11 +251,11 @@ describe("the run-mode control's presence", () => {
     const hub: Hub = makeHub({ activity: "stopped", programLoaded: true, wantsTerminal: true });
     useEmulatorMock.mockReturnValue(hub);
     mount(createRef<EmbeddablePlaygroundHandle>());
-    fireEvent.click(screen.getByRole("tab", { name: "watches" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Watches" }));
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     // No terminal is on the page, so there is no session to wait for.
     expect(hub.run).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("tab", { name: "watches" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tab", { name: "Watches" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("is disabled while a program is running in the terminal pane", async () => {
@@ -259,7 +266,7 @@ describe("the run-mode control's presence", () => {
     act(() => {
       ref.current!.loadProgram({ source: SOURCE, stem: "snake", label: "snake" });
     });
-    fireEvent.click(await screen.findByRole("tab", { name: "term" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }));
     await waitFor(() => expect(terminalProps.current).not.toBeNull());
 
     const io = {
@@ -307,7 +314,7 @@ describe("the mode the control chooses", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     expect(hub.run).not.toHaveBeenCalled();
-    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
       "true",
     );
   });
@@ -392,7 +399,7 @@ describe("launchInteractive: assemble, then run in the terminal, in one action",
     });
     expect(hub.assemble).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+      expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
         "true",
       ),
     );
@@ -417,7 +424,7 @@ describe("launchInteractive: assemble, then run in the terminal, in one action",
     });
     expect(hub.assemble).toHaveBeenCalledTimes(1);
     // The error renders in Controls' box; the pane is left exactly as it was.
-    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
       "false",
     );
     expect(hub.run).not.toHaveBeenCalled();
@@ -490,7 +497,7 @@ describe("run straight after a program loads", () => {
     });
     expect(hub.assemble).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+      expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
         "true",
       ),
     );
@@ -520,7 +527,7 @@ describe("run straight after a program loads", () => {
     pressRun(ref);
     expect(hub.assemble).not.toHaveBeenCalled();
     expect(hub.run).not.toHaveBeenCalled();
-    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
       "true",
     );
   });
@@ -539,7 +546,7 @@ describe("run straight after a program loads", () => {
     });
     expect(hub.assemble).toHaveBeenCalledTimes(1);
     expect(hub.run).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
       "false",
     );
   });
@@ -558,7 +565,7 @@ describe("run straight after a program loads", () => {
       pressRun(ref);
     });
     expect(hub.assemble).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
       "false",
     );
     expect(hub.run).not.toHaveBeenCalled();
@@ -580,7 +587,7 @@ describe("run straight after a program loads", () => {
     });
     expect(hub.assemble).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+      expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
         "true",
       ),
     );
@@ -724,7 +731,7 @@ describe("run after an edit or a finish", () => {
     await clickRun();
     expect(hub.assemble).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+      expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
         "true",
       ),
     );
@@ -764,7 +771,7 @@ describe("regression: a program with no explicit choice", () => {
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     expect(hub.run).not.toHaveBeenCalled();
     expect(hub.assemble).not.toHaveBeenCalled();
-    expect(screen.getByRole("tab", { name: "term" }).getAttribute("aria-selected")).toBe(
+    expect(screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")).toBe(
       "true",
     );
   });

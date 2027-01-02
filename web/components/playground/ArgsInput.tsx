@@ -30,7 +30,7 @@ export function saveArgs(source: string, value: string): void {
 }
 
 /**
- * Compact text input rendered in the header for command-line arguments.
+ * Compact text input beside the run buttons for command-line arguments.
  * The value gets parsed shell-style (`hello "two words"` -> two args)
  * and threaded into the next assemble call so `main(int argc, char **argv)`
  * sees them. Last-used args persist per-program in localStorage so a
@@ -73,7 +73,7 @@ export function ArgsInput({ source, value, onChange }: ArgsInputProps) {
   return (
     // The word shows at every width, and the empty box shows nothing: a sample
     // value there read as arguments the program would get.
-    <label className="inline-flex items-center gap-1 text-[12px] text-[var(--text-secondary)]">
+    <label className="inline-flex flex-none items-center gap-2 text-body font-medium text-soft">
       <span>args</span>
       <input
         type="text"
@@ -83,7 +83,7 @@ export function ArgsInput({ source, value, onChange }: ArgsInputProps) {
         autoCapitalize="off"
         autoCorrect="off"
         aria-label="args (command-line arguments)"
-        className="touch-target bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-2 sm:py-0.5 min-h-[36px] sm:min-h-0 font-mono text-[12px] text-[var(--text-primary)] w-24 sm:w-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+        className="field field-code field-low w-[106px] text-code max-[1420px]:w-[78px] max-[1180px]:w-[90px] min-[861px]:min-h-8"
       />
     </label>
   );

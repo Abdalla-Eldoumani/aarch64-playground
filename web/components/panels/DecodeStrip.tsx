@@ -68,8 +68,8 @@ export function DecodeStrip({
       aria-label="next instruction"
     >
       <div className="flex items-baseline justify-between gap-3">
-        <span className="font-mono font-medium uppercase tracking-[0.14em] text-[12px] text-[var(--text-secondary)]">
-          next instruction
+        <span className="text-label font-semibold text-soft">
+          Next instruction
         </span>
         {decoded && encodingHex ? (
           <span className="font-mono text-[12px] text-[var(--text-tertiary)]">
@@ -84,15 +84,14 @@ export function DecodeStrip({
         // is the machine acting, kept to the name and the rule so a dense
         // panel does not turn into a warning box.
         <div
-          key={`${externalCall.name}-${externalCall.waiting}`}
-          className="anim-decode-latch flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--amber)] px-2 py-1.5"
-          style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, transparent)" }}
+          className="flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--amber)] px-2 py-1.5"
+          style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, var(--bg-base))" }}
         >
           <span className="font-mono text-[13px] font-medium text-[var(--amber)]">
             {externalCall.name}
           </span>
-          <span className="font-mono text-[12px] uppercase tracking-[0.1em] text-[var(--amber)]">
-            external call · handled by the runtime
+          <span className="text-label font-semibold text-[var(--amber)]">
+            external call, handled by the runtime
           </span>
           <span className="font-mono text-[12px] leading-[1.6] text-[var(--text-secondary)] break-words">
             {externalCall.waiting
@@ -104,10 +103,9 @@ export function DecodeStrip({
           </span>
         </div>
       ) : decoded ? (
-        // Keyed by the encoding so each step re-latches the field row.
         <div
-          key={`${encodingHex}-${currentLine}`}
-          className="flex w-full overflow-x-auto"
+          // Each row after the first stands on the line of the one above it.
+          className="flex w-full flex-wrap pb-px"
           role="img"
           aria-label={`instruction encoding ${encodingHex ?? ""}`}
         >
@@ -120,43 +118,34 @@ export function DecodeStrip({
               // amber bar and the --changed ink for a write that happened.
               <div
                 key={`${field.label}-${index}`}
-                className={`anim-decode-latch flex min-w-max flex-col items-center border py-1 ${
+                className={`-mb-px flex min-w-max flex-col items-center border py-1 ${
                   dest
                     ? "border-dashed border-[var(--amber)] z-10"
                     : "border-[var(--border)]"
                 } ${index > 0 ? "-ml-px" : ""}`}
                 style={{
+                  // By its bits, and never narrower than its words: what does
+                  // not fit goes on in a row of its own.
                   flexGrow: field.bits,
-                  // Floor per field so 1-bit boxes keep their labels legible;
-                  // min-w-max above is the harder floor, so a cell can never be
-                  // squeezed under its own bit string. The row scrolls
-                  // horizontally when the floors overflow.
-                  flexBasis: `${Math.max(34, field.bits * 8)}px`,
                 }}
               >
                 <span
-                  className={`px-1 font-mono text-[12px] uppercase tracking-[0.1em] ${
+                  className={`px-0.5 text-label font-semibold ${
                     dest ? "text-[var(--amber)]" : "text-[var(--text-tertiary)]"
                   }`}
                 >
                   {field.label}
                 </span>
                 <span
-                  className={`px-1 font-mono text-[12px] font-medium tabular-nums whitespace-nowrap ${
-                    field.kind === "register"
-                      ? "text-[var(--syntax-register)]"
-                      : field.kind === "immediate"
-                        ? "text-[var(--syntax-number)]"
-                        : "text-[var(--text-primary)]"
-                  }`}
+                  className="whitespace-nowrap px-0.5 font-mono text-[12px] font-medium tabular-nums text-ink"
                 >
                   {field.value}
                 </span>
                 {!compact && field.meaning ? (
                   <span
-                    className={`px-1 font-mono text-[12px] ${
+                    className={`px-0.5 font-mono text-[12px] ${
                       field.kind === "register"
-                        ? "text-[var(--syntax-register)]"
+                        ? "text-ink"
                         : "text-[var(--text-tertiary)]"
                     }`}
                   >
@@ -170,11 +159,8 @@ export function DecodeStrip({
       ) : null}
 
       {externalCall ? null : gloss ? (
-        // Keyed by the line so each step replays the flash a written register
-        // gets. inline-block so the flash measures this box, not the line box.
         <span
-          key={currentLine}
-          className="anim-reg-flash -mx-1 inline-block rounded-[var(--radius-control)] px-1 font-mono text-[13px] leading-[1.6] text-[var(--text-primary)] break-words"
+          className="font-mono text-[13px] leading-[1.6] text-[var(--text-primary)] break-words"
         >
           {gloss.shown === gloss.full ? (
             gloss.full

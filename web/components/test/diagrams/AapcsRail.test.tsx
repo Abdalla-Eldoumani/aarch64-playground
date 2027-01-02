@@ -30,7 +30,7 @@ describe("AapcsRail", () => {
     const rail = screen.getByRole("complementary", {
       name: "aapcs64 register file rail",
     });
-    expect(within(rail).getByText(/register file · aapcs64/i)).toBeTruthy();
+    expect(within(rail).getByRole("heading", { name: "Register file AAPCS64" })).toBeTruthy();
     const items = within(rail).getAllByRole("listitem");
     expect(items).toHaveLength(ROWS.length);
     for (const [range, note] of ROWS) {
@@ -55,7 +55,7 @@ describe("AapcsRail", () => {
       expect(screen.getByText(alias)).toBeTruthy();
     }
     expect(screen.getByText("v0 – v7").className).toContain("var(--cyan)");
-    expect(screen.getByText("v8 – v15").className).toContain("var(--amber)");
+    expect(screen.getByText("v8 – v15").className).toContain("text-print");
     expect(screen.getByText("v16 – v31").className).toContain(
       "var(--text-primary)",
     );
@@ -65,8 +65,9 @@ describe("AapcsRail", () => {
   it("tints the argument rows cyan and the callee-saved rows amber", () => {
     render(<AapcsRail />);
     expect(screen.getByText("x0 – x7").className).toContain("var(--cyan)");
-    expect(screen.getByText("x19 – x28").className).toContain("var(--amber)");
-    expect(screen.getByText("x29 · x30").className).toContain("var(--amber)");
-    expect(screen.getByText("x9 – x15").className).not.toContain("var(--amber)");
+    // The old names of the two colours: the site's fill, and the ink of a label.
+    expect(screen.getByText("x19 – x28").className).toContain("text-print");
+    expect(screen.getByText("x29 · x30").className).toContain("text-print");
+    expect(screen.getByText("x9 – x15").className).not.toContain("text-print");
   });
 });

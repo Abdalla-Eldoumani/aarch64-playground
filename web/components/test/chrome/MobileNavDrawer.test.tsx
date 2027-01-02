@@ -100,7 +100,7 @@ describe("MobileNavDrawer", () => {
       name: "source on github, 1204 stars",
     });
     // One anchor: the row text and the count share it.
-    expect(github.textContent).toBe("source on github1.2k");
+    expect(github.textContent).toBe("Source on GitHub1.2k");
   });
 
   it("carries the theme control the bar drops, inside an md:hidden root", () => {
@@ -110,13 +110,5 @@ describe("MobileNavDrawer", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getAllByRole("radio")).toHaveLength(10);
     expect(within(dialog).getByRole("radiogroup", { name: "theme" })).toBeTruthy();
-  });
-
-  // The short-window playground band drops the site bar at every width, so
-  // its menu cannot hide at md.
-  it("shows at every width when asked to", () => {
-    const { container } = render(<MobileNavDrawer everywhere />);
-    expect(container.firstElementChild?.className ?? "").not.toContain("md:hidden");
-    expect(screen.getByRole("button", { name: "open navigation" })).toBeTruthy();
   });
 });

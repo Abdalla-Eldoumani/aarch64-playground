@@ -6,7 +6,7 @@ import type { ProgramLines, ReturnCard } from "@/lib/emulator/frame-cards";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
 import type { Mistake } from "@/lib/emulator/mistake";
-import type { ReplayFrame } from "@/lib/emulator/replay";
+import type { Missed } from "@/lib/emulator/run-recorder";
 import type { FileMarks } from "@/lib/emulator/semicolon-note";
 import type { GdbLabels } from "@/lib/emulator/use-breakpoints";
 import type { ProgramFiles, Workspace } from "@/lib/playground/file-map";
@@ -91,6 +91,15 @@ export interface AssembledProgram {
   forTool: boolean;
 }
 
+/** One thing the program was given to read. */
+export interface InputPart {
+  text: string;
+  /** Typed at a prompt, so the machine echoes it as a read takes it. */
+  isTyped?: boolean;
+  /** The end of the input. */
+  isEnd?: boolean;
+}
+
 export interface EmulatorState {
   isLoaded: boolean;
   loadError: string | null;
@@ -118,6 +127,10 @@ export interface EmulatorState {
    *  is in the machine. `run`, `step`, and `stepBack` are inert without
    *  one; reset and a failed assemble drop the flag. */
   programLoaded: boolean;
+  /** That program, another object for each build and each loaded save, and how
+   *  often input or a file was given to it: what a recording is made of. */
+  program: AssembledProgram | null;
+  gifts: number;
   error: string | null;
   /** `error` is a long run's pause (Run's, or a step over's, step out's or
    *  run to cursor's after 1,000,000 steps), not a fault. */
@@ -127,6 +140,9 @@ export interface EmulatorState {
    *  card's cause. Null for any other error. */
   errorCard: ReturnCard | null;
   assemblyErrors: AssemblyError[];
+  /** The files their lines count in, where that is not the program in the
+   *  machine: a text that did not build, which left the machine as it was. */
+  errorsIn: Workspace | null;
   breakpoints: Set<number>;
   /** Breakpoint lines the last assemble dropped because no instruction runs
    *  at or after them, else empty. Each drop gives a new array, so the shell
@@ -192,6 +208,20 @@ export interface EmulatorState {
    *  `workspace` is the files `source` joins, when it joins more than one:
    *  the notes name lines per file through it. */
   assemble: (source: string, args?: string[], workspace?: Workspace) => Promise<boolean>;
+  /** Assemble a text that builds (`tryBuild`) while the student types: nothing
+   *  is said of it, and no breakpoint goes, before `tellBuild`, which the next
+   *  act on the program calls. */
+  assembleTyped: (source: string, args: string[], workspace: Workspace) => Promise<boolean>;
+  tellBuild: () => void;
+  /** True until then. Nobody asked for what the machine does meanwhile, so it
+   *  takes no focus, opens no pane and scrolls nothing. */
+  isUnsaid: boolean;
+  /** Say why a text the student asked for does not build. The machine keeps what it has. */
+  showRefusal: (refusal: AssembleResultPayload, workspace: Workspace) => void;
+  /** The page does not show yet what the machine came to: an assemble is on its
+   *  way, whoever asked for it, or a run began or ended, or a seek landed, since
+   *  the last render. */
+  isAhead: () => boolean;
   /** Assemble for the terminal toolchain: same machine bookkeeping, but
    *  the precise verdict comes back directly and the editor's error
    *  markers stay untouched. */
@@ -203,6 +233,7 @@ export interface EmulatorState {
   step: () => void;
   stepBack: () => void;
   canStepBack: boolean;
+  /** The machine's own steps, more than the program's (recording.ts). */
   stepCount: number;
   savedStates: string[];
   /** Answers with the program the save is of, null when none is loaded. */
@@ -233,7 +264,9 @@ export interface EmulatorState {
   assembleSaid: string | null;
   pause: () => void;
   reset: () => void;
-  toggleBreakpoint: (line: number) => void;
+  /** False where no stop is possible: no instruction at or after the line.
+   *  A text ahead of its build keeps the dot, and the build has the word. */
+  toggleBreakpoint: (line: number, isAhead?: boolean) => boolean;
   /** Drop every breakpoint, gutter and CPU alike (program switch). */
   clearAllBreakpoints: () => void;
   /** Move every breakpoint line through `remap` (null drops it). Lines count
@@ -259,6 +292,8 @@ export interface EmulatorState {
    *  100 KiB): the machine drops input once a read consumes it, and a bug
    *  report needs what the program was given. */
   stdinGiven: () => string;
+  /** The same piece by piece, to give it again. */
+  inputParts: () => InputPart[];
   /** Go on with a run whose read has its input: whoever answers a waiting
    *  program asks for it. A step that reached a read waits for the next step
    *  instead, and input sent while a run is on needs no asking. */
@@ -300,6 +335,19 @@ export interface EmulatorState {
   setBreakpointAddress: (addr: number) => Promise<void>;
   /** Leaves the stop when a gutter dot is on the same instruction. */
   clearBreakpointAddress: (addr: number) => Promise<void>;
+  /** The run from its start, as the numbers lib/emulator/recording reads, with
+   *  the input and files it has been given so far; of a run longer than 2,500
+   *  steps, the stretch around the machine's step `around`. A word instead says
+   *  why there is none. */
+  record: (around?: number) => Promise<Uint32Array | Missed>;
+  /** Put the machine at a step of this run, forward or back, its own steps
+   *  counted as `stepCount` does (recording.ts's `ranAt`). `to` is that step, or
+   *  the way to look it up where it is not known. It ends a run that is on, and
+   *  what the student does meanwhile waits for it (newest-press.ts). Resolves to
+   *  the step it stands at, short of `to` where the run ends or waits for input,
+   *  or to a word for why it stayed where it was. Where it is a step that the
+   *  student takes, input starts nothing at a read it comes to. */
+  seek: (to: number | (() => Promise<number | null>), isStep?: boolean) => Promise<number | Missed>;
   /** The instruction that a dot on this line of the editor's stops at. */
   resolveBreakpointAddr: (line: number) => number | null;
   /** Where the terminal keeps `gdb b`'s breakpoints for this machine; the
@@ -320,19 +368,8 @@ export interface EmulatorState {
   ) => Promise<{ success: boolean; stepped: number }>;
   clearConsole: () => void;
   /**
-   * Most-recent snapshot's `(addr, len)` memory writes. Drives the
-   * replay scrubber's memory-diff highlighting
+   * Most-recent snapshot's `(addr, len)` memory writes, marked in the
+   * memory panel and the frames.
    */
   dirtyAddrs: Array<[number, number]>;
-  /**
-   * Last N captured frames for the replay scrubber. Populated after
-   * every step and run stop. Capacity 128.
-   */
-  replayFrames: ReplayFrame[];
-  /**
-   * Apply a captured frame's registers/PC/currentLine to React state
-   * for visual scrubbing. Does not touch the underlying CPU; the next
-   * forward `step` resumes from the live PC.
-   */
-  seekReplay: (frameIndex: number) => void;
 }

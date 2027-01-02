@@ -27,7 +27,7 @@ export function ShortcutsHelp({ open, onClose, shortcuts }: ShortcutsHelpProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-3"
+      className="backdrop z-50 flex items-center justify-center px-3"
       role="dialog"
       aria-modal="true"
       aria-label="keyboard shortcuts"
@@ -35,10 +35,10 @@ export function ShortcutsHelp({ open, onClose, shortcuts }: ShortcutsHelpProps) 
     >
       <div
         ref={ref}
-        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col rounded-md border border-[var(--border)] bg-[var(--bg-sunken)] shadow-2xl p-5 anim-modal-rise"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-md flex-col dialog p-5"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="font-serif text-base font-semibold tracking-tight text-[var(--text-primary)] mb-3">
+        <h2 className="font-serif text-base font-semibold text-[var(--text-primary)] mb-3">
           Keyboard shortcuts
         </h2>
         {/* The list scrolls on its own so a short screen keeps the heading
@@ -48,7 +48,7 @@ export function ShortcutsHelp({ open, onClose, shortcuts }: ShortcutsHelpProps) 
           role="region"
           aria-label="shortcut list"
           tabIndex={0}
-          className="-mx-1 min-h-0 overflow-y-auto px-1 rounded focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="-mx-1 min-h-0 overflow-y-auto px-1 rounded"
         >
           <dl className="text-xs space-y-1.5">
             {shortcuts.map((s) => (
@@ -75,7 +75,7 @@ export function ShortcutsHelp({ open, onClose, shortcuts }: ShortcutsHelpProps) 
           <button
             type="button"
             onClick={onClose}
-            className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+            className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-2 py-1"
           >
             close
           </button>

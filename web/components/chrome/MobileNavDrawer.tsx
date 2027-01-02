@@ -4,27 +4,24 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { REPO_URL, NAV_ROUTES, isActiveRoute } from "@/lib/content/site";
+import { REPO_URL, NAV_ROUTES, SITE_NAME, isActiveRoute } from "@/lib/content/site";
 import { formatStarCount } from "@/lib/content/github";
-import { CloseIcon, GitHubIcon, MenuIcon } from "@/components/chrome/SiteIcons";
+import { CloseIcon, MenuIcon } from "@/components/chrome/SiteIcons";
 import { ThemeControl } from "@/components/chrome/ThemeControl";
 import { SaveOffline } from "@/components/chrome/SaveOffline";
 import { closeOnBackdropClick, useFocusTrap } from "@/lib/hooks/use-focus-trap";
 
+const ICON_BUTTON =
+  "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-desk-hover focus-visible:-outline-offset-2";
+const HEADING = "mb-1.5 mt-4 text-button font-semibold text-soft";
+const ITEM = "btn btn-paper min-h-[44px] rounded-[7px] px-3.5 text-body font-semibold";
+
 /**
- * The phone menu, hidden at md and up where the wide bar shows the routes
- * inline. `everywhere` keeps it at every width, for the short-window
- * playground band that stands in for the site bar. `stars` comes from SiteNav,
- * which has it only on server-rendered mounts; without it the source row
- * shows no count.
+ * The phone menu, one sheet under the bar, hidden at md and up where the wide
+ * bar shows the routes inline. `stars` comes from SiteNav, which has it only on
+ * server-rendered mounts; without it the source row shows no count.
  */
-export function MobileNavDrawer({
-  stars = null,
-  everywhere = false,
-}: {
-  stars?: number | null;
-  everywhere?: boolean;
-}) {
+export function MobileNavDrawer({ stars = null }: { stars?: number | null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -61,7 +58,7 @@ export function MobileNavDrawer({
   useFocusTrap(open, panelRef, dismiss);
 
   return (
-    <div className={everywhere ? undefined : "md:hidden"}>
+    <div className="md:hidden">
       <button
         ref={toggleRef}
         type="button"
@@ -69,7 +66,7 @@ export function MobileNavDrawer({
         aria-expanded={open}
         aria-controls={panelId}
         aria-label={open ? "close navigation" : "open navigation"}
-        className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+        className={ICON_BUTTON}
       >
         <MenuIcon />
       </button>
@@ -83,7 +80,7 @@ export function MobileNavDrawer({
           <div
             aria-hidden="true"
             onClick={(e) => closeOnBackdropClick(dismiss)(e)}
-            className="fixed inset-0 z-[65] bg-black/60"
+            className="backdrop z-[65]"
           />
           <div
             ref={panelRef}
@@ -91,22 +88,27 @@ export function MobileNavDrawer({
             role="dialog"
             aria-modal="true"
             aria-label="site navigation"
-            className="anim-modal-rise fixed inset-y-0 right-0 z-[70] flex w-[min(20rem,85vw)] flex-col gap-1 overflow-y-auto overscroll-contain border-l border-[var(--border-strong)] bg-[var(--bg-panel)] px-4 pb-4 pt-[var(--safe-top)] [box-shadow:var(--shadow-overlay)]"
+            className="fixed inset-0 z-[70] flex flex-col overflow-y-auto overscroll-contain bg-paper pb-[calc(2.5rem+var(--safe-bottom))]"
           >
-            {/* The panel covers the toggle, so its close button takes the
-                toggle's spot: a 56px row and the bar's 16px edge put the two
-                centres together, and a second tap there closes. */}
-            <div className="flex h-14 shrink-0 items-center justify-end">
+            {/* The sheet covers the bar, so its first row is the bar again and
+                its close button takes the toggle's spot: a second tap there
+                closes. */}
+            <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between bg-desk pl-[max(14px,var(--safe-left))] pr-[max(6px,var(--safe-right))] pt-[var(--safe-top)]">
+              <span aria-hidden="true" className="flex h-[50px] items-center font-book text-wordmark">
+                {SITE_NAME}
+              </span>
               <button
                 type="button"
                 onClick={dismiss}
                 aria-label="close navigation"
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+                className={ICON_BUTTON}
               >
                 <CloseIcon />
               </button>
             </div>
-            <nav aria-label="mobile" className="flex flex-col gap-1">
+            <div className="px-[max(1rem,var(--safe-left))] pt-3">
+            <h2 className={HEADING}>Site</h2>
+            <nav aria-label="mobile" className="flex flex-wrap gap-1.5">
               {NAV_ROUTES.map((route) => {
                 const active = isActiveRoute(pathname, route.href);
                 return (
@@ -115,24 +117,12 @@ export function MobileNavDrawer({
                     href={route.href}
                     onClick={() => setOpen(false)}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-[44px] items-center rounded-[var(--radius-control)] px-3 font-sans text-[15px] transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] ${
-                      active
-                        ? "text-[var(--cyan)]"
-                        : "text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
-                    }`}
+                    className={`${ITEM} relative ${active ? "here" : ""}`}
                   >
                     {route.label}
                   </Link>
                 );
               })}
-            </nav>
-
-            <div className="mt-2 border-t border-[var(--border)] pt-3">
-              <ThemeControl size="comfortable" />
-            </div>
-
-            <SaveOffline className="mt-1 px-3" />
-
             <a
               href={REPO_URL}
               target="_blank"
@@ -142,18 +132,20 @@ export function MobileNavDrawer({
                   ? "source on github"
                   : `source on github, ${stars} ${stars === 1 ? "star" : "stars"}`
               }
-              className="mt-1 flex min-h-[44px] items-center gap-2 rounded-[var(--radius-control)] px-3 font-sans text-[14px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+              className={ITEM}
             >
-              <GitHubIcon className="h-4 w-4" />
-              <span>source on github</span>
-              {/* Same tertiary mono numeral as the wide bar, appended inside the
-                  same anchor so the row stays one target. */}
+              <span>Source on GitHub</span>
               {starCount === null ? null : (
-                <span className="font-mono text-[12px] tabular-nums text-[var(--text-tertiary)]">
-                  {starCount}
-                </span>
+                <span className="text-label tabular-nums text-soft">{starCount}</span>
               )}
             </a>
+            </nav>
+
+            <h2 className={HEADING}>Theme</h2>
+            <ThemeControl size="comfortable" className="-mx-1" />
+
+            <SaveOffline className="mt-4" />
+            </div>
           </div>
         </>,
           document.body,

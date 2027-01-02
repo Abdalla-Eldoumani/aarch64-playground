@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { parseAddress } from "@/lib/emulator/parse-address";
 import { formatByte, formatWord32 } from "@/lib/emulator/format-hex";
 import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
@@ -64,6 +64,7 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
   const [addr, setAddr] = useState("0x00400000");
   const [length, setLength] = useState(32);
   const [addError, setAddError] = useState<string | null>(null);
+  const id = useId();
 
   useEffect(() => persist(watches), [watches]);
 
@@ -97,29 +98,31 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
   }, []);
 
   return (
-    <div className="p-3 text-xs flex flex-col h-full">
-      <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px] mb-2">
-        memory watches
-      </h2>
+    <div className="tab-body">
+      <h2 className="sr-only">Memory watches</h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           add();
         }}
-        className="flex flex-wrap gap-1 mb-2"
+        className="mb-1.5 flex flex-wrap items-center gap-1.5 text-soft"
       >
+        <label htmlFor={`${id}-label`}>Label</label>
         <input
+          id={`${id}-label`}
           type="text"
           value={label}
           onChange={(e) => setLabel(e.target.value)}
-          placeholder="label"
+          placeholder="my array"
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="touch-target w-20 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="field field-code field-low w-32 text-button"
           aria-label="watch label"
         />
+        <label htmlFor={`${id}-addr`}>Address</label>
         <input
+          id={`${id}-addr`}
           type="text"
           value={addr}
           onChange={(e) => setAddr(e.target.value)}
@@ -127,71 +130,57 @@ export function MemoryWatches({ getMemory }: MemoryWatchesProps) {
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="touch-target w-28 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="field field-code field-low w-32 text-button"
           aria-label="watch address"
         />
+        <label htmlFor={`${id}-length`}>Byte length</label>
         <input
+          id={`${id}-length`}
           type="number"
           min={1}
           max={512}
           value={length}
           onChange={(e) => setLength(parseInt(e.target.value, 10) || 1)}
           aria-label="watch byte length"
-          className="touch-target w-14 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] font-mono text-[var(--text-primary)]"
+          className="field field-code field-low w-[4.5rem] text-button"
         />
-        <button
-          type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
-        >
-          add
+        <button type="submit" className="btn btn-paper">
+          Add
         </button>
         {addError && (
-          <span role="alert" className="w-full text-[12px] text-[var(--danger)]">
+          <span role="alert" className="w-full text-label text-pencil">
             {addError}
           </span>
         )}
       </form>
-      <div className="flex-1 overflow-auto">
-        {watches.length === 0 && (
-          <div className="space-y-1">
-            <p className="font-serif text-[12px] text-[var(--text-primary)]">
-              Pin an address; the bytes follow you across runs.
-            </p>
-            <p className="font-sans text-[12px] text-[var(--text-secondary)]">
-              Pick a label, an address (hex or decimal), and a byte count, then add.
-            </p>
-          </div>
-        )}
-        <ul className="space-y-2">
-          {watches.map((w, i) => {
-            const bytes = getMemory(w.addr, w.length);
-            return (
-              <li key={`${w.label}-${i}`} className="font-mono">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-primary)]">{w.label}</span>
-                  <span className="text-[var(--text-secondary)] text-[12px]">
-                    {formatWord32(w.addr)} +{w.length}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => remove(i)}
-                    className="touch-target text-[12px] text-[var(--text-secondary)] hover:text-[var(--danger)] px-1"
-                    aria-label={`remove memory watch ${w.label}`}
-                  >
-                    x
-                  </button>
-                </div>
-                <div className="text-[var(--text-primary)] break-all">
-                  {hexRow(bytes)}
-                </div>
-                <div className="text-[var(--text-secondary)] text-[12px]">
-                  {asciiRow(bytes)}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      {watches.length === 0 && (
+        <p className="text-soft">Pin an address and its bytes stay here across runs.</p>
+      )}
+      <ul className="space-y-2">
+        {watches.map((w, i) => {
+          const bytes = getMemory(w.addr, w.length);
+          return (
+            <li key={`${w.label}-${i}`} className="font-mono text-label leading-[21px]">
+              <div className="flex max-w-[48em] items-baseline gap-3">
+                <span className="min-w-0 truncate font-semibold">{w.label}</span>
+                <span className="text-print">
+                  {formatWord32(w.addr)} +{w.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => remove(i)}
+                  className="touch-target ml-auto font-controls text-soft hover:text-ink"
+                  aria-label={`remove memory watch ${w.label}`}
+                >
+                  remove
+                </button>
+              </div>
+              <div className="break-words">{hexRow(bytes)}</div>
+              <div className="break-all text-pen">{asciiRow(bytes)}</div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

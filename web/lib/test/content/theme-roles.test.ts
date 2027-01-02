@@ -1,23 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { THEMES, type ThemeId } from "@/lib/theme/themes";
-import { THEME_TOKENS } from "@/lib/theme/tokens";
-import { ciede2000, deltaE2000, oklchHue } from "@/lib/test/content/helpers/contrast";
+import { THEMES } from "@/lib/theme/themes";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { THEME_TOKENS, themeCssBlocks, type Token } from "@/lib/theme/tokens";
+import { ciede2000, deltaE2000, oklchHue, over } from "@/lib/test/content/helpers/contrast";
 
 /**
- * The six role colours stay apart: at least 20 CIEDE2000 between any two,
- * so the machine's mark, your controls, success, warning, danger and a
- * just-changed value never read as one another. Meaning never rests on
- * colour alone; this keeps the colour from lying.
+ * The colours that mean something stay apart: at least 20 CIEDE2000 between
+ * any two, so what the run wrote, what is wrong, and where you are never read
+ * as one another. The other inks are told apart by their face and weight.
+ * Meaning never rests on colour alone; this keeps the colour from lying.
  */
 
-const ROLES = ["amber", "cyan", "success", "warning", "danger", "changed"] as const;
+const ROLES = ["pen", "pencil", "hi"] as const;
 
-// The original three themes keep the look they shipped with, where warning
-// and the changed-value ink are drawn in the machine's own amber family on
-// purpose (a changed register also carries the amber write bar, and a
-// warning its icon and words). Every other pair is held in them too.
-const AMBER_FAMILY = new Set(["amber / warning", "amber / changed", "warning / changed"]);
-const ORIGINAL: readonly ThemeId[] = ["dark", "light", "high-contrast"];
+// Kraft's orange marker sits near its red pencil. The marker is a solid fill
+// with dark letters on it, the pencil a line, a letter or a faint tint, so
+// nothing is read by this pair's colour; it is held to what it was chosen at.
+const NEAR: Record<string, number> = { "ember: pencil / hi": 15 };
 
 describe("role colours stay distinct", () => {
   for (const { id } of THEMES) {
@@ -27,14 +27,42 @@ describe("role colours stay distinct", () => {
       for (let i = 0; i < ROLES.length; i++) {
         for (let j = i + 1; j < ROLES.length; j++) {
           const pair = `${ROLES[i]} / ${ROLES[j]}`;
-          if (ORIGINAL.includes(id) && AMBER_FAMILY.has(pair)) continue;
           const d = ciede2000(t[ROLES[i]], t[ROLES[j]]);
-          if (d < 20) close.push(`${pair}: ${d.toFixed(1)}`);
+          if (d < (NEAR[`${id}: ${pair}`] ?? 20)) close.push(`${pair}: ${d.toFixed(1)}`);
         }
       }
       expect(close).toEqual([]);
     });
   }
+
+  // A digit is one thin letter, so it needs more than two fills side by side do.
+  it("a number stands apart from plain ink in every theme", () => {
+    for (const { id } of THEMES) {
+      const { ink, "code-number": number } = THEME_TOKENS[id];
+      expect(ciede2000(ink, number), `${id}: ink / number`).toBeGreaterThan(14.9);
+    }
+  });
+
+  // A register map's key: small fills of 35%, told apart by nothing but colour
+  // until the words beside them are read. The closest two of 2.11.0 were 8.8 apart.
+  it("the fills of a register map's key stand apart in every theme", () => {
+    const old = themeCssBlocks()[":root, [data-theme]"];
+    for (const file of ["RegisterFileDiagram", "FpRegisterFileDiagram"]) {
+      const source = readFileSync(path.join(process.cwd(), `components/diagrams/${file}.tsx`), "utf8");
+      const key = /FAMILY_TINT[^=]*= \{([^}]*)\}/.exec(source)?.[1] ?? "";
+      const names = [...key.matchAll(/var\(--([\w-]+)\)/g)].map(([, name]) => /var\(--([\w-]+)\)/.exec(old[`--${name}`] ?? "")?.[1] ?? name);
+      expect(names.length).toBeGreaterThan(2);
+      for (const { id } of THEMES) {
+        const t = THEME_TOKENS[id];
+        const fills = names.map((name) => over(t[name as Token], t.paper, 0.35));
+        for (const [i, a] of fills.entries()) {
+          for (const [j, b] of fills.entries()) {
+            if (j > i) expect(ciede2000(a, b), `${file}, ${id}: ${names[i]} / ${names[j]}`).toBeGreaterThan(8.8);
+          }
+        }
+      }
+    }
+  });
 
   it("measures on the CIEDE2000 scale", () => {
     // Pairs 1, 7, 17 and 18 of Sharma, Wu and Dalal's published test data.

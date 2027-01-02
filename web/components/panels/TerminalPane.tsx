@@ -25,13 +25,13 @@ function currentXtermTheme(): ITheme {
 }
 
 // xterm sizes its cells on a canvas, which cannot read a CSS variable: given
-// `var(--font-mono)` it measured 10px Arial, and padded every glyph out to that
+// `var(--font-listing)` it measured 10px Arial, and padded every glyph out to that
 // width, so a laptop pane held 62 columns where 75 fit. The variable (set in
 // app/layout.tsx) is resolved here first, as the editor does. Measured by
 // name, a row is the font's own height, which already clears descenders.
 function monoFontFamily(): string {
-  const mono = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim();
-  return `${mono ? `${mono}, ` : ""}"JetBrains Mono", Consolas, monospace`;
+  const mono = getComputedStyle(document.documentElement).getPropertyValue("--font-listing").trim();
+  return `${mono ? `${mono}, ` : ""}ui-monospace, Menlo, Consolas, monospace`;
 }
 
 // xterm loops once per unit of these counts (REP allocates its cells first),
@@ -100,7 +100,7 @@ function parseZoom(raw: string | null): number {
 // The bottom line's controls stay one 16px line on a mouse, so full screen
 // keeps the rows a game needs; a touch screen gets 44px targets.
 const CONTROL =
-  "touch-target h-4 px-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus:outline-none focus-visible:[box-shadow:var(--ring)]";
+  "touch-target h-4 rounded-sm px-1 text-soft hover:bg-hover hover:text-ink";
 
 /**
  * The xterm.js shell pane. lazy-panels.tsx loads it on demand so the xterm
@@ -307,6 +307,8 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       cursorStyle: "block",
       fontFamily: monoFontFamily(),
       fontSize: 13,
+      // Rows of 16px, as far apart as they were in the face before this one.
+      lineHeight: 1.25,
       theme: currentXtermTheme(),
     });
     clampCounts(term);
@@ -603,23 +605,24 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
   return (
     <div
       ref={rootRef}
-      className={`flex h-full w-full flex-col bg-[var(--bg-base)]${full ? " fixed inset-0" : ""}`}
+      className={`flex h-full w-full flex-col bg-paper${full ? " fixed inset-0" : ""}`}
       style={full ? { zIndex: 45 } : undefined}
       onKeyDown={(e) => {
         if (e.key === "Escape" && fullRef.current && !document.fullscreenElement) leaveFull();
       }}
     >
-      <div className="min-h-0 flex-1 overflow-hidden pl-2 pt-1">
+      <div className="min-h-0 flex-1 overflow-hidden pl-3.5 pt-1 min-[1181px]:pl-[22px]">
+        {/* As wide as a line is still easy to follow; full screen has the rest. */}
         <div
-          className="h-full w-full overflow-hidden"
+          className={`h-full w-full overflow-hidden${full ? "" : " max-w-[880px]"}`}
           ref={containerRef}
           aria-label="shell terminal"
           role="application"
         />
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-2 py-0.5 font-mono text-[12px] leading-4">
-        <p id={leaveHintId} className="text-[var(--text-tertiary)] [@media(pointer:coarse)]:hidden">
-          <kbd className="font-mono text-[var(--text-secondary)]">Ctrl+M</kbd>, then Tab, leaves the terminal
+      <div className="flex shrink-0 items-center gap-2 border-t border-line px-3.5 py-0.5 text-value leading-4 min-[1181px]:px-[22px]">
+        <p id={leaveHintId} className="text-soft [@media(pointer:coarse)]:hidden">
+          <kbd className="font-controls font-semibold">Ctrl+M</kbd>, then Tab, leaves the terminal
         </p>
         <div className="ml-auto flex items-center">
           <button type="button" aria-pressed={full} onClick={toggleFull} className={CONTROL}>

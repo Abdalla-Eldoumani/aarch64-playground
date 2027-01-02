@@ -34,10 +34,8 @@ describe("RoutesRegisterFile", () => {
     expect(link.getAttribute("href")).toBe("/playground");
   });
 
-  it("renders each register label as text (the register-file motif is data-driven)", () => {
+  it("says each place by its own name, and nothing else", () => {
     render(<RoutesRegisterFile />);
-    for (const route of ROUTE_REGISTERS) {
-      expect(screen.getByText(route.reg)).toBeTruthy();
-    }
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(ROUTE_REGISTERS.map((route) => route.label));
   });
 });

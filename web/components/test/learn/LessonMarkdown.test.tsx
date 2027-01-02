@@ -104,7 +104,7 @@ describe("LessonMarkdown", () => {
       Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => client });
     };
     const fade = (root: HTMLElement) =>
-      root.querySelector("pre")?.parentElement?.querySelector('[aria-hidden="true"].bg-gradient-to-l');
+      root.querySelector("pre")?.parentElement?.querySelector('[aria-hidden="true"].bg-fade');
     try {
       widths(600, 300);
       const wide = render(<LessonMarkdown markdown={markdown} />);
@@ -120,16 +120,13 @@ describe("LessonMarkdown", () => {
     }
   });
 
-  // Tailwind reads a shadow utility over var(--ring) as a shadow colour and
-  // paints no ring, so the ring has to be set as the box-shadow itself.
+  // Focus is the stylesheet's one outline, so both only have to leave it alone.
   it("rings a link and a hover definition on keyboard focus", () => {
     const { container } = render(
       <LessonMarkdown markdown="see [the stack](/learn/stack) and the `mov` instruction" />,
     );
-    const controls = [container.querySelector("a"), container.querySelector('[role="note"]')];
-    for (const control of controls) {
-      expect(control?.className).toContain("focus-visible:[box-shadow:var(--ring)]");
-    }
+    expect(container.querySelector("a")?.className).toBe("link");
+    expect(container.querySelector('[role="note"]')?.className).not.toMatch(/outline-none|ring|shadow/);
   });
 
   it("makes a register a focusable hover definition that names its role", () => {

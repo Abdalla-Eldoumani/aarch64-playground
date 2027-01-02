@@ -3,6 +3,7 @@
 // reaches the shell instead of the source. A fault from the run button still
 // takes the student to the line. On the shipped hub and the node build, with
 // the touch editor (a real focusable textarea) and xterm stubbed.
+import "@/components/test/playground/helpers/no-motion";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -50,7 +51,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -179,7 +185,7 @@ function typeAtFocus(text: string): void {
 const source = () => (screen.getByLabelText("assembly source") as HTMLTextAreaElement).value;
 /** Whether the editor's gutter marks line n as an error's. */
 const marked = (n: number) =>
-  document.querySelector(`[data-gutter-line="${n}"]`)!.className.includes("text-[var(--danger)] font-bold");
+  document.querySelector(`[data-gutter-line="${n}"]`)!.hasAttribute("data-wrong");
 const pane = () => screen.getByRole("application", { name: "shell terminal" });
 const exits = () => xterm.writes.filter((w) => w.includes("[no exit")).length;
 
@@ -215,7 +221,7 @@ afterEach(() => {
 /** The playground on STORE_NULL with the terminal pane open and focused. */
 async function atTheShell() {
   render(<EmbeddablePlayground chrome="full" startSource={STORE_NULL} />);
-  fireEvent.click(await screen.findByRole("tab", { name: "term" }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }, { timeout: 5000 }));
   const helper = await waitFor(() => {
     const t = pane().querySelector("textarea");
     expect(t).not.toBeNull();

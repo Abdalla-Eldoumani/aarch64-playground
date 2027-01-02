@@ -40,7 +40,7 @@ function read(): Theme {
 function paint(next: Theme): void {
   const root = document.documentElement;
   root.setAttribute("data-theme", next);
-  const color = getComputedStyle(root).getPropertyValue("--bg-base").trim();
+  const color = getComputedStyle(root).getPropertyValue("--desk").trim();
   if (!color) return;
   let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
   if (!meta) {

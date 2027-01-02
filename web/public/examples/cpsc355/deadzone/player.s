@@ -5,8 +5,8 @@
 // Player structure offsets
 PLAYER_X = 0                                    // X position (2 bytes, signed)
 PLAYER_Y = 2                                    // Y position (2 bytes, signed)
-PLAYER_HEALTH = 4                               // Current health (1 byte)
-PLAYER_MAX_HP = 5                               // Maximum health (1 byte)
+PLAYER_HEALTH = 4                               // Current health (2 bytes)
+PLAYER_MAX_HP = 6                               // Maximum health (2 bytes, passes 255 by level 16)
 PLAYER_XP = 8                                   // Experience points, XP (4 bytes)
 PLAYER_LEVEL = 12                               // Current level (2 bytes)
 PLAYER_SPEED = 14                               // Movement speed (1 byte)
@@ -34,9 +34,8 @@ PLAY_BOTTOM = ROW_FIELD_LAST                    // Last playable row, above the 
 player_data:
                 .hword  0                       // PLAYER_X: X position
                 .hword  0
-                .byte   0
-                .byte   0
-                .byte   0, 0
+                .hword  0
+                .hword  0
                 .word   0                       // PLAYER_XP: Experience points
                 .hword  0
                 .byte   0
@@ -69,8 +68,8 @@ player_init:
                 strh    w1, [x0, PLAYER_Y]
 
                 mov     w1, PLAYER_DEFAULT_HP
-                strb    w1, [x0, PLAYER_HEALTH]
-                strb    w1, [x0, PLAYER_MAX_HP]
+                strh    w1, [x0, PLAYER_HEALTH]
+                strh    w1, [x0, PLAYER_MAX_HP]
 
                 mov     w1, 0
                 str     w1, [x0, PLAYER_XP]     // XP = 0
@@ -108,7 +107,7 @@ player_get_y:
 player_get_health:
                 adrp    x0, player_data
                 add     x0, x0, :lo12:player_data
-                ldrb    w0, [x0, PLAYER_HEALTH]
+                ldrh    w0, [x0, PLAYER_HEALTH]
                 ret
 
 // player_get_max_health - Get player maximum health
@@ -118,7 +117,7 @@ player_get_health:
 player_get_max_health:
                 adrp    x0, player_data
                 add     x0, x0, :lo12:player_data
-                ldrb    w0, [x0, PLAYER_MAX_HP]
+                ldrh    w0, [x0, PLAYER_MAX_HP]
                 ret
 
 // player_get_level - Get player level
@@ -207,11 +206,11 @@ player_damage:
                 ldrb    w2, [x1, PLAYER_IFRAMES]
                 cbnz    w2, player_damage_immune
 
-                ldrb    w2, [x1, PLAYER_HEALTH]
+                ldrh    w2, [x1, PLAYER_HEALTH]
                 subs    w2, w2, w0              // health -= damage
                 b.le    player_damage_dead
 
-                strb    w2, [x1, PLAYER_HEALTH]
+                strh    w2, [x1, PLAYER_HEALTH]
 
                 bl      achievements_on_damage
 
@@ -234,7 +233,7 @@ player_damage_immune:
 
 player_damage_dead:
                 mov     w2, 0
-                strb    w2, [x1, PLAYER_HEALTH]
+                strh    w2, [x1, PLAYER_HEALTH]
                 mov     w0, 1                   // Return dead
 
 player_damage_done:
@@ -256,7 +255,8 @@ player_add_xp:
                 add     w2, w2, w0
                 str     w2, [x1, PLAYER_XP]
 
-                // Check for level up: (level+1) * 50 XP per level
+                // Level 1 costs 50 XP, level 2 100, level 3 150 and so on, so
+                // the first ones come fast
                 ldrh    w3, [x1, PLAYER_LEVEL]
                 add     w4, w3, 1               // Next level
                 mov     w5, 50
@@ -265,14 +265,18 @@ player_add_xp:
                 cmp     w2, w4
                 b.lt    player_no_levelup
 
+                // Pay for it, or every level after the first costs 50 as well
+                sub     w2, w2, w4
+                str     w2, [x1, PLAYER_XP]
+
                 add     w3, w3, 1
                 strh    w3, [x1, PLAYER_LEVEL]
 
-                ldrb    w4, [x1, PLAYER_MAX_HP]
+                ldrh    w4, [x1, PLAYER_MAX_HP]
                 add     w4, w4, 10
-                strb    w4, [x1, PLAYER_MAX_HP]
+                strh    w4, [x1, PLAYER_MAX_HP]
 
-                strb    w4, [x1, PLAYER_HEALTH]
+                strh    w4, [x1, PLAYER_HEALTH]
 
                 adrp    x4, level_up_pending
                 add     x4, x4, :lo12:level_up_pending
@@ -368,7 +372,7 @@ player_draw_color:
 player_is_alive:
                 adrp    x0, player_data
                 add     x0, x0, :lo12:player_data
-                ldrb    w0, [x0, PLAYER_HEALTH]
+                ldrh    w0, [x0, PLAYER_HEALTH]
                 cmp     w0, 0
                 cset    w0, gt                  // w0 = 1 if health > 0
                 ret

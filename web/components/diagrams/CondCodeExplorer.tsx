@@ -162,11 +162,11 @@ export const COND_CODES: CondCode[] = [
 const GROUPS: CondGroup[] = ["either sign", "signed", "unsigned"];
 
 const PANEL_LABEL =
-  "[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]";
+  "text-label font-semibold text-soft";
 const CHIP_BASE =
-  "min-h-[44px] rounded-[var(--radius-control)] border px-3 font-mono text-[13px] outline-none transition-colors focus-visible:[box-shadow:var(--ring)]";
+  "min-h-[44px] rounded-[var(--radius-control)] border px-3 font-mono text-[13px] transition-colors";
 const CHIP_ON =
-  "border-[var(--cyan)] bg-[color-mix(in_srgb,var(--cyan)_12%,transparent)] text-[var(--text-primary)]";
+  "border-[var(--cyan)] bg-[color-mix(in_srgb,var(--cyan)_12%,var(--bg-base))] text-[var(--text-primary)]";
 const CHIP_OFF =
   "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
 const FORMULA_CHIP =
@@ -175,7 +175,7 @@ const FORMULA_CHIP =
 /** Amber = the machine acting: a lit flag or the taken verdict. */
 const LIT_STYLE = {
   borderColor: "var(--amber)",
-  backgroundColor: "color-mix(in srgb, var(--amber) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--amber) 12%, var(--bg-base))",
 } as const;
 
 const FLAG_WORDS: Record<keyof Flags, string> = {

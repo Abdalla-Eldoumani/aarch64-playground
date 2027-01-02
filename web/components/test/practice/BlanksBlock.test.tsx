@@ -46,10 +46,10 @@ describe("BlanksBlock", () => {
 });
 
 describe("BlanksBlock controlled answer", () => {
-  // The blank's own outline is off, so the ring is its only focus mark.
+  // Focus is the stylesheet's one outline, so the blank only has to leave it alone.
   it("rings the blank on keyboard focus", () => {
     render(<BlanksBlock {...PROPS} />);
-    expect(screen.getByLabelText(PROPS.prompt).className).toContain("focus-visible:[box-shadow:var(--ring)]");
+    expect(screen.getByLabelText(PROPS.prompt).className).not.toMatch(/outline-none|ring|shadow/);
   });
 
   it("renders the answer the sheet passes in", () => {

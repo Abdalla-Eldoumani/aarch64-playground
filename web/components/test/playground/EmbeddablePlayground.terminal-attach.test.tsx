@@ -49,7 +49,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -240,7 +245,7 @@ const type = (helper: HTMLElement, text: string) => {
 /** The playground on `source` with the terminal pane opened once, so it is mounted. */
 async function withThePaneOpen(source = RAW) {
   render(<EmbeddablePlayground chrome="full" startSource={source} />);
-  fireEvent.click(await screen.findByRole("tab", { name: "term" }, { timeout: 5000 }));
+  fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }, { timeout: 5000 }));
   const helper = await waitFor(() => {
     const t = pane().querySelector("textarea");
     expect(t).not.toBeNull();
@@ -293,7 +298,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
   it("wipes the open pane and replays the program's setup after a Run in the console", async () => {
     await withThePaneOpen();
     // The pane stays mounted behind another tab.
-    fireEvent.click(screen.getByRole("tab", { name: "console" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Console" }));
     xterm.log.length = 0;
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     await waitFor(() => expect(afterWipe()).toContain(SETUP), { timeout: 10_000 });
@@ -321,12 +326,12 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     await waitFor(() => expect(isOn("step")).toBe(true), { timeout: 10_000 });
     type(helper, `gdb b ${label}\r`);
     await waitFor(() => expect(xterm.log.join("")).toContain("breakpoint 1 at"));
-    fireEvent.click(screen.getByRole("tab", { name: "console" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Console" }));
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     // Raw mode brings the pane forward once.
-    await waitFor(() => expect(selected()).toBe("term"), { timeout: 10_000 });
+    await waitFor(() => expect(selected()).toBe("Terminal"), { timeout: 10_000 });
 
-    fireEvent.click(screen.getByRole("tab", { name: "stack" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Stack" }));
     await waitFor(() => expect(isOn("run")).toBe(true), { timeout: 10_000 });
     return helper;
   }
@@ -338,7 +343,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
       xterm.log.length = 0;
       fireEvent.click(screen.getByRole("button", { name: "run" }));
       await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
-      expect(selected()).toBe("stack");
+      expect(selected()).toBe("Stack");
       type(helper, key);
       await waitFor(() => expect(xterm.log).toContain(key), { timeout: 10_000 });
     }
@@ -351,17 +356,17 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     fireEvent.click(await screen.findByRole("button", { name: "pause" }));
     await waitFor(() => expect(xterm.log.join("")).toContain("[program stopped]"), { timeout: 10_000 });
 
-    fireEvent.click(screen.getByRole("tab", { name: "stack" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Stack" }));
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     await waitFor(() => expect(afterWipe()).not.toContain("[program stopped]"), { timeout: 10_000 });
-    expect(selected()).toBe("stack");
+    expect(selected()).toBe("Stack");
     type(helper, "\x03");
     await waitFor(() => expect(xterm.log).toContain("^C\r\n"), { timeout: 10_000 });
   }, 40_000);
 
   it("leaves the pane and the keyboard alone in a step over that shows nothing, and draws in one that does", async () => {
     await atItsBreakpoint(CALLS, "ready");
-    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
     xterm.log.length = 0;
     const over = screen.getByRole("button", { name: "step over" });
     act(() => over.focus());
@@ -384,7 +389,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     const helper = await atItsBreakpoint(CALLS, "reads");
     fireEvent.click(screen.getByRole("button", { name: "step over" }));
     await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
-    expect(selected()).toBe("stack");
+    expect(selected()).toBe("Stack");
     type(helper, "a");
     // Without its goal it would go round to the breakpoint.
     await screen.findByText(/^reached /, {}, { timeout: 10_000 });
@@ -392,7 +397,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
 
   it("holds gdb's words and the prompt back until the program lets the pane go", async () => {
     const helper = await atItsBreakpoint(CALLS, "drawn");
-    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
     type(helper, "gdb ni\r");
     await waitFor(() => expect(afterWipe()).toMatch(/FRAME[^]*\[program stopped\]\r\nreached [^$]*\$ $/), { timeout: 10_000 });
     type(helper, "gdb ni\r");
@@ -405,7 +410,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
 
   it("does not give the program the enter of the command that set it going", async () => {
     const helper = await atItsBreakpoint(CALLS, "reads");
-    fireEvent.click(screen.getByRole("tab", { name: "term" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
     type(helper, "gdb c\r");
     await screen.findAllByText(/waiting for input/, {}, { timeout: 10_000 });
     // Longer than the pane takes to hand a key on.
@@ -432,7 +437,7 @@ describe("a raw-mode program the pane takes over from a run it did not start", (
     const saves = [{ name: "far", savedAt: "2026-12-24T00:00:00Z", source: KEYS, stepCount: 21 }];
     localStorage.setItem("aarch64-playground:named-saves", JSON.stringify(saves));
     await withThePaneOpen(KEYS);
-    fireEvent.click(screen.getByRole("tab", { name: "saves" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Saves" }));
     xterm.log.length = 0;
     fireEvent.click(await screen.findByRole("button", { name: "load" }));
     await waitFor(() => expect(isOn("run")).toBe(true), { timeout: 10_000 });

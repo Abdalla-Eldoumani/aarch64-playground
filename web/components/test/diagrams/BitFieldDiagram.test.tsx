@@ -154,7 +154,7 @@ describe("BitFieldDiagram", () => {
     try {
       render(<BitFieldDiagram fields={WORKED_FIELDS} />);
       const row = screen.getByRole("list");
-      const fade = () => row.parentElement?.querySelector('[aria-hidden="true"].bg-gradient-to-l');
+      const fade = () => row.parentElement?.querySelector('[aria-hidden="true"].bg-fade');
       expect(fade()).toBeTruthy();
       Object.defineProperty(row, "scrollLeft", { configurable: true, value: 300 });
       fireEvent.scroll(row);

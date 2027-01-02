@@ -82,7 +82,7 @@ describe("LessonArticle", () => {
     const [codeLink, editorLink] = screen.getAllByRole("link", {
       name: /open in playground/i,
     });
-    const noteLabel = screen.getByText("note");
+    const noteLabel = screen.getByText("Note");
     const embed = screen.getByTestId("embed");
     const secondProse = screen.getByText(/more body text here/i);
 
@@ -95,8 +95,9 @@ describe("LessonArticle", () => {
 
   it("names the lesson by its title in the header strip, never by its slug", () => {
     const { container } = render(<LessonArticle lesson={fullLesson} sheetNumber="4.2" />);
-    const strip = container.querySelector("article > div");
-    expect(strip?.textContent).toContain("lesson 4.2 · Test Lesson");
+    const article = container.querySelector("article");
+    expect(article?.firstElementChild?.textContent).toBe("Lesson 4.2");
+    expect(article?.children[1].textContent).toBe("Test Lesson");
     expect(container.textContent).not.toContain("test-lesson");
   });
 
@@ -186,9 +187,8 @@ describe("LessonArticle", () => {
       ],
     };
     render(<LessonArticle lesson={lesson} />);
-    expect(screen.getByText("note")).toBeTruthy();
-    expect(screen.getByText("warning")).toBeTruthy();
-    expect(screen.getByText("pitfall")).toBeTruthy();
+    expect(screen.getByText("Note")).toBeTruthy();
+    expect(screen.getAllByText("Careful")).toHaveLength(2);
   });
 
   it("renders the editor block as the reused embed with its starter and args", () => {
@@ -293,8 +293,8 @@ describe("LessonArticle", () => {
       .map((a) => (a.textContent ?? "").match(/^[\d.]+/)?.[0]);
     const captions = [...container.querySelectorAll("article span")]
       .map((s) => s.textContent ?? "")
-      .filter((t) => t.startsWith("example"));
-    expect(captions.map((t) => t.match(/^example [\d.]+/)?.[0])).toEqual(["example 1", "example 2"]);
+      .filter((t) => t.startsWith("Example"));
+    expect(captions.map((t) => t.match(/^Example [\d.]+/)?.[0])).toEqual(["Example 1", "Example 2"]);
     for (const number of contentsNumbers) {
       for (const caption of captions) expect(caption).not.toContain(` ${number}`);
     }

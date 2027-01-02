@@ -52,7 +52,7 @@ export function VRegisterRow({
   return (
     <div
       className={`relative flex flex-wrap items-center gap-x-[0.5ch] rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono leading-[1.25] ${
-        changed ? "anim-reg-flash [box-shadow:inset_2px_0_0_0_var(--amber)]" : ""
+        changed ? "[box-shadow:inset_2px_0_0_0_var(--amber)]" : ""
       }`}
     >
       {/* nowrap: "v10 (q10)" is exactly 9ch, and Chromium broke it at the

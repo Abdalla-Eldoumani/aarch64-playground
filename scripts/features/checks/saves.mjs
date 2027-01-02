@@ -2,7 +2,7 @@
 import { HELPER_FILE, HELPER_MAIN, lineOf } from "../programs.mjs";
 import { has, holds, is, until } from "../say.mjs";
 
-/** Doubles 3, 2 and 1 in a function of its own, prints each, and exits with 7: 8 steps to the line after the first call, 45 in all. */
+/** Doubles 3, 2 and 1 in a function of its own, prints each, and exits with 7: 8 steps to the line after the first call, 35 in all. */
 const DOUBLES = `// doubles
         .data
 fmt:    .string "%d "
@@ -131,7 +131,7 @@ export default (check) => {
       await where.openState(page, "first double");
       await is(() => where.steps(page), 8, "the steps of the saved moment");
       await where.press(page, "run");
-      await is(() => where.steps(page), 45, "the steps to the end");
+      await is(() => where.steps(page), 35, "the steps to the end");
       await is(() => where.output(page), "6 4 2 ", "what the saved program prints");
       await is(() => where.register(page, "x0"), 7n, "what it returns");
       await is(() => where.problem(page), "", "a problem");

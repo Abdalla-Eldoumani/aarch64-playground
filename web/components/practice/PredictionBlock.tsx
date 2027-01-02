@@ -58,9 +58,9 @@ export function PredictionBlock({
 
   const inputTone = answered
     ? isCorrect
-      ? "border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,transparent)] font-medium text-[var(--success)]"
-      : "border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] font-medium text-[var(--danger)]"
-    : "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] focus:border-[var(--cyan)]";
+      ? "border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,var(--bg-base))] font-semibold text-[var(--success)]"
+      : "border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,var(--bg-base))] font-semibold text-[var(--danger)]"
+    : "";
 
   return (
     <div className="my-8 overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] p-6">
@@ -70,8 +70,7 @@ export function PredictionBlock({
 
       <ScrollingPre
         className="mb-6"
-        preClassName="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3 font-mono text-[14px] leading-relaxed text-[var(--text-primary)]"
-        fadeClassName="rounded-r-[var(--radius-card)] from-[var(--bg-elevated)]"
+        preClassName="border-l-[3px] border-line pl-3.5 font-listing text-body leading-5"
       >
         {code}
       </ScrollingPre>
@@ -97,7 +96,7 @@ export function PredictionBlock({
           autoCorrect="off"
           autoComplete="off"
           spellCheck={false}
-          className={`w-full max-w-sm rounded-[var(--radius-control)] border px-4 py-2.5 font-mono text-[14px] outline-none transition-colors focus-visible:[box-shadow:var(--ring)] ${inputTone}`}
+          className={`field field-code max-w-sm ${inputTone}`}
         />
 
         {!answered ? (

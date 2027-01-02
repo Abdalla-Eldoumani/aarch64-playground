@@ -5,6 +5,7 @@
 // once. Steps are counted by hand from locals.s: the prologue (2), ldr and bl
 // printf (2), the trampoline (2) and printf (1), ldr and two adds (3), bl
 // scanf (1), the trampoline (2) and scanf (1): 14.
+import "@/components/test/playground/helpers/no-motion";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -42,7 +43,13 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report, registers }: Record<"rows" | "report" | "registers", ReactNode>) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+      {registers}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -119,11 +126,11 @@ describe("the call card in the console", () => {
     pc = -1;
   });
 
-  // Fourteen presses, each a step through the real hub: longer than the
-  // default five seconds on a loaded machine.
+  // Eight presses, each a step through the real hub: longer than the
+  // default five seconds on a loaded machine. The last is the call, whole.
   it("in a lesson frame, after stepping through locals.s's scanf", async () => {
     render(<EmbeddablePlayground chrome="embed" startSource={LOCALS} startStdin={"7 4\n"} onStateChange={track} />);
-    await stepTo(14);
+    await stepTo(8);
     await scanfCardShown();
     // The next step runs no call, and the card goes with it.
     await stepTo(1);
@@ -133,17 +140,44 @@ describe("the call card in the console", () => {
   it("in the playground's console tab, after stepping through locals.s's scanf", async () => {
     setWidth(800);
     render(<EmbeddablePlayground chrome="full" startSource={LOCALS} onStateChange={track} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "console" }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Console" }, { timeout: 5000 }));
     // The playground steps only what was assembled.
     fireEvent.click((await screen.findAllByLabelText("assemble", {}, { timeout: 5000 }))[0]);
     await waitFor(() => expect(screen.getByLabelText("step")).toHaveProperty("disabled", false), { timeout: 5000 });
-    // To scanf's stub, where the input is typed as a student types it, and
+    // Into the call, where the input is typed as a student types it, and
     // the next step reads it.
-    await stepTo(13);
+    await stepTo(8);
     const input = screen.getByLabelText("Standard input");
     fireEvent.change(input, { target: { value: "7 4" } });
     fireEvent.submit(input.closest("form")!);
     await stepTo(1);
     await scanfCardShown();
+  }, 30_000);
+});
+
+describe("the next instruction in the playground", () => {
+  const fields = async () => {
+    fireEvent.click((await screen.findAllByLabelText("assemble", {}, { timeout: 5000 }))[0]);
+    return await screen.findByRole("img", { name: /^instruction encoding 0x/ }, { timeout: 5000 });
+  };
+  afterEach(() => {
+    Object.defineProperty(window, "innerHeight", { value: 768, configurable: true, writable: true });
+  });
+
+  // locals.s begins with stp fp, lr, [sp, -16]!
+  it.each([800, 1024, 1440, 1920])("says what each of its fields holds in a window %i px wide", async (width) => {
+    setWidth(width);
+    render(<EmbeddablePlayground chrome="full" startSource={LOCALS} />);
+    const row = await fields();
+    for (const register of ["x29", "x30"]) expect(within(row).getByText(register)).toBeTruthy();
+  }, 30_000);
+
+  it("leaves that to the line under them in a low window, where the registers need the room", async () => {
+    setWidth(1440);
+    Object.defineProperty(window, "innerHeight", { value: 657, configurable: true, writable: true });
+    render(<EmbeddablePlayground chrome="full" startSource={LOCALS} />);
+    const row = await fields();
+    expect(within(row).queryByText("x29")).toBeNull();
+    expect(screen.getByLabelText("next instruction").textContent).toContain("fp = x29");
   }, 30_000);
 });

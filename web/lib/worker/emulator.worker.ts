@@ -10,6 +10,7 @@ import { readFrameLayout, readFrames, type FrameExports } from "@/lib/emulator/f
 import { readCallCard, type CallCardExports } from "@/lib/emulator/call-data";
 import { putFilesBack, takeRefusedFiles, takeWrittenFiles } from "@/lib/emulator/file-data";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
+import { keepRun, type RunRecorder } from "@/lib/emulator/run-recorder";
 import { runChunked } from "@/lib/emulator/run-loop";
 import { untilItComes } from "@/lib/until-it-comes";
 import { isDeadInstance } from "@/lib/worker/dead-instance";
@@ -20,6 +21,7 @@ import {
   type Heartbeat,
   type Request,
   type Response,
+  type SeekPayload,
   type StateSnapshot,
   type StepResultPayload,
 } from "@/lib/worker/protocol";
@@ -30,11 +32,12 @@ import {
 const HEARTBEAT_INTERVAL_MS = 50;
 
 let emulator: Emulator | null = null;
+let runs: RunRecorder | null = null;
 let regions: MemoryRegion[] | null = null;
 let frame = 0;
 let pauseRequested = false;
 // Bumped by every operation that replaces the machine (reset, assemble,
-// loadState, stepBack). A run loop that wakes into a different epoch is
+// loadState, stepBack, seek). A run loop that wakes into a different epoch is
 // driving a machine that no longer exists and must stand down.
 let runEpoch = 0;
 let wasmReady: Promise<void> | null = null;
@@ -49,6 +52,7 @@ function ensureWasm(): Promise<void> {
   const p = untilItComes(fetchWasm)
     .then(() => {
       emulator = new Emulator();
+      runs = keepRun(emulator, () => new Emulator());
     })
     .catch((e: unknown) => {
       // A transient fetch/compile failure must not brick the worker: a
@@ -101,6 +105,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
       case "step": {
         await ensureWasm();
         const emu = require_emulator();
+        const before = emu.steps_taken();
         const raw = emu.step() as Record<string, unknown>;
         bumpFrame();
         const stepResult: StepResultPayload = {
@@ -110,6 +115,7 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
           error_line: (raw.error_line as number | undefined) ?? null,
           outcome: (raw.outcome as string | undefined) ?? "advance",
           exitCode: raw.exit_code != null ? Number(raw.exit_code as bigint | number) : null,
+          ...(emu.is_blocked() && emu.steps_taken() === before ? { stood: true } : {}),
         };
         post({
           id: msg.id,
@@ -180,6 +186,22 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
           kind: "ok",
           value: { runResult, snapshot: snapshot() },
         });
+        return;
+      }
+      case "record": {
+        const numbers = (await runs?.record(msg.around)) ?? "none";
+        post({ id: msg.id, kind: "ok", value: numbers }, typeof numbers === "string" ? [] : [numbers.buffer]);
+        return;
+      }
+      case "seek": {
+        runEpoch++;
+        const written = emulator ? takeWrittenFiles(emulator) : [];
+        const seekResult = (await runs?.seek(msg.step)) ?? "none";
+        if (emulator) written.push(...takeWrittenFiles(emulator));
+        const isLate = seekResult === "newer" || seekResult === "changed";
+        if (typeof seekResult !== "string") bumpFrame();
+        const value = isLate && written.length === 0 ? { seekResult } : { seekResult, snapshot: snapshot(written) };
+        post<SeekPayload>({ id: msg.id, kind: "ok", value });
         return;
       }
       case "pause": {
@@ -459,9 +481,9 @@ ctx.addEventListener("message", async (event: MessageEvent<Request>) => {
     }
   } catch (e) {
     if (isDeadInstance(e)) {
-      // Dropping both makes the next mutating message build a fresh machine
+      // Dropping them makes the next mutating message build a fresh machine
       // instead of wedging the playground until the student reloads the page.
-      emulator = null;
+      emulator = runs = null;
       wasmReady = null;
     }
     post({
@@ -566,6 +588,7 @@ function snapshot(written = emulator ? takeWrittenFiles(emulator) : []): StateSn
     stderrDelta,
     ...(stdoutSeen != null ? { stdoutSeen } : {}),
     ...(stderrSeen != null ? { stderrSeen } : {}),
+    ...(runs?.toCome ? { toCome: runs.toCome } : {}),
     ...(clobberNotes?.length ? { clobberNotes: Array.from(clobberNotes) } : {}),
     ...(frames ? { frames } : {}),
     ...(callCard ? { callCard } : {}),

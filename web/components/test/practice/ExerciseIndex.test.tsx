@@ -164,14 +164,14 @@ describe("ExerciseIndex", () => {
     expect(within(code).getByText("Gamma Exercise")).toBeTruthy();
     expect(within(code).queryByText("Loop Quiz")).toBeNull();
     expect(within(theory).getByText("Loop Quiz")).toBeTruthy();
-    expect(within(theory).getByRole("heading", { name: /^loops/ })).toBeTruthy();
+    expect(within(theory).getByRole("heading", { name: /^Loops/ })).toBeTruthy();
 
     // A listed topic (bitwise) groups ahead of unlisted ones, which keep
     // their id as the label and sort after the table.
     const groupNames = within(code)
       .getAllByRole("heading", { level: 3 })
-      .map((heading) => (heading.textContent ?? "").replace(/·.*$/, "").trim());
-    expect(groupNames).toEqual(["bitwise", "registers", "stack"]);
+      .map((heading) => (heading.textContent ?? "").replace(/ \d+$/, ""));
+    expect(groupNames).toEqual(["Bitwise", "registers", "stack"]);
     expect(screen.queryByRole("button", { name: "registers" })).toBeNull();
   });
 
@@ -252,8 +252,7 @@ describe("ExerciseIndex", () => {
     expect(screen.queryByText("Beta Exercise")).toBeNull();
   });
 
-  // Tailwind reads a shadow utility over var(--ring) as a shadow colour and
-  // paints no ring, so the ring has to be set as the box-shadow itself.
+  // Focus is the stylesheet's one outline, so a control only has to leave it alone.
   it("rings the search box and the difficulty chips on keyboard focus", () => {
     render(<ExerciseIndex exercises={exercises} blurbs={blurbsOf(exercises)} />);
     const controls = [
@@ -261,7 +260,7 @@ describe("ExerciseIndex", () => {
       screen.getByRole("button", { name: "intro" }),
     ];
     for (const control of controls) {
-      expect(control.className).toContain("focus-visible:[box-shadow:var(--ring)]");
+      expect(control.className).not.toMatch(/outline-none|ring|shadow/);
     }
   });
 

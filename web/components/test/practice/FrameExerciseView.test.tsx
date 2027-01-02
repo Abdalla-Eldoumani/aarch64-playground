@@ -50,19 +50,20 @@ async function checked(): Promise<string> {
   return screen.getByRole("status").textContent ?? "";
 }
 
-const frameSection = () => screen.getByRole("region", { name: "the frame at the pause" });
+const frameSection = () => screen.getByRole("region", { name: "The frame at the pause" });
 
 describe("FrameExerciseView", () => {
   it("shows the program with its pause line marked, and a labelled number field for every box", () => {
     render(<FrameExerciseView exercise={LOCALS} />);
-    const program = screen.getByRole("region", { name: "the program" });
+    const program = screen.getByRole("region", { name: "The program" });
     expect(within(program).getByText("(paused before this line)")).toBeTruthy();
     expect(program.textContent).toContain("Paused before line 55 runs.");
     const inputs = within(frameSection()).getAllByRole("textbox");
     expect(inputs).toHaveLength(6);
     for (const input of inputs) {
       expect(input.getAttribute("inputmode")).toBe("numeric");
-      expect(input.className).toContain("text-[16px]");
+      // The field part is 16px, so a phone does not zoom in on it.
+      expect(input.className.split(" ")).toContain("field");
       expect(input.className).toContain("min-h-[44px]");
     }
     // High address first: last_s on top, the saved fp at the bottom.

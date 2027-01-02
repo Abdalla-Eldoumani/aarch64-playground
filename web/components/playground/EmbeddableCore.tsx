@@ -7,11 +7,13 @@ import {
   useMemo,
   useRef,
   useState,
-  type RefObject,
+  useSyncExternalStore,
 } from "react";
 import type { FullChromeBridge } from "@/components/playground/FullChromeSurface";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
+import type { IsVoid } from "@/lib/emulator/newest-press";
+import { hasAssemblableContent } from "@/lib/emulator/source-lines";
 import { loadSavedProgram, useAutoSave, useRecentPrograms, type Typed } from "@/lib/playground/auto-save";
 import {
   hasMark,
@@ -26,23 +28,25 @@ import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import type { ProgramCheck } from "@/lib/playground/program-checks";
 import { parseArgs } from "@/lib/playground/args";
 import { formatAsm } from "@/lib/asm/asm-formatter";
-import { useAutoplay, useScrollHold } from "@/lib/playground/use-autoplay";
+import { rowCodes } from "@/lib/playground/row-codes";
+import { useLiveBuild } from "@/lib/playground/use-live-build";
+import { usePageRun } from "@/lib/playground/use-page-run";
 import { useWorkingSet } from "@/lib/playground/use-working-set";
 import type { Action } from "@/lib/playground/commands";
 import { buildPaletteCommands } from "@/lib/playground/palette-commands";
 import { Editor } from "@/components/playground/lazy-editor";
 import { FramesView } from "@/components/playground/lazy-frames";
 import { CallCard } from "@/components/playground/lazy-call-card";
-import { StaticCodeView } from "@/components/playground/StaticCodeView";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { ConsolePanel } from "@/components/panels/ConsolePanel";
 import { EmbedLayout } from "@/components/playground/EmbedLayout";
+import { Sheet } from "@/components/playground/Sheet";
 import {
   combineSources,
   type SourceFile,
 } from "@/components/playground/MultiFileTabs";
 import { FullChromeSurface } from "@/components/playground/lazy-full-chrome";
-import { MAIN_FILE, resolveLine } from "@/lib/playground/file-map";
+import { countLines, MAIN_FILE, resolveLine, type Workspace } from "@/lib/playground/file-map";
 import { useEmbeddableState } from "@/components/playground/use-embeddable-state";
 import { useToast } from "@/components/ui/Toast";
 import type {
@@ -57,7 +61,7 @@ import type {
 // ---------------------------------------------------------------------------
 
 /** An embed control that needs the machine loaded. */
-type Press = "run" | "step" | "check" | StepGoal;
+type Press = "run" | "step" | "back" | "check" | StepGoal | { goTo: number | (() => number | null) };
 
 const cameFrom = (source: string, { stem, files }: Pick<OpenProgram, "stem" | "files"> = {}) => ({
   source,
@@ -66,11 +70,11 @@ const cameFrom = (source: string, { stem, files }: Pick<OpenProgram, "stem" | "f
 });
 
 const NOTHING_SHARED: readonly number[] = [];
+const NO_FILES: SourceFile[] = [];
+const never = () => () => {};
 
 type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
   registerHandle: (handle: EmbeddablePlaygroundHandle | null) => void;
-  /** The outer wrapper, which the autoplay walk watches to hold off screen. */
-  frameRef: RefObject<HTMLDivElement | null>;
   /** False until a press, focus or scroll asks for the machine. */
   engaged?: boolean;
 };
@@ -78,6 +82,7 @@ type EmbeddableCoreProps = EmbeddablePlaygroundProps & {
 export function EmbeddableCore({
   chrome,
   startSource,
+  serverSource,
   startFiles,
   startSaved,
   startArgs,
@@ -85,13 +90,11 @@ export function EmbeddableCore({
   startCursor,
   startChecks,
   fromShare,
+  picture,
   readOnly,
   staticEditor,
   registerView,
   registerHeadingLevel,
-  autoplay,
-  autoplaySteps = 8,
-  onAutoplayChange,
   showRun = true,
   showReset = true,
   showStep = true,
@@ -108,12 +111,14 @@ export function EmbeddableCore({
   onOpenShareDialog,
   onToggleTheme,
   registerHandle,
-  frameRef,
   engaged = true,
 }: EmbeddableCoreProps) {
   const emu = useEmulator(engaged);
   // Engaged as well as loaded: the hub's test fake reports loaded from the start.
   const ready = engaged && emu.isLoaded;
+  const run = usePageRun(emu);
+  const stepsDone = useSyncExternalStore(run.subscribe, run.stepsDone, run.stepsDone);
+  const isBackAtStart = useSyncExternalStore(run.subscribe, run.isBackAtStart, run.isBackAtStart);
   // The hub as a latest-value ref (synced in the effect further down, with
   // the other such refs). Declared here because callbacks and hooks all the
   // way through the body read the machine through it: the hub is a NEW object
@@ -209,7 +214,7 @@ export function EmbeddableCore({
     const first = emu.assemblyErrors[0];
     if (first && first.line > 0 && !jumpedRef.current.has(emu.assemblyErrors)) {
       jumpedRef.current.add(emu.assemblyErrors);
-      const pinned = assembledLayoutRef.current;
+      const pinned = emuRef.current.errorsIn ?? assembledLayoutRef.current;
       const loc = resolveLine(
         first.line,
         pinned?.main ?? sourceRef.current,
@@ -328,6 +333,9 @@ export function EmbeddableCore({
   // What the embed last assembled, for the run and check gates further down.
   // Declared here because loadProgram clears it.
   const lastRunSourceRef = useRef<string | null>(null);
+  // Every press that moves the program goes through these (newest-press.ts). A
+  // function here that is told `isVoid` is the work of one, and begins none itself.
+  const { presses } = run;
   const loadProgram = useCallback(
     (payload: HandoffPayload, isSave = false) => {
       // The replaced program stays recoverable through recents, helper files
@@ -343,6 +351,7 @@ export function EmbeddableCore({
       // labels are looked up in its program as after any assemble.
       if (isSave) emuRef.current.remapBreakpoints(() => null);
       else emuRef.current.clearAllBreakpoints();
+      presses.clear();
       emuRef.current.reset();
       // The payload's stdin and files become this program's seeds; the working
       // set decides which reach the machine (the full playground drops stdin so
@@ -362,28 +371,41 @@ export function EmbeddableCore({
       setCursor(payload.cursor ?? { line: 1, column: 1 });
       lastRunSourceRef.current = null;
     },
-    [chrome, openProgram, fileProgram, seedFromPayload, setExtraFiles],
+    [chrome, presses, openProgram, fileProgram, seedFromPayload, setExtraFiles],
   );
+
+  // Whether the text does not build while the machine has a program: that one
+  // stays, and the student is told why. True too where a newer press came meanwhile.
+  const isRefused = useCallback(async (files: Workspace, isVoid: IsVoid): Promise<boolean> => {
+    const { program, tryBuild, showRefusal, watchMachine } = emuRef.current;
+    const text = combineSources(files.main, files.extras);
+    if (!program || program.forTool || !hasAssemblableContent(text)) return false;
+    // It was built from this very text, so the press need not wait for a try.
+    if (program.source === text) return false;
+    const isReplaced = watchMachine();
+    const tried = await tryBuild(text, false);
+    if (isVoid()) return true;
+    if (tried.success) return false;
+    if (!isReplaced()) showRefusal(tried, files);
+    return true;
+  }, []);
 
   // Joins the helper files onto main so `bl func` resolves across files, and
   // re-applies the input seeds after a success, since assembling reset the
   // machine. Returns whether it worked so assemble-and-run can stop there.
-  const assembleWithHistory = useCallback(async (): Promise<boolean> => {
+  const assembleNow = useCallback(async (isVoid: IsVoid): Promise<boolean> => {
+    if (source.trim().length > 0) fileProgram({ ...openProgram(), kept: false });
+    const files = { main: source, extras: extraFiles };
+    if (await isRefused(files, isVoid)) return false;
     // The assemble resets the machine and empties the console, so a
     // previous session's watermark points at bytes that are gone.
-    fullRef.current?.onAssemble();
-    if (source.trim().length > 0) fileProgram({ ...openProgram(), kept: false });
-    const combined =
-      extraFiles.length > 0 ? combineSources(source, extraFiles) : source;
+    fullRef.current?.onAssemble(files, argsText);
     // Pin the workspace the machine is about to see BEFORE awaiting: every
     // combined line it reports back is numbered against exactly these
     // buffers, however much the student types while the assemble is in
     // flight.
     pinAssembledLayout(source, extraFiles);
-    const ok = await emu.assemble(combined, parseArgs(argsText), {
-      main: source,
-      extras: extraFiles,
-    });
+    const ok = await emu.assemble(combineSources(source, extraFiles), parseArgs(argsText), files);
     if (ok) applySeeds();
     return ok;
   }, [
@@ -394,65 +416,100 @@ export function EmbeddableCore({
     extraFiles,
     argsText,
     applySeeds,
+    isRefused,
     pinAssembledLayout,
   ]);
+  const assembleWithHistory = useCallback(async () => (await presses.begin(assembleNow)) === true, [presses, assembleNow]);
 
-
-  // Embed and checker have no assemble button, so run assembles first when
-  // nothing is loaded, the source or args changed (`runKey`), or the program
-  // finished; only a paused or blocked unchanged program resumes. A failed
-  // assemble skips the run. `fromTop` is Ctrl+Enter's assemble-and-run.
+  // An embed and a checker have main.asm alone: the helper files are the
+  // playground's own.
   const runKey = `${argsText}\n${source}`;
-  // A press while that assemble is in flight is dropped: a second assemble
-  // resets the machine after the first queued its seeds, so both seeds land
-  // and a reading program gets its input twice.
-  const embedAssemblingRef = useRef(false);
-  const assembleEmbed = useCallback(async () => {
-    embedAssemblingRef.current = true;
+  // How many of its assembles are on their way. The live build stays out of them.
+  const assemblingRef = useRef(0);
+  const assembleEmbed = useCallback(async (isVoid: IsVoid) => {
+    assemblingRef.current++;
     try {
+      if (await isRefused({ main: source, extras: NO_FILES }, isVoid)) return false;
       lastRunSourceRef.current = runKey;
       const ok = await emu.assemble(source, parseArgs(argsText));
       if (ok) applySeeds();
       return ok;
     } finally {
-      embedAssemblingRef.current = false;
+      assemblingRef.current--;
     }
-  }, [emu, source, argsText, runKey, applySeeds]);
-  const runEmbed = useCallback(async (fromTop = false) => {
-    if (embedAssemblingRef.current) return;
+  }, [emu, source, argsText, runKey, applySeeds, isRefused]);
+
+  // The text is built as it is typed, and the frames' program once the reader
+  // touches it: it stands then where the page's picture of it does.
+  const files = useMemo(
+    () => ({ main: source, extras: chrome === "full" ? extraFiles : NO_FILES }),
+    [chrome, source, extraFiles],
+  );
+  const opensAtEndRef = useRef(picture !== undefined);
+  // F9 outside the editor and the palette's breakpoint row act on this line.
+  // Only main.asm's caret reaches the shell; on another file's tab the
+  // editor's own F9 does it.
+  const caretLine = activeFile === MAIN_FILE ? cursor.line : null;
+  const live = useLiveBuild({
+    emu,
+    emuRef,
+    run,
+    isReady: ready && (chrome !== "full" || fullReady),
+    files,
+    args: argsText,
+    caretLine,
+    isTaken: () => assemblingRef.current > 0 || (fullRef.current?.hasSession() ?? false),
+    opensAt: () => ({ step: 0, isAtEnd: opensAtEndRef.current }),
+    applySeeds,
+    onBuilt: (files, args) => {
+      opensAtEndRef.current = false;
+      lastRunSourceRef.current = `${args}\n${files.main}`;
+      fullRef.current?.onAssemble(files, args);
+      pinAssembledLayout(files.main, files.extras);
+    },
+  });
+  const { act, step, goTo, pause, shown } = live;
+  const [isPictured, setIsPictured] = useState(picture !== undefined);
+  if (isPictured && (shown.program !== null || source !== startSource)) setIsPictured(false);
+  const canStepBack = isPictured || (shown.programLoaded && !shown.isRunning && (stepsDone ?? shown.stepCount) > 0);
+  // A program built with the typing is one the student works on once they act on it.
+  const wasUnsaid = useRef(false);
+  useEffect(() => {
+    const isTold = wasUnsaid.current && !emu.isUnsaid && emu.program !== null;
+    wasUnsaid.current = emu.isUnsaid;
+    if (isTold && chrome === "full") fileProgram({ ...openProgram(), kept: false });
+  }, [emu.isUnsaid, emu.program, chrome, fileProgram, openProgram]);
+
+  // Embed and checker have no assemble button, so run assembles first when
+  // nothing is loaded, the source or args changed (`runKey`), or the program
+  // finished; an unchanged program plays on from where it stands. A failed
+  // assemble skips the run. `fromTop` is Ctrl+Enter's assemble-and-run.
+  const runEmbed = useCallback(async (isVoid: IsVoid, fromTop = false) => {
+    const { instructions, isHalted, isRunning } = emuRef.current;
     const stale =
       fromTop ||
-      emu.instructions.length === 0 ||
+      instructions.length === 0 ||
       lastRunSourceRef.current !== runKey ||
-      emu.isHalted;
-    if (stale && !(await assembleEmbed())) return;
-    emu.run();
-  }, [emu, runKey, assembleEmbed]);
+      isHalted;
+    if (stale ? !(await assembleEmbed(isVoid)) || isVoid() : isRunning) return;
+    emuRef.current.run();
+  }, [runKey, assembleEmbed]);
 
-  // Step has the same cold-start problem Run has: a bare step would advance
-  // over empty memory. Same gate, so the first press assembles, re-seeds, and
-  // then advances one word. A step on a finished program restarts it from the
-  // top, exactly as Run does.
-  const freshEmbed = useCallback(async () => {
-    if (embedAssemblingRef.current) return false;
+  // A step on a finished program restarts it from the top, exactly as Run does.
+  // Where the text does not build it goes on in the program that is drawn.
+  const freshEmbed = useCallback(async (isVoid: IsVoid) => {
+    const { instructions, isHalted } = emuRef.current;
     const stale =
-      emu.instructions.length === 0 ||
-      lastRunSourceRef.current !== runKey ||
-      emu.isHalted;
-    return !stale || (await assembleEmbed());
-  }, [emu, runKey, assembleEmbed]);
-  const stepEmbed = useCallback(async () => {
-    if (await freshEmbed()) emu.step();
-  }, [emu, freshEmbed]);
-
-  // Back cannot pass a blocked read (the machine just re-blocks), so while
-  // stdin is awaited it no-ops. One guard, two callers: the imperative handle
-  // and the embed's back button.
-  const handleStepBack = useCallback(() => {
-    if (!emuRef.current.blocked) emuRef.current.stepBack();
-  }, []);
-
-
+      instructions.length === 0 ||
+      (!live.older && lastRunSourceRef.current !== runKey) ||
+      isHalted;
+    return !stale || ((await assembleEmbed(isVoid)) && !isVoid());
+  }, [live.older, runKey, assembleEmbed]);
+  // For a press whose turn comes later: the text may be another by then.
+  const freshEmbedRef = useRef(freshEmbed);
+  useLayoutEffect(() => {
+    freshEmbedRef.current = freshEmbed;
+  }, [freshEmbed]);
 
   // Run and reset go through the full surface when it is mounted: in terminal
   // mode a run press hands the pane over instead of running, and a reset has
@@ -461,34 +518,45 @@ export function EmbeddableCore({
   const runProgram = useCallback(() => {
     const full = fullRef.current;
     if (full) full.run();
-    else emuRef.current.run();
-  }, []);
+    else act(() => void emuRef.current.run());
+  }, [act]);
+  const { restart } = live;
   const resetMachine = useCallback(() => {
-    const full = fullRef.current;
-    if (full) full.resetMachine();
-    else {
-      endCheck();
-      emuRef.current.reset();
-    }
-  }, [endCheck]);
+    presses.clear();
+    opensAtEndRef.current = false;
+    setIsPictured(false);
+    endCheck();
+    restart(() => {
+      const full = fullRef.current;
+      if (full) full.resetMachine();
+      else emuRef.current.reset();
+    });
+  }, [presses, endCheck, restart]);
 
-  // F9 outside the editor and the palette's breakpoint row act on this line.
-  // Only main.asm's caret reaches the shell; on another file's tab the
-  // editor's own F9 does it.
-  const caretLine = activeFile === MAIN_FILE ? cursor.line : null;
+  const toggleBreakpoint = useCallback(
+    (line: number) => {
+      if (emu.toggleBreakpoint(line, live.older !== null)) return;
+      const loc = resolveLine(line, sourceRef.current, extraFilesRef.current);
+      toast.info(`no breakpoint on ${loc.name} line ${loc.line}: no instruction runs at or after that line`);
+    },
+    [emu, live.older, toast],
+  );
   const toggleBreakpointAtCaret = useCallback(() => {
     if (caretLine == null) toast.show("put the caret on a line in the editor, then press F9");
-    else emu.toggleBreakpoint(caretLine);
-  }, [caretLine, emu, toast]);
+    else toggleBreakpoint(caretLine);
+  }, [caretLine, toggleBreakpoint, toast]);
   // Step over, step out and run to cursor. The embed's cold or finished
   // machine assembles first, as its step does; full chrome's wait for one.
   const runUntil = useCallback(
-    async (goal: StepGoal) => {
+    (goal: StepGoal) => {
       const target = goal === "cursor" ? caretLine : goal;
       if (target == null) toast.show("put the caret on a line in main.asm first");
-      else if (chrome === "full" || (await freshEmbed())) void emuRef.current.runUntil(target);
+      else
+        act(async (isVoid) => {
+          if (chrome === "full" || (await freshEmbedRef.current(isVoid))) await run.begun(emuRef.current.runUntil(target));
+        });
     },
-    [caretLine, chrome, freshEmbed, toast],
+    [act, caretLine, chrome, run, toast],
   );
 
   // The command Action[] is built from the state that lives here (source,
@@ -500,17 +568,17 @@ export function EmbeddableCore({
         blocked: emu.blocked,
         programLoaded: emu.programLoaded,
         isRunning: emu.isRunning,
-        canStepBack: emu.canStepBack,
+        canStepBack,
         launchable: fullRef.current?.launchable() ?? false,
         source,
         caretLine,
         toggleBreakpoint: toggleBreakpointAtCaret,
         assemble: () => void assembleWithHistory(),
-        step: () => emu.step(),
-        stepBack: () => emu.stepBack(),
-        runUntil: (goal) => void runUntil(goal),
+        step: () => step(1),
+        stepBack: () => step(-1),
+        runUntil,
         run: () => runProgram(),
-        pause: () => emu.pause(),
+        pause,
         reset: () => resetMachine(),
         launchInteractive: () => fullRef.current?.launchInteractive(),
         formatSource: () => {
@@ -525,7 +593,7 @@ export function EmbeddableCore({
         openConverter: () => fullRef.current?.openConverter(),
         toggleTheme: () => onToggleTheme?.(),
       }),
-    [emu, assembleWithHistory, runProgram, resetMachine, source, setSource, caretLine, toggleBreakpointAtCaret, runUntil, toast, onOpenShareDialog, onOpenShortcutsHelp, onToggleTheme],
+    [emu, canStepBack, step, pause, assembleWithHistory, runProgram, resetMachine, source, setSource, caretLine, toggleBreakpointAtCaret, runUntil, toast, onOpenShareDialog, onOpenShortcutsHelp, onToggleTheme],
   );
 
   // Latest-value refs so the imperative handle stays a stable object while
@@ -580,23 +648,7 @@ export function EmbeddableCore({
     }
   }, [staticEditor, readOnly]);
 
-  // Autoplay: the landing hero's hands-off walk. The hub reaches it as emuRef,
-  // never as a render value; the reason is in the hook.
-  const walk = useAutoplay({
-    enabled: Boolean(autoplay),
-    steps: autoplaySteps,
-    machineLoaded: ready,
-    machine: emuRef,
-    source,
-    args: argsText,
-    applySeeds,
-    frame: frameRef,
-    onChange: onAutoplayChange,
-  });
-  // The walk's own box scrolls wait for a reader who is scrolling the page.
-  const holdScroll = useScrollHold(Boolean(autoplay));
-
-  const currentState = useEmbeddableState({ emu, emuRef, onStateChangeRef });
+  const currentState = useEmbeddableState({ emu: shown, emuRef, onStateChangeRef });
 
   // Check grades a run of the current source, never what a stale run left
   // behind, which could pass code the student already changed. It uses the
@@ -606,11 +658,13 @@ export function EmbeddableCore({
   const checkEmbed = useCallback(async (signal: AbortSignal) => {
     // A run that stopped short of its end (parked on a read, paused, faulted)
     // is not a result to grade, so it runs again from the top like a stale one.
-    // A faulted Run may also have read input the student typed.
+    // A faulted Run may also have read input the student typed, and a program
+    // that was built with the typing has had what was typed before it.
     if (
       emu.instructions.length === 0 ||
       lastRunSourceRef.current !== checkKey ||
       !emuRef.current.isHalted ||
+      emuRef.current.isUnsaid ||
       emuRef.current.error != null
     ) {
       lastRunSourceRef.current = checkKey;
@@ -618,20 +672,24 @@ export function EmbeddableCore({
       // still come, and on a phone bring the console up over the code.
       const stop = () => emuRef.current.reset();
       signal.addEventListener("abort", stop);
-      const ok = await emu.assemble(source, parseArgs(startArgs ?? ""));
-      // A failed assemble must not reach the grader (mirroring runEmbed):
-      // grading the stale machine marked structural checks green against
-      // source that never built. The editor markers and the error banner
-      // already say why nothing was graded.
-      if (!ok || signal.aborted) return;
-      // Same post-assemble seeding as Run: the exercise's stdin and
-      // fixtures must be on the freshly reset machine before it runs.
-      applySeeds();
-      // Then end of input, as `./program < input` gives on the servers: a
-      // read past the authored input sees end of file instead of waiting
-      // for a key nobody will press. Run keeps the input open for typing.
-      emu.closeStdin();
-      emu.run();
+      const isOn = await presses.begin(async (isVoid) => {
+        const ok = await emu.assemble(source, parseArgs(startArgs ?? ""));
+        // A failed assemble must not reach the grader (mirroring runEmbed):
+        // grading the stale machine marked structural checks green against
+        // source that never built. The editor markers and the error banner
+        // already say why nothing was graded.
+        if (!ok || signal.aborted || isVoid()) return false;
+        // Same post-assemble seeding as Run: the exercise's stdin and
+        // fixtures must be on the freshly reset machine before it runs.
+        applySeeds();
+        // Then end of input, as `./program < input` gives on the servers: a
+        // read past the authored input sees end of file instead of waiting
+        // for a key nobody will press. Run keeps the input open for typing.
+        emu.closeStdin();
+        emu.run();
+        return true;
+      });
+      if (isOn !== true) return;
       const startedAt = Date.now();
       // emuRef (the hub is a new object every render) shows the run a render
       // late: with no step taken and no error it is still the unrun machine.
@@ -644,7 +702,7 @@ export function EmbeddableCore({
       signal.removeEventListener("abort", stop);
     }
     if (!signal.aborted) await onCheck?.(currentState(), signal);
-  }, [emu, source, startArgs, checkKey, onCheck, currentState, applySeeds]);
+  }, [emu, presses, source, startArgs, checkKey, onCheck, currentState, applySeeds]);
   const startCheck = useCallback(async () => {
     const check = checkRef.current;
     if (!check) return; // it ended while it waited for the emulator
@@ -674,7 +732,7 @@ export function EmbeddableCore({
         // The embed's own run, from the top: main.asm alone, as its run press
         // assembles it. The workspace assemble would link the playground's
         // stored helper files into a lesson's program and file it in recents.
-        void runEmbedRef.current(true);
+        void presses.begin((isVoid) => runEmbedRef.current(isVoid, true));
       },
       // Run, step, and back cannot pass a blocked read (the machine just
       // re-blocks), so while stdin is awaited they no-op like the disabled
@@ -682,13 +740,13 @@ export function EmbeddableCore({
       run: () => {
         if (!emuRef.current.blocked) runProgram();
       },
-      pause: () => emuRef.current.pause(),
+      pause,
       step: () => {
-        if (!emuRef.current.blocked) emuRef.current.step();
+        if (!emuRef.current.blocked) step(1);
       },
-      stepBack: handleStepBack,
+      stepBack: () => step(-1),
       runUntil: (goal: StepGoal) => {
-        if (!emuRef.current.blocked) void runUntilRef.current(goal);
+        if (!emuRef.current.blocked) runUntilRef.current(goal);
       },
       reset: () => resetMachine(),
       notifyError: (message: string) => toast.error(message),
@@ -703,35 +761,40 @@ export function EmbeddableCore({
       getChecks: () => checksRef.current,
       getCommands: () => buildCommandsRef.current(),
       toggleBreakpoint: () => toggleBreakpointRef.current(),
-      walk,
     }),
     // `toast` is referentially stable (useToast memoizes it); notifyError
     // reads it, so it belongs in the dependency list.
-    [loadSource, runProgram, resetMachine, toast, handleStepBack, walk],
+    [loadSource, runProgram, resetMachine, toast, step, pause, presses],
   );
 
   // A press that needs the machine before it has loaded (the press that
   // engaged the frame, or one while the hub starts) is done once it can be.
-  // The last such press wins.
-  const queuedRef = useRef<Press | null>(null);
   const doPress = useCallback(
     (press: Press) => {
-      if (press === "run") void runEmbed();
-      else if (press === "step") void stepEmbed();
-      else if (press === "check") void startCheck();
-      else void runUntil(press);
+      if (typeof press === "object") return goTo(press.goTo);
+      if (press === "check") return void startCheck();
+      if (press === "back") return step(-1);
+      // Nothing is there that it could wait for, and it builds by itself.
+      if (press === "run" && emuRef.current.program === null && presses.isFree) return void presses.begin(runEmbedRef.current);
+      opensAtEndRef.current = false;
+      if (press === "run") act((isVoid) => runEmbedRef.current(isVoid));
+      else if (press !== "step") runUntil(press);
+      else
+        act(async (isVoid) => {
+          if (await freshEmbedRef.current(isVoid)) await run.step(1, isVoid);
+        });
     },
-    [runEmbed, stepEmbed, startCheck, runUntil],
+    [act, goTo, presses, run, step, startCheck, runUntil],
   );
+  const queuedRef = useRef<{ press: Press; isVoid: IsVoid } | null>(null);
   const pressWhenReady = useCallback(
     (press: Press) => {
-      if (ready) doPress(press);
-      else {
-        if (press !== "check") endCheck();
-        queuedRef.current = press;
-      }
+      if (ready) return doPress(press);
+      if (press !== "check") endCheck();
+      presses.clear();
+      queuedRef.current = { press, isVoid: presses.watch() };
     },
-    [ready, doPress, endCheck],
+    [ready, presses, doPress, endCheck],
   );
   const pressCheck = useCallback(() => {
     if (checkRef.current) return; // it is of this source, or it would have ended
@@ -742,10 +805,10 @@ export function EmbeddableCore({
     pressWhenReady("check");
   }, [onCheckStart, pressWhenReady]);
   useEffect(() => {
-    const press = queuedRef.current;
-    if (!ready || press === null) return;
+    const queued = queuedRef.current;
+    if (!ready || !queued) return;
     queuedRef.current = null;
-    doPress(press);
+    if (!queued.isVoid()) doPress(queued.press);
   }, [ready, doPress]);
 
   // Register the handle only once the hub is loaded, so a queued host action
@@ -779,13 +842,28 @@ export function EmbeddableCore({
   // the registers the host found the program sharing: in words for the
   // console, and in rows of four, the register first, for the stack view.
   const notes = useMemo(
-    () => emu.notes.filter((note) => !sharedRegisters.some((register) => note.includes(` reads x${register}, but `))),
-    [emu.notes, sharedRegisters],
+    () => shown.notes.filter((note) => !sharedRegisters.some((register) => note.includes(` reads x${register}, but `))),
+    [shown.notes, sharedRegisters],
   );
   const noteRows = useMemo(
-    () => emu.noteRows.filter((_, i, rows) => !sharedRegisters.includes(rows[i - (i % 4)])),
-    [emu.noteRows, sharedRegisters],
+    () => shown.noteRows.filter((_, i, rows) => !sharedRegisters.includes(rows[i - (i % 4)])),
+    [shown.noteRows, sharedRegisters],
   );
+  // An embed's own rows. Before its program is there they are empty.
+  const rows = useMemo(() => countLines(source), [source]);
+  const codes = useMemo(() => rowCodes(rows, shown.instructions), [rows, shown.instructions]);
+
+  const written = useSyncExternalStore(never, () => source, () => serverSource ?? source);
+  // The sheet goes along with the line that runs next after a step, a stop or a
+  // way back to the start: not during a run, not where an assemble leaves the
+  // student, and not for a build that came with the typing.
+  const isFollowing = isBackAtStart || (!shown.isRunning && shown.stepCount > 0 && !shown.isUnsaid);
+  // Before the first step it shows where the program begins, or the mistake that
+  // stops it, for a text that somebody else wrote and for an Assemble.
+  const isAtStart = !shown.isRunning && shown.stepCount === 0;
+  const isAssembled = !shown.isUnsaid && shown.program !== null;
+  const isNew = typed === false && (chrome === "full" || !engaged);
+  const opensFor = !isAtStart ? null : isAssembled ? shown.program : isNew ? source : null;
 
   if (emu.loadError) {
     return (
@@ -818,6 +896,13 @@ export function EmbeddableCore({
   // are built here, from the hub, and handed over as nodes; full-only panels
   // (and their code) never load on these surfaces at all.
   if (chrome !== "full") {
+    // Until the reader touches it, the frame shows its program's finished run.
+    // A read that the run stands at takes no focus yet.
+    const seen = isPictured && picture ? { ...shown, ...picture.end, blocked: false } : shown;
+    // Where that run ended, in the page's picture or on the machine.
+    const isAtPicture =
+      picture !== undefined &&
+      (isPictured || (source === startSource && stepsDone === picture.steps && seen.stdout === picture.end.stdout));
     // A host that names the file its program writes gets the d and v views
     // too; every other embed keeps the x registers alone.
     const floatFiles =
@@ -825,11 +910,11 @@ export function EmbeddableCore({
         ? {}
         : {
             openOn: registerView,
-            fpRegisters: emu.fpRegisters,
-            changedFpRegs: emu.changedFpRegs,
-            vectorRegisters: emu.vectorRegisters,
+            fpRegisters: seen.fpRegisters,
+            changedFpRegs: seen.changedFpRegs,
+            vectorRegisters: seen.vectorRegisters,
             source,
-            currentLine: emu.currentLine,
+            currentLine: seen.currentLine,
           };
     return (
       <EmbedLayout
@@ -839,119 +924,129 @@ export function EmbeddableCore({
         showBack={showBack}
         showCheck={chrome === "checker" && showCheck}
         args={showArgs ? { value: argsText, onChange: setArgsText } : undefined}
-        isRunning={emu.isRunning}
+        isRunning={seen.isRunning}
         // Deliberately no programLoaded test: that is what keeps the
         // cold-start assemble-first press reachable by pointer.
-        canStep={!emu.isRunning && !emu.blocked}
-        canStepBack={
-          emu.programLoaded && emu.canStepBack && !emu.isRunning && !emu.blocked
-        }
-        error={emu.error}
+        canStep={!seen.isRunning && !seen.blocked}
+        canStepBack={canStepBack}
+        error={seen.error}
         onRun={() => pressWhenReady("run")}
         onReset={resetMachine}
         onStep={() => pressWhenReady("step")}
-        onStepBack={handleStepBack}
+        onStepBack={() => pressWhenReady("back")}
         onRunUntil={pressWhenReady}
-        stopReason={emu.stopReason}
-        assembleSaid={emu.assembleSaid}
+        stopReason={seen.stopReason}
+        assembleSaid={seen.assembleSaid}
         onCheck={pressCheck}
         checking={checking}
+        isQuiet={seen.isUnsaid}
         runStatus={{
-          programLoaded: emu.programLoaded,
-          isRunning: emu.isRunning,
-          isHalted: emu.isHalted,
-          blocked: emu.blocked,
-          exitCode: emu.exitCode,
-          stepCount: emu.stepCount,
-          failed: emu.error != null && !emu.paused,
-          paused: emu.paused,
-          registers: emu.registers,
-          sp: emu.sp,
-          changedRegs: emu.changedRegs,
+          programLoaded: seen.programLoaded,
+          isRunning: seen.isRunning,
+          isHalted: seen.isHalted,
+          blocked: seen.blocked,
+          exitCode: seen.exitCode,
+          stepCount: isPictured && picture ? picture.steps : stepsDone,
+          failed: seen.error != null && !seen.paused,
+          paused: seen.paused,
+          registers: seen.registers,
+          sp: seen.sp,
+          changedRegs: seen.changedRegs,
         }}
-        hasOutput={emu.stdout.length + emu.stderr.length > 0}
+        hasOutput={seen.stdout.length + seen.stderr.length > 0}
         editor={
-          staticEditor ? (
-            <StaticCodeView
-              value={source}
-              currentLine={emu.currentLine}
-              holdScroll={holdScroll}
-            />
-          ) : !engaged ? (
-            // The lazy editor's own placeholder: Monaco loads only once the
-            // frame is in use.
-            <div className="flex flex-1 min-h-0 items-center justify-center text-[var(--text-secondary)] text-sm">
-              loading editor...
-            </div>
-          ) : (
-            <Editor
-              value={source}
-              onChange={readOnly ? () => {} : setSource}
-              currentLine={emu.currentLine}
-              currentLineInCall={emu.externalCall != null}
-              breakpoints={emu.breakpoints}
-              onToggleBreakpoint={emu.toggleBreakpoint}
-              assemblyErrors={emu.assemblyErrors}
-              lintWarnings={lintWarnings}
-              semicolons={emu.semicolons[0]}
-              onCursorChange={setCursor}
-              focusRequest={errorFocus}
-              followCurrentLine={!emu.isRunning && emu.stepCount > 0}
-              onRunShortcut={readOnly ? undefined : handle.assembleAndRun}
-              readOnly={readOnly}
-              wrapLines
-            />
-          )
+          <Sheet
+            run={run}
+            onGoTo={(goTo) => pressWhenReady({ goTo })}
+            files={null}
+            codes={codes}
+            currentLine={seen.currentLine}
+            older={live.older?.main}
+            isBroken={live.isBroken}
+            isQuiet={seen.isUnsaid}
+            source={written}
+            breakpoints={seen.breakpoints}
+            onToggleBreakpoint={toggleBreakpoint}
+            assemblyErrors={seen.assemblyErrors}
+            followCurrentLine={isFollowing}
+            opensFor={opensFor}
+            picture={isPictured ? picture : undefined}
+            // Monaco loads only once the frame is in use.
+            isAwake={engaged}
+            readOnly={readOnly}
+          >
+            {staticEditor
+              ? undefined
+              : (sheet) => (
+                  <Editor
+                    sheet={sheet}
+                    value={source}
+                    onChange={readOnly ? () => {} : setSource}
+                    currentLine={sheet.lit}
+                    currentLineInCall={seen.externalCall != null}
+                    breakpoints={seen.breakpoints}
+                    onToggleBreakpoint={toggleBreakpoint}
+                    assemblyErrors={seen.assemblyErrors}
+                    lintWarnings={lintWarnings}
+                    semicolons={seen.semicolons[0]}
+                    onCursorChange={setCursor}
+                    focusRequest={errorFocus}
+                    followCurrentLine={isFollowing}
+                    onRunShortcut={readOnly ? undefined : handle.assembleAndRun}
+                    readOnly={readOnly}
+                  />
+                )}
+          </Sheet>
         }
         registers={
           <RegisterPanel
             {...floatFiles}
-            registers={emu.registers}
-            changedRegs={emu.changedRegs}
-            sp={emu.sp}
-            pc={emu.pc}
-            nzcv={emu.nzcv}
-            frames={emu.frames}
-            frameLayout={emu.frameLayout}
-            running={emu.isRunning}
+            registers={seen.registers}
+            changedRegs={seen.changedRegs}
+            sp={seen.sp}
+            pc={seen.pc}
+            nzcv={seen.nzcv}
+            frames={seen.frames}
+            frameLayout={seen.frameLayout}
+            running={seen.isRunning}
             headingLevel={registerHeadingLevel}
-            holdScroll={holdScroll}
+            isQuiet={seen.isUnsaid}
           />
         }
         stack={
           <FramesView
-            frames={emu.frames}
-            frameLayout={emu.frameLayout}
-            registers={emu.registers}
-            sp={emu.sp}
-            pc={emu.pc}
-            getMemory={emu.getMemory}
-            readMemory={emu.readMemory}
-            dirtyAddrs={emu.dirtyAddrs}
-            memoryRegions={emu.memoryRegions}
-            lineLabel={emu.lineLabel}
-            programLines={emu.programLines}
+            frames={seen.frames}
+            frameLayout={seen.frameLayout}
+            registers={seen.registers}
+            sp={seen.sp}
+            pc={seen.pc}
+            getMemory={seen.getMemory}
+            readMemory={seen.readMemory}
+            dirtyAddrs={seen.dirtyAddrs}
+            memoryRegions={seen.memoryRegions}
+            lineLabel={seen.lineLabel}
+            programLines={seen.programLines}
             noteRows={noteRows}
-            errorCard={emu.errorCard}
-            programLoaded={emu.programLoaded}
-            running={emu.isRunning}
+            errorCard={seen.errorCard}
+            programLoaded={seen.programLoaded}
+            running={seen.isRunning}
           />
         }
         console={
           <ConsolePanel
-            stdout={emu.stdout}
-            stderr={emu.stderr}
+            stdout={seen.stdout}
+            stderr={seen.stderr}
             notes={notes}
-            call={emu.hostedMode && <CallCard {...emu} />}
-            blocked={emu.blocked}
-            exitCode={emu.exitCode}
-            vfsFiles={emu.vfsFiles}
+            call={(seen.hostedMode || isAtPicture) && <CallCard {...seen} resting={isAtPicture ? picture.lastCall : null} />}
+            blocked={seen.blocked}
+            isQuiet={seen.isUnsaid}
+            exitCode={seen.exitCode}
+            vfsFiles={seen.vfsFiles}
             pushStdin={emu.pushStdin}
             onInputSent={emu.resumeAfterInput}
             echoStdin={chrome !== "checker"}
             keyHints={false}
             stepButton={showStep}
-            holdScroll={holdScroll}
             closeStdin={emu.closeStdin}
             uploadVfsFile={stageVfsFile}
             clearConsole={emu.clearConsole}
@@ -964,8 +1059,16 @@ export function EmbeddableCore({
   if (chrome === "full") {
     return (
       <FullChromeSurface
-        emu={emu}
+        emu={shown}
         emuRef={emuRef}
+        run={run}
+        stepsDone={stepsDone}
+        isFollowing={isFollowing}
+        opensFor={opensFor}
+        live={live}
+        restart={resetMachine}
+        canStepBack={canStepBack}
+        toggleBreakpoint={toggleBreakpoint}
         source={source}
         setSource={setSource}
         sourceRef={sourceRef}
@@ -984,6 +1087,7 @@ export function EmbeddableCore({
         assembledLayout={assembledLayout}
         pinAssembledLayout={pinAssembledLayout}
         assemble={assembleWithHistory}
+        assembleNow={assembleNow}
         loadProgram={loadProgram}
         recent={recent}
         openProgram={openProgram}
@@ -1001,7 +1105,7 @@ export function EmbeddableCore({
         onOpenShortcutsHelp={onOpenShortcutsHelp}
         onOpenShareDialog={onOpenShareDialog}
         registerBridge={registerFullChrome}
-        onRunUntil={(goal) => void runUntil(goal)}
+        onRunUntil={runUntil}
       />
     );
   }

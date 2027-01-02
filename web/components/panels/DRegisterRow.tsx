@@ -5,7 +5,7 @@ import { fpRegisterText } from "@/lib/emulator/register-format";
 /**
  * One floating-point register row, laid out like RegisterRow. Decimal mode
  * reads the raw bits as a double, or as a float when an `s` write left them.
- * Under reduced motion the `--changed` ink alone marks a write.
+ * The edge bar and the `--changed` ink mark a write.
  */
 export interface DRegisterRowProps {
   /** Register index 0-31 (d0-d31). */
@@ -40,7 +40,7 @@ export function DRegisterRow({
     <div
       className={`flex flex-wrap items-center gap-x-[0.5ch] rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono leading-[1.25] ${
         changed
-          ? "anim-reg-flash [box-shadow:inset_2px_0_0_0_var(--amber)]"
+          ? "[box-shadow:inset_2px_0_0_0_var(--amber)]"
           : ""
       }`}
     >

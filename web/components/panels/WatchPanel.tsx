@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   evaluateWatch,
   labelElementSize,
@@ -67,6 +67,7 @@ export function WatchPanel({
 }: WatchPanelProps) {
   const [watches, setWatches] = useState<string[]>(loadInitial);
   const [input, setInput] = useState("");
+  const inputId = useId();
   const [labels, setLabels] = useState<{
     program: unknown;
     names: string;
@@ -175,72 +176,55 @@ export function WatchPanel({
   }, []);
 
   return (
-    <div className="p-3 text-xs flex flex-col h-full">
-      <div className="flex items-center gap-2 mb-2">
-        <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px]">
-          watches
-        </h2>
-        <span className="text-[12px] text-[var(--text-secondary)]">
-          {watches.length}
-        </span>
-      </div>
+    <div className="tab-body">
+      <h2 className="sr-only">Watches</h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
-        className="flex gap-1 mb-2"
+        className="mb-1.5 flex items-center gap-1.5"
       >
+        <label htmlFor={inputId} className="text-soft">
+          Watch
+        </label>
         <input
+          id={inputId}
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="x0 or [fp, score1_s] or arr[2]"
+          placeholder="x0, [fp, sum_s] or arr[2]"
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="touch-target flex-1 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]"
+          className="field field-code field-low min-w-0 max-w-[420px] flex-1 text-button"
           aria-label="watch expression"
         />
-        <button
-          type="submit"
-          className="touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
-        >
-          add
+        <button type="submit" className="btn btn-paper">
+          Add
         </button>
+        <span className="ml-auto text-soft">
+          <span>{watches.length}</span> watched
+        </span>
       </form>
-      <div className="flex-1 overflow-auto">
-        {watches.length === 0 && (
-          <div className="space-y-1">
-            <p className="font-serif text-[12px] text-[var(--text-primary)]">
-              Watches stay quiet until you ask.
-            </p>
-            <p className="font-sans text-[12px] text-[var(--text-secondary)]">
-              Type an expression like <code className="font-mono">x0</code> or{" "}
-              <code className="font-mono">[fp, score1_s]</code> above and press add.{" "}
-              <code className="font-mono">arr[2]</code> needs a label followed by{" "}
-              <code className="font-mono">.byte</code>, <code className="font-mono">.hword</code>,{" "}
-              <code className="font-mono">.word</code> or <code className="font-mono">.dword</code>.
-            </p>
-          </div>
-        )}
-        <ul className="space-y-1">
+      {watches.length === 0 && (
+        <p className="max-w-[70ch] text-soft">
+          Type a register, a place in the stack or an array element and press Add, and its value
+          stays here while you step. <code className="text-ink">arr[2]</code> needs a label followed
+          by <code className="text-ink">.byte</code>, <code className="text-ink">.hword</code>,{" "}
+          <code className="text-ink">.word</code> or <code className="text-ink">.dword</code>.
+        </p>
+      )}
+      <ul className="max-w-[520px]">
           {watches.map((expr) => {
             const result = evaluateWatch(expr, ctx);
             return (
-              <li
-                key={expr}
-                className="flex items-center justify-between gap-2 font-mono"
-              >
-                <span className="text-[var(--text-secondary)] truncate">
-                  {expr}
-                </span>
+              <li key={expr} className="flex items-baseline gap-3 font-mono">
+                <span className="min-w-0 truncate">{expr}</span>
                 <span
-                  className={
-                    "error" in result
-                      ? "text-[var(--danger)] text-[12px]"
-                      : "text-[var(--text-primary)]"
-                  }
+                  className={`ml-auto min-w-0 break-words text-right ${
+                    "error" in result ? "font-controls text-label text-pencil" : "text-pen"
+                  }`}
                   title={"error" in result ? result.error : undefined}
                 >
                   {"error" in result
@@ -252,16 +236,15 @@ export function WatchPanel({
                 <button
                   type="button"
                   onClick={() => remove(expr)}
-                  className="touch-target text-[12px] text-[var(--text-secondary)] hover:text-[var(--danger)] px-1"
+                  className="touch-target font-controls text-label text-soft hover:text-ink"
                   aria-label={`remove watch ${expr}`}
                 >
-                  x
+                  remove
                 </button>
               </li>
             );
           })}
         </ul>
-      </div>
     </div>
   );
 }

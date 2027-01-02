@@ -8,9 +8,6 @@ export interface ScrollingPreProps {
   className?: string;
   /** Classes for the pre itself, which always scrolls sideways. */
   preClassName: string;
-  /** The fade's corners and colour; a pre on another surface than the
-   *  sunken one passes its own. */
-  fadeClassName?: string;
   children: ReactNode;
 }
 
@@ -22,11 +19,10 @@ export interface ScrollingPreProps {
 export function ScrollingPre({
   className,
   preClassName,
-  fadeClassName = "rounded-r-[var(--radius-card)] from-[var(--bg-sunken)]",
   children,
 }: ScrollingPreProps) {
   return (
-    <SideScroll as="pre" className={className} scrollerClassName={preClassName} fadeClassName={fadeClassName}>
+    <SideScroll as="pre" className={className} scrollerClassName={preClassName}>
       {children}
     </SideScroll>
   );

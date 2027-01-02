@@ -7,13 +7,13 @@ import { regionFor, type MemoryRegion } from "@/lib/emulator/memory-map";
 import { useZoom } from "@/lib/hooks/use-zoom";
 import { ZoomControl } from "@/components/ui/ZoomControl";
 import { Select } from "@/components/ui/Select";
+import { DataNames, type DataNamesProps } from "@/components/panels/DataNames";
 
 interface MemoryPanelProps {
   getMemory: (addr: number, len: number) => Uint8Array;
   /** `(addr, len)` ranges that the most-recent step wrote. Bytes inside any
-   *  range render with a static amber (execution) tint so the student sees what
-   *  changed since the previous frame; the range is replaced on the next write,
-   *  so only the latest write stays tinted. */
+   *  range are marked so the student sees what changed since the previous
+   *  frame; the next write replaces the range. */
   dirtyAddrs?: Array<[number, number]>;
   /** The emulator's address bands (hub `memoryRegions`). Drives the jump
    *  list and the trigger's region label; empty on a wasm build that
@@ -22,6 +22,8 @@ interface MemoryPanelProps {
   /** Live stack pointer as the hub reports it ("0x…"), or null. The stack
    *  jump lands on the row holding it rather than a fixed address. */
   sp?: string | null;
+  /** What the program calls its data, beside the bytes. */
+  names?: Omit<DataNamesProps, "getMemory">;
 }
 
 function isDirty(byteAddr: number, ranges: Array<[number, number]>): boolean {
@@ -35,7 +37,7 @@ const DEFAULT_ROWS = 16;
 
 /** Characters a 16-byte row needs at its tightest: the address, 16 bytes
  *  of two digits with a little air between them, and 16 ascii characters. */
-const WIDE_ROW_CHARS = 68;
+const WIDE_ROW_CHARS = 70;
 
 /** The monospace face's advance as a share of its size. */
 const MONO_ADVANCE = 0.6;
@@ -93,6 +95,7 @@ export function MemoryPanel({
   dirtyAddrs = [],
   regions = [],
   sp = null,
+  names,
 }: MemoryPanelProps) {
   const [baseAddr, setBaseAddr] = useState("0x00400000");
   // The last address that parsed. A mistyped character keeps the window
@@ -110,14 +113,13 @@ export function MemoryPanel({
   // well under half the screen, and the ascii column ran off its edge.
   useEffect(() => {
     const root = rootRef.current;
-    const pane = root?.parentElement;
+    const pane = root?.closest(".tab-body")?.parentElement;
     if (!root || !pane || typeof ResizeObserver === "undefined") return;
     const fit = () => {
       const style = getComputedStyle(root);
       const px = (value: string, fallback = 0) => parseFloat(value) || fallback;
-      const width = root.clientWidth - px(style.paddingLeft) - px(style.paddingRight);
       const ch = px(style.fontSize, 12) * MONO_ADVANCE;
-      setBytesPerRow(width >= WIDE_ROW_CHARS * ch ? 16 : 8);
+      setBytesPerRow(root.clientWidth >= WIDE_ROW_CHARS * ch ? 16 : 8);
       const rowHeight = root.querySelector("tbody tr")?.getBoundingClientRect().height ?? 0;
       if (rowHeight <= 0) return;
       const spare = pane.clientHeight - root.offsetHeight;
@@ -167,116 +169,114 @@ export function MemoryPanel({
   );
 
   return (
-    <div
-      ref={rootRef}
-      className="p-3"
-      style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
-    >
-      <div className="flex items-center flex-wrap gap-2 mb-2">
-        <label htmlFor="memory-base-addr" className="text-[var(--text-secondary)] text-[12px] uppercase tracking-wider">
-          address
-        </label>
-        <input
-          id="memory-base-addr"
-          type="text"
-          value={baseAddr}
-          onChange={handleAddrChange}
-          spellCheck={false}
-          autoCorrect="off"
-          autoCapitalize="off"
-          aria-label="memory base address"
-          className="touch-target bg-[var(--bg-raised)] border border-[var(--border)] rounded px-2 py-0.5 text-xs font-mono w-32 text-[var(--text-primary)]"
-        />
-        <Select
-          size="xs"
-          placeholder="jump..."
-          triggerLabel={triggerLabel}
-          ariaLabel="jump to section"
-          groups={[
-            { options: targets.map((j) => ({ value: j.addr, label: j.label })) },
-          ]}
-          onSelect={(addrValue) => {
-            setBaseAddr(addrValue);
-            const p = parseAddress(addrValue);
-            if (p != null) setLastGoodAddr(p);
-          }}
-        />
-        <ZoomControl
-          scale={zoom.scale}
-          onZoomIn={zoom.zoomIn}
-          onZoomOut={zoom.zoomOut}
-          onReset={zoom.reset}
-          className="ml-auto"
-        />
-      </div>
-      {parsed == null && (
-        <div role="alert" className="text-[var(--danger)] text-[12px] mb-2">
-          address must be hex (0x...) or decimal. showing{" "}
-          {formatWord32(lastGoodAddr)}
-        </div>
-      )}
+    <div className="tab-body">
+      <div className="tab-two">
+        <div
+          ref={rootRef}
+          className="tab-zoom"
+          style={zoom.style}
+        >
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+            <label htmlFor="memory-base-addr" className="text-code text-soft">
+              Address
+            </label>
+            <input
+              id="memory-base-addr"
+              type="text"
+              value={baseAddr}
+              onChange={handleAddrChange}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              aria-label="memory base address"
+              className="field field-code field-low w-32 text-button"
+            />
+            <Select
+              size="xs"
+              placeholder="jump..."
+              triggerLabel={triggerLabel}
+              ariaLabel="jump to section"
+              groups={[
+                { options: targets.map((j) => ({ value: j.addr, label: j.label })) },
+              ]}
+              onSelect={(addrValue) => {
+                setBaseAddr(addrValue);
+                const p = parseAddress(addrValue);
+                if (p != null) setLastGoodAddr(p);
+              }}
+            />
+            <ZoomControl
+              scale={zoom.scale}
+              onZoomIn={zoom.zoomIn}
+              onZoomOut={zoom.zoomOut}
+              onReset={zoom.reset}
+              className="ml-auto"
+            />
+          </div>
+          {parsed == null && (
+            <p role="alert" className="mb-1.5 text-label text-pencil">
+              address must be hex (0x...) or decimal. showing{" "}
+              {formatWord32(lastGoodAddr)}
+            </p>
+          )}
 
-      <table className="w-full font-mono">
-        <thead>
-          <tr className="text-[var(--text-secondary)]">
-            <th className="text-left pr-2 sm:pr-4">addr</th>
-            {Array.from({ length: bytesPerRow }, (_, i) => (
-              // A byte column takes its text's width and the full-width table
-              // spreads the columns; a fixed width cut the ascii column off a
-              // 320px screen.
-              <th key={i} className="text-center">
-                {i.toString(16).toUpperCase()}
-              </th>
-            ))}
-            <th className="pl-2 sm:pl-4 text-left">ascii</th>
-          </tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: rows }, (_, row) => {
-            const rowAddr = addr + row * bytesPerRow;
-            const rowBytes = data.slice(
-              row * bytesPerRow,
-              (row + 1) * bytesPerRow
-            );
-            return (
-              <tr key={row} className="hover:bg-[var(--bg-elevated)]">
-                <td className="text-[var(--text-secondary)] pr-2 sm:pr-4">
-                  {formatWord32(rowAddr)}
-                </td>
-                {Array.from(rowBytes).map((byte, i) => {
-                  const dirty = isDirty(rowAddr + i, dirtyAddrs);
-                  return (
-                    <td
-                      key={i}
-                      className={`text-center ${
-                        dirty
-                          ? "bg-[var(--amber-dim)] text-[var(--text-primary)] rounded-sm"
-                          : byte !== 0
-                          ? "text-[var(--text-primary)]"
-                          : "text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      {formatByte(byte)}
-                    </td>
-                  );
-                })}
-                {/* bytes still on their way from the emulator show as ".." */}
-                {Array.from(
-                  { length: bytesPerRow - rowBytes.length },
-                  (_, i) => (
-                    <td key={`pad-${i}`} className="text-center text-[var(--text-secondary)]">
-                      ..
-                    </td>
-                  )
-                )}
-                <td className="pl-2 sm:pl-4 text-[var(--text-secondary)]">
-                  {asciiString(rowBytes)}
-                </td>
+          <table className="w-full max-w-[48em] font-mono">
+            <thead>
+              <tr className="text-soft">
+                <th className="pr-2 text-left font-normal">addr</th>
+                {Array.from({ length: bytesPerRow }, (_, i) => (
+                  // A byte column takes its text's width and the table
+                  // spreads the columns; a fixed width cut the ascii column
+                  // off a 320px screen.
+                  <th key={i} className={`text-center font-normal ${i === 7 ? "pr-2.5" : ""}`}>
+                    {i.toString(16).toUpperCase()}
+                  </th>
+                ))}
+                <th className="pl-2 text-left font-normal">ascii</th>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {Array.from({ length: rows }, (_, row) => {
+                const rowAddr = addr + row * bytesPerRow;
+                const rowBytes = data.slice(
+                  row * bytesPerRow,
+                  (row + 1) * bytesPerRow
+                );
+                return (
+                  <tr key={row} className="hover:bg-hover">
+                    <td className="pr-2 text-print">{formatWord32(rowAddr)}</td>
+                    {Array.from(rowBytes).map((byte, i) => (
+                      <td key={i} className={`text-center ${i === 7 ? "pr-2.5" : ""}`}>
+                        <span
+                          className={
+                            isDirty(rowAddr + i, dirtyAddrs)
+                              ? "rounded-sm bg-hi text-hi-ink"
+                              : byte !== 0
+                                ? "text-ink"
+                                : "text-soft"
+                          }
+                        >
+                          {formatByte(byte)}
+                        </span>
+                      </td>
+                    ))}
+                    {/* bytes still on their way from the emulator show as ".." */}
+                    {Array.from({ length: bytesPerRow - rowBytes.length }, (_, i) => (
+                      <td key={`pad-${i}`} className="text-center text-soft">
+                        ..
+                      </td>
+                    ))}
+                    <td className="whitespace-pre pl-2 text-pen">
+                      {asciiString(rowBytes)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {names && <DataNames {...names} getMemory={getMemory} />}
+      </div>
     </div>
   );
 }

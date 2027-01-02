@@ -10,6 +10,7 @@ import {
 } from "@/lib/emulator/file-data";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
 import { normalizeMemoryMap, type MemoryRegion } from "@/lib/emulator/memory-map";
+import type { RunMachine } from "@/lib/emulator/run-recorder";
 import type { AssembleResultPayload, ExternalCall, RunGoal } from "@/lib/worker/protocol";
 
 export type StepOutcome =
@@ -66,6 +67,11 @@ export class EmulatorInstance {
 
   constructor(inner: WasmEmulatorInstance) {
     this.inner = inner;
+  }
+
+  /** The emulator itself, for the run recorder, which both backends share. */
+  get machine(): RunMachine {
+    return this.inner;
   }
 
   assembleAndLoad(source: string): AssembleResultPayload {
@@ -454,19 +460,13 @@ interface RawRunResult {
 }
 
 // the WASM module's Emulator instance shape
-interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExports {
-  assemble_and_load(source: string): unknown;
-  assemble_and_load_with_args(source: string, args: string[]): unknown;
-  step(): unknown;
-  step_back(): unknown;
+interface WasmEmulatorInstance
+  extends FrameExports,
+    CallCardExports,
+    Omit<FileExports, keyof RunMachine>,
+    RunMachine {
   can_step_back(): boolean;
-  save_state(name: string): void;
-  load_state(name: string): boolean;
-  delete_state(name: string): boolean;
   list_states(): string[];
-  run_until_break(max_steps: number): unknown;
-  run_to(max_steps: number, depth: number, pc: number, lo?: number, hi?: number, into?: boolean): unknown;
-  reset(): void;
   get_pc(): bigint;
   get_register(index: number): bigint;
   set_register(index: number, value: bigint): void;
@@ -493,21 +493,15 @@ interface WasmEmulatorInstance extends FrameExports, CallCardExports, FileExport
   get_line_map(): Uint32Array;
   take_stdout(): string;
   take_stderr(): string;
-  push_stdin(s: string): void;
-  /** Optional: the echoing stdin queue, present once the crate ships it. */
-  push_stdin_interactive?(s: string): void;
   /** Optional: cumulative display counters, present once the crate ships
    *  them. Plain JS numbers, not BigInt. */
   stdout_seen?(): number;
   stderr_seen?(): number;
   /** Optional: clobber note rows, present once the crate ships them. */
   take_clobber_notes?(): Uint32Array;
-  is_blocked(): boolean;
   get_exit_code(): bigint | number | null | undefined;
   list_vfs_files(): string[];
-  delete_vfs_file(path: string): boolean;
   resolve_label(name: string): bigint | number | null | undefined;
-  take_dirty_addrs(): Uint32Array;
   clear_console(): void;
 }
 

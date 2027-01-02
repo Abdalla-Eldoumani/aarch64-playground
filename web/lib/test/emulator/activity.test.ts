@@ -4,21 +4,21 @@ import { describe, expect, it } from "vitest";
 import { moved, reads, runs, type Activity, type Move } from "@/lib/emulator/activity";
 
 const MOVES: Move[] = [
-  "run", "input", "pause", "step", "replace", "restore", "waits", "stops", "over", "asks", "ends", "stands", "build",
+  "run", "input", "pause", "step", "replace", "seek", "restore", "waits", "stops", "over", "asks", "ends", "stands", "build", "lands",
 ];
 
 // One column for each move, in that order; a dot stays where it is.
 const TABLE: Record<Activity, string> = {
-  idle: "running . . . . restoring . . . asking ended . built",
-  built: "running . . idle idle . . . . . . . .",
-  running: ". . paused . idle . waiting stopped paused . . . .",
-  restoring: ". . paused . idle . . . idle . . . .",
-  waiting: "running answered asking asking idle . . . . . . . .",
-  answered: "running . paused . idle . . . . . . . .",
-  asking: "running . . . idle . . . . . ended paused .",
-  paused: "running . . idle idle . . . . asking ended . .",
-  stopped: "running . . idle idle . . . . asking . . .",
-  ended: "running . . idle idle . . . . asking . paused .",
+  idle: "running . . . . . restoring . . . asking ended . built .",
+  built: "running . . idle idle idle . . . . . . . . .",
+  running: ". . paused . idle idle . waiting stopped paused . . . . .",
+  restoring: ". . paused . idle idle . . . idle . . . . .",
+  waiting: "running answered asking asking idle idle . . . . . . . . .",
+  answered: "running . paused . idle idle . . . . . . . . .",
+  asking: "running . . . idle idle . . . . . ended paused . waiting",
+  paused: "running . . idle idle idle . . . . asking ended . . .",
+  stopped: "running . . idle idle idle . . . . asking . . . .",
+  ended: "running . . idle idle idle . . . . asking . paused . .",
 };
 const STATES = Object.keys(TABLE) as Activity[];
 

@@ -318,6 +318,9 @@ function makeBackend(config: Partial<BackendConfig> = {}) {
       const s = fire({ canStepBack: true });
       return Promise.resolve({ stepResult: cfg.stepResult, snapshot: s });
     },
+    // use-emulator.seek.test.ts has these two, on a real machine.
+    record: async () => "none",
+    seek: async () => ({ seekResult: "none" }),
     stepBack() {
       epoch++;
       calls.stepBack++;
@@ -1354,7 +1357,6 @@ describe("useEmulator stepping and running", () => {
     });
     expect(fake.calls.step).toBe(1);
     expect(result.current.stepCount).toBe(1);
-    expect(result.current.replayFrames).toHaveLength(1);
   });
 
   it("resumes a run that stopped at a read once the console answers it", async () => {
@@ -1762,12 +1764,12 @@ describe("useEmulator stepping and running", () => {
       expect(result.current.stopReason).toBeNull();
     });
 
-    it("go on a terminal build, which leaves the count standing", async () => {
+    it("go on a terminal build, which counts its own steps from none", async () => {
       const { result } = await stopped();
       await act(async () => {
         await result.current.assembleForTool(HOSTED_SOURCE);
       });
-      expect(result.current.stepCount).toBe(2);
+      expect(result.current.stepCount).toBe(0);
       expect(result.current.stopReason).toBeNull();
     });
 
@@ -2380,13 +2382,12 @@ describe("useEmulator loaded-program gating", () => {
     });
 
     // Nothing reaches the backend: no garbage decode of zeroed memory, no
-    // phantom step count, no replay frames for steps that never ran.
+    // phantom step count.
     expect(fake.calls.step).toBe(0);
     expect(fake.calls.stepBack).toBe(0);
     expect(fake.calls.run).toEqual([]);
     expect(result.current.stepCount).toBe(0);
     expect(result.current.isRunning).toBe(false);
-    expect(result.current.replayFrames).toEqual([]);
   });
 
   it("opens the gate on a successful assemble and closes it on a failed one", async () => {
@@ -2401,17 +2402,17 @@ describe("useEmulator loaded-program gating", () => {
     await act(async () => {
       result.current.step();
     });
-    await waitFor(() => expect(result.current.replayFrames).toHaveLength(1));
+    await waitFor(() => expect(result.current.stepCount).toBe(1));
 
     // The next assemble fails. The backend wiped the machine for the
-    // attempt, so the gate closes and the dead program's replay frames go.
+    // attempt, so the gate closes and the dead program's count goes.
     fake.cfg.assembleSuccess = false;
     fake.cfg.assembleError = "bad instruction";
     await act(async () => {
       await expect(result.current.assemble(HOSTED_SOURCE)).resolves.toBe(false);
     });
     expect(result.current.programLoaded).toBe(false);
-    expect(result.current.replayFrames).toEqual([]);
+    expect(result.current.stepCount).toBe(0);
 
     act(() => {
       result.current.step();
@@ -2427,13 +2428,13 @@ describe("useEmulator loaded-program gating", () => {
     await act(async () => {
       result.current.step();
     });
-    await waitFor(() => expect(result.current.replayFrames).toHaveLength(1));
+    await waitFor(() => expect(result.current.stepCount).toBe(1));
 
     await act(async () => {
       result.current.reset();
     });
     expect(result.current.programLoaded).toBe(false);
-    expect(result.current.replayFrames).toEqual([]);
+    expect(result.current.stepCount).toBe(0);
 
     act(() => {
       result.current.step();
@@ -2539,6 +2540,24 @@ describe("useEmulator breakpoints", () => {
     });
     expect(result.current.breakpoints.size).toBe(0);
     expect(fake.calls.setBreakpoint).toEqual([]);
+  });
+
+  it("keeps a dot on a line typed since the program was built, for the next build to judge", async () => {
+    const fake = makeBackend();
+    const { result } = await mountLoaded(fake);
+    await act(async () => {
+      await result.current.assemble(HOSTED_SOURCE);
+    });
+
+    act(() => {
+      expect(result.current.toggleBreakpoint(99, true)).toBe(true);
+    });
+    expect([...result.current.breakpoints]).toEqual([99]);
+    expect(fake.calls.setBreakpoint).toEqual([]);
+    act(() => {
+      expect(result.current.toggleBreakpoint(99, true)).toBe(true);
+    });
+    expect(result.current.breakpoints.size).toBe(0);
   });
 
   it("keeps a dot set before the first assemble and arms it once the program assembles", async () => {
@@ -2802,8 +2821,6 @@ describe("useEmulator backend passthroughs", () => {
       result.current.loadState("three");
     });
     await waitFor(() => expect(result.current.stepCount).toBe(3));
-    // The frames stepped after the save belong to a timeline that is gone.
-    expect(result.current.replayFrames).toHaveLength(0);
   });
 
   it("putFilesBack hands the machine all the files in one message", async () => {
@@ -2888,37 +2905,6 @@ describe("useEmulator memory cache", () => {
 });
 
 describe("useEmulator replay + bookmarks", () => {
-  it("captures replay frames and seeks back to them", async () => {
-    const fake = makeBackend();
-    const { result } = await mountLoaded(fake);
-
-    await act(async () => {
-      await result.current.assemble(HOSTED_SOURCE);
-    });
-    await act(async () => {
-      result.current.step();
-    });
-    await waitFor(() => expect(result.current.replayFrames).toHaveLength(1));
-
-    act(() => {
-      fake.fire({ pc: toHex(CODE_BASE + 8) });
-    });
-    expect(result.current.pc).toBe(CODE_BASE + 8);
-    expect(result.current.currentLine).toBe(11);
-
-    act(() => {
-      result.current.seekReplay(0);
-    });
-    expect(result.current.pc).toBe(CODE_BASE);
-    expect(result.current.currentLine).toBe(PROLOGUE_LINE);
-
-    // An out-of-range index is a no-op.
-    act(() => {
-      result.current.seekReplay(99);
-    });
-    expect(result.current.pc).toBe(CODE_BASE);
-  });
-
   it("restoreBookmark assembles, pushes stdin, then steps to the saved count", async () => {
     const fake = makeBackend();
     const { result } = await mountLoaded(fake);
@@ -2959,7 +2945,6 @@ describe("useEmulator replay + bookmarks", () => {
     });
     expect(fake.calls).toMatchObject({ run: [700], until: [{ through: true }], step: 5, stepBack: 0 });
     expect(result.current.stepCount).toBe(705);
-    expect(result.current.replayFrames.map((stop) => stop.stepCount)).toEqual([705]);
   });
 
   it.each([
@@ -2994,7 +2979,7 @@ describe("useEmulator replay + bookmarks", () => {
         void result.current.restoreBookmark({ source: HOSTED_SOURCE, stepCount: 60 }).then(settled);
       });
       expect(fake.calls).toMatchObject({ run: [55], step: 0, stepBack: 1 });
-      expect(result.current).toMatchObject({ stepCount: 0, activity: "idle", replayFrames: [] });
+      expect(result.current).toMatchObject({ stepCount: 0, activity: "idle" });
       expect(settled).not.toHaveBeenCalled();
       unmount();
     }
@@ -3147,7 +3132,7 @@ describe("useEmulator breakpoint re-anchoring", () => {
 });
 
 describe("useEmulator terminal builds", () => {
-  it("keeps the editor's console, step counter and replay ring across assembleForTool", async () => {
+  it("keeps the editor's console across assembleForTool, and counts that program's steps from none", async () => {
     const fake = makeBackend();
     const { result } = await mountLoaded(fake);
 
@@ -3166,7 +3151,6 @@ describe("useEmulator terminal builds", () => {
       result.current.step();
     });
     await waitFor(() => expect(result.current.stepCount).toBe(1));
-    await waitFor(() => expect(result.current.replayFrames.length).toBe(1));
     expect(result.current.stdout).toBe("sum = 12\n");
 
     // `gcc foo.s` / `./foo` share the one machine, but the editor's session
@@ -3182,8 +3166,7 @@ describe("useEmulator terminal builds", () => {
     });
     expect(result.current.stdout).toBe("sum = 12\n");
     expect(result.current.stderr).toBe("warn\n");
-    expect(result.current.stepCount).toBe(1);
-    expect(result.current.replayFrames.length).toBe(1);
+    expect(result.current.stepCount).toBe(0);
   });
 
   it("never flashes the editor's assemble button for a terminal build", async () => {

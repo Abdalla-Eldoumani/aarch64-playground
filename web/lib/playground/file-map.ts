@@ -280,11 +280,20 @@ export function sameWorkspace(a: Workspace, b: Workspace): boolean {
   );
 }
 
+// A file saved on Windows may open with a byte order mark.
+const MAIN_LABEL = /^[﻿ \t]*main[ \t]*:/m;
+
 /** Whether a source defines the `main` label, so an import can tell which
- *  picked file is the program and which are its helpers. A file saved on
- *  Windows may open with a byte order mark. */
+ *  picked file is the program and which are its helpers. */
 export function definesMain(body: string): boolean {
-  return /^[﻿ \t]*main[ \t]*:/m.test(body);
+  return MAIN_LABEL.test(body);
+}
+
+/** The line its program begins at, for a text that is not built: the one with
+ *  `main`, or `_start` where it has none. Null in a helper file. */
+export function mainRow(body: string): number | null {
+  const label = MAIN_LABEL.exec(body) ?? /^[﻿ \t]*_start[ \t]*:/m.exec(body);
+  return label && countLines(body.slice(0, label.index));
 }
 
 /**

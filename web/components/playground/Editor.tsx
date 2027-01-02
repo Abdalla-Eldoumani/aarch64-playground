@@ -1,7 +1,7 @@
 "use client";
 
-import MonacoEditor, { type OnMount } from "@monaco-editor/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import MonacoEditor, { type EditorProps as MonacoProps, type OnMount } from "@monaco-editor/react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import type { AssemblyError } from "@/lib/emulator/use-emulator";
 import type { LintWarning } from "@/lib/emulator/emulator-state";
@@ -9,7 +9,12 @@ import { wordLint } from "@/lib/emulator/frame-check";
 import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
+import { HOLE, ROW, useGoal } from "@/components/playground/PlainListing";
+import { ScrollBar, showScrolled } from "@/components/playground/ScrollBar";
+import type { SheetFrame } from "@/components/playground/Sheet";
 import { TouchEditor } from "@/components/playground/TouchEditor";
+import { useTouchText } from "@/lib/hooks/use-touch-text";
+import { rowOfLine, seenLine, type Folds } from "@/lib/playground/folded-rows";
 import { MAX_SOURCE_BYTES, checkUploadSize, validateSource } from "@/lib/playground/upload-guard";
 import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/components/playground/monaco-setup";
 
@@ -60,31 +65,82 @@ interface EditorProps {
    *  "insert line below" and stops the key there, so the page's own shortcut
    *  never saw it; a surface that runs programs passes its action here. */
   onRunShortcut?: () => void;
-  /** Wrap long lines in Monaco instead of scrolling them sideways: a frame in
-   *  a reading column is too narrow for a comment at the end of a line, and
-   *  its horizontal scrollbar stays hidden until hovered. The touch editor
-   *  scrolls sideways with a visible bar either way. */
-  wrapLines?: boolean;
+  /** The sheet it stands on. */
+  sheet?: SheetFrame;
 }
 
-function isCoarsePointer(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia("(pointer: coarse)").matches;
+const FONT_SIZE = 14;
+/** How much of its end a line fades over. */
+const FADE = 30;
+/** How wide the scrollbar is. */
+const BAR = 10;
+const EDGE: Pick<SheetFrame, "left" | "right"> = { left: 60, right: 0 };
+
+type MonacoInstance = Parameters<OnMount>[0];
+
+/** What of Monaco's folding is not in its own types, so an upgrade may change it. */
+interface Folding {
+  foldingDecorationProvider: { showFoldingControls: "mouseover" };
+  triggerFoldingModelChanged(): void;
+  getFoldingModel(): Promise<{
+    getAllRegionsAtLine?(line: number, filter: (region: FoldedPart) => boolean): FoldedPart[];
+    toggleCollapseState?(regions: FoldedPart[]): void;
+  } | null> | null;
+}
+interface FoldedPart {
+  startLineNumber: number;
+  isCollapsed: boolean;
+}
+interface HiddenLines {
+  _getViewModel?(): { getHiddenAreas?(): Array<{ startLineNumber: number; endLineNumber: number }> } | null;
+}
+
+const hiddenLines = (editor: MonacoInstance) => (editor as unknown as HiddenLines)._getViewModel?.()?.getHiddenAreas?.();
+
+/** The lines it has folded away, and the boxes it has between two lines, told by how far down the lines stand. */
+function foldsOf(editor: MonacoInstance): Folds {
+  const folds = (hiddenLines(editor) ?? []).map(({ startLineNumber, endLineNumber }) => [startLineNumber, endLineNumber] as const);
+  const rowsIn = (line: number) =>
+    Math.round((editor.getTopForLineNumber(line) - editor.getTopForLineNumber(1)) / ROW) + 1 - rowOfLine(folds, line);
+  const boxes = (above: number, under: number): Folds => {
+    const rows = rowsIn(under) - rowsIn(above);
+    if (rows === 0) return [];
+    if (under - above === 1) return [[under, above, rows]];
+    const middle = Math.floor((above + under) / 2);
+    return [...boxes(above, middle), ...boxes(middle, under)];
+  };
+  return [...folds, ...boxes(1, editor.getModel()?.getLineCount() ?? 1)].sort(([a], [b]) => a - b);
+}
+
+/** How far the rows are scrolled. They begin with the first line: the find box has room of its own above it. */
+const scrolledTo = (editor: MonacoInstance) => editor.getScrollTop() - editor.getTopForLineNumber(1);
+
+/** Null where it lacks anything the sheet needs: then nothing may fold, as the run would stand beside other lines. */
+function foldingOf(editor: MonacoInstance): Folding | null {
+  const folding = editor.getContribution("editor.contrib.folding") as unknown as Partial<Folding> | null;
+  const isWhole = folding?.foldingDecorationProvider && folding.triggerFoldingModelChanged && folding.getFoldingModel && hiddenLines(editor);
+  return isWhole ? (folding as Folding) : null;
+}
+
+/** Calls `show` once a line is in no part that is folded away, which is at once for most. Returns what calls it off. */
+function onceOpen(editor: MonacoInstance, line: number, show: () => void): () => void {
+  let isWanted = true;
+  const open = async () => {
+    const model = await foldingOf(editor)?.getFoldingModel();
+    const parts = model?.getAllRegionsAtLine?.(line, (part) => part.isCollapsed && part.startLineNumber < line);
+    if (parts) model?.toggleCollapseState?.(parts);
+    if (isWanted) show();
+  };
+  if (seenLine(foldsOf(editor), line) === line) show();
+  else void open();
+  return () => {
+    isWanted = false;
+  };
 }
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-// Touch screens get the textarea editor at every size: Monaco's caret jumps
-// lines when a soft keyboard shrinks the view, and its iPad keyboard button
-// sits on the code. Pointer type never changes on rotation, so the editor, its
-// caret, and its undo history survive a turn of the phone. A mouse gets it
-// only in a window too narrow for Monaco's gutter and code together.
-function wantsTouchEditor(): boolean {
-  if (typeof window === "undefined") return false;
-  return isCoarsePointer() || window.innerWidth < 480;
 }
 
 export function Editor({
@@ -105,8 +161,13 @@ export function Editor({
   focusRequest,
   followCurrentLine = true,
   onRunShortcut,
-  wrapLines = false,
+  sheet,
 }: EditorProps) {
+  const { left } = sheet ?? EDGE;
+  const right = Math.max(BAR, (sheet ?? EDGE).right);
+  const beneath = sheet?.beneath ?? 0;
+  const beneathCaret = sheet?.beneathCaret ?? 0;
+  const goal = useGoal(sheet, currentLine, followCurrentLine);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
   // Before each path: the editor's own memory of a path (its caret, its scroll)
@@ -180,7 +241,7 @@ export function Editor({
     };
     applySemicolonsRef.current();
   }, [semicolons, assemblyErrors, value, path]);
-  const [fallback, setFallback] = useState<boolean>(() => wantsTouchEditor());
+  const fallback = useTouchText();
   // Keep the latest format handler accessible from the Monaco command
   // (registered once at mount).
   const onFormatRef = useRef(onFormat);
@@ -208,6 +269,37 @@ export function Editor({
   useEffect(() => {
     onCursorChangeRef.current = onCursorChange;
   }, [onCursorChange]);
+  // The place of the caret that was told with the text it came with.
+  const toldRef = useRef<{ lineNumber: number; column: number } | null>(null);
+  const sheetRef = useRef(sheet);
+  useLayoutEffect(() => {
+    sheetRef.current = sheet;
+  }, [sheet]);
+  // The folds the sheet has been told of.
+  const foldedRef = useRef("");
+  const tellFolds = useCallback(() => {
+    const folds = editorRef.current ? foldsOf(editorRef.current) : [];
+    if (foldedRef.current === String(folds)) return;
+    foldedRef.current = String(folds);
+    sheetRef.current?.onFold(folds);
+  }, []);
+  // What a turn of the wheel over the drawing does.
+  useImperativeHandle(
+    sheet?.wheelRef,
+    () => (event: WheelEvent) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? HOLE : 1;
+      const [top, across] = [editor.getScrollTop(), editor.getScrollLeft()];
+      editor.setScrollPosition({ scrollTop: top + event.deltaY * unit, scrollLeft: across + event.deltaX * unit });
+      // At its end the page takes over, as it does from the editor itself.
+      if (editor.getScrollTop() !== top || editor.getScrollLeft() !== across) event.preventDefault();
+    },
+    [],
+  );
+  // Its column for the numbers, three digits wide at least, leaves the arrow 12 px and more before the code.
+  const [digit, setDigit] = useState(FONT_SIZE * 0.62);
+  const digits = Math.max(3, String(value.split("\n").length).length);
   const toast = useToast();
   // The vendored build has to be named to the loader BEFORE
   // @monaco-editor/react asks for it: an unnamed instance is exactly what sends
@@ -249,15 +341,7 @@ export function Editor({
     [onChange, toast],
   );
 
-  // Re-evaluate on resize so a desktop window dragged narrow or wide gets
-  // the editor that fits it.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const onResize = () => setFallback(wantsTouchEditor());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
+  const inkedRef = useRef<number | null>(null);
   const updateDecorations = useCallback(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
@@ -265,18 +349,18 @@ export function Editor({
 
     const decorations: Parameters<typeof editor.deltaDecorations>[1] = [];
 
-    // current line highlight: the in-call variant is its own class, not a
-    // second one layered on top: both set `background` with !important, so
-    // which one won would depend on the order of the rules in the block.
-    if (currentLine != null) {
+    // The sheet draws the marker behind this line. Here it is named, and its
+    // words and its number are put in the marker's ink.
+    const model = editor.getModel();
+    if (currentLine != null && model && currentLine <= model.getLineCount()) {
       decorations.push({
-        range: new monaco.Range(currentLine, 1, currentLine, 1),
+        range: new monaco.Range(currentLine, 1, currentLine, model.getLineMaxColumn(currentLine)),
         options: {
           isWholeLine: true,
           className: currentLineInCall ? "current-line-in-call" : "current-line-highlight",
-          glyphMarginClassName: currentLineInCall
-            ? "current-line-glyph-in-call"
-            : "current-line-glyph",
+          inlineClassName: "current-line-words",
+          lineNumberClassName: "current-line-number",
+          marginClassName: "lit-line-margin",
         },
       });
     }
@@ -291,13 +375,14 @@ export function Editor({
       });
     }
 
+    // A line that stops the build is named here, and its number says so.
     for (const err of assemblyErrors) {
       decorations.push({
         range: new monaco.Range(err.line, 1, err.line, 1),
         options: {
           isWholeLine: true,
           className: "error-line-highlight",
-          glyphMarginClassName: "error-glyph",
+          lineNumberClassName: "error-line-number",
           hoverMessage: { value: errorHoverMarkdown(err.message, err.card), isTrusted: false },
         },
       });
@@ -315,6 +400,10 @@ export function Editor({
       decorationsRef.current,
       decorations
     );
+    // In this frame: the sheet's marker stands on its row by now, and the line
+    // it left would be written in the marker's ink on the paper.
+    if (sheetRef.current && inkedRef.current !== currentLine) editor.render();
+    inkedRef.current = currentLine;
   }, [currentLine, currentLineInCall, breakpoints, assemblyErrors]);
   const updateDecorationsRef = useRef(updateDecorations);
   useEffect(() => {
@@ -369,9 +458,11 @@ export function Editor({
     const request = focusRequestRef.current;
     if (!editor || !request || request.nonce === seenFocusRef.current) return;
     seenFocusRef.current = request.nonce;
-    reveal(request.line, "revealLineInCenter");
-    editor.setPosition({ lineNumber: request.line, column: 1 });
-    editor.focus();
+    onceOpen(editor, request.line, () => {
+      reveal(request.line, "revealLineInCenter");
+      editor.setPosition({ lineNumber: request.line, column: 1 });
+      editor.focus();
+    });
   }, [reveal]);
   useEffect(() => {
     focusRequestRef.current = focusRequest;
@@ -384,9 +475,28 @@ export function Editor({
   // by the nearest scroll, as the phone fallback does, so stepping through
   // visible code never scrolls. The cursor stays where the student left it.
   useEffect(() => {
-    if (currentLine == null || !followCurrentLine) return;
-    reveal(currentLine, "revealLine");
-  }, [currentLine, followCurrentLine, reveal]);
+    const editor = editorRef.current;
+    if (!editor || !goal) return;
+    return onceOpen(editor, goal.row, () => {
+      // A sheet that has just got lower asks too, and Monaco may not have seen that yet.
+      editor.layout();
+      const top = editor.getTopForLineNumber(goal.row) - editor.getScrollTop();
+      if (top < 0 || top + ROW > editor.getLayoutInfo().height) reveal(goal.foot, "revealLine");
+      reveal(goal.row, "revealLine");
+    });
+  }, [goal, reveal]);
+
+  // A value that comes to the caret's row does not stay over the caret.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const at = editor?.hasTextFocus() ? editor.getScrolledVisiblePosition(editor.getPosition()!) : null;
+    if (!editor || !at) return;
+    const over = at.left + HOLE - (editor.getLayoutInfo().width - beneathCaret);
+    if (over > 0) editor.setScrollLeft(editor.getScrollLeft() + over);
+  }, [beneathCaret]);
+
+  const downRef = useRef<HTMLDivElement>(null);
+  const acrossRef = useRef<HTMLDivElement>(null);
 
   const handleMount: OnMount = useCallback(
     (editor, monaco) => {
@@ -400,9 +510,55 @@ export function Editor({
       // Surface cursor position to the parent so the share-state hash
       // can encode it. The callback fires on arrow keys, click, and any
       // edit; the parent throttles persistence as needed.
+      // The caret's line is the one that does not fade where the drawing starts.
+      const text = editor.getDomNode()?.querySelector<HTMLElement>(".editor-scrollable");
+      const clearCaret = () => {
+        const at = editor.hasTextFocus() ? editor.getPosition() : null;
+        const top = at ? editor.getTopForLineNumber(at.lineNumber) - editor.getScrollTop() : -HOLE;
+        if (text) text.style.maskPosition = `0 0, 0 ${top}px`;
+      };
+      // Before Monaco draws: how far it moves the code for the caret goes by the value on its row.
+      const tellCaret = () => {
+        clearCaret();
+        const line = editor.hasTextFocus() ? (editor.getPosition()?.lineNumber ?? null) : null;
+        queueMicrotask(() => flushSync(() => sheetRef.current?.onCaret(line)));
+      };
+      // The code is moved sideways no longer than the caret needs it: it has a
+      // part of the sheet, and its labels would be out of sight. A press leaves
+      // it where the student is reading.
+      const comeBack = ({ lineNumber, column }: { lineNumber: number; column: number }) => {
+        const upto = editor.getModel()?.getLineContent(lineNumber).slice(0, column - 1).replace(/\t/g, "    ") ?? "";
+        const { fontInfo, layoutInfo, revealHorizontalRightPadding } = monaco.editor.EditorOption;
+        const room = editor.getOption(layoutInfo).contentWidth - editor.getOption(revealHorizontalRightPadding);
+        if (upto.length * editor.getOption(fontInfo).maxDigitWidth < room) editor.setScrollLeft(0);
+      };
       editor.onDidChangeCursorPosition((e) => {
+        clearCaret();
+        if (e.source !== "mouse" && editor.getScrollLeft() > 0) comeBack(e.position);
+        const told = toldRef.current;
+        toldRef.current = null;
+        if (told?.lineNumber === e.position.lineNumber && told.column === e.position.column) return;
+        tellCaret();
         onCursorChangeRef.current?.({ line: e.position.lineNumber, column: e.position.column });
       });
+      editor.onDidFocusEditorText(tellCaret);
+      editor.onDidBlurEditorText(tellCaret);
+      const showBars = () => {
+        const { height, contentWidth } = editor.getLayoutInfo();
+        showScrolled(downRef.current, editor.getScrollTop(), height, editor.getScrollHeight());
+        showScrolled(acrossRef.current, editor.getScrollLeft(), contentWidth, editor.getScrollWidth());
+      };
+      showBars();
+      editor.onDidLayoutChange(showBars);
+      const tellTop = () => {
+        sheetRef.current?.onScroll(scrolledTo(editor));
+        clearCaret();
+      };
+      editor.onDidScrollChange((e) => {
+        showBars();
+        if (e.scrollTopChanged) tellTop();
+      });
+      setDigit(editor.getOption(monaco.editor.EditorOption.fontInfo).maxDigitWidth);
 
       // Set an aria-label so screen readers announce the editor as more
       // than "edit text"; Monaco's default label is generic.
@@ -439,14 +595,76 @@ export function Editor({
         () => onFormatRef.current?.(),
       );
 
-      editor.onMouseDown((e) => {
-        if (e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) {
-          return;
-        }
-        const line = e.target.position?.lineNumber;
-        if (line != null) {
-          onToggleBreakpointRef.current(line);
-        }
+      const node = editor.getDomNode();
+      const { GUTTER_GLYPH_MARGIN, GUTTER_LINE_NUMBERS, GUTTER_LINE_DECORATIONS } = monaco.editor.MouseTargetType;
+      editor.onMouseDown(({ target }) => {
+        const line = target.position?.lineNumber;
+        if (line != null && target.type === GUTTER_GLYPH_MARGIN) onToggleBreakpointRef.current(line);
+      });
+      // Monaco takes everything from a number's last digit to the code for its arrows. Where
+      // there is none, a press there is given to it again as one on the number.
+      node?.addEventListener(
+        "mousedown",
+        (event) => {
+          const { clientX, clientY, button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey, offsetX } = event;
+          const pressed = event.target as Element;
+          // It takes no press on an arrow's first 4 px.
+          if (pressed.matches(".codicon") && offsetX >= 4) return;
+          if (editor.getTargetAtClientPoint(clientX, clientY)?.type !== GUTTER_LINE_DECORATIONS) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const onNumber = node.getBoundingClientRect().left + HOLE + 2;
+          const again = { clientX: onNumber, clientY, button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey };
+          pressed.dispatchEvent(new MouseEvent("mousedown", { ...again, bubbles: true, cancelable: true, view: window }));
+        },
+        true,
+      );
+
+      // Monaco widens its margin by 16 px for its arrows, unless it is told to show
+      // none. They have their place between the number and the code.
+      // It may have looked for what folds already, and then looks again, as it does
+      // when the option changes.
+      const folding = foldingOf(editor);
+      if (folding) {
+        folding.foldingDecorationProvider.showFoldingControls = "mouseover";
+        folding.triggerFoldingModelChanged();
+      } else editor.updateOptions({ folding: false });
+      // At once, as the text moves, but not inside the commit that may have set it.
+      const tellFoldsSoon = () => queueMicrotask(() => flushSync(tellFolds));
+      editor.onDidChangeHiddenAreas(tellFoldsSoon);
+      editor.onDidChangeModel(tellFoldsSoon);
+      editor.onDidChangeViewZones(() => {
+        tellTop();
+        tellFoldsSoon();
+      });
+
+      // A selection that is pulled over the drawing goes on under it, as Monaco has it
+      // go on past its own edge, which is the sheet's: the code moves, and the
+      // selection ends at the last letter in sight.
+      const { CONTENT_TEXT, CONTENT_EMPTY } = monaco.editor.MouseTargetType;
+      let isPulled = false;
+      let pulling = 0;
+      editor.onMouseDown(({ target }) => {
+        isPulled = target.type === CONTENT_TEXT || target.type === CONTENT_EMPTY;
+      });
+      node?.addEventListener("pointerup", () => {
+        isPulled = false;
+      });
+      node?.addEventListener("pointermove", ({ clientX, clientY, buttons }) => {
+        cancelAnimationFrame(pulling);
+        const edge = node.getBoundingClientRect().right - (sheetRef.current?.right ?? 0);
+        if (!isPulled || !(buttons & 1) || edge > clientX) return;
+        const goOn = () => {
+          const at = editor.getTargetAtClientPoint(edge - FADE, clientY)?.position;
+          const was = editor.getSelection();
+          const model = editor.getModel();
+          if (!at || !was || !model) return;
+          editor.setSelection(new monaco.Selection(was.selectionStartLineNumber, was.selectionStartColumn, at.lineNumber, at.column), "mouse");
+          if (!isPulled || at.column === model.getLineMaxColumn(at.lineNumber)) return;
+          editor.setScrollLeft(editor.getScrollLeft() + Math.ceil((clientX - edge) / 10));
+          pulling = requestAnimationFrame(goOn);
+        };
+        pulling = requestAnimationFrame(goOn);
       });
 
       // The gutter dot is a mouse target, so the keyboard sets or clears a
@@ -464,10 +682,6 @@ export function Editor({
           if (model.uri.path.startsWith(`/${mount}/`)) model.dispose();
         }
       });
-
-      // On coarse pointers, the breakpoint gesture is a single tap on the glyph
-      // margin. The CSS below widens that margin to 32px so a fingertip lands
-      // reliably. An anywhere-on-line long-press would fight text selection.
 
       // Shrink the editor when the iOS keyboard opens so the textarea
       // doesn't sit behind the keyboard; Monaco's `automaticLayout` flag
@@ -490,9 +704,109 @@ export function Editor({
       updateDecorationsRef.current();
       applyLint();
       applySemicolonsRef.current();
+
+      // The plain copy of the text has stood here until now. What the reader did
+      // with it goes on in the editor: the scroll, the focus, the place they pressed,
+      // and what they typed there.
+      sheetRef.current?.takeOver(({ hadFocus, press, typed }) => {
+        // Not in Monaco's own types.
+        const model = editor.getModel() as { getLineCount(): number; tokenization?: { forceTokenization(line: number): void } } | null;
+        if (!model) return;
+        const lines = model.getLineCount();
+        // Firefox has not measured it yet, and a place on an editor of no size is no place.
+        editor.layout();
+        editor.setScrollTop(sheetRef.current?.topRef.current ?? 0);
+        if (press && typed.length > 0) editor.revealLine(Math.min(lines, Math.ceil(press.y / ROW)), monaco.editor.ScrollType.Immediate);
+        // It colours what is in sight a moment after it has shown it, and the copy had its colours.
+        // shortcut: that reads from the file's start, so rows past the 5,000th come without; when programs get that long
+        const foot = Math.ceil((editor.getScrollTop() + editor.getLayoutInfo().height) / ROW);
+        if (foot < 5000) model.tokenization?.forceTokenization(Math.min(foot, lines));
+        editor.render(true);
+        if (!hadFocus && typed.length === 0) return;
+        const { left, top } = editor.getDomNode()!.getBoundingClientRect();
+        const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop());
+        const line = at?.position?.lineNumber ?? 0;
+        if (at?.type === GUTTER_LINE_NUMBERS || at?.type === GUTTER_LINE_DECORATIONS) editor.setSelection(new monaco.Range(line, 1, line + 1, 1));
+        else if (at?.position) editor.setPosition(at.position);
+        if (hadFocus) editor.focus();
+        for (const { id, payload } of typed) editor.trigger("keyboard", id, payload);
+      });
       applyFocusRequest();
     },
-    [applyLint, applyFocusRequest, mount]
+    [applyLint, applyFocusRequest, tellFolds, mount]
+  );
+
+  // Another file comes with its own place on the sheet.
+  useEffect(() => {
+    if (editorRef.current) sheetRef.current?.onScroll(scrolledTo(editorRef.current));
+  }, [path]);
+
+  const options = useMemo<MonacoProps["options"]>(
+    () => ({
+      fontSize: FONT_SIZE,
+      lineHeight: HOLE,
+      fontFamily: resolveMonoFontFamily(),
+      minimap: { enabled: false },
+      glyphMargin: true,
+      lineNumbersMinChars: 3,
+      // The numbers' column grows with their digits, and the code stays where it is.
+      lineDecorationsWidth: Math.max(0, left - HOLE - Math.round(digits * digit)),
+      showFoldingControls: "never",
+      foldingHighlight: false,
+      renderLineHighlight: "none",
+      guides: { indentation: false },
+      // A long line scrolls under the drawing, and its end comes out from there.
+      scrollBeyondLastColumn: Math.ceil((Math.max(right, beneath) + FADE) / digit),
+      revealHorizontalRightPadding: Math.max(right, beneathCaret) + FADE,
+      // The bars are ours (ScrollBar.tsx). Monaco's keeps its width, for the marks
+      // that stand there, and lies under ours unseen.
+      // Nor its shadow under the sheet's top line.
+      scrollbar: { horizontal: "hidden", verticalScrollbarSize: BAR, useShadows: false },
+      overviewRulerBorder: false,
+      hideCursorInOverviewRuler: true,
+      scrollBeyondLastLine: false,
+      // In Firefox and Safari, Monaco takes no press on the pixel right under the last line.
+      padding: { bottom: 1 },
+      automaticLayout: true,
+      tabSize: 4,
+      wordWrap: "off",
+      // Monaco's stock colour finder reads `#112` as a CSS colour and
+      // drew a swatch before the immediate.
+      defaultColorDecorators: "never",
+      // The pinned scope header covered a line and named the label above
+      // `main` (a string's `fmt:`) as its scope, and took a Tab stop
+      // that showed no focus.
+      stickyScroll: { enabled: false },
+      // Hover cards are fixed to the window, so a frame's overflow no
+      // longer cuts them: an embed clipped up to 139 px off a card's
+      // right edge, and the playground's pane hid the top of an error
+      // card that opened above it.
+      fixedOverflowWidgets: true,
+      // The block caret is the site's brand cursor, here in the one place
+      // it is a real cursor. It blinks hard on/off; when the reader asks
+      // for reduced motion it holds solid instead, same fallback as the
+      // CSS cursor elsewhere.
+      cursorStyle: "block",
+      cursorBlinking: prefersReducedMotion() ? "solid" : "blink",
+      accessibilitySupport: "auto",
+      // Off: the site's high-contrast theme is the answer to a reader
+      // who wants more contrast. On, Monaco re-checks forced colours at
+      // every options update and can swap that theme for its stock one.
+      autoDetectHighContrast: false,
+      // The suggestion list opens on Ctrl+Space and not by itself: open,
+      // it takes the Tab and arrow keys from someone who is just typing.
+      quickSuggestions: false,
+      suggestOnTriggerCharacters: false,
+      // Enter always ends the line. With the stock setting, `mov x0, x1`
+      // then Enter accepted `x1` from the open list and the next
+      // instruction landed on the same line.
+      acceptSuggestionOnEnter: "off",
+      // What a screen reader announces on entering the editor: the way
+      // out, since Tab is taken by indentation in here.
+      ariaLabel: "assembly source. Tab indents; press Escape, then Tab, to leave the editor",
+      readOnly,
+    }),
+    [digit, digits, left, right, beneath, beneathCaret, readOnly],
   );
 
   const onDrop = useCallback(
@@ -532,13 +846,20 @@ export function Editor({
     [handleChange, onDropFile, toast],
   );
 
+  const scrollTo = (at: number, way: "down" | "across") => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const { height, contentWidth } = editor.getLayoutInfo();
+    if (way === "down") editor.setScrollTop(at * (editor.getScrollHeight() - height));
+    else editor.setScrollLeft(at * (editor.getScrollWidth() - contentWidth));
+  };
+
   if (fallback) {
     return (
       <TouchEditor
         value={value}
         onChange={(next) => handleChange(next, true)}
         currentLine={currentLine}
-        currentLineInCall={currentLineInCall}
         breakpoints={breakpoints}
         onToggleBreakpoint={onToggleBreakpoint}
         assemblyErrors={assemblyErrors}
@@ -547,35 +868,54 @@ export function Editor({
         readOnly={readOnly}
         focusRequest={focusRequest}
         followCurrentLine={followCurrentLine}
+        sheet={sheet}
       />
     );
   }
 
   return (
     <div
-      className="h-full"
+      className="flex h-full flex-col"
+      style={{ "--right": `${right}px` } as CSSProperties}
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >
       <style>{`
         /* Injected here rather than globals.css: Monaco owns these class names,
-           so they live beside the decorations that set them. */
-        .current-line-highlight { background: color-mix(in srgb, var(--amber) 14%, transparent) !important; box-shadow: inset 2px 0 0 0 var(--amber); }
-        /* Inside a libc call: same amber at a lower alpha, and the solid left
-           rule becomes a dashed one. Drawn as a background layer rather than
-           a border so the code does not shift 2px sideways for three steps.
-           Nothing here animates, so reduced motion needs no variant. */
-        .current-line-in-call { background: repeating-linear-gradient(to bottom, var(--amber) 0 4px, transparent 4px 8px) left / 2px 100% no-repeat, color-mix(in srgb, var(--amber) 6%, transparent) !important; }
-        .current-line-glyph { background: var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
-        .current-line-glyph-in-call { border: 1px solid var(--amber); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
-        .breakpoint-glyph { background: var(--danger); border-radius: 50%; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
-        .error-line-highlight { background: color-mix(in srgb, var(--danger) 15%, transparent) !important; }
-        .error-glyph { background: var(--danger); border-radius: 2px; margin-left: 4px; width: 8px !important; height: 8px !important; margin-top: 6px; }
-        @media (pointer: coarse) {
-          .monaco-editor .glyph-margin { width: 32px !important; }
+           so they live beside the decorations that set them. Its paper is the
+           sheet's, so it has none of its own. */
+        .listing .monaco-editor { --vscode-editor-background: transparent; --vscode-editorGutter-background: transparent; }
+        .listing .monaco-editor .editor-scrollable {
+          mask:
+            linear-gradient(90deg, black calc(100% - var(--right) - ${FADE}px), transparent calc(100% - var(--right))) no-repeat,
+            linear-gradient(black 0 0) 0 -${HOLE}px / calc(100% - var(--right)) ${HOLE}px no-repeat;
         }
+        .listing .monaco-editor .editor-scrollable > .scrollbar { display: none; }
+        .listing .monaco-editor .line-numbers { width: calc(var(--gutter) - var(--beside) - ${HOLE}px) !important; color: var(--print); font-size: 12.5px; pointer-events: none; }
+        .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border: 1px solid; border-color: var(--hole-top) var(--hole) var(--hole); border-radius: 50%; background: var(--desk); content: ""; }
+        /* All of the hole's column sets a breakpoint. A number selects its line. */
+        .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; cursor: pointer; pointer-events: auto; content: ""; }
+        /* The arrows that fold, drawn, in the middle between the number and the code, and narrower from three digits on,
+           where 6 px are left. Their box starts under the numbers, as Monaco takes no press on its first 4 px. */
+        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 16px) !important; width: 16px !important; z-index: 1; margin: 0; color: var(--soft); }
+        /* Not with :has, which has the browser work out the whole page's styles at each change on it, 9 ms a time. */
+        .listing .monaco-editor .margin-view-overlays .lit-line-margin ~ [class*="codicon-folding"] { color: var(--hi-ink) !important; }
+        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: calc(var(--beside) / 2 - 2.5px); width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: scaleX(clamp(.62, 1.76 - var(--digits) * .38, 1)) rotate(45deg); content: ""; }
+        .listing .monaco-editor .margin-view-overlays [class*="collapsed"]::before { top: 7.5px; right: calc(var(--beside) / 2 - .7px); transform: rotate(-45deg); }
+        .listing .monaco-editor .inline-folded::after { display: inline-block; width: 15px; height: 5px; margin: 0 0 1px 8px; color: var(--soft); background: radial-gradient(circle, currentColor 1.2px, transparent 1.6px) 0 0 / 5px 5px; vertical-align: middle; content: ""; }
+        .listing .monaco-editor .current-line-words ~ .inline-folded::after { color: var(--hi-ink); }
+        .listing .monaco-editor .line-numbers:hover::before { outline: 2.5px solid var(--pencil); }
+        .listing .monaco-editor .line-numbers.error-line-number { color: var(--pencil); font-weight: 700; }
+        .listing .monaco-editor .line-numbers.current-line-number { color: var(--hi-ink); font-weight: 700; }
+        .listing .monaco-editor .line-numbers.current-line-number::before { border-color: var(--hole-lit); background: none; }
+        /* Monaco gives its field a width only where lines wrap. With none it is no field to what reads the screen. */
+        .listing .monaco-editor .native-edit-context { min-width: 1ch; }
+        .monaco-editor .current-line-words { color: var(--hi-ink) !important; }
+        /* A chosen word is not echoed on top of itself: two tints on it, and it no longer reads. */
+        .view-overlays > div:has(> .selected-text) > .wordHighlightText { background-color: transparent !important; }
+        .breakpoint-glyph { width: 13px !important; height: 13px !important; margin: 3.5px 0 0 4px; border: 2px solid var(--paper); border-radius: 50%; background: var(--pencil); background-clip: padding-box; outline: 1.5px solid var(--pencil); pointer-events: none; }
       `}</style>
-      {monacoReady ? (
+      <div className="min-h-0 flex-1">{monacoReady && (
         <MonacoEditor
           height="100%"
           language="arm64"
@@ -583,66 +923,27 @@ export function Editor({
           value={value}
           path={path && `${mount}/${path}`}
           // Committed at once: a render that lands a key late hands the editor
-          // its older text back, which drops the keys typed since.
-          onChange={(v, e) => flushSync(() => handleChange(v ?? "", !e.isFlush, e.isUndoing))}
+          // its older text back, which drops the keys typed since. With the caret,
+          // whose own event would render the page a second time for one key.
+          onChange={(v, e) =>
+            flushSync(() => {
+              handleChange(v ?? "", !e.isFlush, e.isUndoing);
+              tellFolds();
+              const at = e.isFlush ? null : (editorRef.current?.getPosition() ?? null);
+              toldRef.current = at;
+              if (at) {
+                onCursorChangeRef.current?.({ line: at.lineNumber, column: at.column });
+                sheetRef.current?.onCaret(at.lineNumber);
+              }
+            })
+          }
           onMount={handleMount}
-          options={{
-            // 16px font on mobile kills iOS's focus-zoom behavior; keep
-            // 14 on desktop where the ems cost is worth it.
-            fontSize: isCoarsePointer() ? 16 : 14,
-            fontFamily: resolveMonoFontFamily(),
-            minimap: { enabled: false },
-            glyphMargin: true,
-            lineNumbersMinChars: 3,
-            scrollBeyondLastLine: false,
-            automaticLayout: true,
-            tabSize: 4,
-            wordWrap: wrapLines || isCoarsePointer() ? "on" : "off",
-            // Monaco's stock colour finder reads `#112` as a CSS colour and
-            // drew a swatch before the immediate.
-            defaultColorDecorators: "never",
-            // The pinned scope header covered a line and named the label above
-            // `main` (a string's `fmt:`) as its scope, and took a Tab stop
-            // that showed no focus.
-            stickyScroll: { enabled: false },
-            // Hover cards are fixed to the window, so a frame's overflow no
-            // longer cuts them: an embed clipped up to 139 px off a card's
-            // right edge, and the playground's pane hid the top of an error
-            // card that opened above it.
-            fixedOverflowWidgets: true,
-            // The block caret is the site's brand cursor, here in the one place
-            // it is a real cursor. It blinks hard on/off; when the reader asks
-            // for reduced motion it holds solid instead, same fallback as the
-            // CSS cursor elsewhere.
-            cursorStyle: "block",
-            cursorBlinking: prefersReducedMotion() ? "solid" : "blink",
-            accessibilitySupport: "auto",
-            // Off: the site's high-contrast theme is the answer to a reader
-            // who wants more contrast. On, Monaco re-checks forced colours at
-            // every options update and can swap that theme for its stock one.
-            autoDetectHighContrast: false,
-            // The suggestion list opens on Ctrl+Space and not by itself: open,
-            // it takes the Tab and arrow keys from someone who is just typing.
-            quickSuggestions: false,
-            suggestOnTriggerCharacters: false,
-            // Enter always ends the line. With the stock setting, `mov x0, x1`
-            // then Enter accepted `x1` from the open list and the next
-            // instruction landed on the same line.
-            acceptSuggestionOnEnter: "off",
-            // What a screen reader announces on entering the editor: the way
-            // out, since Tab is taken by indentation in here.
-            ariaLabel: "assembly source. Tab indents; press Escape, then Tab, to leave the editor",
-            readOnly,
-          }}
+          loading={null}
+          options={options}
         />
-      ) : (
-        <div
-          className="flex h-full items-center justify-center font-mono text-[12px] text-[var(--text-tertiary)]"
-          role="status"
-        >
-          loading editor...
-        </div>
-      )}
+      )}</div>
+      <ScrollBar barRef={acrossRef} isAcross onPull={(at) => scrollTo(at, "across")} />
+      <ScrollBar barRef={downRef} onPull={(at) => scrollTo(at, "down")} />
     </div>
   );
 }

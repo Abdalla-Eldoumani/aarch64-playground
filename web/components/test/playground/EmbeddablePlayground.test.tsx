@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 
 // The editor and panels are stubbed so jsdom never builds Monaco or loads the
 // WASM; these tests cover EmbeddablePlayground's own logic, not its children.
+vi.mock("@/lib/playground/use-live-build", () => import("@/components/test/playground/helpers/no-live-build"));
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: () => <div data-testid="editor" />,
 }));
@@ -23,6 +24,7 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   ),
 }));
 vi.mock("@/components/panels/ConsolePanel", () => ({
+  ConsoleActions: () => null,
   ConsolePanel: ({ keyHints = true }: { keyHints?: boolean }) => (
     <div data-testid="console" data-keyhints={String(keyHints)} />
   ),
@@ -30,7 +32,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
 // react-resizable-panels needs a ResizeObserver jsdom does not provide; the
 // full-chrome layout is not what these unit tests exercise.
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   // The tablet arrangement reaches the panel library through PaneSplit;
   // these suites want the panes it wraps, not the split itself.
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -113,8 +120,8 @@ afterEach(() => {
 });
 
 describe("EmbeddablePlayground", () => {
-  it("can be driven through its ref handle once started", () => {
-    const hub: Hub = makeHub();
+  it("can be driven through its ref handle once started", async () => {
+    const hub: Hub = makeHub({ programLoaded: true });
     useEmulatorMock.mockReturnValue(hub);
     const ref = createRef<EmbeddablePlaygroundHandle>();
     const { container } = render(
@@ -123,7 +130,7 @@ describe("EmbeddablePlayground", () => {
     engage(container);
     expect(ref.current).not.toBeNull();
     act(() => ref.current!.step());
-    expect(hub.step).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(hub.step).toHaveBeenCalledTimes(1));
     expect(ref.current!.getSource()).toBe("mov x0, #1");
   });
 
@@ -175,7 +182,7 @@ describe("EmbeddablePlayground", () => {
     );
     engage(container);
     act(() => ref.current!.toggleBreakpoint());
-    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(2);
+    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(2, false);
 
     const row = ref.current!.getCommands().find((command) => command.id === "toggle-breakpoint")!;
     expect(row.description).toBe("line 2, where the caret is: set or clear a breakpoint");
@@ -232,7 +239,7 @@ describe("EmbeddablePlayground", () => {
     vi.stubGlobal("requestIdleCallback", requestIdle);
     vi.stubGlobal("cancelIdleCallback", vi.fn());
 
-    render(<EmbeddablePlayground chrome="embed" />);
+    render(<EmbeddablePlayground chrome="checker" />);
     expect(useEmulatorMock).not.toHaveBeenCalledWith(true);
 
     // Two intersections, one queued engage: the observer reports every change.
@@ -323,7 +330,7 @@ describe("EmbeddablePlayground", () => {
   });
 
   it("embed Step assembles the current source before advancing", async () => {
-    const hub: Hub = makeHub();
+    const hub: Hub = makeHub({ programLoaded: true });
     hub.assemble = vi.fn().mockResolvedValue(true);
     useEmulatorMock.mockReturnValue(hub);
     const { container } = render(
@@ -342,6 +349,7 @@ describe("EmbeddablePlayground", () => {
   it("embed Step restarts a halted program instead of standing still", async () => {
     const hub: Hub = makeHub({
       instructions: [{ address: 0x400000, hex: "0x00000000", text: "mov" }],
+      programLoaded: true,
       isHalted: true,
     });
     hub.assemble = vi.fn().mockResolvedValue(true);
@@ -613,7 +621,7 @@ describe("EmbeddablePlayground", () => {
     expect(hub.assemble).toHaveBeenLastCalledWith("mov x0, 1", ["5", "6"]);
   });
 
-  it("embed status line calls a long run's pause a pause, and a fault an error", () => {
+  it("embed status line calls a long run's pause a pause, and a fault an error", async () => {
     const pause =
       "paused after 1,000,000 steps without finishing. " +
       "press run to continue, or check for a loop whose exit condition never becomes true";
@@ -622,7 +630,7 @@ describe("EmbeddablePlayground", () => {
     const { container, rerender } = render(view());
     engage(container);
     const line = () => container.querySelector('.embed-status [role="status"]')!;
-    expect(line().textContent).toBe("paused · 1,000,004 steps");
+    await waitFor(() => expect(line().textContent).toBe("paused · 1,000,004 steps"));
     expect(line().className).toContain("text-[var(--text-secondary)]");
 
     const fault = "line 7: stopped: tried to read from address 0x0, which is not part of any program section";
@@ -732,7 +740,19 @@ describe("EmbeddablePlayground", () => {
     // were queued, and both seeds would then land: the input arrives twice.
     const hub: Hub = makeHub({ instructions: [] });
     let finish: (ok: boolean) => void = () => {};
-    hub.assemble = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+    hub.assemble = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = (ok) => {
+            hub.instructions = [{ address: 0x400000, hex: "0x00000000", text: "mov" }];
+            resolve(ok);
+          };
+        }),
+    );
+    hub.run = vi.fn(async () => {
+      hub.isRunning = true;
+      return null;
+    });
     useEmulatorMock.mockReturnValue(hub);
     const { container } = render(
       <EmbeddablePlayground chrome="embed" startSource="mov x0, #1" startStdin={"5\n"} />,
@@ -741,6 +761,7 @@ describe("EmbeddablePlayground", () => {
     (hub.pushStdin as ReturnType<typeof vi.fn>).mockClear();
     fireEvent.click(screen.getByLabelText("run"));
     fireEvent.click(screen.getByLabelText("run"));
+    await waitFor(() => expect(hub.assemble).toHaveBeenCalled());
     await act(async () => finish(true));
     await waitFor(() => expect(hub.run).toHaveBeenCalledTimes(1));
     expect(hub.assemble).toHaveBeenCalledTimes(1);
@@ -809,7 +830,7 @@ describe("EmbeddablePlayground", () => {
     expect((container.firstChild as HTMLElement).getAttribute("data-embed")).toBe("1");
   });
 
-  it("disables the full playground's step and back until a program is loaded, and keeps run live", () => {
+  it("disables the full playground's step and back until a program is loaded, and keeps run live", async () => {
     // The real Controls renders in full chrome; step and back must follow
     // programLoaded even when the step-back history says stepping back is
     // possible (an old canStepBack cannot outvote a missing program). Run
@@ -831,9 +852,11 @@ describe("EmbeddablePlayground", () => {
     unmount();
 
     useEmulatorMock.mockReturnValue(
-      makeHub({ programLoaded: true, canStepBack: true }),
+      makeHub({ programLoaded: true, stepCount: 1 }),
     );
     render(<EmbeddablePlayground chrome="full" />);
+    // Any step has a way back, once the page knows which one it stands at.
+    await waitFor(() => expect(screen.getByRole("button", { name: /^back$/ }).hasAttribute("disabled")).toBe(false));
     for (const name of [/^run$/, /^step$/, /^back$/, /^step over$/]) {
       expect(
         screen.getByRole("button", { name }).hasAttribute("disabled"),
@@ -1101,7 +1124,7 @@ describe("terminal context", () => {
     setWidth(800);
     const view = () => <EmbeddablePlayground chrome="full" startSource="ret" />;
     const { rerender } = render(view());
-    fireEvent.click(await screen.findByRole("tab", { name: "term" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }));
     await waitFor(() => expect(terminalProps.current).not.toBeNull());
 
     const context = terminalProps.current!.buildContext();
@@ -1204,156 +1227,22 @@ describe("the phone playground's status line", () => {
   });
 });
 
-describe("autoplay", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("assembles then steps on a timer, surviving the re-render after each step", async () => {
-    const assemble = vi.fn().mockResolvedValue(true);
-    const step = vi.fn();
-    // Like the real useEmulator, hand back a new object every render. A stable
-    // one would hide the freeze this guards: an autoplay effect keyed on `emu`
-    // clears its timer on the first re-render, and the walk stops after 0-1 steps.
-    useEmulatorMock.mockImplementation(() => ({ ...makeHub(), assemble, step }));
-    // A factory so every (re-)render gets a fresh element: React bails out on an
-    // identical element reference, so this forces the re-render and a new hub.
-    const view = () => (
-      <EmbeddablePlayground
-        chrome="embed"
-        autoplay
-        autoplaySteps={3}
-        startSource="mov x0, #1"
-      />
-    );
-    const { container, rerender } = render(view());
-    // The global matchMedia stub reports not-reduced, so the walk runs.
-    engage(container);
-    // Drive the walk's idle wait (jsdom has no requestIdleCallback, so it
-    // sits on the setTimeout fallback), then flush the awaited assemble so
-    // the step interval registers.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-      await Promise.resolve();
-    });
-    // Drive the per-step re-renders that hand useEmulator a new identity. The
-    // ref-based effect keeps the one timer alive across them, so each tick still
-    // lands; an `emu`-keyed effect would clear it on the first re-render.
-    rerender(view());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
-    rerender(view());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
-    rerender(view());
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(assemble).toHaveBeenCalledTimes(1);
-    expect(assemble).toHaveBeenCalledWith("mov x0, #1", []);
-    expect(step).toHaveBeenCalledTimes(3);
-  });
-
-  it("waits for an idle slot before the first assemble", async () => {
-    let runIdle: () => void = () => {};
-    let idleOptions: IdleRequestOptions | undefined;
-    const requestIdle = vi.fn(
-      (callback: IdleRequestCallback, options?: IdleRequestOptions) => {
-        runIdle = () => callback({ didTimeout: false, timeRemaining: () => 0 });
-        idleOptions = options;
-        return 11;
-      },
-    );
-    vi.stubGlobal("requestIdleCallback", requestIdle);
-    vi.stubGlobal("cancelIdleCallback", vi.fn());
-    const assemble = vi.fn().mockResolvedValue(true);
-    const step = vi.fn();
-    useEmulatorMock.mockImplementation(() => ({ ...makeHub(), assemble, step }));
-    const { container } = render(
-      <EmbeddablePlayground
-        chrome="embed"
-        autoplay
-        autoplaySteps={3}
-        startSource="mov x0, #1"
-      />,
-    );
-    engage(container);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    // The walk is parked in the idle queue: nothing has reached the machine,
-    // and the timeout is what keeps a busy thread from stranding it there.
-    expect(assemble).not.toHaveBeenCalled();
-    expect(requestIdle).toHaveBeenCalledTimes(1);
-    expect(idleOptions).toEqual({ timeout: 1200 });
-
-    await act(async () => {
-      runIdle();
-      await Promise.resolve();
-    });
-    expect(assemble).toHaveBeenCalledTimes(1);
-    expect(assemble).toHaveBeenCalledWith("mov x0, #1", []);
-  });
-
-  it("does nothing under prefers-reduced-motion: reduce", async () => {
-    const realMatchMedia = window.matchMedia;
-    window.matchMedia = ((query: string) => ({
-      matches: /prefers-reduced-motion:\s*reduce/.test(query),
-      media: query,
-      onchange: null,
-      addEventListener() {},
-      removeEventListener() {},
-      addListener() {},
-      removeListener() {},
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
-    try {
-      const hub: Hub = makeHub();
-      hub.assemble = vi.fn().mockResolvedValue(undefined);
-      useEmulatorMock.mockReturnValue(hub);
-      const { container } = render(
-        <EmbeddablePlayground
-          chrome="embed"
-          autoplay
-          autoplaySteps={3}
-          startSource="mov x0, #1"
-        />,
-      );
-      engage(container);
-      await act(async () => {
-        await Promise.resolve();
-        await vi.advanceTimersByTimeAsync(5000);
-      });
-      expect(hub.assemble).not.toHaveBeenCalled();
-      expect(hub.step).not.toHaveBeenCalled();
-    } finally {
-      window.matchMedia = realMatchMedia;
-    }
-  });
-});
-
-describe("the tools across the short window line", () => {
-  function setHeight(px: number): void {
-    Object.defineProperty(window, "innerHeight", { value: px, configurable: true, writable: true });
+describe("the tools across the desk's line", () => {
+  function setWidth(px: number): void {
+    Object.defineProperty(window, "innerWidth", { value: px, configurable: true, writable: true });
     window.dispatchEvent(new Event("resize"));
   }
-  afterEach(() => setHeight(768));
+  afterEach(() => setWidth(1024));
 
-  // A 1440x900 window zoomed to 150% is 960x600: past the short line, the
-  // header band hands its tools to the run row.
-  it("moves the same toolbar to the run row, with the focus still on it", async () => {
-    setHeight(900);
+  // A 1440px window zoomed past 167% is under the line, and a tablet's halves
+  // take the place of the sheet and its column.
+  it("moves the same toolbar to the other arrangement, with the focus still on it", async () => {
+    setWidth(1440);
     render(<EmbeddablePlayground chrome="full" startSource="main: ret" />);
     const share = await screen.findByRole("button", { name: "share program" });
     act(() => share.focus());
-    act(() => setHeight(600));
-    expect(screen.getByRole("button", { name: "open navigation" })).toBeTruthy();
+    act(() => setWidth(834));
+    expect(screen.queryByTestId("layout")).toBeNull();
     expect(screen.getByRole("button", { name: "share program" })).toBe(share);
     expect(document.activeElement).toBe(share);
   });

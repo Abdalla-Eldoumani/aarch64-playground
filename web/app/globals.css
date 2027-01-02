@@ -3,346 +3,682 @@
 @tailwind utilities;
 
 /* =============================================================================
-   Design tokens. Every colour, per theme, comes from lib/theme/tokens.ts: the
-   Tailwind config writes those blocks into the base layer above, so no colour
-   value is written in this file. Amber is the machine acting, cyan is you
-   acting. What follows is theme-independent.
+   Colours come from lib/theme/tokens.ts, through the Tailwind config, which
+   also names the faces and the sizes: no colour is written in this file.
 ============================================================================= */
-
-/* Viewport-safe insets and the panel font scale are the same in every theme. */
 :root {
   --safe-bottom:    env(safe-area-inset-bottom, 0px);
   --safe-top:       env(safe-area-inset-top, 0px);
   --safe-left:      env(safe-area-inset-left, 0px);
   --safe-right:     env(safe-area-inset-right, 0px);
   --font-scale:     1;
-}
 
-/* =============================================================================
-   TYPE. next/font sets --font-sans, --font-mono and --font-serif on <html>
-   (layout.tsx). They are not redeclared here, which would shadow next/font.
-============================================================================= */
-:root {
-  --type-display:  700 64px/1.03  var(--font-sans);   /* tracking -0.03em  */
-  --type-h1:       700 40px/1.10  var(--font-sans);   /* tracking -0.02em  */
-  --type-h1-serif: 600 40px/1.15  var(--font-serif);  /* reading surfaces  */
-  --type-h2:       600 26px/1.20  var(--font-sans);   /* tracking -0.01em  */
-  --type-h3:       600 19px/1.30  var(--font-sans);
-  --type-lead:     400 19px/1.60  var(--font-serif);  /* editorial lead only */
-  --type-body:     400 15px/1.75  var(--font-sans);
-  --type-small:    400 13px/1.50  var(--font-sans);
-  --type-code:     400 14px/1.50  var(--font-mono);   /* editor: 14/21px    */
-  --type-label:    500 12px/1.40  var(--font-mono);   /* .14em, uppercase   */
-  --type-kicker:   600 12px/1.40  var(--font-mono);   /* .18em, uppercase   */
-  --type-docrule:  400 12px/1.40  var(--font-mono);   /* .08em, uppercase   */
-}
+  /* The height of one line of a program, and so of the ruling under it. */
+  --row: 20px;
 
-/* =============================================================================
-   SPACE · RADII · ELEVATION · MOTION
-   Each .anim-* class takes its duration from these tokens.
-============================================================================= */
-:root {
-  --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
-  --space-6: 24px; --space-8: 32px; --space-12: 48px; --space-16: 64px;
+  /* The sizes a phone sets smaller. */
+  --size-wordmark: 18px;
+  --size-title:  34px;
+  --size-lesson: 36px;
+  --size-prose:  18px;
+  --rise-prose:  29px;
 
-  /* Corner doctrine: machine-facing chrome (toolbars, tabs, panels, rows,
-     chips) is square, and Tailwind's rounded scale resolves to these tokens so
-     the rule holds everywhere. Text inputs, primary buttons, cards and dialogs
-     keep a soft edge. */
-  --radius-control: 0px;
-  --radius-action:  4px;
+  --radius-control: 6px;
+  --radius-action:  7px;
   --radius-card:    8px;
   --radius-modal:   10px;
 
-  --ring: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--focus);
-
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-ui: 160ms;
-  --reg-flash-in: 120ms;
-  --reg-flash-out: 480ms;
-  --step-pop: 160ms;
-  --run-breathe: 2000ms;
-  --cursor-blink: 1000ms;
-  --error-shake: 200ms;
-  --modal-rise: 160ms;
-  --decode-latch: 120ms;
+  /* The marker sliding to its line, and a small sheet lifting under the pointer. */
+  --motion-band: 90ms;
+  --motion-tilt: 160ms;
+}
+@media (min-width: 768px) {
+  :root {
+    --size-wordmark: 20px;
+    --size-title:  46px;
+    --size-lesson: 50px;
+    --size-prose:  19px;
+    --rise-prose:  31px;
+  }
+}
 
-  /* The shared motion scale: things arrive on the ease-out and leave on the
-     quicker ease-in, and a leave takes the short step so it never holds up
-     the next action. Nothing runs longer than 300ms. */
-  --motion-short: 120ms;
-  --motion-base: 180ms;
-  --motion-long: 240ms;
-  --ease-arrive: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --ease-leave: cubic-bezier(0.4, 0, 1, 1);
-  --stagger-step: 16ms;
+/* Type of the look before this one, for the pages that still ask for it. */
+:root {
+  --type-h2:    400 30px/1.15 var(--font-book);
+  --type-h3:    600 19px/1.30 var(--font-controls);
+  --type-lead:  400 19px/1.50 var(--font-controls);
+  --type-body:  400 15px/1.50 var(--font-controls);
+  --type-small: 400 13.5px/20px var(--font-controls);
+  --type-label: 500 13.5px/20px var(--font-controls);
 }
 
 html {
   /* 16px base on iOS kills form-field auto-zoom when the keyboard opens. */
   font-size: 16px;
+  /* No face here has a slant and the book has one weight: asked for more, the
+     browser draws a crooked letter of its own. */
+  font-synthesis: none;
 }
 
-/* Text selection carries the interaction pole, translucent so marks under it show. */
 ::selection {
-  background: var(--selection);
-  color: var(--text-primary);
+  background: var(--sel);
+  color: var(--ink);
 }
 
-/* Preflight's fixed grey placeholder falls to 2.5:1 on the light themes. In
+/* Preflight's fixed grey placeholder falls to 2.5:1 on the light papers. In
    the base layer this comes after preflight, so it wins while a component's
    own placeholder: class still overrides it. */
 @layer base {
   input::placeholder,
   textarea::placeholder {
-    color: var(--text-tertiary);
+    color: var(--soft);
+  }
+  /* A word a sentence leans on. */
+  em {
+    font-style: normal;
+    font-weight: 600;
   }
 }
 
 body {
-  background: var(--bg-base);
-  color: var(--text-primary);
-  /* `--font-mono` is supplied by `next/font` in layout.tsx; the cascade
-     below keeps the page on JetBrains Mono if the variable is missing
-     (server-rendered HTML before CSS loads). */
-  font-family: var(--font-mono), "JetBrains Mono", "Fira Code", "Consolas", monospace;
+  background: var(--desk);
+  color: var(--ink);
 }
 
-/* Editorial-chrome typography. The serif lands on reading-surface titles and
-   empty-state heads; the sans owns labels, buttons, controls, and dropdowns
-   so the chrome reads quietly while the mono code stays loud. */
-.font-serif {
-  font-family: var(--font-serif), "Source Serif 4", "Iowan Old Style", Georgia, serif;
-  letter-spacing: -0.005em;
-}
-.font-sans {
-  font-family: var(--font-sans), "IBM Plex Sans", "Helvetica Neue", system-ui, sans-serif;
-}
-.font-mono {
-  font-family: var(--font-mono), "JetBrains Mono", "Fira Code", "Consolas", monospace;
+/* Paper's ruling: three rows on and three off, a line under every row, or the
+   lines crossed. A theme has one of the three, the others being clear or the
+   paper's own colour, so one rule draws them all at any --row. */
+.ruled {
+  background-color: var(--paper);
+  background-image:
+    repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--rule) calc(var(--row) - 1px) var(--row)),
+    repeating-linear-gradient(90deg, transparent 0 calc(var(--row) - 1px), var(--rule-across) calc(var(--row) - 1px) var(--row)),
+    repeating-linear-gradient(var(--bar) 0 calc(var(--row) * 3), var(--paper) calc(var(--row) * 3) calc(var(--row) * 6));
 }
 
 /* =============================================================================
-   BLUEPRINT PAPER
-   A faint grid for the reading pages, never the playground, where the debugger
-   stays flat. High-contrast turns it off through a transparent --grid-line.
+   THE PARTS
+   What each control looks like in each of its states, written here once;
+   components/ui puts these classes on the right elements, and a link that
+   looks like a button takes them itself. In the components layer, so a utility
+   on the element still wins. Focus is the outline at the end of this file.
 ============================================================================= */
-.paper {
-  background-color: var(--bg-base);
-  background-image:
-    linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 24px 24px;
+@layer components {
+  /* What is read or written lies on a sheet. `page` is the sheet a whole page is. */
+  .sheet {
+    border-radius: var(--radius-card);
+    background: var(--paper);
+    box-shadow: var(--lift);
+  }
+  .page {
+    margin: 0 8px;
+    padding: 20px 16px 30px;
+  }
+
+  /* What opens over the page. A dialog has the dark behind it, so no shadow. */
+  .menu,
+  .dialog {
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-modal);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .menu {
+    box-shadow: var(--lift);
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--shade);
+  }
+
+  /* A button on the desk. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 38px;
+    /* In a full row its words keep their room, and the words beside it wrap;
+       its own wrap only where the whole row is too narrow for them. */
+    flex-shrink: 0;
+    max-width: 100%;
+    text-align: center;
+    padding: 0 12px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-action);
+    background: var(--paper);
+    color: var(--ink);
+    font: 600 14.5px/20px var(--font-controls), system-ui, sans-serif;
+    box-shadow: var(--thick);
+  }
+  .btn:hover {
+    border-color: var(--ink);
+    background: var(--hover);
+  }
+  .btn:active {
+    transform: translateY(1px);
+    box-shadow: none;
+  }
+  /* The display above would win over the attribute. */
+  .btn[hidden] {
+    display: none;
+  }
+  /* The one thing to press here: the marker says so. */
+  .btn-main {
+    padding: 0 16px;
+    border-color: var(--hi-edge);
+    background: var(--hi);
+    color: var(--hi-ink);
+  }
+  .btn-main:hover {
+    border-color: var(--hi-edge);
+    background: var(--hi-hover);
+  }
+  .btn-large {
+    min-height: 48px;
+    /* The 6px is for two lines of words, on a narrow phone. */
+    padding: 6px 24px;
+    border-radius: var(--radius-card);
+    font-size: 17px;
+    box-shadow: var(--thick-large);
+  }
+  .btn-large:active {
+    transform: translateY(2px);
+  }
+  /* In a row of tools, and on paper, where nothing has a thickness. */
+  .btn-quiet,
+  .btn-paper,
+  .btn-filled {
+    min-height: 34px;
+    border-radius: var(--radius-control);
+    box-shadow: none;
+  }
+  .btn-quiet {
+    border-color: transparent;
+    background: none;
+    font-weight: 500;
+  }
+  .btn-quiet:hover {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  .btn-paper {
+    border-color: var(--line);
+  }
+  .btn-filled {
+    border-color: var(--btn);
+    background: var(--btn);
+    color: var(--btn-ink);
+  }
+  .btn-filled:hover {
+    border-color: var(--btn-hover);
+    background: var(--btn-hover);
+  }
+  /* Off is a shape, a dashed edge and no fill, and not only a colour. The edge
+     stays the faint one of a button that is on; the words carry the state. */
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    transform: none;
+    border: 1px dashed var(--edge);
+    background: none;
+    color: var(--soft);
+    box-shadow: none;
+    cursor: default;
+  }
+  /* A key's name inside a button. CSS writes it from data-keys: as text, even
+     aria-hidden, "assemble F6" would not match the name "assemble". */
+  .keys::after {
+    content: attr(data-keys);
+    color: var(--soft);
+    font: 500 12px/1 var(--font-controls), system-ui, sans-serif;
+  }
+  /* The soft ink does not read on a fill, nor on the desk under the pointer. */
+  .btn-main .keys::after,
+  .btn-filled .keys::after,
+  .btn-quiet:hover .keys::after {
+    color: inherit;
+  }
+
+  .field {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1.5px solid var(--soft);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 16px/20px var(--font-controls), system-ui, sans-serif;
+  }
+  .field-code {
+    font-family: var(--font-listing), ui-monospace, Consolas, monospace;
+  }
+  /* In a panel, beside a button of the same height. */
+  .field-low {
+    min-height: 34px;
+    padding: 0 9px;
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--pencil);
+  }
+  .field:disabled {
+    border: 1px dashed var(--edge);
+    color: var(--soft);
+  }
+
+  /* One of a few: the pressed button is filled. */
+  .segmented {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+  }
+  .segmented > button:first-child {
+    border-radius: 5px 0 0 5px;
+  }
+  .segmented > button:last-child {
+    border-radius: 0 5px 5px 0;
+  }
+  .segmented > button {
+    flex-shrink: 0;
+    min-height: 27px;
+    padding: 0 9px;
+    color: var(--soft);
+    font: 500 13px/1.2 var(--font-controls), system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  .segmented > button + button {
+    border-left: 1px solid var(--line);
+  }
+  .segmented > button:hover {
+    background: var(--hover);
+  }
+  .segmented > button[aria-pressed="true"] {
+    background: var(--btn);
+    color: var(--btn-ink);
+  }
+  /* Off is the dashed edge, as on any button. */
+  .segmented:has(> button:disabled) {
+    border: 1px dashed var(--edge);
+  }
+  .segmented > button:disabled {
+    background: none;
+    color: var(--soft);
+  }
+  .segmented > button[aria-pressed="true"]:disabled {
+    background: var(--hover);
+    color: var(--ink);
+  }
+  .segmented-large > button {
+    min-height: 36px;
+    padding: 0 13px;
+    font-size: 14px;
+  }
+
+  .tab {
+    flex-shrink: 0;
+    min-height: 32px;
+    padding: 0 10px;
+    border-radius: 4px;
+    color: var(--soft);
+    font: 500 14px/20px var(--font-controls), system-ui, sans-serif;
+  }
+  .tab:hover {
+    background: var(--hover);
+  }
+  .tab[aria-selected="true"],
+  .tab[aria-pressed="true"] {
+    background: var(--hover);
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  /* The playground's two rows, its tools and its run buttons. The machine's
+     column and what stands beside a row take from the window, so a row asks its
+     own room how much it can show, and gives up one thing at a time: a key, the
+     air round the words, the pictures. Each bound is the width the row needs
+     just above it, and a few pixels: "Pause" is longer than "Run", and may
+     reach into the gap after the row. */
+  .row-room {
+    flex: 1 1 0;
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .tool-row,
+  .run-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .tool-row {
+    gap: 2px;
+  }
+  .tool-row .btn {
+    min-height: 34px;
+    padding: 0 10px;
+    box-shadow: none;
+  }
+  /* One width, so that the row stands still when another example is open. */
+  .tool-pick .btn {
+    width: 172px;
+  }
+  .run-row {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .run-row .btn {
+    flex: none;
+  }
+  @media (max-width: 1620px) {
+    .run-row .btn:nth-child(n + 5) .keys {
+      display: none;
+    }
+  }
+  @media (max-width: 1500px) {
+    .run-row .btn:nth-child(4) .keys {
+      display: none;
+    }
+  }
+  @media (max-width: 1180px) {
+    .tool-row .keys,
+    .run-row .keys {
+      display: none;
+    }
+  }
+  @container (width < 1184px) {
+    .run-row .btn:nth-child(8) .keys {
+      display: none;
+    }
+  }
+  @container (width < 1134px) {
+    .run-row .btn:nth-child(7) .keys {
+      display: none;
+    }
+  }
+  @container (width < 1089px) {
+    .run-row .btn:nth-child(6) .keys {
+      display: none;
+    }
+  }
+  @container (width < 1009px) {
+    .run-row .btn:nth-child(5) .keys {
+      display: none;
+    }
+  }
+  @container (width < 1003px) {
+    .tool-row .btn {
+      padding: 0 9px;
+    }
+  }
+  @container (width < 985px) {
+    .tool-row .keys {
+      display: none;
+    }
+  }
+  @container (width < 958px) {
+    .run-row .btn:nth-child(4) .keys {
+      display: none;
+    }
+  }
+  @container (width < 946px) {
+    .tool-pick > span {
+      display: none;
+    }
+  }
+  /* With the keys in three of the buttons, and with none. */
+  @media (min-width: 1181px) {
+    @container (width < 899px) {
+      .run-row {
+        gap: 4px;
+      }
+      .run-row .btn {
+        gap: 6px;
+        padding: 0 9px;
+      }
+      .run-row .btn-main {
+        padding: 0 12px;
+      }
+    }
+  }
+  @container (width < 829px) {
+    .run-row {
+      gap: 4px;
+    }
+    .run-row .btn {
+      gap: 6px;
+      padding: 0 9px;
+    }
+    .run-row .btn-main {
+      padding: 0 12px;
+    }
+  }
+  @container (width < 870px) {
+    .tool-row .btn {
+      padding: 0 6px;
+    }
+    .tool-pick .btn {
+      width: 140px;
+    }
+  }
+  @container (width < 815px) {
+    .run-row .keys {
+      display: none;
+    }
+  }
+  @container (width < 750px) {
+    .run-row {
+      gap: 3px;
+    }
+    .run-row .btn {
+      gap: 5px;
+      padding: 0 5px;
+    }
+    .run-row .btn-main {
+      padding: 0 8px;
+    }
+  }
+  @container (width < 668px) {
+    .run-row .btn svg {
+      display: none;
+    }
+    .run-row .btn {
+      padding: 0 9px;
+    }
+  }
+  @container (width < 590px) {
+    .run-row .btn {
+      padding: 0 6px;
+    }
+  }
+  @container (width < 536px) {
+    .run-row .btn {
+      padding: 0 4px;
+      font-size: 13.5px;
+    }
+  }
+  /* A tablet, beside the choice of where a program runs. */
+  @container (width < 460px) {
+    .run-row {
+      flex-wrap: wrap;
+    }
+  }
+  /* The same choice, in the narrowest window with the machine's column beside it. */
+  @media (1181px <= width < 1220px) {
+    .run-in .segmented > button {
+      padding: 0 8px;
+    }
+    .run-in + label > input {
+      width: 60px;
+    }
+  }
+
+  /* What a tab under the program shows. It asks its own room how wide it is,
+     since it also stands beside the program, and on a phone. */
+  .tab-body {
+    /* Words that are only said are placed in here, and not on a taller page. */
+    position: relative;
+    container-type: inline-size;
+    padding: 8px 14px 12px;
+    font: 400 14px/23px var(--font-controls), system-ui, sans-serif;
+  }
+  @media (min-width: 1181px) {
+    .tab-body {
+      padding-inline: 22px;
+    }
+  }
+  /* The line between the two goes down to the foot of the tab. */
+  .tab-body:has(> .tab-two) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  .tab-two {
+    display: flex;
+    flex: 1;
+    gap: 28px;
+  }
+  .tab-two > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+  .tab-aside {
+    flex: none;
+    width: 300px;
+    padding-left: 20px;
+    border-left: 1px solid var(--line);
+  }
+  @container (width < 700px) {
+    .tab-two {
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tab-two > :first-child {
+      flex: none;
+    }
+    .tab-aside {
+      width: auto;
+      padding: 8px 0 0;
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
+  }
+
+  /* What a tab's zoom makes larger. */
+  .tab-zoom {
+    font-size: calc(13.5px * var(--font-scale, 1));
+    line-height: 1.555;
+  }
+
+  /* A link in a sentence. */
+  .link {
+    border-radius: 2px;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--soft);
+    text-underline-offset: 4px;
+  }
+  .link:hover {
+    text-decoration-color: var(--ink);
+    text-decoration-thickness: 1.5px;
+  }
+
+  /* An aside in the text. It opens with its own first word in bold. */
+  .note {
+    padding: 10px 16px;
+    border-radius: var(--radius-control);
+    background: var(--ground);
+    --ground: var(--hover);
+    font: 400 17px/27px var(--font-controls), system-ui, sans-serif;
+  }
+  .note > b:first-child {
+    margin-right: 8px;
+  }
+  /* A lesson's aside comes as paragraphs: the first runs on from that word. */
+  .note > b:first-child + div,
+  .note > b:first-child + p,
+  .note > b:first-child + div > p:first-child {
+    display: inline;
+  }
+
+  @media (min-width: 768px) {
+    .page {
+      margin: 0 14px;
+      padding: 30px 38px 44px;
+    }
+  }
 }
 
-/* Motion. Each animation is opt-in via a class so existing layout is
-   untouched, and every class runs only under no-preference (the block
-   below), so a reader who asks for less motion sees a static page. */
-@keyframes step-pop {
-  0%   { transform: scale(1); }
-  35%  { transform: scale(1.15); }
-  100% { transform: scale(1); }
+/* 44px is the least a fingertip hits reliably. Out of the layer and doubled,
+   so the smaller height a part takes under a mouse never reaches a finger. */
+@media (pointer: coarse) {
+  .btn.btn,
+  .field.field,
+  .segmented.segmented > button,
+  .tab.tab {
+    min-height: 44px;
+  }
+  .btn.btn,
+  .segmented.segmented > button,
+  .tab.tab {
+    min-width: 44px;
+  }
 }
 
-/* The four machine animations draw on a ::before layer and animate only
-   transform and opacity: box-shadow and border-color keyframes repaint, and 31
-   register rows flashing on every step put that work on the main thread. The
-   layer rests at scaleX(0), so where no animation runs nothing is drawn and the
-   row's static bar is the only cue. */
-.anim-reg-flash,
-.anim-boot-flash,
-.anim-run-breathe,
-.anim-decode-latch {
-  position: relative;
+@layer base {
+  input[type="checkbox"],
+  input[type="radio"] {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    accent-color: var(--btn);
+  }
+  @media (pointer: coarse) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      width: 20px;
+      height: 20px;
+    }
+  }
 }
 
-.anim-reg-flash::before,
-.anim-boot-flash::before,
-.anim-run-breathe::before {
+/* A program's comments are written by hand. Monaco knows no face for a token,
+   only italic, which no other token uses. Both faces share one width. */
+.monaco-editor .mtki {
+  font-family: var(--font-pen), ui-monospace, Consolas, monospace;
+  font-style: normal;
+}
+
+/* The marker under the page you are on. */
+.here {
+  isolation: isolate;
+}
+.here::after {
   content: "";
   position: absolute;
-  inset-block: 0;
-  left: 0;
-  width: 6px;
-  background: var(--amber);
-  transform-origin: left center;
-  transform: scaleX(0);
-  pointer-events: none;
+  inset: auto 9px 9px;
+  z-index: -1;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--hi);
+  transform: skewX(-14deg);
 }
 
-/* 0.3333 is 2px / 6px: the strike lands exactly on the static 2px bar the
-   changed row already carries, so the pair reads as one motion rather than as
-   a 6px bar retracting past a separate 2px one. */
-@keyframes reg-strike {
-  from { transform: scaleX(1); }
-  to   { transform: scaleX(0.3333); }
+.sheet-sample {
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 3px;
+  outline: 1px solid color-mix(in srgb, var(--ink) 34%, var(--paper));
 }
-/* The landing boot flash reuses the strike but releases the bar at the
-   end: the bar lands, holds, then fades, row by row. The release is opacity. */
-@keyframes boot-strike {
-  0%   { transform: scaleX(1);      opacity: 1; }
-  70%  { transform: scaleX(0.3333); opacity: 1; }
-  100% { transform: scaleX(0.3333); opacity: 0; }
-}
-
-/* Program-counter breathing while the program runs: a subtle amber edge-bar that
-   pulses on the current instruction row so "the machine is acting" reads at a
-   glance. Amber-driven so it follows the theme (never a hardcoded color).
-   Under prefers-reduced-motion the row is static and the amber current-row
-   highlight is the only cue. 0.5 is 3px / 6px. */
-@keyframes run-breathe-pulse {
-  0%, 100% { transform: scaleX(0.5); opacity: 0.4; }
-  50%      { transform: scaleX(0.5); opacity: 1; }
-}
-
-/* Block-cursor blink: the brand block cursor (amber = the machine acting) pulses
-   on the first-run hero. A near-instant jump at the midpoint gives a hard on/off
-   blink. Under prefers-reduced-motion the cursor holds solid. */
-@keyframes cursor-blink {
-  0%, 50%      { opacity: 1; }
-  50.01%, 100% { opacity: 0; }
-}
-
-/* Modal entrance: a small fade and ~8px rise over the --modal-rise token so a
-   dialog (command palette, share, shortcuts) settles in rather than snapping.
-   Under prefers-reduced-motion the modal appears instantly. */
-@keyframes modal-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* Panel entrance: a quieter cousin of modal-rise for in-page section swaps
-   (the reference tabs). 4px, one UI beat, and no opacity start from zero,
-   so the content is readable mid-animation. Static under
-   prefers-reduced-motion. */
-@keyframes panel-in {
-  from { opacity: 0.4; transform: translateY(4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* Error shake: a decaying ~200ms horizontal shake on the assemble-error line.
-   One shot per new error; under prefers-reduced-motion the class animates
-   nothing and the danger-colored alert text alone carries the state. */
-@keyframes error-shake {
-  0%, 100% { transform: translateX(0); }
-  20%      { transform: translateX(-3px); }
-  45%      { transform: translateX(3px); }
-  70%      { transform: translateX(-2px); }
-  85%      { transform: translateX(1px); }
-}
-
-/* Decode-strip re-latch: the field boxes flash amber on each step. The amber
-   is an overlay ring that fades, because animating border-color repaints.
-   inset: 0 keeps the ring inside the border box; a negative inset would add a
-   pixel of scrollable overflow to the field row. */
-.anim-decode-latch::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--amber);
-  opacity: 0;
-  pointer-events: none;
-}
-
-@keyframes decode-latch-fade {
-  from { opacity: 1; }
-  to   { opacity: 0; }
-}
-
-/* Every .anim-* class below is applied only here, so each one is static under
-   prefers-reduced-motion. */
+/* A small sheet in the theme picker lifts under the pointer. */
 @media (prefers-reduced-motion: no-preference) {
-  .anim-step-pop {
-    animation: step-pop var(--step-pop) var(--ease) 1;
+  .sheet-sample {
+    transition: transform var(--motion-tilt) ease-out;
   }
-  .anim-cursor-blink {
-    /* It blinks for as long as the page is open, with no control to stop
-       it, so a reader who asks for less motion gets a solid caret. */
-    animation: cursor-blink var(--cursor-blink) infinite;
-  }
-  .anim-reg-flash::before {
-    /* ~120ms in (peak at 20% of the 600ms total) then ~480ms out, timed from
-       the register-flash motion tokens. */
-    animation: reg-strike calc(var(--reg-flash-in) + var(--reg-flash-out)) var(--ease) 1;
-  }
-  .boot-flash-armed .anim-boot-flash::before {
-    /* Staggered by --boot-delay so the landing rows light top to bottom. The
-       armed class arrives after mount, so the stagger starts after hydration,
-       not on first paint; `backwards` holds the first frame through the delay. */
-    animation: boot-strike calc(var(--reg-flash-in) + var(--reg-flash-out)) var(--ease) 1;
-    animation-delay: var(--boot-delay, 0ms);
-    animation-fill-mode: backwards;
-  }
-  .anim-panel-in {
-    animation: panel-in var(--dur-ui) var(--ease) 1;
-  }
-  .anim-error-shake {
-    animation: error-shake var(--error-shake) var(--ease) 1;
-  }
-  .anim-run-breathe::before {
-    /* ~2s amber pulse on the running program-counter row, looping until the run
-       stops. Outside this block (reduced motion) the layer stays at scaleX(0)
-       and nothing is drawn. */
-    animation: run-breathe-pulse var(--run-breathe) var(--ease) infinite;
-  }
-  .anim-modal-rise {
-    /* modal fade + ~8px rise over the --modal-rise token. Outside this block
-       (reduced motion) the class has no animation, so the modal is static. */
-    animation: modal-rise var(--modal-rise) var(--ease) 1;
-  }
-  .anim-decode-latch::before {
-    /* Field boxes settle from amber to the hairline over --decode-latch.
-       Outside this block (reduced motion) the ring stays at opacity 0 and the
-       fields swap instantly. */
-    animation: decode-latch-fade var(--decode-latch) var(--ease) 1;
-  }
-}
-
-/* The site bar's theme row (ThemeControl). Closed it is invisible; open it
-   grows out of its button, which sits at its right edge. The transitions live
-   in the block below, so under reduced motion it opens and closes in place. */
-.theme-strip {
-  transform-origin: right center;
-}
-.theme-strip[data-open="false"] {
-  opacity: 0;
-  visibility: hidden;
-  transform: translateX(8px) scale(0.96);
-}
-.theme-strip[data-open="false"] .theme-swatch {
-  opacity: 0;
-  transform: translateX(6px);
-}
-@media (prefers-reduced-motion: no-preference) {
-  /* Leaving: one short fade, no stagger, and visibility drops once it ends. */
-  .theme-strip {
-    transition:
-      opacity var(--motion-short) var(--ease-leave),
-      transform var(--motion-short) var(--ease-leave),
-      visibility 0s linear var(--motion-short);
-  }
-  .theme-strip[data-open="true"] {
-    transition:
-      opacity var(--motion-base) var(--ease-arrive),
-      transform var(--motion-base) var(--ease-arrive),
-      visibility 0s;
-  }
-  .theme-strip .theme-swatch {
-    transition:
-      opacity var(--motion-short) var(--ease-leave),
-      transform var(--motion-short) var(--ease-leave),
-      background-color var(--dur-ui) var(--ease);
-  }
-  /* Arriving swatches follow the row out, one stagger step apart (--i is the
-     distance from the button). The colour fade is the hover. */
-  .theme-strip[data-open="true"] .theme-swatch {
-    transition:
-      opacity var(--motion-short) var(--ease-arrive) calc(var(--i, 0) * var(--stagger-step)),
-      transform var(--motion-short) var(--ease-arrive) calc(var(--i, 0) * var(--stagger-step)),
-      background-color var(--dur-ui) var(--ease);
-  }
-  .theme-marker {
-    transition: transform var(--motion-base) var(--ease-arrive);
+  [role="radio"]:hover > .sheet-sample {
+    transform: rotate(-1.6deg) translateY(-3px);
   }
 }
 
@@ -373,40 +709,32 @@ body {
 }
 .skip-link:focus {
   position: fixed;
-  top: var(--space-2);
-  left: var(--space-2);
+  top: 8px;
+  left: 8px;
   z-index: 100;
   display: inline-flex;
   align-items: center;
   width: auto;
   height: auto;
   min-height: 44px;
-  padding: 0 var(--space-4);
+  padding: 0 16px;
   margin: 0;
   overflow: visible;
   clip: auto;
   border-radius: var(--radius-control);
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  font-family: var(--font-mono), "JetBrains Mono", "Fira Code", "Consolas", monospace;
-  font-size: 12px;
-  letter-spacing: 0.08em;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 600;
   text-decoration: none;
-  box-shadow: var(--ring);
 }
 
 /* The toggle of a folded section (a lesson's answers, the tag filter): a
-   44px row with the ring on keyboard focus. Here rather than as utilities
-   because each copy of the class string ships in a page's script. The
-   transparent outline still shows in forced-colors mode. */
+   44px row. Here rather than as utilities because each copy of the class
+   string ships in a page's script. */
 .fold-summary {
   cursor: pointer;
+  font-weight: 600;
   line-height: 44px;
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-}
-.fold-summary:focus-visible {
-  box-shadow: var(--ring);
 }
 
 /* Panel content inherits `--font-scale`; opt-in classes use it. */
@@ -423,11 +751,10 @@ body:has(> .playground-shell) {
 
 /* =============================================================================
    PHONES AND TOUCH SCREENS
-   Under 768px wide the phone bar carries the site links; in a window 760px
-   tall or less (SHORT_SCREEN_MAX_HEIGHT, which takes in a phone on its side)
-   the phone bar or the short band does. Either way the site nav steps aside.
+   A phone, upright or on its side (phoneShape), has a bar of its own that
+   carries the site links, and the site nav steps aside.
 ============================================================================= */
-@media (max-width: 767.98px), (max-height: 760px) {
+@media (max-width: 767.98px), (max-height: 499.98px) {
   .playground-site-nav {
     display: none;
   }
@@ -473,6 +800,826 @@ body:has(> .playground-shell) {
 }
 
 /* =============================================================================
+   THE LISTING
+   A program with its run drawn beside it (components/playground/Sheet.tsx). The
+   host sets its width, so the queries follow the listing and not the window:
+   under 560px the code has all of it, and there is no drawing.
+============================================================================= */
+.listing {
+  container: listing / inline-size;
+  /* Safari holds the page by a row in here too, and moved it as the code scrolled. */
+  overflow-anchor: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+/* `--digits` is how many the last line's number has: from the third on the
+   numbers move to the edge, and then their column grows, so that none of them
+   reaches the wedge or the hole. */
+.listing-in {
+  --gutter: calc(60px + max(0, var(--digits, 2) - 3) * 9px);
+  --left: var(--gutter);
+  --drawn: 0px;
+  --code: calc(100cqw - var(--left));
+  --letters: 14px;
+  --number: 12.5px;
+  --beside: clamp(6px, 24px - var(--digits, 2) * 6px, 12px);
+  --hole: color-mix(in srgb, var(--ink) 30%, var(--desk));
+  --hole-top: color-mix(in srgb, var(--ink) 50%, var(--desk));
+  --hole-lit: color-mix(in srgb, var(--hi-ink) 55%, transparent);
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--paper);
+}
+@media (pointer: coarse), (max-width: 479.98px) {
+  @container listing (max-width: 559.98px) {
+    .listing-in {
+      --gutter: calc(44px + max(0, var(--digits, 2) - 2) * 8px);
+      --letters: 12.8px;
+      /* The number stands where the wedge would. */
+      --wedge: none;
+      --number: 12px;
+      --beside: 7px;
+    }
+  }
+}
+/* The drawing has what the code leaves, 10px short of the edge, and never less
+   than the longest value beside its step. In whole pixels: the server's picture
+   goes by the width as it is, and a canvas by a rounded one. What is over is the
+   code's. */
+.listing-in {
+  --room: max(222px, 100cqw - var(--left) - 10px - clamp(50cqw, 100cqw - var(--left) - 300px, 690px));
+}
+/* The playground's sheet goes by the window: half of a wide one would be more
+   than a line of a program needs. Beside the codes the drawing gives way first. */
+@media (min-width: 861px) {
+  .playground-shell .listing-in {
+    --column: clamp(400px, 78vw - 433px, 690px);
+    --room: max(222px, 100cqw - var(--left) - 10px - var(--column));
+  }
+  .playground-shell .listing-in[data-codes] {
+    --column: clamp(330px, 68vw - 420px, 620px);
+    --room: max(136px, 100cqw - var(--left) - 10px - var(--column));
+  }
+}
+@supports (width: round(down, 1px, 1px)) {
+  .listing-in {
+    --whole: round(down, var(--room), 1px);
+  }
+}
+@container listing (min-width: 560px) {
+  .listing-in[data-codes] {
+    --left: calc(var(--gutter) + 150px);
+  }
+  .listing-in:not([data-codes]) {
+    --drawn: var(--whole, var(--room));
+    --code: calc(100cqw - var(--left) - 10px - var(--drawn));
+  }
+}
+@container listing (min-width: 680px) {
+  .listing-in[data-codes] {
+    --drawn: var(--whole, var(--room));
+    --code: calc(100cqw - var(--left) - 10px - var(--drawn));
+  }
+}
+/* A program whose run is not drawn has the whole sheet for its code. */
+.listing-in[data-bare] {
+  --drawn: 0px;
+  --code: calc(100cqw - var(--left));
+}
+
+/* The top line: files, the machine code's switch, the timeline. Files that do not
+   fit beside the other two have lines of their own over them. */
+.listing-line {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  min-height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.listing-files {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-bottom: -1px;
+  padding-left: 60px;
+  overflow-x: clip;
+}
+.listing-tools {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+  height: 43px;
+  margin-left: auto;
+  padding-right: 10px;
+}
+.listing-name {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 4px;
+  font: 600 14px/1 var(--font-listing), ui-monospace, Consolas, monospace;
+}
+.listing-tabs,
+.listing-tabs form {
+  display: flex;
+}
+.listing-tabs {
+  position: relative;
+  flex-wrap: wrap;
+  isolation: isolate;
+}
+/* The line that a row of tabs stands on, from each of them on to the sheet's edge
+   and under the open one. The last row's is the border. */
+.listing-tabs > .listing-file {
+  position: relative;
+}
+.listing-tabs > .listing-file::after {
+  position: absolute;
+  z-index: -1;
+  bottom: -1px;
+  left: -60px;
+  width: 200vw;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+.listing-file {
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  color: var(--soft);
+  font: 600 14px/1 var(--font-listing), ui-monospace, Consolas, monospace;
+}
+.listing-file:hover {
+  color: var(--ink);
+}
+.listing-file[aria-current],
+.listing-file:has([aria-current]) {
+  border-color: var(--line) var(--line) var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+}
+.listing-remove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -9px 0 3px;
+  border-radius: 4px;
+}
+.listing-remove:hover {
+  background: var(--hover);
+}
+.listing-remove svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+}
+/* The strip would cut an outline that stands outside its controls. */
+.listing-tabs :is(button, input) {
+  outline-offset: -2px;
+}
+.listing-tabs input {
+  align-self: center;
+  width: 130px;
+  min-height: 28px;
+  margin-left: 6px;
+  font-size: 14px;
+}
+/* The box for a new file's name is there for the keyboard, and opens once it
+   has the focus: a press on the plus gives it that. */
+.listing-tabs input:placeholder-shown:not(:focus) {
+  width: 1px;
+  margin-left: 0;
+  padding: 0;
+  clip-path: inset(50%);
+}
+.listing-tabs form > button {
+  min-width: 34px;
+  color: var(--soft);
+  font: 600 17px/34px var(--font-listing), ui-monospace, Consolas, monospace;
+}
+.listing-tabs form > button:hover {
+  color: var(--ink);
+}
+/* A fingertip has the line's whole height, and the tabs keep their own. */
+@media (pointer: coarse) {
+  .listing-files {
+    padding-top: 10px;
+  }
+  .listing-tabs {
+    row-gap: 10px;
+  }
+  .listing-tabs button {
+    position: relative;
+  }
+  .listing-file > button:first-child {
+    align-self: stretch;
+  }
+  .listing-tabs button::before {
+    position: absolute;
+    inset: -10px 0 0;
+    content: "";
+  }
+  .listing-tabs .listing-remove::before {
+    inset: -15px -10px -5px;
+  }
+  .listing-tabs form > button {
+    min-width: 44px;
+  }
+  /* As high as the line, in the room over a tab, so that the row stays a tab's. */
+  .listing-tabs input {
+    align-self: flex-end;
+    margin-top: -10px;
+    font-size: 16px;
+  }
+}
+.listing-switch {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 146px;
+  height: 28px;
+  margin: 0 30px 4px 0;
+  padding: 0 9px 0 8px;
+  color: var(--soft);
+  font: 500 13.5px/1 var(--font-controls), system-ui, sans-serif;
+}
+.listing-switch::before {
+  width: 28px;
+  height: 16px;
+  border: 1.5px solid var(--soft);
+  border-radius: 9px;
+  content: "";
+}
+.listing-switch::after {
+  position: absolute;
+  left: 12px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--soft);
+  content: "";
+}
+.listing-switch[aria-checked="true"] {
+  color: var(--ink);
+}
+.listing-switch[aria-checked="true"]::before {
+  border-color: var(--ink);
+  background: var(--hi);
+}
+.listing-switch[aria-checked="true"]::after {
+  left: 23px;
+  background: var(--hi-ink);
+}
+.listing-timeline {
+  position: relative;
+  align-self: stretch;
+  width: var(--drawn);
+}
+.listing-strip {
+  position: absolute;
+  inset: auto auto 0 0;
+  width: 100%;
+  width: round(down, 100%, 1px);
+  height: 24px;
+}
+.listing-range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: none;
+  appearance: none;
+  pointer-events: none;
+}
+.listing-range::-webkit-slider-thumb {
+  width: 1px;
+  appearance: none;
+}
+.listing-range::-moz-range-thumb {
+  width: 0;
+  border: 0;
+  background: none;
+}
+.listing-tag,
+.run-timeline > .tag > span {
+  position: absolute;
+  top: 1px;
+  height: 19px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--hi-edge);
+  border-radius: 3px;
+  background: var(--hi);
+  color: var(--hi-ink);
+  font: 600 12.5px/18px var(--font-controls), system-ui, sans-serif;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+/* The server's tag is placed by the box round it (svg.ts). */
+.run-timeline > .tag > span {
+  position: static;
+  transform: none;
+}
+.listing-grip {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  touch-action: none;
+}
+/* With no room for the drawing there is none for a switch either, and the
+   timeline has what the files leave of the line. */
+@container listing (max-width: 559.98px) {
+  .listing-files {
+    padding-left: 8px;
+  }
+  .listing-switch,
+  .listing-codes {
+    display: none;
+  }
+  /* All that is over, where the files are on the same line. */
+  .listing-tools {
+    flex: 1000 0 38%;
+  }
+  .listing-timeline {
+    flex: 1;
+  }
+}
+/* On a phone the files are one strip that scrolls, with the open one in sight
+   (MultiFileTabs.tsx), and it fades where it is cut. */
+@media (pointer: coarse), (max-width: 479.98px) {
+  @container listing (max-width: 559.98px) {
+    .listing-line {
+      flex-wrap: nowrap;
+    }
+    .listing-tabs {
+      --fade-left: 0px;
+      --fade-right: 0px;
+      flex-wrap: nowrap;
+      overflow: auto hidden;
+      scrollbar-width: none;
+    }
+    /* The room over a tab is inside what scrolls, which cuts what stands out of it. */
+    @media (pointer: coarse) {
+      .listing-files {
+        padding-top: 0;
+      }
+      .listing-tabs {
+        padding-top: 10px;
+      }
+    }
+    .listing-tabs > * {
+      flex: none;
+    }
+    .listing-tabs > .listing-file::after {
+      display: none;
+    }
+    .listing-tabs[data-cut~="left"] {
+      --fade-left: 24px;
+    }
+    .listing-tabs[data-cut~="right"] {
+      --fade-right: 24px;
+    }
+    .listing-tabs[data-cut] {
+      mask: linear-gradient(90deg, transparent, black var(--fade-left), black calc(100% - var(--fade-right)), transparent);
+    }
+  }
+}
+/* The machine code in the drawing's place: the timeline keeps what the files and
+   the switch leave. */
+@container listing (min-width: 560px) and (max-width: 679.98px) {
+  [data-codes] .listing-tools {
+    flex: 1000 0 320px;
+  }
+  [data-codes] .listing-timeline {
+    flex: 1;
+  }
+}
+
+/* The paper. Monaco scrolls itself, and the layers behind it and over it are
+   moved by as much in the same turn. A plain text has them in its scroller. */
+.listing-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding-left: var(--left);
+  overflow: hidden;
+}
+.listing-ruling,
+.listing-text,
+.listing-scroll {
+  position: absolute;
+  inset: 0;
+}
+/* The outline of what is in sight of a control, over what scrolls. */
+.listing-body:has(.listing-page > :focus-visible)::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  width: var(--gutter);
+  outline-offset: -2px;
+  pointer-events: none;
+  content: "";
+}
+.listing-body:has(.listing-code:focus-visible)::after {
+  left: var(--left);
+  width: var(--code);
+  max-width: calc(100% - var(--left));
+}
+/* What is pulled in the text is pulled under the drawing too. */
+.listing-text:active ~ .listing-drawing {
+  pointer-events: none;
+}
+/* Unseen and not hidden, so that it can take the focus as it is shown. */
+.listing-text[data-waits] {
+  clip-path: inset(50%);
+}
+.listing-scroll {
+  overflow: hidden auto;
+  overscroll-behavior-y: auto;
+}
+/* Opened further down by the server, before there is a script to scroll it
+   (PlainListing.tsx). */
+@media (scripting: enabled) {
+  .listing-scroll[data-foot]:not(:has(:focus-visible)) {
+    overflow: hidden;
+  }
+  .listing-scroll[data-foot] > .listing-page {
+    top: min(0px, 100% - var(--foot));
+  }
+}
+.listing-page {
+  position: relative;
+  flex: none;
+  min-height: 100%;
+  /* The run of a longer text than this one reaches below it. */
+  overflow: clip;
+}
+.listing-gutter {
+  position: absolute;
+  inset: 0 auto 0 0;
+  /* A button puts its words halfway down it. */
+  display: flex;
+  flex-direction: column;
+  width: var(--gutter);
+  color: var(--print);
+  font: 400 var(--number)/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
+  text-align: right;
+  touch-action: manipulation;
+}
+.listing-gutter > span {
+  position: relative;
+  flex: none;
+  height: var(--row);
+  padding-right: var(--beside);
+}
+.listing-gutter > span::before {
+  position: absolute;
+  top: 5.5px;
+  left: 6px;
+  width: 9px;
+  height: 9px;
+  border: 1px solid;
+  border-color: var(--hole-top) var(--hole) var(--hole);
+  border-radius: 50%;
+  background: var(--desk);
+  content: "";
+}
+/* The holes alone answer the mouse where a number selects its line. */
+.listing-gutter[data-holes] {
+  cursor: default;
+}
+.listing-gutter[data-holes] > span {
+  pointer-events: none;
+}
+.listing-gutter[data-holes] > span::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 20px;
+  cursor: pointer;
+  pointer-events: auto;
+  content: "";
+}
+@media (hover: hover) {
+  .listing-gutter > span:hover::before {
+    outline: 2.5px solid var(--pencil);
+  }
+}
+.listing-gutter > [data-wrong] {
+  color: var(--pencil);
+  font-weight: 700;
+}
+.listing-gutter > [data-lit] {
+  color: var(--hi-ink);
+  font-weight: 700;
+}
+.listing-gutter > [data-lit]::before {
+  border-color: var(--hole-lit);
+  background: none;
+}
+/* Filled, with the paper's width round it and a ring round that. */
+.listing-gutter > [data-set]::before {
+  top: 3.5px;
+  left: 4px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid var(--paper);
+  background: var(--pencil);
+  background-clip: padding-box;
+  outline: 1.5px solid var(--pencil);
+}
+.listing-code {
+  position: absolute;
+  inset: 0 auto 0 var(--left);
+  width: var(--code);
+  /* Short of a scrollbar that takes room of its own. */
+  max-width: calc(100% - var(--left));
+  overflow: auto hidden;
+  /* The caret comes out from under a value. */
+  scroll-padding-right: var(--beneath-caret);
+  scrollbar-width: none;
+}
+@container listing (min-width: 560px) {
+  .listing-code:not(:focus-within) {
+    mask: linear-gradient(90deg, black calc(100% - 30px), transparent);
+  }
+}
+.listing-source {
+  --high: var(--row);
+  position: relative;
+  width: var(--columns);
+  min-width: 100%;
+  height: 100%;
+  font: 400 var(--letters) / var(--high) var(--font-listing), ui-monospace, Consolas, monospace;
+  font-variant-ligatures: none;
+  tab-size: 4;
+  white-space: pre;
+}
+/* Under 16px a field that takes the focus zooms the page on an iPhone, so it is
+   set larger and drawn smaller, and the letters under it with it. */
+.listing-source[data-typed] {
+  --high: calc(var(--row) / 0.8);
+  width: calc(var(--columns) + var(--beneath) / 0.8);
+  min-width: 125%;
+  height: 125%;
+  font-size: calc(var(--letters) / 0.8);
+  transform: scale(0.8);
+  transform-origin: 0 0;
+}
+/* Over the field, so that its selection lies under the letters. */
+.listing-source > pre {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  font: inherit;
+}
+.listing-source[data-typed] > pre {
+  pointer-events: none;
+}
+.listing-source [data-line] {
+  height: var(--high);
+}
+.listing-source [data-current] span {
+  color: var(--hi-ink);
+}
+.listing-field {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+  caret-color: var(--ink);
+  font: inherit;
+  font-variant-ligatures: inherit;
+  tab-size: inherit;
+  white-space: pre;
+  overflow: hidden;
+  outline: none;
+  resize: none;
+}
+.listing-field::selection {
+  background: var(--sel);
+  color: transparent;
+}
+/* A value stands at the end of its row, over the code, on the row's own ground,
+   which reaches to the edge so that no letter shows beside it. The code fades
+   out before it, so the two are not read as one. */
+.listing-values {
+  z-index: 1;
+  pointer-events: none;
+}
+.listing-values > span {
+  position: absolute;
+  right: 0;
+  height: var(--row);
+  padding: 0 14px 0 2px;
+  background: var(--ground);
+  color: var(--pen);
+  font: 14px/var(--row) var(--font-pen), ui-monospace, Consolas, monospace;
+  white-space: pre;
+  --ground: var(--paper);
+}
+/* The line that is written in ends at its value, and does not fade. */
+.listing-values > :not([data-caret])::before {
+  position: absolute;
+  inset: 0 100% 0 -30px;
+  background: var(--ground);
+  mask: linear-gradient(90deg, transparent, black);
+  content: "";
+}
+.listing-values > [data-barred] {
+  --ground: var(--bar);
+}
+.listing-values > [data-lit] {
+  --ground: var(--hi);
+}
+@container listing (min-width: 560px) {
+  .listing-in:not([data-codes]) .listing-values {
+    display: none;
+  }
+}
+@container listing (min-width: 680px) {
+  .listing-values {
+    display: none;
+  }
+}
+.listing-ruling::after {
+  position: absolute;
+  inset: 0 auto 0 21px;
+  width: 1px;
+  background: var(--line);
+  content: "";
+}
+/* One turn of the ruling is a tile, so it can be moved by any amount. */
+.listing-ruling {
+  background-size: 100% calc(6 * var(--row));
+}
+.listing-rows {
+  position: absolute;
+  inset: 0 0 auto;
+}
+.listing-band {
+  height: var(--row);
+  background: var(--hi);
+  transition: transform var(--motion-band) linear;
+}
+.listing-band[data-penned] {
+  transition: none;
+}
+.listing-band::before {
+  position: absolute;
+  top: 4px;
+  left: 22px;
+  border: 6px solid transparent;
+  border-right-width: 0;
+  border-left: 8px solid var(--hi-ink);
+  display: var(--wedge, block);
+  content: "";
+}
+/* Beside Monaco's text: one at the sheet's edge, where no drawing reaches, and one
+   under the code while a line of it is too long. */
+.listing-scrollbar {
+  --long: max(24px, var(--seen) * 100%);
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 2;
+  width: 10px;
+  touch-action: none;
+}
+.listing-scrollbar[hidden] {
+  display: none;
+}
+.listing-scrollbar[data-across] {
+  position: relative;
+  inset: auto;
+  flex: none;
+  width: var(--code);
+  height: 10px;
+  margin-left: var(--left);
+}
+/* All parts of the last row end where this one begins. */
+.listing-scrollbar[data-across]::before {
+  position: absolute;
+  inset: 0 -100vw;
+  z-index: -1;
+  background: var(--paper);
+  content: "";
+}
+/* On the playground its room is kept with nothing to pull, so that the last row
+   stays when a long line comes in sight. Until then the sheet goes on through it,
+   and so does the editor's text, which is cut at the end of its padding. */
+.playground-shell .listing-scrollbar[data-across][hidden] {
+  display: block;
+}
+.playground-shell .listing-scrollbar[data-across][hidden]::before {
+  display: none;
+}
+.monaco-editor:is(.playground-shell .listing-text:has([data-across][hidden]) *) :is(.overflow-guard, .editor-scrollable) {
+  box-sizing: content-box;
+  padding-bottom: 10px;
+}
+.listing-scrollbar[hidden] > span {
+  display: none;
+}
+.listing-scrollbar > span {
+  position: absolute;
+  top: calc(var(--at) * (100% - var(--long)));
+  right: 2px;
+  width: 6px;
+  height: var(--long);
+  border-radius: 3px;
+  background: var(--line);
+}
+.listing-scrollbar[data-across] > span {
+  inset: 2px auto auto calc(var(--at) * (100% - var(--long)));
+  width: var(--long);
+  height: 6px;
+}
+.listing-scrollbar:is(:hover, :active) > span {
+  background: var(--soft);
+}
+.listing-codes {
+  position: absolute;
+  inset: 0 auto 0 var(--gutter);
+  z-index: 1;
+  /* Up to the code: a press that Monaco gets here folds the line's part. */
+  width: 150px;
+  overflow: hidden;
+  color: var(--soft);
+  font: 400 12.5px/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
+  cursor: default;
+  user-select: none;
+}
+.listing-codes::after {
+  position: absolute;
+  inset: 0 14px 0 auto;
+  border-right: 1px solid var(--line);
+  content: "";
+}
+.listing-codes .listing-lit {
+  position: absolute;
+  color: var(--hi-ink);
+}
+/* As wide whether or not a scrollbar stands beside it. */
+.listing-drawing {
+  position: absolute;
+  inset: 0 auto 0 calc(var(--left) + var(--code));
+  z-index: 1;
+  width: var(--drawn);
+  overflow: hidden;
+  pointer-events: none;
+}
+.listing-drawing canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.listing-body[data-ahead] :is(.listing-drawing, .listing-values, .listing-codes) {
+  opacity: 0.3;
+}
+.listing-glass {
+  position: absolute;
+  inset: 0;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+@media (prefers-reduced-motion: reduce) {
+  .listing-band {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .listing-band {
+    background: none;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .listing-scrollbar > span {
+    background: CanvasText;
+  }
+}
+
+/* =============================================================================
    EMBEDDED PLAYGROUND LAYOUT
    The host sets an embed's width, so container queries on the embed pick the
    arrangement. 38rem sits below the narrowest reading column (691px), and the
@@ -511,11 +1658,11 @@ body:has(> .playground-shell) {
 }
 .embed-area-editor {
   grid-area: editor;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .embed-area-registers {
   grid-area: registers;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 .embed-area-console {
   grid-area: console;
@@ -543,7 +1690,7 @@ body:has(> .playground-shell) {
   /* The 56rem band sets the side-by-side borders; this band stacks again, so
      it has to put the base rule's seam back. */
   .embed-area-registers {
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
     border-right: 0;
   }
 }
@@ -555,11 +1702,11 @@ body:has(> .playground-shell) {
   }
   .embed-area-editor {
     border-bottom: 0;
-    border-right: 1px solid var(--border);
+    border-right: 1px solid var(--line);
   }
   .embed-area-registers {
     border-right: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
   }
 }
 /* One pane at a time on a phone or touch screen, where the stacked console was
@@ -625,11 +1772,20 @@ body:has(> .playground-shell) {
     }
   }
 }
-/* The landing demo steps on its own. Until the reader clicks, taps or focuses
+/* The landing's demo is only read. Until the reader clicks, taps or focuses
    into it, a wheel or a swipe over its scroll boxes passes through them and
-   scrolls the page; the walk still moves the boxes from script. */
+   scrolls the page. */
 [data-hands-off] .inner-scroll {
   pointer-events: none;
+}
+/* The sheet's holes and its run take the first press, so that one does not
+   scroll in another way, but for the keyboard once that is in it. */
+[data-hands-off] .listing-scroll {
+  scrollbar-gutter: stable;
+  pointer-events: auto;
+}
+[data-hands-off] .listing-scroll:not(:has(:focus-visible)) {
+  overflow: hidden;
 }
 
 ::-webkit-scrollbar {
@@ -638,40 +1794,59 @@ body:has(> .playground-shell) {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg-sunken);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border);
+  background: var(--line);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
+  background: var(--soft);
 }
 
-/* High-contrast keeps the thumb at full white so the scroll position reads
-   at AAA against the near-black track. */
-[data-theme="high-contrast"] ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-}
-
-/* A control that draws no focus of its own (a range slider, a plain field, a
-   file tab) showed the browser's ring instead of the cyan one. This gives it
-   the same 2px cyan band at the same 2px gap. Zero specificity, so any
-   component's own focus rule still wins. */
-:where(a, button, input, select, textarea, summary, [tabindex]):where(:focus-visible) {
-  outline: 2px solid var(--focus);
+/* Focus is the pen's, on whatever can take it, with that thing's own corners
+   or, where it has none, small ones. One rule for the site, so no part writes a
+   ring of its own; where a box would cut it off, it goes inside with
+   `focus-visible:-outline-offset-2`. In a row it lies over the next one, which
+   would paint over its end; any z-index of a part's own still wins. A plain
+   program's two controls are as tall as it is and show their sides alone, so what
+   is in sight of them has the outline too. */
+:where(.listing-body:has(.listing-page > :focus-visible))::after,
+:focus-visible {
+  outline: 2px solid var(--pen);
   outline-offset: 2px;
 }
+:where(:focus-visible) {
+  z-index: 1;
+  border-radius: 4px;
+}
 
-/* Forced colors (Windows High Contrast). The focus ring everywhere else is
-   a box-shadow, which forced-colors mode strips, so focus would be
-   invisible; a real outline in the system Highlight color survives. */
+/* Forced colors (Windows High Contrast): every fill is taken away there, the
+   marker's too, so what is chosen says so in the system's highlight. */
 @media (forced-colors: active) {
-  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid Highlight;
-    outline-offset: 2px;
+  :where(.listing-body:has(.listing-page > :focus-visible))::after,
+  :focus-visible {
+    outline-color: Highlight;
+  }
+  .ruled {
+    background-image: none;
+  }
+  .here::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+  [role="tab"][aria-selected="true"],
+  .tab[aria-pressed="true"] {
+    border-block: 3px solid Highlight;
+    border-top-color: Canvas;
+  }
+  .segmented > button[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: ButtonBorder;
+    forced-color-adjust: none;
   }
 }
 

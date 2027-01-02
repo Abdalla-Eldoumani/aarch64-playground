@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { editor } from "monaco-editor";
 import { loadMonaco } from "@/components/playground/monaco-setup";
 import { CodeBlock } from "@/components/ui/CodeBlock";
-import { KIND_CLASS, tokenizeLines } from "@/lib/asm/highlight-arm64";
+import { drawnAs, KIND_CLASS, tokenizeLines } from "@/lib/asm/highlight-arm64";
 import { THEMES, type ThemeId } from "@/lib/theme/themes";
 import { THEME_TOKENS } from "@/lib/theme/tokens";
 
@@ -90,12 +90,19 @@ function editorSpans(opened: editor.ITextModel): Span[][] {
   );
 }
 
-/** How a page draws text of the given classes. */
+/**
+ * How a page draws text of the given classes. The pen face is what Monaco calls
+ * italic: globals.css gives it that face there.
+ */
 function pageStyle(theme: ThemeId): (classes: string) => string {
   const tokens = new Map<string, string>(Object.entries(THEME_TOKENS[theme]));
   return (classes) => {
-    const colour = tokens.get(/var\(--([\w-]+)\)/.exec(classes)?.[1] ?? "text-primary") ?? "none";
-    return colour.toUpperCase() + (/\bfont-bold\b/.test(classes) ? " bold" : "") + (/\bitalic\b/.test(classes) ? " italic" : "");
+    const colour = tokens.get(/\btext-(ink|soft|print|code-number)\b/.exec(classes)?.[1] ?? "ink") ?? "none";
+    return (
+      colour.toUpperCase() +
+      (/\bfont-semibold\b/.test(classes) ? " bold" : "") +
+      (/\bfont-pen\b/.test(classes) ? " italic" : "")
+    );
   };
 }
 
@@ -103,7 +110,7 @@ function pageStyle(theme: ThemeId): (classes: string) => string {
 function pageSpans(code: string, theme: ThemeId): Span[][] {
   const styleOf = pageStyle(theme);
   return tokenizeLines(code.split("\n")).map((tokens) =>
-    joined(tokens.map(({ text, kind }): Span => [text, styleOf(KIND_CLASS[kind])])),
+    joined(tokens.map((token): Span => [token.text, styleOf(KIND_CLASS[drawnAs(token)])])),
   );
 }
 
@@ -160,8 +167,8 @@ describe("the desktop editor's colours", () => {
       .split('<span class="block ')
       .slice(1);
     expect(inEditor).toEqual(block.map((line) => spansOf(line, pageStyle(id))));
-    // Keyword, register, number and string (one ink), comment, label, plain.
-    expect(new Set(inEditor.flat().map(([, style]) => style)).size).toBe(6);
+    // An instruction, a label, a comment, a number, and the rest in plain ink, a string too.
+    expect(new Set(inEditor.flat().map(([, style]) => style)).size).toBe(5);
   });
 
   it("follow an edit that opens or closes a block comment above", () => {
@@ -179,10 +186,10 @@ describe("the desktop editor's colours", () => {
   it("leave a line of 20,000 characters or more plain, and go on after it", () => {
     setTheme("dark");
     const long = `        mov ${"1, ".repeat(7_000)}1`;
-    const plain = THEME_TOKENS.dark["text-primary"];
+    const plain = THEME_TOKENS.dark.ink.toUpperCase();
     expect(editorSpans(open(`${long}\n        nop`)).map((spans) => spans.map(([, style]) => style))).toEqual([
       [plain],
-      [`${THEME_TOKENS.dark["syntax-keyword"]} bold`],
+      [`${plain} bold`],
     ]);
     const inComment = editorSpans(open(`/* open\n${long}\nnop */`));
     expect(inComment[2]).toEqual(pageSpans("/* open\nnop */", "dark")[1]);

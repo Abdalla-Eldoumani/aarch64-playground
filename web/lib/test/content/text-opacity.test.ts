@@ -6,9 +6,8 @@ import path from "node:path";
  * Quieter text takes a measured text token, never a fade. Opacity mixes the
  * ink into whatever sits under it, so the colour a reader gets is one no
  * contrast test measures: faded disabled labels fell to 2.2:1. A disabled
- * control takes --text-disabled (and the elevated fill, as ui/Button does);
- * a quieter state takes text-secondary or text-tertiary, or a cue that is
- * not colour (weight, a dashed edge, an underline).
+ * control takes the soft ink and a dashed edge, as ui/Button does; a quieter
+ * state takes the soft ink, or a cue that is not colour (weight, an underline).
  *
  * This scans every class string, style object and CSS rule the site ships.
  * Opacity inside @keyframes is motion, a state passing on its way to full
@@ -21,13 +20,13 @@ const ROOT = process.cwd();
 const ALLOWED: { file: string; fade: string; reason: string }[] = [
   {
     file: "app/globals.css",
-    fade: "opacity: 0",
-    reason: "the decode strip's amber latch ring, a bare border on a ::before layer, rests hidden until a step flashes it",
+    fade: "opacity: 1",
+    reason: "not a fade: it lifts Monaco's own 40% fade off the find box's disabled toggle, which keeps the disabled ink",
   },
   {
     file: "app/globals.css",
-    fade: "opacity: 1",
-    reason: "not a fade: it lifts Monaco's own 40% fade off the find box's disabled toggle, which keeps the disabled ink",
+    fade: "opacity: 0.3",
+    reason: "the last run's drawing while the text beside it is ahead of it, which says that it is not of this text",
   },
 ];
 
@@ -49,9 +48,9 @@ const STRING = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 
 // A class token that fades: an opacity utility under any variants
 // (`disabled:opacity-50`, `!opacity-40`, `[opacity:0.5]`, `text-opacity-50`),
-// or a colour token given an alpha (`text-[var(--cyan)]/70`).
+// or a colour token given an alpha (`text-[var(--cyan)]/70`, `text-soft/70`).
 const FADE_TOKEN =
-  /^(?:\S*:)?!?(?:opacity-|text-opacity-|placeholder-opacity-|\[opacity:)|^(?:\S*:)?(?:text|placeholder)-\[(?:var\(|color:)[^\]]*\]\/\S+$/;
+  /^(?:\S*:)?!?(?:opacity-|text-opacity-|placeholder-opacity-|\[opacity:)|^(?:\S*:)?(?:text|placeholder)-(?:\[(?:var\(|color:)[^\]]*\]|(?:hi-|btn-)?(?:ink|soft|print|pen|pencil))\/\S+$/;
 
 // A CSS or style-object opacity; `[opacity:...]` is a class token, read above.
 const OPACITY_DECLARATION = /(?<!\[)\bopacity\s*:\s*[^,;}\]\s]+/g;
@@ -89,7 +88,7 @@ describe("no text is dimmed with opacity", () => {
   });
 
   // No allowlist here: a disabled control is still read, so it takes the
-  // disabled ink, which the theme tests hold to 3:1 (7:1 in high contrast).
+  // soft ink, which the theme tests hold to what all text is held to.
   it("no disabled state fades", () => {
     expect(fades.filter(({ fade }) => /disabled/.test(fade)).map(({ file, fade }) => `${file}: ${fade}`)).toEqual([]);
   });
@@ -119,6 +118,7 @@ describe("no text is dimmed with opacity", () => {
       "text-opacity-60",
     ]);
     expect(fadesIn("x.tsx", 'const c = "text-[var(--amber)]/70 text-sm/6";')).toEqual(["text-[var(--amber)]/70"]);
+    expect(fadesIn("x.tsx", 'const c = "text-soft/70 text-code";')).toEqual(["text-soft/70"]);
     expect(fadesIn("x.tsx", "<i style={{ opacity: 0.5 }} />")).toEqual(["opacity: 0.5"]);
     expect(fadesIn("x.tsx", "const css = `.x { opacity: .6; }`;")).toEqual(["opacity: .6"]);
     expect(fadesIn("x.css", ".x { color: red; opacity: 0.5; }")).toEqual(["opacity: 0.5"]);

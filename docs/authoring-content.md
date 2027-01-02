@@ -84,6 +84,11 @@ its remaining fields:
   file` runs on the servers, and fails when the output differs, so write the
   value from a real run on the servers, never from memory.
 
+`web/content/lesson-drawings.json` holds a small drawing of each lesson's
+longest run, up to 500 steps, made from its editors. After you add a lesson or
+change a program in one, run `npm run drawings` in `web/` and commit the file
+with the lesson; a test fails until the two agree.
+
 Blocks render top to bottom. Every lesson after the first two opens with a
 `prereq` callout, and every lesson ends with a `## Check yourself` heading, a
 `note` callout holding the numbered answers, and a `## Practice` list.
@@ -375,7 +380,7 @@ answer. It carries, in place of `starter`/`acceptance`:
   function's `mov fp, sp`, so its offsets count from `fp`.
 - `slots`: the named slots the reader places, each
   `{ "name": "sum_s", "hint": "..." }`, lowest offset first, as the
-  program lays them out. A name is the one the stack tab's frames view
+  program lays them out. A name is the one the stack's frames view
   shows: the equate written as the offset (`sum_s` in `[fp, sum_s]`), a
   record's field after its base (`rect_s.rect_width` for
   `[x9, rect_width]` with `x9 = fp + rect_s`), or an array element

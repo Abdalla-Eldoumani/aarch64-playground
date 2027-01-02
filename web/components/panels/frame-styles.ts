@@ -9,7 +9,7 @@ import type { BoxKind } from "@/lib/emulator/stack-frames";
 // register takes the danger style instead. Every tint mixes over --bg-base,
 // so its text contrast is the one the theme tests hold for 15% fills.
 export const KIND_STYLE: Record<BoxKind, string> = {
-  saved: "border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--syntax-number)]",
+  saved: "border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--print)]",
   local: "border border-[var(--border)] bg-[color-mix(in_srgb,var(--success)_10%,var(--bg-base))] text-[var(--success)]",
   padding: "border border-dashed border-[var(--border-strong)] text-[var(--text-secondary)]",
   reserved: "border border-dashed border-[var(--border-strong)] text-[var(--text-secondary)]",

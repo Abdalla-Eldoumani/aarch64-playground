@@ -5,12 +5,14 @@ import type { LintWarning } from "@/lib/emulator/emulator-state";
 import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { FrameLayoutPayload } from "@/lib/emulator/frame-data";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
+import type { Missed } from "@/lib/emulator/run-recorder";
 import { untilItComes } from "@/lib/until-it-comes";
 import type {
   AssembleResultPayload,
   Request,
   RunGoal,
   RunResultPayload,
+  SeekPayload,
   StateSnapshot,
   StepResultPayload,
   WorkerMessage,
@@ -135,6 +137,15 @@ export class WorkerClient implements EmulatorBackend {
     until?: RunGoal,
   ): Promise<{ runResult: RunResultPayload; snapshot: StateSnapshot }> {
     return this.send({ id: 0, kind: "runUntilBreak", maxSteps, until });
+  }
+
+  record(around?: number): Promise<Uint32Array | Missed> {
+    return this.send({ id: 0, kind: "record", around });
+  }
+
+  seek(step: number): Promise<SeekPayload> {
+    this.runEpoch++;
+    return this.send({ id: 0, kind: "seek", step });
   }
 
   pause(): Promise<void> {

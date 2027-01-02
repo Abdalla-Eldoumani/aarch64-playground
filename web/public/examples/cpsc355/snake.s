@@ -13,7 +13,7 @@
 // high scores saved to file.txt in the virtual filesystem. ctrl+c
 // in the terminal stops the program at any point.
 
-
+// register names
 define(fp, x29)
 define(lr, x30)
 
@@ -29,12 +29,15 @@ SYS_IOCTL = 29
 SYS_GETRANDOM = 278
 SYS_FCNTL = 25
 SYS_CLOCK_GETTIME = 113
+SYS_KILL = 129
+SYS_RT_SIGACTION = 134
+SYS_GETPID = 172
 SYS_OPENAT = 56
 SYS_CLOSE = 57
 AT_FDCWD = -100
 CLOCK_MONOTONIC = 1
 
-// File open flags  
+// File open flags
 O_RDONLY = 0
 O_WRONLY = 1
 O_CREAT = 64
@@ -53,6 +56,14 @@ ECHO = 0x0008
 F_GETFL = 3
 F_SETFL = 4
 O_NONBLOCK = 0x800
+TERMIOS_LFLAG = 12
+TERMIOS_CC = 16                     // c_line, then the control characters, 20 bytes in all
+TERMIOS_VSUSP = 27
+
+// A caught signal goes back to its default action before the handler runs
+SA_NODEFER = 0x40000000
+SA_RESETHAND = 0x80000000
+SIGSET_BYTES = 8
 
 // Game constants
 GRID_WIDTH = 30
@@ -87,7 +98,6 @@ DIR_LEFT = 3
 CELL_EMPTY = 0
 CELL_SNAKE = 1
 CELL_FOOD = 2
-CELL_WALL = 3
 CELL_OBSTACLE = 4
 CELL_POWERUP_SLOW = 5
 CELL_POWERUP_SHRINK = 6
@@ -122,77 +132,81 @@ _start:
     // Set up stack frame
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     bl      save_terminal_settings
     cmp     x0, 0
     b.ne    exit_error
-    
+
+    bl      catch_signals
+
     bl      set_raw_mode
     cmp     x0, 0
-    b.ne    restore_and_exit
-    
-    bl      set_nonblocking_input
-    cmp     x0, 0
-    b.ne    restore_and_exit
+    b.ne    leave_and_exit
 
+    bl      enter_screen
     bl      load_high_scores
 
+choose_mode:
     bl      show_welcome_screen
     bl      get_level_selection
-    
+
+start_game:
     bl      init_game
-    
     bl      clear_screen
-    bl      hide_cursor
-    
+
 game_loop:
     bl      handle_input
-    
+
     ldr     x0, =quit_flag
     ldr     w1, [x0]
     cmp     w1, 1
     b.eq    game_over
-    
+
     ldr     x0, =game_paused
     ldr     w1, [x0]
     cmp     w1, 1
     b.eq    pause_loop
-    
+
     bl      move_snake
-    
+
     bl      check_collisions
     cmp     x0, 0
     b.ne    game_over
-    
+
     bl      check_food_collision
-    
+
     bl      draw_game
-    
+
     bl      game_sleep
-    
+
     b       game_loop
 
 pause_loop:
-    bl      draw_game
     bl      display_pause_message
-    
+
     // Sleep briefly and continue checking input
     bl      game_sleep
     b       game_loop
 
 game_over:
-    bl      show_cursor
     bl      display_game_over
-    
-restore_and_exit:
-    bl      restore_terminal_settings
-    
+    cbnz    w0, start_game
+    b       choose_mode
+
+leave_and_exit:
+    bl      leave_screen
+
     mov     x0, 0
     b       exit_program
-    
+
 exit_error:
+    mov     x0, STDERR_FILENO
+    ldr     x1, =no_terminal_text
+    mov     x2, no_terminal_text_len
+    mov     x8, SYS_WRITE
+    svc     0
     mov     x0, 1
-    
+
 exit_program:
     mov     x8, SYS_EXIT
     svc     0
@@ -200,7 +214,7 @@ exit_program:
 show_welcome_screen:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     bl      clear_screen
 
     // Initialize animation position
@@ -224,18 +238,6 @@ draw_animated_logo_frame:
     mov     x0, STDOUT_FILENO
     ldr     x1, =move_cursor_home
     mov     x2, move_cursor_home_len
-    mov     x8, SYS_WRITE
-    svc     0
-
-    // Output 2 newlines for spacing at top
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =anim_newline
-    mov     x2, anim_newline_len
-    mov     x8, SYS_WRITE
-    svc     0
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =anim_newline
-    mov     x2, anim_newline_len
     mov     x8, SYS_WRITE
     svc     0
 
@@ -419,12 +421,8 @@ level_selection_loop:
 
     bl      display_level_options
 
-    // Try to read a key (non-blocking: read returns at once when no key is waiting)
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
 
     cmp     x0, 1
     b.ne    level_selection_sleep
@@ -491,19 +489,13 @@ level_wrap_to_normal:
 
 level_handle_arrows:
     // Read next two bytes for arrow key sequence
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
     cmp     x0, 1
     b.ne    level_selection_sleep
 
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
     cmp     x0, 1
     b.ne    level_selection_sleep
 
@@ -542,11 +534,7 @@ level_selection_sleep:
     b       level_selection_loop
 
 menu_quit_selected:
-    bl      restore_terminal_settings
-    bl      show_cursor
-    mov     x0, 0
-    mov     x8, SYS_EXIT
-    svc     0
+    b       leave_and_exit
 
 display_level_options:
     stp     fp, lr, [sp, -16]!
@@ -570,7 +558,7 @@ display_level_options:
 
     cmp     w19, LEVEL_NORMAL
     b.ne    display_level_1_normal
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =level_indicator
     mov     x2, level_indicator_len
@@ -591,10 +579,10 @@ display_level_1_text:
     mov     x2, level_1_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     cmp     w19, LEVEL_NO_WALLS
     b.ne    display_level_2_normal
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =level_indicator
     mov     x2, level_indicator_len
@@ -615,10 +603,10 @@ display_level_2_text:
     mov     x2, level_2_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     cmp     w19, LEVEL_SUPER_FAST
     b.ne    display_level_3_normal
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =level_indicator
     mov     x2, level_indicator_len
@@ -856,95 +844,176 @@ display_quit_text:
 clear_input_buffer:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
 clear_buffer_loop:
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
-    
+    mov     x0, 1
+    bl      read_keys
+
     cmp     x0, 1
     b.eq    clear_buffer_loop
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
 save_terminal_settings:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
+    mov     x0, STDIN_FILENO
+    mov     x1, F_GETFL
+    mov     x8, SYS_FCNTL
+    svc     0
+    ldr     x1, =stdin_flags
+    str     x0, [x1]
+
     mov     x0, STDIN_FILENO
     mov     x1, TCGETS
     ldr     x2, =termios_orig
     mov     x8, SYS_IOCTL
     svc     0
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
 set_raw_mode:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     ldr     x0, =termios_orig
     ldr     x1, =termios_raw
     mov     x2, 60                  // sizeof(struct termios) on aarch64 Linux
     bl      memcpy
-    
-    // In c_lflag, turn off ICANON (input waits for enter) and ECHO (typed keys are shown)
+
+    // ICANON makes input wait for enter, ECHO shows the typed keys
     ldr     x0, =termios_raw
-    ldr     w1, [x0, 12]            // c_lflag sits 12 bytes into termios
-    mov     w2, ICANON
-    orr     w2, w2, ECHO
+    ldr     w1, [x0, TERMIOS_LFLAG]
+    mov     w2, ICANON | ECHO
     bic     w1, w1, w2
-    str     w1, [x0, 12]
-    
-    // VMIN=1, VTIME=0: a read returns as soon as one key arrives
-    mov     w1, 1
-    strb    w1, [x0, 17]
-    mov     w1, 0
-    strb    w1, [x0, 18]
-    
+    str     w1, [x0, TERMIOS_LFLAG]
+
+    // Ctrl-Z would hand the shell a terminal that is still in raw mode
+    strb    wzr, [x0, TERMIOS_VSUSP]
+
     mov     x0, STDIN_FILENO
     mov     x1, TCSETS
     ldr     x2, =termios_raw
     mov     x8, SYS_IOCTL
     svc     0
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
-set_nonblocking_input:
-    stp     fp, lr, [sp, -16]!
+// Reads up to x0 keys into input_buffer and returns how many there were, 0 or less for none.
+// The flag that stops read from waiting belongs to the terminal, so it covers output as well: left
+// on, a terminal that falls behind loses parts of the picture.
+read_keys:
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
-    
+    stp     x19, x20, [sp, 16]
+
+    mov     x19, x0
+    ldr     x20, =stdin_flags
+    ldr     x20, [x20]
+
+    orr     x0, x20, O_NONBLOCK
+    bl      set_stdin_flags
+
     mov     x0, STDIN_FILENO
-    mov     x1, F_GETFL
-    mov     x8, SYS_FCNTL
+    ldr     x1, =input_buffer
+    mov     x2, x19
+    mov     x8, SYS_READ
     svc     0
-    
-    orr     x2, x0, O_NONBLOCK
+    mov     x19, x0
+
+    mov     x0, x20
+    bl      set_stdin_flags
+
+    mov     x0, x19
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
+    ret
+
+// x0 = the new flags
+set_stdin_flags:
+    mov     x2, x0
     mov     x0, STDIN_FILENO
     mov     x1, F_SETFL
     mov     x8, SYS_FCNTL
     svc     0
-    
+    ret
+
+enter_screen:
+    stp     fp, lr, [sp, -16]!
+    mov     fp, sp
+
+    mov     x0, STDOUT_FILENO
+    ldr     x1, =enter_screen_seq
+    mov     x2, enter_screen_seq_len
+    mov     x8, SYS_WRITE
+    svc     0
+
     ldp     fp, lr, [sp], 16
     ret
 
-restore_terminal_settings:
+// Gives the terminal back the way save_terminal_settings found it. The flags count too: the
+// shell reads through the same open file, and its next program fails if reads don't block.
+leave_screen:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x0, STDIN_FILENO
     mov     x1, TCSETS
     ldr     x2, =termios_orig
     mov     x8, SYS_IOCTL
     svc     0
-    
+
+    ldr     x0, =stdin_flags
+    ldr     x0, [x0]
+    bl      set_stdin_flags
+
+    mov     x0, STDOUT_FILENO
+    ldr     x1, =leave_screen_seq
+    mov     x2, leave_screen_seq_len
+    mov     x8, SYS_WRITE
+    svc     0
+
     ldp     fp, lr, [sp], 16
     ret
+
+// Sends everything that ends a program early, Ctrl-C and a crash included, to on_fatal_signal.
+catch_signals:
+    // The playground has no signals and stops a program that asks for one. Its terminal is the
+    // only kind that reports no control characters at all.
+    ldr     x9, =termios_orig
+    ldp     x0, x1, [x9, TERMIOS_CC]
+    ldr     w2, [x9, TERMIOS_CC + 16]
+    orr     x0, x0, x1
+    orr     x0, x0, x2
+    cbz     x0, catch_signals_done
+
+    ldr     x9, =fatal_signals
+catch_next_signal:
+    ldrb    w0, [x9], 1
+    cbz     w0, catch_signals_done
+    ldr     x1, =fatal_action
+    mov     x2, 0
+    mov     x3, SIGSET_BYTES
+    mov     x8, SYS_RT_SIGACTION
+    svc     0
+    b       catch_next_signal
+catch_signals_done:
+    ret
+
+// w0 = the signal. Its default action is back by now, so sending it again ends the game the way
+// it would have ended without a handler.
+on_fatal_signal:
+    mov     w19, w0
+    bl      leave_screen
+    mov     x8, SYS_GETPID
+    svc     0
+    mov     w1, w19
+    mov     x8, SYS_KILL
+    svc     0
 
 memcpy:
     cbz     x2, memcpy_done
@@ -959,51 +1028,22 @@ memcpy_done:
 init_game:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     ldr     x0, =game_grid
     mov     x1, CELL_EMPTY
     mov     x2, (GRID_WIDTH * GRID_HEIGHT)
     bl      memset
-    
-    // Initialize snake at center
-    ldr     x0, =snake_length
-    mov     w1, INITIAL_SNAKE_LENGTH
-    str     w1, [x0]
-    
-    ldr     x0, =snake_head_index
-    mov     w1, 0
-    str     w1, [x0]
-    
-    ldr     x0, =snake_direction
-    mov     w1, DIR_RIGHT
-    str     w1, [x0]
-    
-    // Place initial snake segments
-    mov     x0, (GRID_WIDTH / 2)
-    mov     x1, (GRID_HEIGHT / 2)
-    
-    // Head
-    ldr     x2, =snake_body
-    str     w0, [x2]
-    str     w1, [x2, 4]
-    
-    // Body segments
-    sub     w0, w0, 1
-    str     w0, [x2, 8]
-    str     w1, [x2, 12]
-    
-    sub     w0, w0, 1
-    str     w0, [x2, 16]
-    str     w1, [x2, 20]
-    
+
+    bl      reset_snake_position
+
     ldr     x0, =score
     mov     w1, 0
     str     w1, [x0]
-    
+
     ldr     x0, =food_count
     mov     w1, 0
     str     w1, [x0]
-    
+
     ldr     x0, =game_paused
     mov     w1, 0
     str     w1, [x0]
@@ -1011,16 +1051,6 @@ init_game:
     ldr     x0, =lives_remaining
     mov     w1, INITIAL_LIVES
     str     w1, [x0]
-
-    ldr     x0, =powerup_spawned
-    str     wzr, [x0]
-    ldr     x0, =powerup_active
-    str     wzr, [x0]
-    ldr     x0, =powerup_timer
-    str     wzr, [x0]
-
-    ldr     x0, =restart_requested
-    str     wzr, [x0]
 
     // Fresh run: reset the streak, the per-run records, the gold
     // timer, and the obstacle count
@@ -1049,28 +1079,28 @@ init_game:
     ldr     x1, =current_time
     ldp     x2, x3, [x1]
     stp     x2, x3, [x0]
-    
+
     ldr     x0, =total_paused_time
     mov     w1, 0
     str     w1, [x0]
-    
-    bl      load_high_scores
-    
-    bl      place_food
 
-    // Initialize obstacles for Level 4
+    bl      load_high_scores
+
+    // Snake, then walls, then food: each one only takes cells the grid says are empty
+    bl      update_grid
     ldr     x0, =current_level
     ldr     w0, [x0]
     cmp     w0, LEVEL_OBSTACLES
     b.ne    skip_obstacle_init
     bl      init_obstacles
 skip_obstacle_init:
+    bl      place_food
     bl      update_grid
-    
+
     ldr     x0, =quit_flag
     mov     w1, 0
     str     w1, [x0]
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
@@ -1084,72 +1114,18 @@ memset_done:
     ret
 
 init_obstacles:
-    stp     fp, lr, [sp, -16]!
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
+    str     x19, [sp, 16]
 
-    ldr     x19, =obstacle_positions
-    mov     w20, 0  // Obstacle counter
-
+    mov     w19, NUM_OBSTACLES
 init_obstacle_loop:
-    cmp     w20, NUM_OBSTACLES
-    b.ge    init_obstacles_done
+    bl      add_obstacle
+    subs    w19, w19, 1
+    b.ne    init_obstacle_loop
 
-    // Generate random position
-init_obstacle_retry:
-    ldr     x0, =random_buffer
-    mov     x1, 2
-    mov     x2, 0
-    mov     x8, SYS_GETRANDOM
-    svc     0
-
-    ldr     x0, =random_buffer
-    ldrb    w1, [x0]
-    mov     w2, GRID_WIDTH
-    udiv    w3, w1, w2
-    mul     w3, w3, w2
-    sub     w21, w1, w3  // x = w21
-
-    ldrb    w1, [x0, 1]
-    mov     w2, GRID_HEIGHT
-    udiv    w3, w1, w2
-    mul     w3, w3, w2
-    sub     w22, w1, w3  // y = w22
-
-    // keep clear of the snake's starting square: 3 cells either side
-    mov     w0, (GRID_WIDTH / 2)
-    sub     w1, w0, 3
-    add     w2, w0, 3
-    cmp     w21, w1
-    b.lt    position_ok
-    cmp     w21, w2
-    b.gt    position_ok
-
-    mov     w0, (GRID_HEIGHT / 2)
-    sub     w1, w0, 3
-    add     w2, w0, 3
-    cmp     w22, w1
-    b.lt    position_ok
-    cmp     w22, w2
-    b.gt    position_ok
-
-    b       init_obstacle_retry
-
-position_ok:
-    mov     w0, 8
-    mul     w0, w20, w0
-    add     x0, x19, x0
-    str     w21, [x0]
-    str     w22, [x0, 4]
-
-    add     w20, w20, 1
-    b       init_obstacle_loop
-
-init_obstacles_done:
-    ldr     x0, =obstacle_count
-    mov     w1, NUM_OBSTACLES
-    str     w1, [x0]
-
-    ldp     fp, lr, [sp], 16
+    ldr     x19, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
 // Add one obstacle at a random empty cell away from the snake's head,
@@ -1211,6 +1187,15 @@ add_obstacle_retry:
     cmp     w5, 3
     b.le    add_obstacle_retry
 
+    // The snake starts again in the middle after every life, so 3 cells either side stay clear
+    sub     w1, w10, (GRID_WIDTH / 2 - 3)
+    cmp     w1, 6
+    b.hi    add_obstacle_clear      // unsigned, so left of the area counts too
+    sub     w1, w11, (GRID_HEIGHT / 2 - 3)
+    cmp     w1, 6
+    b.ls    add_obstacle_retry
+add_obstacle_clear:
+
     // Only claim a cell that is empty right now
     mov     w2, GRID_WIDTH
     mul     w3, w11, w2
@@ -1242,28 +1227,25 @@ add_obstacle_done:
     ldp     fp, lr, [sp], 16
     ret
 
-
 handle_input:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
-    
+
+next_key:
+    mov     x0, 1
+    bl      read_keys
+
     cmp     x0, 1
     b.ne    handle_input_done
-    
+
     ldr     x0, =input_buffer
     ldrb    w0, [x0]
-    
+
     cmp     w0, 'q'
     b.eq    set_quit_flag
     cmp     w0, 'Q'
     b.eq    set_quit_flag
-    
+
     // Check for direction keys
     cmp     w0, 'w'
     b.eq    set_direction_up
@@ -1281,16 +1263,16 @@ handle_input:
     b.eq    set_direction_right
     cmp     w0, 'D'
     b.eq    set_direction_right
-    
+
     cmp     w0, ' '
     b.eq    toggle_pause
-    
+
     // Check for escape sequence (arrow keys)
     cmp     w0, 0x1b
     b.eq    handle_arrow_keys
-    
-    b       handle_input_done
-    
+
+    b       next_key
+
 set_quit_flag:
     ldr     x0, =quit_flag
     mov     w1, 1
@@ -1298,57 +1280,43 @@ set_quit_flag:
     b       handle_input_done
 
 set_direction_up:
-    ldr     x0, =snake_direction
-    ldr     w1, [x0]
-    cmp     w1, DIR_DOWN
-    b.eq    handle_input_done
-    mov     w1, DIR_UP
-    str     w1, [x0]
-    b       handle_input_done
-
+    mov     w2, DIR_UP
+    b       turn
 set_direction_down:
-    ldr     x0, =snake_direction
-    ldr     w1, [x0]
-    cmp     w1, DIR_UP
-    b.eq    handle_input_done
-    mov     w1, DIR_DOWN
-    str     w1, [x0]
-    b       handle_input_done
-
+    mov     w2, DIR_DOWN
+    b       turn
 set_direction_left:
-    ldr     x0, =snake_direction
-    ldr     w1, [x0]
-    cmp     w1, DIR_RIGHT
-    b.eq    handle_input_done
-    mov     w1, DIR_LEFT
-    str     w1, [x0]
-    b       handle_input_done
-
+    mov     w2, DIR_LEFT
+    b       turn
 set_direction_right:
+    mov     w2, DIR_RIGHT
+
+// Only a change between across and up-down is a turn. Any other key is used up here, or holding
+// one down would keep the next turn waiting behind it, one step per repeat.
+turn:
+    ldr     x0, =game_paused
+    ldr     w1, [x0]
+    cbnz    w1, next_key            // two turns in one pause would send the head into the neck
     ldr     x0, =snake_direction
     ldr     w1, [x0]
-    cmp     w1, DIR_LEFT
-    b.eq    handle_input_done
-    mov     w1, DIR_RIGHT
-    str     w1, [x0]
+    eor     w3, w1, w2
+    tbz     w3, 0, next_key
+    str     w2, [x0]
     b       handle_input_done
 
 handle_arrow_keys:
     // Read next two characters of escape sequence
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 2
-    mov     x8, SYS_READ
-    svc     0
-    
+    mov     x0, 2
+    bl      read_keys
+
     cmp     x0, 2
     b.ne    handle_input_done
-    
+
     ldr     x0, =input_buffer
     ldrb    w1, [x0]
     cmp     w1, '['
     b.ne    handle_input_done
-    
+
     ldrb    w1, [x0, 1]
     cmp     w1, 'A'
     b.eq    set_direction_up
@@ -1359,25 +1327,37 @@ handle_arrow_keys:
     cmp     w1, 'D'
     b.eq    set_direction_left
 
+// Ctrl-Left is ESC [ 1 ; 5 D. The code ends on its first letter or ~, and none of it is a turn.
+skip_code:
+    cmp     w1, '@'
+    b.ge    next_key
+    mov     x0, 1
+    bl      read_keys
+    cmp     x0, 1
+    b.ne    handle_input_done
+    ldr     x0, =input_buffer
+    ldrb    w1, [x0]
+    b       skip_code
+
 toggle_pause:
     ldr     x0, =game_paused
     ldr     w1, [x0]
-    
+
     cmp     w1, 1
     b.eq    unpause_game
-    
+
     // Currently unpaused, about to pause - record pause start time
     bl      get_current_time
     ldr     x0, =pause_start_time
     ldr     x1, =current_time
     ldp     x2, x3, [x1]
     stp     x2, x3, [x0]
-    
+
     ldr     x0, =game_paused
     mov     w1, 1
     str     w1, [x0]
     b       handle_input_done
-    
+
 unpause_game:
     // Currently paused, about to unpause - calculate paused time
     bl      get_current_time
@@ -1386,16 +1366,16 @@ unpause_game:
     ldr     x2, [x0]
     ldr     x3, [x1]
     sub     x2, x2, x3
-    
+
     ldr     x0, =total_paused_time
     ldr     w1, [x0]
     add     w1, w1, w2
     str     w1, [x0]
-    
+
     ldr     x0, =game_paused
     mov     w1, 0
     str     w1, [x0]
-    
+
     // Clear screen and redraw for clean resume
     bl      clear_screen
     bl      draw_game
@@ -1407,7 +1387,7 @@ handle_input_done:
 move_snake:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     // Get current head position
     ldr     x0, =snake_head_index
     ldr     w0, [x0]
@@ -1415,14 +1395,14 @@ move_snake:
     mov     w2, 8
     mul     w0, w0, w2
     add     x1, x1, x0
-    
+
     ldr     w2, [x1]
     ldr     w3, [x1, 4]
-    
+
     // Calculate new head position based on direction
     ldr     x0, =snake_direction
     ldr     w0, [x0]
-    
+
     cmp     w0, DIR_UP
     b.eq    move_up
     cmp     w0, DIR_DOWN
@@ -1456,14 +1436,14 @@ update_head:
     cmp     w4, MAX_SNAKE_LENGTH
     csel    w4, wzr, w4, eq
     str     w4, [x0]
-    
+
     ldr     x0, =snake_body
     mov     w5, 8
     mul     x6, x4, x5
     add     x0, x0, x6
     str     w2, [x0]
     str     w3, [x0, 4]
-    
+
 move_snake_done:
     ldp     fp, lr, [sp], 16
     ret
@@ -1471,17 +1451,17 @@ move_snake_done:
 check_collisions:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     ldr     x0, =snake_head_index
     ldr     w0, [x0]
     ldr     x1, =snake_body
     mov     w2, 8
     mul     w0, w0, w2
     add     x1, x1, x0
-    
+
     ldr     w2, [x1]
     ldr     w3, [x1, 4]
-    
+
     // Check current level for wall collision behavior. Endless and
     // minefield both wrap; every other mode treats the edge as a wall.
     ldr     x0, =current_level
@@ -1490,7 +1470,7 @@ check_collisions:
     b.eq    handle_wall_wrapping
     cmp     w4, LEVEL_MINEFIELD
     b.eq    handle_wall_wrapping
-    
+
     // every mode but endless and minefield treats the edge as a wall
     cmp     w2, 0
     b.lt    collision_detected
@@ -1542,27 +1522,18 @@ update_wrapped_position:
     str     w3, [x1, 4]
 
 check_self_collision:
-    
+
     mov     w4, GRID_WIDTH
     mul     w3, w3, w4
     add     w2, w2, w3
-    
+
     ldr     x0, =game_grid
     ldrb    w1, [x0, x2]
     cmp     w1, CELL_SNAKE
     b.eq    collision_detected
-
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-    cmp     w0, LEVEL_OBSTACLES
-    b.ne    no_collision
-
-    ldr     x0, =game_grid
-    ldrb    w1, [x0, x2]
     cmp     w1, CELL_OBSTACLE
     b.eq    collision_detected
 
-no_collision:
     mov     x0, 0
     ldp     fp, lr, [sp], 16
     ret
@@ -1606,7 +1577,7 @@ lives_game_over:
     ldp     fp, lr, [sp], 16
     ret
 
-// Reset snake position to center (keeps score/food count)
+// A new snake in the middle of the board, heading right. The score and the food count stay.
 reset_snake_position:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
@@ -1615,31 +1586,23 @@ reset_snake_position:
     mov     w1, INITIAL_SNAKE_LENGTH
     str     w1, [x0]
 
-    ldr     x0, =snake_head_index
-    mov     w1, 0
-    str     w1, [x0]
-
     ldr     x0, =snake_direction
     mov     w1, DIR_RIGHT
     str     w1, [x0]
 
-    // Place snake at center
-    mov     x0, (GRID_WIDTH / 2)
-    mov     x1, (GRID_HEIGHT / 2)
+    // The body is read backwards from the head, so the tail goes in the first slot
+    ldr     x0, =snake_head_index
+    mov     w1, INITIAL_SNAKE_LENGTH - 1
+    str     w1, [x0]
 
-    // Head
     ldr     x2, =snake_body
-    str     w0, [x2]
-    str     w1, [x2, 4]
-
-    // Body segments
-    sub     w0, w0, 1
-    str     w0, [x2, 8]
-    str     w1, [x2, 12]
-
-    sub     w0, w0, 1
-    str     w0, [x2, 16]
-    str     w1, [x2, 20]
+    mov     w0, (GRID_WIDTH / 2) - 2
+    mov     w1, (GRID_HEIGHT / 2)
+    stp     w0, w1, [x2]
+    add     w0, w0, 1
+    stp     w0, w1, [x2, 8]
+    add     w0, w0, 1
+    stp     w0, w1, [x2, 16]
 
     ldr     x0, =powerup_spawned
     str     wzr, [x0]
@@ -1654,27 +1617,27 @@ reset_snake_position:
 check_food_collision:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     ldr     x0, =snake_head_index
     ldr     w0, [x0]
     ldr     x1, =snake_body
     mov     w2, 8
     mul     w0, w0, w2
     add     x1, x1, x0
-    
+
     ldr     w2, [x1]
     ldr     w3, [x1, 4]
-    
+
     // Check if head is on food
     ldr     x0, =food_position
     ldr     w4, [x0]
     ldr     w5, [x0, 4]
-    
+
     cmp     w2, w4
     b.ne    no_food_collision
     cmp     w3, w5
     b.ne    no_food_collision
-    
+
     // Food eaten - grow snake and increase score
     ldr     x0, =snake_length
     ldr     w1, [x0]
@@ -1693,15 +1656,15 @@ check_food_collision:
     ldr     w2, [x0]
     cmp     w2, FOOD_GOLDEN
     b.eq    golden_food_eaten
-    
+
     bl      play_food_sound
     mov     w2, 1
     b       add_score
-    
+
 golden_food_eaten:
     bl      play_golden_food_sound
     mov     w2, 5
-    
+
 add_score:
     // A live streak multiplies the base points
     mov     w0, w2
@@ -1710,24 +1673,12 @@ add_score:
 
     ldr     x0, =score
     ldr     w1, [x0]
-    
-    // Check for potential overflow
-    // MAX_SCORE, built in two halves because it exceeds a mov immediate
-    movz    w3, 0xC9FF
-    movk    w3, 0x3B9A, lsl 16
-    sub     w4, w3, w1  // w4 = MAX_SCORE - current_score
-    cmp     w2, w4      // Compare points_to_add with remaining capacity
-    b.le    safe_add    // If points_to_add <= remaining, safe to add
-    
-    // Would overflow, clamp to MAX_SCORE
-    str     w3, [x0]
-    b       add_score_done
-    
-safe_add:
+
+    ldr     w3, =MAX_SCORE
     add     w1, w1, w2
+    cmp     w1, w3
+    csel    w1, w1, w3, lt
     str     w1, [x0]
-    
-add_score_done:
 
     ldr     x0, =food_count
     ldr     w1, [x0]
@@ -1749,7 +1700,8 @@ add_score_done:
 skip_escalation:
 
     bl      place_food
-    
+    bl      try_spawn_powerup
+
 no_food_collision:
     bl      check_powerup_collision
 
@@ -1762,28 +1714,28 @@ no_food_collision:
     bl      update_minefield
 
     bl      update_grid
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
 place_food:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     // Determine food type (20% chance for golden food)
     ldr     x0, =random_buffer
     mov     x1, 1
     mov     x2, 0
     mov     x8, SYS_GETRANDOM
     svc     0
-    
+
     ldr     x0, =random_buffer
     ldrb    w1, [x0]
     mov     w2, 5
     udiv    w3, w1, w2
     mul     w3, w3, w2
     sub     w1, w1, w3
-    
+
     // If w1 == 0 (20% chance), make it golden food
     ldr     x0, =food_type
     cmp     w1, 0
@@ -1809,7 +1761,7 @@ place_food_loop:
     mov     x2, 0
     mov     x8, SYS_GETRANDOM
     svc     0
-    
+
     // Convert to grid coordinates
     ldr     x0, =random_buffer
     ldrb    w1, [x0]
@@ -1817,35 +1769,35 @@ place_food_loop:
     udiv    w3, w1, w2
     mul     w3, w3, w2
     sub     w1, w1, w3
-    
+
     ldrb    w4, [x0, 1]
     mov     w2, GRID_HEIGHT
     udiv    w5, w4, w2
     mul     w5, w5, w2
     sub     w4, w4, w5
-    
+
     // Check if position is empty
     mov     w2, GRID_WIDTH
     mul     w4, w4, w2
     add     w1, w1, w4
-    
+
     ldr     x0, =game_grid
     ldrb    w2, [x0, x1]
     cmp     w2, CELL_EMPTY
     b.ne    place_food_loop
-    
+
     mov     w2, CELL_FOOD
     strb    w2, [x0, x1]
-    
+
     mov     w2, GRID_WIDTH
     udiv    w4, w1, w2
     mul     w5, w4, w2
     sub     w3, w1, w5
-    
+
     ldr     x0, =food_position
     str     w3, [x0]
     str     w4, [x0, 4]
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
@@ -2046,60 +1998,60 @@ update_timer_done:
 update_grid:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     // Clear entire grid first
     ldr     x0, =game_grid
     mov     x1, CELL_EMPTY
     mov     x2, (GRID_WIDTH * GRID_HEIGHT)
     bl      memset
-    
+
     // Place all snake segments
     ldr     x19, =snake_length
     ldr     w19, [x19]
     ldr     x20, =snake_head_index
     ldr     w20, [x20]
     ldr     x21, =snake_body
-    
+
     mov     w22, 0
-    
+
 place_snake_segments:
     cmp     w22, w19
     b.ge    snake_placed
-    
+
     // Calculate segment index (head - counter, with wraparound)
     sub     w23, w20, w22
     cmp     w23, 0
     b.ge    index_positive
     add     w23, w23, MAX_SNAKE_LENGTH
-    
+
 index_positive:
     mov     w24, 8
     mul     w23, w23, w24
     add     x23, x21, x23
-    
+
     ldr     w24, [x23]
     ldr     w25, [x23, 4]
-    
+
     mov     w26, GRID_WIDTH
     mul     w25, w25, w26
     add     w24, w24, w25
-    
+
     ldr     x26, =game_grid
     mov     w27, CELL_SNAKE
     strb    w27, [x26, x24]
-    
+
     add     w22, w22, 1
     b       place_snake_segments
-    
+
 snake_placed:
     ldr     x0, =food_position
     ldr     w1, [x0]
     ldr     w2, [x0, 4]
-    
+
     mov     w3, GRID_WIDTH
     mul     w2, w2, w3
     add     w1, w1, w2
-    
+
     ldr     x0, =game_grid
     mov     w3, CELL_FOOD
     strb    w3, [x0, x1]
@@ -2179,82 +2131,56 @@ skip_place_powerup:
 clear_screen:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =clear_screen_seq
     mov     x2, clear_screen_seq_len
     mov     x8, SYS_WRITE
     svc     0
-    
-    ldp     fp, lr, [sp], 16
-    ret
 
-hide_cursor:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =hide_cursor_seq
-    mov     x2, hide_cursor_seq_len
-    mov     x8, SYS_WRITE
-    svc     0
-    
-    ldp     fp, lr, [sp], 16
-    ret
-
-show_cursor:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =show_cursor_seq
-    mov     x2, show_cursor_seq_len
-    mov     x8, SYS_WRITE
-    svc     0
-    
     ldp     fp, lr, [sp], 16
     ret
 
 draw_game:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =move_cursor_home
     mov     x2, move_cursor_home_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     bl      draw_header
-    
+
     bl      draw_horizontal_border
-    
+
     // Draw game grid
     mov     w19, 0
-    
+
 draw_grid_loop:
     cmp     w19, GRID_HEIGHT
     b.ge    draw_grid_done
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =vertical_border
     mov     x2, vertical_border_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     w20, 0
-    
+
 draw_row_loop:
     cmp     w20, GRID_WIDTH
     b.ge    draw_row_done
-    
+
     mov     w0, GRID_WIDTH
     mul     w1, w19, w0
     add     w1, w1, w20
-    
+
     ldr     x0, =game_grid
     ldrb    w2, [x0, x1]
-    
+
     // Draw cell based on type
     cmp     w2, CELL_SNAKE
     b.eq    draw_snake_cell
@@ -2355,7 +2281,7 @@ draw_food_cell:
     ldr     w3, [x0]
     cmp     w3, FOOD_GOLDEN
     b.eq    draw_golden_food
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =food_cell
     mov     x2, food_cell_len
@@ -2380,7 +2306,7 @@ draw_row_done:
     mov     x2, vertical_border_newline_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     add     w19, w19, 1
     b       draw_grid_loop
 
@@ -2392,7 +2318,7 @@ draw_grid_done:
     mov     x2, controls_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
@@ -2412,75 +2338,75 @@ draw_header:
     mov     x2, header_bar_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =score_text
     mov     x2, score_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     ldr     x0, =score
     ldr     w0, [x0]
     ldr     x1, =score_buffer
     bl      int_to_string
-    
+
     mov     x2, x0
     mov     x0, STDOUT_FILENO
     ldr     x1, =score_buffer
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =level_display_text
     mov     x2, level_display_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     ldr     x0, =current_level
     ldr     w0, [x0]
     ldr     x1, =speed_buffer
     bl      int_to_string
-    
+
     mov     x2, x0
     mov     x0, STDOUT_FILENO
     ldr     x1, =speed_buffer
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =speed_text
     mov     x2, speed_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     bl      calculate_speed_level
     ldr     x1, =speed_buffer
     bl      int_to_string
-    
+
     mov     x2, x0
     mov     x0, STDOUT_FILENO
     ldr     x1, =speed_buffer
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =time_text
     mov     x2, time_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     bl      calculate_elapsed_time
     ldr     x0, =elapsed_seconds
     ldr     w0, [x0]
     ldr     x1, =time_buffer
     bl      int_to_string
-    
+
     mov     x2, x0
     mov     x0, STDOUT_FILENO
     ldr     x1, =time_buffer
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =seconds_text
     mov     x2, seconds_text_len
@@ -2553,13 +2479,14 @@ skip_combo_indicator:
     mov     x8, SYS_WRITE
     svc     0
 
-    // Show timer / 5 as a rough countdown. The timer starts at 50 and
-    // drops by one each game tick (a tick sleeps 400 ms in slow-mo)
+    // Seconds left, rounded up. A tick lasts SLOWMO_SPEED ms while this is on.
     ldr     x0, =powerup_timer
     ldr     w0, [x0]
-    mov     w1, 5
-    udiv    w0, w0, w1          // w0 = timer / 5
-    add     w0, w0, 1          // Add 1 to avoid showing 0 while active
+    mov     w1, SLOWMO_SPEED
+    mul     w0, w0, w1
+    add     w0, w0, 999
+    mov     w1, 1000
+    udiv    w0, w0, w1
 
     ldr     x1, =slowmo_timer_buffer
     bl      int_to_string
@@ -2666,15 +2593,15 @@ int_to_string:
     // x0 = number, x1 = buffer, returns length in x0
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x2, x1
     cbz     x0, zero_case
-    
+
     // Handle negative numbers
     mov     x3, 0
     cmp     x0, 0
     b.ge    positive_number
-    
+
     mov     w4, '-'
     strb    w4, [x1], 1
     neg     x0, x0
@@ -2682,7 +2609,7 @@ int_to_string:
 
 positive_number:
     mov     x4, x1
-    
+
 convert_loop:
     mov     x5, 10
     udiv    x6, x0, x5
@@ -2693,13 +2620,13 @@ convert_loop:
     add     x3, x3, 1
     mov     x0, x6
     cbnz    x0, convert_loop
-    
+
     // Reverse the digits
     sub     x1, x1, 1
 reverse_loop:
     cmp     x4, x1
     b.ge    reverse_done
-    
+
     ldrb    w5, [x4]
     ldrb    w6, [x1]
     strb    w6, [x4], 1
@@ -2740,47 +2667,47 @@ display_game_over:
     mov     x2, game_over_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =final_score_text
     mov     x2, final_score_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     ldr     x0, =score
     ldr     w0, [x0]
     ldr     x1, =score_buffer
     bl      int_to_string
-    
+
     mov     x2, x0
     mov     x0, STDOUT_FILENO
     ldr     x1, =score_buffer
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =newline
     mov     x2, 1
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =food_count_text
     mov     x2, food_count_text_len
     mov     x8, SYS_WRITE
     svc     0
-    
+
     ldr     x0, =food_count
     ldr     w0, [x0]
     ldr     x1, =food_buffer
     bl      int_to_string
-    
+
     mov     x2, x0
     mov     x0, STDOUT_FILENO
     ldr     x1, =food_buffer
     mov     x8, SYS_WRITE
     svc     0
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =newline
     mov     x2, 1
@@ -2873,23 +2800,19 @@ display_game_over:
     ldp     fp, lr, [sp], 16
     ret
 
-// Wait for R (restart) or Q (quit to menu) input
+// Waits for R or Q. Returns w0 = 1 for the same mode again, 0 for the menu.
 wait_for_restart_or_quit:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
 
 restart_input_loop:
-    // Check for a key. stdin is still non-blocking here, so when no key
-    // is waiting, sleep before trying again or the loop keeps the CPU busy.
-    mov     x0, STDIN_FILENO
-    ldr     x1, =input_buffer
-    mov     x2, 1
-    mov     x8, SYS_READ
-    svc     0
+    mov     x0, 1
+    bl      read_keys
 
     cmp     x0, 1
     b.eq    restart_have_key
 
+    // Without a sleep here the loop keeps the CPU busy
     ldr     x0, =anim_sleep_time
     mov     x1, 0
     mov     x8, SYS_NANOSLEEP
@@ -2914,31 +2837,15 @@ restart_have_key:
     b       restart_input_loop
 
 do_restart:
-    ldr     x0, =restart_requested
-    mov     w1, 1
-    str     w1, [x0]
-
-    // Reinitialize game (keep current level)
-    bl      init_game
-
-    bl      clear_screen
-    bl      hide_cursor
-
-    ldp     fp, lr, [sp], 16
-    b       game_loop
+    mov     w0, 1
+    b       restart_done
 
 do_quit_menu:
-    // Go back to level selection
-    bl      clear_screen
-    bl      show_welcome_screen
-    bl      get_level_selection
+    mov     w0, 0
 
-    bl      init_game
-    bl      clear_screen
-    bl      hide_cursor
-
+restart_done:
     ldp     fp, lr, [sp], 16
-    b       game_loop
+    ret
 
 play_death_flash:
     stp     fp, lr, [sp, -16]!
@@ -3008,37 +2915,42 @@ display_pause_message:
 get_current_time:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x0, CLOCK_MONOTONIC
     ldr     x1, =current_time
     mov     x8, SYS_CLOCK_GETTIME
     svc     0
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
 calculate_elapsed_time:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     bl      get_current_time
-    
+
     ldr     x0, =current_time
+    ldr     x1, =pause_start_time
+    ldr     x2, =game_paused
+    ldr     w2, [x2]
+    cmp     w2, 0
+    csel    x0, x0, x1, eq
     ldr     x1, =game_start_time
     ldr     x2, [x0]
     ldr     x3, [x1]
-    
+
     sub     x2, x2, x3
-    
+
     // Subtract total paused time to get actual playing time
     ldr     x0, =total_paused_time
     ldr     w4, [x0]
     sub     x2, x2, x4
-    
+
     // Store playing seconds (not total elapsed)
     ldr     x0, =elapsed_seconds
     str     w2, [x0]
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
@@ -3151,61 +3063,62 @@ minefield_done:
 calculate_speed_level:
     ldr     x0, =snake_length
     ldr     w0, [x0]
-    
+
     // Speed level = min(10, 1 + (length-3)/3)
     sub     w0, w0, INITIAL_SNAKE_LENGTH
     mov     w1, 3
     udiv    w0, w0, w1
     add     w0, w0, 1
-    
+
     mov     w1, 10
     cmp     w0, w1
     csel    w0, w1, w0, gt
-    
+
     ret
 
 load_high_scores:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x0, AT_FDCWD
     ldr     x1, =high_score_file
     mov     x2, O_RDONLY
     mov     x3, 0
     mov     x8, SYS_OPENAT
     svc     0
-    
+
     // If file doesn't exist (negative fd), set file_exists flag to false
     cmp     x0, 0
     b.lt    set_no_file_flag
-    
+
     mov     x19, x0
     ldr     x1, =high_score_buffer
-    mov     x2, 128
+    mov     x2, 127
     mov     x8, SYS_READ
     svc     0
-    
+
     mov     x20, x0
-    
+
     mov     x0, x19
     mov     x8, SYS_CLOSE
     svc     0
-    
+
     cmp     x20, 0
     b.le    set_no_file_flag
-    
+
+    ldr     x0, =high_score_buffer
+    strb    wzr, [x0, x20]
     bl      parse_multilevel_scores
-    
+
     ldr     x0, =file_exists
     mov     w1, 1
     str     w1, [x0]
     b       load_high_scores_done
 
-
 set_no_file_flag:
     ldr     x0, =file_exists
     str     wzr, [x0]
-    
+
     // Initialize all level high scores to 0
     ldr     x0, =high_score_level1
     str     wzr, [x0]
@@ -3233,7 +3146,7 @@ build_multilevel_file_format:
     stp     x19, x20, [sp, 16]
     stp     x21, x22, [sp, 32]
     stp     x23, x24, [sp, 48]
-    
+
     // Load all scores into preserved registers first
     ldr     x0, =high_score_level1
     ldr     w21, [x0]              // w21 = Level 1 score
@@ -3243,20 +3156,15 @@ build_multilevel_file_format:
     ldr     w23, [x0]              // w23 = Level 3 score
     ldr     x0, =high_score_level4
     ldr     w24, [x0]              // w24 = Level 4 score
-    
+
     ldr     x19, =high_score_buffer  // Current write position
     mov     x20, 0                 // Total length counter
-    
+
     ldr     x0, =level1_label
     mov     w1, level1_label_len
     bl      copy_string_to_buffer
-    
-    // Add Level 1 score - use maximum of current and backup
-    mov     w0, w21               // w0 = current Level 1 score
-    ldr     x25, =level1_backup
-    ldr     w25, [x25]            // w25 = backup Level 1 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+
+    mov     w0, w21
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3272,12 +3180,7 @@ build_multilevel_file_format:
     mov     w1, level2_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 2 score - use maximum of current and backup
-    mov     w0, w22               // w0 = current Level 2 score
-    ldr     x25, =level2_backup
-    ldr     w25, [x25]            // w25 = backup Level 2 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w22
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3293,12 +3196,7 @@ build_multilevel_file_format:
     mov     w1, level3_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 3 score - use maximum of current and backup
-    mov     w0, w23               // w0 = current Level 3 score
-    ldr     x25, =level3_backup
-    ldr     w25, [x25]            // w25 = backup Level 3 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w23
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3314,12 +3212,7 @@ build_multilevel_file_format:
     mov     w1, level4_label_len
     bl      copy_string_to_buffer
 
-    // Add Level 4 score - use maximum of current and backup
-    mov     w0, w24               // w0 = current Level 4 score
-    ldr     x25, =level4_backup
-    ldr     w25, [x25]            // w25 = backup Level 4 score
-    cmp     w0, w25
-    csel    w0, w25, w0, lt       // w0 = max(current, backup)
+    mov     w0, w24
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3339,10 +3232,6 @@ build_multilevel_file_format:
 
     ldr     x0, =high_score_level5
     ldr     w0, [x0]
-    ldr     x25, =level5_backup
-    ldr     w25, [x25]
-    cmp     w0, w25
-    csel    w0, w25, w0, lt
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3360,10 +3249,6 @@ build_multilevel_file_format:
 
     ldr     x0, =high_score_level6
     ldr     w0, [x0]
-    ldr     x25, =level6_backup
-    ldr     w25, [x25]
-    cmp     w0, w25
-    csel    w0, w25, w0, lt
     ldr     x1, =speed_buffer
     bl      int_to_string
     mov     w1, w0
@@ -3377,10 +3262,10 @@ build_multilevel_file_format:
 
     // Null terminate
     strb    wzr, [x19]
-    
+
     // Return length in x0
     mov     x0, x20
-    
+
     ldp     x19, x20, [sp, 16]
     ldp     x21, x22, [sp, 32]
     ldp     x23, x24, [sp, 48]
@@ -3392,13 +3277,13 @@ build_multilevel_file_format:
 copy_string_to_buffer:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     w2, 0  // Counter
-    
+
 copy_loop:
     cmp     w2, w1
     b.ge    copy_done
-    
+
     ldrb    w3, [x0, x2]
     strb    w3, [x19], 1
     add     w2, w2, 1
@@ -3409,242 +3294,39 @@ copy_done:
     ldp     fp, lr, [sp], 16
     ret
 
-// Find string in buffer
-// x19 = buffer, x1 = string to find, w2 = string length
-// Returns x0 = pointer to found string or 0 if not found
-find_string_in_buffer:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-    mov     x3, x19  // Current search position
-    
-find_loop:
-    ldrb    w4, [x3]
-    cbz     w4, find_not_found  // End of buffer
-    
-    mov     x5, x3   // Position to compare
-    mov     x6, x1   // String to find
-    mov     w7, 0   // Counter
-    
-find_compare_loop:
-    cmp     w7, w2
-    b.ge    find_found  // Found complete match
-    
-    ldrb    w8, [x5, x7]
-    ldrb    w9, [x6, x7]
-    cmp     w8, w9
-    b.ne    find_next_char
-    
-    add     w7, w7, 1
-    b       find_compare_loop
-    
-find_next_char:
-    add     x3, x3, 1
-    b       find_loop
-    
-find_found:
-    mov     x0, x3  // Return pointer to found string
-    b       find_done
-    
-find_not_found:
-    mov     x0, 0  // Return null
-    
-find_done:
-    ldp     fp, lr, [sp], 16
-    ret
-
-preserve_all_levels_from_file:
+save_high_scores:
     stp     fp, lr, [sp, -32]!
     mov     fp, sp
     stp     x19, x20, [sp, 16]
 
-    // Initialize all backups to 0
-    ldr     x0, =level1_backup
-    str     wzr, [x0]
-    ldr     x0, =level2_backup
-    str     wzr, [x0]
-    ldr     x0, =level3_backup
-    str     wzr, [x0]
-    ldr     x0, =level4_backup
-    str     wzr, [x0]
-    ldr     x0, =level5_backup
-    str     wzr, [x0]
-    ldr     x0, =level6_backup
-    str     wzr, [x0]
-
-    // Try to read the current file
-    mov     x0, AT_FDCWD
-    ldr     x1, =high_score_file
-    mov     x2, 0  // O_RDONLY
-    mov     x8, SYS_OPENAT
-    svc     0
-
-    cmp     x0, 0
-    b.lt    preserve_all_done  // File doesn't exist, nothing to preserve
-
-    mov     x19, x0  // Save file descriptor
-
-    mov     x0, x19
-    ldr     x1, =high_score_buffer
-    mov     x2, 128
-    mov     x8, SYS_READ
-    svc     0
-
-    mov     x0, x19
-    mov     x8, SYS_CLOSE
-    svc     0
-
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level1_label
-    mov     w2, level1_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level2
-    add     x19, x0, level1_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level1_backup
-    str     w0, [x1]
-
-preserve_level2:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level2_label
-    mov     w2, level2_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level3
-    add     x19, x0, level2_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level2_backup
-    str     w0, [x1]
-
-preserve_level3:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level3_label
-    mov     w2, level3_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level4
-    add     x19, x0, level3_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level3_backup
-    str     w0, [x1]
-
-preserve_level4:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level4_label
-    mov     w2, level4_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level5
-    add     x19, x0, level4_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level4_backup
-    str     w0, [x1]
-
-preserve_level5:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level5_label
-    mov     w2, level5_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_level6
-    add     x19, x0, level5_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level5_backup
-    str     w0, [x1]
-
-preserve_level6:
-    ldr     x19, =high_score_buffer
-    ldr     x1, =level6_label
-    mov     w2, level6_label_len
-    bl      find_string_in_buffer
-    cmp     x0, 0
-    b.eq    preserve_all_done
-    add     x19, x0, level6_label_len
-    bl      parse_number_from_position
-    ldr     x1, =level6_backup
-    str     w0, [x1]
-
-preserve_all_done:
-    ldp     x19, x20, [sp, 16]
-    ldp     fp, lr, [sp], 32
-    ret
-
-save_high_scores:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-    bl      preserve_all_levels_from_file
-    
     bl      build_multilevel_file_format
-    
+
     mov     x20, x0
-    
-    
+
     // openat(dirfd, pathname, flags, mode)
     mov     x0, AT_FDCWD
     ldr     x1, =high_score_file
-    mov     x2, 577                 // O_WRONLY | O_CREAT | O_TRUNC
+    mov     x2, O_WRONLY | O_CREAT | O_TRUNC
     mov     x3, 420                 // mode 0644
     mov     x8, SYS_OPENAT
     svc     0
-    
-file_open_success:
-    
-    mov     x19, x0
-    
-    mov     x0, x19
+
     cmp     x0, 0
     b.lt    save_high_scores_error
-    
-    mov     x0, x19
+    mov     x19, x0
+
     ldr     x1, =high_score_buffer
     mov     x2, x20
     mov     x8, SYS_WRITE
     svc     0
-    
+    sub     x20, x20, x0            // what a full disk left out
+
     mov     x0, x19
     mov     x8, SYS_CLOSE
     svc     0
-    
-    // This checks close()'s result; write()'s result is not checked
-    cmp     x0, 0
-    b.lt    save_high_scores_error
-    
-    
-    b       save_high_scores_done
+    cbz     x20, save_high_scores_done
 
 save_high_scores_error:
-    // Try alternative path in /tmp directory
-    ldr     x0, =high_score_file_tmp
-    mov     x1, O_WRONLY
-    orr     x1, x1, O_CREAT
-    orr     x1, x1, O_TRUNC
-    mov     x2, 420
-    mov     x8, SYS_OPENAT
-    svc     0
-    
-    cmp     x0, 0
-    b.lt    save_high_scores_final_error
-    
-    mov     x19, x0
-    ldr     x1, =high_score_buffer
-    mov     x2, x20
-    mov     x8, SYS_WRITE
-    svc     0
-    
-    mov     x0, x19
-    mov     x8, SYS_CLOSE
-    svc     0
-    
-    mov     x0, STDOUT_FILENO
-    ldr     x1, =save_tmp_success_text
-    mov     x2, save_tmp_success_text_len
-    mov     x8, SYS_WRITE
-    svc     0
-    b       save_high_scores_done
-
-save_high_scores_final_error:
     mov     x0, STDOUT_FILENO
     ldr     x1, =save_error_text
     mov     x2, save_error_text_len
@@ -3652,135 +3334,39 @@ save_high_scores_final_error:
     svc     0
 
 save_high_scores_done:
-    ldp     fp, lr, [sp], 16
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
+// Saves the score if it beats the best one for this mode, and says so unless it is the first
+// score there is.
 check_and_update_records:
-    stp     fp, lr, [sp, -64]!
+    stp     fp, lr, [sp, -32]!
     mov     fp, sp
-    stp     x22, x23, [sp, 16]
-    stp     x24, x25, [sp, 32]
-    stp     x26, x27, [sp, 48]
+    stp     x19, x20, [sp, 16]
 
-    // Save all high scores before any operations
-    ldr     x0, =high_score_level1
-    ldr     w22, [x0]  // Save Level 1
-    ldr     x0, =high_score_level2
-    ldr     w23, [x0]  // Save Level 2
-    // Also save Level 2 to backup location
-    ldr     x0, =level2_backup
-    str     w23, [x0]  // Store Level 2 in backup
-    ldr     x0, =high_score_level3
-    ldr     w24, [x0]  // Save Level 3
-    ldr     x0, =high_score_level4
-    ldr     w25, [x0]  // Save Level 4
-    ldr     x0, =high_score_level5
-    ldr     w26, [x0]  // Save Level 5
-    ldr     x0, =high_score_level6
-    ldr     w27, [x0]  // Save Level 6
+    // A game in another window may have saved since this one started
+    bl      load_high_scores
+
+    // One word for each mode, in menu order
+    ldr     x0, =current_level
+    ldr     w0, [x0]
+    sub     w0, w0, 1
+    ldr     x1, =high_score_level1
+    add     x20, x1, x0, lsl 2
 
     ldr     x0, =score
-    ldr     w19, [x0]  // w19 = current score
-
-    // Get current level and determine which high score to check
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-
-    // Get appropriate level high score address
-    cmp     w0, LEVEL_NORMAL
-    b.eq    check_level1_record
-    cmp     w0, LEVEL_NO_WALLS
-    b.eq    check_level2_record
-    cmp     w0, LEVEL_SUPER_FAST
-    b.eq    check_level3_record
-    cmp     w0, LEVEL_OBSTACLES
-    b.eq    check_level4_record
-    cmp     w0, LEVEL_HYPER
-    b.eq    check_level5_record
-    cmp     w0, LEVEL_MINEFIELD
-    b.eq    check_level6_record
-    b       check_records_done  // Unknown level, skip
-
-check_level1_record:
-    ldr     x20, =high_score_level1
-    b       compare_and_update
-
-check_level2_record:
-    ldr     x20, =high_score_level2
-    b       compare_and_update
-
-check_level3_record:
-    ldr     x20, =high_score_level3
-    b       compare_and_update
-
-check_level4_record:
-    ldr     x20, =high_score_level4
-    b       compare_and_update
-
-check_level5_record:
-    ldr     x20, =high_score_level5
-    b       compare_and_update
-
-check_level6_record:
-    ldr     x20, =high_score_level6
-    b       compare_and_update
-
-compare_and_update:
-    ldr     w21, [x20]  // w21 = current high score for this level
-    cmp     w19, w21
-    b.le    check_records_done
-    
-    str     w19, [x20]
-    bl      save_high_scores
-    
-    // Only show message if file existed (had previous scores to beat)
-    ldr     x0, =file_exists
-    ldr     w0, [x0]
-    cmp     w0, 1
-    b.ne    check_records_done
-
-    // the message needs the file's own value: an in-memory score can be
-    // higher than what was ever saved
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-
-    cmp     w0, LEVEL_NORMAL
-    b.eq    verify_backup_level1
-    cmp     w0, LEVEL_NO_WALLS
-    b.eq    verify_backup_level2
-    cmp     w0, LEVEL_SUPER_FAST
-    b.eq    verify_backup_level3
-    cmp     w0, LEVEL_OBSTACLES
-    b.eq    verify_backup_level4
-    cmp     w0, LEVEL_HYPER
-    b.eq    verify_backup_level5
-    cmp     w0, LEVEL_MINEFIELD
-    b.eq    verify_backup_level6
-    b       check_records_done  // Unknown level, skip message
-
-verify_backup_level1:
-    ldr     x0, =level1_backup
-    b       do_backup_verify
-verify_backup_level2:
-    ldr     x0, =level2_backup
-    b       do_backup_verify
-verify_backup_level3:
-    ldr     x0, =level3_backup
-    b       do_backup_verify
-verify_backup_level4:
-    ldr     x0, =level4_backup
-    b       do_backup_verify
-verify_backup_level5:
-    ldr     x0, =level5_backup
-    b       do_backup_verify
-verify_backup_level6:
-    ldr     x0, =level6_backup
-    b       do_backup_verify
-
-do_backup_verify:
-    ldr     w0, [x0]            // w0 = backup value from file
+    ldr     w19, [x0]
+    ldr     w0, [x20]
     cmp     w19, w0
     b.le    check_records_done
+
+    str     w19, [x20]
+    bl      save_high_scores
+
+    ldr     x0, =file_exists
+    ldr     w0, [x0]
+    cbz     w0, check_records_done
 
     mov     x0, STDOUT_FILENO
     ldr     x1, =new_record_text
@@ -3791,93 +3377,50 @@ do_backup_verify:
     bl      play_new_record_sound
 
 check_records_done:
-    // Only restore scores that weren't supposed to be updated
-    ldr     x0, =current_level
-    ldr     w0, [x0]
-    
-    cmp     w0, LEVEL_NORMAL
-    b.eq    skip_level1_restore
-    ldr     x1, =high_score_level1
-    str     w22, [x1]
-skip_level1_restore:
-    
-    cmp     w0, LEVEL_NO_WALLS
-    b.eq    skip_level2_restore
-    ldr     x1, =high_score_level2
-    str     w23, [x1]
-skip_level2_restore:
-    
-    cmp     w0, LEVEL_SUPER_FAST
-    b.eq    skip_level3_restore
-    ldr     x1, =high_score_level3
-    str     w24, [x1]
-skip_level3_restore:
-
-    cmp     w0, LEVEL_OBSTACLES
-    b.eq    skip_level4_restore
-    ldr     x1, =high_score_level4
-    str     w25, [x1]
-skip_level4_restore:
-
-    cmp     w0, LEVEL_HYPER
-    b.eq    skip_level5_restore
-    ldr     x1, =high_score_level5
-    str     w26, [x1]
-skip_level5_restore:
-
-    cmp     w0, LEVEL_MINEFIELD
-    b.eq    skip_level6_restore
-    ldr     x1, =high_score_level6
-    str     w27, [x1]
-skip_level6_restore:
-
-    ldp     x22, x23, [sp, 16]
-    ldp     x24, x25, [sp, 32]
-    ldp     x26, x27, [sp, 48]
-    ldp     fp, lr, [sp], 64
+    ldp     x19, x20, [sp, 16]
+    ldp     fp, lr, [sp], 32
     ret
 
 play_food_sound:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x0, STDOUT_FILENO
     ldr     x1, =bell_sound
     mov     x2, 1
     mov     x8, SYS_WRITE
     svc     0
-    
+
     ldp     fp, lr, [sp], 16
     ret
-
 
 play_golden_food_sound:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     bl      play_food_sound
     bl      play_food_sound
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
 play_new_record_sound:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     bl      play_food_sound
-    bl      play_food_sound  
     bl      play_food_sound
-    
+    bl      play_food_sound
+
     ldp     fp, lr, [sp], 16
     ret
 
 play_game_over_sound:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     bl      play_food_sound
-    
+
     ldp     fp, lr, [sp], 16
     ret
 
@@ -3949,83 +3492,20 @@ hyper_speed:
     csel    w3, w4, w3, lt
 
 apply_sleep_time:
-    
+
     // Convert milliseconds to nanoseconds
     movz    w4, 0x86A0, lsl 0
     movk    w4, 0xF, lsl 16
     mul     w3, w3, w4
-    
+
     ldr     x0, =sleep_time
     str     xzr, [x0]
     str     w3, [x0, 8]
-    
+
     mov     x1, 0
     mov     x8, SYS_NANOSLEEP
     svc     0
-    
-    ldp     fp, lr, [sp], 16
-    ret
 
-// Parse score from text buffer
-// Input: x0 = buffer address
-// Output: stores the parsed score in high_score_level1
-parse_score_from_text:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-    mov     x1, x0
-    mov     w2, 0
-    mov     w3, 10
-    
-parse_loop:
-    ldrb    w4, [x1], 1
-    
-    // Check for end of string or newline
-    cbz     w4, parse_done
-    cmp     w4, 10
-    b.eq    parse_done
-    cmp     w4, 32
-    b.eq    parse_done
-    
-    // Check if character is digit (0-9)
-    sub     w4, w4, 48
-    cmp     w4, 0
-    b.lt    parse_loop
-    cmp     w4, 9
-    b.gt    parse_loop
-    
-    // Check for potential overflow before adding digit
-    movz    w5, 0xC9FF
-    movk    w5, 0x3B9A, lsl 16
-    udiv    w6, w5, w3      // w6 = MAX_SCORE / 10 (max safe value before multiply)
-    cmp     w2, w6
-    b.gt    clamp_to_max    // If current > max_safe, clamp to max
-    
-    // Safe to multiply by 10
-    mul     w2, w2, w3
-    sub     w6, w5, w2      // w6 = MAX_SCORE - (current * 10)  
-    cmp     w4, w6          // Compare digit with remaining capacity
-    b.le    safe_digit_add  // If digit <= remaining, safe to add
-    
-clamp_to_max:
-    movz    w2, 0xC9FF
-    movk    w2, 0x3B9A, lsl 16
-    b       parse_loop
-    
-safe_digit_add:
-    add     w2, w2, w4
-    b       parse_loop
-    
-parse_done:
-    movz    w5, 0xC9FF
-    movk    w5, 0x3B9A, lsl 16
-    cmp     w2, w5
-    csel    w2, w2, w5, le  // w2 = min(w2, MAX_SCORE)
-    
-    // store the result in high_score_level1
-    ldr     x0, =high_score_level1
-    str     w2, [x0]
-    
     ldp     fp, lr, [sp], 16
     ret
 
@@ -4034,7 +3514,7 @@ parse_done:
 parse_multilevel_scores:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     // Initialize all scores to 0
     ldr     x0, =high_score_level1
     str     wzr, [x0]
@@ -4051,23 +3531,23 @@ parse_multilevel_scores:
 
     // Parse each level entry
     ldr     x19, =high_score_buffer  // x19 = current position in buffer
-    
+
 parse_next_level:
     ldrb    w0, [x19]
     cbz     w0, parse_multilevel_done
-    
+
     ldr     x1, =level1_label
     mov     w2, level1_label_len
     bl      compare_string
     cmp     x0, 1
     b.eq    parse_level1_score
-    
+
     ldr     x1, =level2_label
     mov     w2, level2_label_len
     bl      compare_string
     cmp     x0, 1
     b.eq    parse_level2_score
-    
+
     ldr     x1, =level3_label
     mov     w2, level3_label_len
     bl      compare_string
@@ -4100,7 +3580,6 @@ parse_level1_score:
     bl      parse_number_from_position
     ldr     x1, =high_score_level1
     str     w0, [x1]
-    // parse_number_from_position already advances past newline, don't skip again
     b       parse_next_level
 
 parse_level2_score:
@@ -4147,19 +3626,19 @@ parse_multilevel_done:
 compare_string:
     stp     fp, lr, [sp, -16]!
     mov     fp, sp
-    
+
     mov     x3, x19  // Current buffer position
     mov     x4, 0   // Counter
-    
+
 compare_loop:
     cmp     w4, w2
     b.ge    compare_match
-    
+
     ldrb    w5, [x3, x4]
     ldrb    w6, [x1, x4]
     cmp     w5, w6
     b.ne    compare_no_match
-    
+
     add     w4, w4, 1
     b       compare_loop
 
@@ -4174,53 +3653,36 @@ compare_done:
     ldp     fp, lr, [sp], 16
     ret
 
-// Parse number from current position x19
-// Returns number in w0
+// Reads the digits at x19 into w0 and stops on the first byte that isn't one. A number past
+// MAX_SCORE, which only an edited file can hold, counts as MAX_SCORE.
 parse_number_from_position:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-    mov     w0, 0
-    mov     w1, 10
-    
+    mov     x0, 0
+    mov     x1, 10
+    ldr     x3, =MAX_SCORE
+
 parse_number_loop:
-    ldrb    w2, [x19], 1
-    
-    // Check for end of number (newline, space, null)
-    cbz     w2, parse_number_done
-    cmp     w2, 10
-    b.eq    parse_number_done
-    cmp     w2, 32
-    b.eq    parse_number_done
-    
-    // Check if digit
-    sub     w2, w2, 48  // Convert ASCII to digit
-    cmp     w2, 0
-    b.lt    parse_number_done
+    ldrb    w2, [x19]
+    sub     w2, w2, '0'
     cmp     w2, 9
-    b.gt    parse_number_done
-    
-    mul     w0, w0, w1
-    add     w0, w0, w2
+    b.hi    parse_number_done       // unsigned, so bytes below '0' end it too
+    madd    x0, x0, x1, x2
+    cmp     x0, x3
+    csel    x0, x0, x3, lt
+    add     x19, x19, 1
     b       parse_number_loop
 
 parse_number_done:
-    ldp     fp, lr, [sp], 16
     ret
 
+// Moves x19 to the start of the next line, or to the NUL that ends the buffer
 skip_to_next_line:
-    stp     fp, lr, [sp, -16]!
-    mov     fp, sp
-    
-skip_loop:
-    ldrb    w0, [x19], 1
+    ldrb    w0, [x19]
     cbz     w0, skip_done
+    add     x19, x19, 1
     cmp     w0, 10
-    b.eq    skip_done
-    b       skip_loop
+    b.ne    skip_to_next_line
 
 skip_done:
-    ldp     fp, lr, [sp], 16
     ret
 
 .data
@@ -4229,6 +3691,14 @@ skip_done:
 // Terminal settings
 termios_orig:   .skip 60
 termios_raw:    .skip 60
+    .balign 8
+stdin_flags:    .skip 8
+
+// A kernel sigaction: handler, flags, a restorer nothing needs, and an empty mask
+fatal_action:   .dword on_fatal_signal, SA_RESETHAND | SA_NODEFER, 0, 0
+
+// HUP INT QUIT ILL TRAP ABRT BUS FPE SEGV PIPE TERM
+fatal_signals:  .byte 1, 2, 3, 4, 5, 6, 7, 8, 11, 13, 15, 0
 
 // Game state
 game_grid:      .skip (GRID_WIDTH * GRID_HEIGHT)
@@ -4258,7 +3728,6 @@ powerup_timer:      .word 0
 
 // Lives system
 lives_remaining:    .word INITIAL_LIVES
-restart_requested:  .word 0
 
 // Game statistics
 game_start_time: .skip 16
@@ -4282,15 +3751,7 @@ high_score_level3: .word 0
 high_score_level4: .word 0
 high_score_level5: .word 0
 high_score_level6: .word 0
-high_food_count: .word 0
-longest_time:   .word 0
 file_exists:    .word 0
-level1_backup:  .word 0
-level2_backup:  .word 0
-level3_backup:  .word 0
-level4_backup:  .word 0
-level5_backup:  .word 0
-level6_backup:  .word 0
 
 // Input/output buffers
 input_buffer:   .skip 4
@@ -4303,7 +3764,6 @@ high_score_buffer: .skip 128
 
 // High score file
 high_score_file: .asciz "file.txt"
-high_score_file_tmp: .asciz "/tmp/snake_high_score.txt"
 
 // Level labels for file format
 level1_label: .ascii "LEVEL1:"
@@ -4330,24 +3790,11 @@ sleep_time:
 
 // Animation data structures
 anim_snake_x:      .word -4          // glow position, -4 to 55
-anim_frame:        .word 0           // Frame counter for timing
-anim_skipped:      .word 0           // Flag to skip animation
 
 // Animation timing (60ms per frame)
 anim_sleep_time:
     .dword 0
     .dword 60000000    // 60ms in nanoseconds
-
-// Cursor positioning for animation
-cursor_row_3: .ascii "\x1b[3;1H"
-cursor_row_3_len = . - cursor_row_3
-
-// Snake animated character (green body, yellow head)
-snake_anim_head: .ascii "\x1b[93m@\x1b[0m"   // Yellow head
-snake_anim_head_len = . - snake_anim_head
-
-snake_anim_body: .ascii "\x1b[92mo\x1b[0m"   // Green body
-snake_anim_body_len = . - snake_anim_body
 
 // Color codes for animation glow effect
 anim_color_white:  .ascii "\x1b[97m\x1b[1m"   // Bright white (glow)
@@ -4376,7 +3823,8 @@ logo_row_5: .ascii "    ███████ ██   ████ ██   █
 logo_row_5_len = . - logo_row_5
 
 // Subtitle (stays static)
-logo_subtitle: .ascii "\n\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
+// A pane shorter than the menu scrolls, so the last menu goes first, or parts of it stay
+logo_subtitle: .ascii "\x1b[J\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
 logo_subtitle_len = . - logo_subtitle
 
 anim_newline: .ascii "\n"
@@ -4387,11 +3835,12 @@ anim_newline_len = . - anim_newline
 clear_screen_seq: .ascii "\x1b[2J"
 clear_screen_seq_len = . - clear_screen_seq
 
-hide_cursor_seq: .ascii "\x1b[?25l"
-hide_cursor_seq_len = . - hide_cursor_seq
+// The game draws on the terminal's second screen, so leaving brings the shell's own back
+enter_screen_seq: .ascii "\x1b[?1049h\x1b[?25l"
+enter_screen_seq_len = . - enter_screen_seq
 
-show_cursor_seq: .ascii "\x1b[?25h"
-show_cursor_seq_len = . - show_cursor_seq
+leave_screen_seq: .ascii "\x1b[0m\x1b[?25h\x1b[?1049l"
+leave_screen_seq_len = . - leave_screen_seq
 
 move_cursor_home: .ascii "\x1b[1;1H"
 move_cursor_home_len = . - move_cursor_home
@@ -4434,8 +3883,6 @@ vertical_border_len = . - vertical_border
 horizontal_border: .ascii "─"
 corner_char: .ascii "\x1b[90m┌"
 corner_char_len = . - corner_char
-corner_end: .ascii "┐\x1b[0m"
-corner_end_len = . - corner_end
 corner_bottom: .ascii "\x1b[90m└"
 corner_bottom_len = . - corner_bottom
 corner_bottom_end: .ascii "┘\x1b[0m"
@@ -4456,7 +3903,7 @@ header_bar_len = . - header_bar
 score_text: .ascii "\x1b[93m Score:\x1b[0m "
 score_text_len = . - score_text
 
-controls_text: .ascii "\x1b[90m WASD/Arrows=Move | SPACE=Pause | Q=Quit\x1b[0m\n"
+controls_text: .ascii "\x1b[90m WASD/Arrows=Move | SPACE=Pause | Q=Quit\x1b[0m"
 controls_text_len = . - controls_text
 
 game_over_text: .ascii "\n\x1b[91m\x1b[1m  ╔═══════════════════════════╗\n  ║       GAME OVER           ║\n  ╚═══════════════════════════╝\x1b[0m\n\n"
@@ -4480,7 +3927,13 @@ stats_len_text_len = . - stats_len_text
 stats_combo_text: .ascii "\x1b[93m    Best Combo:  \x1b[0mx"
 stats_combo_text_len = . - stats_combo_text
 
-pause_text: .ascii "\n\x1b[93m\x1b[1m  ╔═══════════════════════════════════╗\n  ║  PAUSED - Press SPACE to resume  ║\n  ╚═══════════════════════════════════╝\x1b[0m\n"
+pause_text:
+    .ascii "\x1b[93m\x1b[1m"
+    .ascii "\x1b[10;36H╔═══════════════════╗"
+    .ascii "\x1b[11;36H║      PAUSED       ║"
+    .ascii "\x1b[12;36H║  SPACE to resume  ║"
+    .ascii "\x1b[13;36H╚═══════════════════╝"
+    .ascii "\x1b[0m"
 pause_text_len = . - pause_text
 
 level_display_text: .ascii " \x1b[90m|\x1b[0m\x1b[95m Level:\x1b[0m"
@@ -4502,13 +3955,13 @@ slowmo_prefix: .ascii " \x1b[44m\x1b[1m SLOW "
 slowmo_prefix_len = . - slowmo_prefix
 
 slowmo_suffix: .ascii "s \x1b[0m"
+slowmo_suffix_len = . - slowmo_suffix
 
 combo_prefix: .ascii " \x1b[93m\x1b[1mx"
 combo_prefix_len = . - combo_prefix
 
 combo_suffix: .ascii "\x1b[0m"
 combo_suffix_len = . - combo_suffix
-slowmo_suffix_len = . - slowmo_suffix
 
 slowmo_timer_buffer: .skip 4
 
@@ -4518,10 +3971,7 @@ restart_prompt_len = . - restart_prompt
 new_record_text: .ascii "\n\x1b[93m\x1b[5m  ★★★ NEW HIGH SCORE! ★★★\x1b[0m\n"
 new_record_text_len = . - new_record_text
 
-welcome_title: .ascii "\n\n\x1b[92m\x1b[1m    ███████ ███    ██  █████  ██   ██ ███████\n    ██      ████   ██ ██   ██ ██  ██  ██     \n    ███████ ██ ██  ██ ███████ █████   █████  \n         ██ ██  ██ ██ ██   ██ ██  ██  ██     \n    ███████ ██   ████ ██   ██ ██   ██ ███████\x1b[0m\n\n\x1b[93m           ~ Classic Arcade Game ~\x1b[0m\n\n"
-welcome_title_len = . - welcome_title
-
-level_select_text: .ascii "\x1b[1m\x1b[96m    SELECT A MODE:\x1b[0m\n\n"
+level_select_text: .ascii "\x1b[1m\x1b[96m    SELECT A MODE:\x1b[0m\n"
 level_select_text_len = . - level_select_text
 
 level_1_text: .ascii "\x1b[92m CLASSIC \x1b[0m\x1b[90m- Traditional snake with walls\x1b[0m\n"
@@ -4542,7 +3992,7 @@ level_5_text_len = . - level_5_text
 level_6_text: .ascii "\x1b[94m MINES   \x1b[0m\x1b[90m- Edges wrap, and a new mine drops every five seconds\x1b[0m\n"
 level_6_text_len = . - level_6_text
 
-quit_option_text: .ascii "\x1b[91m EXIT   \x1b[0m\x1b[90m- Quit to terminal\x1b[0m\n\n"
+quit_option_text: .ascii "\x1b[91m EXIT    \x1b[0m\x1b[90m- Quit to terminal\x1b[0m\n"
 quit_option_text_len = . - quit_option_text
 
 // High score display for menu
@@ -4552,29 +4002,29 @@ high_score_label_len = . - high_score_label
 hs_classic_label: .ascii "    \x1b[92mClassic:\x1b[0m "
 hs_classic_label_len = . - hs_classic_label
 
-hs_endless_label: .ascii "  \x1b[96mEndless:\x1b[0m "
+hs_endless_label: .ascii "\x1b[27G\x1b[96mEndless:\x1b[0m "
 hs_endless_label_len = . - hs_endless_label
 
 hs_speed_label: .ascii "\n    \x1b[93mSpeed:\x1b[0m   "
 hs_speed_label_len = . - hs_speed_label
 
-hs_maze_label: .ascii "  \x1b[95mMaze:\x1b[0m    "
+hs_maze_label: .ascii "\x1b[27G\x1b[95mMaze:\x1b[0m    "
 hs_maze_label_len = . - hs_maze_label
 
 hs_hyper_label: .ascii "\n    \x1b[91mHyper:\x1b[0m   "
 hs_hyper_label_len = . - hs_hyper_label
 
-hs_mines_label: .ascii "  \x1b[94mMines:\x1b[0m   "
+hs_mines_label: .ascii "\x1b[27G\x1b[94mMines:\x1b[0m   "
 hs_mines_label_len = . - hs_mines_label
 
-hs_divider: .ascii "\n\x1b[90m    ─────────────────────────────────\x1b[0m\n\n"
+hs_divider: .ascii "\n\x1b[90m    ─────────────────────────────────\x1b[0m\n"
 hs_divider_len = . - hs_divider
 
 level_select_prompt: .ascii "\x1b[90m    ↑/↓ or W/S to select, ENTER to start, Q to quit\x1b[0m\n"
 level_select_prompt_len = . - level_select_prompt
 
-// Cursor position to menu start (row 12, column 1) + clear to end of screen
-cursor_to_menu: .ascii "\x1b[12;1H\x1b[J"
+// The list starts under the logo, on row 8, and everything has to fit in 24 rows
+cursor_to_menu: .ascii "\x1b[8;1H"
 cursor_to_menu_len = . - cursor_to_menu
 
 level_indicator: .ascii "  \x1b[97m\x1b[1m▶ \x1b[0m"
@@ -4586,17 +4036,10 @@ no_indicator_len = . - no_indicator
 clear_line: .ascii "\x1b[2K\r"
 clear_line_len = . - clear_line
 
-save_success_text: .ascii "(High score saved to file.txt)\n"
-save_success_text_len = . - save_success_text
+no_terminal_text: .ascii "snake: this needs a terminal to play in\n"
+no_terminal_text_len = . - no_terminal_text
 
-save_error_text: .ascii "(Error: Could not save high score to file.txt - check permissions)\n"
+save_error_text: .ascii "(could not save the high score to file.txt)\n"
 save_error_text_len = . - save_error_text
 
-save_tmp_success_text: .ascii "(High score saved to /tmp/snake_high_score.txt)\n"
-save_tmp_success_text_len = . - save_tmp_success_text
-
-
 bell_sound: .ascii "\x07"
-
-flash_text: .ascii "\x1b[5m*BEEP*\x1b[25m"
-flash_text_len = . - flash_text

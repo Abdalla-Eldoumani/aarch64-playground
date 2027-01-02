@@ -8,8 +8,6 @@ export interface Feature {
   title: string;
   /** One-line description of what it does today. */
   description: string;
-  /** Optional short mono glyph (a mnemonic or symbol), rendered as text. */
-  glyph?: string;
 }
 
 // Ordered roughly most-to-least headline. Every entry names something that
@@ -21,48 +19,40 @@ export const FEATURES: Feature[] = [
     title: "Hand-written interpreter",
     description:
       "Readable Rust compiled to WebAssembly runs the whole machine in the tab: no server, no QEMU, no install.",
-    glyph: "wasm",
   },
   {
     title: "Visual debugger",
     description:
       "Registers, the stack, memory, and the console update as each instruction runs.",
-    glyph: "x0",
   },
   {
     title: "Step and step back",
     description:
       "Walk forward one instruction at a time, or rewind to see exactly where a value went wrong.",
-    glyph: "pc",
   },
   {
     title: "C library and system calls",
     description:
       "printf, scanf, malloc, argv, and Linux system calls answer the way the course servers do, so tutorial programs run unmodified.",
-    glyph: "io",
   },
   {
     title: "Course toolchain",
     description:
       "define aliases, sections, and =label literal loads resolve the way GNU m4 and GAS handle them on the course servers.",
-    glyph: "m4",
   },
   {
     title: "Runaway programs stop",
     description:
       "A runaway loop or a program that allocates without limit halts cleanly with a plain explanation instead of freezing the tab.",
-    glyph: "[]",
   },
 ];
 
 export interface RouteRegister {
-  /** Register/address-style label for the register-file motif. */
-  reg: string;
   /** Visible destination label. */
   label: string;
   /** Destination href (reused from NAV_ROUTES so the addresses never drift). */
   href: string;
-  /** The primary destination (the playground), styled as the cyan call to action. */
+  /** The primary destination (the playground), listed first. */
   primary?: boolean;
 }
 
@@ -75,44 +65,53 @@ const SECONDARY_ROUTES = NAV_ROUTES.filter(
 );
 
 export const ROUTE_REGISTERS: RouteRegister[] = [
-  { reg: "x0", label: "Open the playground", href: PLAYGROUND_HREF, primary: true },
-  ...SECONDARY_ROUTES.map((route, index) => ({
-    reg: `x${index + 1}`,
-    label: route.label,
-    href: route.href,
-  })),
+  { label: "Open the playground", href: PLAYGROUND_HREF, primary: true },
+  ...SECONDARY_ROUTES,
 ];
 
-// An original course-style snippet for the live hero, not copied from any
-// course file. It prints through the write system call instead of printf so it
-// assembles and steps fast, and the autoplay reaches the svc so output appears
-// with no click.
-export const HERO_PROGRAM = `// build a small value, print a line with the write syscall, return the value
-define(base, x19)
-define(total, x20)
+// An original course-style program for the landing's demo, not copied from any
+// course file: a loop and a call, so its drawing has a shape.
+export const HERO_PROGRAM = `// A leaf subroutine tri(n) = n(n + 1) / 2, called from main for k = 1 to 6
 
-        .text
-msg:    .string "hello from the playground\\n"
-msg_len = . - msg - 1                   // length without the NUL
+define(fp, x29)
+define(lr, x30)
+define(k_r, w19)
+
+.data
+fmt:        .string "tri(%d) = %d\\n"
+
+.text
+
+// tri(w0 = n) -> w0 = n(n + 1) / 2
+// Leaf: it calls nothing, so lr still holds the way back and no frame is needed
+        .balign 4
+        .global tri
+tri:
+        add     w9, w0, 1                   // w9 = n + 1
+        mul     w9, w9, w0                  // w9 = n(n + 1)
+        lsr     w0, w9, 1                   // halve it; n(n + 1) is always even
+        ret                                 // jump to the address in lr
 
         .balign 4
         .global main
-
 main:
-        stp     x29, x30, [sp, -16]!
-        mov     x29, sp
+        stp     fp, lr, [sp, -16]!
+        mov     fp, sp
 
-        mov     base, 7
-        add     total, base, 3
+        mov     k_r, 1
+        b       tri_test
+tri_loop:
+        mov     w0, k_r                     // the argument goes in w0
+        bl      tri                         // lr = address of the next line
+        mov     w2, w0                      // take the result before x0 is reused
+        mov     w1, k_r
+        ldr     x0, =fmt
+        bl      printf
+        add     k_r, k_r, 1
+tri_test:
+        cmp     k_r, 6
+        b.le    tri_loop
 
-        // write(stdout, msg, msg_len)
-        mov     w0, 1
-        ldr     x1, =msg
-        mov     x2, msg_len
-        mov     x8, 64
-        svc     0
-
-        mov     x0, total
-        ldp     x29, x30, [sp], 16
-        ret
-`;
+        mov     w0, 0
+        ldp     fp, lr, [sp], 16
+        ret`;

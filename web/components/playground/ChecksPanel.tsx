@@ -34,20 +34,9 @@ type Report =
   /** `ran` is the list as it stood, so an edited check stops showing a stale result. */
   | { kind: "ran"; ran: ProgramCheck[]; verdicts: CheckVerdict[] };
 
-const FIELD =
-  "touch-target w-full bg-[var(--bg-raised)] border border-[var(--border-control)] rounded px-2 py-1 " +
-  "text-[12px] font-mono text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
-const LABEL = "block mb-0.5 text-[12px] text-[var(--text-secondary)]";
-const CAP_NOTE = "mt-0.5 text-[12px] text-[var(--warning)]";
-const ACTION =
-  "touch-target px-2 py-0.5 text-[12px] rounded bg-[var(--cyan-dim)] text-[var(--text-primary)] " +
-  "hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] disabled:bg-[var(--bg-sunken)] " +
-  "disabled:text-[var(--text-tertiary)] disabled:cursor-not-allowed " +
-  "focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
-const QUIET =
-  "touch-target px-1.5 py-0.5 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] " +
-  "disabled:text-[var(--text-tertiary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]";
+const FIELD = "field field-code field-low";
+const LABEL = "mb-0.5 block text-label text-soft";
+const CAP_NOTE = "mt-0.5 text-label text-pencil";
 
 /** A share link drops every check when one field is over this. */
 const CAP_KIB = MAX_STDIN_BYTES / 1024;
@@ -63,7 +52,19 @@ function blankCheck(index: number): ProgramCheck {
   return { name: `check ${index + 1}`, stdin: "", args: "", stdout: "" };
 }
 
-/** The one line under a check's name that says how its run went. */
+/** What a check gives the program and wants back, in a line beside its name. */
+function summary(check: ProgramCheck): string {
+  const first = (text: string) => text.trim().split("\n")[0];
+  const parts = [
+    check.args.trim() && `args ${check.args.trim()}`,
+    check.stdin.trim() && `input ${first(check.stdin)}`,
+    check.stdout.trim() && `prints ${first(check.stdout)}`,
+    check.exitCode !== undefined && `returns ${check.exitCode}`,
+  ];
+  return parts.filter(Boolean).join(", ");
+}
+
+/** The words beside a check that say how its run went. */
 function verdictLine(check: ProgramCheck, verdict: CheckVerdict): string {
   switch (verdict.miss) {
     case null:
@@ -92,13 +93,13 @@ function shown(line: string | null, column: number): string {
 
 function Difference({ difference }: { difference: OutputDifference }) {
   return (
-    <div className="mt-1 font-mono text-[12px]">
-      <div className="text-[var(--text-secondary)]">first difference, line {difference.line}</div>
+    <div className="text-label">
+      <div className="text-soft">first difference, line {difference.line}</div>
       <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2">
-        <span className="text-[var(--text-secondary)]">expected</span>
-        <span className="break-all text-[var(--text-primary)]">{shown(difference.expected, difference.column)}</span>
-        <span className="text-[var(--text-secondary)]">actual</span>
-        <span className="break-all text-[var(--danger)]">{shown(difference.actual, difference.column)}</span>
+        <span className="text-soft">expected</span>
+        <span className="break-all font-mono">{shown(difference.expected, difference.column)}</span>
+        <span className="text-soft">actual</span>
+        <span className="break-all font-mono text-pencil">{shown(difference.actual, difference.column)}</span>
       </div>
     </div>
   );
@@ -221,205 +222,200 @@ export function ChecksPanel({ checks, onChange, workspace, workingFiles }: Check
             : "");
 
   return (
-    <div className="p-3 text-xs flex flex-col h-full">
-      <div className="flex flex-wrap items-center gap-2 mb-2">
-        <h2 className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px]">checks</h2>
-        <span className="text-[12px] text-[var(--text-secondary)]">{checks.length}</span>
-        <div className="ml-auto flex gap-1">
-          <button
-            ref={addRef}
-            type="button"
-            className={QUIET}
-            onClick={add}
-            disabled={checks.length >= MAX_CHECKS}
-          >
-            add check
-          </button>
-          <button
-            type="button"
-            className={ACTION}
-            onClick={() => void runAll()}
-            disabled={busy !== null || checks.length === 0}
-          >
-            run checks
-          </button>
-        </div>
+    <div className="tab-body">
+      <h2 className="sr-only">Checks</h2>
+      <div className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+        <button
+          type="button"
+          className="btn btn-filled"
+          onClick={() => void runAll()}
+          disabled={busy !== null || checks.length === 0}
+        >
+          Run checks
+        </button>
+        <button
+          ref={addRef}
+          type="button"
+          className="btn btn-paper"
+          onClick={add}
+          disabled={checks.length >= MAX_CHECKS}
+        >
+          Add check
+        </button>
+        <p role="status" className="ml-1 min-w-0">
+          {status}
+        </p>
+        {status === "" && (
+          <p className="min-w-0 text-soft">A check gives the program some input and says what it should print.</p>
+        )}
       </div>
-
-      <p role="status" className="min-h-[1.25rem] mb-1 text-[12px] text-[var(--text-primary)]">
-        {status}
-      </p>
       {report?.kind === "assemble-error" && (
-        <p className="mb-2 border-l-2 border-[var(--danger)] pl-2 font-mono text-[12px] text-[var(--danger)] break-words">
+        <p className="mb-2 break-words border-l-2 border-pencil pl-2 font-mono text-label text-pencil">
           {report.message}
         </p>
       )}
-
-      <div className="flex-1 overflow-auto">
-        {checks.length === 0 && (
-          <div className="space-y-1">
-            <p className="font-serif text-[12px] text-[var(--text-primary)]">No checks yet.</p>
-            <p className="font-sans text-[12px] text-[var(--text-secondary)]">
-              A check gives the program some input and says what it should print. Add one,
-              then run checks to test the program on all of them at once. Checks last until
-              you load another program or close the page; a share link carries them with the program.
-            </p>
-          </div>
-        )}
-        <ul className="space-y-2">
-          {checks.map((check, index) => {
-            const verdict = verdicts[index];
-            const editing = open === index;
-            const base = `${id}-${index}`;
-            const name = checkName(check, index);
-            // Only the open check's fields are measured: each measure encodes the whole text.
-            const stdinOver = editing && validateStdin(check.stdin) !== null;
-            const stdoutOver = editing && validateStdin(check.stdout) !== null;
-            return (
-              <li key={index} className="border border-[var(--border)] bg-[var(--bg-sunken)] p-2">
-                <div className="flex items-center gap-2">
-                  {verdict && <CheckSquare pass={verdict.pass} />}
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--text-primary)]">
-                    {name}
-                  </span>
-                  <button
-                    ref={(node) => {
-                      editRefs.current[index] = node;
-                    }}
-                    type="button"
-                    className={QUIET}
-                    aria-expanded={editing}
-                    aria-controls={`${base}-fields`}
-                    aria-label={`${editing ? "close" : "edit"} ${name}`}
-                    onClick={() => setOpen(editing ? null : index)}
-                  >
-                    {editing ? "close" : "edit"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`${QUIET} hover:text-[var(--danger)]`}
-                    aria-label={`remove ${name}`}
-                    onClick={(e) => remove(index, e.detail)}
-                  >
-                    remove
-                  </button>
-                </div>
+      {checks.length === 0 && (
+        <p className="max-w-[80ch] text-soft">
+          No checks yet. Add one, then run checks to test the program on all of them at once. Checks last
+          until you load another program or close the page; a share link carries them with the program.
+        </p>
+      )}
+      <ul>
+        {checks.map((check, index) => {
+          const verdict = verdicts[index];
+          const editing = open === index;
+          const base = `${id}-${index}`;
+          const name = checkName(check, index);
+          // Only the open check's fields are measured: each measure encodes the whole text.
+          const stdinOver = editing && validateStdin(check.stdin) !== null;
+          const stdoutOver = editing && validateStdin(check.stdout) !== null;
+          return (
+            <li key={index}>
+              <div className="flex min-h-8 items-center gap-2">
+                {verdict && <CheckSquare pass={verdict.pass} />}
+                <b className="min-w-0 max-w-[150px] flex-[0_1_auto] truncate font-semibold [@container(width>=560px)]:w-[150px]">
+                  {name}
+                </b>
+                <span className="min-w-0 flex-1 truncate text-soft">{summary(check)}</span>
                 {verdict && (
-                  <div className="mt-1 text-[12px]">
-                    <div className={verdict.pass ? "text-[var(--success)]" : "text-[var(--danger)]"}>
-                      {verdictLine(check, verdict)}
-                    </div>
-                    {verdict.exitCode !== null && verdict.miss !== "exit" && (
-                      <div className="text-[var(--text-secondary)]">exit code {verdict.exitCode}</div>
+                  <span className={`min-w-0 ${verdict.pass ? "font-pen text-body text-pen" : "text-pencil"}`}>
+                    {verdictLine(check, verdict)}
+                  </span>
+                )}
+                <button
+                  ref={(node) => {
+                    editRefs.current[index] = node;
+                  }}
+                  type="button"
+                  className="tab touch-target"
+                  aria-expanded={editing}
+                  aria-controls={`${base}-fields`}
+                  aria-label={`${editing ? "close" : "edit"} ${name}`}
+                  onClick={() => setOpen(editing ? null : index)}
+                >
+                  {editing ? "Close" : "Edit"}
+                </button>
+                <button
+                  type="button"
+                  className="tab touch-target"
+                  aria-label={`remove ${name}`}
+                  onClick={(e) => remove(index, e.detail)}
+                >
+                  Remove
+                </button>
+              </div>
+              {verdict && (verdict.difference || (verdict.exitCode !== null && verdict.miss !== "exit")) && (
+                <div className="pb-1 pl-[30px]">
+                  {verdict.exitCode !== null && verdict.miss !== "exit" && (
+                    <div className="text-label text-soft">exit code {verdict.exitCode}</div>
+                  )}
+                  {verdict.difference && <Difference difference={verdict.difference} />}
+                </div>
+              )}
+              {editing && (
+                <div id={`${base}-fields`} className="grid max-w-[560px] gap-2 pb-3 pt-1">
+                  <div>
+                    <label htmlFor={`${base}-name`} className={LABEL}>name</label>
+                    <input
+                      id={`${base}-name`}
+                      type="text"
+                      value={check.name}
+                      maxLength={MAX_NAME_CHARS}
+                      onChange={(e) => update(index, { name: e.target.value })}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      className={FIELD}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${base}-args`} className={LABEL}>args (after the program name)</label>
+                    <input
+                      id={`${base}-args`}
+                      type="text"
+                      value={check.args}
+                      maxLength={MAX_ARGS_CHARS}
+                      onChange={(e) => update(index, { args: e.target.value })}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      className={FIELD}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={`${base}-stdin`} className={LABEL}>stdin</label>
+                    <textarea
+                      id={`${base}-stdin`}
+                      value={check.stdin}
+                      rows={2}
+                      onChange={(e) => update(index, { stdin: e.target.value })}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      aria-describedby={stdinOver ? `${base}-stdin-cap` : undefined}
+                      className={FIELD}
+                    />
+                    {stdinOver && (
+                      <p id={`${base}-stdin-cap`} className={CAP_NOTE}>
+                        over {CAP_KIB} KiB, too long for a share link to carry
+                      </p>
                     )}
-                    {verdict.difference && <Difference difference={verdict.difference} />}
                   </div>
-                )}
-                {editing && (
-                  <div id={`${base}-fields`} className="mt-2 grid gap-2">
-                    <div>
-                      <label htmlFor={`${base}-name`} className={LABEL}>name</label>
-                      <input
-                        id={`${base}-name`}
-                        type="text"
-                        value={check.name}
-                        maxLength={MAX_NAME_CHARS}
-                        onChange={(e) => update(index, { name: e.target.value })}
-                        spellCheck={false}
-                        autoCorrect="off"
-                        autoCapitalize="off"
-                        className={FIELD}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={`${base}-args`} className={LABEL}>args (after the program name)</label>
-                      <input
-                        id={`${base}-args`}
-                        type="text"
-                        value={check.args}
-                        maxLength={MAX_ARGS_CHARS}
-                        onChange={(e) => update(index, { args: e.target.value })}
-                        spellCheck={false}
-                        autoCorrect="off"
-                        autoCapitalize="off"
-                        className={FIELD}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor={`${base}-stdin`} className={LABEL}>stdin</label>
-                      <textarea
-                        id={`${base}-stdin`}
-                        value={check.stdin}
-                        rows={2}
-                        onChange={(e) => update(index, { stdin: e.target.value })}
-                        spellCheck={false}
-                        autoCorrect="off"
-                        autoCapitalize="off"
-                        aria-describedby={stdinOver ? `${base}-stdin-cap` : undefined}
-                        className={FIELD}
-                      />
-                      {stdinOver && (
-                        <p id={`${base}-stdin-cap`} className={CAP_NOTE}>
-                          over {CAP_KIB} KiB, too long for a share link to carry
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <label htmlFor={`${base}-stdout`} className={LABEL}>expected output</label>
-                      <textarea
-                        id={`${base}-stdout`}
-                        value={check.stdout}
-                        rows={3}
-                        onChange={(e) => update(index, { stdout: e.target.value })}
-                        spellCheck={false}
-                        autoCorrect="off"
-                        autoCapitalize="off"
-                        aria-describedby={stdoutOver ? `${base}-stdout-cap` : undefined}
-                        className={FIELD}
-                      />
-                      {stdoutOver && (
-                        <p id={`${base}-stdout-cap`} className={CAP_NOTE}>
-                          over {CAP_KIB} KiB, too long for a share link to carry
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-end gap-2">
-                      <div className="w-36">
-                        <label htmlFor={`${base}-exit`} className={LABEL}>exit code (optional)</label>
-                        <input
-                          id={`${base}-exit`}
-                          type="number"
-                          inputMode="numeric"
-                          min={0}
-                          max={255}
-                          value={check.exitCode ?? ""}
-                          onChange={(e) => {
-                            const text = e.target.value;
-                            const code = Number(text);
-                            if (text === "") update(index, { exitCode: undefined });
-                            else if (Number.isInteger(code) && code >= 0 && code <= 255) {
-                              update(index, { exitCode: code });
-                            }
-                          }}
-                          className={FIELD}
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        className={`${QUIET} ml-auto`}
-                        disabled={busy !== null}
-                        onClick={() => void fill(index)}
-                      >
-                        fill expected output from a run
-                      </button>
-                    </div>
+                  <div>
+                    <label htmlFor={`${base}-stdout`} className={LABEL}>expected output</label>
+                    <textarea
+                      id={`${base}-stdout`}
+                      value={check.stdout}
+                      rows={3}
+                      onChange={(e) => update(index, { stdout: e.target.value })}
+                      spellCheck={false}
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      aria-describedby={stdoutOver ? `${base}-stdout-cap` : undefined}
+                      className={FIELD}
+                    />
+                    {stdoutOver && (
+                      <p id={`${base}-stdout-cap`} className={CAP_NOTE}>
+                        over {CAP_KIB} KiB, too long for a share link to carry
+                      </p>
+                    )}
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="w-36">
+                      <label htmlFor={`${base}-exit`} className={LABEL}>exit code (optional)</label>
+                      <input
+                        id={`${base}-exit`}
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={255}
+                        value={check.exitCode ?? ""}
+                        onChange={(e) => {
+                          const text = e.target.value;
+                          const code = Number(text);
+                          if (text === "") update(index, { exitCode: undefined });
+                          else if (Number.isInteger(code) && code >= 0 && code <= 255) {
+                            update(index, { exitCode: code });
+                          }
+                        }}
+                        className={FIELD}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-paper ml-auto"
+                      disabled={busy !== null}
+                      onClick={() => void fill(index)}
+                    >
+                      Fill expected output from a run
+                    </button>
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

@@ -103,7 +103,6 @@ describe("VRegisterRow", () => {
       <VRegisterRow index={2} bitsHex={PATTERN} arrangement={INT_D} changed />,
     );
     const row = container.firstElementChild as HTMLElement;
-    expect(row.className).toContain("anim-reg-flash");
-    expect(row.className).toContain("var(--amber)");
+    expect(row.className).toContain("[box-shadow:inset_2px_0_0_0_var(--amber)]");
   });
 });

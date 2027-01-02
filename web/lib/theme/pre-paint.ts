@@ -6,8 +6,8 @@ import { THEME_TOKENS } from "@/lib/theme/tokens";
 // and the key hold no quote or backslash; the test runs the script.
 const quoted = (value: unknown): string => JSON.stringify(value).replace(/"/g, "'");
 
-// Each theme's page colour, which is also its browser-chrome colour.
-const THEME_COLORS = Object.fromEntries(THEME_IDS.map((id) => [id, THEME_TOKENS[id]["bg-base"]]));
+// Each theme's desk, which is also its browser-chrome colour.
+const THEME_COLORS = Object.fromEntries(THEME_IDS.map((id) => [id, THEME_TOKENS[id].desk]));
 
 /**
  * The inline script app/layout.tsx runs in <head>, before first paint, so the

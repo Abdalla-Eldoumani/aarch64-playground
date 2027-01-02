@@ -429,7 +429,7 @@ describe("ExerciseView saved answers", () => {
     render(<ExerciseView exercise={writeExercise} />);
 
     fireEvent.click(screen.getByRole("button", { name: "type" }));
-    fireEvent.click(screen.getByRole("button", { name: "restore starter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore starter" }));
 
     expect(LOADED).toEqual([writeExercise.starter]);
     expect(storedAnswer("write-exercise")).toBeNull();
@@ -603,7 +603,7 @@ describe("ExerciseView hidden inputs", () => {
     expect(screen.getByTestId("embed").getAttribute("data-shared")).toBe("19");
   });
 
-  it.each([["type"], ["drop"], ["restore starter"]])(
+  it.each([["type"], ["drop"], ["Restore starter"]])(
     "lets the console speak of a shared register again once the source changes: %s",
     async (change) => {
       answerWith(PASSING);

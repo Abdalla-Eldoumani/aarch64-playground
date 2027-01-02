@@ -7,7 +7,7 @@ import path from "node:path";
  * every animation waits for no-preference, nothing animated is left unused,
  * Monaco's own fades stop under reduced motion, a lesson frame fits a phone on
  * its side, a single-pane frame's stop line leaves a finished program to the
- * status line, and a control with no focus style of its own gets the cyan ring.
+ * status line, and a control with no focus style of its own gets the pen's.
  */
 
 // Comments out and line endings normalized, so prose about a rule never
@@ -67,16 +67,16 @@ describe("motion in globals.css", () => {
     for (const body of blocks("@media (prefers-reduced-motion: no-preference)")) {
       outside = outside.replace(body, "");
     }
-    // Outside that block the row and its swatches carry end states only.
-    expect(outside).not.toMatch(/\.theme-(?:strip|swatch|marker)[^{]*\{[^}]*\btransition\s*:/);
+    // The picker opens at once; a small sheet in it lifts under the pointer.
+    expect(outside).not.toMatch(/\.sheet-sample[^{]*\{[^}]*\b(?:transition|transform)\s*:/);
     const moving = blocks("@media (prefers-reduced-motion: no-preference)").join("\n");
-    expect(moving).toMatch(/\.theme-strip\[data-open="true"\]\s*\{[^}]*transform var\(--motion-base\) var\(--ease-arrive\)/);
-    expect(moving).toMatch(/\.theme-marker\s*\{\s*transition: transform var\(--motion-base\)/);
+    expect(moving).toMatch(/\.sheet-sample\s*\{\s*transition: transform var\(--motion-tilt\)/);
+    expect(moving).toMatch(/:hover > \.sheet-sample\s*\{\s*transform: rotate\(-1\.6deg\) translateY\(-3px\)/);
   });
 
   it("keeps every motion token at 300ms or less", () => {
     const tokens = [...css.matchAll(/--motion-[\w-]+:\s*(\d+)ms/g)].map((m) => Number(m[1]));
-    expect(tokens).toEqual([120, 180, 240]);
+    expect(tokens).toEqual([90, 160]);
   });
 
   it("stops Monaco's own fades under reduced motion", () => {
@@ -119,7 +119,7 @@ describe("the single-pane frame in globals.css", () => {
 describe("focus in globals.css", () => {
   it("draws the cyan band on any control that has no focus style of its own", () => {
     expect(css).toMatch(
-      /:where\(a, button, input, select, textarea, summary, \[tabindex\]\):where\(:focus-visible\)\s*\{\s*outline: 2px solid var\(--focus\);\s*outline-offset: 2px;\s*\}/,
+      /(?<=[},/]\s*):focus-visible\s*\{\s*outline: 2px solid var\(--pen\);\s*outline-offset: 2px;\s*\}/,
     );
   });
 });

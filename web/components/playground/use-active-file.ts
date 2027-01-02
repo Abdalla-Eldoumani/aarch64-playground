@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import {
   breakpointsForFile,
   combinedLineFor,
+  countLines,
   diagnosticsForFile,
   errorWithLocation,
   MAIN_FILE,
@@ -12,6 +13,7 @@ import {
   workspaceShape,
   type Workspace,
 } from "@/lib/playground/file-map";
+import { rowCodes } from "@/lib/playground/row-codes";
 import { combineSources } from "@/components/playground/MultiFileTabs";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
 
@@ -19,6 +21,8 @@ import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeS
  *  across all of them: this is the active file's view of that machine. */
 export function useActiveFile({
   emu,
+  isFollowing,
+  toggleBreakpoint,
   source,
   setSource,
   sourceRef,
@@ -34,6 +38,8 @@ export function useActiveFile({
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
+  | "isFollowing"
+  | "toggleBreakpoint"
   | "source"
   | "setSource"
   | "sourceRef"
@@ -90,10 +96,9 @@ export function useActiveFile({
   // when they belong to another file).
   // An error's line counts in the files of the moment it came: a build in the
   // terminal pins the ones on screen anew and leaves the editor's errors.
-  const [errorsIn, setErrorsIn] = useState({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
-  if (errorsIn.of !== emu.assemblyErrors) {
-    setErrorsIn({ of: emu.assemblyErrors, main: machineMain, extras: machineExtras });
-  }
+  const its = { main: machineMain, extras: machineExtras, ...emu.errorsIn };
+  const [errorsIn, setErrorsIn] = useState({ of: emu.assemblyErrors, ...its });
+  if (errorsIn.of !== emu.assemblyErrors) setErrorsIn({ of: emu.assemblyErrors, ...its });
   const activeErrors = useMemo(
     () => diagnosticsForFile(errorsIn.of, errorsIn.main, errorsIn.extras, activeFile),
     [errorsIn, activeFile],
@@ -109,14 +114,29 @@ export function useActiveFile({
     const loc = resolveLine(emu.currentLine, machineMain, machineExtras);
     return loc.file === activeFile ? loc.line : null;
   }, [emu.currentLine, machineMain, machineExtras, activeFile]);
-  // Bring forward the tab the pc is in after a step or a stop. Not during a
-  // run (the pc crosses files many times a second), not before the first
-  // step (assembling from a helper tab must not jump to main's entry), and
-  // never onto a tab closed since the assemble; keyed on the pc's line so a
-  // tab picked while paused stays picked.
-  const executing = emu.stepCount > 0 && !emu.isRunning;
+  // Where the file shown begins in the program, and how many rows it has there.
+  const [first, count] = useMemo(() => {
+    const body = isMain ? machineMain : machineExtras[activeFile]?.body;
+    return [combinedLineFor(activeFile, 1, machineMain, machineExtras), body === undefined ? 0 : countLines(body)];
+  }, [isMain, machineMain, machineExtras, activeFile]);
+  // The row of a program's line on the sheet, 0 when it is in another file.
+  const toEditor = emu.program?.workspace.toEditor;
+  const rowOf = useCallback(
+    (programLine: number) => {
+      const line = toEditor ? toEditor(programLine) : programLine;
+      const row = line ? line - first + 1 : 0;
+      return row > 0 && row <= count ? row : 0;
+    },
+    [toEditor, first, count],
+  );
+  // The address and machine code of each of its rows. The terminal's own files
+  // are not the ones on the tabs, so its program has none here.
+  const { instructions } = emu;
+  const codes = useMemo(() => rowCodes(count, toEditor ? [] : instructions, rowOf), [instructions, toEditor, count, rowOf]);
+  // Bring forward the tab the pc is in, and never one closed since the assemble;
+  // keyed on the pc's line so a tab picked while paused stays picked.
   useEffect(() => {
-    if (!executing) return;
+    if (!isFollowing) return;
     const stays = tabStaysRef.current;
     tabStaysRef.current = false;
     if (emu.currentLine == null || stays) return;
@@ -129,18 +149,18 @@ export function useActiveFile({
     );
     if (loc.file !== MAIN_FILE && extraFilesRef.current[loc.file]?.name !== loc.name) return;
     setActiveFile(loc.file);
-  }, [emu.currentLine, executing, assembledLayout?.main, assembledLayout?.extras, setActiveFile, sourceRef, extraFilesRef, tabStaysRef]);
+  }, [emu.currentLine, isFollowing, assembledLayout?.main, assembledLayout?.extras, setActiveFile, sourceRef, extraFilesRef, tabStaysRef]);
   const activeBreakpoints = useMemo(
     () => breakpointsForFile(emu.breakpoints, source, extraFiles, activeFile),
     [emu.breakpoints, source, extraFiles, activeFile],
   );
   const toggleBreakpointInActive = useCallback(
     (line: number) => {
-      emu.toggleBreakpoint(
+      toggleBreakpoint(
         combinedLineFor(activeFile, line, sourceRef.current, extraFilesRef.current),
       );
     },
-    [emu, activeFile, sourceRef, extraFilesRef],
+    [toggleBreakpoint, activeFile, sourceRef, extraFilesRef],
   );
   // Breakpoints are combined-source lines, so adding lines to main.asm shifts
   // every dot in the helpers after it; this re-anchors them. Only line counts
@@ -189,7 +209,8 @@ export function useActiveFile({
     activeLint,
     activeSemicolons,
     activeCurrentLine,
-    executing,
+    rowOf,
+    codes,
     activeBreakpoints,
     toggleBreakpointInActive,
     controlsError,

@@ -1,5 +1,6 @@
 // The machine numbers lines across all the files joined into one text, so
 // every line number it reports has to be traced back to the right file.
+import "@/components/test/playground/helpers/no-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -17,6 +18,7 @@ const editorProps = vi.hoisted(() => ({
     assemblyErrors: Array<{ line: number; message: string }>;
   },
 }));
+vi.mock("@/lib/playground/use-live-build", () => import("@/components/test/playground/helpers/no-live-build"));
 vi.mock("@/components/playground/lazy-editor", () => ({
   Editor: (props: NonNullable<typeof editorProps.current>) => {
     editorProps.current = props;
@@ -46,7 +48,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
   ConsolePanel: () => <div data-testid="console" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   // The tablet arrangement reaches the panel library through PaneSplit;
   // these suites want the panes it wraps, not the split itself.
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -262,7 +269,7 @@ describe("multi-file line translation", () => {
     const ui = <EmbeddablePlayground ref={ref} chrome="full" startSource={MAIN} />;
     const { container, rerender } = render(ui);
     engage(container);
-    fireEvent.click(screen.getByRole("tab", { name: /^term/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Terminal/ }));
     await act(async () => void ref.current!.assemble());
     useEmulatorMock.mockReturnValue(failed);
     rerender(ui);
@@ -290,7 +297,7 @@ describe("multi-file line translation", () => {
     act(() => {
       editorProps.current!.onToggleBreakpoint(3);
     });
-    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(UTIL_COMBINED_LINE);
+    expect(hub.toggleBreakpoint).toHaveBeenCalledWith(UTIL_COMBINED_LINE, false);
 
     // The hub now holds combined line 14. Five more lines in main.asm move it.
     const withBreakpoint: Hub = makeHub({
@@ -590,7 +597,7 @@ describe("stdin given when the page opens", () => {
 
 describe("terminal stdin and output bounds", () => {
   async function openTerminal(): Promise<NonNullable<typeof terminalProps.current>> {
-    fireEvent.click(await screen.findByRole("tab", { name: "term" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }));
     await waitFor(() => expect(terminalProps.current).not.toBeNull());
     return terminalProps.current!;
   }
@@ -644,7 +651,7 @@ describe("a terminal run when the student assembles again", () => {
       <EmbeddablePlayground chrome="full" startSource={MAIN} />,
     );
     engage(container);
-    fireEvent.click(await screen.findByRole("tab", { name: "term" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Terminal" }));
     await waitFor(() => expect(terminalProps.current).not.toBeNull());
 
     const io = {

@@ -4,6 +4,7 @@
 // view, which draws the same card, leaves it to the alert, so its polite
 // status says nothing. Steps and lines are those of
 // lib/test/emulator/frame-cards.test.ts's array-overrun.
+import "@/components/test/playground/helpers/no-motion";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -44,7 +45,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -107,7 +113,7 @@ describe("a Run's bad return, said once", () => {
   it("in the playground, by the run row's alert and not by the stack tab's frames", async () => {
     setWidth(800);
     render(<EmbeddablePlayground chrome="full" startSource={OVERRUN} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "stack" }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Stack" }, { timeout: 5000 }));
     await screen.findByRole("group", { name: "stack frames" });
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     await saidOnceByTheAlert();
@@ -189,7 +195,7 @@ describe("a bad return under a run's pauses", () => {
   it("in the playground, says the card once and keeps it beside the alert", async () => {
     setWidth(800);
     render(<EmbeddablePlayground chrome="full" startSource={NO_LR} />);
-    await screen.findByRole("tab", { name: "stack" }, { timeout: 5000 });
+    await screen.findByRole("tab", { name: "Stack" }, { timeout: 5000 });
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     const first = await screen.findByRole("alert", {}, { timeout: 30_000 });
     expect(first.textContent).toMatch(CARD);

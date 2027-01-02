@@ -245,6 +245,18 @@ impl Cpu {
     /// intentionally so a student can checkpoint, re-assemble, then
     /// restore.
     pub fn save_state(&mut self, name: impl Into<String>) {
+        self.snapshots.save_named(name, self.saved());
+    }
+
+    /// The whole machine as a named save holds it, with the program it is at.
+    pub fn saved(&self) -> (SavedState, ProgramFacts) {
+        let program = ProgramFacts {
+            text_end: self.text_end,
+            symbols: self.symbols.clone(),
+            trampoline_base: self.trampoline_base,
+            trampoline_names: self.trampoline_names.clone(),
+            clobber_noted: self.clobber_noted,
+        };
         let snap = SavedState {
             regs: self.regs.clone(),
             mem: self.mem.clone(),
@@ -269,14 +281,45 @@ impl Cpu {
             last_program_pc: self.last_program_pc,
             call: Some(self.last_call.clone()),
         };
-        let program = ProgramFacts {
-            text_end: self.text_end,
-            symbols: self.symbols.clone(),
-            trampoline_base: self.trampoline_base,
-            trampoline_names: self.trampoline_names.clone(),
-            clobber_noted: self.clobber_noted,
-        };
-        self.snapshots.save_named(name, snap, program);
+        (snap, program)
+    }
+
+    /// Take on `start`, a program as its load left it, whatever program was here,
+    /// with the budgets, the notes and the console of a run that has not begun. A
+    /// named restore keeps the budgets spent (`load_state`), and a page that goes to
+    /// a step by running there again and again would spend them.
+    pub fn rewind(&mut self, start: &(SavedState, ProgramFacts)) {
+        self.restore_saved(start.clone());
+        self.steps_total = 0;
+        self.output_total = 0;
+        self.refund_steps_total = 0;
+        self.refund_output_total = 0;
+        self.clobber_notes.clear();
+        self.clear_console();
+    }
+
+    /// Change places with `other`, which has run this machine's program to
+    /// another step. What belongs to the page stays here: the breakpoints, the
+    /// named saves, the terminal's settings, and which output and which notes it
+    /// has had. Only what it has not had is left to take.
+    pub fn trade(&mut self, other: &mut Cpu) {
+        use std::mem::swap;
+        swap(self, other);
+        swap(&mut self.breakpoints, &mut other.breakpoints);
+        self.snapshots.swap_named(&mut other.snapshots);
+        swap(&mut self.snapshots_paused, &mut other.snapshots_paused);
+        swap(&mut self.real_time, &mut other.real_time);
+        swap(&mut self.window_size, &mut other.window_size);
+        for (out, had) in [
+            (&mut self.stdout, other.stdout_seen.saturating_sub(other.stdout.len() as u64)),
+            (&mut self.stderr, other.stderr_seen.saturating_sub(other.stderr.len() as u64)),
+        ] {
+            out.drain(..out.len().min(had as usize));
+        }
+        let rows = std::mem::take(&mut self.clobber_notes);
+        let new = rows.as_chunks::<4>().0.iter().filter(|row| other.clobber_noted >> row[0] & 1 == 0);
+        self.clobber_notes.extend(new.flatten());
+        self.clobber_noted |= other.clobber_noted;
     }
 
     /// Restore everything `snap` holds except registers, memory, the heap,
@@ -314,9 +357,14 @@ impl Cpu {
     /// Restore a previously saved state by name. Returns `true` when a
     /// save existed and was applied.
     pub fn load_state(&mut self, name: &str) -> bool {
-        let Some((snap, program)) = self.snapshots.load_named(name) else {
+        let Some(saved) = self.snapshots.load_named(name) else {
             return false;
         };
+        self.restore_saved(saved);
+        true
+    }
+
+    fn restore_saved(&mut self, (snap, program): (SavedState, ProgramFacts)) {
         (self.regs, self.mem, self.heap, self.frames, self.vfs) = self.restore_from(snap);
         // The ring still holds frames recorded AFTER this save was taken,
         // so every one of them lies in the restored machine's future:
@@ -337,7 +385,6 @@ impl Cpu {
             trampoline_names: self.trampoline_names,
             clobber_noted: self.clobber_noted,
         } = program;
-        true
     }
 
     /// Delete a named save. Returns `true` when a save existed.

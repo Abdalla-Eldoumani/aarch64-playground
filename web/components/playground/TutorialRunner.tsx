@@ -140,7 +140,7 @@ export function TutorialRunner({
       onKeyDown={(e) => {
         if (e.key === "Escape" && !e.defaultPrevented) onClose();
       }}
-      className="fixed inset-x-2 top-[calc(3rem+var(--safe-top))] z-50 flex max-h-[45dvh] flex-col rounded-md border border-[var(--border)] bg-[var(--bg-sunken)] shadow-2xl sm:inset-x-auto sm:bottom-20 sm:right-4 sm:top-auto sm:max-h-[60vh] sm:w-[28rem]"
+      className="fixed inset-x-2 top-[calc(3rem+var(--safe-top))] z-50 flex max-h-[45dvh] flex-col menu sm:inset-x-auto sm:bottom-20 sm:right-4 sm:top-auto sm:max-h-[60vh] sm:w-[28rem]"
     >
       <div className="flex flex-1 min-h-0 flex-col">
         {/* Under sm the picker takes a row of its own: in one row with the
@@ -163,14 +163,14 @@ export function TutorialRunner({
           <button
             type="button"
             onClick={loadSource}
-            className="touch-target text-xs rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)] px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+            className="btn btn-paper"
           >
             load source
           </button>
           <button
             type="button"
             onClick={onClose}
-            className="touch-target text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] rounded px-2 py-1"
+            className="btn btn-quiet"
           >
             close
           </button>
@@ -184,7 +184,7 @@ export function TutorialRunner({
               {loadError}
             </p>
           )}
-          <h3 className="font-serif text-[18px] font-semibold tracking-tight text-[var(--text-primary)] mb-2">
+          <h3 className="font-serif text-[18px] font-semibold text-[var(--text-primary)] mb-2">
             {step?.title}
           </h3>
           <p className="text-[13px] text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">
@@ -211,7 +211,7 @@ export function TutorialRunner({
             type="button"
             onClick={() => setStep(stepIndex - 1)}
             disabled={stepIndex === 0}
-            className="touch-target text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:text-[var(--text-tertiary)] rounded px-2 py-1"
+            className="btn btn-quiet"
           >
             back
           </button>
@@ -220,7 +220,7 @@ export function TutorialRunner({
             <button
               type="button"
               onClick={onStartWalkthrough}
-              className="touch-target text-xs text-[var(--cyan)] hover:underline rounded px-2 py-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--cyan)]"
+              className="touch-target text-xs text-[var(--cyan)] underline underline-offset-4 rounded px-2 py-1"
             >
               interface walkthrough
             </button>
@@ -230,7 +230,7 @@ export function TutorialRunner({
             type="button"
             onClick={() => setStep(stepIndex + 1)}
             disabled={stepIndex === tutorial.steps.length - 1}
-            className="touch-target text-xs rounded bg-[var(--cyan-dim)] hover:bg-[var(--cyan)] hover:text-[var(--on-cyan)] text-[var(--text-primary)] disabled:bg-[var(--bg-sunken)] disabled:text-[var(--text-tertiary)] px-2 py-1"
+            className="btn btn-main"
           >
             next
           </button>

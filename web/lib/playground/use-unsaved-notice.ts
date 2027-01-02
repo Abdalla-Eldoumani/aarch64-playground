@@ -15,9 +15,9 @@ const isNowhere = (open: OpenProgram, sites: OpenProgram[]): boolean =>
   ![loadSavedProgram(), ...sites, ...readRecents()].some((program) => isWithin(open, program));
 
 /**
- * Calls `tell` when the program on screen comes to be stored nowhere, however
- * it got there (typed, loaded, undone), and again only once it was stored in
- * between. What tells is the store itself, not how the text came about.
+ * Calls `tell(true)` when the program on screen comes to be stored nowhere,
+ * however it got there (typed, loaded, undone), and `tell(false)` once it is
+ * stored again. What tells is the store itself, not how the text came about.
  */
 export function useUnsavedNotice(
   source: string,
@@ -25,7 +25,7 @@ export function useUnsavedNotice(
   /** New at every assemble, which stores the program where there is room by now. */
   assembled: unknown,
   openProgram: () => OpenProgram,
-  tell: () => void,
+  tell: (isLost: boolean) => void,
 ): void {
   const wasLostRef = useRef(false);
   // The site's own programs this page has shown. An undo brings one back as mere text.
@@ -37,7 +37,7 @@ export function useUnsavedNotice(
     if (open.site) sitesRef.current = [open, ...sitesRef.current.filter((site) => !isWithin(site, open))];
     // Where the browser stores nothing at all, there is no room to miss.
     const isLost = isNowhere(open, sitesRef.current) && storesAnything();
-    if (isLost && !wasLostRef.current) tell();
+    if (isLost !== wasLostRef.current) tell(isLost);
     wasLostRef.current = isLost;
   }, [openProgram, tell]);
   useEffect(() => {

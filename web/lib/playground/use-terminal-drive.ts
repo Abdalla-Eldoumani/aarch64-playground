@@ -117,6 +117,8 @@ export function useTerminalDrive(opts: {
   launchModeRef: RefObject<LaunchMode>;
   /** The terminal pane is the visible one (a hidden pane has no keyboard). */
   terminalTabActive: boolean;
+  /** The program was built with the typing, and nobody has asked for a pane. */
+  isUnsaid?: boolean;
   /** Bring a pane forward, on desktop tabs and the phone switcher alike. */
   requestPane: (pane: "term" | "console") => void;
 }): TerminalDrive {
@@ -128,6 +130,7 @@ export function useTerminalDrive(opts: {
     onMove,
     launchModeRef,
     terminalTabActive,
+    isUnsaid = false,
     requestPane,
   } = opts;
   const blocked = reads(activity);
@@ -197,6 +200,7 @@ export function useTerminalDrive(opts: {
   // input in the terminal pane, so the console jump stands down for them.
   const lastBlockedRef = useRef(false);
   useEffect(() => {
+    if (isUnsaid) return;
     if (blocked && !lastBlockedRef.current) {
       lastBlockedRef.current = true;
       if (wantsTerminal) return;
@@ -213,7 +217,7 @@ export function useTerminalDrive(opts: {
     } else if (!blocked) {
       lastBlockedRef.current = false;
     }
-  }, [blocked, wantsTerminal, launchModeRef, requestPane]);
+  }, [blocked, isUnsaid, wantsTerminal, launchModeRef, requestPane]);
 
   // Hiding the pane blurs its textarea, so coming back to a live session needs
   // the keyboard handed over again, or the student types into nothing while the
@@ -240,7 +244,7 @@ export function useTerminalDrive(opts: {
   // way blocked hands scanf programs the console.
   const lastWantsTermRef = useRef(false);
   useEffect(() => {
-    if (wantsTerminal && !lastWantsTermRef.current) {
+    if (wantsTerminal && !isUnsaid && !lastWantsTermRef.current) {
       lastWantsTermRef.current = true;
       replayAfterRef.current = foregroundActiveRef.current ? null : notRawStdoutRef.current;
       // For a raw-mode program this edge is the session start, and it paints
@@ -256,7 +260,7 @@ export function useTerminalDrive(opts: {
       notRawStdoutRef.current = stdout;
       replayAfterRef.current = null;
     }
-  }, [wantsTerminal, stdout, requestPane]);
+  }, [wantsTerminal, isUnsaid, stdout, requestPane]);
 
   const driveForeground = useCallback(
     async (io: TerminalProgramIO, driveOpts?: SessionOptions): Promise<number | null> => {
@@ -518,8 +522,9 @@ export function useTerminalDrive(opts: {
   // still held the pane.
   useEffect(() => {
     if (!reads(activity)) leftReadRef.current = false;
+    if (isUnsaid) return;
     if (isRun(activity) || (activity === "asking" && wantsTerminal && !leftReadRef.current)) takeOver("on");
-  }, [wantsTerminal, activity, termIO, foregroundLive, takeOver]);
+  }, [wantsTerminal, activity, isUnsaid, termIO, foregroundLive, takeOver]);
 
   return {
     terminalOwnedFrom,

@@ -155,6 +155,9 @@ describe("the call card on the hub", () => {
       "%d stored 7 at a_s (fp + 16), the address in x1",
       "%d stored 4 at b_s (fp + 20), the address in x2",
     ]);
+    const first = within(card()!).getAllByRole("listitem")[0];
+    const inHand = (hand: string) => [...first.querySelectorAll(`.${hand}`)].map((el) => el.textContent);
+    expect([inHand("font-pen"), inHand("font-listing")]).toEqual([["7"], ["%d", "a_s", "x1"]]);
     await m.stepTo(15);
     expect(card()).toBeNull();
   });
@@ -193,7 +196,7 @@ describe("the call card on the hub", () => {
     // and printf.
     await m.stepTo(9);
     const group = card()!;
-    const title = group.firstElementChild!.firstElementChild!;
+    const title = group.querySelector("p")!;
     const rows = [...group.querySelectorAll("li")];
     const outcome = group.lastElementChild!;
     expect([title, ...rows, outcome].map((node) => node.textContent)).toEqual([

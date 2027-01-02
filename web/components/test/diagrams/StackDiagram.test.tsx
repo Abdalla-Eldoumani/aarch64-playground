@@ -48,7 +48,7 @@ describe("StackDiagram", () => {
 
   it("draws the saved record, the named slots and the padding in the frames view's colours", () => {
     render(<StackDiagram label="a test stack" frames={FRAMES} />);
-    expect(box("caller's frame record").className).toContain("text-[var(--syntax-number)]");
+    expect(box("caller's frame record").className).toContain("text-[var(--print)]");
     expect(box("saved x19").className).toContain("text-[var(--success)]");
     expect(box("unused").className).toContain("border-dashed");
     expect(within(screen.getByText("argument").closest("li")!).getByText("sp")).toBeTruthy();

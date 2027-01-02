@@ -19,11 +19,14 @@ const h = vi.hoisted(() => ({
   // The files the fake program wrote since the wrapper was last asked.
   written: [] as [string, Uint8Array][],
   refused: [] as string[],
+  putBack: [] as unknown[],
 }));
 
 vi.mock("@/lib/worker/client", () => ({
   spawnEmulatorWorker: () => h.worker,
 }));
+// Every seek here is one that a newer one overtook.
+vi.mock("@/lib/emulator/run-recorder", () => ({ keepRun: () => ({ seek: async () => "newer" }) }));
 
 // A minimal fake wasm wrapper: runs never halt, so runUntilBreak only
 // stops when a flag (pause, cap) says so. Only the members the backend
@@ -56,6 +59,7 @@ function fakeEmu() {
     listVfsFiles: () => [],
     takeWrittenFiles: () => h.written.splice(0),
     takeRefusedFiles: () => h.refused.splice(0),
+    putFilesBack: (files: unknown[]) => h.putBack.push(...files),
     assembleAndLoad: () => {
       h.written = [];
       return { success: true, instruction_count: 1 };
@@ -147,6 +151,9 @@ describe("pickBackend", () => {
     expect((await backend.loadState("early")).snapshot.writtenFiles).toEqual([file]);
     h.written = [file];
     expect((await backend.stepBack()).snapshot.writtenFiles).toEqual([file]);
+    h.written = [file];
+    expect((await backend.seek(3)).snapshot?.writtenFiles).toEqual([file]);
+    expect(await backend.seek(3)).toEqual({ seekResult: "newer" });
     expect(await backend.init()).not.toHaveProperty("refusedFiles");
     h.refused = ["large.bin"];
     expect((await backend.init()).refusedFiles).toEqual(["large.bin"]);
@@ -225,6 +232,17 @@ describe("MainThreadBackend display counters", () => {
     // nothing" and unprint the whole transcript on the next snapshot.
     expect("stdoutSeen" in snap).toBe(false);
     expect("stderrSeen" in snap).toBe(false);
+  });
+});
+
+describe("MainThreadBackend while it loads", () => {
+  test("gives the emulator the files the page kept once it is there, as the worker does", async () => {
+    setPref("main");
+    const backend = pickBackend()!;
+    const loaded = backend.init();
+    await backend.putFilesBack([["kept.txt", new Uint8Array([1])]]);
+    expect(h.putBack).toEqual([["kept.txt", new Uint8Array([1])]]);
+    await loaded;
   });
 });
 

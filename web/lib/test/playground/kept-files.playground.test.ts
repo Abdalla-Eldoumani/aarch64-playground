@@ -15,6 +15,7 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { escapeRegExp } from "@/lib/asm/escape-regexp";
+import { Presses } from "@/lib/emulator/newest-press";
 import { useEmulator } from "@/lib/emulator/use-emulator";
 import { createTerminalContext, type TerminalContextDeps } from "@/lib/playground/terminal-context";
 import { useWorkingSet } from "@/lib/playground/use-working-set";
@@ -335,6 +336,7 @@ async function step(walk: Walk, tab: Tab, n: number) {
     const deps = {
       ...set,
       machine: emuRef,
+      presses: new Presses(),
       workspace: () => ({ main: tab.source, extras: [] }),
       pinLayout: () => {},
       driveForeground: async () => null,

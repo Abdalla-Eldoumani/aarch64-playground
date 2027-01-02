@@ -11,34 +11,37 @@ import { EARLY_PRESS_SCRIPT } from "@/lib/playground/early-press";
 import { PRE_PAINT_SCRIPT } from "@/lib/theme/pre-paint";
 import { THEME_TOKENS } from "@/lib/theme/tokens";
 
-// Each font is bound to a CSS variable so utility classes and the --type-*
-// tokens in globals.css can pick a family without a Tailwind config change.
-// The files live in app/fonts (each with its OFL license), so a build needs
-// no font download. Each is the variable Latin subset of the family, and
-// `weight` is the range that file covers. A character outside the subset (no
-// page of the site uses one; a student's program might) takes the fallback
-// face; add the latin-ext file if a page ever needs one.
-const fontSerif = localFont({
-  src: "./fonts/source-serif-4-latin.woff2",
-  weight: "200 900",
-  // Upright only: the drawn italic would be one more file on every route for
-  // two small captions, which keep `italic` and take the browser's
-  // synthesized oblique.
+// Each face is bound to a CSS variable; the Tailwind config names the families
+// after them. The files live in app/fonts, each with its OFL licence, so a
+// build needs no font download. They are Latin subsets under names of their
+// own, which the licence asks of a modified font. A character outside the
+// subset (a student's program might print one) takes the fallback face.
+const fontBook = localFont({
+  src: "./fonts/book-latin-500.woff2",
+  weight: "500",
   display: "swap",
   adjustFontFallback: "Times New Roman",
-  variable: "--font-serif",
+  variable: "--font-book",
 });
-const fontSans = localFont({
-  src: "./fonts/ibm-plex-sans-latin.woff2",
-  weight: "100 700",
+const fontListing = localFont({
+  src: [
+    { path: "./fonts/listing-latin-400.woff2", weight: "400" },
+    { path: "./fonts/listing-latin-600.woff2", weight: "600" },
+  ],
   display: "swap",
-  variable: "--font-sans",
+  variable: "--font-listing",
 });
-const fontMono = localFont({
-  src: "./fonts/jetbrains-mono-latin.woff2",
-  weight: "400 800",
+const fontPen = localFont({
+  src: "./fonts/pen-latin-400.woff2",
+  weight: "400",
   display: "swap",
-  variable: "--font-mono",
+  variable: "--font-pen",
+});
+const fontControls = localFont({
+  src: "./fonts/controls-latin.woff2",
+  weight: "200 800",
+  display: "swap",
+  variable: "--font-controls",
 });
 
 // The home page's card and canonical, as the fallback for any page that
@@ -68,8 +71,8 @@ export const viewport: Viewport = {
   // One entry per OS preference, for a browser that runs no script. The
   // pre-paint script puts the chosen theme's colour in front of both.
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: THEME_TOKENS.light["bg-base"] },
-    { media: "(prefers-color-scheme: dark)", color: THEME_TOKENS.dark["bg-base"] },
+    { media: "(prefers-color-scheme: light)", color: THEME_TOKENS.light.desk },
+    { media: "(prefers-color-scheme: dark)", color: THEME_TOKENS.dark.desk },
   ],
 };
 
@@ -78,7 +81,7 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const fontClasses = `${fontSerif.variable} ${fontSans.variable} ${fontMono.variable}`;
+  const fontClasses = [fontBook, fontListing, fontPen, fontControls].map((font) => font.variable).join(" ");
   return (
     // suppressHydrationWarning covers exactly one attribute mismatch: the
     // pre-paint script below writes data-theme before React hydrates, so the
@@ -94,12 +97,12 @@ export default function RootLayout({
             were made in to act on (lib/playground/early-press). */}
         <script dangerouslySetInnerHTML={{ __html: EARLY_PRESS_SCRIPT }} />
       </head>
-      <body className="flex flex-col min-h-dvh font-mono">
+      <body className="flex min-h-dvh flex-col font-controls text-body">
         {/* First focusable element in the document: a keyboard visitor reaches
             the page's own content in one tab instead of walking the nav on
             every route. Every route renders exactly one <main id="main">. */}
         <a href="#main" className="skip-link">
-          skip to content
+          Skip to content
         </a>
         <RegisterSW />
         <OfflineBadge />

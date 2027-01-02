@@ -18,8 +18,10 @@ describe("Callout", () => {
   });
 
   it("labels each variant", () => {
-    render(<Callout type="pitfall">careful</Callout>);
-    expect(screen.getByText("pitfall")).toBeTruthy();
+    render(<Callout type="pitfall">look</Callout>);
+    expect(screen.getByText("Careful").className).toBe("text-pencil");
+    render(<Callout type="note">look</Callout>);
+    expect(screen.getByText("Note").className).toBe("");
   });
 
   it("takes a label of its own in place of the variant's", () => {
@@ -29,6 +31,6 @@ describe("Callout", () => {
       </Callout>,
     );
     expect(screen.getByText("answers")).toBeTruthy();
-    expect(screen.queryByText("note")).toBeNull();
+    expect(screen.queryByText("Note")).toBeNull();
   });
 });

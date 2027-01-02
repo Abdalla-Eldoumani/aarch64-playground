@@ -71,7 +71,8 @@ for (const { id, kind } of THEMES) {
     const caretLine = over(c["editor.lineHighlightBackground"], bg);
 
     it("sits on the page colour and uses the base for its kind", () => {
-      expect(bg).toBe(THEME_TOKENS[id]["bg-base"]);
+      // Code is written on paper.
+      expect(bg).toBe(THEME_TOKENS[id].paper);
       expect(theme.base).toBe(id === "high-contrast" ? "hc-black" : kind === "light" ? "vs" : "vs-dark");
     });
 
@@ -83,15 +84,13 @@ for (const { id, kind } of THEMES) {
     });
 
     it(`the code, and every mark laid over it, reads at ${bar}:1`, () => {
-      // Where code sits: the page, the caret line, a selection (also on the
-      // caret line), the pc line, and the fainter fill that echoes the word
-      // or bracket under the caret elsewhere.
+      // Where code sits: the paper, the caret line, the pc line, and the
+      // fainter fill that echoes the word or bracket under the caret
+      // elsewhere. Selected code is painted in one ink, checked below.
       const under: [string, string][] = [
         ["background", bg],
         ["caret line", caretLine],
-        ["selection", over(c["editor.selectionBackground"], bg)],
-        ["selection on the caret line", over(c["editor.selectionBackground"], caretLine)],
-        ["pc line", over(THEME_TOKENS[id].amber, bg, 0.15)],
+        ["pc line", over(THEME_TOKENS[id].pen, bg, 0.15)],
         ["echo", over(c["editor.wordHighlightTextBackground"], bg)],
         ["echo on the caret line", over(c["editor.wordHighlightTextBackground"], caretLine)],
       ];
@@ -109,11 +108,23 @@ for (const { id, kind } of THEMES) {
         ["line number", c["editorLineNumber.foreground"], bg],
         ["caret line's number", c["editorLineNumber.activeForeground"], caretLine],
         ["placeholder", c["editor.placeholder.foreground"], bg],
-        ["current find match", c["editor.findMatchForeground"], over(c["editor.findMatchBackground"], bg)],
+        // The word the find box stands on is the selection too. Its line has a
+        // fill, and so have the lines searched: Monaco lays all four.
+        [
+          "current find match",
+          c["editor.findMatchForeground"],
+          ["editor.selectionBackground", "editor.rangeHighlightBackground", "editor.findRangeHighlightBackground", "editor.findMatchBackground"].reduce((under, fill) => over(c[fill], under), bg),
+        ],
         ["other find matches", c["editor.findMatchHighlightForeground"], over(c["editor.findMatchHighlightBackground"], bg)],
         ["character under the block caret", c["editorCursor.background"], c["editorCursor.foreground"]],
       );
       expect(shortfalls(pairs, bar)).toEqual([]);
+    });
+
+    // Monaco tints those places twice, as the word and as the selection.
+    it("a chosen word stands out more than the other places it is in", () => {
+      const elsewhere = over(c["editor.selectionHighlightBackground"], over(c["editor.wordHighlightTextBackground"], bg));
+      expect(contrast(over(c["editor.selectionBackground"], bg), bg)).toBeGreaterThan(contrast(elsewhere, bg));
     });
 
     // The lint marks: the default program shows a warning on first load.
@@ -137,13 +148,18 @@ for (const { id, kind } of THEMES) {
       expect(shortfalls(pairs, 3)).toEqual([]);
     });
 
-    // Monaco paints selected text in editor.selectionForeground unless that
-    // is transparent; then selected text keeps the token colours checked above.
+    // Monaco paints selected text in editor.selectionForeground in its
+    // high-contrast themes alone; in the others every word keeps its own ink.
+    // The caret's line loses its fill once something is selected.
     it(`selected text reads on the selection at ${bar}:1`, () => {
-      const ink = c["editor.selectionForeground"];
-      if (ink.length === 9 && ink.endsWith("00")) return;
-      const selection = over(c["editor.selectionBackground"], bg);
-      expect(shortfalls([["selected text", ink, selection]], bar)).toEqual([]);
+      expect(c["editor.selectionForeground"]).toBe(THEME_TOKENS[id].ink);
+      const inks = [["plain text", c["editor.foreground"]], ...theme.rules.map((rule) => [rule.token, `#${rule.foreground}`])];
+      const pairs = inks.map(([name, ink]): [string, string, string] => [
+        `selected ${name}`,
+        ink,
+        over(c["editor.selectionBackground"], bg),
+      ]);
+      expect(shortfalls(pairs, bar)).toEqual([]);
     });
 
     // Every widget a student can open, with each text it draws on each fill

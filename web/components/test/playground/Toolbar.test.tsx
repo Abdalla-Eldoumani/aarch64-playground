@@ -20,7 +20,6 @@ function setup(overrides: Partial<ToolbarProps> = {}) {
 describe("Toolbar", () => {
   it("labels the tools group", () => {
     setup();
-    expect(screen.getByText("tools")).toBeTruthy();
     expect(screen.getByRole("group", { name: "share and tools" })).toBeTruthy();
   });
 
@@ -28,8 +27,8 @@ describe("Toolbar", () => {
     setup();
     for (const name of [
       "share program",
-      "diagnostic bundle",
-      "tutorials",
+      "Diagnostic bundle",
+      "Tutorials",
       // The palette opener's name is its visible label (WCAG label-in-name);
       // the title carries the longer description.
       "commands",
@@ -54,7 +53,7 @@ describe("Toolbar", () => {
 
   it("opens the tutorials from the button named for them", () => {
     const props = setup();
-    fireEvent.click(screen.getByRole("button", { name: "tutorials" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tutorials" }));
     expect(props.onTutorials).toHaveBeenCalledTimes(1);
   });
 
@@ -63,11 +62,11 @@ describe("Toolbar", () => {
   it("offers the walkthrough only where it is passed", () => {
     const onWalkthrough = vi.fn();
     setup({ onWalkthrough });
-    fireEvent.click(screen.getByRole("button", { name: "walkthrough" }));
+    fireEvent.click(screen.getByRole("button", { name: "Walkthrough" }));
     expect(onWalkthrough).toHaveBeenCalledTimes(1);
     cleanup();
     setup();
-    expect(screen.queryByRole("button", { name: "walkthrough" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Walkthrough" })).toBeNull();
   });
 
   it("opens the shortcut list", () => {

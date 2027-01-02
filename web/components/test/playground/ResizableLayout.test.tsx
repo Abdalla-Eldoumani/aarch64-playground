@@ -6,35 +6,41 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 
 type Layout = Record<string, number>;
+type Report = (layout: Layout, how: { isUserInteraction: boolean }) => void;
 type GroupHandle = { getLayout: () => Layout; setLayout: (l: Layout) => Layout };
 
-// The real Group hands onLayoutChange to a drag gesture behind a
+type PanelHandle = { resize: (to: number | string) => void };
+
+// The real Group hands onLayoutChanged to a drag gesture behind a
 // ResizeObserver jsdom does not have. The mock parks the callback on the
 // group's own DOM node, so a test can fire it exactly as a finished drag
 // would without a synthetic pointer.
-const dragHandlers = vi.hoisted(() => new WeakMap<Element, (l: Layout) => void>());
+const dragHandlers = vi.hoisted(() => new WeakMap<Element, Report>());
 // Every layout pushed through a group's imperative handle: the only way a
 // stored or reset split can move a group that is already mounted.
 const setLayoutCalls = vi.hoisted(() => [] as Layout[]);
+// And every size a second pane was asked to open on.
+const opened = vi.hoisted(() => [] as [string, number | string][]);
 // What each mocked group currently believes its layout to be. The real
 // library moves first and reports afterwards, so the tests have to model that
 // or the component's own reconcile effect reads a stale layout.
 const groupLayouts = vi.hoisted(() => new WeakMap<Element, { layout: Layout }>());
 
 vi.mock("react-resizable-panels", async () => {
-  const { useLayoutEffect, useRef } = await import("react");
+  const { useImperativeHandle, useLayoutEffect, useRef } = await import("react");
   return {
     useGroupRef: () => useRef<GroupHandle | null>(null),
+    usePanelRef: () => useRef<PanelHandle | null>(null),
     Group: ({
       orientation,
-      defaultLayout,
-      onLayoutChange,
+      defaultLayout = {},
+      onLayoutChanged,
       groupRef,
       children,
     }: {
       orientation: string;
-      defaultLayout: Layout;
-      onLayoutChange: (l: Layout) => void;
+      defaultLayout?: Layout;
+      onLayoutChanged: Report;
       groupRef?: { current: GroupHandle | null };
       children: ReactNode;
     }) => {
@@ -46,7 +52,7 @@ vi.mock("react-resizable-panels", async () => {
       useLayoutEffect(() => {
         if (reported.current) return;
         reported.current = true;
-        onLayoutChange(defaultLayout);
+        onLayoutChanged(defaultLayout, { isUserInteraction: false });
       });
       return (
         <div
@@ -54,7 +60,7 @@ vi.mock("react-resizable-panels", async () => {
           data-layout={JSON.stringify(defaultLayout)}
           ref={(el) => {
             if (!el) return;
-            dragHandlers.set(el, onLayoutChange);
+            dragHandlers.set(el, onLayoutChanged);
             let state = groupLayouts.get(el);
             if (!state) {
               state = { layout: { ...defaultLayout } };
@@ -82,18 +88,23 @@ vi.mock("react-resizable-panels", async () => {
       minSize,
       defaultSize,
       elementRef,
+      panelRef,
       children,
     }: {
       id: string;
       minSize: number | string;
-      defaultSize: string;
+      defaultSize?: number | string;
       elementRef?: { current: HTMLDivElement | null };
+      panelRef?: { current: PanelHandle | null };
       children?: ReactNode;
-    }) => (
-      <div ref={elementRef} data-panel={id} data-min={minSize} data-size={defaultSize}>
-        {children}
-      </div>
-    ),
+    }) => {
+      useImperativeHandle(panelRef, () => ({ resize: (to) => void opened.push([id, to]) }), [id]);
+      return (
+        <div ref={elementRef} data-panel={id} data-min={minSize} data-size={defaultSize}>
+          {children}
+        </div>
+      );
+    },
     Separator: ({
       children,
       className,
@@ -118,22 +129,32 @@ vi.mock("react-resizable-panels", async () => {
   };
 });
 
-import { ResizableLayout } from "@/components/playground/ResizableLayout";
-import type { Breakpoint } from "@/lib/hooks/use-breakpoint";
+import {
+  DEBUG_SPLIT,
+  FRAMES_SPLIT,
+  PaneSplit,
+  ResizableLayout,
+  type ResizableLayoutProps,
+} from "@/components/playground/ResizableLayout";
+import type { Breakpoint, ScreenHeight } from "@/lib/hooks/use-breakpoint";
 
 const KEY = "aarch64-playground:layout:";
 
-function renderLayout(breakpoint: Breakpoint = "lg") {
-  return render(
-    <ResizableLayout
-      breakpoint={breakpoint}
-      editor={<span>EDITOR</span>}
-      disassembly={<span>DISASM</span>}
-      registers={<span>REGS</span>}
-      rightTabs={<span>TABS</span>}
-    />,
-  );
-}
+const desk = (breakpoint: Breakpoint, more?: Partial<ResizableLayoutProps>) => (
+  <ResizableLayout
+    breakpoint={breakpoint}
+    isWide
+    rows={<span>ROWS</span>}
+    program={<span>PROGRAM</span>}
+    tabs={<span>TABS</span>}
+    report={<span>REPORT</span>}
+    registers={<span>REGS</span>}
+    stack={<span>STACK</span>}
+    {...more}
+  />
+);
+
+const renderLayout = (breakpoint: Breakpoint = "lg", more?: Partial<ResizableLayoutProps>) => render(desk(breakpoint, more));
 
 function panel(id: string): HTMLElement {
   const el = document.querySelector(`[data-panel="${id}"]`);
@@ -141,9 +162,9 @@ function panel(id: string): HTMLElement {
   return el as HTMLElement;
 }
 
-/** The group that owns a given pane id, found by the layout it declares. */
+/** The group that owns a given pane id, found by the pane. */
 function group(paneId: string): HTMLElement {
-  const el = document.querySelector(`[data-layout*="${paneId}"]`);
+  const el = panel(paneId).closest("[data-group]");
   if (!el) throw new Error(`no group holding ${paneId}`);
   return el as HTMLElement;
 }
@@ -162,14 +183,27 @@ function drag(paneId: string, layout: Layout): void {
   // The library resizes the group and only then reports the new layout.
   const state = groupLayouts.get(el);
   if (state) state.layout = { ...state.layout, ...layout };
-  act(() => handler(layout));
+  act(() => handler(layout, { isUserInteraction: true }));
 }
 
 afterEach(() => {
   cleanup();
   setLayoutCalls.length = 0;
+  opened.length = 0;
   window.localStorage.clear();
 });
+
+/** A tablet's debug column, as FullLayout splits it. */
+const tablet = (framesOpen: boolean, height: ScreenHeight = "regular") => (
+  <PaneSplit
+    orientation="vertical"
+    spec={framesOpen ? FRAMES_SPLIT : DEBUG_SPLIT}
+    storageKey={`lg-${framesOpen ? "frames" : "right"}`}
+    height={height}
+    first={<span>REGS</span>}
+    second={<span>TABS</span>}
+  />
+);
 
 describe("ResizableLayout", () => {
   it("splits the screen into two columns, each a vertical pair", () => {
@@ -193,12 +227,12 @@ describe("ResizableLayout", () => {
       Array.from(left.children)
         .filter((c) => c.hasAttribute("data-panel"))
         .map((c) => c.getAttribute("data-panel")),
-    ).toEqual(["panel-editor", "panel-disasm"]);
+    ).toEqual(["panel-editor", "panel-tabs"]);
     expect(
       Array.from(right.children)
         .filter((c) => c.hasAttribute("data-panel"))
         .map((c) => c.getAttribute("data-panel")),
-    ).toEqual(["panel-regs", "panel-tabs"]);
+    ).toEqual(["panel-regs", "panel-stack"]);
   });
 
   it("gives every group a handle to drag", () => {
@@ -208,32 +242,64 @@ describe("ResizableLayout", () => {
 
   it("puts each child in its own pane", () => {
     renderLayout();
-    expect(panel("panel-editor").textContent).toBe("EDITOR");
-    expect(panel("panel-disasm").textContent).toBe("DISASM");
-    expect(panel("panel-regs").textContent).toBe("REGS");
+    expect(panel("panel-editor").textContent).toBe("PROGRAM");
     expect(panel("panel-tabs").textContent).toBe("TABS");
+    expect(panel("panel-regs").textContent).toBe("REGS");
+    expect(panel("panel-stack").textContent).toBe("STACK");
+    // The two rows of tools stand over the sheet, and the report over the registers.
+    expect(panel("panel-left").textContent).toBe("ROWSPROGRAMTABS");
+    expect(panel("panel-right").textContent).toBe("REPORTREGSSTACK");
+  });
+
+  it("puts the rows of tools over both columns where there is no room beside the machine's", () => {
+    const { container } = renderLayout("lg", { isWide: false });
+    expect(container.textContent).toBe("ROWSPROGRAMTABSREPORTREGSSTACK");
+    expect(panel("panel-left").textContent).toBe("PROGRAMTABS");
+    expect(opened).toContainEqual(["panel-right", 308]);
   });
 
   it("opens on the authored defaults when nothing is stored", () => {
     renderLayout();
-    expect(panel("panel-left").getAttribute("data-size")).toBe("55%");
-    expect(panel("panel-right").getAttribute("data-size")).toBe("45%");
-    expect(panel("panel-editor").getAttribute("data-size")).toBe("70%");
-    expect(panel("panel-disasm").getAttribute("data-size")).toBe("30%");
-    expect(panel("panel-regs").getAttribute("data-size")).toBe("60%");
-    expect(panel("panel-tabs").getAttribute("data-size")).toBe("40%");
+    // The sheet and the registers take what the other pane leaves.
+    for (const id of ["panel-left", "panel-editor", "panel-regs"]) expect(panel(id).getAttribute("data-size")).toBeNull();
+    expect(panel("panel-right").getAttribute("data-size")).toBe("342");
+    expect(panel("panel-tabs").getAttribute("data-size")).toBe("206");
+    expect(panel("panel-stack").getAttribute("data-size")).toBe("40%");
+    expect(setLayoutCalls).toEqual([]);
+  });
+
+  it("gives the terminal more of the height than the other tabs", () => {
+    const { rerender } = renderLayout();
+    opened.length = 0;
+    rerender(desk("lg", { terminal: "open" }));
+    expect(opened).toContainEqual(["panel-tabs", "40%"]);
+    rerender(desk("lg"));
+    expect(opened).toContainEqual(["panel-tabs", 206]);
+  });
+
+  it("gives the tabs most of the height while a program has the terminal's screen", () => {
+    const { rerender } = renderLayout();
+    drag("panel-tabs", { "panel-editor": 75, "panel-tabs": 25 });
+    opened.length = 0;
+    rerender(desk("lg", { terminal: "taken" }));
+    expect(opened).toContainEqual(["panel-tabs", "60%"]);
+    drag("panel-tabs", { "panel-editor": 30, "panel-tabs": 70 });
+    setLayoutCalls.length = 0;
+    rerender(desk("lg"));
+    expect(setLayoutCalls).toEqual([{ "panel-editor": 75, "panel-tabs": 25 }]);
+    expect(window.localStorage.getItem(`${KEY}lg-screen`)).toBe("[30,70]");
   });
 
   // Plain numbers are pixels to the panel library, so each floor holds on
   // any screen height.
   it("keeps a pane from being dragged shut, in pixels", () => {
     renderLayout();
-    expect(panel("panel-left").getAttribute("data-min")).toBe("360");
-    expect(panel("panel-right").getAttribute("data-min")).toBe("320");
+    expect(panel("panel-left").getAttribute("data-min")).toBe("400");
+    expect(panel("panel-right").getAttribute("data-min")).toBe("280");
     expect(panel("panel-editor").getAttribute("data-min")).toBe("160");
-    expect(panel("panel-disasm").getAttribute("data-min")).toBe("80");
+    expect(panel("panel-tabs").getAttribute("data-min")).toBe("120");
     expect(panel("panel-regs").getAttribute("data-min")).toBe("160");
-    expect(panel("panel-tabs").getAttribute("data-min")).toBe("140");
+    expect(panel("panel-stack").getAttribute("data-min")).toBe("140");
   });
 
   // A finger's tabs and console rows are 44px tall, so the tabs pane needs
@@ -246,10 +312,10 @@ describe("ResizableLayout", () => {
     })) as typeof window.matchMedia;
     try {
       renderLayout();
-      expect(panel("panel-tabs").getAttribute("data-min")).toBe("300");
+      expect(panel("panel-tabs").getAttribute("data-min")).toBe("240");
       expect(panel("panel-regs").getAttribute("data-min")).toBe("160");
       expect(panel("panel-editor").getAttribute("data-min")).toBe("160");
-      expect(panel("panel-left").getAttribute("data-min")).toBe("360");
+      expect(panel("panel-left").getAttribute("data-min")).toBe("400");
     } finally {
       window.matchMedia = fine;
     }
@@ -257,42 +323,17 @@ describe("ResizableLayout", () => {
 
   it("opens a short window on its own splits, saved under their own keys", () => {
     window.localStorage.setItem(`${KEY}lg-left`, "[60,40]");
-    render(
-      <ResizableLayout
-        breakpoint="lg"
-        height="short"
-        editor={<span>EDITOR</span>}
-        disassembly={<span>DISASM</span>}
-        registers={<span>REGS</span>}
-        rightTabs={<span>TABS</span>}
-      />,
-    );
-    expect(panel("panel-left").getAttribute("data-size")).toBe("55%");
-    expect(panel("panel-editor").getAttribute("data-size")).toBe("76%");
-    expect(panel("panel-disasm").getAttribute("data-size")).toBe("24%");
-    // Mid-run the decode strip and replay bar sit above the list, so the
-    // registers take nearly three quarters of a short column.
-    expect(panel("panel-regs").getAttribute("data-size")).toBe("73%");
-    expect(panel("panel-tabs").getAttribute("data-size")).toBe("27%");
+    renderLayout("lg", { height: "short" });
+    expect(panel("panel-tabs").getAttribute("data-size")).toBe("172");
     // The tall window's saved split is not the short window's.
     expect(setLayoutCalls).toHaveLength(0);
-    drag("panel-editor", { "panel-editor": 80, "panel-disasm": 20 });
+    drag("panel-editor", { "panel-editor": 80, "panel-tabs": 20 });
     expect(window.localStorage.getItem(`${KEY}lg-left-short`)).toBe("[80,20]");
     expect(window.localStorage.getItem(`${KEY}lg-left`)).toBe("[60,40]");
   });
 
   it("gives a tall window's tabs the larger share", () => {
-    render(
-      <ResizableLayout
-        breakpoint="2xl"
-        height="tall"
-        editor={<span>EDITOR</span>}
-        disassembly={<span>DISASM</span>}
-        registers={<span>REGS</span>}
-        rightTabs={<span>TABS</span>}
-      />,
-    );
-    expect(panel("panel-editor").getAttribute("data-size")).toBe("70%");
+    render(tablet(false, "tall"));
     expect(panel("panel-regs").getAttribute("data-size")).toBe("44%");
     expect(panel("panel-tabs").getAttribute("data-size")).toBe("56%");
   });
@@ -304,31 +345,24 @@ describe("ResizableLayout", () => {
     renderLayout();
     // The stored split reaches a mounted group through its handle, never
     // through the Panels' `defaultSize`: that prop stays on the opening
-    // split, because a Panel re-registers when it changes and a
+    // size, because a Panel re-registers when it changes and a
     // re-registration mid-drag restarts the drag under the pointer.
-    expect(panel("panel-left").getAttribute("data-size")).toBe("55%");
-    expect(panel("panel-editor").getAttribute("data-size")).toBe("70%");
-    expect(panel("panel-regs").getAttribute("data-size")).toBe("60%");
+    expect(panel("panel-right").getAttribute("data-size")).toBe("342");
+    expect(panel("panel-tabs").getAttribute("data-size")).toBe("206");
+    expect(panel("panel-stack").getAttribute("data-size")).toBe("40%");
+    expect(opened).toEqual([]);
     expect(setLayoutCalls).toHaveLength(3);
     expect(setLayoutCalls).toEqual(
       expect.arrayContaining([
         { "panel-left": 30, "panel-right": 70 },
-        { "panel-editor": 80, "panel-disasm": 20 },
-        { "panel-regs": 25, "panel-tabs": 75 },
+        { "panel-editor": 80, "panel-tabs": 20 },
+        { "panel-regs": 25, "panel-stack": 75 },
       ]),
     );
   });
 
   it("names each group's layout by panel id", () => {
-    renderLayout();
-    expect(JSON.parse(group("panel-left").getAttribute("data-layout") ?? "{}")).toEqual({
-      "panel-left": 55,
-      "panel-right": 45,
-    });
-    expect(JSON.parse(group("panel-editor").getAttribute("data-layout") ?? "{}")).toEqual({
-      "panel-editor": 70,
-      "panel-disasm": 30,
-    });
+    render(tablet(false));
     expect(JSON.parse(group("panel-regs").getAttribute("data-layout") ?? "{}")).toEqual({
       "panel-regs": 60,
       "panel-tabs": 40,
@@ -338,8 +372,8 @@ describe("ResizableLayout", () => {
   it("writes a finished drag back under the group's own key", () => {
     renderLayout();
     drag("panel-left", { "panel-left": 40, "panel-right": 60 });
-    drag("panel-editor", { "panel-editor": 65, "panel-disasm": 35 });
-    drag("panel-regs", { "panel-regs": 50, "panel-tabs": 50 });
+    drag("panel-editor", { "panel-editor": 65, "panel-tabs": 35 });
+    drag("panel-regs", { "panel-regs": 50, "panel-stack": 50 });
     expect(window.localStorage.getItem(`${KEY}lg`)).toBe("[40,60]");
     expect(window.localStorage.getItem(`${KEY}lg-left`)).toBe("[65,35]");
     expect(window.localStorage.getItem(`${KEY}lg-right`)).toBe("[50,50]");
@@ -356,7 +390,7 @@ describe("ResizableLayout", () => {
   it("stores a different breakpoint's splits under its own three keys", () => {
     renderLayout("xl");
     drag("panel-left", { "panel-left": 60, "panel-right": 40 });
-    drag("panel-regs", { "panel-regs": 35, "panel-tabs": 65 });
+    drag("panel-regs", { "panel-regs": 35, "panel-stack": 65 });
     expect(window.localStorage.getItem(`${KEY}xl`)).toBe("[60,40]");
     expect(window.localStorage.getItem(`${KEY}xl-right`)).toBe("[35,65]");
     expect(window.localStorage.getItem(`${KEY}lg`)).toBeNull();
@@ -368,40 +402,35 @@ describe("ResizableLayout", () => {
       (el) => el.getAttribute("aria-label"),
     );
     expect(labels).toEqual([
-      "resize editor and disassembly",
+      "resize program and tabs",
       "resize editor and debug column",
-      "resize registers and tabs",
+      "resize registers and stack",
     ]);
   });
 
-  it("draws every seam as a band with a grip mark and a focus ring", () => {
+  it("inks every seam under the pointer and in a drag", () => {
     renderLayout();
     const seams = Array.from(document.querySelectorAll('[role="separator"]'));
     expect(seams.length).toBe(3);
     for (const seam of seams) {
       const cls = seam.getAttribute("class") ?? "";
-      expect(cls).toContain("bg-[var(--border)]");
-      expect(cls).toContain("hover:bg-[var(--cyan)]");
-      expect(cls).toContain("data-[separator=active]:bg-[var(--cyan)]");
-      expect(cls).toContain("focus-visible:[box-shadow:var(--ring)]");
-      // The mark's rest ink is --bg-base, not --border-strong: high-contrast
-      // gives both border tokens the same #FFFFFF, so a --border-strong mark
-      // is white on a white band.
-      const mark = seam.querySelector('[aria-hidden="true"]');
-      expect(mark).toBeTruthy();
-      const markCls = mark?.getAttribute("class") ?? "";
-      expect(markCls).toContain("bg-[var(--bg-base)]");
-      expect(markCls).toContain("group-data-[separator=active]/grip:bg-[var(--cyan-dim)]");
+      for (const state of [/hover:(?:bg|border)-/, /data-\[separator=active\]:(?:bg|border)-ink/]) {
+        expect(cls).toMatch(state);
+      }
+      // The focus mark is the stylesheet's outline, drawn inside, since a sheet
+      // and the window's edge cut what lies outside.
+      expect(cls).toContain("focus-visible:-outline-offset-2");
+      expect(cls).not.toMatch(/outline-none|ring|shadow/);
     }
   });
 
   it("sizes and points each seam along its own axis", () => {
     renderLayout();
     const outer = grip("resize editor and debug column").getAttribute("class") ?? "";
-    expect(outer).toContain("w-1.5");
+    expect(outer).toContain("w-2.5");
     expect(outer).toContain("cursor-col-resize");
-    const inner = grip("resize registers and tabs").getAttribute("class") ?? "";
-    expect(inner).toContain("h-1.5");
+    const inner = grip("resize registers and stack").getAttribute("class") ?? "";
+    expect(inner).toContain("h-0.5");
     expect(inner).toContain("cursor-row-resize");
   });
 
@@ -410,18 +439,20 @@ describe("ResizableLayout", () => {
     drag("panel-left", { "panel-left": 30, "panel-right": 70 });
     expect(window.localStorage.getItem(`${KEY}lg`)).toBe("[30,70]");
 
+    opened.length = 0;
     fireEvent.doubleClick(grip("resize editor and debug column"));
-    expect(setLayoutCalls).toEqual([{ "panel-left": 55, "panel-right": 45 }]);
+    expect(opened).toEqual([["panel-right", 342]]);
     expect(window.localStorage.getItem(`${KEY}lg`)).toBe("[55,45]");
   });
 
   it("resets only the group whose seam was double-clicked", () => {
     renderLayout();
     drag("panel-left", { "panel-left": 30, "panel-right": 70 });
-    drag("panel-regs", { "panel-regs": 80, "panel-tabs": 20 });
+    drag("panel-regs", { "panel-regs": 80, "panel-stack": 20 });
 
-    fireEvent.doubleClick(grip("resize registers and tabs"));
-    expect(setLayoutCalls).toEqual([{ "panel-regs": 60, "panel-tabs": 40 }]);
+    opened.length = 0;
+    fireEvent.doubleClick(grip("resize registers and stack"));
+    expect(opened).toEqual([["panel-stack", "40%"]]);
     expect(window.localStorage.getItem(`${KEY}lg-right`)).toBe("[60,40]");
     expect(window.localStorage.getItem(`${KEY}lg`)).toBe("[30,70]");
   });
@@ -450,6 +481,8 @@ describe("ResizableLayout", () => {
     window.localStorage.setItem(`${KEY}lg-right`, "[60,40]");
     renderLayout();
     expect(setLayoutCalls).toEqual([]);
+    // Those are what 2.11.0 opened on, and 2.10.0 stored them unasked.
+    expect(opened).toContainEqual(["panel-right", 342]);
   });
 
   it("does not push a finished drag back at the group that reported it", () => {
@@ -471,8 +504,8 @@ describe("ResizableLayout", () => {
     // And the stored splits still reach the mounted groups, innermost first:
     // a child's effects flush before its parent's.
     expect(setLayoutCalls).toEqual([
-      { "panel-editor": 60, "panel-disasm": 40 },
-      { "panel-regs": 35, "panel-tabs": 65 },
+      { "panel-editor": 60, "panel-tabs": 40 },
+      { "panel-regs": 35, "panel-stack": 65 },
       { "panel-left": 30, "panel-right": 70 },
     ]);
   });
@@ -486,30 +519,16 @@ describe("ResizableLayout", () => {
 });
 
 describe("the debug column while the stack tab shows the frames", () => {
-  const layout = (framesOpen: boolean, height: "short" | "regular" = "regular") => (
-    <ResizableLayout
-      breakpoint="lg"
-      height={height}
-      editor={<span>EDITOR</span>}
-      disassembly={<span>DISASM</span>}
-      registers={<span>REGS</span>}
-      rightTabs={<span>TABS</span>}
-      framesOpen={framesOpen}
-    />
-  );
+  const layout = tablet;
 
   // A split saved before the frames existed (2.8.0 saved only these keys)
   // gave the tabs a quarter of the column; the frames open on their own.
   it("opens on its own taller split, and keeps the earlier split for the other tabs", () => {
-    window.localStorage.setItem(`${KEY}lg`, "[52,48]");
-    window.localStorage.setItem(`${KEY}lg-left`, "[66,34]");
     window.localStorage.setItem(`${KEY}lg-right`, "[75,25]");
     const { rerender } = render(layout(true));
     expect(panel("panel-regs").getAttribute("data-size")).toBe("41%");
     expect(panel("panel-tabs").getAttribute("data-size")).toBe("59%");
     expect(setLayoutCalls).not.toContainEqual({ "panel-regs": 75, "panel-tabs": 25 });
-    expect(setLayoutCalls).toContainEqual({ "panel-left": 52, "panel-right": 48 });
-    expect(setLayoutCalls).toContainEqual({ "panel-editor": 66, "panel-disasm": 34 });
     setLayoutCalls.length = 0;
     rerender(layout(false));
     expect(setLayoutCalls).toEqual([{ "panel-regs": 75, "panel-tabs": 25 }]);
@@ -541,10 +560,10 @@ describe("the debug column while the stack tab shows the frames", () => {
     });
     try {
       render(layout(true, "short"));
-      const opened = setLayoutCalls.find((l) => "panel-regs" in l);
-      expect(opened?.["panel-regs"]).toBeCloseTo((270 / (203 / 0.41)) * 100, 1);
+      const pushed = setLayoutCalls.find((l) => "panel-regs" in l);
+      expect(pushed?.["panel-regs"]).toBeCloseTo((270 / (203 / 0.41)) * 100, 1);
       // The library reports that push back; it is not the reader's drag.
-      drag("panel-regs", opened!);
+      act(() => dragHandlers.get(group("panel-regs"))!(pushed!, { isUserInteraction: false }));
       expect(window.localStorage.getItem(`${KEY}lg-frames-short`)).toBeNull();
       drag("panel-regs", { "panel-regs": 30, "panel-tabs": 70 });
       expect(window.localStorage.getItem(`${KEY}lg-frames-short`)).toBe("[30,70]");
@@ -580,8 +599,8 @@ describe("the debug column while the stack tab shows the frames", () => {
     })) as typeof window.matchMedia;
     try {
       render(layout(true));
-      const opened = setLayoutCalls.find((l) => "panel-regs" in l);
-      expect(opened?.["panel-regs"]).toBeCloseTo((400 / (203 / 0.41)) * 100, 1);
+      const pushed = setLayoutCalls.find((l) => "panel-regs" in l);
+      expect(pushed?.["panel-regs"]).toBeCloseTo((400 / (203 / 0.41)) * 100, 1);
     } finally {
       window.matchMedia = fine;
       if (tall) Object.defineProperty(HTMLElement.prototype, "clientHeight", tall);

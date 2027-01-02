@@ -38,6 +38,13 @@ impl Cpu {
         self.output_total > MAX_OUTPUT_BYTES
     }
 
+    /// Whether the machine stands past the step or the output wall: a stop of
+    /// the playground's own, where every other halt with a message is what the
+    /// program did.
+    pub(crate) fn at_wall(&self) -> bool {
+        self.steps_total >= self.max_total_steps || self.output_total > MAX_OUTPUT_BYTES
+    }
+
     /// A real-time session has spent a four-hour refund cap, so the wall
     /// it meets next ends the session rather than a runaway or a flood.
     pub(super) fn refunds_spent(&self) -> bool {

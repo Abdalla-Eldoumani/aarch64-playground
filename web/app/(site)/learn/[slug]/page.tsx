@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { loadAllLessons, loadLesson } from "@/lib/content/lessons";
 import { loadExerciseIndex } from "@/lib/content/exercises";
 import { lessonLinks } from "@/lib/content/lesson-links";
+import { runPicture } from "@/lib/content/run-pictures";
+import { PICTURE_STYLE } from "@/lib/run-drawing/svg";
 import { LessonArticle } from "@/components/learn/LessonArticle";
 import { LessonNav } from "@/components/learn/LessonNav";
 import { jsonLdGraph, lessonDescription, lessonNodes, pageMetadata, toJsonLd } from "@/lib/content/seo";
@@ -48,13 +50,17 @@ export default async function LessonPage({
     lesson.slug,
     loadExerciseIndex(),
   );
+  const pictures = await Promise.all(
+    lesson.body.map((block) => (block.type === "editor" ? runPicture(block.starter, block) : undefined)),
+  );
   return (
     <>
+      <style href="run-pictures" precedence="default">{PICTURE_STYLE}</style>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLdGraph(...lessonNodes(lesson))) }}
       />
-      <LessonArticle lesson={lesson} sheetNumber={number}>
+      <LessonArticle lesson={lesson} sheetNumber={number} pictures={pictures}>
         <LessonNav previous={previous} next={next} practice={practice} />
       </LessonArticle>
     </>

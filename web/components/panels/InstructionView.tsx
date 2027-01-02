@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { formatWord32 } from "@/lib/emulator/format-hex";
 import type { DecodedInstruction } from "@/lib/emulator/use-emulator";
 
 interface InstructionViewProps {
   instructions: DecodedInstruction[];
   pc: number;
-  /** When the program is running, the current-instruction row breathes its
-   *  amber PC marker. Default off; the page wires `running={emu.isRunning}`. */
+  /** The listing stands still during a run, and follows the pc again after it. */
   running?: boolean;
   /**
    * Row to mark and follow instead of the pc. Set to the call site while the
@@ -34,7 +33,6 @@ export function InstructionView({
 }: InstructionViewProps) {
   // One address drives both the marker and the window.
   const marker = anchorPc ?? pc;
-  const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const currentRef = useRef<HTMLTableRowElement>(null);
 
@@ -53,9 +51,7 @@ export function InstructionView({
 
   if (instructions.length === 0) {
     return (
-      <div className="p-3 text-xs text-[var(--text-secondary)]">
-        no program assembled
-      </div>
+      <div className="tab-body text-soft">Nothing is built yet.</div>
     );
   }
 
@@ -78,70 +74,44 @@ export function InstructionView({
     <div
       ref={boxRef}
       role="group"
-      aria-labelledby={headingId}
+      // Not by the heading: Firefox crashes when a script reads `ariaLabelledByElements` here.
+      aria-label="Disassembly"
       tabIndex={0}
-      className="h-full overflow-auto p-3 text-xs focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--focus)]"
+      className="tab-body h-full overflow-auto focus-visible:-outline-offset-2"
     >
-      <h2
-        id={headingId}
-        className="text-[var(--text-secondary)] uppercase tracking-wider text-[12px] mb-2"
-      >
-        disassembly
-      </h2>
+      <h2 className="sr-only">Disassembly</h2>
       {windowed && (
-        <p
-          role="status"
-          className="mb-2 font-mono text-[12px] text-[var(--text-tertiary)]"
-        >
+        <p role="status" className="mb-1 text-label text-soft">
           showing {(start + 1).toLocaleString()}-
           {(start + visible.length).toLocaleString()} of{" "}
           {instructions.length.toLocaleString()} instructions; the window
           follows the program counter
         </p>
       )}
-      <table className="w-full font-mono">
-        <thead>
-          <tr className="text-[var(--text-secondary)]">
-            <th className="w-4" />
-            <th className="text-left">addr</th>
-            <th className="text-left pl-3">encoding</th>
-            <th className="text-left pl-3">instruction</th>
+      <table className="w-full whitespace-pre font-mono text-label leading-[21px]">
+        <thead className="sr-only">
+          <tr>
+            <th>address</th>
+            <th>encoding</th>
+            <th>instruction</th>
+            <th>line</th>
           </tr>
         </thead>
         <tbody>
           {visible.map((instr) => {
             const isCurrent = instr.address === marker;
+            const quiet = isCurrent ? "" : "text-soft";
             return (
               <tr
                 key={instr.address}
                 ref={isCurrent ? currentRef : undefined}
                 aria-current={isCurrent ? "true" : undefined}
-                className={
-                  isCurrent
-                    ? `text-[var(--amber)]${running ? " anim-run-breathe" : ""}`
-                    : "hover:bg-[var(--bg-sunken)]"
-                }
-                // Current instruction is execution state, so its highlight reads
-                // amber; color-mix keeps the tint theme-following across themes.
-                style={
-                  isCurrent
-                    ? {
-                        backgroundColor:
-                          "color-mix(in srgb, var(--amber) 15%, transparent)",
-                      }
-                    : undefined
-                }
+                className={isCurrent ? "bg-hi text-hi-ink" : "hover:bg-hover"}
               >
-                <td className="text-center">
-                  {isCurrent ? "\u25B6" : ""}
-                </td>
-                <td className="text-[var(--text-secondary)]">
-                  {formatWord32(instr.address)}
-                </td>
-                <td className="pl-3 text-[var(--text-secondary)]">
-                  {instr.hex}
-                </td>
-                <td className="pl-3">{instr.text}</td>
+                <td className={`pl-1.5 pr-[22px] ${isCurrent ? "" : "text-print"}`}>{formatWord32(instr.address)}</td>
+                <td className={`pr-[22px] ${quiet}`}>{instr.hex}</td>
+                <td className="pr-[22px]">{instr.text}</td>
+                <td className={`pr-[22px] font-controls ${quiet}`}>{instr.line !== undefined && `line ${instr.line}`}</td>
               </tr>
             );
           })}

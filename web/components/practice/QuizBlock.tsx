@@ -73,16 +73,16 @@ export function QuizBlock({
             if (isCorrect) {
               tone =
                 i === correctAnswer
-                  ? "border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_15%,transparent)] font-medium text-[var(--success)]"
+                  ? "border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_15%,var(--bg-base))] font-medium text-[var(--success)]"
                   : settled;
             } else {
               tone = isSelected
-                ? "border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] font-medium text-[var(--danger)]"
+                ? "border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_12%,var(--bg-base))] font-medium text-[var(--danger)]"
                 : settled;
             }
           } else {
             tone = isSelected
-              ? "border-[var(--cyan)] bg-[color-mix(in_srgb,var(--cyan)_12%,transparent)] font-medium text-[var(--text-primary)]"
+              ? "border-[var(--cyan)] bg-[color-mix(in_srgb,var(--cyan)_12%,var(--bg-base))] font-medium text-[var(--text-primary)]"
               : "border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:border-[var(--text-tertiary)]";
           }
 
@@ -93,7 +93,7 @@ export function QuizBlock({
               disabled={answered}
               onClick={() => select(i)}
               aria-pressed={isSelected}
-              className={`rounded-[var(--radius-control)] border px-4 py-3 text-left text-[14px] transition-colors focus:outline-none focus-visible:[box-shadow:var(--ring)] ${tone}`}
+              className={`rounded-[var(--radius-control)] border px-4 py-3 text-left text-[14px] transition-colors ${tone}`}
             >
               {opt}
             </button>

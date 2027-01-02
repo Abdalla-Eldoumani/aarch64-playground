@@ -104,7 +104,7 @@ describe("InteractiveExerciseView", () => {
     const scrollTo = vi.fn();
     Object.defineProperty(window, "scrollTo", { value: scrollTo, writable: true });
     render(<InteractiveExerciseView exercise={QUIZ} />);
-    fireEvent.click(screen.getByRole("button", { name: "back to top" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to top" }));
     expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
 });

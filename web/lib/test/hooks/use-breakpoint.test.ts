@@ -1,10 +1,13 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
-  isAtLeast,
+  DESK_MIN_WIDTH,
+  FIELD_WORDS_MIN_HEIGHT,
   phoneShape,
   screenHeight,
   useBreakpoint,
+  useMinHeight,
+  useMinWidth,
   usePhoneShape,
   useScreenHeight,
 } from "@/lib/hooks/use-breakpoint";
@@ -19,16 +22,6 @@ function setWidth(px: number): void {
   });
   window.dispatchEvent(new Event("resize"));
 }
-
-describe("isAtLeast", () => {
-  test("xs is the smallest, 2xl is the largest", () => {
-    expect(isAtLeast("xs", "xs")).toBe(true);
-    expect(isAtLeast("2xl", "xs")).toBe(true);
-    expect(isAtLeast("xs", "sm")).toBe(false);
-    expect(isAtLeast("md", "lg")).toBe(false);
-    expect(isAtLeast("lg", "md")).toBe(true);
-  });
-});
 
 describe("useBreakpoint", () => {
   test("classifies widths through every named threshold", () => {
@@ -73,6 +66,41 @@ describe("useBreakpoint", () => {
     expect(seen[0]).toBe("xs");
     expect(seen).not.toContain("lg");
   });
+});
+
+describe("useMinWidth", () => {
+  test("turns at the width itself, on the first render and on a resize", () => {
+    setWidth(DESK_MIN_WIDTH - 1);
+    const { result } = renderHook(() => useMinWidth(DESK_MIN_WIDTH));
+    expect(result.current).toBe(false);
+    act(() => setWidth(DESK_MIN_WIDTH));
+    expect(result.current).toBe(true);
+  });
+});
+
+test("a render before the window's resize event keeps the size the page is laid out for", () => {
+  // WebKit can call the observers between the two, and a render among them
+  // that read the window itself moved the page under them.
+  const place = (width: number, height: number) => {
+    Object.defineProperty(window, "innerWidth", { value: width, configurable: true, writable: true });
+    Object.defineProperty(window, "innerHeight", { value: height, configurable: true, writable: true });
+  };
+  place(1440, 900);
+  window.dispatchEvent(new Event("resize"));
+  const { result, rerender } = renderHook(() => [
+    useBreakpoint(),
+    usePhoneShape(),
+    useMinWidth(DESK_MIN_WIDTH),
+    useMinHeight(FIELD_WORDS_MIN_HEIGHT),
+    useScreenHeight(),
+  ]);
+  const before = ["xl", null, true, true, "regular"];
+  expect(result.current).toEqual(before);
+  place(844, 390);
+  rerender();
+  expect(result.current).toEqual(before);
+  act(() => void window.dispatchEvent(new Event("resize")));
+  expect(result.current).toEqual(["md", "landscape", false, false, "short"]);
 });
 
 describe("phoneShape", () => {
@@ -122,11 +150,11 @@ describe("usePhoneShape", () => {
 });
 
 describe("screenHeight", () => {
-  test("760px and under is short, 1200px and over is tall", () => {
+  test("780px and under is short, 1200px and over is tall", () => {
     expect(screenHeight(620)).toBe("short");
     expect(screenHeight(657)).toBe("short");
-    expect(screenHeight(760)).toBe("short");
-    expect(screenHeight(761)).toBe("regular");
+    expect(screenHeight(780)).toBe("short");
+    expect(screenHeight(781)).toBe("regular");
     expect(screenHeight(900)).toBe("regular");
     expect(screenHeight(1199)).toBe("regular");
     expect(screenHeight(1200)).toBe("tall");

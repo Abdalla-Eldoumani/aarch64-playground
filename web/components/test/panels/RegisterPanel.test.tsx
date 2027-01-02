@@ -27,7 +27,7 @@ afterEach(() => {
 describe("RegisterPanel", () => {
   it("labels itself with an h2 by default and at the level a host asks for", () => {
     renderPanel();
-    expect(screen.getByRole("heading", { name: "regfile", level: 2 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Registers", level: 2 })).toBeTruthy();
     cleanup();
     render(
       <RegisterPanel
@@ -39,7 +39,7 @@ describe("RegisterPanel", () => {
         headingLevel={3}
       />,
     );
-    expect(screen.getByRole("heading", { name: "regfile", level: 3 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Registers", level: 3 })).toBeTruthy();
     expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
   });
 

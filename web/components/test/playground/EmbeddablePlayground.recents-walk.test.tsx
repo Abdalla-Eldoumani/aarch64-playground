@@ -32,7 +32,12 @@ vi.mock("@/components/playground/lazy-full-chrome", async () => ({
 // The machine's half of the page has no part in this, and drawing it is most of a step's time.
 vi.mock("@/components/playground/FullLayout", async (original) => ({
   ...(await original<typeof import("@/components/playground/FullLayout")>()),
-  FullLayout: ({ editor }: { editor: ReactNode }) => <div>{editor}</div>,
+  FullLayout: ({ tools, editor }: { tools: ReactNode; editor: ReactNode }) => (
+    <div>
+      {tools}
+      {editor}
+    </div>
+  ),
 }));
 vi.mock("@/components/playground/use-debug-panes", () => ({ useDebugPanes: () => ({}) }));
 vi.mock("@/components/playground/Toolbar", () => ({ Toolbar: () => null }));
@@ -40,7 +45,6 @@ vi.mock("@/components/playground/ExampleLoader", () => ({ ExampleLoader: () => n
 vi.mock("@/components/playground/lazy-panels", () => ({
   InstructionView: () => null,
   InterfaceWalkthrough: () => null,
-  ReplayScrubber: () => null,
   TutorialRunner: () => null,
 }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), show: vi.fn(), info: vi.fn() }));

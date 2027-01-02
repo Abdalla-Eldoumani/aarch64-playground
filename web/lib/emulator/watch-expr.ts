@@ -170,7 +170,7 @@ export function watchLabelName(expr: string): string | null {
   return ARRAY_FORM.exec(expr.trim())?.[1] ?? null;
 }
 
-const DATA_SIZES = new Map<string, number>([
+export const DATA_SIZES = new Map<string, number>([
   [".byte", 1], [".1byte", 1],
   [".hword", 2], [".short", 2], [".2byte", 2],
   [".word", 4], [".int", 4], [".long", 4], [".4byte", 4], [".single", 4], [".float", 4],
@@ -178,7 +178,7 @@ const DATA_SIZES = new Map<string, number>([
 ]);
 // Data with no element size of its own.
 const UNSIZED_DATA = new Set([".ascii", ".asciz", ".string", ".skip", ".space", ".zero", ".fill"]);
-const LEADING_LABEL = /^\s*([A-Za-z_.$][\w.$]*|\d+)\s*:/;
+export const LEADING_LABEL = /^\s*([A-Za-z_.$][\w.$]*|\d+)\s*:/;
 
 /**
  * The element size of data label `name` (an identifier), read from the

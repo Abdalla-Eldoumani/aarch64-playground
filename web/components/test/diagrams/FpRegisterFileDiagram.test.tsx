@@ -19,9 +19,9 @@ describe("FpRegisterFileDiagram", () => {
     render(<FpRegisterFileDiagram />);
     const bands = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(bands).toEqual([
-      "arguments & result",
-      "callee-saved, low 64 bits only",
-      "caller-saved temporaries",
+      "Arguments & result",
+      "Callee-saved, low 64 bits only",
+      "Caller-saved temporaries",
     ]);
     const cells = screen.getAllByLabelText(/^v\d+: /);
     expect(cells.map((cell) => cell.textContent?.match(/^v\d+/)?.[0])).toEqual(
@@ -59,7 +59,8 @@ describe("FpRegisterFileDiagram", () => {
     const { container } = render(<FpRegisterFileDiagram />);
     const html = container.innerHTML;
     expect(html).toContain("var(--cyan)");
-    expect(html).toContain("var(--amber)");
+    // Callee-saved is a label's ink: the pen sat too near the arguments' colour.
+    expect(html).toContain("var(--print)");
     expect(html).toContain("var(--border-strong)");
     expect(html).not.toContain("var(--danger)");
   });

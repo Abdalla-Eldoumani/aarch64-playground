@@ -1,107 +1,96 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import type { IsVoid, Presses } from "@/lib/emulator/newest-press";
 import type { useLaunchMode } from "@/lib/playground/use-launch-mode";
 import type { useTerminalDrive } from "@/lib/playground/use-terminal-drive";
 import { sameWorkspace, type Workspace } from "@/lib/playground/file-map";
+import type { LiveBuild } from "@/lib/playground/use-live-build";
 import type { FullChromeSurfaceProps } from "@/components/playground/FullChromeSurface";
 import type { RightTab } from "@/components/playground/RightTabs";
 
 type Drive = ReturnType<typeof useTerminalDrive>;
 
-/** The run press and its relatives: assemble and run, the terminal launch,
- *  and reset that starts the same program over. */
+/** The run press and its relatives: assemble and run, and the terminal launch. */
 export function useFullChromeRun({
-  emu,
   emuRef,
+  presses,
+  act,
   source,
   extraFiles,
   argsText,
-  assembleWithHistory,
+  assembleNow,
   requestPane,
   requestTerminalRun,
-  resetMachine,
-  foregroundLive,
   launchMode,
-}: Pick<FullChromeSurfaceProps, "emu" | "emuRef" | "source" | "extraFiles" | "argsText"> & {
-  assembleWithHistory: FullChromeSurfaceProps["assemble"];
+}: Pick<FullChromeSurfaceProps, "emuRef" | "source" | "extraFiles" | "argsText" | "assembleNow"> & {
+  presses: Presses;
+  act: LiveBuild["act"];
   requestPane: (pane: RightTab) => void;
   requestTerminalRun: Drive["requestTerminalRun"];
-  resetMachine: Drive["resetMachine"];
-  foregroundLive: Drive["foregroundLive"];
   launchMode: ReturnType<typeof useLaunchMode>["mode"];
 }) {
   // Assemble, then hand the terminal pane over. The assemble must land first,
   // or the drive's programLoaded check ends the new session at once.
-  const launchInteractive = useCallback(async () => {
-    const ok = await assembleWithHistory();
+  const launchNow = useCallback(async (isVoid: IsVoid) => {
+    const ok = await assembleNow(isVoid);
     // The failure already renders in Controls' error box, and the pane is
     // left alone: a failed assemble must not wipe the terminal.
-    if (!ok) return;
+    if (!ok || isVoid()) return;
     requestPane("term");
     requestTerminalRun();
-  }, [assembleWithHistory, requestPane, requestTerminalRun]);
+  }, [assembleNow, requestPane, requestTerminalRun]);
+  const launchInteractive = useCallback(() => void presses.begin(launchNow), [presses, launchNow]);
 
   // Ctrl+Enter: assemble, then run it the way a run press would. Terminal
   // mode's one-action launch already is exactly that.
-  const assembleAndRun = useCallback(async () => {
-    if (launchMode === "terminal") {
-      await launchInteractive();
-      return;
-    }
-    if (await assembleWithHistory()) emuRef.current.run();
-  }, [launchMode, launchInteractive, assembleWithHistory, emuRef]);
+  const assembleAndRunNow = useCallback(async (isVoid: IsVoid) => {
+    if (launchMode === "terminal") await launchNow(isVoid);
+    else if ((await assembleNow(isVoid)) && !isVoid()) void emuRef.current.run();
+  }, [launchMode, launchNow, assembleNow, emuRef]);
+  const assembleAndRun = useCallback(() => void presses.begin(assembleAndRunNow), [presses, assembleAndRunNow]);
 
   // The workspace and args the machine last assembled from here, so a run
   // press can tell the student's edits from the program that is loaded.
   const loadedRef = useRef<{ workspace: Workspace; args: string } | null>(null);
-  const noteAssembled = () => {
-    loadedRef.current = { workspace: { main: source, extras: extraFiles }, args: argsText };
+  const noteAssembled = (workspace: Workspace, args: string) => {
+    loadedRef.current = { workspace, args };
   };
 
-  // Run starts the program on screen from the top, as a lesson's run does,
-  // when nothing is loaded, the program finished, the terminal's gcc has just
-  // put another one in the machine, or the code, files or args changed since
-  // the last assemble; only an unchanged program that paused carries on, one
-  // the terminal started too. Assemble alone loads without running. In terminal
-  // mode a loaded program is handed the pane: the tab switches, and the attach
-  // effect starts the drive once the pane's io registration lands.
-  const handleRun = useCallback(() => {
-    if (emu.isAssembling || emu.isRunning) return;
+  // Run plays on from the step that is showing. It starts the program on
+  // screen from the top, as a lesson's run does, when nothing is loaded, the
+  // program finished, the terminal's gcc has just put another one in the
+  // machine, or the text, files or args are not the ones built last, as where
+  // they do not build. In terminal mode a loaded program is handed the pane: the
+  // tab switches, and the attach effect starts the drive once the pane's io
+  // registration lands.
+  const runNow = async (isVoid: IsVoid) => {
+    const { isRunning, programLoaded, isHalted, activity, run } = emuRef.current;
+    if (isRunning) return;
     const loaded = loadedRef.current;
     const edited =
       loaded !== null &&
       (loaded.args !== argsText ||
         !sameWorkspace(loaded.workspace, { main: source, extras: extraFiles }));
-    if (!emu.programLoaded || emu.isHalted || edited || emu.activity === "built") {
-      void assembleAndRun();
-      return;
-    }
-    if (launchMode === "terminal") {
+    if (!programLoaded || isHalted || edited || activity === "built") {
+      await assembleAndRunNow(isVoid);
+    } else if (launchMode === "terminal") {
       requestPane("term");
       requestTerminalRun();
-      return;
-    }
-    emu.run();
-  }, [emu, argsText, source, extraFiles, assembleAndRun, launchMode, requestPane, requestTerminalRun]);
-  const handleRunRef = useRef(handleRun);
+    } else void run();
+  };
+  // Read when its turn comes: the text and the machine may be others by then.
+  const runNowRef = useRef(runNow);
   useEffect(() => {
-    handleRunRef.current = handleRun;
-  }, [handleRun]);
-
-  // Reset starts the same program over: an unedited workspace is assembled
-  // again at once so breakpoints stay armed and run and step stay live. An
-  // edited one waits for the student. A live terminal session only stops,
-  // since a reassemble under it would start the program with no key pressed.
-  const restartProgram = useCallback(() => {
-    const wasLoaded = emuRef.current.programLoaded;
-    resetMachine();
-    const loaded = loadedRef.current;
-    if (!wasLoaded || foregroundLive || !loaded) return;
-    if (sameWorkspace(loaded.workspace, { main: source, extras: extraFiles })) {
-      void assembleWithHistory();
-    }
-  }, [emuRef, resetMachine, foregroundLive, source, extraFiles, assembleWithHistory]);
+    runNowRef.current = runNow;
+  });
+  const handleRun = useCallback(() => {
+    const { programLoaded, isAssembling } = emuRef.current;
+    const press = (isVoid: IsVoid) => runNowRef.current(isVoid);
+    // Nothing is there that it could wait for, and it builds by itself.
+    if (!programLoaded && !isAssembling && presses.isFree) void presses.begin(press);
+    else act(press);
+  }, [emuRef, presses, act]);
 
   // Whether the composite launch has somewhere to land: only the terminal
   // mode owns the pane at run press, and only this surface has a pane.
@@ -113,8 +102,6 @@ export function useFullChromeRun({
     loadedRef,
     noteAssembled,
     handleRun,
-    handleRunRef,
-    restartProgram,
     launchable,
   };
 }

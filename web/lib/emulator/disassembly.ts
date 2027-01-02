@@ -6,6 +6,8 @@ export interface DecodedInstruction {
   address: number;
   hex: string;
   text: string;
+  /** The editor's line it was written on, where the program has a line map. */
+  line?: number;
 }
 
 /**
@@ -51,13 +53,13 @@ export function buildDisassembly(params: {
     // out is data (a string in .text, a literal pool) and is shown as data,
     // the way objdump does. Bare-metal programs have no map and count lines.
     let text: string;
+    const line = mapped ? pcToSourceLineFromMap(addr, map) : null;
     if (mapped) {
-      const line = pcToSourceLineFromMap(addr, map);
       text = line == null ? `.word ${hex}` : strippedLines[line - 1] ?? "";
     } else {
       text = instrTexts[i] ?? "";
     }
-    instrs.push({ address: addr, hex, text });
+    instrs.push({ address: addr, hex, text, line: line ?? undefined });
   }
   return instrs;
 }

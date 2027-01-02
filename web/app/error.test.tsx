@@ -38,8 +38,6 @@ async function reportReady() {
 describe("route error page", () => {
   it("announces the fault in the same style as the 404", () => {
     render(<ErrorPage error={faulted("boom")} reset={() => {}} />);
-    expect(screen.getByText("runtime fault")).toBeTruthy();
-    expect(screen.getByText("0x00000500")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Something broke");
     expect(screen.getByText(/hit an error while rendering this page/)).toBeTruthy();
     expect(

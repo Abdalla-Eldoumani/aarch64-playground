@@ -29,13 +29,13 @@ const EmbeddablePlayground = lazy(() =>
 // min-w-0 lets a panel shrink below its longest code line, which then
 // scrolls inside its block instead of pushing the page sideways on a phone.
 const WRONG_PANEL =
-  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] p-3";
+  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--danger)] bg-[color-mix(in_srgb,var(--danger)_10%,var(--bg-base))] p-3";
 const RIGHT_PANEL =
-  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,transparent)] p-3";
+  "flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border-l-4 border-[var(--success)] bg-[color-mix(in_srgb,var(--success)_10%,var(--bg-base))] p-3";
 const LABEL_CLASS =
-  "text-[12px] font-semibold uppercase tracking-wide text-[var(--text-primary)]";
+  "text-label font-semibold text-[var(--text-primary)]";
 const LINK_CLASS =
-  "text-[var(--cyan)] underline decoration-[color-mix(in_srgb,var(--cyan)_45%,transparent)] underline-offset-2 hover:decoration-[var(--cyan)] focus-visible:outline-none focus-visible:[box-shadow:var(--ring)]";
+  "text-[var(--cyan)] underline decoration-[color-mix(in_srgb,var(--cyan)_45%,transparent)] underline-offset-2 hover:decoration-[var(--cyan)]";
 
 export type PitfallVariant = "broken" | "fixed";
 
@@ -85,12 +85,12 @@ export const PitfallCard = memo(function PitfallCard({
       <LessonMarkdown markdown={pitfall.mistake} />
       <div className="grid gap-3 sm:grid-cols-2">
         <div className={WRONG_PANEL}>
-          <p className={LABEL_CLASS}>wrong</p>
+          <p className={LABEL_CLASS}>Wrong</p>
           <CodeBlock code={pitfall.wrong} />
           {runButton("broken")}
         </div>
         <div className={RIGHT_PANEL}>
-          <p className={LABEL_CLASS}>right</p>
+          <p className={LABEL_CLASS}>Right</p>
           <CodeBlock code={pitfall.right} />
           {runButton("fixed")}
         </div>
@@ -98,15 +98,15 @@ export const PitfallCard = memo(function PitfallCard({
       {/* The markdown's paragraph margins are dropped here so each answer
           sits on the baseline of its label. */}
       <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-baseline [&_p]:my-0">
-        <dt className={LABEL_CLASS}>on the server</dt>
+        <dt className={LABEL_CLASS}>On the server</dt>
         <dd>
           <LessonMarkdown markdown={`The broken program ${pitfall.server}`} />
         </dd>
-        <dt className={LABEL_CLASS}>in the playground</dt>
+        <dt className={LABEL_CLASS}>In the playground</dt>
         <dd>
           <LessonMarkdown markdown={`It ${pitfall.playground}`} />
         </dd>
-        <dt className={LABEL_CLASS}>the fix</dt>
+        <dt className={LABEL_CLASS}>The fix</dt>
         <dd>
           <LessonMarkdown markdown={pitfall.fix} />
         </dd>

@@ -44,7 +44,12 @@ vi.mock("@/components/panels/ConsolePanel", () => ({
 }));
 vi.mock("@/components/playground/ResizableLayout", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/playground/ResizableLayout")>()),
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -91,7 +96,7 @@ describe("the list of calls", () => {
   it("lists every call a Run made in the playground's stack tab, each returned call with its value", async () => {
     setWidth(800);
     render(<EmbeddablePlayground chrome="full" startSource={CALLS} />);
-    fireEvent.click(await screen.findByRole("tab", { name: "stack" }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Stack" }, { timeout: 5000 }));
     await screen.findByRole("group", { name: "stack frames" });
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     const list = await screen.findByRole("list", { name: "calls so far" }, { timeout: 5000 });

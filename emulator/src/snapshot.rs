@@ -216,8 +216,13 @@ impl SnapshotRing {
         // stash a checkpoint, reassemble, then restore it.
     }
 
-    pub fn save_named(&mut self, name: impl Into<String>, snap: SavedState, program: ProgramFacts) {
-        self.named.insert(name.into(), (snap, program));
+    pub fn save_named(&mut self, name: impl Into<String>, saved: (SavedState, ProgramFacts)) {
+        self.named.insert(name.into(), saved);
+    }
+
+    /// Give `other` this ring's named saves and take the ones it has.
+    pub fn swap_named(&mut self, other: &mut Self) {
+        std::mem::swap(&mut self.named, &mut other.named);
     }
 
     pub fn load_named(&self, name: &str) -> Option<(SavedState, ProgramFacts)> {
@@ -405,7 +410,7 @@ mod tests {
         let mut ring = SnapshotRing::new(2, usize::MAX);
         let mut s: SavedState = empty_snap();
         s.regs.write_gpr(0, true, 7);
-        ring.save_named("checkpoint", s, ProgramFacts::default());
+        ring.save_named("checkpoint", (s, ProgramFacts::default()));
         ring.push(empty_snap());
         ring.clear();
         assert!(ring.is_empty());
@@ -417,11 +422,11 @@ mod tests {
     #[test]
     fn save_named_overwrites_and_keys_stay_sorted() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        ring.save_named("beta", empty_snap(), ProgramFacts::default());
-        ring.save_named("alpha", empty_snap(), ProgramFacts::default());
+        ring.save_named("beta", (empty_snap(), ProgramFacts::default()));
+        ring.save_named("alpha", (empty_snap(), ProgramFacts::default()));
         let mut newer: SavedState = empty_snap();
         newer.regs.write_gpr(0, true, 2);
-        ring.save_named("beta", newer, ProgramFacts::default());
+        ring.save_named("beta", (newer, ProgramFacts::default()));
         assert_eq!(ring.named_keys(), vec!["alpha".to_string(), "beta".to_string()]);
         assert_eq!(ring.load_named("beta").unwrap().0.regs.read_gpr(0, true), 2);
     }
@@ -429,7 +434,7 @@ mod tests {
     #[test]
     fn remove_named_reports_whether_an_entry_existed() {
         let mut ring = SnapshotRing::new(2, usize::MAX);
-        ring.save_named("slot", empty_snap(), ProgramFacts::default());
+        ring.save_named("slot", (empty_snap(), ProgramFacts::default()));
         assert!(ring.remove_named("slot"));
         assert!(!ring.remove_named("slot"));
         assert!(ring.named_keys().is_empty());

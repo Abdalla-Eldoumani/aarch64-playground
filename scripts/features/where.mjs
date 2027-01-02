@@ -6,7 +6,8 @@ import { named } from "./say.mjs";
 
 const button = (page, name) => page.getByRole("button", named(name));
 const low = (text) => text.trim().toLowerCase();
-const DEBUG_TAB = { disassembly: "disassembly", memory: "memory", stack: "stack", bytes: "stack", console: "console", terminal: "term", watches: "watches", "memory watches": "memwatch", converter: "convert", saves: "saves", checks: "checks" };
+/** A tab, by its words; the console's can say more after a comma. */
+const debugTab = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}( ?,|$)`, "i") });
 
 // Opening the playground
 
@@ -50,8 +51,9 @@ export async function problem(page) {
 /** The line of the open file marked as the next to run, or null. */
 export async function markedLine(page) {
   if (await touch(page)) return page.evaluate(() => {
-    const band = document.querySelector("[data-gutter-line]")?.closest("button").nextElementSibling.querySelector("[style*='top:'][class*='--amber']");
-    return band ? Math.round(parseFloat(band.style.top) / band.offsetHeight) + 1 : null;
+    const band = document.querySelector(".listing-band")?.getBoundingClientRect().top;
+    const row = [...document.querySelectorAll("[data-gutter-line]")].find((number) => Math.abs(number.getBoundingClientRect().top - band) < 9);
+    return row ? Number(row.dataset.gutterLine) : null;
   });
   const mark = ".current-line-highlight, .current-line-in-call";
   let [line] = await marked(page, mark);
@@ -60,14 +62,23 @@ export async function markedLine(page) {
   const box = await page.locator(".monaco-editor").first().boundingBox();
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
   const last = () => page.evaluate(() => Math.max(...[...document.querySelectorAll(".monaco-editor .line-numbers")].map((n) => Number(n.textContent))));
-  let down = 0;
+  /** Where the text stands, once that is no longer `was` or some frames have gone by. */
+  const place = (was) => page.evaluate(async (was) => {
+    const top = () => parseFloat(document.querySelector(".monaco-editor .lines-content").style.top) || 0;
+    for (let n = 0; n < 20 && top() === was; n++) await new Promise(requestAnimationFrame);
+    return top();
+  }, was);
+  const stood = await place();
   for (let before = 0, now = await last(); !line && now > before; before = now, now = await last()) {
     await page.mouse.wheel(0, box.height / 2);
-    down += box.height / 2;
     await page.waitForTimeout(80);
     [line] = await marked(page, mark);
   }
-  await page.mouse.wheel(0, -down);
+  // Not by the same turns of the wheel: the end of the text stops it, and a turn is not as long in every browser.
+  for (let n = 0, now = await place(); n < 8 && Math.abs(now - stood) > 1; n++) {
+    await page.mouse.wheel(0, now - stood);
+    now = await place(now);
+  }
   return line ?? null;
 }
 /** The numbers of the lines that carry a mark in the editor. */
@@ -95,17 +106,56 @@ async function goTo(page, end) {
   const mac = (await cmd(page)) === "Meta" && !(await page.evaluate(() => document.activeElement.matches("[aria-label='assembly source' i]")));
   await page.keyboard.press(mac ? `Meta+Arrow${end ? "Down" : "Up"}` : `Control+${end ? "End" : "Home"}`);
 }
-/** The text of the open file, or of as much of it as is on screen. */
+/** The text of the open file, or of as much of it as is on screen. A program opens at the line that runs first: where that
+ *  took the sheet down by itself, with the caret left at the file's start, as much of it from there. */
 export async function source(page) {
   if (await touch(page)) return page.locator("textarea[aria-label='assembly source' i]").inputValue();
-  return page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line")]
-    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
-    .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n"));
+  // Both at one moment: an example that has just been opened goes down to its run once it is built.
+  const look = () => page.evaluate(() => {
+    const has = (mark) => document.querySelector(`.monaco-editor ${mark}`) !== null;
+    const text = [...document.querySelectorAll(".monaco-editor .view-line")]
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+      .map((line) => line.textContent.replace(/\u00a0/g, " ")).join("\n");
+    return { text, wentDown: has(".current-line-highlight") && !has(".active-line-number") };
+  });
+  let { text, wentDown } = await look();
+  if (wentDown) await fromTop(page, async () => void ({ text } = await look()));
+  return text;
+}
+/** Reads the editor of the page, or of one frame on it, from its first row on, a sheet at a time while `read` asks for
+ *  more, and leaves it where it stood. */
+async function fromTop(where, read) {
+  const page = where.page?.() ?? where;
+  const editor = where.locator(".monaco-editor").first();
+  const at = () => editor.evaluate((el) => -parseFloat(el.querySelector(".lines-content").style.top) || 0);
+  const box = await editor.boundingBox();
+  await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
+  // One turn goes 50 px in Chrome, whatever is asked, so a long way is many of them on end, which are over once it stands.
+  const wheel = async (by, turns = 1) => {
+    const from = await at();
+    await Promise.all(Array.from({ length: turns }, () => page.mouse.wheel(0, by)));
+    for (let n = 0; n < 8 && (await at()) === from; n++) await page.waitForTimeout(25);
+    for (let was = null; turns > 1 && was !== (was = await at()); ) await page.waitForTimeout(25);
+    return (await at()) - from;
+  };
+  const start = await at();
+  const turn = box.height / 2;
+  while ((await at()) > 0 && (await wheel(-turn, Math.ceil((await at()) / turn))) !== 0);
+  // The rows are drawn a moment after they have moved.
+  await editor.locator(".line-numbers", { hasText: /^1$/ }).first().waitFor({ timeout: 2000 }).catch(() => {});
+  // A turn is not the same way in every browser, so the first one is measured, and then each look is most of a sheet further.
+  const notch = (await read()) ? await wheel(turn) : 0;
+  const most = Math.max(1, Math.floor((0.8 * box.height) / notch));
+  while (notch > 0 && (await read()) && (await wheel(turn, most)) > 0);
+  for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) {
+    const turns = notch > 0 ? Math.floor(Math.abs(left) / notch) : 0;
+    if ((await wheel(turns > 0 ? Math.sign(left) * turn : left, Math.max(1, turns))) === 0) break;
+  }
 }
 /** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
 export async function drawn(page) {
   return page.evaluate(() => {
-    const { top, bottom } = document.querySelector("textarea[aria-label='assembly source' i]").getBoundingClientRect();
+    const { top, bottom } = document.querySelector(".listing-scroll").getBoundingClientRect();
     const rows = [...document.querySelectorAll("pre[aria-hidden] > div")];
     const middle = (row) => (row.getBoundingClientRect().top + row.getBoundingClientRect().bottom) / 2;
     return rows.filter((row) => middle(row) > top && middle(row) < bottom).map((row) => row.textContent).join("\n");
@@ -114,7 +164,8 @@ export async function drawn(page) {
 /** Puts the caret at the end of a line, with the keys, so the page hears of it. */
 export async function caretOn(page, line) {
   if (await touch(page)) await page.locator("textarea[aria-label='assembly source' i]").focus();
-  else await page.locator(".monaco-editor").first().click({ position: { x: 160, y: 60 } });
+  // On the text, which starts after the machine code where that is shown.
+  else await page.locator(".monaco-editor").first().click({ position: { x: 240, y: 60 } });
   await goTo(page);
   for (let n = 1; n < line; n++) await page.keyboard.press("ArrowDown");
   await page.keyboard.press("End");
@@ -200,9 +251,16 @@ export async function suggestions(page) {
 }
 /** The words of the box that finds text in the file, when it is open. */
 export const findOpen = (page) => page.locator(".monaco-editor .find-widget.visible").isVisible();
-/** How many colours the program is written in. */
+/** How many colours the program is written in, from its first line to its last. */
 export async function colours(page) {
-  return page.evaluate(() => new Set([...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s).color)).size);
+  const seen = new Set();
+  const read = async () => {
+    const inks = await page.evaluate(() => [...document.querySelectorAll(".monaco-editor .view-line span span, pre[aria-hidden] div span")].map((s) => getComputedStyle(s).color));
+    for (const ink of inks) seen.add(ink);
+    return true;
+  };
+  await ((await touch(page)) ? read() : fromTop(page, read));
+  return seen.size;
 }
 
 // The machine
@@ -214,17 +272,18 @@ export async function view(page, name) {
     return page.getByRole("group", named("register values"));
   }
   if (name === "next instruction") return page.getByLabel("next instruction");
-  if (name === "disassembly" && !(await isPhone(page))) return page.getByRole("group", named("disassembly"));
   if (await isPhone(page)) {
     await phoneTab(page, name === "console" ? "console" : "more");
     if (name !== "console") await phoneMore(page, name);
     return page.locator("#phone-panel");
   }
-  await page.getByRole("tab", { name: new RegExp(`^${DEBUG_TAB[name]}\\b`) }).click();
-  if (name === "stack" || name === "bytes") {
-    const choice = button(page, name === "bytes" ? "bytes" : "frames");
-    await choice.click();
-  }
+  const isStack = name === "stack" || name === "bytes";
+  const tab = debugTab(page, isStack ? "stack" : name);
+  // On a desk the stack is in the machine's column; on a tablet the disassembly is under the code.
+  const hasTab = (await tab.count()) > 0;
+  if (hasTab) await tab.click();
+  if (isStack) await button(page, name === "bytes" ? "bytes" : "frames").click();
+  if (!hasTab) return page.getByRole("group", named(isStack ? "stack" : name));
   // A part is fetched the first time it is opened.
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
@@ -292,7 +351,7 @@ export async function stackNotes(page) {
 /** What the program has printed, with nothing the site adds. */
 export async function output(page) {
   if (await isPhone(page)) await phoneTab(page, "console");
-  else await page.getByRole("tab", { name: /^console\b/ }).click();
+  else await debugTab(page, "console").click();
   const box = page.locator(".inner-scroll.font-mono.whitespace-pre-wrap").first();
   return box.evaluate((el) => (el.firstElementChild?.tagName === "SPAN" ? el.firstElementChild.textContent : ""));
 }
@@ -311,7 +370,8 @@ export async function endInput(page) {
   await box.press("Control+d");
 }
 export async function waiting(page) {
-  return page.getByText("waiting for input").first().isVisible();
+  // The timeline says it too, and a phone hides it with the code while the console shows.
+  return page.getByText("waiting for input").filter({ visible: true }).first().isVisible();
 }
 export async function setArgs(page, text) {
   if (await isPhone(page)) await openMenu(page);
@@ -485,7 +545,360 @@ export async function history(page, step) {
   await slider.fill(String(step));
 }
 export async function replay(page) {
-  await button(page, "replay the saved steps").click();
+  await button(page, "run").click();
+}
+/** Whether the band on the line that runs next goes across the row, with a wedge before the line's number. */
+export async function bandAndWedge(page) {
+  return page.locator(".listing-band").evaluate((band) => {
+    const { left, right } = band.closest(".listing").getBoundingClientRect();
+    const box = band.getBoundingClientRect();
+    return { across: box.left <= left && box.right >= right, wedge: getComputedStyle(band, "::before").display !== "none" };
+  });
+}
+/** The lines of the open file in sight, in order, with where on the page each one's row begins. */
+export async function rowsInSight(page) {
+  return page.evaluate(() => {
+    const sheet = document.querySelector(".listing-text:not([data-waits]) .monaco-editor, .listing-scroll").getBoundingClientRect();
+    return [...document.querySelectorAll(".monaco-editor .line-numbers, [data-gutter-line]")]
+      .map((number) => ({ line: Number(number.textContent), top: number.getBoundingClientRect().top }))
+      .filter(({ top }) => top >= sheet.top - 1 && top + 20 <= sheet.bottom + 1)
+      .sort((a, b) => a.line - b.line);
+  });
+}
+/** How far the code is moved to the left, out from under what stands beside it, in pixels. */
+export async function codeSlid(page) {
+  const { from } = await codeColumn(page);
+  return page.evaluate((from) => Math.round(from - document.querySelector(".monaco-editor .lines-content, .listing-source").getBoundingClientRect().left), from);
+}
+/** How many shadows lie over the code. */
+export const shadows = (page) => page.locator(".monaco-editor .scroll-decoration").count();
+const foldArrows = (page) => page.locator(".monaco-editor .margin-view-overlays [class*='codicon-folding']");
+/** Folds a line's part away with the arrow beside it, or opens it. */
+export async function pressArrow(page, line) {
+  // They come a moment after the text.
+  await foldArrows(page).first().waitFor({ state: "attached" });
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  const middles = await foldArrows(page).evaluateAll((all) => all.map((arrow) => {
+    const { top, right } = arrow.getBoundingClientRect();
+    const drawn = getComputedStyle(arrow, "::before");
+    return { top, x: right - parseFloat(drawn.right) - parseFloat(drawn.width) / 2 };
+  }));
+  await page.mouse.click(middles.find((arrow) => Math.abs(arrow.top - top) < 2).x, top + 10);
+}
+/** Presses so many pixels left of where a line's code begins. */
+export async function pressBeforeCode(page, line, by = 6) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  await page.mouse.click((await codeColumn(page)).from - by, top + 10);
+}
+/** How much the arrow beside a folded part and the three dots after it stand out from the band they are on, 1 for not
+ *  at all. */
+export async function foldOnBand(page) {
+  return page.evaluate(() => {
+    const light = (colour) => {
+      const [r, g, b] = colour.match(/rgba?\(([^)]+)\)/)[1].split(",").map((part) => parseFloat(part) / 255).map((part) => (part > 0.04045 ? ((part + 0.055) / 1.055) ** 2.4 : part / 12.92));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const band = document.querySelector(".listing-band");
+    const isOn = (element) => Math.abs(element.getBoundingClientRect().top - band.getBoundingClientRect().top) < 9;
+    const ground = light(getComputedStyle(band).backgroundColor);
+    const out = (ink) => (Math.max(light(ink), ground) + 0.05) / (Math.min(light(ink), ground) + 0.05);
+    const arrow = [...document.querySelectorAll(".monaco-editor [class*='codicon-folding-collapsed']")].find(isOn);
+    const dots = [...document.querySelectorAll(".monaco-editor .inline-folded")].find(isOn);
+    return { arrow: out(getComputedStyle(arrow, "::before").borderRightColor), dots: out(getComputedStyle(dots, "::after").color) };
+  });
+}
+/** The ground of a line's row, the commonest colour there, round its number and under its code. */
+export async function groundsOf(page, line) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  const { from } = await codeColumn(page);
+  const ground = async (x, width) => (await pictured(page, { x, y: top, width, height: 20 })).evaluate(({ row }) => row(0).ground);
+  return { number: await ground(from - 24, 24), code: await ground(from, 200) };
+}
+/** How far what is drawn by rows stands from the lines it belongs to, in pixels: the band and the machine code of the
+ *  line that runs next, and the ruling. */
+export async function apart(page) {
+  return page.evaluate(() => {
+    const top = (at) => document.querySelector(at).getBoundingClientRect().top;
+    const lit = top(".monaco-editor .current-line-number");
+    const ruled = top(".listing-ruling") + parseFloat(getComputedStyle(document.querySelector(".listing-ruling")).backgroundPositionY);
+    const pixels = (far) => Math.abs(Math.round(far));
+    return { band: pixels(top(".listing-band") - lit), code: pixels(top(".listing-lit") - lit), ruling: pixels(lit - ruled) % 20 };
+  });
+}
+/** Whether the band slides, and not only jumps, while `act` is done and the text is built again. */
+export async function bandSlides(page, act) {
+  await page.evaluate(() => {
+    window.__slid = false;
+    document.addEventListener("transitionrun", ({ target }) => (window.__slid ||= target.matches(".listing-band")));
+  });
+  await act();
+  await page.waitForTimeout(1000);
+  return page.evaluate(() => window.__slid);
+}
+/** Opens the editor's own box for the next problem, under the line that has it. */
+export async function nextProblem(page) {
+  await page.keyboard.press("Alt+F8");
+  await page.locator(".monaco-editor .zone-widget .marker-widget").waitFor();
+}
+/** Closes that box with the button it has. */
+export async function closeProblem(page) {
+  await page.locator(".monaco-editor .zone-widget .codicon-close").click();
+}
+/** The middle of a line's number, or a place on its last digit. */
+async function numberOf(page, line, part = "middle") {
+  return page.evaluate(([line, part]) => {
+    const text = document.createRange();
+    text.selectNodeContents([...document.querySelectorAll(".monaco-editor .line-numbers")].find((n) => Number(n.textContent) === line));
+    const { left, top, width, height } = text.getBoundingClientRect();
+    return [part === "middle" ? left + width / 2 : left + width - 2, top + height / 2];
+  }, [line, part]);
+}
+export async function pointAtNumber(page, line) {
+  await page.mouse.move(...(await numberOf(page, line)));
+}
+/** Presses the number of a line and pulls to the one of another, where it lets go once the selection has come: Monaco
+ *  follows the pointer a frame later. The selection of a whole line is drawn to the start of the row after it. */
+export async function pullNumbers(page, from, to, part) {
+  const end = await numberOf(page, to, part);
+  await page.mouse.move(...(await numberOf(page, from, part)));
+  await page.mouse.down();
+  await page.mouse.move(...end, { steps: 4 });
+  await page.waitForFunction((y) => [...document.querySelectorAll(".monaco-editor .selected-text")].some((part) => {
+    const { top, bottom } = part.getBoundingClientRect();
+    return top < y && y < bottom;
+  }), end[1] + 20);
+  await page.mouse.up();
+}
+/** What is held with the brackets to fold and to open. */
+export const foldKeys = async (page) => ((await cmd(page)) === "Meta" ? "Meta+Alt" : "Control+Shift");
+/** The lines with an arrow to see that folds them. */
+export async function arrows(page) {
+  const tops = await foldArrows(page).evaluateAll((all) => all.filter((arrow) => Number(getComputedStyle(arrow).opacity) === 1).map((arrow) => arrow.getBoundingClientRect().top));
+  return (await rowsInSight(page)).filter(({ top }) => tops.some((at) => Math.abs(at - top) < 2)).map(({ line }) => line);
+}
+/** What stands on a part of the screen, to be asked of its points. */
+async function pictured(page, clip) {
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluateHandle(async ([png, wide]) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (letter) => letter.charCodeAt(0))]));
+    const { width, height } = image;
+    const pen = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+    pen.drawImage(image, 0, 0);
+    const { data } = pen.getImageData(0, 0, width, height);
+    const colour = (x, y) => data.subarray(4 * (y * width + x), 4 * (y * width + x) + 3);
+    const scale = width / wide;
+    const probe = document.body.appendChild(document.createElement("i"));
+    const inks = ["--pen", "--hi-ink"].map((name) => {
+      probe.style.color = `var(${name})`;
+      return getComputedStyle(probe).color.match(/\d+/g).map(Number);
+    });
+    probe.remove();
+    const apart = ([r, g, b], [red, green, blue]) => Math.hypot(r - red, g - green, b - blue);
+    /** Whether all of a box is in the pen's ink, or in the one it has on the band. */
+    const isInk = (x, y, wide, high) => inks.some((ink) => {
+      for (let i = 0; i < wide; i++) for (let j = 0; j < high; j++) if (y + j < 0 || y + j >= height || apart(colour(x + i, y + j), ink) > 90) return false;
+      return true;
+    });
+    /** A row that begins at `top` of the picture: its commonest colour, and how far a point is from that. */
+    const row = (top, high = 20) => {
+      const [from, to] = [Math.round(top * scale), Math.round((top + high) * scale)];
+      const often = new Map();
+      for (let y = from; y < to; y++) for (let x = 0; x < width; x++) often.set(colour(x, y).join(), (often.get(colour(x, y).join()) ?? 0) + 1);
+      const ground = [...often].sort((a, b) => b[1] - a[1])[0][0];
+      const far = (x, y) => apart(colour(x, y), ground.split(",").map(Number));
+      return { from, to, ground, far };
+    };
+    return { width, scale, row, isInk };
+  }, [png, clip.width]);
+}
+/** The run that is drawn beside the code, read off the screen: the lines of the steps' marks from left to right, the
+ *  lines with a ring, which is round the newest value, and those whose ground no other line has, which is the band. */
+export async function seenOfRun(page) {
+  const rows = await rowsInSight(page);
+  const clip = await page.locator(".listing-drawing").first().boundingBox();
+  const picture = await pictured(page, clip);
+  return picture.evaluate(({ width, scale, row, isInk }, rows) => {
+    const read = rows.map(({ line, top }) => ({ line, ...row(top) }));
+    const [dot, high, flat] = [3, 2, 4].map((n) => Math.round(n * scale));
+    const marks = [], ringed = [];
+    for (const { line, from, to } of read) {
+      const middle = Math.round((from + to) / 2);
+      for (let x = 0; x + flat < width; x++) {
+        if (isInk(x, middle - high / 2, dot, high) && !marks.some((mark) => mark.line === line && x - mark.x < 5 * scale)) marks.push({ line, x });
+        // A ring reaches over both edges of its row, and is level there.
+        const isLevel = (edge) => [-2, -1, 0, 1].some((y) => isInk(x, Math.round(edge + y * scale), flat, 1));
+        if (isLevel(from) && isLevel(to) && !ringed.includes(line)) ringed.push(line);
+      }
+    }
+    const grounds = read.map(({ ground }) => ground);
+    return {
+      marks: marks.sort((a, b) => a.x - b.x).map(({ line }) => line),
+      ringed,
+      band: read.filter(({ ground }) => grounds.filter((other) => other === ground).length === 1).map(({ line }) => line),
+    };
+  }, rows.map(({ line, top }) => ({ line, top: top - clip.y })));
+}
+/** How strongly anything on a part of the screen stands out from that part's ground. */
+async function inkIn(page, clip) {
+  const picture = await pictured(page, clip);
+  return picture.evaluate(({ width, row }, high) => {
+    const { from, to, far } = row(0, high);
+    let most = 0;
+    for (let y = from; y < to; y++) for (let x = 0; x < width; x++) most = Math.max(most, far(x, y));
+    return Math.round(most);
+  }, clip.height);
+}
+/** How strongly the letters of a line stand out from its ground between two places across the page. */
+export async function strongest(page, line, from, to) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  return inkIn(page, { x: from, y: top, width: to - from, height: 20 });
+}
+/** What stands on the height of the scrollbar under the code, left of the code and right of it. */
+export async function besideBar(page) {
+  const bar = await page.locator(".listing-scrollbar[data-across]").boundingBox();
+  const sheet = await page.locator(".listing-body").boundingBox();
+  const { from, to } = await codeColumn(page);
+  const part = (x, end) => inkIn(page, { x, y: bar.y + 1, width: end - x, height: bar.height - 2 });
+  return { left: await part(sheet.x, from), right: await part(to + 1, sheet.x + sheet.width - 12) };
+}
+/** Where the code's column begins and ends across the page. */
+export async function codeColumn(page) {
+  return page.evaluate(() => {
+    const sheet = document.querySelector(".listing-body");
+    const { left, right } = sheet.getBoundingClientRect();
+    const drawing = document.querySelector(".listing-drawing").getBoundingClientRect();
+    return { from: left + parseFloat(getComputedStyle(sheet).paddingLeft), to: drawing.width ? drawing.left : right };
+  });
+}
+/** The newest value of each line that has one in sight, where there is no room for the drawing. */
+export async function latestValues(page) {
+  const rows = await rowsInSight(page);
+  const values = await page.locator(".listing-values > span").evaluateAll((all) => all.map((value) => [value.getBoundingClientRect().top, value.textContent]));
+  return rows.flatMap(({ line, top }) => values.filter(([at]) => Math.abs(at - top) < 2).map(([, text]) => [line, text]));
+}
+/** How far the number of the marked line stands clear of its hole and of the band's wedge, in pixels. */
+export async function roomBesideNumber(page) {
+  return page.evaluate(() => {
+    const band = document.querySelector(".listing-band");
+    const { left, top } = band.getBoundingClientRect();
+    const number = [...document.querySelectorAll(".monaco-editor .line-numbers, [data-gutter-line]")].find((n) => Math.abs(n.getBoundingClientRect().top - top) < 2);
+    const text = document.createRange();
+    text.selectNodeContents(number);
+    const wedge = getComputedStyle(band, "::before");
+    // A hole ends 15 px from the sheet's edge.
+    const ends = wedge.display === "none" ? 15 : parseFloat(wedge.left) + parseFloat(wedge.borderLeftWidth);
+    return Math.round(text.getBoundingClientRect().left - left - ends);
+  });
+}
+/** Pulls the sheet's own scrollbar, "down" or "across", by a part of its length from 0 to 1. False where there is none. */
+export async function pullBar(page, way, by) {
+  const bar = page.locator(`.listing-scrollbar${way === "across" ? "[data-across]" : ":not([data-across])"}`);
+  if (!(await bar.isVisible())) return false;
+  const [all, thumb] = [await bar.boundingBox(), await bar.locator("span").boundingBox()];
+  const [x, y] = [thumb.x + thumb.width / 2, thumb.y + thumb.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(way === "across" ? x + by * all.width : x, way === "across" ? y : y + by * all.height, { steps: 6 });
+  await page.mouse.up();
+  return true;
+}
+/** The scrollbars that lie over a line of code or cut its ground, whoever's they are. */
+export async function barsOverCode(page) {
+  const { to } = await codeColumn(page);
+  const foot = (await rowsInSight(page)).at(-1).top + 20;
+  return page.locator(".listing-body :is(.listing-scrollbar, .scrollbar)").evaluateAll((bars, [to, foot]) => bars.flatMap((bar) => {
+    const { left, top, width, height } = bar.getBoundingClientRect();
+    const isSeen = bar.checkVisibility({ opacityProperty: true }) && width > 0 && height > 0;
+    return isSeen && left < to && top < foot - 1 && width * height > 0 ? [bar.className] : [];
+  }), [to, foot]);
+}
+/** The open files' tabs that are in sight from end to end, by name. */
+export async function tabsInSight(page) {
+  return page.locator(".listing-file").evaluateAll((tabs) => tabs.filter((tab) => {
+    const { left, right, top, bottom } = tab.getBoundingClientRect();
+    // A fingertip's reach for one tab's cross goes a little over the next tab.
+    return [left + 8, right - 8].every((x) => tab.contains(document.elementFromPoint(x, (top + bottom) / 2)));
+  }).map((tab) => tab.textContent.trim()));
+}
+/** Turns the wheel over the drawing beside the code. */
+export async function wheelOverRun(page, by) {
+  await page.locator(".listing-glass").hover();
+  await page.mouse.wheel(0, by);
+}
+/** Whether the sheet has a timeline or a drawing beside its code. */
+export async function isRunDrawn(page) {
+  return (await page.getByRole("slider", named("replay step slider")).or(page.locator(".listing-drawing canvas")).filter({ visible: true }).count()) > 0;
+}
+/** What the timeline of the page, or of a frame, says of the step it is at, whatever part a phone shows. */
+export async function atStep(page) {
+  return page.getByRole("slider", { ...named("replay step slider"), includeHidden: true }).getAttribute("aria-valuetext", { timeout: 1500 });
+}
+/** Presses the timeline or the drawing of a frame, some part of the way across it. */
+export async function pressRun(box, on, part) {
+  const { x, y, width, height } = await box.locator(on === "timeline" ? ".listing-timeline" : ".listing-drawing").first().boundingBox();
+  await box.page().mouse.click(x + part * width, y + height / 2);
+}
+/** Presses the hole of a line that is in sight, in a frame's plain copy of its program, and says which one. */
+export async function pressHole(box) {
+  const [line, x, y] = await box.evaluate((frame) => {
+    const sheet = frame.querySelector(".listing-body").getBoundingClientRect();
+    const hole = [...frame.querySelectorAll("[data-gutter-line]")].find((number) => number.getBoundingClientRect().top > sheet.top + 20);
+    const { left, top } = hole.getBoundingClientRect();
+    return [Number(hole.dataset.gutterLine), left + 10, top + 10];
+  });
+  await box.page().mouse.click(x, y);
+  return line;
+}
+/** The lines with a breakpoint in a frame, in its plain copy or in its editor. */
+export async function frameBreakpoints(box) {
+  return box.evaluate((frame) => {
+    const words = [...frame.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")).find((label) => /^breakpoints/.test(label ?? ""));
+    if (words) return [...words.split(":")[0].matchAll(/\d+/g)].map(Number);
+    const numbers = [...frame.querySelectorAll(".line-numbers")];
+    return [...frame.querySelectorAll(".breakpoint-glyph")].map((dot) => Number(numbers.find((n) => Math.abs(n.getBoundingClientRect().top - dot.getBoundingClientRect().top) < 9)?.textContent));
+  });
+}
+/** Opens the page again and presses on a line of the program's plain copy, at its hole or its end. The mouse
+ *  button stays down, and the editor comes 1.2 s later. */
+export async function pressCopy(page, source, line, on) {
+  let comes;
+  const isPressed = new Promise((done) => (comes = done));
+  await page.route(/\/monaco\.[^/]*\.js/, async (route) => {
+    await isPressed;
+    await route.continue();
+  });
+  await page.reload({ waitUntil: "commit" });
+  const number = page.locator(`[data-gutter-line="${line}"]`);
+  await awake(page.locator(".listing-gutter"));
+  // A shared program takes the place of the one the page comes with.
+  await page.waitForFunction(([line, text]) => document.querySelector(`[data-line="${line}"]`)?.textContent === text, [line, source.split("\n")[line - 1]]);
+  const { x, y } = await number.boundingBox();
+  await page.mouse.move(on === "hole" ? x + 10 : (await codeColumn(page)).to - 4, y + 10);
+  await page.mouse.down();
+  setTimeout(comes, 1200);
+}
+/** What the timeline says of a run the page came with, before it is used. */
+export async function drawnAtRest(box) {
+  return box.locator(".run-timeline .tag").textContent({ timeout: 1500 });
+}
+
+// Machine code
+
+/** The address and machine code on each row of the open file, "" for none, or null where they are not shown. */
+export async function machineCode(page) {
+  const column = page.locator(".listing-codes").first();
+  if (!(await column.isVisible())) return null;
+  return column.evaluate((column) => {
+    const all = column.querySelector("pre");
+    const rows = all.textContent.split("\n");
+    // The marked line's is drawn apart from the others, on its row.
+    const lit = column.querySelector(".listing-lit");
+    if (lit) rows[Math.round((lit.getBoundingClientRect().top - all.getBoundingClientRect().top) / 20)] = lit.textContent;
+    return rows;
+  });
+}
+export async function showMachineCode(page) {
+  await page.getByRole("switch", named("machine code")).first().click();
 }
 
 /** Drops a file on the editor. */
@@ -502,7 +915,8 @@ export async function drop(page, name, text) {
 /** Picks a file for the program to open, from the console. */
 export async function uploadFile(page, file) {
   const chooser = page.waitForEvent("filechooser");
-  await (await view(page, "console")).getByText("upload file").click();
+  await view(page, "console");
+  await button(page, "upload file").click();
   await (await chooser).setFiles(file);
 }
 
@@ -542,7 +956,7 @@ export async function laneWidth(page, width) {
 }
 /** The address of the row marked as next in the machine code list. */
 export async function markedCode(page) {
-  return (await page.getByRole("group", named("disassembly")).locator("tr", { hasText: "▶" }).locator("td").nth(1).innerText()).trim();
+  return (await (await view(page, "disassembly")).locator("tr[aria-current=true] td").first().innerText()).trim();
 }
 export async function memoryPlaces(page) {
   await (await view(page, "memory")).getByRole("combobox", named("jump to section")).click();
@@ -565,7 +979,8 @@ export async function slotSize(page, bits) {
 }
 /** "frames" or "bytes": what the stack's part opens on. */
 export async function stackShown(page) {
-  await page.getByRole("tab", { name: /^stack\b/ }).click();
+  const tab = debugTab(page, "stack");
+  if ((await tab.count()) > 0) await tab.click();
   return low(await page.getByRole("group", named("frames or bytes")).getByRole("button", { pressed: true }).innerText());
 }
 /** Presses the name of the stack slot a register points to. */
@@ -663,12 +1078,13 @@ export async function shellText(page) {
 
 /** "open" when the console is on screen, "marked" when its name carries a mark, else "none". */
 export async function consoleNews(page) {
-  const tab = page.getByRole("tab", { name: /^console\b/ });
+  const tab = debugTab(page, "console");
   if ((await tab.getAttribute("aria-selected")) === "true") return "open";
-  return (await tab.innerText()).trim() !== "console" || (await tab.locator("span").count()) > 0 ? "marked" : "none";
+  return low(await tab.innerText()) !== "console" ? "marked" : "none";
 }
 export async function clearConsole(page) {
-  await (await view(page, "console")).getByRole("button", named("clear")).click();
+  await view(page, "console");
+  await button(page, "clear").click();
 }
 /** What the page says the last library call did. */
 export async function callNote(page) {
@@ -805,9 +1221,9 @@ export async function frameSource(box) {
   const editor = box.locator(".monaco-editor").first();
   if (!(await editor.isVisible())) return lines();
   await editor.click({ position: { x: 160, y: 40 } });
-  // Read after the press, which waits for the editor to hold still: one that has only just come has no lines yet, and
-  // the next read finds it at its end.
-  const top = await lines();
+  // The press waits for the editor to hold still, and a program opens at the line that runs first.
+  let top = "";
+  await fromTop(box, async () => void (top = await lines()));
   await goTo(box.page(), true);
   await box.page().waitForTimeout(150);
   return `${top}\n${await lines()}`;

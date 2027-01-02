@@ -1,7 +1,33 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Controls } from "@/components/playground/Controls";
+import type { ComponentProps } from "react";
+import { Controls as Row } from "@/components/playground/Controls";
+import { RunReport, type RunReportProps } from "@/components/playground/RunReport";
 import { StepGoals } from "@/components/playground/StepGoals";
+
+type Told = Pick<RunReportProps, "stepCount" | "error" | "errorCard" | "stopReason" | "assembleSaid">;
+
+/** The row with the run's report under it, as everywhere but on a desk. */
+function Controls({
+  stepCount = 0,
+  error = null,
+  errorCard,
+  stopReason,
+  assembleSaid,
+  ...row
+}: ComponentProps<typeof Row> & Partial<Told>) {
+  return (
+    <Row {...row}>
+      <RunReport
+        {...{ stepCount, error, errorCard, stopReason, assembleSaid }}
+        isRunning={row.isRunning}
+        isHalted={row.isHalted}
+        blocked={row.blocked}
+        compact={row.compact}
+      />
+    </Row>
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -33,6 +59,14 @@ describe("Controls", () => {
     expect(screen.getByLabelText("1 instruction executed")).toBeTruthy();
     rerender(<Controls {...props} stepCount={2} />);
     expect(screen.getByText("2 steps")).toBeTruthy();
+  });
+
+  it("does not say that nothing has run while a run is still being counted", () => {
+    const props = { ...allHandlers(), canStepBack: true, isRunning: false, isHalted: false, programLoaded: true };
+    const { rerender } = render(<Controls {...props} stepCount={null} />);
+    expect(screen.queryByText("Nothing has run yet")).toBeNull();
+    rerender(<Controls {...props} stepCount={0} />);
+    expect(screen.getByText("Nothing has run yet")).toBeTruthy();
   });
 
   it("keeps the names the browser smoke finds its buttons and step count by", () => {
@@ -71,7 +105,6 @@ describe("Controls", () => {
     expect(row.querySelectorAll("button")).toHaveLength(5);
     const alert = screen.getByRole("alert");
     expect(row.contains(alert)).toBe(false);
-    expect(alert.parentElement).toBe(row.parentElement);
   });
 
   it("gives a phone the five buttons and no step status or key hints", () => {
@@ -93,29 +126,6 @@ describe("Controls", () => {
     // The phone's status line reports steps and the finish instead.
     expect(screen.getByRole("status").textContent).toBe("");
     expect(document.querySelector("kbd")).toBeNull();
-  });
-
-  it("carries the tools at a short window's row end, without key chips", () => {
-    const h = allHandlers();
-    render(
-      <Controls
-        {...h}
-        short
-        canStepBack={false}
-        isRunning={false}
-        isHalted={false}
-        programLoaded={true}
-        stepCount={3}
-        error={null}
-        trailing={<button type="button">share</button>}
-      />,
-    );
-    // The keys stay in each button's title and the shortcut list.
-    expect(document.querySelector("kbd")).toBeNull();
-    expect(screen.getByRole("button", { name: "assemble" }).getAttribute("title")).toBe("F6");
-    expect(screen.getByRole("status", { name: "3 instructions executed" }).textContent).toBe("3 steps");
-    const all = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(all[all.length - 1]).toBe("share");
   });
 
   it("keeps the key chips outside a short window", () => {
@@ -225,8 +235,8 @@ describe("Controls", () => {
   });
 
   it("shakes once per new error, and only on a new one", () => {
-    // The alert is keyed by its message, so a new error remounts it and plays
-    // the one-shot shake again, while the same error re-rendered does not.
+    // The alert is keyed by its message, so a screen reader says a new error
+    // and stays quiet when the same one renders again. Nothing shakes.
     const h = allHandlers();
     const withError = (error: string) => (
       <Controls
@@ -241,13 +251,11 @@ describe("Controls", () => {
     const { rerender } = render(withError("boom"));
     const first = screen.getByRole("alert");
     expect(first.textContent).toContain("boom");
-    expect(first.className).toContain("anim-error-shake");
     rerender(withError("boom"));
     expect(screen.getByRole("alert")).toBe(first);
     rerender(withError("bang"));
     const second = screen.getByRole("alert");
     expect(second).not.toBe(first);
-    expect(second.className).toContain("anim-error-shake");
   });
 
   it("keeps the last alert's room, unseen and unsaid, while a run goes", () => {
@@ -269,11 +277,10 @@ describe("Controls", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     const held = container.querySelector('.invisible[aria-hidden="true"]');
     expect(held?.textContent).toContain(pause);
-    // The same words at the next pause are a new alert, said and shaken again.
+    // The same words at the next pause are a new alert, said again.
     rerender(at(pause, false));
     const again = screen.getByRole("alert");
     expect(again).not.toBe(said);
-    expect(again.className).toContain("anim-error-shake");
     expect(container.querySelector(".invisible")).toBeNull();
     // A run that ends without a stop to say leaves no room behind.
     rerender(at(null, true));
@@ -571,28 +578,6 @@ describe("Controls", () => {
     ).toBe(true);
   });
 
-  it("gives a short window's error a line of its own under the buttons and tools", () => {
-    // The tools at the row's end would otherwise wrap under an inline error.
-    const h = allHandlers();
-    const row = (short: boolean) => (
-      <Controls
-        {...h}
-        short={short}
-        canStepBack={false}
-        isRunning={false}
-        isHalted={false}
-        programLoaded={false}
-        error="unknown mnemonic `mvo'"
-        trailing={<button type="button">share</button>}
-      />
-    );
-    const { rerender } = render(row(true));
-    expect(screen.getByRole("alert").className).toContain("sm:basis-full");
-    expect(screen.getByRole("alert").className).toContain("sm:order-last");
-    rerender(row(false));
-    expect(screen.getByRole("alert").className).not.toContain("sm:basis-full");
-  });
-
   it("does not bind keyboard shortcuts (the page is the single owner)", () => {
     const h = allHandlers();
     render(
@@ -636,11 +621,11 @@ describe("Controls while blocked on stdin", () => {
     return h;
   };
 
-  it("disables run, step, and back", () => {
+  it("disables run and step, and leaves back as the way to the steps before the read", () => {
     renderBlocked();
     expect(screen.getByRole("button", { name: "run" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "step" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "back" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "back" })).toHaveProperty("disabled", false);
   });
 
   it("keeps assemble and reset live as the two exits", () => {

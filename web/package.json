@@ -16,6 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "drawings": "vitest run lib/test/run-drawing/lesson-drawings.test.ts -u",
     "size": "size-limit && node ../scripts/bundle-budget.js",
     "lighthouse": "lighthouse http://localhost:3000 --preset=desktop --quiet --chrome-flags=\"--headless=new\" --output=html --output=json --output-path=./.lighthouse/report",
     "lighthouse:mobile": "lighthouse http://localhost:3000 --quiet --chrome-flags=\"--headless=new\" --output=html --output=json --output-path=./.lighthouse/mobile",
@@ -75,12 +76,12 @@
     {
       "name": "wasm emulator (lazy on first assemble)",
       "path": ".next/static/media/aarch64_emulator_bg.*.wasm",
-      "limit": "315.43 KB"
+      "limit": "318.184 KB"
     },
     {
       "name": "stylesheets (tailwind + fonts + monaco/xterm)",
       "path": ".next/static/css/*.css",
-      "limit": "36 KB"
+      "limit": "37.9 KB"
     },
     {
       "name": "practice index flight payload (the rows the server sends)",
@@ -123,7 +124,7 @@
     "eslint": "9.39.5",
     "eslint-config-next": "16.5.3",
     "jsdom": "31.0.1",
-    "lighthouse": "13.6.0",
+    "lighthouse": "13.9.1",
     "playwright": "1.65.1",
     "postcss": "8.5.33",
     "size-limit": "14.3.0",

@@ -136,12 +136,10 @@ function isLinkRow(children: ReactNode): boolean {
   );
 }
 // Hover thickens the underline: fading the link took its text under 4.5:1.
-const LINK_CLASS =
-  "rounded-[2px] text-[var(--cyan)] underline underline-offset-2 outline-none hover:decoration-2 focus-visible:[box-shadow:var(--ring)]";
+const LINK_CLASS = "link";
 const PRE_CLASS =
-  "rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] px-4 py-3 font-mono text-[13px] leading-relaxed text-[var(--text-primary)]";
-const INLINE_CODE_CLASS =
-  "rounded-[var(--radius-control)] bg-[var(--bg-sunken)] px-1.5 py-0.5 font-mono text-[max(0.9em,12px)] text-[var(--syntax-keyword)]";
+  "border-l-[3px] border-line py-1 pl-3.5 font-listing text-body leading-5";
+const INLINE_CODE_CLASS = "font-listing text-[max(0.9em,12px)] text-ink";
 // The wrapper, not the table, scrolls: a wide table on a phone scrolls
 // sideways inside the column instead of pushing the page wider.
 const TABLE_WRAP_CLASS = "my-4 overflow-x-auto";
@@ -155,7 +153,7 @@ const TH_CLASS =
 const TD_CLASS =
   "border border-[var(--border)] px-3 py-2 align-top tabular-nums [@media(pointer:coarse)]:[&>[role=note]]:min-h-[44px] [@media(pointer:coarse)]:[&>[role=note]]:min-w-[44px] [@media(pointer:coarse)]:[&>[role=note]]:items-center";
 const HOVER_WRAP_CLASS =
-  "group relative inline-flex rounded-[var(--radius-control)] align-baseline outline-none focus-visible:[box-shadow:var(--ring)]";
+  "group relative inline-flex rounded-[var(--radius-control)] align-baseline";
 // `term-card` (globals.css) places the card along the bottom edge: hung off
 // the term it ran past the right edge on a phone and past the bottom edge for
 // a term low in a laptop window.

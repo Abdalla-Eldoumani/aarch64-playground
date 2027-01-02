@@ -1,10 +1,9 @@
 // Pins the heading case on every route: h1 to h3 as each route renders them,
 // the reference's tabs and the playground's tabs and dialogs included.
-// A heading set in the display faces is sentence case: a capital first
+// Every heading is sentence case, the small labels too: a capital first
 // letter, then lower case except for acronyms, names, and code. A heading
 // that opens with code (a mnemonic, a C library call, argc, m4) keeps the
-// code's spelling. A label heading, the small mono kind that CSS sets in
-// capitals like the kickers, is written in lower case, as the kickers are.
+// code's spelling.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -18,12 +17,14 @@ vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => null })
 // The site bar holds no heading, and it needs the Next router for its links.
 vi.mock("@/components/chrome/SiteNav", () => ({ SiteNav: () => null }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: (slots: Record<"editor" | "disassembly" | "registers" | "rightTabs", ReactNode>) => (
+  ResizableLayout: (slots: Record<"rows" | "program" | "tabs" | "report" | "registers" | "stack", ReactNode>) => (
     <div>
-      {slots.editor}
-      {slots.disassembly}
+      {slots.rows}
+      {slots.program}
+      {slots.tabs}
+      {slots.report}
       {slots.registers}
-      {slots.rightTabs}
+      {slots.stack}
     </div>
   ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
@@ -92,6 +93,8 @@ const CODE_OPENERS = new Set([
   "printf",
   "scanf",
 ]);
+/** A function of the program's, as in "main's frame". */
+const FUNCTION = /^[a-z]\w*'s?$/;
 /** A general-purpose register name, x0 to x30 or w0 to w30. */
 const REGISTER = /^[xw]([12]?\d|30)$/;
 // Names that keep their capital in the middle of a heading.
@@ -111,12 +114,8 @@ function bare(word: string): string {
 function caseProblem(heading: HTMLElement): string | null {
   const words = (heading.textContent ?? "").split(/\s+/).map(bare).filter(Boolean);
   if (words.length === 0) return null;
-  if (heading.classList.contains("uppercase")) {
-    const capitals = words.filter((word) => /^[A-Z]/.test(word) && !isAcronym(word));
-    return capitals.length > 0 ? `label heading has capitals: ${capitals.join(", ")}` : null;
-  }
   const [first, ...rest] = words;
-  if (/^[a-z]/.test(first) && !CODE_OPENERS.has(first.toLowerCase()) && !REGISTER.test(first)) {
+  if (/^[a-z]/.test(first) && !CODE_OPENERS.has(first.toLowerCase()) && !REGISTER.test(first) && !FUNCTION.test(first)) {
     return `opens in lower case: ${first}`;
   }
   const titled = rest.filter((word) => /^[A-Z]/.test(word) && !isAcronym(word) && !NAMES.has(word));
@@ -152,9 +151,8 @@ afterEach(() => {
 });
 
 describe("the case rule itself", () => {
-  function heading(tag: string, text: string, className = ""): HTMLElement {
+  function heading(tag: string, text: string): HTMLElement {
     const el = document.createElement(tag);
-    el.className = className;
     el.textContent = text;
     return el;
   }
@@ -166,21 +164,22 @@ describe("the case rule itself", () => {
     expect(caseProblem(heading("h3", "lt, le, gt, ge are signed"))).toBeNull();
     expect(caseProblem(heading("h1", "gcd, the Euclid way"))).toBeNull();
     expect(caseProblem(heading("h2", "Calling C from assembly"))).toBeNull();
-    expect(caseProblem(heading("h2", "register file · aapcs64", "uppercase"))).toBeNull();
-    expect(caseProblem(heading("h3", "IEEE-754 float", "uppercase"))).toBeNull();
+    expect(caseProblem(heading("h3", "IEEE-754 float"))).toBeNull();
+    expect(caseProblem(heading("h3", "main's frame"))).toBeNull();
   });
 
   it("fails a lower-case opener, title case, and a capital in a label", () => {
     expect(caseProblem(heading("h1", "page not found"))).toMatch(/lower case/);
     expect(caseProblem(heading("h2", "x31 is not a register"))).toMatch(/lower case/);
     expect(caseProblem(heading("h3", "Multiple Choice"))).toMatch(/title case/);
-    expect(caseProblem(heading("h2", "Specification", "uppercase"))).toMatch(/capitals/);
+    expect(caseProblem(heading("h2", "specification"))).toMatch(/lower case/);
+    expect(caseProblem(heading("h3", "main's Frame"))).toMatch(/title case/);
   });
 });
 
 describe("every route keeps the heading case", () => {
-  it("/", () => {
-    const { container } = render(<LandingPage />);
+  it("/", async () => {
+    const { container } = render(await LandingPage());
     expect(problems(container)).toEqual([]);
   });
 
@@ -212,7 +211,7 @@ describe("every route keeps the heading case", () => {
     const loaded: [string, string][] = [
       ["Calling convention", "Integer registers"],
       ["Pitfalls", "Registers and values"],
-      ["Converter", "base converter"],
+      ["Converter", "Base converter"],
     ];
     for (const [name, heading] of loaded) {
       fireEvent.click(screen.getByRole("tab", { name }));
@@ -232,7 +231,7 @@ describe("every route keeps the heading case", () => {
       fireEvent.click(tab);
       found.push(...problems(container));
     }
-    fireEvent.click(screen.getAllByRole("button", { name: "diagnostic bundle" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Diagnostic bundle" })[0]);
     await waitFor(() => expect(document.getElementById("diagnostic-bundle-title")).not.toBeNull());
     found.push(...problems(document.body));
     act(() => {

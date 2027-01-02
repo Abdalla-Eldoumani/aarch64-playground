@@ -18,10 +18,20 @@ const MAX_FILE_NAME_SHOWN = 24;
 const withEnding = (text: string, ending: string) =>
   `${text.slice(0, LABEL_CHARS - ending.length).trimEnd()}${ending}`;
 
+const isToday = (at: number) => new Date(at).toDateString() === new Date().toDateString();
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** What a program is listed under, by the day it was last saved. */
+function dayOf({ savedAt }: RecentEntry): string {
+  if (isToday(savedAt)) return "Today";
+  return Date.now() - savedAt < WEEK_MS ? "This week" : "Older";
+}
+
 function savedWhen(savedAt: number): string {
   const when = new Date(savedAt);
   const time = { hour: "numeric", minute: "2-digit" } as const;
-  return when.toDateString() === new Date().toDateString()
+  return isToday(savedAt)
     ? when.toLocaleTimeString(undefined, time)
     : when.toLocaleString(undefined, { month: "short", day: "numeric", ...time });
 }
@@ -67,16 +77,19 @@ function mayClear(entries: RecentEntry[]): boolean {
 export function RecentPrograms({ entries, onLoad, onClear }: RecentProgramsProps) {
   const disabled = entries.length === 0;
   const labels = useMemo(() => labelsFor(entries), [entries]);
-  const options = entries.map((entry, i) => ({ value: entry.id, label: labels[i] }));
-  if (entries.length > 0) {
-    options.push({ value: "__clear__", label: "clear history" });
-  }
+  const groups = ["Today", "This week", "Older"]
+    .map((label) => ({
+      label,
+      options: entries.flatMap((entry, i) => (dayOf(entry) === label ? [{ value: entry.id, label: labels[i] }] : [])),
+    }))
+    .filter((group) => group.options.length > 0);
   return (
     <Select
-      placeholder="recent..."
+      placeholder="Recent"
+      quiet
       ariaLabel="load recent program"
       disabled={disabled}
-      groups={[{ options }]}
+      groups={[...groups, { options: [{ value: "__clear__", label: "clear history" }] }]}
       onSelect={(id) => {
         if (id === "__clear__") {
           if (mayClear(entries)) onClear();

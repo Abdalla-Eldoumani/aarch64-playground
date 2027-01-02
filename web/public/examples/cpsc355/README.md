@@ -42,7 +42,7 @@ Seven extra programs are served beyond the tutorial set:
   into the files strip and link with it. Twelve modules share one set of
   screen helpers (`theme.s` for colour, `ui.s` for the frame and panels).
   Menu-driven; run hands it the terminal pane (typed input echoes,
-  animations set their own speed), and `./program` from the term tab
+  animations set their own speed), and `./program` from the terminal tab
   works too
 - `calc.s`: a pocket scientific calculator drawn as a handheld device,
   from https://github.com/Abdalla-Eldoumani/calc; type straight at it or

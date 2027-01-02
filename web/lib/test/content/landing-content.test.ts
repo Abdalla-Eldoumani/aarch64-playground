@@ -32,23 +32,22 @@ describe("landing data", () => {
   });
 
   it("HERO_PROGRAM is a lowercase course-style snippet that prints", () => {
-    // Only the structure is checked here; the deployed hero's visuals and
-    // stepping are checked in a browser.
+    // Only the structure is checked here; the deployed hero's visuals are
+    // checked in a browser.
     expect(HERO_PROGRAM).toContain("define(");
     expect(HERO_PROGRAM).toContain("main:");
     expect(HERO_PROGRAM).toContain(".global");
-    expect(HERO_PROGRAM).toMatch(/stp\s+x29,\s*x30,\s*\[sp,\s*-16\]!/);
-    expect(HERO_PROGRAM).toMatch(/ldp\s+x29,\s*x30,\s*\[sp\],\s*16/);
+    expect(HERO_PROGRAM).toMatch(/stp\s+fp,\s*lr,\s*\[sp,\s*-16\]!/);
+    expect(HERO_PROGRAM).toMatch(/ldp\s+fp,\s*lr,\s*\[sp\],\s*16/);
     expect(HERO_PROGRAM).toMatch(/ldp[\s\S]*\bret\b/);
 
-    // The hero demonstrates the console: one line printed through the bare
-    // write syscall (x8 = 64, svc 0), with the message in a .string literal.
-    expect(HERO_PROGRAM).toMatch(/mov\s+x8,\s*64/);
-    expect(HERO_PROGRAM).toMatch(/svc\s+0/);
+    // The hero demonstrates the console: a line for each pass of its loop,
+    // with the format in a .string literal.
+    expect(HERO_PROGRAM).toMatch(/bl\s+printf/);
     expect(HERO_PROGRAM).toContain(".string");
 
-    // Still no libc, so assembly stays instant and the autoplay stays fast.
-    expect(HERO_PROGRAM).not.toMatch(/printf|scanf|\bbl /);
+    // No read, so its run ends with nobody there to type.
+    expect(HERO_PROGRAM).not.toMatch(/scanf|getchar|svc/);
 
     // Lowercase mnemonics only: no line begins with an uppercase instruction.
     expect(HERO_PROGRAM).not.toMatch(/^\s*[A-Z]{2,}/m);

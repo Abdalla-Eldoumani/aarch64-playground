@@ -338,7 +338,7 @@ describe.each(Object.keys(WALK))("the hub, %s", (where) => {
       blocked: ["waiting", "asking"].includes(then),
     });
     if (["reset", "assemble"].includes(name)) {
-      expect(hub()).toMatchObject({ stepCount: 0, programLoaded: name === "assemble", replayFrames: [] });
+      expect(hub()).toMatchObject({ stepCount: 0, programLoaded: name === "assemble" });
     }
   });
 
@@ -383,7 +383,6 @@ describe("an answer to something the student has moved on from", () => {
       await passAll();
       // A loaded save that was never made here keeps the count there was.
       expect(hub(), next).toMatchObject({ stepCount: next === "load" ? 1 : 0, activity: "idle" });
-      if (next !== "load") expect(hub().replayFrames).toEqual([]);
       unmount();
     }
   });

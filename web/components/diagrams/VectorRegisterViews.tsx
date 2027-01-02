@@ -41,9 +41,9 @@ const BAR = "grid h-8 grid-cols-[repeat(16,minmax(0,1fr))] gap-[3px]";
 // Solid ink for the bits a name reads, a dashed outline for the bits it
 // leaves alone. Both strokes keep 3:1 against the card in every theme.
 const NAMED =
-  "flex items-center justify-center rounded-[var(--radius-control)] border border-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_10%,transparent)]";
+  "flex items-center justify-center rounded-[var(--radius-control)] border border-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_10%,var(--bg-base))]";
 const UNNAMED = "rounded-[var(--radius-control)] border border-dashed border-[var(--text-tertiary)]";
-const HEADING = "text-[12px] uppercase tracking-wider text-[var(--text-secondary)]";
+const HEADING = "text-label font-semibold text-soft";
 
 const span = (bytes: number): CSSProperties => ({ gridColumn: `span ${bytes} / span ${bytes}` });
 
@@ -81,7 +81,7 @@ export function VectorRegisterViews({
       </div>
 
       <div className="flex flex-col gap-2">
-        <h3 className={HEADING}>scalar names</h3>
+        <h3 className={HEADING}>Scalar names</h3>
         <ul className="flex flex-col gap-3">
           {SCALARS.map((view) => (
             <li key={view.name} className={ROW}>
@@ -96,7 +96,7 @@ export function VectorRegisterViews({
       </div>
 
       <div className="flex flex-col gap-2">
-        <h3 className={HEADING}>vector arrangements</h3>
+        <h3 className={HEADING}>Vector arrangements</h3>
         <ul className="flex flex-col gap-3">
           {ARRANGEMENTS.map((view) => {
             const width = 16 / view.lanes;

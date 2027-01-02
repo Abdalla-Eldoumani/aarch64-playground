@@ -80,7 +80,7 @@ function isDestination(field: BitField): boolean {
 
 /** Amber = the machine's bits: the traced field lights in the word readout. */
 const TRACE_STYLE = {
-  backgroundColor: "color-mix(in srgb, var(--amber) 22%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--amber) 15%, var(--bg-base))",
 } as const;
 
 // A field never shrinks below its own text, and on a touch screen its button
@@ -90,7 +90,7 @@ const FIELD_LI =
 // The amber destination cell: the 1px border rides an inset shadow so the
 // shared cell edges and the proportional widths stay untouched.
 const FIELD_LI_DEST =
-  " [box-shadow:inset_0_0_0_1px_var(--amber)] bg-[color-mix(in_srgb,var(--amber)_8%,transparent)]";
+  " [box-shadow:inset_0_0_0_1px_var(--amber)] bg-[color-mix(in_srgb,var(--amber)_8%,var(--bg-base))]";
 
 /**
  * Box widths follow bit counts, not label lengths. With worked values, a
@@ -127,8 +127,8 @@ export function BitFieldDiagram({
     <div role="group" aria-label={label} className={`flex flex-col gap-3 ${className}`}>
       {asm && worked && (
         <p className="font-mono text-[13px] text-[var(--text-secondary)]">
-          <span className="[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]">
-            worked encoding{" "}
+          <span className="text-label font-semibold text-soft">
+            Worked encoding{" "}
           </span>
           <span className="text-[var(--text-primary)]">{asm}</span>
         </p>
@@ -137,7 +137,6 @@ export function BitFieldDiagram({
       <SideScroll
         as="ul"
         scrollerClassName="flex w-full rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--bg-sunken)]"
-        fadeClassName="rounded-r-[var(--radius-control)] from-[var(--bg-sunken)]"
       >
         {fields.map((field, index) => {
           const dest = bitHeaders && isDestination(field);
@@ -183,9 +182,9 @@ export function BitFieldDiagram({
                   aria-label={`${field.label}, ${field.bits} bits, ${field.value}${
                     field.meaning ? `, ${field.meaning}` : ""
                   }`}
-                  className={`flex min-h-[44px] w-full flex-col [@media(pointer:coarse)]:min-w-[44px] items-center justify-center gap-0.5 px-1 py-2 outline-none transition-colors focus-visible:[box-shadow:var(--ring)] ${
+                  className={`flex min-h-[44px] w-full flex-col [@media(pointer:coarse)]:min-w-[44px] items-center justify-center gap-0.5 px-1 py-2 transition-colors ${
                     active === index
-                      ? "bg-[color-mix(in_srgb,var(--amber)_10%,transparent)]"
+                      ? "bg-[color-mix(in_srgb,var(--amber)_10%,var(--bg-base))]"
                       : ""
                   }`}
                 >

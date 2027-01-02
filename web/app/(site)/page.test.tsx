@@ -29,23 +29,23 @@ import LandingPage from "./page";
 afterEach(() => cleanup());
 
 describe("landing composition", () => {
-  it("renders the hero, routes, and catalog sections", () => {
-    render(<LandingPage />);
+  it("renders the hero, routes, and catalog sections", async () => {
+    render(await LandingPage());
     expect(screen.getByTestId("hero")).toBeTruthy();
     expect(screen.getByTestId("routes")).toBeTruthy();
     expect(screen.getByTestId("catalog")).toBeTruthy();
   });
 
-  it("stacks the sections in document order", () => {
-    const { container } = render(<LandingPage />);
+  it("stacks the sections in document order", async () => {
+    const { container } = render(await LandingPage());
     const order = Array.from(
       container.querySelectorAll("[data-testid]"),
     ).map((el) => el.getAttribute("data-testid"));
     expect(order).toEqual(["hero", "routes", "catalog"]);
   });
 
-  it("ships no footer of its own; the single footer comes from the layout", () => {
-    render(<LandingPage />);
+  it("ships no footer of its own; the single footer comes from the layout", async () => {
+    render(await LandingPage());
     // The footer carries the repository, license, and disclaimer, so the page
     // must not restate them.
     expect(screen.queryByRole("contentinfo")).toBeNull();

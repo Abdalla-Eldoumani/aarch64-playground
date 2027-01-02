@@ -67,7 +67,7 @@ describe("DRegisterRow", () => {
       <DRegisterRow index={2} bitsHex={BITS_3_5} changed />,
     );
     const row = container.firstElementChild as HTMLElement;
-    expect(row.className).toContain("anim-reg-flash");
+    expect(row.className).toContain("[box-shadow:inset_2px_0_0_0_var(--amber)]");
     expect(screen.getByText("3.5").className).toContain("var(--changed)");
   });
 });

@@ -4,8 +4,7 @@ import type { JSX } from "react";
  * Static role map of the 32 vector registers. Each cell is one 128-bit
  * register drawn as two halves, bits 127:64 on the left and bits 63:0 (the d
  * view) on the right; only the halves a call keeps are solid, so v8-v15
- * visibly keep their low half and nothing else. The tints follow AapcsRail:
- * cyan for arguments, amber for callee-saved.
+ * visibly keep their low half and nothing else. The tints follow AapcsRail.
  */
 
 type FpFamily = "args" | "callee" | "caller";
@@ -18,15 +17,15 @@ interface FpRoleGroup {
 }
 
 const GROUPS: FpRoleGroup[] = [
-  { role: "arguments & result", family: "args", first: 0, last: 7 },
-  { role: "callee-saved, low 64 bits only", family: "callee", first: 8, last: 15 },
-  { role: "caller-saved temporaries", family: "caller", first: 16, last: 31 },
+  { role: "Arguments & result", family: "args", first: 0, last: 7 },
+  { role: "Callee-saved, low 64 bits only", family: "callee", first: 8, last: 15 },
+  { role: "Caller-saved temporaries", family: "caller", first: 16, last: 31 },
 ];
 
 /** Saved-ness -> token. color-mix tints keep the fills theme-following. */
 const FAMILY_TINT: Record<FpFamily, string> = {
   args: "var(--cyan)",
-  callee: "var(--amber)",
+  callee: "var(--print)",
   caller: "var(--border-strong)",
 };
 
@@ -37,10 +36,10 @@ const LEGEND: { family: FpFamily; label: string; range: string }[] = [
   { family: "caller", label: "caller-saved temporaries", range: "(v16-v31)" },
 ];
 
-// A half the call keeps: solid amber. A half it may change: a dashed outline
+// A half the call keeps: solid. A half it may change: a dashed outline
 // in tertiary ink, which keeps 3:1 against the card in every theme.
 const KEPT =
-  "h-2 rounded-[var(--radius-control)] border border-[var(--amber)] bg-[color-mix(in_srgb,var(--amber)_45%,transparent)]";
+  "h-2 rounded-[var(--radius-control)] border border-print bg-[color-mix(in_srgb,var(--print)_45%,transparent)]";
 const LOST = "h-2 rounded-[var(--radius-control)] border border-dashed border-[var(--text-tertiary)]";
 
 function range(first: number, last: number): number[] {
@@ -89,7 +88,7 @@ export function FpRegisterFileDiagram({
       <div className="flex flex-col gap-3">
         {GROUPS.map((group) => (
           <div key={group.role} className="flex flex-col gap-1.5">
-            <h3 className="text-[12px] uppercase tracking-wider text-[var(--text-secondary)]">
+            <h3 className="text-label font-semibold text-soft">
               {group.role}
             </h3>
             <ul className="flex flex-wrap gap-2">

@@ -8,6 +8,8 @@ interface ExampleLoaderProps {
   /** Receives the complete program payload: source plus any args, stdin,
    *  and VFS fixture files the example declares. */
   onLoad: (payload: HandoffPayload) => void;
+  /** The example the program on screen came from, by its stem. */
+  current?: string | null;
   /** Take the row's free width and truncate the label within it, for the
    *  phone bar where the picker shares a 320px row with two buttons. */
   fill?: boolean;
@@ -108,7 +110,10 @@ export const GROUPS: ExampleGroup[] = [
   },
 ];
 
-export function ExampleLoader({ onLoad, fill = false }: ExampleLoaderProps) {
+const nameOf = (stem: string | null) =>
+  GROUPS.flatMap((group) => group.items).find((item) => item.stem === stem)?.name;
+
+export function ExampleLoader({ onLoad, current = null, fill = false }: ExampleLoaderProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleSelect = useCallback(
@@ -118,15 +123,7 @@ export function ExampleLoader({ onLoad, fill = false }: ExampleLoaderProps) {
       setLoadError(null);
       try {
         const payload = await fetchExample(stem);
-        const label = (() => {
-          for (const group of GROUPS) {
-            for (const item of group.items) {
-              if (item.stem === stem) return item.name;
-            }
-          }
-          return stem;
-        })();
-        onLoad({ ...payload, label });
+        onLoad({ ...payload, label: nameOf(stem) ?? stem });
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : "failed to load example");
       }
@@ -135,12 +132,18 @@ export function ExampleLoader({ onLoad, fill = false }: ExampleLoaderProps) {
   );
 
   return (
-    <div className={fill ? "flex min-w-0 flex-1 items-center gap-2" : "flex items-center gap-2"}>
-      {/* The phone bar leaves a 320px screen 84px for the label, which cut
-          "load example..." short; the accessible name says the rest. */}
+    <div className={fill ? "flex min-w-0 flex-1 items-center gap-2" : "tool-pick flex items-center gap-[7px]"}>
+      {!fill && (
+        <span aria-hidden="true" className="pl-2.5 text-body font-medium text-soft">
+          Example
+        </span>
+      )}
+      {/* The phone bar leaves a 320px screen room for one word, and only just;
+          the accessible name says the rest. */}
       <Select
-        className={fill ? "min-w-0 flex-1" : ""}
-        placeholder={fill ? "examples" : "load example..."}
+        className={fill ? "min-w-0 flex-1 focus-visible:[&>button]:-outline-offset-2 max-[359px]:[&>button]:gap-1 max-[359px]:[&>button]:px-1" : ""}
+        placeholder={fill ? "examples" : "Load one"}
+        value={current ?? undefined}
         ariaLabel="load an example program"
         onSelect={(stem) => void handleSelect(stem)}
         groups={GROUPS.map((group) => ({
@@ -149,7 +152,7 @@ export function ExampleLoader({ onLoad, fill = false }: ExampleLoaderProps) {
         }))}
       />
       {loadError && (
-        <span className="text-[var(--danger)] text-xs" role="alert">
+        <span className="text-label text-pencil" role="alert">
           {loadError}
         </span>
       )}

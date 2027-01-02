@@ -36,13 +36,13 @@ const hex = (value: number): string => `0x${value.toString(16)}`;
 const ALIGNED_STYLE = {
   borderColor: "var(--success)",
   color: "var(--success)",
-  backgroundColor: "color-mix(in srgb, var(--success) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--success) 12%, var(--bg-base))",
 } as const;
 
 const MISALIGNED_STYLE = {
   borderColor: "var(--danger)",
   color: "var(--danger)",
-  backgroundColor: "color-mix(in srgb, var(--danger) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--danger) 12%, var(--bg-base))",
 } as const;
 
 export function StackAlignment({
@@ -63,8 +63,8 @@ export function StackAlignment({
       className={`flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] p-4 ${className}`}
     >
       <header className="flex flex-col gap-1">
-        <p className="[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]">
-          move sp yourself
+        <p className="text-label font-semibold text-soft">
+          Move sp yourself
         </p>
         <p className="text-[12px] text-[var(--text-secondary)]">
           every cell is 8 bytes; sp starts at {hex(START_SP)}, a multiple of 16.

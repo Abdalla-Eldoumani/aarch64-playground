@@ -1,5 +1,7 @@
 "use client";
 
+import { Segmented } from "@/components/ui/Segmented";
+
 interface PaneSwitchProps {
   /** The group's name for a screen reader. */
   label: string;
@@ -8,34 +10,30 @@ interface PaneSwitchProps {
   /** Whether the second view is the one showing. */
   second: boolean;
   onChange: (second: boolean) => void;
+  /** Two panes in one place look like tabs; two versions of one are a switch. */
+  tabs?: boolean;
 }
 
-/**
- * A pane's two versions side by side as pressed buttons, in the single-pane
- * switch's look: the selected one in cyan with its bar under it. 28px rows
- * under a mouse keep the pane's rows; a touch screen gets 44px targets.
- */
-export function PaneSwitch({ label, names, second, onChange }: PaneSwitchProps) {
+/** One row over a pane that shows one of two things. */
+export function PaneSwitch({ label, names, second, onChange, tabs = false }: PaneSwitchProps) {
   return (
-    <div role="group" aria-label={label} className="flex border-b border-[var(--border)] bg-[var(--bg-sunken)]">
-      {names.map((name, i) => {
-        const on = second === (i === 1);
-        return (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(i === 1)}
-            className={`min-h-[28px] px-3 font-sans text-[12px] font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--cyan)] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px] ${
-              on
-                ? "text-[var(--cyan)] [box-shadow:inset_0_-2px_0_0_var(--cyan)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            {name}
-          </button>
-        );
-      })}
+    <div className="border-b border-line bg-paper px-2 py-1">
+      {tabs ? (
+        <div role="group" aria-label={label} className="flex gap-0.5">
+          {names.map((name, at) => (
+            <button key={name} type="button" aria-pressed={second === (at === 1)} onClick={() => onChange(at === 1)} className="tab">
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <Segmented
+          label={label}
+          options={names.map((name) => ({ value: name, label: name }))}
+          value={names[second ? 1 : 0]}
+          onChange={(name) => onChange(name === names[1])}
+        />
+      )}
     </div>
   );
 }

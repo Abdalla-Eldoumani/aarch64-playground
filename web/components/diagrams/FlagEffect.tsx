@@ -8,6 +8,7 @@
 
 import { useId, useMemo, useState, type JSX } from "react";
 import { Input } from "@/components/ui/Input";
+import { Segmented } from "@/components/ui/Segmented";
 import {
   computeFcmpFlags,
   computeIntFlags,
@@ -137,18 +138,12 @@ function signedReading(value: bigint, bits: 32 | 64): bigint {
 }
 
 const PANEL_LABEL =
-  "[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]";
-const TOGGLE_BASE =
-  "min-h-[44px] rounded-[var(--radius-control)] border px-3 font-mono text-[13px] outline-none transition-colors focus-visible:[box-shadow:var(--ring)]";
-const TOGGLE_ON =
-  "border-[var(--cyan)] bg-[color-mix(in_srgb,var(--cyan)_12%,transparent)] text-[var(--text-primary)]";
-const TOGGLE_OFF =
-  "border-[var(--border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]";
+  "text-label font-semibold text-soft";
 
 /** Amber = the machine acting: a lit flag or a branch the machine would take. */
 const LIT_STYLE = {
   borderColor: "var(--amber)",
-  backgroundColor: "color-mix(in srgb, var(--amber) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--amber) 12%, var(--bg-base))",
 } as const;
 
 const FLAG_WORDS: Record<keyof Flags, string> = {
@@ -267,28 +262,16 @@ export function FlagEffect({
           />
         </div>
         {!isFloat && (
-          <div
-            role="group"
-            aria-label="operand width"
-            className="flex items-center gap-1"
-          >
-            <button
-              type="button"
-              aria-pressed={bits === 32}
-              onClick={() => setBits(32)}
-              className={`${TOGGLE_BASE} ${bits === 32 ? TOGGLE_ON : TOGGLE_OFF}`}
-            >
-              w 32-bit
-            </button>
-            <button
-              type="button"
-              aria-pressed={bits === 64}
-              onClick={() => setBits(64)}
-              className={`${TOGGLE_BASE} ${bits === 64 ? TOGGLE_ON : TOGGLE_OFF}`}
-            >
-              x 64-bit
-            </button>
-          </div>
+          <Segmented
+            label="operand width"
+            options={[
+              { value: "32", label: "w 32-bit" },
+              { value: "64", label: "x 64-bit" },
+            ]}
+            value={bits === 32 ? "32" : "64"}
+            onChange={(width) => setBits(width === "32" ? 32 : 64)}
+            large
+          />
         )}
       </div>
 
@@ -399,7 +382,7 @@ export function FlagEffect({
       {condHref && (
         <a
           href={condHref}
-          className="inline-flex min-h-[44px] items-center gap-1 self-start font-mono text-[13px] text-[var(--cyan)] outline-none hover:underline focus-visible:[box-shadow:var(--ring)]"
+          className="inline-flex min-h-[44px] items-center gap-1 self-start font-mono text-[13px] text-[var(--cyan)] underline underline-offset-4"
         >
           what each of these conditions really asks: see b.cond{" "}
           <span aria-hidden="true">{"→"}</span>

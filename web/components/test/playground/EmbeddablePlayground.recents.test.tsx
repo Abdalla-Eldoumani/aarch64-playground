@@ -29,7 +29,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({ RegisterPanel: () => <div 
 vi.mock("@/components/panels/ConsolePanel", () => ({ ConsolePanel: () => <div /> }));
 vi.mock("@/components/panels/TerminalPane", () => ({ TerminalPane: () => <div /> }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div>
       {first}
@@ -118,6 +123,9 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
   setWidth(1024);
 });
+
+/** The sheet's one line: what the page has to say, or nothing. */
+const noted = () => screen.queryByRole("button", { name: "Dismiss" })?.previousElementSibling?.textContent ?? null;
 
 describe("a program of two files", () => {
   it("comes back whole after an example took its place, its args with it", async () => {
@@ -222,7 +230,7 @@ describe("the other ways a file goes", () => {
     fireEvent.click(screen.getByLabelText("remove twice.s"));
     expect(handle.getFiles()).toEqual([]);
     expect(read("recent")).toMatchObject([{ body: MAIN, files: HELPER, kept: true }]);
-    expect(toast.show).toHaveBeenCalledWith('removed twice.s. the program with it is under "recent"', false);
+    expect(noted()).toBe('removed twice.s. the program with it is under "recent"');
   });
 
   it("keeps a file removed after an assemble through every assemble that follows", async () => {
@@ -437,6 +445,8 @@ describe("another window that saves while this one is loading", () => {
   });
 });
 
+const NOT_SAVED = "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.";
+
 describe("no room for a copy", () => {
   it("asks before a link takes the program's place, and changes nothing on a no", async () => {
     const handle = await open();
@@ -507,16 +517,14 @@ describe("no room for a copy", () => {
     leaveRoomFor(20);
     await type(long);
     await type(`${long}, and more`);
-    expect(toast.error.mock.calls).toEqual([
-      [
-        "The browser's storage for this site is full, so the program on screen is not saved. Export it to keep it.",
-      ],
-    ]);
+    expect(noted()).toBe(NOT_SAVED);
     expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await type(`${long}, and more still`);
+    expect(noted()).toBeNull();
     await type("// short");
-    expect(toast.error).toHaveBeenCalledTimes(1);
     await type(long);
-    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(noted()).toBe(NOT_SAVED);
   });
 
   it("says so for a program opened into a full store, and not again when it is typed in", async () => {
@@ -528,12 +536,13 @@ describe("no room for a copy", () => {
     const later = () => act(() => new Promise((resolve) => setTimeout(resolve, 600)));
     await later();
     expect(window.localStorage.getItem(KEY.current)).toBe(MAIN);
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(noted()).toBe(NOT_SAVED);
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     for (const more of ["a", "ab"]) {
       act(() => editorProps.current!.onChange(opened + more, true));
       await later();
     }
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(noted()).toBeNull();
   });
 
   it("asks nothing where the browser stores nothing, and lists the program meanwhile", async () => {
@@ -549,7 +558,7 @@ describe("no room for a copy", () => {
     expect(workspace(handle)).toMatchObject({ main: MAIN, files: HELPER });
     act(() => editorProps.current!.onChange("// typed", true));
     await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(noted()).toBeNull();
   });
 });
 
@@ -721,8 +730,8 @@ describe("checks and a link", () => {
   it("asks before it removes checks the student wrote", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const handle = await open();
-    fireEvent.click(screen.getByRole("tab", { name: "checks" }));
-    fireEvent.click(await screen.findByRole("button", { name: "add check" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Checks" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add check" }));
     act(() => handle.loadProgram({ source: EXAMPLE, label: "shared program" }));
     expect(confirm).toHaveBeenCalledWith(
       "Load shared program? It removes your check. Checks are not saved anywhere, so you cannot get them back. " +

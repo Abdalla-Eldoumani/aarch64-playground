@@ -3,12 +3,7 @@
 import type { ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  isAtLeast,
-  type Breakpoint,
-  type PhoneShape,
-  type ScreenHeight,
-} from "@/lib/hooks/use-breakpoint";
+import type { Breakpoint, PhoneShape, ScreenHeight } from "@/lib/hooks/use-breakpoint";
 import { PhoneLayout, type PhoneLayoutProps } from "@/components/playground/PhoneLayout";
 import {
   DEBUG_SPLIT,
@@ -24,22 +19,35 @@ export interface FullLayoutProps {
   /** Set when the viewport wants the phone arrangement; it wins over the
    *  width breakpoint, since a phone on its side is tablet-wide. */
   phone: PhoneShape;
+  /** The sheet, its tabs and the machine's column (DESK_MIN_WIDTH); a tablet
+   *  under it has two halves. */
+  isDesk: boolean;
+  /** The desk's rows of tools stand beside the column (WIDE_MIN_WIDTH). */
+  isWide?: boolean;
   /** A short or tall window (useScreenHeight): the splits open, and save,
    *  on their own sizes. */
   height?: ScreenHeight;
+  /** The tools: a row of the desk's, over a tablet's halves, and a phone's bar. */
+  tools: ReactNode;
+  /** The run controls: a row of the desk's, under a tablet's halves, and a cell
+   *  of the phone grid. */
+  controls: ReactNode;
+  /** What the run says, over the desk's registers. The controls hold it
+   *  elsewhere. */
+  report: ReactNode;
   editor: ReactNode;
+  /** A pane of a tablet's and a view of a phone's; on the desk it is a tab. */
   disassembly: ReactNode;
   registers: ReactNode;
-  /** The debug column's tab strip; the phone layout reaches the same views
-   *  through `panes`, so both arrive already rendered. */
+  /** The tab strip; the phone layout reaches the same views through `panes`,
+   *  so both arrive already rendered. */
   rightTabs: ReactNode;
-  /** The stack tab is showing the frames, which open the debug column on
-   *  their own split. */
+  /** The stack tab is showing the frames, which open a tablet's debug column
+   *  on their own split. */
   framesOpen?: boolean;
+  /** The terminal is in front, or a program has taken over its screen. */
+  terminal?: "open" | "taken";
   panes: DebugPanes;
-  /** The run controls: a full-width row under the tablet and laptop
-   *  layouts, and a cell of the phone grid. */
-  controls: ReactNode;
   consoleBlocked: boolean;
   consoleUnread?: boolean;
   runStatus: PhoneLayoutProps["runStatus"];
@@ -143,109 +151,130 @@ export function useHostNode(className = FILL): HTMLElement | null {
 }
 
 /**
- * Picks the full playground's arrangement for the screen size. The editor,
- * the disassembly, the registers and the debug column's tabs each render once
- * into a node of their own that each arrangement attaches, so a resize across
- * a breakpoint moves them without a remount: the caret, the undo history, the
- * focused control and a terminal session survive. The phone layout places its
- * own copies of all but the editor, so crossing into it still remounts them.
+ * Picks the full playground's arrangement for the screen size. The tools, the
+ * run controls, the editor, the disassembly, the registers and the tabs each
+ * render once into a node of their own that each arrangement attaches, so a
+ * resize across a breakpoint moves them without a remount: the caret, the undo
+ * history, the focused control and a terminal session survive. The phone layout
+ * places its own copies of all but the editor, so crossing into it still
+ * remounts them.
  */
 export function FullLayout({
   breakpoint,
   phone,
+  isDesk,
+  isWide = true,
   height = "regular",
+  tools,
+  controls,
+  report,
   editor,
   disassembly,
   registers,
   rightTabs,
   framesOpen = false,
+  terminal,
   panes,
-  controls,
   consoleBlocked,
   consoleUnread = false,
   runStatus,
   paneRequest,
   onPaneShown,
 }: FullLayoutProps) {
+  const toolsHost = useHostNode(PASS_THROUGH);
+  const controlsHost = useHostNode(PASS_THROUGH);
   const editorHost = useHostNode();
   const disasmHost = useHostNode(PASS_THROUGH);
   const regsHost = useHostNode(PASS_THROUGH);
   const tabsHost = useHostNode(PASS_THROUGH);
   const place = (host: HTMLElement | null, node: ReactNode, className?: string) =>
     host ? <HostSlot host={host} className={className} /> : node;
+  const placedTools = place(toolsHost, tools, PASS_THROUGH);
+  const placedControls = place(controlsHost, controls, PASS_THROUGH);
   const placed = place(editorHost, editor);
   const placedDisasm = place(disasmHost, disassembly, PASS_THROUGH);
   const placedRegs = place(regsHost, registers, PASS_THROUGH);
   const placedTabs = place(tabsHost, rightTabs, PASS_THROUGH);
-  const showResizable = isAtLeast(breakpoint, "lg");
 
   return (
     <>
       {phone ? (
-        // A labeled section, not a main: the playground component is
-        // composed inside the landing hero, lessons, exercises, and the
-        // reference, all of which already sit inside their page's main. The
-        // /playground route supplies the one main around it.
-        <section aria-label="AArch64 Playground" className="flex-1 min-h-0 flex flex-col">
-          <PhoneLayout
-            shape={phone}
-            editor={placed}
-            disassembly={disassembly}
-            registers={registers}
-            panes={panes}
-            controls={controls}
-            runStatus={runStatus}
-            consoleBlocked={consoleBlocked}
-            consoleUnread={consoleUnread}
-            paneRequest={paneRequest}
-            onPaneShown={onPaneShown}
+        <>
+          {tools}
+          {/* A labeled section, not a main: the playground component is
+              composed inside the landing hero, lessons, exercises, and the
+              reference, all of which already sit inside their page's main. The
+              /playground route supplies the one main around it. */}
+          <section aria-label="AArch64 Playground" className="flex-1 min-h-0 flex flex-col">
+            <PhoneLayout
+              shape={phone}
+              editor={placed}
+              disassembly={disassembly}
+              registers={registers}
+              panes={panes}
+              controls={controls}
+              runStatus={runStatus}
+              consoleBlocked={consoleBlocked}
+              consoleUnread={consoleUnread}
+              paneRequest={paneRequest}
+              onPaneShown={onPaneShown}
+            />
+          </section>
+        </>
+      ) : isDesk ? (
+        <section aria-label="AArch64 Playground" className="flex-1 min-h-0">
+          <ResizableLayout
+            breakpoint={breakpoint}
+            height={height}
+            isWide={isWide}
+            rows={
+              <>
+                {placedTools}
+                {placedControls}
+              </>
+            }
+            program={placed}
+            tabs={placedTabs}
+            report={report}
+            registers={placedRegs}
+            stack={panes.stack}
+            terminal={terminal}
           />
         </section>
       ) : (
-        <>
-          <section aria-label="AArch64 Playground" className="flex-1 min-h-0 flex flex-col">
-            {showResizable ? (
-              <ResizableLayout
-                breakpoint={breakpoint}
+        <div className="flex min-h-0 flex-1 flex-col px-3.5 pb-[var(--safe-bottom)]">
+          {placedTools}
+          <section aria-label="AArch64 Playground" className="sheet flex min-h-0 flex-1 overflow-hidden">
+            <div className="w-1/2 min-h-0 border-r border-line">
+              <PaneSplit
+                orientation="vertical"
+                spec={EDITOR_SPLIT}
+                storageKey={`${breakpoint}-left`}
                 height={height}
-                editor={placed}
-                disassembly={placedDisasm}
-                registers={placedRegs}
-                rightTabs={placedTabs}
-                framesOpen={framesOpen}
+                first={placed}
+                second={placedDisasm}
               />
-            ) : (
-              <div className="flex flex-row h-full">
-                <div className="w-1/2 min-h-0 border-r border-[var(--border)]">
-                  <PaneSplit
-                    orientation="vertical"
-                    spec={EDITOR_SPLIT}
-                    storageKey={`${breakpoint}-left`}
-                    height={height}
-                    first={placed}
-                    second={placedDisasm}
-                  />
-                </div>
-                <div className="w-1/2 min-h-0">
-                  <PaneSplit
-                    orientation="vertical"
-                    spec={framesOpen ? FRAMES_SPLIT : DEBUG_SPLIT}
-                    storageKey={`${breakpoint}-${framesOpen ? "frames" : "right"}`}
-                    height={height}
-                    first={placedRegs}
-                    second={placedTabs}
-                  />
-                </div>
-              </div>
-            )}
+            </div>
+            <div className="w-1/2 min-h-0">
+              <PaneSplit
+                orientation="vertical"
+                spec={framesOpen ? FRAMES_SPLIT : DEBUG_SPLIT}
+                storageKey={`${breakpoint}-${framesOpen ? "frames" : "right"}`}
+                height={height}
+                first={placedRegs}
+                second={placedTabs}
+              />
+            </div>
           </section>
-          {controls}
-        </>
+          {placedControls}
+        </div>
       )}
       {editorHost && createPortal(editor, editorHost)}
       {/* Only where a slot places them: the phone layout mounts its own, and
           a pane kept mounted out of sight would speak unseen. */}
-      {!phone && disasmHost && createPortal(disassembly, disasmHost)}
+      {!phone && toolsHost && createPortal(tools, toolsHost)}
+      {!phone && controlsHost && createPortal(controls, controlsHost)}
+      {!phone && !isDesk && disasmHost && createPortal(disassembly, disasmHost)}
       {!phone && regsHost && createPortal(registers, regsHost)}
       {!phone && tabsHost && createPortal(rightTabs, tabsHost)}
     </>

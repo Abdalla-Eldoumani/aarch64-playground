@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { combineSources, type SourceFile } from "@/lib/playground/file-map";
 
 // Re-exported so the tab strip stays the one import site for the
@@ -17,6 +17,9 @@ export interface MultiFileTabsProps {
   onRemove: (idx: number) => void;
   onRename: (idx: number, name: string) => void;
 }
+
+/** How much of an end the strip fades over where it is cut, as in globals.css. */
+const FADE = 24;
 
 /**
  * Tab strip for the helper files joined onto main.asm before assembling, for
@@ -41,6 +44,30 @@ export function MultiFileTabs({
     }
     removingRef.current = false;
   }, [files, activeIndex]);
+
+  // On a phone the tabs are one strip that scrolls: the open file's stays in
+  // sight, and the strip says at which of its ends there is more.
+  const strip = useRef<HTMLDivElement>(null);
+  const sayCut = () => {
+    const box = strip.current;
+    if (!box) return;
+    const rest = box.scrollWidth - box.clientWidth - box.scrollLeft;
+    box.dataset.cut = `${box.scrollLeft > 1 ? "left" : ""} ${rest > 1 ? "right" : ""}`;
+  };
+  const showOpen = useCallback(() => {
+    const [box, tab] = [strip.current, tabRefs.current[activeIndex]?.closest<HTMLElement>(".listing-file")];
+    if (!box || !tab) return;
+    const [start, end] = [tab.offsetLeft - FADE, tab.offsetLeft + tab.offsetWidth + FADE];
+    box.scrollLeft = Math.min(start, Math.max(box.scrollLeft, end - box.clientWidth));
+    sayCut();
+  }, [activeIndex]);
+  useLayoutEffect(showOpen, [showOpen, files]);
+  useEffect(() => {
+    if (!strip.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(showOpen);
+    observer.observe(strip.current);
+    return () => observer.disconnect();
+  }, [showOpen]);
 
   function promptRename(idx: number, current: string) {
     const next = window.prompt("rename file", current);
@@ -69,12 +96,13 @@ export function MultiFileTabs({
     // file is stated with `aria-current`, which carries the same not-by-
     // color-alone fact without the tab contract.
     <div
+      ref={strip}
+      onScroll={sayCut}
       role="group"
       aria-label="source files"
       data-walkthrough="files"
-      className="flex flex-wrap items-center gap-1 px-3 py-1 border-b border-[var(--border)] bg-[var(--bg-sunken)] text-[12px]"
+      className="listing-tabs"
     >
-      <span className="text-[var(--text-secondary)] mr-1">files:</span>
       <button
         type="button"
         aria-current={activeIndex === -1 ? "true" : undefined}
@@ -84,21 +112,12 @@ export function MultiFileTabs({
         }}
         onClick={() => onSelect(-1)}
         onKeyDown={(e) => onTabKeyDown(e, -1)}
-        className={`touch-target px-2 py-0.5 rounded ${
-          activeIndex === -1
-            ? "bg-[var(--cyan)] text-[var(--on-cyan)]"
-            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        }`}
+        className="listing-file"
       >
         main.asm
       </button>
       {files.map((f, i) => (
-        <span
-          key={`${f.name}-${i}`}
-          className={`inline-flex items-center rounded ${
-            activeIndex === i ? "bg-[var(--cyan)] text-[var(--on-cyan)]" : ""
-          }`}
-        >
+        <span key={`${f.name}-${i}`} className="listing-file">
           <button
             type="button"
             aria-current={activeIndex === i ? "true" : undefined}
@@ -118,7 +137,6 @@ export function MultiFileTabs({
               }
               onTabKeyDown(e, i);
             }}
-            className="touch-target px-2 py-0.5"
           >
             {f.name}
           </button>
@@ -129,9 +147,11 @@ export function MultiFileTabs({
               onRemove(i);
             }}
             aria-label={`remove ${f.name}`}
-            className="touch-target inline-flex items-center justify-center min-w-[24px] min-h-[24px] px-1 text-[var(--text-secondary)] hover:text-[var(--danger)]"
+            className="listing-remove"
           >
-            x
+            <svg viewBox="0 0 10 10" aria-hidden="true" focusable={false}>
+              <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+            </svg>
           </button>
         </span>
       ))}
@@ -142,12 +162,10 @@ export function MultiFileTabs({
             onAdd(pending.trim());
             setPending("");
           } else {
-            // "+" with no name did nothing at all; send the student to the
-            // box the name goes in.
+            // The box the name goes in opens when it has the focus.
             nameInputRef.current?.focus();
           }
         }}
-        className="inline-flex items-center gap-1 ml-1"
       >
         <input
           ref={nameInputRef}
@@ -161,13 +179,9 @@ export function MultiFileTabs({
           autoCorrect="off"
           autoCapitalize="off"
           aria-label="new file name"
-          className="touch-target w-20 [@media(pointer:coarse)]:w-28 bg-[var(--bg-raised)] border border-[var(--border)] rounded px-1 py-0.5 text-[12px] text-[var(--text-primary)]"
+          className="field field-code field-low"
         />
-        <button
-          type="submit"
-          className="touch-target inline-flex items-center justify-center min-w-[24px] min-h-[24px] px-1 text-[var(--text-secondary)] hover:text-[var(--cyan)]"
-          aria-label="add file"
-        >
+        <button type="submit" aria-label="add file" title="add a file">
           +
         </button>
       </form>

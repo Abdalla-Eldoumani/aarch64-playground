@@ -1,5 +1,4 @@
 import type { JSX } from "react";
-import { Kicker } from "@/components/ui/Kicker";
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { DATA_DIRECTIVES, DEBUG_CONTROLS, WATCH_FORMS } from "@/lib/content/directives-reference";
 
@@ -51,7 +50,7 @@ const viewsMarkdown = [
   "| memory | raw bytes, 16 to a row (8 when the panel is too narrow for 16), with their characters; jump to `.text`, `.rodata`, `.data`, `.bss` or the stack, or type an address in hex or decimal |",
   "| stack | the 128 bytes from `sp`, as 16 rows of 8 bytes or 32 rows of 4 (the slot size buttons pick), with the row `fp` points at marked, the rows after it named by their offset from `fp`, and the rest by their offset from `sp` (the names and the `fp` mark show on a screen 640 px or wider) |",
   "| watches | the expressions in the table below, in hex, at every stop |",
-  "| memwatch | a named strip of bytes at an address you choose, kept from run to run |",
+  "| memory watches | a named strip of bytes at an address you choose, kept from run to run |",
   "| saves | the machine's state under a name, to go back to later |",
   "",
   "On a phone, every view but the registers and the console is under more.",
@@ -81,13 +80,13 @@ export function DirectivesAndDebugger({
         <LessonMarkdown markdown={leadMarkdown} />
       </div>
 
-      <Kicker number="01" title="sections and data" className="mt-4" />
+      <h3 className="mt-4 text-said font-semibold">Sections and data</h3>
       <LessonMarkdown markdown={sectionsMarkdown} />
 
-      <Kicker number="02" title="names and constants" className="mt-4" />
+      <h3 className="mt-4 text-said font-semibold">Names and constants</h3>
       <LessonMarkdown markdown={namesMarkdown} />
 
-      <Kicker number="03" title="the debugger" className="mt-4" />
+      <h3 className="mt-4 text-said font-semibold">The debugger</h3>
       <LessonMarkdown markdown={debuggerMarkdown} />
       <LessonMarkdown markdown={viewsMarkdown} />
       <LessonMarkdown markdown={watchMarkdown} />

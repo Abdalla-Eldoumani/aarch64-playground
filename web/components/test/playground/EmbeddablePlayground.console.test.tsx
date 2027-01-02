@@ -65,9 +65,9 @@ describe("embed console rendering", () => {
       <EmbeddablePlayground chrome="embed" startSource="mov x0, #1" />,
     );
     engage(container);
-    expect(screen.getByText(/partial result/).className).not.toContain("--danger");
+    expect(screen.getByText(/partial result/).className).not.toContain("text-pencil");
     const err = screen.getByText(/error: bad input/);
-    expect(err.className).toContain("--danger");
+    expect(err.className).toContain("text-pencil");
   });
 
   it("shows a run fault as an alert in the embed control row", () => {

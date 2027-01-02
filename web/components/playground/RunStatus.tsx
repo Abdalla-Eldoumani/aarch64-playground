@@ -9,7 +9,8 @@ export interface RunStatusProps {
   isHalted: boolean;
   blocked: boolean;
   exitCode: number | null;
-  stepCount: number;
+  /** Null for the moment in which a run has ended and its steps are still counted. */
+  stepCount: number | null;
   /** The machine or the assembler reported an error; a pause is not one. */
   failed: boolean;
   /** A long run stopped at its 1,000,000-step budget and can go on. */
@@ -30,11 +31,12 @@ function statusText(p: RunStatusProps): string {
   if (p.failed) return "stopped on an error";
   if (p.blocked) return "waiting for input";
   if (p.isRunning) return "running";
-  const steps = formatSteps(p.stepCount);
-  if (p.paused) return `paused · ${steps}`;
-  if (p.isHalted) return p.exitCode == null ? `finished · ${steps}` : `finished · exit ${p.exitCode} · ${steps}`;
+  const steps = p.stepCount === null ? "" : formatSteps(p.stepCount);
+  const said = (...words: string[]) => [...words, steps].filter(Boolean).join(" · ");
+  if (p.paused) return said("paused");
+  if (p.isHalted) return p.exitCode == null ? said("finished") : said("finished", `exit ${p.exitCode}`);
   if (!p.programLoaded) return "not assembled";
-  return p.stepCount > 0 ? steps : "ready to step";
+  return p.stepCount === 0 ? "ready to step" : steps;
 }
 
 /**
@@ -66,7 +68,7 @@ export function RunStatus(props: RunStatusProps) {
           type="button"
           onClick={onOpenRegisters}
           aria-label={props.isRunning ? "open the registers" : `last step wrote ${spoken}. open the registers`}
-          className="flex h-11 min-w-[44px] flex-1 items-center gap-1.5 overflow-hidden rounded-[var(--radius-control)] px-2 text-left focus:outline-none focus-visible:[box-shadow:var(--ring)]"
+          className="flex h-11 min-w-[44px] flex-1 items-center gap-1.5 overflow-hidden rounded-[var(--radius-control)] px-2 text-left"
         >
           {props.isRunning || writes.length === 0 ? (
             // A run streams snapshots; chips that change many times a second

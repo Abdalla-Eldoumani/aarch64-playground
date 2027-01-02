@@ -71,8 +71,21 @@ const ROUTES = [
     // programs write: what a snapshot carries of them, how they go back on the
     // machine, and which had no room there: 219,093 -> 219,781 B locally. Raised
     // 73 B (2026-12-27) for the lines of a terminal program, which the hub
-    // counts in the editor's files: 219,795 -> 219,868 B locally.
-    limit: 219_888,
+    // counts in the editor's files: 219,795 -> 219,868 B locally. Raised
+    // 1,100 B (2026-12-31) for the hub's two functions that record a run and go
+    // to a step of it, and the line of what a student does meanwhile:
+    // 219.84 -> 220.94 kB locally. Raised 5,312 B (2026-12-31) for the sheet: the
+    // page's own run, the build that follows the typing, the timeline and the
+    // drawing beside the code, less the demo's walk: 220,065 -> 226,301 B locally.
+    // Raised 2,235 B (2027-01-01) for the line of presses that the newest one
+    // wins, and what is pressed and typed before the editor is there: 226.30 -> 228.53 kB locally.
+    // Raised 60 B (2027-01-01) for the width of the values at the rows' ends: 228.61 kB locally.
+    // Raised 425 B more (2027-01-01) for the signs on the run buttons, and the run's
+    // report in a file of its own.
+    // Raised 410 B (2027-01-02) for the rows of a sheet with lines folded away:
+    // 229,052 -> 229,456 B locally. Raised 80 B more (2027-01-02) for the rows of a
+    // box between two lines, and a marker that jumps with its line: 229,535 B locally.
+    limit: 229_565,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -104,7 +117,13 @@ const ROUTES = [
     // 234,191 -> 234,622 B locally. Raised 699 B (2026-12-27) for the same files
     // programs write as above: 234,652 -> 235,351 B locally. Raised 70 B
     // (2026-12-27) for the same lines as above: 235,375 -> 235,445 B locally.
-    limit: 235_472,
+    // Raised 1,110 B (2026-12-31) for the same two functions and their line as
+    // above: 235.41 -> 236.52 kB locally. Raised 4,733 B (2026-12-31) for the same
+    // sheet as above: 235,356 -> 241,317 B locally. Raised 2,240 B (2027-01-01)
+    // for the same two as above: 241.32 -> 243.55 kB locally.
+    // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally.
+    // Raised 410 B (2027-01-02) for the same rows: 243,388 -> 243,792 B locally.
+    limit: 244_080,
   },
 ];
 

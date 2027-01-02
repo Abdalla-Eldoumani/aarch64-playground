@@ -1,63 +1,141 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { THEMES } from "@/lib/theme/themes";
-import { THEME_TOKENS, type ThemeTokens } from "@/lib/theme/tokens";
+import { THEME_TOKENS, themeCssBlocks, type Token } from "@/lib/theme/tokens";
 import { contrast, over } from "@/lib/test/content/helpers/contrast";
 
 /**
  * WCAG 2.2 AA in every theme, measured on the token values the page paints:
- * every text token on every surface and fill it can sit on at 4.5:1 (7:1 in
- * high contrast), disabled text at 3:1, and the marks a reader must find
- * (field edges, focus, the pc and breakpoint marks) at 3:1. Checking text
- * only against the page background is how high contrast once shipped a
- * 2.8:1 highlight.
+ * every ink on everything it is written on at 4.5:1 (7:1 in high contrast),
+ * and the marks a reader must find (field edges, focus, what the run wrote,
+ * an error's stroke) at 3:1. Checking text only against the page background
+ * is how high contrast once shipped a 2.8:1 highlight.
  */
 
-// Every token that is drawn as text somewhere. Placeholders count: the last
-// test below holds them to tokens in this list.
-const TEXT = [
-  "text-primary",
-  "text-secondary",
-  "text-tertiary",
-  "amber",
-  "cyan",
-  "success",
-  "warning",
-  "danger",
-  "changed",
-  "syntax-keyword",
-  "syntax-register",
-  "syntax-number",
-  "syntax-string",
-  "syntax-comment",
-  "syntax-label",
-] as const satisfies readonly (keyof ThemeTokens)[];
+// Every colour that is drawn as text. The marker is not one: it is a fill.
+const CHOSEN = ["ink", "soft", "print", "pen", "pencil"] as const satisfies readonly Token[];
+// With the one mixed for a program's numbers.
+const TEXT = [...CHOSEN, "code-number"] as const satisfies readonly Token[];
+// The site's own words, the two inks that are also written straight on the desk.
+const ON_DESK = ["ink", "soft"] as const;
 
-const SURFACES = ["bg-base", "bg-sunken", "bg-raised", "bg-panel", "bg-elevated"] as const;
+type Colours = Record<Token, string>;
+type Pair = [name: string, ink: string, under: string];
 
-// The translucent fills, painted on the two surfaces rows and code lines sit
-// on. 15% is the strongest tint any component draws under text: the current
-// line (amber), the breakpoint and error line (danger), a selected row
-// (cyan), and the feedback bands (success, warning).
-function surfaces(t: ThemeTokens): [string, string][] {
-  const out: [string, string][] = SURFACES.map((s) => [s, t[s]]);
-  for (const under of ["bg-base", "bg-sunken"] as const) {
-    for (const role of ["amber", "cyan", "success", "warning", "danger"] as const) {
-      out.push([`${role} 15% on ${under}`, over(t[role], t[under], 0.15)]);
-    }
-  }
-  return out;
+const on = (t: Colours, ink: Token, under: Token): Pair => [`${ink} on ${under}`, t[ink], t[under]];
+
+const components = path.join(process.cwd(), "components");
+const SOURCES = readdirSync(components, { recursive: true, encoding: "utf8" })
+  .filter((file) => /\.tsx?$/.test(file) && !/(^|[\\/])test[\\/]/.test(file))
+  .map((file) => [path.basename(file), readFileSync(path.join(components, file), "utf8")]);
+// Code always lies on paper, and its ruling and its selection show through a
+// tint. Any other pane may stand on the desk too.
+const CODE_VIEWS = ["Editor.tsx", "TouchEditor.tsx", "StaticCodeView.tsx"];
+// What a name of the look before this one stands for now.
+const OLD_NAMES = themeCssBlocks()[":root, [data-theme]"];
+const meaning = (name: string) => (/var\(--([\w-]+)\)/.exec(OLD_NAMES[`--${name}`] ?? "")?.[1] ?? name) as Token;
+
+/**
+ * The tints the components lay under text, read from them: the line that runs,
+ * an error's line, a chosen row, an answer's band. One that brings its own
+ * paper is the same everywhere; a see-through one is held on the desk as well.
+ * Over 25% it is a mark and has no words on it.
+ */
+const TINTS = [
+  ...new Set(
+    SOURCES.flatMap(([file, source]) =>
+      [
+        ...source.matchAll(
+          /(?:bg-\[|background(?:Color)?:\s*["'`]?)color-mix\(in[ _]srgb,[ _]?var\(--([\w-]+)\)[ _](\d+)%,[ _]?(?:transparent|var\(--([\w-]+)\))\)/g,
+        ),
+      ].map(([, tint, share, under]) => `${meaning(tint)} ${share} ${under ? meaning(under) : CODE_VIEWS.includes(file) ? "paper" : ""}`),
+    ),
+  ),
+]
+  .map((words) => words.split(" "))
+  .filter(([, share]) => Number(share) <= 25);
+
+function onTints(t: Colours): Pair[] {
+  return TINTS.flatMap(([tint, share, own]) =>
+    (own ? [own] : ["paper", "desk"]).flatMap((under) =>
+      // On the desk stand the site's own two inks, and the tint's own colour.
+      (under === "desk" ? [...new Set([...ON_DESK, tint])] : TEXT).map((ink): Pair => [
+        `${ink} on ${tint} ${share}% over ${under}`,
+        t[ink as Token],
+        over(t[tint as Token], t[under as Token], Number(share) / 100),
+      ]),
+    ),
+  );
 }
 
-function shortfalls(pairs: [string, string, string][], bar: number): string[] {
+const stylesheet = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
+
+/**
+ * The inks written on the desk while the pointer is on them, read from the
+ * components: what is inside a quiet button or a link of the site's bar, and
+ * what each of those turns to there.
+ */
+const ON_DESK_HOVER = (() => {
+  const grounds = /(?<![\w-])(?:btn-quiet|hover:bg-desk-hover)(?![\w-])|variant="ghost"/;
+  const inks = new Set<Token>(["ink"]);
+  // A key's name is soft at rest.
+  if (!/\.btn-quiet:hover \.keys::after/.test(stylesheet)) inks.add("soft");
+  const gather = (node: ts.Node): void => {
+    // Names written with `${}` too: what is put in there is a string of its own, read below.
+    const text = ts.isTemplateExpression(node)
+      ? [node.head, ...node.templateSpans.map((span) => span.literal)].map((part) => part.text).join(" ")
+      : ts.isStringLiteralLike(node)
+        ? node.text
+        : null;
+    if (text !== null) {
+      const named = (prefix: string) => [...text.matchAll(new RegExp(`(?<![\\w:-])${prefix}text-(${TEXT.join("|")})(?![\\w-])`, "g"))].map(([, ink]) => ink as Token);
+      const turned = named("(?:group-)?hover:");
+      for (const ink of turned.length > 0 ? turned : named("")) inks.add(ink);
+    }
+    ts.forEachChild(node, gather);
+  };
+  const visit = (node: ts.Node): void => {
+    const opens = ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : null;
+    if (opens && grounds.test(opens.getText())) gather(node);
+    else ts.forEachChild(node, visit);
+  };
+  for (const [file, source] of SOURCES) visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+  return [...inks];
+})();
+
+function shortfalls(pairs: Pair[], bar: number): string[] {
   return pairs
     .map(([name, fg, bg]) => [name, contrast(fg, bg)] as const)
     .filter(([, ratio]) => ratio < bar)
     .map(([name, ratio]) => `${name}: ${ratio.toFixed(2)}`);
 }
 
-const converter = readFileSync(path.join(process.cwd(), "components/panels/BaseConverter.tsx"), "utf8");
+/** The pairs the ten papers were chosen by, before any mixed colour. */
+function chosenPairs(t: Colours): Pair[] {
+  return [
+    ...CHOSEN.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar")]),
+    ...ON_DESK.map((ink) => on(t, ink, "desk")),
+    on(t, "hi-ink", "hi"),
+    on(t, "btn-ink", "btn"),
+  ];
+}
+const lowest = (t: Colours) => Math.min(...chosenPairs(t).map(([, fg, bg]) => contrast(fg, bg)));
+
+const converter = readFileSync(path.join(components, "panels/BaseConverter.tsx"), "utf8");
+
+it("finds the tints the components lay under text", () => {
+  expect(TINTS.length).toBeGreaterThan(8);
+  expect(TINTS.map(([tint]) => tint)).toEqual(expect.arrayContaining(["pen", "pencil"]));
+});
+
+describe("the ten papers", () => {
+  it("read as well as when they were chosen: 5.11:1 at the lowest, 13.06:1 in high contrast", () => {
+    expect(Math.min(...THEMES.map(({ id }) => lowest(THEME_TOKENS[id])))).toBeCloseTo(5.11, 2);
+    expect(lowest(THEME_TOKENS["high-contrast"])).toBeCloseTo(13.06, 2);
+  });
+});
 
 for (const { id } of THEMES) {
   const t = THEME_TOKENS[id];
@@ -65,67 +143,68 @@ for (const { id } of THEMES) {
 
   describe(`${id} theme contrast`, () => {
     it(`every text token reads on every surface and fill at ${textBar}:1`, () => {
-      const pairs: [string, string, string][] = [];
-      for (const ink of TEXT) {
-        for (const [name, surface] of surfaces(t)) pairs.push([`${ink} on ${name}`, t[ink], surface]);
-      }
+      const pairs = [
+        ...chosenPairs(t),
+        // A row under the pointer and the tint behind a note.
+        ...TEXT.flatMap((ink) => [on(t, ink, "paper"), on(t, ink, "bar"), on(t, ink, "hover")]),
+        ...onTints(t),
+        // The site's bar and the tools on the desk, under the pointer.
+        ...ON_DESK_HOVER.map((ink) => on(t, ink, "desk-hover")),
+      ];
       expect(shortfalls(pairs, textBar)).toEqual([]);
     });
 
     it(`selected text reads on the selection at ${textBar}:1`, () => {
-      // The page's own text inks, which ::selection keeps under its wash.
-      const pairs: [string, string, string][] = [];
-      for (const ink of ["text-primary", "text-secondary", "text-tertiary"] as const) {
-        for (const under of ["bg-base", "bg-sunken"] as const) {
-          pairs.push([`${ink} on selection over ${under}`, t[ink], over(t.selection, t[under])]);
+      // globals.css paints everything selected in ink, whatever it was written in.
+      const pairs = (["paper", "bar", "desk", "hover"] as const).map(
+        (under): Pair => [`ink on the selection over ${under}`, t.ink, over(t.sel, t[under])],
+      );
+      // The line that runs next, written in one ink on the marker.
+      pairs.push(["hi-ink on the selection over hi", t["hi-ink"], over(t.sel, t.hi)]);
+      // Selected code keeps its inks, which both editors write over the selection.
+      // A browser that paints a field's selection over what lies on it washes both.
+      for (const ink of ["ink", "soft", "print", "code-number"] as const) {
+        for (const under of ["paper", "bar"] as const) {
+          pairs.push([`${ink} on the selection over ${under}`, t[ink], over(t.sel, t[under])]);
+          pairs.push([`${ink} under the selection over ${under}`, over(t.sel, t[ink]), over(t.sel, t[under])]);
         }
       }
       expect(shortfalls(pairs, textBar)).toEqual([]);
     });
 
     it(`the filled controls keep their labels at ${textBar}:1`, () => {
-      const pairs: [string, string, string][] = [
-        // MemoryPanel's changed byte, and the panels' filled buttons.
-        ["text-primary on amber-dim", t["text-primary"], t["amber-dim"]],
-        ["text-primary on cyan-dim", t["text-primary"], t["cyan-dim"]],
-        // The primary action, at rest and hovered (Button.tsx mixes 12% of
-        // the primary text into the fill).
-        ["on-cyan on cyan", t["on-cyan"], t.cyan],
-        ["on-cyan on hovered cyan", t["on-cyan"], over(t["text-primary"], t.cyan, 0.12)],
-        // The embed's run button labels its cyan fill with the page colour.
-        ["bg-base on cyan", t["bg-base"], t.cyan],
-        ["text-primary on hovered secondary", t["text-primary"], over(t["text-primary"], t["bg-elevated"], 0.08)],
-        // A disabled ui/Button: the tertiary ink on the sunken fill.
-        ["text-tertiary on bg-sunken", t["text-tertiary"], t["bg-sunken"]],
+      const pairs = [
+        // The one main button and a pressed switch, at rest and under the pointer.
+        on(t, "hi-ink", "hi"),
+        on(t, "hi-ink", "hi-hover"),
+        on(t, "btn-ink", "btn"),
+        on(t, "btn-ink", "btn-hover"),
+        // The embed's run button labels its fill with the paper's colour.
+        on(t, "paper", "btn"),
       ];
       expect(shortfalls(pairs, textBar)).toEqual([]);
     });
 
     it("disabled text reads on every surface", () => {
-      // Stricter than WCAG, which exempts disabled controls: a reader still
-      // needs to know what the control would do. High contrast holds all
-      // text, disabled included, to 7:1.
-      const bar = id === "high-contrast" ? 7 : 3;
-      const pairs = SURFACES.map((s): [string, string, string] => [
-        `text-disabled on ${s}`,
-        t["text-disabled"],
-        t[s],
-      ]);
-      expect(shortfalls(pairs, bar)).toEqual([]);
+      // WCAG exempts a disabled control, but a reader still needs to know what
+      // it would do: it is written in the soft ink and held to what all text is.
+      const pairs = (["paper", "bar", "desk", "hover"] as const).map((under) => on(t, "soft", under));
+      expect(shortfalls(pairs, textBar)).toEqual([]);
     });
 
     it("field edges, focus and the machine's marks stand out at 3:1", () => {
-      const marks = ["border-control", "focus", "amber", "cyan", "danger", "changed", "success"] as const;
-      const pairs: [string, string, string][] = [];
-      for (const mark of marks) {
-        for (const s of SURFACES) pairs.push([`${mark} on ${s}`, t[mark], t[s]]);
-      }
-      // A breakpoint dot on the current line.
-      pairs.push(["danger on the current line", t.danger, over(t.amber, t["bg-base"], 0.15)]);
-      // BaseConverter's off bit cell is bg-raised; its hover border is read
-      // from the component.
-      const hover = /hover:border-\[var\(--([\w-]+)\)\]/.exec(converter)?.[1] ?? "missing";
-      pairs.push([`converter hover --${hover}`, t[hover as keyof ThemeTokens], t["bg-raised"]]);
+      const pairs = (["soft", "pen", "pencil"] as const).flatMap((mark) =>
+        (["paper", "bar", "desk", "hover", "desk-hover"] as const).map((under) => on(t, mark, under)),
+      );
+      // A breakpoint dot on the line that runs next.
+      pairs.push(["pencil on the current line", t.pencil, over(t.pen, t.paper, 0.15)]);
+      // The hover edge of BaseConverter's bit cells is read from the component.
+      const edge = /hover:border-(?:\[var\(--([\w-]+)\)\]|([\w-]+))/.exec(converter);
+      const name = meaning(edge?.[1] ?? edge?.[2] ?? "missing");
+      pairs.push([`converter hover ${name}`, t[name as Token], t.paper]);
+      // A field's edge is what says it can be typed in.
+      const field = /\.field \{[^}]*border: [\d.]+px solid var\(--([\w-]+)\)/.exec(stylesheet)?.[1] ?? "missing";
+      pairs.push([`a field's edge, ${field}`, t[field as Token], t.paper], [`a field's edge, ${field}`, t[field as Token], t.desk]);
       expect(shortfalls(pairs, 3)).toEqual([]);
     });
   });
@@ -135,25 +214,15 @@ describe("placeholder text", () => {
   // Tailwind's preflight paints every placeholder a fixed grey that no theme
   // is measured against, so globals.css must override it with a token.
   it("takes a measured text token, by default and where a field sets its own", () => {
-    const css = readFileSync(path.join(process.cwd(), "app/globals.css"), "utf8");
     const rule =
-      /@layer base\s*\{\s*input::placeholder,\s*textarea::placeholder\s*\{\s*color:\s*var\(--([a-z-]+)\);/.exec(css);
-    expect(rule?.[1]).toBe("text-tertiary");
-    expect(css.indexOf(rule?.[0] ?? "")).toBeGreaterThan(css.indexOf("@tailwind base"));
+      /@layer base\s*\{\s*input::placeholder,\s*textarea::placeholder\s*\{\s*color:\s*var\(--([a-z-]+)\);/.exec(stylesheet);
+    expect(rule?.[1]).toBe("soft");
+    expect(stylesheet.indexOf(rule?.[0] ?? "")).toBeGreaterThan(stylesheet.indexOf("@tailwind base"));
 
-    const components = path.join(process.cwd(), "components");
-    const own = readdirSync(components, { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".tsx"))
-      .flatMap((f) => [
-        ...readFileSync(path.join(components, f), "utf8").matchAll(
-          /(disabled:)?placeholder:text-\[var\(--([a-z-]+)\)\]/g,
-        ),
-      ])
-      .map((m) => ({ disabled: m[1] !== undefined, ink: m[2] }));
-    expect(own.length).toBeGreaterThan(0);
-    // A disabled field's placeholder takes the disabled ink, held to 3:1 above.
-    const measured = ({ disabled, ink }: { disabled: boolean; ink: string }) =>
-      disabled ? ink === "text-disabled" : (TEXT as readonly string[]).includes(ink);
-    expect(own.filter((p) => !measured(p))).toEqual([]);
+    // `placeholder:text-soft`, or an old name that stands for a measured ink.
+    const own = SOURCES
+      .flatMap(([, source]) => [...source.matchAll(/placeholder:text-(?:\[var\(--([a-z-]+)\)\]|([a-z-]+))/g)])
+      .map(([, old, name]) => name ?? meaning(old));
+    expect(own.filter((ink) => !(TEXT as readonly string[]).includes(ink))).toEqual([]);
   });
 });

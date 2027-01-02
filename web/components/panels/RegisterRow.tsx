@@ -44,12 +44,10 @@ export function RegisterRow({
 }: RegisterRowProps) {
   return (
     <div
-      // The 2px amber edge bar marks a write and the flash settles into it;
-      // the --changed ink on the value keeps the write readable after the
-      // motion ends, or with reduced motion on.
+      // The edge bar and the --changed ink on the value mark a write.
       className={`flex flex-wrap items-center gap-x-[0.5ch] rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono leading-[1.25] ${
         changed
-          ? "anim-reg-flash [box-shadow:inset_2px_0_0_0_var(--amber)]"
+          ? "[box-shadow:inset_2px_0_0_0_var(--amber)]"
           : ""
       }`}
     >

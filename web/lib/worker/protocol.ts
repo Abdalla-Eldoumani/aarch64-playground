@@ -6,6 +6,7 @@
 
 import type { WrittenFile } from "@/lib/emulator/file-data";
 import type { Mistake } from "@/lib/emulator/mistake";
+import type { Missed, SeekResult } from "@/lib/emulator/run-recorder";
 
 export type RequestKind =
   | "init"
@@ -13,6 +14,8 @@ export type RequestKind =
   | "step"
   | "stepBack"
   | "runUntilBreak"
+  | "record"
+  | "seek"
   | "pause"
   | "reset"
   | "pushStdin"
@@ -58,6 +61,8 @@ export type Request =
   | BaseRequest<"step">
   | BaseRequest<"stepBack">
   | (BaseRequest<"runUntilBreak"> & { maxSteps: number; until?: RunGoal })
+  | (BaseRequest<"record"> & { around?: number })
+  | (BaseRequest<"seek"> & { step: number })
   | BaseRequest<"pause">
   | BaseRequest<"reset">
   | (BaseRequest<"pushStdin"> & { text: string; interactive?: boolean })
@@ -147,6 +152,8 @@ export interface StepResultPayload {
   error_line?: number | null;
   outcome: string;
   exitCode: number | null;
+  /** The machine stood at a read without input, and this step did nothing. */
+  stood?: true;
 }
 
 export interface RunResultPayload {
@@ -183,6 +190,12 @@ export interface RunResultPayload {
    *  its own caller. */
   bad_return?: boolean;
 }
+
+/** What a seek answers. A miss has the machine as it stands, except where a later
+ *  act has it, whose own answer shows it. */
+export type SeekPayload =
+  | { seekResult: SeekResult; snapshot: StateSnapshot }
+  | { seekResult: Missed; snapshot?: StateSnapshot };
 
 /**
  * What step over, step out, run to cursor and gdb's n and s run until,
@@ -250,6 +263,8 @@ export interface StateSnapshot {
   stdoutSeen?: number;
   /** The same counter for stderr (see `stdoutSeen`). */
   stderrSeen?: number;
+  /** After a seek back: how much of the run's input the program will get again. */
+  toCome?: number;
   vfsFiles: string[];
   /**
    * The files the program wrote since the previous snapshot, as they are now.
@@ -292,7 +307,7 @@ export interface StateSnapshot {
   callCard?: number[];
   /**
    * `(addr, len)` pairs of memory ranges written since the previous
-   * snapshot. Drives memory-cell diff highlighting in the replay scrubber.
+   * snapshot. Drives memory-cell diff highlighting.
    * Flat array of `[addr, len, addr, len, ...]`.
    */
   dirtyAddrs: number[];

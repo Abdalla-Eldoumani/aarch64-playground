@@ -151,7 +151,7 @@ const STEPS: PrologueState[] = [
 /** Amber tint: the machine changed this register on the current step. */
 const CHANGED_STYLE = {
   borderColor: "var(--amber)",
-  backgroundColor: "color-mix(in srgb, var(--amber) 12%, transparent)",
+  backgroundColor: "color-mix(in srgb, var(--amber) 12%, var(--bg-base))",
 } as const;
 
 /** Non-breaking spaces inside each [fp, 16]: a phone broke it after the comma. */
@@ -249,7 +249,7 @@ const PROLOGUE_STEPS: WalkStep[] = STEPS.map((state) => ({
 export function FrameWalk({
   className = "",
   label = "frame walk",
-  heading = "walk the frame",
+  heading = "Walk the frame",
   program = WALK_PROGRAM,
   steps = PROLOGUE_STEPS,
 }: {
@@ -292,7 +292,7 @@ export function FrameWalk({
       className={`flex flex-col gap-4 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] p-4 ${className}`}
     >
       <header className="flex flex-col gap-1">
-        <p className="[font:var(--type-label)] uppercase tracking-wide text-[var(--text-tertiary)]">
+        <p className="text-label font-semibold text-soft">
           {heading}
         </p>
         <p className="font-mono text-[15px] text-[var(--text-primary)]">

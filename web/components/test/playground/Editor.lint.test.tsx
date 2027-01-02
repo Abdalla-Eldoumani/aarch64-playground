@@ -5,7 +5,7 @@
 // load (the first lint of the default program often lands while Monaco is
 // still loading, and those warnings must still reach the model once the
 // editor mounts, not wait for the next edit), the site theme it follows,
-// when it wraps long lines, how its hover cards and colour swatches draw,
+// that a line keeps to one row, how its hover cards and colour swatches draw,
 // and when the hover card fetches its C line.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useRef, useState } from "react";
@@ -43,6 +43,22 @@ const fake = vi.hoisted(() => {
     pushUndoStop: () => void state.log.push("undo stop"),
     getDomNode: () => null,
     onDidChangeCursorPosition: vi.fn(),
+    onDidFocusEditorText: vi.fn(),
+    onDidBlurEditorText: vi.fn(),
+    onDidScrollChange: vi.fn(),
+    onDidLayoutChange: vi.fn(),
+    onDidChangeHiddenAreas: vi.fn(),
+    onDidChangeViewZones: vi.fn(),
+    onDidChangeModel: vi.fn(),
+    getContribution: vi.fn((): unknown => null),
+    updateOptions: vi.fn(),
+    getLayoutInfo: () => ({ height: 400, contentWidth: 300 }),
+    getScrollHeight: () => 60,
+    getScrollLeft: () => 0,
+    getScrollWidth: () => 300,
+    hasTextFocus: () => false,
+    getTopForLineNumber: (line: number) => (line - 1) * 20,
+    getOption: () => ({ maxDigitWidth: 8 }),
     addCommand: vi.fn(),
     getPosition: () => ({ lineNumber: 2, column: 5 }),
     createContextKey: () => ({ set: vi.fn() }),
@@ -71,7 +87,9 @@ const fake = vi.hoisted(() => {
       defineTheme: (name: string) => void state.definedThemes.push(name),
       setTheme: vi.fn(),
       setModelMarkers: vi.fn(),
-      MouseTargetType: { GUTTER_GLYPH_MARGIN: 2 },
+      MouseTargetType: { GUTTER_GLYPH_MARGIN: 2, GUTTER_LINE_NUMBERS: 3 },
+      EditorOption: { fontInfo: 1 },
+      getModels: () => [],
     },
     MarkerSeverity: { Warning: 4 },
     KeyCode: { Escape: 9, Enter: 3, KeyF: 36, F8: 66, F9: 67 },
@@ -194,6 +212,22 @@ describe("Editor typing", () => {
     expect(fake.state.log).toEqual(["typed main: r", "typed main: ret", "undo stop", "set // an example"]);
   });
 
+  it("tells where the caret is with a key's text, and not again in the caret's own event", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    const onCursorChange = vi.fn();
+    fake.editor.onDidChangeCursorPosition.mockClear();
+    render(<Editor {...base} onCursorChange={onCursorChange} />);
+    await waitFor(() => expect(fake.editor.onDidChangeCursorPosition).toHaveBeenCalled());
+    const [moved] = fake.editor.onDidChangeCursorPosition.mock.calls[0] as [(event: { source: string; position: { lineNumber: number; column: number } }) => void];
+    const move = (column: number) => moved({ source: "mouse", position: { lineNumber: 2, column } });
+    act(() => fake.type!("main: ret"));
+    move(5);
+    expect(onCursorChange.mock.calls).toEqual([[{ line: 2, column: 5 }]]);
+    move(9);
+    move(5);
+    expect(onCursorChange.mock.calls.slice(1)).toEqual([[{ line: 2, column: 9 }], [{ line: 2, column: 5 }]]);
+  });
+
   it("calls a key's change typed, and not a value set whole or a file dropped on it", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
     const onChange = vi.fn();
@@ -299,18 +333,16 @@ describe("Editor lint markers", () => {
   });
 });
 
-describe("Editor line wrap", () => {
+describe("Editor lines", () => {
   afterEach(() => {
     cleanup();
   });
 
-  // A frame in a reading column cuts a trailing comment off at its edge, so
-  // the embed asks for wrapping; the full playground keeps one line per row.
-  it("wraps long lines only when the host asks", async () => {
+  // The drawing beside the code has one row a line, in a frame as in the
+  // playground, so a long line runs on under it and the code scrolls sideways.
+  it("keeps each line on one row", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
-    const { rerender } = render(<Editor {...base} wrapLines />);
-    await waitFor(() => expect(fake.options?.wordWrap).toBe("on"));
-    rerender(<Editor {...base} />);
+    render(<Editor {...base} />);
     await waitFor(() => expect(fake.options?.wordWrap).toBe("off"));
   });
 });
@@ -524,6 +556,20 @@ describe("Editor breakpoint keys", () => {
     });
     expect(first).not.toHaveBeenCalled();
     expect(second.mock.calls).toEqual([[2], [3]]);
+  });
+
+  // Folding stands on parts of Monaco that are not in its types. Where an upgrade
+  // takes one away, the rows would no longer be those the run is drawn beside.
+  it.each([
+    ["has no folding", null],
+    ["folds in another way", { foldingDecorationProvider: {}, getFoldingModel: async () => null }],
+  ])("folds nothing, and works on, with a Monaco that %s", async (_, folding) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    fake.editor.getContribution.mockReturnValue(folding);
+    fake.editor.updateOptions.mockClear();
+    render(<Editor {...base} />);
+    await waitFor(() => expect(fake.editor.updateOptions).toHaveBeenCalledWith({ folding: false }));
+    expect(fake.editor.onMouseDown).toHaveBeenCalled();
   });
 
   // The pinned scope header covered a line and named a string's label as the

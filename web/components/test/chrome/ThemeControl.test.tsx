@@ -1,6 +1,6 @@
-// Pins the theme chooser: one radiogroup of ten swatches (keys, names, the
+// Pins the theme chooser: one radiogroup of ten small sheets (keys, names, the
 // server markup and hydration), and the site bar's button that opens it
-// sideways and closes on Escape, a press outside, or tabbing away.
+// over the page and closes on Escape, a press outside, or tabbing away.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { hydrateRoot } from "react-dom/client";
@@ -42,8 +42,8 @@ describe("ThemeControl in the phone menus", () => {
     const html = renderToStaticMarkup(<ThemeControl size="comfortable" />);
     expect(html).not.toContain('aria-checked="true"');
     expect(html.match(/aria-checked="false"/g)).toHaveLength(10);
-    // The sliding frame says which one is current, so it waits for hydration.
-    expect(html).not.toContain("theme-marker");
+    // The frame says which one is current, so it waits for hydration.
+    expect(html).not.toContain("border-ink");
   });
 
   it("hydrates that HTML with nothing logged, then checks the resolved theme", async () => {
@@ -65,16 +65,26 @@ describe("ThemeControl in the phone menus", () => {
     container.remove();
   });
 
-  it("applies a clicked swatch and slides the frame to it, across its two rows of five", () => {
-    const { container } = render(<ThemeControl size="comfortable" />);
-    const frame = () => (container.querySelector(".theme-marker") as HTMLElement).style.transform;
-    expect((container.querySelector('[role="radiogroup"]') as HTMLElement).style.gridTemplateColumns).toBe("repeat(5, auto)");
+  it("applies a clicked sheet and frames it, in two rows of five", () => {
+    render(<ThemeControl size="comfortable" />);
+    const framed = () => screen.getAllByRole("radio").filter((r) => r.className.includes("border-ink")).map((r) => r.getAttribute("aria-label"));
+    expect(screen.getByRole("radiogroup", { name: "theme" }).className).toContain("grid-cols-5");
+    expect(framed()).toEqual(["dark"]);
     fireEvent.click(screen.getByRole("radio", { name: "light" }));
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
     expect(checkedName()).toBe("light");
-    expect(frame()).toBe("translate(100%, 0%)");
-    fireEvent.click(screen.getByRole("radio", { name: "dusk" }));
-    expect(frame()).toBe("translate(100%, 100%)");
+    expect(framed()).toEqual(["light"]);
+  });
+
+  it("frames the chosen sheet with an edge, so its outline is left to keyboard focus", () => {
+    render(<ThemeControl size="comfortable" />);
+    for (const radio of screen.getAllByRole("radio")) expect(radio.className).not.toContain("outline");
+  });
+
+  it("draws each choice as a sheet in its own theme", () => {
+    render(<ThemeControl size="comfortable" />);
+    const sheets = screen.getAllByRole("radio").map((r) => r.querySelector(".sheet-sample")?.getAttribute("data-theme"));
+    expect(sheets).toEqual(NAMES.map((name) => name.replace(" ", "-")));
   });
 
   it("moves and chooses with the arrows, wrapping, and jumps with Home and End", () => {
@@ -138,8 +148,7 @@ describe("ThemeControl in the site bar", () => {
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(strip.hasAttribute("inert")).toBe(false);
-    // Ten fit in one row beside the button at every width the bar shows it.
-    expect(strip.style.gridTemplateColumns).toBe("repeat(10, auto)");
+    expect(strip.className).toContain("grid-cols-[repeat(5,auto)]");
     expect(document.activeElement?.getAttribute("aria-label")).toBe("dark");
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");

@@ -278,8 +278,8 @@ in the root `package.json` is a pre-release, such as `2.11.0-rc.1`.
 
 ### What the comparisons found
 
-The site's programs were read on the server on 2026-12-27. The other counts are
-from the same day, against answers recorded earlier:
+The site's programs were read on the server on 2026-12-31. The other counts are
+from 2026-12-27, against answers recorded earlier:
 
 - **The site's programs.** The sweep covers 714: 30 examples, 78 lesson
   programs, 71 exercise programs (68 starters and the programs of 3 frame
@@ -402,9 +402,9 @@ example change skips lint and typecheck, and a change under `emulator/tests/`
 runs only the Rust jobs, except the error-parity cases, the one corpus
 program the web tests read, and `c_corpus.rs` (a web test holds the name
 `cargo test` skips to it), which also run `wasm`, `corpus`, `web-build`, and
-`web-test`. The three web files the `wasm_codes` test reads,
-`web/lib/emulator/call-cards.ts`, `stack-frames.ts` and `clobber-note.ts`,
-also run `rust`. A change to
+`web-test`. The four web files the `wasm_codes` test reads,
+`web/lib/emulator/call-cards.ts`, `stack-frames.ts`, `clobber-note.ts` and
+`recording.ts`, also run `rust`. A change to
 `scripts/vercel-build.sh` runs none of the Rust jobs:
 CI never runs that script, `web-static` checks its
 toolchain pins against the workflows, and `web-test` runs
@@ -452,10 +452,11 @@ request open runs no tests.
 - `features`: on a pull request into `main` only, every
   [feature check](CONTRIBUTING.md#feature-checks) in Chromium, WebKit, and
   Firefox. It starts when `web-build` is done and opens the build that job
-  made. WebKit is the slowest, so its checks are split over several jobs, and
-  `check-workflow.test.ts` fails when a file of `scripts/features/checks/` is
-  in none of a browser's jobs, or in two. A job that fails uploads a picture of
-  each failure and a `results.json` with every result.
+  made. Chromium's and Firefox's checks are split over two jobs each and
+  WebKit's, the slowest, over three, and `check-workflow.test.ts` fails when a
+  file of `scripts/features/checks/` is in none of a browser's jobs, or in two.
+  A job that fails uploads a picture of each failure and a `results.json` with
+  every result.
 - `web-test`: `npm test` split into six shards.
 - `coverage`: on pushes to `main`, the weekly run, and the pull request from
   `integration` only, merges the shards' coverage and fails if it drops below

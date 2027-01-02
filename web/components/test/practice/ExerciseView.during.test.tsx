@@ -123,7 +123,7 @@ async function endRuns(last: number) {
 const CHANGES: [string, () => void][] = [
   ["typing", () => type("// wrong\n" + RIGHT)],
   ["a dropped file", () => fireEvent.click(button("drop"))],
-  ["restore starter", () => fireEvent.click(button("restore starter"))],
+  ["restore starter", () => fireEvent.click(button("Restore starter"))],
   ["reset", () => fireEvent.click(button("reset"))],
   ["leaving", () => cleanup()],
 ];

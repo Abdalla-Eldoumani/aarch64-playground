@@ -35,6 +35,8 @@ type Drive = ReturnType<typeof useTerminalDrive>;
  *  it calls none, because it takes the surface's refs. */
 export function useDebugPanes({
   emu,
+  run,
+  stepsDone,
   source,
   extraFiles,
   checks,
@@ -59,9 +61,12 @@ export function useDebugPanes({
   pinAssembledLayout,
   saves,
   toast,
+  desk,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
+  | "run"
+  | "stepsDone"
   | "source"
   | "extraFiles"
   | "checks"
@@ -90,6 +95,8 @@ export function useDebugPanes({
   loadedRef: ReturnType<typeof useFullChromeRun>["loadedRef"];
   saves: ReturnType<typeof useSaves>;
   toast: ReturnType<typeof useToast>;
+  /** The desk, and how wide, where the tabs lie under the program. */
+  desk?: "wide" | "narrow";
 }): DebugPanes {
   const memoryBlock = (
     <ErrorBoundary label="memory">
@@ -98,6 +105,11 @@ export function useDebugPanes({
         dirtyAddrs={emu.dirtyAddrs}
         regions={emu.memoryRegions}
         sp={emu.sp}
+        names={{
+          source: [source, ...extraFiles.map((file) => file.body)].join("\n"),
+          resolveLabel: emu.resolveLabel,
+          program: emu.instructions,
+        }}
       />
     </ErrorBoundary>
   );
@@ -139,12 +151,13 @@ export function useDebugPanes({
   const consoleBlock = (
     <ErrorBoundary label="console">
       <ConsolePanel
+        isQuiet={emu.isUnsaid}
         stdout={emu.stdout}
         stderr={emu.stderr}
         notes={notKept ? [...emu.notes, notKept] : emu.notes}
         // A terminal session's calls happen in the terminal pane, which this
         // console's card would describe from the wrong place.
-        call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} />}
+        call={emu.hostedMode && !ownedByTerminal && <CallCard {...emu} isBeside={desk !== undefined} />}
         blocked={emu.blocked}
         ownedByTerminal={ownedByTerminal}
         terminalOwnedFrom={terminalOwnedFrom}
@@ -156,6 +169,7 @@ export function useDebugPanes({
         closeStdin={emu.closeStdin}
         uploadVfsFile={stageVfsFile}
         clearConsole={clearConsoleAll}
+        desk={desk}
       />
     </ErrorBoundary>
   );
@@ -211,7 +225,7 @@ export function useDebugPanes({
   );
   const converterBlock = (
     <ErrorBoundary label="converter">
-      <BaseConverter />
+      <BaseConverter isLow={desk !== undefined} />
     </ErrorBoundary>
   );
   const savesBlock = (
@@ -222,9 +236,11 @@ export function useDebugPanes({
         source={source}
         args={argsText}
         stepCount={emu.stepCount}
+        step={stepsDone}
         onLoadProgram={loadProgramWithConfirm}
         onRestoreBookmark={async (params) => {
           pinAssembledLayout(params.source, []);
+          run.presses.clear();
           const verdict = await emu.restoreBookmark(params, applySeeds);
           // The restore assembled the bookmark's own program, so a run press
           // carries on from the restored step instead of starting over.
@@ -234,7 +250,8 @@ export function useDebugPanes({
               args: params.args ?? "",
             };
           }
-          return { ...verdict, hasFiles: emu.vfsFiles.length > 0 };
+          const step = verdict.success ? await run.arrivesAt(verdict.stepped, emu.program) : 0;
+          return { ...verdict, step, hasFiles: emu.vfsFiles.length > 0 };
         }}
       />
     </ErrorBoundary>

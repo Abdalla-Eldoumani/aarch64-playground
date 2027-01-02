@@ -16,7 +16,6 @@ import { useTypedBeforeHydration } from "@/lib/hooks/use-typed-before-hydration"
 import { LessonMarkdown } from "@/components/learn/LessonMarkdown";
 import { Button } from "@/components/ui/Button";
 import { CheckSquare } from "@/components/ui/CheckSquare";
-import { Kicker } from "@/components/ui/Kicker";
 import { ScrollingPre } from "@/components/ui/ScrollingPre";
 import { KIND_STYLE } from "@/components/panels/frame-styles";
 
@@ -45,12 +44,10 @@ const MARK_WORD: Record<FieldMark, string> = {
   invalid: "not a number",
 };
 
-const INPUT_CLASS =
-  "min-h-[44px] w-[4.75rem] rounded-[var(--radius-control)] border bg-[var(--bg-elevated)] px-2 text-right " +
-  "font-mono text-[16px] text-[var(--text-primary)] outline-none focus-visible:[box-shadow:var(--ring)]";
+const INPUT_CLASS = "field field-code min-h-[44px] w-[4.75rem] text-right";
 
 const HEADING_CLASS =
-  "border-b border-[var(--border-strong)] pb-2 font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]";
+  "border-b border-[var(--border-strong)] pb-2 text-label font-semibold text-soft";
 
 const HINT_CLASS = "mt-1 text-[13px] leading-snug text-[var(--text-secondary)]";
 
@@ -221,10 +218,10 @@ export function FrameExerciseView({
   const numberWidth = String(lines.length).length;
 
   return (
-    <article className="mx-auto w-full max-w-3xl px-6 py-10 sm:py-12">
+    <article className="sheet page [&>*]:max-w-3xl">
       <div className="flex flex-col gap-5">
-        <Kicker number={sheetNumber} title="exercise" />
-        <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text-primary)] sm:text-4xl">
+        <p className="text-body font-medium text-soft">Exercise {sheetNumber}</p>
+        <h1 className="font-book text-title">
           {exercise.title}
         </h1>
         <LessonMarkdown markdown={exercise.prompt} />
@@ -232,20 +229,21 @@ export function FrameExerciseView({
 
       <section aria-labelledby={`${baseId}-program`} className="mt-8">
         <h2 id={`${baseId}-program`} className={HEADING_CLASS}>
-          the program
+          The program
         </h2>
         <ScrollingPre
           className="mt-3"
-          preClassName="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] py-3 font-mono text-[13px] leading-relaxed text-[var(--text-primary)]"
+          preClassName="border-l-[3px] border-line font-listing text-body leading-5"
         >
           {lines.map((text, i) => {
             const paused = i + 1 === exercise.pause.line;
             return (
               <span
                 key={i}
-                className={`block pl-2 pr-4 ${paused ? "bg-[color-mix(in_srgb,var(--amber)_15%,var(--bg-sunken))] [box-shadow:inset_3px_0_0_0_var(--amber)]" : ""}`}
+                // Relative, so the words for a screen reader scroll with the line.
+                className={`relative block pl-2 pr-4 ${paused ? "bg-hi text-hi-ink" : ""}`}
               >
-                <span aria-hidden="true" className="select-none text-[var(--text-tertiary)]">
+                <span aria-hidden="true" className={`select-none ${paused ? "font-semibold" : "text-soft"}`}>
                   {`${String(i + 1).padStart(numberWidth, " ")}  `}
                 </span>
                 {text}
@@ -262,7 +260,7 @@ export function FrameExerciseView({
 
       <section aria-labelledby={`${baseId}-frame`} className="mt-8 font-sans">
         <h2 id={`${baseId}-frame`} className={HEADING_CLASS}>
-          the frame at the pause
+          The frame at the pause
         </h2>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-[var(--text-primary)]">
           <span aria-hidden="true">frame size</span>
@@ -296,7 +294,7 @@ export function FrameExerciseView({
           <Button onClick={runCheck} disabled={check.status === "running"}>
             check
           </Button>
-          <p role="status" className="font-mono text-[12px] uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+          <p role="status" className="text-label text-soft">
             {check.status === "running" && "running the program to the pause"}
             {check.status === "failed" && check.why}
             {check.status === "done" &&

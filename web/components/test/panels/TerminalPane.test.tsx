@@ -182,23 +182,23 @@ describe("TerminalPane", () => {
   });
 
   it("opens in the site's theme and follows a switch until it unmounts", async () => {
-    // The backgrounds each theme's terminal sits on (--bg-base per theme).
+    // The backgrounds each theme's terminal sits on (--paper per theme).
     document.documentElement.setAttribute("data-theme", "light");
     try {
       const { unmount } = render(<TerminalPane buildContext={() => makeContext()} />);
       const term = instances[0];
-      expect(term.options.theme?.background).toBe("#FCFCFD");
+      expect(term.options.theme?.background).toBe("#ffffff");
       document.documentElement.setAttribute("data-theme", "ember");
-      await vi.waitFor(() => expect(term.options.theme?.background).toBe("#14100D"));
+      await vi.waitFor(() => expect(term.options.theme?.background).toBe("#2b1f16"));
       document.documentElement.setAttribute("data-theme", "high-contrast");
       await vi.waitFor(() => expect(term.options.theme?.background).toBe("#000000"));
       document.documentElement.setAttribute("data-theme", "dark");
-      await vi.waitFor(() => expect(term.options.theme?.background).toBe("#0B0C10"));
+      await vi.waitFor(() => expect(term.options.theme?.background).toBe("#14171c"));
       unmount();
       // Gone from the page, it stops listening.
       document.documentElement.setAttribute("data-theme", "light");
       await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(term.options.theme?.background).toBe("#0B0C10");
+      expect(term.options.theme?.background).toBe("#14171c");
     } finally {
       document.documentElement.removeAttribute("data-theme");
     }
@@ -548,16 +548,16 @@ describe("TerminalPane width", () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     pane.width = 600;
-    document.documentElement.style.removeProperty("--font-mono");
+    document.documentElement.style.removeProperty("--font-listing");
   });
 
   // xterm measures its cells on a canvas, which reads no CSS variable: given
-  // var(--font-mono) it sized every cell for 10px Arial.
+  // var(--font-listing) it sized every cell for 10px Arial.
   it("hands xterm the site's mono family by name, never a CSS variable", () => {
-    document.documentElement.style.setProperty("--font-mono", "'fontMono', 'fontMono Fallback'");
+    document.documentElement.style.setProperty("--font-listing", "'fontListing', 'fontListing Fallback'");
     render(<TerminalPane buildContext={() => makeContext()} />);
     const family = String((instances[0].options as { fontFamily?: string }).fontFamily);
-    expect(family.startsWith("'fontMono', 'fontMono Fallback', ")).toBe(true);
+    expect(family.startsWith("'fontListing', 'fontListing Fallback', ")).toBe(true);
     expect(family).not.toContain("var(");
   });
 

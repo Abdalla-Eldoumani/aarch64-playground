@@ -55,10 +55,13 @@ function renderLayout() {
   return render(
     <ResizableLayout
       breakpoint="lg"
-      editor={<span>EDITOR</span>}
-      disassembly={<span>DISASM</span>}
+      isWide
+      rows={<span>ROWS</span>}
+      program={<span>PROGRAM</span>}
+      tabs={<span>TABS</span>}
+      report={<span>REPORT</span>}
       registers={<span>REGS</span>}
-      rightTabs={<span>TABS</span>}
+      stack={<span>STACK</span>}
     />,
   );
 }
@@ -74,7 +77,7 @@ describe("ResizableLayout keyboard resizing", () => {
     }
     expect(
       screen.getByLabelText("resize editor and debug column").getAttribute("aria-valuenow"),
-    ).toBe("55");
+    ).toBe("65.8");
   });
 
   it("moves the split when an arrow key reaches the focused grip", () => {
@@ -83,17 +86,18 @@ describe("ResizableLayout keyboard resizing", () => {
     seam.focus();
     expect(document.activeElement).toBe(seam);
 
+    // The column opens on 342 of the 1000 px; one keystep is 5 percent.
     fireEvent.keyDown(seam, { key: "ArrowRight" });
-    expect(seam.getAttribute("aria-valuenow")).toBe("60");
+    expect(seam.getAttribute("aria-valuenow")).toBe("70.8");
 
     fireEvent.keyDown(seam, { key: "ArrowLeft" });
     fireEvent.keyDown(seam, { key: "ArrowLeft" });
-    expect(seam.getAttribute("aria-valuenow")).toBe("50");
+    expect(seam.getAttribute("aria-valuenow")).toBe("60.8");
   });
 
   it("resizes the vertical pairs on the up and down arrows", () => {
     renderLayout();
-    const seam = screen.getByLabelText("resize registers and tabs");
+    const seam = screen.getByLabelText("resize registers and stack");
     seam.focus();
 
     // The registers open at 60; one keystep is 5.
@@ -106,6 +110,6 @@ describe("ResizableLayout keyboard resizing", () => {
     const seam = screen.getByLabelText("resize editor and debug column");
     seam.focus();
     fireEvent.keyDown(seam, { key: "ArrowRight" });
-    expect(window.localStorage.getItem(`${KEY}lg`)).toBe("[60,40]");
+    expect(window.localStorage.getItem(`${KEY}lg`)).toBe("[70.8,29.2]");
   });
 });

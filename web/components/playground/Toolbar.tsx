@@ -1,6 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { DiagnosticBundle } from "@/components/playground/DiagnosticBundle";
 import { ShortcutChip } from "@/components/ui/ShortcutChip";
 import type { DiagnosticBundle as DiagnosticBundleData } from "@/lib/playground/diagnostic-bundle";
@@ -23,30 +22,11 @@ export interface ToolbarProps {
   className?: string;
 }
 
-// Compact secondary control. The 44px primary-target bar is the run controls;
-// these supporting controls sit a step below it. Interaction reads cyan, the
-// focus ring is the shared --ring token (same two-layer ring as every other
-// control), and active presses travel one device pixel like the base button.
-const CONTROL =
-  "touch-target inline-flex items-center justify-center min-h-[36px] rounded-[var(--radius-control)] px-2.5 " +
-  "text-[12px] font-sans transition-colors focus:outline-none " +
-  "focus-visible:[box-shadow:var(--ring)] active:translate-y-px";
-const INACTIVE =
-  "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]";
-
-function GroupLabel({ children }: { children: ReactNode }) {
-  // --type-label: mono, 12px, uppercase, 0.08em tracking.
-  return (
-    <span className="font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-tertiary)] select-none whitespace-nowrap">
-      {children}
-    </span>
-  );
-}
+const TOOL = "btn btn-quiet";
 
 /**
  * Every tool is a visible, named button, so none depends on a shortcut. It
- * sits in the header band, at the end of the run row in a short window, and
- * in the phone's menu sheet.
+ * sits at the end of the tools row, and in the phone's menu sheet.
  */
 export function Toolbar({
   onShare,
@@ -58,55 +38,43 @@ export function Toolbar({
   className = "",
 }: ToolbarProps) {
   return (
-    <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${className}`}>
-      <div role="group" aria-label="share and tools" className="flex flex-wrap items-center gap-2">
-        <GroupLabel>tools</GroupLabel>
-        <button
-          type="button"
-          onClick={onShare}
-          aria-label="share program"
-          data-walkthrough="share"
-          className={`${CONTROL} ${INACTIVE}`}
-        >
-          share
+    <div role="group" aria-label="share and tools" className={`flex flex-wrap items-center gap-0.5 ${className}`}>
+      <button type="button" onClick={onShare} aria-label="share program" data-walkthrough="share" className={TOOL}>
+        Share
+      </button>
+      <DiagnosticBundle build={buildDiagnostic} />
+      <button type="button" onClick={onTutorials} data-walkthrough="tutorials" className={TOOL}>
+        Tutorials
+      </button>
+      {onWalkthrough && (
+        <button type="button" onClick={onWalkthrough} className={TOOL}>
+          Walkthrough
         </button>
-        <DiagnosticBundle build={buildDiagnostic} />
-        <button
-          type="button"
-          onClick={onTutorials}
-          data-walkthrough="tutorials"
-          className={`${CONTROL} ${INACTIVE}`}
-        >
-          tutorials
-        </button>
-        {onWalkthrough && (
-          <button type="button" onClick={onWalkthrough} className={`${CONTROL} ${INACTIVE}`}>
-            walkthrough
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={onOpenCommandPalette}
-          // The accessible name matches the visible label (WCAG label-in-name);
-          // the title still spells out what the button opens.
-          aria-label="commands"
-          title="open the command palette (Ctrl+K)"
-          data-walkthrough="commands"
-          className={`${CONTROL} ${INACTIVE}`}
-        >
-          commands
-          <ShortcutChip keys="Ctrl+K" className="ml-1.5" />
-        </button>
-        {/* No F keys on a touch screen, so no shortcut list either. */}
-        <button
-          type="button"
-          onClick={onOpenShortcuts}
-          aria-label="keyboard shortcuts"
-          className={`${CONTROL} ${INACTIVE} [@media(pointer:coarse)]:hidden`}
-        >
-          ?
-        </button>
-      </div>
+      )}
+      <button
+        type="button"
+        onClick={onOpenCommandPalette}
+        // The accessible name matches the visible label (WCAG label-in-name);
+        // the title still spells out what the button opens.
+        aria-label="commands"
+        title="open the command palette (Ctrl+K)"
+        aria-keyshortcuts="Control+K"
+        data-walkthrough="commands"
+        className={TOOL}
+      >
+        Commands
+        <ShortcutChip keys="Ctrl K" />
+      </button>
+      {/* No F keys on a touch screen, so no shortcut list either. */}
+      <button
+        type="button"
+        onClick={onOpenShortcuts}
+        aria-label="keyboard shortcuts"
+        title="keyboard shortcuts (?)"
+        className={`${TOOL} [@media(pointer:coarse)]:hidden`}
+      >
+        ?
+      </button>
     </div>
   );
 }

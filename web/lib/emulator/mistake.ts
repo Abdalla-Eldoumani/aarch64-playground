@@ -1,3 +1,7 @@
+import type { AssemblyError } from "@/lib/emulator/emulator-state";
+import { placeLines, type Workspace } from "@/lib/playground/file-map";
+import type { AssembleResultPayload } from "@/lib/worker/protocol";
+
 /**
  * A refusal in parts, as the crate hands it over (`emulator/src/mistake.rs`):
  * the editor marks the word from `column` on, the messages say `what`, a fix is
@@ -22,3 +26,16 @@ export interface Mistake {
  * its message is a frame's card.
  */
 export const serverLast = (error: string) => error.replace(/^(?!paused|stopped)(.+)\n([^]+)$/, "$2\n$1");
+
+/** A refusal as the editor shows it: in words, and on its line in the files joined. */
+export function readRefusal(
+  { error = "", error_line: line, mistake }: AssembleResultPayload,
+  workspace: Workspace,
+): { message: string | null; errors: AssemblyError[] } {
+  const message = serverLast(placeLines(error, workspace)) || null;
+  // Line 0 means "no line available" (a few linker errors); Monaco clamps a 0
+  // range to line 1, which paints the error onto an unrelated first line.
+  if (!line || !message) return { message, errors: [] };
+  const placed = mistake && { ...mistake, what: placeLines(mistake.what, workspace) };
+  return { message, errors: [{ line, message, mistake: placed }] };
+}

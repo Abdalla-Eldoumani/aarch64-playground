@@ -30,13 +30,13 @@ function addWatch(label: string, addr: string, length: string) {
   fireEvent.change(screen.getByLabelText("watch label"), { target: { value: label } });
   fireEvent.change(screen.getByLabelText("watch address"), { target: { value: addr } });
   fireEvent.change(screen.getByLabelText("watch byte length"), { target: { value: length } });
-  fireEvent.click(screen.getByRole("button", { name: "add" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
 }
 
 describe("MemoryWatches", () => {
   it("starts empty with the pin-an-address hint", () => {
     renderWatches();
-    expect(screen.getByText("Pin an address; the bytes follow you across runs.")).toBeTruthy();
+    expect(screen.getByText("Pin an address and its bytes stay here across runs.")).toBeTruthy();
   });
 
   it("adds a watch and renders its hex and ascii rows from getMemory", () => {
@@ -48,7 +48,7 @@ describe("MemoryWatches", () => {
     expect(screen.getByText("41 42 43 44")).toBeTruthy();
     expect(screen.getByText("ABCD")).toBeTruthy();
     // the hint clears once a watch exists
-    expect(screen.queryByText("Pin an address; the bytes follow you across runs.")).toBeNull();
+    expect(screen.queryByText("Pin an address and its bytes stay here across runs.")).toBeNull();
   });
 
   it("defaults the label to the parsed address when left blank", () => {
@@ -92,7 +92,7 @@ describe("MemoryWatches", () => {
     expect(screen.getByRole("alert").textContent).toBe(
       "address must be hex (0x...) or decimal",
     );
-    expect(screen.getByText("Pin an address; the bytes follow you across runs.")).toBeTruthy();
+    expect(screen.getByText("Pin an address and its bytes stay here across runs.")).toBeTruthy();
   });
 
   it("rejects hex digits without the 0x prefix instead of guessing", () => {

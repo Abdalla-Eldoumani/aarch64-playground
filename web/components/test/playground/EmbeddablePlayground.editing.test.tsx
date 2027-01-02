@@ -1,5 +1,6 @@
 // The edit, assemble, run loop as a student meets it, tested through the
 // component with the emulator and the heavy panels mocked.
+import "@/components/test/playground/helpers/no-motion";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
@@ -8,6 +9,7 @@ import type { ReactNode } from "react";
 const editorProps = vi.hoisted(() => ({
   current: null as null | {
     followCurrentLine?: boolean;
+    onToggleBreakpoint: (line: number) => void;
     onRunShortcut?: () => void;
     onChange?: (value: string, typed?: boolean) => void;
     onFormat?: () => void;
@@ -24,7 +26,12 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: () => <div data-testid="layout" />,
+  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
+    <div data-testid="layout">
+      {rows}
+      {report}
+    </div>
+  ),
   PaneSplit: ({ first, second }: { first: ReactNode; second: ReactNode }) => (
     <div data-testid="pane-split">
       {first}
@@ -214,20 +221,30 @@ describe("Ctrl+Enter", () => {
 });
 
 describe("reset", () => {
-  it("starts an unchanged program over instead of demanding an assemble", async () => {
-    const hub = makeHub({ programLoaded: true });
-    const { ref } = await mountFull(hub);
-    await act(async () => {
-      ref.current!.assemble();
+  const PROGRAM = { source: SOURCE, args: [], workspace: { main: SOURCE, extras: [] }, forTool: false };
+  /** With the program in the machine, and without it once that was reset. */
+  async function mountBuilt() {
+    const hub = makeHub({ programLoaded: true, program: PROGRAM });
+    const mounted = await mountFull(hub);
+    vi.mocked(hub.reset).mockImplementation(() => {
+      useEmulatorMock.mockReturnValue({ ...hub, programLoaded: false, program: null });
+      mounted.rerender();
     });
-    expect(hub.assemble).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      mounted.ref.current!.assemble();
+    });
+    expect(hub.assembleTyped).not.toHaveBeenCalled();
+    return { hub, ref: mounted.ref };
+  }
 
+  it("starts an unchanged program over instead of demanding an assemble", async () => {
+    const { hub } = await mountBuilt();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "reset" }));
     });
     expect(hub.reset).toHaveBeenCalledTimes(1);
     // The same workspace went back in, which re-arms every breakpoint.
-    expect(hub.assemble).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(hub.assembleTyped).toHaveBeenCalledWith(SOURCE, [], PROGRAM.workspace));
     expect(hub.clearAllBreakpoints).not.toHaveBeenCalled();
   });
 
@@ -249,16 +266,12 @@ describe("reset", () => {
   });
 
   it("does the same from the keyboard and the command palette, which reach it through the handle", async () => {
-    const hub = makeHub({ programLoaded: true });
-    const { ref } = await mountFull(hub);
-    await act(async () => {
-      ref.current!.assemble();
-    });
+    const { hub, ref } = await mountBuilt();
     await act(async () => {
       ref.current!.reset();
     });
     expect(hub.reset).toHaveBeenCalledTimes(1);
-    expect(hub.assemble).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(hub.assembleTyped).toHaveBeenCalledWith(SOURCE, [], PROGRAM.workspace));
   });
 });
 
@@ -323,11 +336,30 @@ describe("a breakpoint the assemble dropped", () => {
   });
 });
 
+describe("a breakpoint nothing can stop at", () => {
+  it("is refused with the line and the reason, in the gutter and in a frame", async () => {
+    const why = "no breakpoint on main.asm line 2: no instruction runs at or after that line";
+    const hub = makeHub({ toggleBreakpoint: vi.fn(() => false) });
+    await mountFull(hub);
+    act(() => editorProps.current!.onToggleBreakpoint(2));
+    expect(toast.info).toHaveBeenLastCalledWith(why);
+    cleanup();
+
+    toast.info.mockClear();
+    const { container } = render(<EmbeddablePlayground chrome="embed" startSource={SOURCE} />);
+    act(() => {
+      fireEvent.mouseDown(container.firstChild as Element);
+    });
+    act(() => editorProps.current!.onToggleBreakpoint(2));
+    expect(toast.info).toHaveBeenLastCalledWith(why);
+  });
+});
+
 describe("the console", () => {
   it("passes its answer to resumeAfterInput, so a run waiting at a read continues", async () => {
     const hub = makeHub({ programLoaded: true });
     await mountFull(hub);
-    fireEvent.click(screen.getByRole("tab", { name: /^console\b/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Console\b/ }));
     consoleProps.current!.onInputSent!();
     expect(hub.resumeAfterInput).toHaveBeenCalledTimes(1);
   });
@@ -338,29 +370,29 @@ describe("the console", () => {
     // The memory tab is up; a run prints.
     useEmulatorMock.mockReturnValue(makeHub({ programLoaded: true, stdout: "Sum = 7\n" }));
     act(() => rerender());
-    const tab = screen.getByRole("tab", { name: "console, new output" });
+    const tab = screen.getByRole("tab", { name: "Console, new output" });
 
     fireEvent.click(tab);
-    expect(screen.getByRole("tab", { name: "console" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Console" })).toBeTruthy();
 
     // Back on memory, the same text does not raise the mark again.
-    fireEvent.click(screen.getByRole("tab", { name: "memory" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Memory" }));
     act(() => rerender());
-    expect(screen.getByRole("tab", { name: "console" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Console" })).toBeTruthy();
   });
 
   it("marks its tab when an assemble notes something behind another tab", async () => {
     const { rerender } = await mountFull(makeHub());
     useEmulatorMock.mockReturnValue(makeHub({ programLoaded: true, notes: ["Line 3: the text after ;"] }));
     act(() => rerender());
-    expect(screen.getByRole("tab", { name: "console, new output" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Console, new output" })).toBeTruthy();
   });
 
   it("says 'waiting for input' on the tab while a read waits", async () => {
     const hub = makeHub({ programLoaded: true, blocked: true });
     await mountFull(hub);
-    fireEvent.click(screen.getByRole("tab", { name: "memory" }));
-    expect(screen.getByRole("tab", { name: "console, waiting for input" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Memory" }));
+    expect(screen.getByRole("tab", { name: "Console, waiting for input" })).toBeTruthy();
   });
 });
 

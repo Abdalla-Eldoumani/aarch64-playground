@@ -61,7 +61,7 @@
     },
     {
       "type": "prose",
-      "markdown": "Clearing low bits of a negative number moves it further from zero, so the frame can only grow: 24 bytes needed, 32 reserved, and `dealloc` is 32.\n\nThe two editors below allocate frames, fill locals with fixed values, and read them back by offset. The first prints `sum = 13, product = 42` and the second prints `total = 42`. Press stack beside registers in either editor and step: the frame is drawn as the prologue builds it, each local in its own box at its offset from `fp`, as in the stack tab of the full playground."
+      "markdown": "Clearing low bits of a negative number moves it further from zero, so the frame can only grow: 24 bytes needed, 32 reserved, and `dealloc` is 32.\n\nThe two editors below allocate frames, fill locals with fixed values, and read them back by offset. The first prints `sum = 13, product = 42` and the second prints `total = 42`. Press stack beside registers in either editor and step: the frame is drawn as the prologue builds it, each local in its own box at its offset from `fp`, as in the full playground."
     },
     {
       "type": "editor",
