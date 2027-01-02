@@ -465,6 +465,31 @@ export default (check) => {
     await until(() => where.source(page), (text) => !text.includes("its end"), "the program, once the selection is deleted", "without the line's end");
   });
 
+  check("with the editor's own boxes open every mark stays on its line", { open: { source: LOOP.replace("mov     w19, 0", "mov     w19, 0 ; none yet") } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await where.showMachineCode(page);
+    await where.history(page, 5);
+    const ON = { band: 0, code: 0, ruling: 0 };
+    await is(() => where.apart(page), ON, "how far the marks are from their lines");
+    const { marks } = await where.seenOfRun(page);
+    const codes = await where.machineCode(page);
+    await where.caretOn(page, 1);
+    await page.keyboard.press(`${await where.cmd(page)}+f`);
+    await holds(() => where.findOpen(page), "the find box is open");
+    await is(() => where.apart(page), ON, "the same with the find box open");
+    await is(async () => (await where.seenOfRun(page)).marks, marks, "the lines of the steps' marks, with the find box open");
+    await page.keyboard.press("Escape");
+    await holds(async () => !(await where.findOpen(page)), "the find box is closed");
+    await is(() => where.apart(page), ON, "the same once it is closed");
+    await where.nextProblem(page);
+    await is(() => where.apart(page), ON, "the same with the box for a problem open");
+    await is(async () => (await where.seenOfRun(page)).marks, marks, "the lines of the steps' marks, with that box open");
+    await until(() => where.machineCode(page), (now) => now.length > codes.length && now.join() === [...codes.slice(0, 4), ...Array(now.length - codes.length).fill(""), ...codes.slice(4)].join(), "the machine code round that box", "that of each line, and none beside the box");
+    await where.closeProblem(page);
+    await is(() => where.machineCode(page), codes, "the machine code once it is closed");
+    await is(() => where.apart(page), ON, "the same once it is closed");
+  });
+
   check("no shadow lies under the files once the code is scrolled", { open: { source: `${notes(200)}${LOOP}` } }, async ({ page, where }) => {
     await has(() => where.atStep(page), "step 0 of 18", "the timeline");
     await holds(async () => (await where.rowsInSight(page))[0].line > 1, "the code is scrolled");
