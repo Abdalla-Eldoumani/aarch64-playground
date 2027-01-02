@@ -42,10 +42,10 @@ export default (check) => {
   check("the keys that fold do so, and the caret's own part opens again with the other one", { open: { source: TURNS } }, async ({ page, where }) => {
     await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
     await where.caretOn(page, 9);
-    const cmd = await where.cmd(page);
-    await page.keyboard.press(`${cmd}+Shift+BracketLeft`);
+    const held = await where.foldKeys(page);
+    await page.keyboard.press(`${held}+BracketLeft`);
     await is(() => lines(page, where), FOLDED, "the lines in sight");
-    await page.keyboard.press(`${cmd}+Shift+BracketRight`);
+    await page.keyboard.press(`${held}+BracketRight`);
     await is(() => lines(page, where), ALL, "the lines in sight, opened again");
   });
 

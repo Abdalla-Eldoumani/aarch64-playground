@@ -577,14 +577,21 @@ async function numberOf(page, line) {
 export async function pointAtNumber(page, line) {
   await page.mouse.move(...(await numberOf(page, line)));
 }
-/** Presses the number of a line and pulls to the one of another. */
+/** Presses the number of a line and pulls to the one of another, where it lets go once the selection has come: Monaco
+ *  follows the pointer a frame later. The selection of a whole line is drawn to the start of the row after it. */
 export async function pullNumbers(page, from, to) {
   const end = await numberOf(page, to);
   await pointAtNumber(page, from);
   await page.mouse.down();
   await page.mouse.move(...end, { steps: 4 });
+  await page.waitForFunction((y) => [...document.querySelectorAll(".monaco-editor .selected-text")].some((part) => {
+    const { top, bottom } = part.getBoundingClientRect();
+    return top < y && y < bottom;
+  }), end[1] + 20);
   await page.mouse.up();
 }
+/** What is held with the brackets to fold and to open. */
+export const foldKeys = async (page) => ((await cmd(page)) === "Meta" ? "Meta+Alt" : "Control+Shift");
 /** The lines with an arrow to see that folds them. */
 export async function arrows(page) {
   const tops = await foldArrows(page).evaluateAll((all) => all.filter((arrow) => Number(getComputedStyle(arrow).opacity) === 1).map((arrow) => arrow.getBoundingClientRect().top));
