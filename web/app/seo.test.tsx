@@ -13,7 +13,8 @@ import type { Metadata } from "next";
 // ld+json the routes render, not the views. The star lookup would reach
 // the network.
 vi.mock("@/components/landing/Hero", () => ({ Hero: () => null }));
-vi.mock("@/components/diagrams/RoutesRegisterFile", () => ({ RoutesRegisterFile: () => null }));
+vi.mock("@/components/landing/WhereToGo", () => ({ WhereToGo: () => null }));
+vi.mock("@/components/landing/PickYourPaper", () => ({ PickYourPaper: () => null }));
 vi.mock("@/components/landing/FeatureCatalog", () => ({ FeatureCatalog: () => null }));
 vi.mock("@/components/learn/LessonArticle", () => ({ LessonArticle: () => null }));
 vi.mock("@/components/practice/ExerciseView", () => ({ ExerciseView: () => null }));
