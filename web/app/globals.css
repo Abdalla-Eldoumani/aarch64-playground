@@ -92,7 +92,8 @@ body {
 /* Paper's ruling: three rows on and three off, a line under every row, or the
    lines crossed. A theme has one of the three, the others being clear or the
    paper's own colour, so one rule draws them all at any --row. */
-.ruled {
+.ruled,
+[data-hands-off] .listing-scroll {
   background-color: var(--paper);
   background-image:
     repeating-linear-gradient(transparent 0 calc(var(--row) - 1px), var(--rule) calc(var(--row) - 1px) var(--row)),
@@ -1456,7 +1457,8 @@ body:has(> .playground-shell) {
   content: "";
 }
 /* One turn of the ruling is a tile, so it can be moved by any amount. */
-.listing-ruling {
+.listing-ruling,
+[data-hands-off] .listing-scroll {
   background-size: 100% calc(6 * var(--row));
 }
 .listing-rows {
@@ -1830,6 +1832,8 @@ body:has(> .playground-shell) {
    scroll in another way, but for the keyboard once that is in it. */
 [data-hands-off] .listing-scroll {
   scrollbar-gutter: stable;
+  /* As far up as .listing-page stands. */
+  background-position: 0 min(0px, 100% + 6 * var(--row) - var(--foot));
   pointer-events: auto;
 }
 [data-hands-off] .listing-scroll:not(:has(:focus-visible)) {
@@ -1878,7 +1882,8 @@ body:has(> .playground-shell) {
   :focus-visible {
     outline-color: Highlight;
   }
-  .ruled {
+  .ruled,
+  [data-hands-off] .listing-scroll {
     background-image: none;
   }
   .here::after {

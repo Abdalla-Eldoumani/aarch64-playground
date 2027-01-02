@@ -167,11 +167,12 @@ export function PlainListing({
       ref={boxRef}
       className="inner-scroll listing-scroll"
       data-foot={opensAt ?? undefined}
+      style={{ "--foot": `${(opensAt ?? 0) * ROW}px` } as CSSProperties}
       onScroll={(event) => scrolled(event.currentTarget.scrollTop)}
     >
       <div
         className="listing-page"
-        style={{ height: lines.length * ROW, "--foot": `${(opensAt ?? 0) * ROW}px` } as CSSProperties}
+        style={{ height: lines.length * ROW }}
       >
         {sheet?.behind}
         <button
