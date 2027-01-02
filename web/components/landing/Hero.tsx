@@ -28,7 +28,7 @@ export function Hero({ picture, firstLesson = "" }: { picture?: RunPicture; firs
           <HomeLink href="/playground" className="btn btn-main btn-large">
             Open the playground
           </HomeLink>
-          <HomeLink href={`/learn/${firstLesson}`} className="btn btn-quiet rounded-[8px] px-4 py-3 text-fact font-semibold">
+          <HomeLink href={`/learn/${firstLesson}`} prefetch={false} className="btn btn-quiet rounded-[8px] px-4 py-3 text-fact font-semibold">
             Start with lesson 1
           </HomeLink>
         </div>
