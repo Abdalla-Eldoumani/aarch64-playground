@@ -1,6 +1,6 @@
 "use client";
 
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { parseFrameSlots } from "@/lib/emulator/frame-labels";
 import type { HandoffPayload } from "@/lib/playground/playground-handoff";
 import { MAX_VFS_BYTES, checkUploadSize } from "@/lib/playground/upload-guard";
@@ -62,6 +62,7 @@ export function useDebugPanes({
   saves,
   toast,
   desk,
+  steps,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
@@ -97,6 +98,8 @@ export function useDebugPanes({
   toast: ReturnType<typeof useToast>;
   /** The desk, and how wide, where the tabs lie under the program. */
   desk?: "wide" | "narrow";
+  /** The run's steps, where the machine's column has room for them. */
+  steps?: ReactNode;
 }): DebugPanes {
   const memoryBlock = (
     <ErrorBoundary label="memory">
@@ -113,29 +116,32 @@ export function useDebugPanes({
       />
     </ErrorBoundary>
   );
+  const framesView = (calls: "above" | "alone") => (
+    <FramesView
+      frames={emu.frames}
+      frameLayout={emu.frameLayout}
+      registers={emu.registers}
+      sp={emu.sp}
+      pc={emu.pc}
+      getMemory={emu.getMemory}
+      readMemory={emu.readMemory}
+      dirtyAddrs={emu.dirtyAddrs}
+      memoryRegions={emu.memoryRegions}
+      lineLabel={emu.lineLabel}
+      programLines={emu.programLines}
+      noteRows={emu.noteRows}
+      errorCard={emu.errorCard}
+      programLoaded={emu.programLoaded}
+      running={emu.isRunning}
+      calls={calls}
+    />
+  );
   const stackBlock = (
     <ErrorBoundary label="stack">
       <StackTab
-        frames={
-          <FramesView
-            frames={emu.frames}
-            frameLayout={emu.frameLayout}
-            registers={emu.registers}
-            sp={emu.sp}
-            pc={emu.pc}
-            getMemory={emu.getMemory}
-            readMemory={emu.readMemory}
-            dirtyAddrs={emu.dirtyAddrs}
-            memoryRegions={emu.memoryRegions}
-            lineLabel={emu.lineLabel}
-            programLines={emu.programLines}
-            noteRows={emu.noteRows}
-            errorCard={emu.errorCard}
-            programLoaded={emu.programLoaded}
-            running={emu.isRunning}
-            calls
-          />
-        }
+        steps={steps}
+        frames={framesView("above")}
+        calls={framesView("alone")}
         bytes={
           <StackPanel
             sp={emu.sp}
