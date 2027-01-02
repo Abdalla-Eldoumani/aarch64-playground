@@ -75,5 +75,7 @@ describe("Hero", () => {
   it("renders a heading", () => {
     render(<Hero />);
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+    const heading = screen.getByRole("heading", { level: 2 });
+    expect(heading.compareDocumentPosition(screen.getByTestId("embed"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });
