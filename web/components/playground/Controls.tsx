@@ -2,7 +2,6 @@
 
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
-import { EMBED_MORE_KEY } from "@/components/playground/embed-more-key";
 import { BACK, CURSOR, OUT, OVER, RESET, RUN, RunSign, STEP } from "@/components/playground/RunSign";
 import { Button } from "@/components/ui/Button";
 import { ShortcutChip } from "@/components/ui/ShortcutChip";
@@ -108,7 +107,7 @@ export function Controls({
   const share = (weight: string) => (compact ? `${weight} min-w-0 !px-1 !text-value` : undefined);
   // The phone row has no room for three more, so they open as a row of
   // their own; the same remembered choice as a lesson frame's ellipsis.
-  const [more, setMore] = usePersistedFlag(EMBED_MORE_KEY);
+  const [more, setMore] = usePersistedFlag("aarch64-playground:embed-more");
   const goalsId = useId();
   const steppable = programLoaded && !isRunning && !isHalted && !blocked;
   const goalButtons = onRunUntil
