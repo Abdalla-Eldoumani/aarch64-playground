@@ -307,7 +307,7 @@ async function registerRow(page, name) {
 }
 /** Lists every register, where a page opens on the ones in use. */
 async function wholeFile(page) {
-  const all = button(page, "All 31");
+  const all = button(page, "All 31").or(button(page, "All 32"));
   if (await all.isVisible()) await all.click();
 }
 /** The bits in a row's tooltip, which has all of them in either base. */
