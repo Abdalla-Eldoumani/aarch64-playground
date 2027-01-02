@@ -1247,6 +1247,10 @@ body:has(> .playground-shell) {
   width: var(--code);
   max-width: calc(100% - var(--left));
 }
+/* What is pulled in the text is pulled under the drawing too. */
+.listing-text:active ~ .listing-drawing {
+  pointer-events: none;
+}
 /* Unseen and not hidden, so that it can take the focus as it is shown. */
 .listing-text[data-waits] {
   clip-path: inset(50%);
@@ -1302,6 +1306,21 @@ body:has(> .playground-shell) {
   background: var(--desk);
   content: "";
 }
+/* The holes alone answer the mouse where a number selects its line. */
+.listing-gutter[data-holes] {
+  cursor: default;
+}
+.listing-gutter[data-holes] > span {
+  pointer-events: none;
+}
+.listing-gutter[data-holes] > span::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 20px;
+  cursor: pointer;
+  pointer-events: auto;
+  content: "";
+}
 @media (hover: hover) {
   .listing-gutter > span:hover::before {
     outline: 2.5px solid var(--pencil);
@@ -1338,7 +1357,7 @@ body:has(> .playground-shell) {
   max-width: calc(100% - var(--left));
   overflow: auto hidden;
   /* The caret comes out from under a value. */
-  scroll-padding-right: var(--beneath);
+  scroll-padding-right: var(--beneath-caret);
   scrollbar-width: none;
 }
 @container listing (min-width: 560px) {
@@ -1564,12 +1583,19 @@ body:has(> .playground-shell) {
   position: absolute;
   inset: 0 auto 0 var(--gutter);
   z-index: 1;
-  width: 136px;
-  border-right: 1px solid var(--line);
+  /* Up to the code: a press that Monaco gets here folds the line's part. */
+  width: 150px;
   overflow: hidden;
   color: var(--soft);
   font: 400 12.5px/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
-  pointer-events: none;
+  cursor: default;
+  user-select: none;
+}
+.listing-codes::after {
+  position: absolute;
+  inset: 0 14px 0 auto;
+  border-right: 1px solid var(--line);
+  content: "";
 }
 .listing-codes .listing-lit {
   position: absolute;

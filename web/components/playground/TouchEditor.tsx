@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
-import { PlainListing, ROW, type PlainListingProps } from "@/components/playground/PlainListing";
+import { PlainListing, ROW, widest, type PlainListingProps } from "@/components/playground/PlainListing";
 import { toggleLineComment } from "@/lib/asm/line-comment";
 
 export interface TouchEditorProps extends Omit<PlainListingProps, "keyLine" | "boxRef" | "children"> {
@@ -18,6 +18,23 @@ const caretOf = (field: HTMLTextAreaElement) => {
   return { line: upto.length, column: upto[upto.length - 1].length + 1 };
 };
 
+/** The room a caret has before the edge. */
+const CARET = 10;
+
+/** Moves the code sideways as far as its caret needs: out from under a value that came to
+ *  its row, and to the end of a line that is longer than the browser knew. */
+function showColumn(field: HTMLTextAreaElement, beneath: number): void {
+  const { line, column } = caretOf(field);
+  const code = field.closest(".listing-code");
+  const row = code?.querySelector(`[data-line="${line}"]`);
+  if (!code || !row || field.selectionStart !== field.selectionEnd) return;
+  const text = field.value.split("\n")[line - 1];
+  const letters = document.createRange();
+  letters.selectNodeContents(row);
+  const at = (letters.getBoundingClientRect().width * widest([text.slice(0, column - 1)])) / Math.max(1, widest([text]));
+  code.scrollLeft = Math.min(at, Math.max(code.scrollLeft, at + CARET - (code.clientWidth - beneath)));
+}
+
 /**
  * The editor for touch screens and very narrow windows: a real `<textarea>`,
  * so the phone's own keyboard, selection handles, and dictation all work,
@@ -28,6 +45,19 @@ export function TouchEditor({ onChange, onDrop, onCursorChange, readOnly = false
   const field = useRef<HTMLTextAreaElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const onCaret = listing.sheet?.onCaret;
+  const beneath = listing.sheet?.beneathCaret ?? 0;
+  // The browser shows the caret before the page has made room for what was put in.
+  const putInRef = useRef(false);
+  useLayoutEffect(() => {
+    const [ta, box] = [field.current, boxRef.current];
+    if (!ta || !box || !putInRef.current) return;
+    const foot = caretOf(ta).line * ROW;
+    box.scrollTop = Math.min(foot - ROW, Math.max(box.scrollTop, foot - box.clientHeight));
+  }, [listing.value]);
+  useLayoutEffect(() => {
+    if (field.current && (putInRef.current || document.activeElement === field.current)) showColumn(field.current, beneath);
+    putInRef.current = false;
+  }, [listing.value, beneath]);
   // A comment toggle changes the controlled `value`, so the DOM selection is
   // lost on the re-render. Stash the target range and reapply it after the new
   // value lands (before paint, so the caret never visibly jumps).
@@ -81,7 +111,10 @@ export function TouchEditor({ onChange, onDrop, onCursorChange, readOnly = false
         // The glyphs are transparent so the coloured layer shows through.
         className="listing-field"
         value={listing.value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          putInRef.current = true;
+          onChange(e.target.value);
+        }}
         onKeyDown={handleCommentToggle}
         readOnly={readOnly}
         // Phones would otherwise capitalise the first letter of every line
