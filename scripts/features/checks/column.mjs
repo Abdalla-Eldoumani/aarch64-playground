@@ -1,5 +1,5 @@
 // The machine's column beside the code: the registers a program uses, the next line's bits, and the steps and the calls of its run.
-import { ADD2, lineOf } from "../programs.mjs";
+import { ADD2, ASK, FACT, NULL_LOAD, lineOf } from "../programs.mjs";
 import { has, holds, is, named, until } from "../say.mjs";
 
 /** Counts in w19, three steps a turn: 60,004 steps, of which the page keeps 2,500 at a time. */
@@ -11,6 +11,41 @@ main:   mov     w19, 0
 top:    add     w19, w19, 1
         cmp     w19, w20
         b.lt    top
+        mov     w0, 0
+        ret
+`;
+
+/** w19 looks like an address on the stack, and x20 and x21 are two. */
+const POINTS = `define(fp, x29)
+next_s = 24
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -48]!
+        mov     fp, sp
+        mov     w19, 0x7fffffe0
+        str     w19, [fp, 16]
+        str     x19, [fp, next_s]
+        add     x20, fp, 16
+        add     x21, fp, next_s
+        ldr     w9, [x20]
+        mov     w0, 0
+        ldp     x29, x30, [sp], 48
+        ret
+`;
+const VECTORS = `        .data
+        .balign 16
+nums:   .word   -1, 2, -2147483648, 4
+dbls:   .double 3.14159265358979, -2.5e-300
+        .text
+        .balign 4
+        .global main
+main:   ldr     x0, =nums
+        ldr     q0, [x0]
+        ldr     x1, =dbls
+        ldr     q1, [x1]
+        movi    v2.16b, 0xff
+        fadd    v3.2d, v1.2d, v1.2d
         mov     w0, 0
         ret
 `;
@@ -29,6 +64,13 @@ const listed = (page) =>
       current: row ? Number(row.getAttribute("aria-posinset")) : null,
       isInSight: Boolean(at) && at.top >= box.top - 1 && at.bottom <= box.bottom + 1,
     };
+  });
+/** The names of the boxes in the stack's part that scroll inside another that does. */
+const nested = (page) =>
+  page.getByRole("group", named("stack")).first().evaluate((part) => {
+    const scrolls = (box) => /auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight + 1;
+    const boxes = [...part.querySelectorAll("*")].filter(scrolls);
+    return boxes.filter((box) => boxes.some((other) => other !== box && other.contains(box))).map((box) => box.getAttribute("aria-label")).join(", ");
   });
 /** How much ink the run's drawing has. */
 const ink = (page) =>
@@ -152,6 +194,137 @@ export default (check) => {
     await page.reload();
     await where.ready(page);
     await is(() => where.stackShown(page), "calls", "after a reload");
+  });
+
+  check("the column stands still as a student steps, with the running call's first line and the current step in sight", { open: { source: FACT } }, async ({ page, where }) => {
+    const places = () =>
+      page.evaluate(() => {
+        const top = (name) => Math.round(document.querySelector(`[role=group][aria-label="${name}"]`).getBoundingClientRect().top);
+        return ["next instruction", "register values", "stack"].map(top).join(", ");
+      });
+    const isInSight = () =>
+      page.evaluate(() => {
+        const head = [...document.querySelectorAll("[data-call]")].at(-1).querySelector("p").getBoundingClientRect();
+        const part = document.querySelector('[role=group][aria-label="stack or steps"]').parentElement.getBoundingClientRect();
+        return head.top >= part.bottom - 1 && head.bottom <= innerHeight;
+      });
+    for (const [width, height] of [[1440, 900], [1366, 657], [1024, 768]]) {
+      await page.setViewportSize({ width, height });
+      await where.press(page, "assemble");
+      await where.press(page, "step");
+      const first = await places();
+      for (let n = 2; n <= 45; n++) {
+        await where.press(page, "step");
+        await is(places, first, `where the next line, the registers and the stack are at step ${n}, ${width}x${height}`);
+        await holds(isInSight, `the running call's first line is in sight at step ${n}, ${width}x${height}`);
+      }
+    }
+    await where.view(page, "steps");
+    for (const height of [900, 657, 768]) {
+      await page.setViewportSize({ width: 1024, height });
+      await holds(async () => (await listed(page)).isInSight, `the current step is in sight in a window ${height} px high`);
+    }
+  });
+
+  check("a register keeps its value beside the slot that it points to, and a number that looks like an address has none", { open: { source: POINTS } }, async ({ page, where }) => {
+    await where.history(page, 7);
+    const values = await where.view(page, "registers in use");
+    const row = (register) => values.locator(`[data-reg="${register}"]`);
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await has(() => row(21).innerText(), /next_s[^]*0x7f[0-9a-f]+/, `x21 at ${width} px`);
+      await holds(() => row(21).getByRole("button").evaluate((slot) => slot.getBoundingClientRect().width > 30), `its slot is in sight at ${width} px`);
+      await is(async () => Math.round((await row(21).boundingBox()).height), 26, `the height of its row at ${width} px`);
+    }
+    await holds(() => row(21).locator("span.underline").evaluate((slot) => parseFloat(getComputedStyle(slot).textUnderlineOffset) >= 4), "the line under next_s is clear of its own underscore");
+    await has(() => row(19).innerText(), "2147483616", "w19");
+    await is(() => row(19).getByRole("button").count(), 0, "the slots on w19");
+    await pressed(page, "which registers", "All 31").click();
+    await is(() => values.getByRole("button").count(), 2, "the slots among all 31");
+    await is(() => row(19).getByRole("button").count(), 0, "the slots on x19 among all 31");
+  });
+
+  check("a fault is said once, whole, and its line did not just run", { open: { source: NULL_LOAD } }, async ({ page, where }) => {
+    await where.press(page, "run");
+    const fault = page.getByRole("alert", named("what went wrong"));
+    await has(() => fault.innerText(), "tried to read from address 0x0", "what the alert says");
+    const column = fault.locator("..");
+    await has(() => column.innerText(), "Line 5 stopped the program", "what stands over it");
+    await is(async () => (await column.innerText()).match(/tried to read/g).length, 1, "how often it is said");
+    const hidden = () => fault.evaluate((box) => box.scrollHeight - box.clientHeight);
+    await is(hidden, 0, "what is out of sight of it at 900 px");
+    await page.setViewportSize({ width: 1366, height: 657 });
+    await until(hidden, (rest) => rest > 0, "what is out of sight of it at 657 px", "some of it");
+    await fault.evaluate((box) => box.scrollTo(0, box.scrollHeight));
+    await holds(() => fault.evaluate((box) => box.lastElementChild.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1), "its last line comes into sight");
+  });
+
+  check("a read that waits says where its input goes, and the next line is still the call", { open: { source: ASK } }, async ({ page, where }) => {
+    await where.press(page, "run");
+    await has(() => page.getByText("scanf is waiting. Type its input below.").first().isVisible().then(String), "true", "the sentence");
+    await has(() => page.getByLabel("next instruction").innerText(), "bl scanf", "the next line");
+  });
+
+  check("no lane of a vector is cut, and after a jump only what its step wrote is on the marker", { open: { source: VECTORS } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await where.history(page, 6);
+    await pressed(page, "register view", "v0–v31").click();
+    const values = page.getByRole("group", named("register values"));
+    await is(() => values.locator(".reg-now").evaluateAll((rows) => rows.map((row) => row.dataset.reg).join(" ")), "35", "the rows on the marker");
+    const cut = () =>
+      values.evaluate((list) => {
+        const box = list.getBoundingClientRect();
+        const right = box.left + list.clientWidth;
+        const lanes = (row) => [...row.querySelectorAll('[title^="lane "]')].map((lane) => lane.getBoundingClientRect());
+        const rows = [...list.querySelectorAll("[data-reg]")].map(lanes);
+        const out = rows.flat().filter((lane) => lane.right > right + 1 || lane.left < box.left || lane.width < 2).length;
+        return `${out} cut, on at most ${Math.max(...rows.map((row) => new Set(row.map((lane) => Math.round(lane.top))).size))} lines`;
+      });
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const base of ["hex", "dec"]) {
+        await pressed(page, "vector value format", base).click();
+        for (const lanes of ["b", "h", "s", "d", "float", "double"]) {
+          await page.getByRole("group", named("lane arrangement")).getByRole("button", { name: new RegExp(`^${lanes},`) }).click();
+          await until(cut, (now) => /^0 cut, on at most [1-4] lines/.test(now), `the lanes of ${lanes} in ${base} at ${width} px`, "none cut");
+        }
+      }
+    }
+  });
+
+  check("the bytes and the calls take a line each, with five calls in sight, and no box scrolls inside another", { open: { source: FACT } }, async ({ page, where }) => {
+    await where.history(page, 36);
+    const stack = page.getByRole("group", named("stack")).first();
+    const high = (rows) => rows.evaluateAll((all) => Math.max(...all.map((row) => Math.round(row.getBoundingClientRect().height))));
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      await pressed(page, "frames or bytes", "Frames").click();
+      const slots = stack.locator("[data-call] li");
+      await is(() => high(slots), 27, `the highest slot at ${width} px, a line over it`);
+      const gap = () => slots.evaluateAll((rows) => Math.round(Math.min(...rows.map((row) => row.querySelector("small").getBoundingClientRect().left - row.querySelector("b").getBoundingClientRect().right))));
+      await is(gap, 6, `the pixels between a slot's name and its offset at ${width} px`);
+      await pressed(page, "frames or bytes", "Bytes").click();
+      await until(() => high(stack.locator("tbody tr")), (now) => now <= 22, `the highest row of bytes at ${width} px`, "one line");
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await pressed(page, "frames or bytes", "Calls").click();
+    await is(
+      () => stack.locator("[data-calls]").evaluate((list) => [...list.querySelectorAll("p")].filter((row) => row.getBoundingClientRect().bottom <= innerHeight && row.getBoundingClientRect().top >= list.getBoundingClientRect().top - 1).length),
+      5,
+      "the calls in sight",
+    );
+    for (const view of ["Calls", "Frames"]) {
+      await pressed(page, "frames or bytes", view).click();
+      for (const height of [1400, 900, 657]) {
+        await page.setViewportSize({ width: 1440, height });
+        await is(() => nested(page), "", `the boxes that scroll inside another, ${view}, in a window ${height} px high`);
+      }
+    }
+  });
+
+  check("the register that an instruction writes has the same rule over its bits as the others", { open: { source: ADD2 } }, async ({ page, where }) => {
+    await where.press(page, "assemble");
+    await has(() => page.getByLabel("next instruction").locator("[data-says]").evaluateAll((parts) => [...new Set(parts.map((part) => getComputedStyle(part).borderTopStyle))].join()), /^solid$/, "the rules over the parts that say something");
   });
 
   check("the stack opens as low as the registers in use leave it, and goes back there on a double click", { open: { source: ADD2 } }, async ({ page, where }) => {
