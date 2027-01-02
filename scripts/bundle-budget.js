@@ -83,8 +83,9 @@ const ROUTES = [
     // Raised 425 B more (2027-01-01) for the signs on the run buttons, and the run's
     // report in a file of its own.
     // Raised 410 B (2027-01-02) for the rows of a sheet with lines folded away:
-    // 229,052 -> 229,456 B locally.
-    limit: 229_485,
+    // 229,052 -> 229,456 B locally. Raised 80 B more (2027-01-02) for the rows of a
+    // box between two lines, and a marker that jumps with its line: 229,535 B locally.
+    limit: 229_565,
   },
   {
     name: "playground document js (every chunk /playground loads)",
