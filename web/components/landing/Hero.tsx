@@ -9,36 +9,32 @@ import { buildShareHash } from "@/lib/playground/share";
 const PLAYGROUND_HREF = `/playground${buildShareHash({ source: HERO_PROGRAM })}`;
 
 /**
- * The landing hero. A server component: only the demo frame (HeroDemo) ships
- * script. `picture` is the finished run of its program.
+ * The top of the home page: what the site is, its two ways in, and a program
+ * with its run drawn. A server component: only the demo (HeroDemo) ships
+ * script. `picture` is the finished run, `firstLesson` the first lesson's slug.
  */
-export function Hero({ picture }: { picture?: RunPicture }) {
+export function Hero({ picture, firstLesson = "" }: { picture?: RunPicture; firstLesson?: string }) {
   return (
-    <section
-      aria-labelledby="hero-heading"
-      className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 pb-8 pt-10"
-    >
-      <div className="flex max-w-3xl flex-col gap-3">
-        <h1 id="hero-heading" className="font-book text-display">
-          Look inside the machine
+    <section aria-labelledby="hero-heading" className="mx-auto max-w-[1440px]">
+      <div className="px-[18px] pb-[18px] pt-4 md:px-[52px] md:pb-[22px] md:pt-[30px]">
+        <h1 id="hero-heading" className="max-w-[15em] text-balance font-book text-display">
+          Run your ARM assembly and see what every line did
         </h1>
-        <p className="text-lead text-soft">
-          AArch64 Playground is a hand-written ARMv8 emulator and visual
-          debugger that runs in your browser, with nothing to install. Paste a
-          program, assemble it, and watch the registers, the stack, and memory
-          update as each instruction runs.
+        <p className="mb-[22px] mt-3.5 max-w-[36em] text-pretty text-lead">
+          Write ARMv8 the way CPSC 355 teaches it, run it here, and read each value next to the line that made it.
+          Nothing to install, and nothing to sign in to.
         </p>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link href="/playground" className="btn btn-main btn-large">
+            Open the playground
+          </Link>
+          <Link href={`/learn/${firstLesson}`} className="btn btn-quiet btn-large px-4 font-semibold">
+            Start with lesson 1
+          </Link>
+        </div>
       </div>
-
-      <HeroDemo picture={picture} />
-
-      <div className="flex flex-wrap items-center gap-4">
-        <Link
-          href={PLAYGROUND_HREF}
-          className="btn btn-main btn-large"
-        >
-          Open this example in the playground
-        </Link>
+      <div className="px-2 pb-4 pt-3 md:px-3.5">
+        <HeroDemo picture={picture} href={PLAYGROUND_HREF} />
       </div>
     </section>
   );
