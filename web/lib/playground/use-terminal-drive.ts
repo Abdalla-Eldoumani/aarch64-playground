@@ -42,6 +42,8 @@ type SessionOptions = {
   takes?: "on" | "begins";
 };
 const STAYS_MS = 250;
+/** How long the page may take to give a program that has the terminal more height. */
+const GROWS_MS = 1000;
 
 export type TerminalDrive = {
   /** Where in the console's stdout a terminal-owned session began, or null
@@ -88,7 +90,7 @@ function heldAfter(held: string, mark: string): string {
 /** How much of a picture is kept: full screens of the last while. */
 const PICTURE_CHARS = 256 * 1024;
 /** The end of a picture that has grown too long, from a control sequence on. */
-function kept(picture: string): string {
+export function kept(picture: string): string {
   if (picture.length <= 2 * PICTURE_CHARS) return picture;
   const end = picture.slice(-PICTURE_CHARS);
   return end.slice(Math.max(0, end.indexOf("\x1b")));
@@ -262,6 +264,14 @@ export function useTerminalDrive(opts: {
     }
   }, [wantsTerminal, isUnsaid, stdout, requestPane]);
 
+  // When the program took the terminal, or its tab came back to the front: the
+  // page gives the pane more height then.
+  const isTaken = wantsTerminal && terminalTabActive;
+  const takenAtRef = useRef(-Infinity);
+  useEffect(() => {
+    if (isTaken) takenAtRef.current = Date.now();
+  }, [isTaken]);
+
   const driveForeground = useCallback(
     async (io: TerminalProgramIO, driveOpts?: SessionOptions): Promise<number | null> => {
       if (foregroundActiveRef.current) return null;
@@ -370,6 +380,7 @@ export function useTerminalDrive(opts: {
         }
       };
       const focusBefore = document.activeElement;
+      let height = Infinity;
       io.setForeground({
         pushInput: (d) => give(d, io.write),
         isAsking,
@@ -380,7 +391,12 @@ export function useTerminalDrive(opts: {
         },
         // The pane calls this inside setForeground, so the size lands after
         // the ring paused above, where the machine answers it.
-        resize: (cols, rows) => machine.current.setWindowSize(cols, rows),
+        resize: (cols, rows) => {
+          machine.current.setWindowSize(cols, rows);
+          // The lower pane has lost what the program drew below its last row.
+          if (rows > height && Date.now() - takenAtRef.current < GROWS_MS) io.again?.(QUESTIONS);
+          height = rows;
+        },
         // All it wrote again: a program may draw its picture once, and wait.
         redraw: () => {
           io.clear?.();
