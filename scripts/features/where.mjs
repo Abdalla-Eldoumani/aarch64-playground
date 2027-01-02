@@ -62,14 +62,23 @@ export async function markedLine(page) {
   const box = await page.locator(".monaco-editor").first().boundingBox();
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
   const last = () => page.evaluate(() => Math.max(...[...document.querySelectorAll(".monaco-editor .line-numbers")].map((n) => Number(n.textContent))));
-  let down = 0;
+  /** Where the text stands, once that is no longer `was` or some frames have gone by. */
+  const place = (was) => page.evaluate(async (was) => {
+    const top = () => parseFloat(document.querySelector(".monaco-editor .lines-content").style.top) || 0;
+    for (let n = 0; n < 20 && top() === was; n++) await new Promise(requestAnimationFrame);
+    return top();
+  }, was);
+  const stood = await place();
   for (let before = 0, now = await last(); !line && now > before; before = now, now = await last()) {
     await page.mouse.wheel(0, box.height / 2);
-    down += box.height / 2;
     await page.waitForTimeout(80);
     [line] = await marked(page, mark);
   }
-  await page.mouse.wheel(0, -down);
+  // Not by the same turns of the wheel: the end of the text stops it, and a turn is not as long in every browser.
+  for (let n = 0, now = await place(); n < 8 && Math.abs(now - stood) > 1; n++) {
+    await page.mouse.wheel(0, now - stood);
+    now = await place(now);
+  }
   return line ?? null;
 }
 /** The numbers of the lines that carry a mark in the editor. */
