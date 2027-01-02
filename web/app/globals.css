@@ -825,11 +825,14 @@ body {
   .slot .slot-marker {
     color: var(--ink);
   }
-  /* Every program's own frame, "saved fp" with both markers, is one row in the
-     narrowest column too, and so are the registers' three switches. */
+  /* A "saved fp" with both markers is one row in the narrowest column too, a
+     scrollbar beside it, and so are the registers' three switches. */
   @media (min-width: 861px) and (max-width: 1180px) {
+    .frame {
+      padding-inline: 8px;
+    }
     .slot {
-      column-gap: 4px;
+      column-gap: 3px;
     }
     :is(.reg-panel, [aria-label="stack"]) .segmented > button {
       padding: 0 7px;
