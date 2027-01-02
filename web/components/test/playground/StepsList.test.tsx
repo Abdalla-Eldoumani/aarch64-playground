@@ -100,6 +100,38 @@ describe("StepsList", () => {
     expect(rows()[0].dataset.row).toBe("0");
   });
 
+  it("keeps that step in sight as its box gets lower, and a reader who scrolled away where they are", () => {
+    let told = () => {};
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(tell: () => void) {
+          told = tell;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const lower = (height: number) => {
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(height);
+      act(() => {
+        told();
+        vi.runAllTimers();
+      });
+    };
+    render(<StepsList run={at(2000)} onGoTo={vi.fn()} />);
+    const bottom = place(current()!.closest("li")!) + 28;
+    expect(box().scrollTop + 280).toBeGreaterThanOrEqual(bottom);
+    lower(100);
+    expect(box().scrollTop + 100).toBeGreaterThanOrEqual(bottom);
+    box().scrollTop = 0;
+    fireEvent.scroll(box());
+    lower(60);
+    expect(box().scrollTop).toBe(0);
+    vi.useRealTimers();
+  });
+
   it("goes to the step that is pressed", () => {
     const onGoTo = vi.fn();
     render(<StepsList run={at(1)} onGoTo={onGoTo} />);
