@@ -2,10 +2,10 @@
 
 import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { RegisterLook } from "@/components/panels/RegisterPanel";
-import { RegisterName } from "@/components/panels/RegisterRow";
+import { ChipBox, RegisterName } from "@/components/panels/RegisterRow";
 import { Segmented } from "@/components/ui/Segmented";
-import type { EmulatorState } from "@/lib/emulator/emulator-state";
-import { compactHex, fpRegisterText, integerReading, parseBits } from "@/lib/emulator/register-format";
+import type { EmulatorState, RegView } from "@/lib/emulator/emulator-state";
+import { compactHex, integerReading } from "@/lib/emulator/register-format";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
 import type { DrawnProgram, PageRun } from "@/lib/playground/page-run";
 import type { RegisterRow } from "@/lib/run-words/registers";
@@ -13,7 +13,7 @@ import type { RunTrace } from "@/lib/run-words/trace";
 
 const ALL_KEY = "aarch64-playground:regfile-all";
 
-type Machine = Pick<EmulatorState, "registers" | "fpRegisters" | "sp" | "pc" | "isHalted" | "programLoaded" | "lineLabel">;
+type Machine = Pick<EmulatorState, "registers" | "fpRegisters" | "sp" | "pc" | "isHalted" | "isRunning" | "programLoaded" | "lineLabel">;
 
 /** A recording's place: the run, and the step's index in it, -1 before the first. */
 interface At {
@@ -22,9 +22,9 @@ interface At {
   i: number;
 }
 
-/** Where the recording has the machine, kept while a run is on its way to its
+/** Where the recording has the machine, kept while a step is on its way to its
  *  drawing. `isLive` while the machine goes where the recording is not yet. */
-function usePlace(run: PageRun): { at: At | null; isLive: boolean } {
+function usePlace(run: PageRun, isRunning: boolean): { at: At | null; isLive: boolean } {
   const lib = useSyncExternalStore(run.subscribe, () => run.read().lib, () => null);
   const trace = useSyncExternalStore(run.subscribe, () => run.read().run, () => null);
   const step = useSyncExternalStore(run.subscribe, () => run.read().step, () => null);
@@ -35,7 +35,7 @@ function usePlace(run: PageRun): { at: At | null; isLive: boolean } {
   // A program in the terminal is recorded only up to where it took it over, so
   // nobody knows what it uses after that. A program that is gone has no run.
   const isKnown = trace !== null && (step !== null || trace.recording.end !== "terminal");
-  return { at: isKnown ? kept : null, isLive: now === null && !isUnderWay };
+  return { at: isKnown ? kept : null, isLive: now === null && (isRunning || !isUnderWay) };
 }
 
 /**
@@ -45,9 +45,16 @@ function usePlace(run: PageRun): { at: At | null; isLive: boolean } {
  */
 export function useRegistersInUse(run: PageRun, machine: Machine) {
   const [showsAll, setShowsAll] = usePersistedFlag(ALL_KEY);
-  const { at, isLive } = usePlace(run);
-  const groups = useMemo(() => at && { x: at.lib.registerGroups(at.trace, at.i, "x"), d: at.lib.registerGroups(at.trace, at.i, "d") }, [at]);
-  const { pc, isHalted, programLoaded, lineLabel } = machine;
+  const { pc, isHalted, isRunning, programLoaded, lineLabel } = machine;
+  const { at, isLive } = usePlace(run, isRunning);
+  // A run that goes on is at no step: it has the rows that its end will have.
+  const isOnItsWay = isLive && isRunning;
+  const groups = useMemo(() => {
+    if (!at) return null;
+    const i = isOnItsWay ? at.trace.count - 1 : at.i;
+    return { x: at.lib.registerGroups(at.trace, i, "x"), d: at.lib.registerGroups(at.trace, i, "d") };
+  }, [at, isOnItsWay]);
+  const room = useMemo(() => (at ? at.lib.listRoom(at.trace) : undefined), [at]);
   const place = programLoaded && !isHalted ? lineLabel(pc) : null;
 
   const jobs = useMemo(() => {
@@ -56,6 +63,13 @@ export function useRegistersInUse(run: PageRun, machine: Machine) {
     if (place) names.pc = place;
     return names;
   }, [groups, place]);
+
+  // Where the machine is ahead of the recording nobody knows what made a value,
+  // and the width the program uses the register in says what it may be.
+  const addresses = useMemo(() => {
+    const rows = groups?.x.flatMap((group) => group.rows);
+    return rows && new Set(rows.filter(({ isAddress, plain }) => (isLive ? plain.startsWith("x") : isAddress)).map(({ register }) => register));
+  }, [groups, isLive]);
 
   const rows = (look: RegisterLook): ReactNode => {
     const { [look.view === "x" ? "x" : "d"]: shown } = groups!;
@@ -82,13 +96,19 @@ export function useRegistersInUse(run: PageRun, machine: Machine) {
 
   return {
     jobs,
+    addresses,
+    room: showsAll ? undefined : room,
     rows: groups && !showsAll ? rows : undefined,
-    choice: (
+    // The report over the registers says the step, and so what it wrote.
+    isTold: at !== null && !isLive,
+    choice: (view: RegView) => (
       <Segmented
         label="which registers"
         options={[
           { value: "used", label: "In use", title: "The registers that this program uses" },
-          { value: "all", label: "All 31", title: "Every register, with sp and pc" },
+          view === "x"
+            ? { value: "all", label: "All 31", title: "Every register, with sp and pc" }
+            : { value: "all", label: "All 32", title: "Every register of the file" },
         ]}
         value={showsAll ? "all" : "used"}
         onChange={(which) => setShowsAll(which === "all")}
@@ -118,14 +138,15 @@ function UsedRow({ row, look, live }: UsedRowProps) {
   const hasChanged = !live && row.hasChanged;
   const chip = look.chips?.[register];
 
-  let { value } = row;
-  if (isLost) value = row.value;
-  else if (!look.isDec) value = hex(bits);
-  else if (live && isFloat) value = fpRegisterText(live, width === 64);
-  else if (live) value = register > 28 ? hex(bits) : integerReading(parseBits(live, 64) & ((1n << BigInt(width)) - 1n), width).signed;
+  const decimal = (held: bigint) =>
+    (isFloat ? look.fpText(register - 32, `0x${held.toString(16)}`) : integerReading(BigInt.asUintN(width, held), width).signed).replaceAll("-", "\u2212");
 
-  // As the recording writes it.
-  if (live && look.isDec) value = value.replaceAll("-", "\u2212");
+  let { value, was } = row;
+  if (!isLost) {
+    if (!look.isDec) [value, was] = [hex(bits), hex(row.wasBits)];
+    else if (isFloat) [value, was] = [decimal(bits), decimal(BigInt.asUintN(64, row.wasBits))];
+    else if (live) value = register > 28 ? hex(bits) : decimal(bits);
+  }
 
   const full = `${isFloat ? "d" : register === 31 ? "sp" : "x"}${register === 31 ? "" : register % 32}`;
   const { unsigned } = integerReading(bits, 64);
@@ -137,18 +158,20 @@ function UsedRow({ row, look, live }: UsedRowProps) {
     >
       <RegisterName name={name ?? plain} notPutBack={look.leftovers.includes(register)} />
       <small>{name && plain}</small>
-      <span className={`reg-value ${isLost ? "reg-lost" : ""}`}>
+      <span className={`reg-value ${isLost ? "reg-lost" : ""} ${chip ? "flex w-full gap-[10px]" : ""}`}>
+        {chip && <ChipBox isLast>{chip}</ChipBox>}
         {hasChanged && !row.wasLost && !isLost && (
           <>
-            <del>
+            {/* A slot and two addresses are more than a row has room for. */}
+            <del className={chip ? "sr-only" : ""}>
               <span className="sr-only">was </span>
-              {look.isDec ? row.was : hex(row.wasBits)}
+              {was}
             </del>
             {/* The space stands outside the hidden word: WebKit drops one at its end. */}
             <span className="sr-only">, now</span>{" "}
           </>
         )}
-        <span data-value="">{chip ?? value}</span>
+        <span data-value="">{value}</span>
       </span>
     </li>
   );
