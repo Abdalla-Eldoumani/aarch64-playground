@@ -333,6 +333,9 @@ body {
   .tab:hover {
     background: var(--hover);
   }
+  :is(.segmented > button, .tab, .next-code):active:not(:disabled) {
+    transform: translateY(1px);
+  }
   .tab[aria-selected="true"],
   .tab[aria-pressed="true"] {
     background: var(--hover);
@@ -590,6 +593,10 @@ body {
     font: 400 16px/22px var(--font-pen), ui-monospace, Consolas, monospace;
     text-wrap: pretty;
   }
+  .said-plain {
+    color: var(--ink);
+    font: 400 15.5px/23px var(--font-controls), system-ui, sans-serif;
+  }
   /* A fault's words stand there until the next press, as many as they are. */
   .said-fault {
     min-width: 0;
@@ -825,7 +832,7 @@ body {
   .regs-room {
     position: absolute;
     visibility: hidden;
-    height: calc(var(--rows) * 1.857em + var(--titles) * (1.4282em + 11px) - 5px);
+    height: calc(var(--rows) * 26em / 14 + var(--titles) * (1.4282em + 11px) - 5px);
   }
   .regs-used {
     display: grid;
@@ -838,7 +845,9 @@ body {
     column-gap: 12px;
     padding: 0 6px;
     font-size: 1em;
-    line-height: 1.857;
+    /* One length for the name and the value, whatever their sizes, so that they
+       stand on one line. */
+    line-height: calc(26em / 14);
   }
   .regs-used > .reg > b {
     min-width: 0;
