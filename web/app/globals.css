@@ -641,7 +641,7 @@ body {
     }
     .machine-panes {
       flex: 1 1 0;
-      min-height: min(302px, 40%);
+      min-height: min(302px, 50%);
     }
   }
   .next-step {
@@ -831,6 +831,8 @@ body {
      around this one give them. */
   .regs-room {
     position: absolute;
+    /* Upwards, where what is too much cannot be scrolled to. */
+    bottom: 0;
     visibility: hidden;
     height: calc(var(--rows) * 26em / 14 + var(--titles) * (1.4282em + 11px) - 5px);
   }
@@ -848,6 +850,12 @@ body {
     /* One length for the name and the value, whatever their sizes, so that they
        stand on one line. */
     line-height: calc(26em / 14);
+  }
+  @media (min-width: 861px) and (max-width: 1180px) {
+    /* Room for a slot's name beside its address. */
+    .regs-used > .reg {
+      column-gap: 8px;
+    }
   }
   .regs-used > .reg > b {
     min-width: 0;
