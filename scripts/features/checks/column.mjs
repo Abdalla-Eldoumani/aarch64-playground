@@ -137,10 +137,23 @@ export default (check) => {
     await where.history(page, 7);
     const values = await where.view(page, "registers in use");
     const room = () => values.evaluate((list) => list.scrollHeight - list.clientHeight);
-    for (const tall of [1000, 931, 868, 813, 900]) {
+    for (const tall of [1000, 931, 868]) {
       await page.setViewportSize({ width: 1440, height: tall });
       await is(room, 0, `what the registers have out of sight in a window ${tall} px high`);
     }
+    // Lower than that the stack keeps its least, and the last rows are a turn of the wheel away.
+    await page.setViewportSize({ width: 1440, height: 800 });
+    const stack = page.getByRole("group", named("stack"));
+    await is(async () => Math.round((await stack.boundingBox()).height), 176, "the stack's height in a window 800 px high");
+    await until(room, (hidden) => hidden > 0, "what the registers have out of sight there", "some of them");
+    await values.evaluate((list) => list.scrollTo(0, list.scrollHeight));
+    await is(
+      () => values.evaluate((list) => list.lastElementChild.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1),
+      true,
+      "whether the last row comes into sight",
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await is(room, 0, "what the registers have out of sight in a window 900 px high again");
     const grip = page.getByRole("separator", named("resize registers and stack"));
     const at = async () => Math.round((await grip.boundingBox()).y);
     const opened = await at();
