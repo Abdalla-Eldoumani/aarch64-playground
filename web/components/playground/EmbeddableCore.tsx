@@ -968,6 +968,7 @@ export function EmbeddableCore({
             followCurrentLine={isFollowing}
             opensFor={opensFor}
             picture={isPictured ? picture : undefined}
+            note={!isPictured && isAtPicture ? picture.note : undefined}
             // Monaco loads only once the frame is in use.
             isAwake={engaged}
             readOnly={readOnly}
