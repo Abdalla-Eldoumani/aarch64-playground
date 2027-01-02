@@ -719,7 +719,13 @@ body {
     font: 500 12px/15px var(--font-controls), system-ui, sans-serif;
   }
   .next-word em {
+    /* A long label is whole in the line above. */
+    display: inline-block;
+    max-width: 17ch;
+    overflow: hidden;
     font: 600 12px/15px var(--font-listing), ui-monospace, Consolas, monospace;
+    text-overflow: ellipsis;
+    vertical-align: top;
   }
   .next-code {
     margin-right: -4px;
