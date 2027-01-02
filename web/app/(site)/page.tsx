@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { Hero } from "@/components/landing/Hero";
-import { RoutesRegisterFile } from "@/components/diagrams/RoutesRegisterFile";
 import { FeatureCatalog } from "@/components/landing/FeatureCatalog";
-import { HERO_PROGRAM } from "@/lib/content/landing-content";
+import { PickYourPaper } from "@/components/landing/PickYourPaper";
+import { WhereToGo } from "@/components/landing/WhereToGo";
+import { HERO_NOTE, HERO_PROGRAM } from "@/lib/content/landing-content";
+import { loadLessonIndex } from "@/lib/content/lessons";
 import { runPicture } from "@/lib/content/run-pictures";
 import { HOME_DESCRIPTION, HOME_TITLE } from "@/lib/content/site";
 import { jsonLdGraph, pageMetadata, toJsonLd, websiteNode } from "@/lib/content/seo";
-import { PICTURE_STYLE } from "@/lib/run-drawing/svg";
+import { NOTE_STYLE, PICTURE_STYLE } from "@/lib/run-drawing/svg";
 
 export const metadata: Metadata = {
   ...pageMetadata({ title: HOME_TITLE, description: HOME_DESCRIPTION, path: "/" }),
@@ -18,17 +20,18 @@ export const metadata: Metadata = {
 
 // Each section sets its own width and spacing, so the page only orders them.
 // It ends at the catalog because the footer already carries the project facts.
-// A server component, so only the hero's client island, HeroDemo, ships JS.
+// A server component, so only the demo and the theme picker ship script.
 export default async function LandingPage() {
   return (
     <>
-      <style href="run-pictures" precedence="default">{PICTURE_STYLE}</style>
+      <style href="run-pictures" precedence="default">{PICTURE_STYLE + NOTE_STYLE}</style>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: toJsonLd(jsonLdGraph(websiteNode(HOME_DESCRIPTION))) }}
       />
-      <Hero picture={await runPicture(HERO_PROGRAM)} />
-      <RoutesRegisterFile />
+      <Hero picture={await runPicture(HERO_PROGRAM, { note: HERO_NOTE })} firstLesson={loadLessonIndex()[0]?.slug} />
+      <WhereToGo />
+      <PickYourPaper />
       <FeatureCatalog />
     </>
   );

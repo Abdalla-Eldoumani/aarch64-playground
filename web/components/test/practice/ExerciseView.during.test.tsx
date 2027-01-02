@@ -308,16 +308,16 @@ describe("a change before the hidden inputs run", () => {
 describe("a second press while the same program is checked", () => {
   it("starts nothing, and the button says that a check runs until it is over", async () => {
     open();
-    expect(button("check").textContent).toBe("check");
+    expect(button("check").textContent).toBe("Check");
     await pressAndRun();
-    expect(button("check").textContent).toBe("checking…");
+    expect(button("check").textContent).toBe("Checking…");
     expect(button("check").getAttribute("aria-busy")).toBe("true");
     await press();
 
     await endRuns(2);
     expect(runs).toHaveLength(2);
     expect(results()).toContain("all checks passed");
-    expect(button("check").textContent).toBe("check");
+    expect(button("check").textContent).toBe("Check");
     expect(button("check").getAttribute("aria-busy")).toBe("false");
   });
 });

@@ -12,7 +12,8 @@ export type CallCardProps = Pick<
 > & {
   /** The card shown, and not said, while the last step ran no call. */
   resting?: Card | null;
-  /** Beside the output, a column of its own, and not under it. */
+  /** On the playground's desk: always a column of its own beside the output. A
+   *  frame places its card by the room there is (`.embed-call` in globals.css). */
   isBeside?: boolean;
 };
 
@@ -80,8 +81,9 @@ function CardNow({ callCard: numbers, frames, frameLayout, registers, sp, pc, me
           role="group"
           aria-label={`what ${card.name} did`}
           tabIndex={isBeside ? 0 : undefined}
-          className={`whitespace-pre-wrap break-words font-controls text-label text-ink ${
-            isBeside ? "w-[300px] max-w-[45%] flex-none overflow-y-auto border-l border-line pl-5" : "mt-1.5 border-t border-line pt-1.5"
+          data-resting={ran ? undefined : ""}
+          className={`overflow-y-auto whitespace-pre-wrap break-words border-line font-controls text-label text-ink ${
+            isBeside ? "w-[300px] max-w-[45%] flex-none border-l pl-5" : "embed-call"
           }`}
         >
           <div className="mb-[3px] flex flex-wrap items-baseline justify-between gap-x-3 text-soft">

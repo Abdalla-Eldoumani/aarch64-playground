@@ -392,6 +392,7 @@ export default function Home() {
           <EmbeddablePlayground
             ref={playgroundRef}
             chrome={chrome}
+            className={isEmbed ? "p-3 md:p-[18px]" : undefined}
             startSource={boot.source}
             startFiles={boot.fromShare ? boot.files ?? [] : undefined}
             startSaved={boot.saved}

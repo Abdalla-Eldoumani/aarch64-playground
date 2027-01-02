@@ -18,8 +18,8 @@ const LINK_CLASS = "flex min-h-[32px] items-center text-body font-semibold under
  */
 export function SiteFooter() {
   return (
-    <footer className="mx-auto mt-[72px] grid w-full max-w-[1440px] grid-cols-2 gap-x-16 gap-y-5 border-t-2 border-dashed border-edge px-[18px] pb-14 pt-[22px] text-body leading-[1.6] md:grid-cols-[minmax(0,1fr)_auto_auto] md:px-[52px] md:pb-10 md:pt-[26px]">
-      <div className="col-span-2 flex max-w-[44em] flex-col gap-1.5 md:col-span-1">
+    <footer className="mx-auto mt-[72px] grid w-full max-w-[1440px] grid-cols-2 gap-4 border-t-2 border-dashed border-edge px-[18px] pb-14 pt-[22px] text-body leading-[1.6] md:px-[52px] min-[861px]:grid-cols-[minmax(0,1fr)_auto_auto] min-[861px]:gap-x-16 min-[861px]:gap-y-5 md:pb-10 md:pt-[26px]">
+      <div className="col-span-2 flex max-w-[44em] flex-col gap-1.5 min-[861px]:col-span-1">
         <p>
           <span>{CREDIBILITY.tagline}</span> <span>{CREDIBILITY.disclaimer}</span>
         </p>
@@ -57,7 +57,7 @@ export function SiteFooter() {
         </a>
         {/* The one place a tablet or desktop reader finds it: the phone
             menu and the iPhone install tip carry it too. */}
-        <SaveOffline />
+        <SaveOffline keepsRoom />
       </div>
     </footer>
   );

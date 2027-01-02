@@ -2,10 +2,11 @@
 
 import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ROW } from "@/components/playground/PlainListing";
+import { ROW, widest } from "@/components/playground/PlainListing";
 import { Grip, RunDrawing, type Picture } from "@/components/playground/RunDrawing";
 import { StaticCodeView } from "@/components/playground/StaticCodeView";
 import { StepSlider } from "@/components/playground/StepSlider";
+import { tokenizeLine } from "@/lib/asm/highlight-arm64";
 import type { RunPicture } from "@/lib/content/run-pictures";
 import type { AssemblyError } from "@/lib/emulator/emulator-state";
 import { COUNT } from "@/lib/emulator/format-steps";
@@ -131,6 +132,8 @@ interface SheetProps {
   opensFor?: unknown;
   /** The finished run of this text as the server drew it, while nobody has touched it. */
   picture?: RunPicture;
+  /** What is written over a run that stands at its end (`RunPicture.note`). */
+  note?: string;
   /** The reader has touched the program, so Monaco may load. */
   isAwake?: boolean;
   readOnly?: boolean;
@@ -181,6 +184,9 @@ function goalRow(view: PageRunView, drawn: DrawnRun | null, currentLine: number 
 }
 
 const lineAt = (text: string, row: number) => text.split("\n")[row - 1];
+/** How many columns of a line its instruction takes: a value at the row's end can have the rest. */
+const instructionEnd = (line: string) =>
+  widest([tokenizeLine(line).tokens.map(({ text, kind }) => (kind === "comment" ? "" : text)).join("").trimEnd()]);
 const rowAt = (row: number) => `translateY(calc(${row - 1} * var(--row)))`;
 
 /** The newest value of each row, for a sheet with no room for the drawing. */
@@ -224,6 +230,7 @@ export function Sheet({
   followCurrentLine = false,
   opensFor = null,
   picture,
+  note,
   isAwake = true,
   readOnly = false,
   children,
@@ -293,7 +300,7 @@ export function Sheet({
   const isElsewhere = at !== null && (came.at !== at || (followCurrentLine && came.rowOf !== rowOf));
   if (isElsewhere || came.of !== goalFor) setCame({ at, of: goalFor, rowOf, goal: goalNow() });
   const { goal } = came;
-  const [opensAt] = useState(picture ? count : (goal?.foot ?? null));
+  const [opensAt] = useState(picture ? count - Number(source.endsWith("\n")) : (goal?.foot ?? null));
 
   const [stored, store] = useStoredSetting(CODES_KEY, (raw) => raw);
   const [own, setOwn] = useState(false);
@@ -420,6 +427,10 @@ export function Sheet({
     () => (unfolded ? (width === 0 ? lastValues(view, unfolded).filter(([line]) => seenLine(folds, line) === line) : []) : (atRest?.values ?? [])),
     [unfolded, width, view, atRest, folds],
   );
+  const ends = useMemo(() => {
+    const lines = source.split("\n");
+    return values.map(([line]) => instructionEnd(lines[line - 1] ?? ""));
+  }, [values, source]);
   const beneath = coveredBy(values);
   const beneathCaret = coveredBy(values.filter(([line]) => line === caret));
   const rowCodes = lineCodes && inRows(folds, lineCodes, "");
@@ -457,12 +468,13 @@ export function Sheet({
         {drawn && width > 0 && (
           <RunDrawing {...pictured} width={width} height={size.height} page={isPlain ? count * ROW : 0} topRef={topRef} scrolledRef={scrolledRef} />
         )}
-        {atRest && <div dangerouslySetInnerHTML={{ __html: atRest.drawing }} />}
+        {atRest && <div className="listing-picture" dangerouslySetInnerHTML={{ __html: atRest.drawing }} />}
+        {note && !isMoving && <div dangerouslySetInnerHTML={{ __html: note }} />}
         {(drawn || atRest) && <Grip ref={glassRef} className="listing-glass" onMove={(x) => goTo("drawing", x)} />}
       </div>
       {values.length > 0 && (
         <div ref={last} className="listing-rows listing-values" aria-hidden="true">
-          {values.map(([line, label]) => {
+          {values.map(([line, label], i) => {
             const row = rowOfLine(folds, line);
             return (
               <span
@@ -470,7 +482,7 @@ export function Sheet({
                 data-lit={row === bandRow || undefined}
                 data-barred={Math.floor((row - 1) / 3) % 2 === 0 || undefined}
                 data-caret={line === caret || undefined}
-                style={{ top: (row - 1) * ROW }}
+                style={{ top: (row - 1) * ROW, "--letters-of": label.length, "--ends": ends[i] } as CSSProperties}
               >
                 {label}
               </span>

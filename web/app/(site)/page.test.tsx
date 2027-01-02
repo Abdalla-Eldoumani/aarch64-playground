@@ -2,19 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { CREDIBILITY } from "@/lib/content/site";
 
-// Stub the three sections so this test checks only the order the page stacks
+// Stub the four sections so this test checks only the order the page stacks
 // them in, without loading the Monaco editor, the WASM worker, or the shared
 // playground that the live Hero brings in. Each section has its own test.
 vi.mock("@/components/landing/Hero", async () => {
   const React = await import("react");
   return { Hero: () => React.createElement("div", { "data-testid": "hero" }) };
 });
-vi.mock("@/components/diagrams/RoutesRegisterFile", async () => {
+vi.mock("@/components/landing/WhereToGo", async () => {
   const React = await import("react");
-  return {
-    RoutesRegisterFile: () =>
-      React.createElement("div", { "data-testid": "routes" }),
-  };
+  return { WhereToGo: () => React.createElement("div", { "data-testid": "routes" }) };
+});
+vi.mock("@/components/landing/PickYourPaper", async () => {
+  const React = await import("react");
+  return { PickYourPaper: () => React.createElement("div", { "data-testid": "papers" }) };
 });
 vi.mock("@/components/landing/FeatureCatalog", async () => {
   const React = await import("react");
@@ -41,7 +42,7 @@ describe("landing composition", () => {
     const order = Array.from(
       container.querySelectorAll("[data-testid]"),
     ).map((el) => el.getAttribute("data-testid"));
-    expect(order).toEqual(["hero", "routes", "catalog"]);
+    expect(order).toEqual(["hero", "routes", "papers", "catalog"]);
   });
 
   it("ships no footer of its own; the single footer comes from the layout", async () => {

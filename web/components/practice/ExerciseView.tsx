@@ -490,40 +490,39 @@ export function ExerciseView({
 
       {/* Work column */}
       <div className="mt-8 flex flex-col gap-4 lg:mt-0">
-        {/* Fixed frame at every breakpoint (no shift as the editor loads); the
-            embed's container-driven layout gives the editor the full column
-            measure above a registers | console split. */}
-        <div className="embed-frame flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] sm:h-[560px] lg:h-[640px] xl:h-[720px]">
-          <EmbeddablePlayground
-            ref={embedRef}
-            chrome="checker"
-            startSource={startSource}
-            serverSource={exercise.starter}
-            startArgs={exercise.args}
-            startStdin={safeStdin(exercise.stdin)}
-            showArgs={Boolean(exercise.args)}
-            readOnly={false}
-            onSourceChange={handleSourceChange}
-            onCheckStart={handleCheckStart}
-            onCheck={handleCheck}
-            sharedRegisters={sharedNow}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <OpenInPlayground
-            href={`/playground${buildShareHash({
-              source: exercise.starter,
-              args: exercise.args,
-              stdin: safeStdin(exercise.stdin),
-            })}`}
-          />
-          {/* The embed's own reset clears the MACHINE; nothing else puts the
-              author's starter back once a saved answer reopens with it. */}
-          <button type="button" onClick={restoreStarter} className="btn btn-quiet">
-            Restore starter
-          </button>
-        </div>
+        {/* As many lines for every exercise: a kept answer may be longer than the
+            starter the server drew. */}
+        <EmbeddablePlayground
+          ref={embedRef}
+          chrome="checker"
+          startSource={startSource}
+          serverSource={exercise.starter}
+          startArgs={exercise.args}
+          startStdin={safeStdin(exercise.stdin)}
+          showArgs={Boolean(exercise.args)}
+          readOnly={false}
+          onSourceChange={handleSourceChange}
+          onCheckStart={handleCheckStart}
+          onCheck={handleCheck}
+          sharedRegisters={sharedNow}
+          rows={24}
+          tail={
+            <>
+              {/* The embed's own reset clears the MACHINE; nothing else puts the
+                  author's starter back once a saved answer reopens with it. */}
+              <button type="button" onClick={restoreStarter} className="btn btn-quiet">
+                Restore starter
+              </button>
+              <OpenInPlayground
+                href={`/playground${buildShareHash({
+                  source: exercise.starter,
+                  args: exercise.args,
+                  stdin: safeStdin(exercise.stdin),
+                })}`}
+              />
+            </>
+          }
+        />
 
         <div role="status" ref={resultsRef} className="scroll-mb-4">
           {result && (

@@ -260,22 +260,14 @@ describe("EmbeddablePlayground", () => {
   it("places each embed pane in its named grid area", () => {
     const { container } = render(<EmbeddablePlayground chrome="embed" />);
     engage(container);
-    // The embed's own width, not the viewport, picks the arrangement: the
-    // root declares the size container and each panel sits in a named area
-    // the globals.css container queries re-place per width band.
-    const layoutRoot = container.querySelector(".embed-layout");
-    expect(layoutRoot).not.toBeNull();
-    const grid = layoutRoot!.querySelector(".embed-grid");
-    expect(grid).not.toBeNull();
-    expect(
-      grid!.querySelector('.embed-area-editor [data-testid="editor"]'),
-    ).toBeTruthy();
-    expect(
-      grid!.querySelector('.embed-area-registers [data-testid="registers"]'),
-    ).toBeTruthy();
-    expect(
-      grid!.querySelector('.embed-area-console [data-testid="console"]'),
-    ).toBeTruthy();
+    // The frame is the size container its parts ask, and it carries how many
+    // rows of the program are in sight.
+    const frame = container.querySelector<HTMLElement>(".embed-frame")!;
+    expect(frame.style.getPropertyValue("--rows")).toBe("12");
+    expect(frame.querySelector('.embed-area-editor [data-testid="editor"]')).toBeTruthy();
+    const under = frame.querySelector(".embed-under .embed-grid")!;
+    expect(under.querySelector('.embed-area-console [data-testid="console"]')).toBeTruthy();
+    expect(under.querySelector('.embed-area-registers [data-testid="registers"]')).toBeTruthy();
   });
 
   it("emits exactly the ten outcome fields through onStateChange", async () => {
@@ -629,15 +621,15 @@ describe("EmbeddablePlayground", () => {
     const view = () => <EmbeddablePlayground chrome="embed" startSource="b ." />;
     const { container, rerender } = render(view());
     engage(container);
-    const line = () => container.querySelector('.embed-status [role="status"]')!;
-    await waitFor(() => expect(line().textContent).toBe("paused · 1,000,004 steps"));
-    expect(line().className).toContain("text-[var(--text-secondary)]");
+    const line = () => container.querySelector('.embed-said [role="alert"]')!;
+    await waitFor(() => expect(line().textContent).toBe(pause));
+    expect(line().className).not.toContain("text-pencil");
 
     const fault = "line 7: stopped: tried to read from address 0x0, which is not part of any program section";
     useEmulatorMock.mockReturnValue(makeHub({ programLoaded: true, stepCount: 2, error: fault, paused: false }));
     rerender(view());
-    expect(line().textContent).toBe("stopped on an error");
-    expect(line().className).toContain("text-[var(--danger)]");
+    expect(line().textContent).toBe(fault);
+    expect(line().className).toContain("text-pencil");
   });
 
   it("embed consoles point at the step and run buttons, not at keys only the playground binds", () => {

@@ -326,7 +326,7 @@ describe("the row that is brought into view", () => {
     let load = () => {};
     seen.loading = new Promise<void>((done) => (load = done));
     const { container } = render(<EmbeddablePlayground chrome="embed" startSource={TWO} />);
-    expect(container.querySelector<HTMLElement>(".listing-page")!.style.getPropertyValue("--foot")).toBe(`${(MAIN + 3) * 20}px`);
+    expect(container.querySelector<HTMLElement>(".listing-scroll")!.style.getPropertyValue("--foot")).toBe(`${(MAIN + 3) * 20}px`);
     load();
     await act(() => new Promise<void>((done) => setTimeout(done, 50)));
   });

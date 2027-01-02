@@ -155,11 +155,7 @@ function PitfallDemo({ source }: { source: string }) {
   }, []);
 
   return (
-    // Fixed frame so the editor loading never shifts the page.
-    <div
-      ref={frameRef}
-      className="embed-frame flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] sm:h-[560px]"
-    >
+    <div ref={frameRef} className="min-h-[560px]">
       <Suspense fallback={null}>
         <EmbeddablePlayground
           // Called again on every render with a fresh function; the run is once.

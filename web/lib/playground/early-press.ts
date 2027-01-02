@@ -2,7 +2,8 @@
  * A program's buttons are in the server's HTML and look ready before React
  * answers to them, for seconds on a slow connection. The script keeps the
  * presses made inside a program marked `data-asleep`; the program, once it has
- * started, takes the mark off and makes them again.
+ * started, takes the mark off and makes them again. Pause cannot wait for that:
+ * what the stylesheet plays is held at once.
  */
 
 declare global {
@@ -17,7 +18,8 @@ declare global {
 export const EARLY_PRESS_SCRIPT =
   "earlyPresses=[];addEventListener('click',function(e){" +
   "var b=e.target.closest&&e.target.closest('[data-asleep] button');" +
-  "if(b&&b!==earlyPresses[earlyPresses.length-1])earlyPresses.push(b)},true)";
+  "if(b&&b!==earlyPresses[earlyPresses.length-1])earlyPresses.push(b);" +
+  "if(b&&b.matches('[aria-label=pause]'))document.getAnimations().forEach(function(a){if(a.animationName)a.pause()})},true)";
 
 /** The presses made inside `program` that nothing has answered, in order. */
 export function takeEarlyPresses(program: HTMLElement): HTMLElement[] {

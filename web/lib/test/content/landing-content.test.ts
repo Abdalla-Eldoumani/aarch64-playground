@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FEATURES, ROUTE_REGISTERS, HERO_PROGRAM } from "@/lib/content/landing-content";
-import { NAV_ROUTES } from "@/lib/content/site";
+import { FEATURES, HERO_NOTE, HERO_PROGRAM } from "@/lib/content/landing-content";
 
 describe("landing data", () => {
   it("FEATURES is a non-empty catalog with a title and description per entry", () => {
@@ -13,22 +12,12 @@ describe("landing data", () => {
     }
   });
 
-  it("ROUTE_REGISTERS is four rows with the playground primary, reusing NAV_ROUTES", () => {
-    expect(ROUTE_REGISTERS).toHaveLength(4);
-
-    const primary = ROUTE_REGISTERS.filter((row) => row.primary);
-    expect(primary).toHaveLength(1);
-    expect(primary[0].href).toBe("/playground");
-
-    // The non-primary rows reuse the Learn / Practice / Reference hrefs straight
-    // from NAV_ROUTES so the addresses can never drift from the canonical source.
-    const expectedSecondary = NAV_ROUTES.filter(
-      (route) => route.href !== "/playground",
-    ).map((route) => route.href);
-    const nonPrimary = ROUTE_REGISTERS.filter((row) => !row.primary).map(
-      (row) => row.href,
-    );
-    expect(nonPrimary).toEqual(expectedSecondary);
+  it("HERO_NOTE goes from the loop's first line to the branch that closes it", () => {
+    const lines = HERO_PROGRAM.split("\n");
+    expect(lines[HERO_NOTE.from - 2]).toBe("tri_loop:");
+    expect(lines[HERO_NOTE.to - 1]).toMatch(/b\.le\s+tri_loop/);
+    // Its words and its line stand where the run draws nothing.
+    expect(lines.slice(HERO_NOTE.row - 2, HERO_NOTE.row)).toEqual(["        .global tri", "tri:"]);
   });
 
   it("HERO_PROGRAM is a lowercase course-style snippet that prints", () => {

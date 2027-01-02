@@ -60,6 +60,18 @@ describe("SaveOffline", () => {
     expect(postMessage).toHaveBeenCalledWith({ type: "offline-status" });
   });
 
+  it("keeps its room in the footer until then, which no reader is told of", async () => {
+    const { SaveOffline } = await import("@/components/chrome/SaveOffline");
+    const { container } = render(<SaveOffline keepsRoom />);
+    await act(async () => {});
+    const room = container.firstElementChild!;
+    expect(room.textContent).toBe("Save every page for offline2.4 MB");
+    expect(room.classList).toContain("invisible");
+    send(STATUS);
+    expect(container.firstElementChild).toBe(room);
+    expect(room.classList).not.toContain("invisible");
+  });
+
   it("offers to save every page with the download size, and asks for lasting storage", async () => {
     await mount();
     send(STATUS);

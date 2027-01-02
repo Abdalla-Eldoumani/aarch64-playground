@@ -89,14 +89,14 @@ describe("EmbeddablePlayground staticEditor", () => {
       <EmbeddablePlayground chrome="embed" startSource={SRC} readOnly staticEditor />,
     );
     const areas = () =>
-      Array.from(container.querySelectorAll(".embed-grid > *")).map(
+      Array.from(container.querySelectorAll('[class*="embed-area-"]')).map(
         (el) => (el.className.match(/embed-area-[a-z]+/) ?? [""])[0],
       );
     const before = areas();
     expect(before).toEqual([
       "embed-area-editor",
-      "embed-area-registers",
       "embed-area-console",
+      "embed-area-registers",
     ]);
     // The panes are the real components, so this also checks that both render
     // with no emulator at all.
@@ -243,7 +243,7 @@ describe("EmbeddablePlayground staticEditor", () => {
     );
     engage(container);
     expect(screen.queryByText("loading emulator...")).toBeNull();
-    expect(container.querySelector(".embed-layout")).not.toBeNull();
+    expect(container.querySelector(".embed-frame")).not.toBeNull();
     // The panes render their initial state rather than being withheld, so the
     // frame's layout is the same before and after the emulator loads.
     expect(screen.getByRole("heading", { name: "Registers" })).toBeTruthy();

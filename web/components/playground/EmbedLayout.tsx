@@ -7,17 +7,20 @@ import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
 import { useTypedBeforeHydration } from "@/lib/hooks/use-typed-before-hydration";
 import { PointerContext, useSlotPointer } from "@/components/panels/slot-pointer";
 import type { StepGoal } from "@/lib/emulator/emulator-state";
-import { PaneSwitch } from "@/components/playground/PaneSwitch";
+import { BACK, RESET, RUN, RunSign, STEP } from "@/components/playground/RunSign";
 import { StepGoals } from "@/components/playground/lazy-step-goals";
-import { RunStatus, type RunStatusProps } from "@/components/playground/RunStatus";
 
 export interface EmbedLayoutProps {
   editor: ReactNode;
+  /** What the newest step did (RunSentence). */
+  sentence: ReactNode;
   registers: ReactNode;
-  /** The stack frames view, which a frame that can step offers in the
-   *  registers' place; the frame before it engages has none to show yet. */
-  stack?: ReactNode;
+  /** The stack frames view, which takes the registers' place. */
+  stack: ReactNode;
   console: ReactNode;
+  /** The page's own button before the run's, and its own links at the row's end. */
+  lead?: ReactNode;
+  tail?: ReactNode;
   showRun: boolean;
   showReset: boolean;
   /** Step and back. On by default; the landing's demo opts out. */
@@ -30,11 +33,19 @@ export interface EmbedLayoutProps {
   /** Disables run while one is in flight; a halted machine still runs again,
    *  because the embedded run re-assembles first. */
   isRunning: boolean;
+  /** The program waits for input. */
+  isWaiting: boolean;
+  isHalted: boolean;
+  /** The program has printed something, so a finished run is worth
+   *  switching a narrow frame to the console for. */
+  hasOutput: boolean;
   /** Step is live with nothing loaded and on a halted machine: the embedded
    *  step assembles first, the same way the embedded run does. */
   canStep: boolean;
   canStepBack: boolean;
   error: string | null;
+  /** That is a pause at the limit of steps, and no fault of the program's. */
+  isPaused: boolean;
   onRun: () => void;
   onReset: () => void;
   onStep: () => void;
@@ -50,11 +61,6 @@ export interface EmbedLayoutProps {
   checking?: boolean;
   /** The program was built with the typing, so its read brings nothing forward. */
   isQuiet?: boolean;
-  /** What the status line under a narrow frame's code reports. */
-  runStatus: Omit<RunStatusProps, "showPeek" | "onOpenRegisters">;
-  /** The program has printed something, so a finished run is worth
-   *  switching a narrow frame to the console for. */
-  hasOutput: boolean;
 }
 
 /** Paired backticks mark code in the frames' cards and the crate's own words.
@@ -64,40 +70,33 @@ export interface EmbedLayoutProps {
  *  copy of the rule: a shared module costs both documents more than the copy. */
 const CODE_MARK = /`([^`\n]*)`/g;
 
-type Pane = "editor" | "registers" | "console";
+type Pane = "console" | "registers";
 
-// The stack shares the registers' area, so its view is that pane with the
+// The stack shares the registers' place, so its view is that pane with the
 // stored side flipped.
-const VIEWS: { label: string; pane: Pane; stack?: boolean }[] = [
-  { label: "code", pane: "editor" },
-  { label: "registers", pane: "registers", stack: false },
-  { label: "stack", pane: "registers", stack: true },
-  { label: "console", pane: "console" },
-];
+const SIDES = [
+  { label: "Registers", pane: "registers", isStack: false },
+  { label: "Stack", pane: "registers", isStack: true },
+] as const;
+const VIEWS = [{ label: "Console", pane: "console", isStack: null }, ...SIDES] as const;
 
 const STACK_KEY = "aarch64-playground:embed-stack";
 
-// On a phone the run buttons share the frame's width and wrap to a second
-// row rather than scroll: the old single scrolling strip put check, the one
-// button an exercise needs, past the right edge of every phone.
-const SHARE = "min-w-[3.5rem] flex-1 max-sm:min-h-[44px] sm:flex-none";
-
-const MAIN = `btn btn-main ${SHARE}`;
-const SECONDARY = `btn ${SHARE}`;
-
 /**
- * The embedded frame: code, registers, console, and a few controls. The
- * embed-grid rules in globals.css follow the frame's own width, not the
- * viewport. A frame under 56rem on a screen under 640px or a touch screen
- * shows one pane at a time behind a switch, since stacked panes there left no
- * room for a register row or the console's input; CSS hides the switch and
- * the status line everywhere else.
+ * A program inside a page: the run row on the desk, the program on its sheet,
+ * and under the line the sheet tears off at what the newest step did, the
+ * console, and the registers or the stack. The styles (globals.css) follow the
+ * frame's own width, not the window's. A narrow one shows one pane at a time
+ * behind a switch; the code stays in sight above it.
  */
 export function EmbedLayout({
   editor,
+  sentence,
   registers,
   stack,
   console,
+  lead,
+  tail,
   showRun,
   showReset,
   showStep,
@@ -105,9 +104,13 @@ export function EmbedLayout({
   showCheck,
   args,
   isRunning,
+  isWaiting,
+  isHalted,
+  hasOutput,
   canStep,
   canStepBack,
   error,
+  isPaused,
   onRun,
   onReset,
   onStep,
@@ -118,192 +121,157 @@ export function EmbedLayout({
   onCheck,
   checking = false,
   isQuiet = false,
-  runStatus,
-  hasOutput,
 }: EmbedLayoutProps) {
-  const [pane, setPane] = useState<Pane>("editor");
-  // Registers first, as before; a student who picks the stack keeps it on
-  // every lesson and exercise. Only a frame that can step offers it.
-  const [stackSide, setStackSide] = usePersistedFlag(STACK_KEY);
-  const showStack = showStep && stackSide;
-  // A pressed pointer chip shows the stack in the registers' place; a frame
-  // with no stack to offer (the landing's demo) gets no chips.
-  const pointer = useSlotPointer(useCallback(() => setStackSide(true), [setStackSide]), isRunning);
+  const [pane, setPane] = useState<Pane>("console");
+  // Registers first; a student who picks the stack keeps it in every frame.
+  const [showsStack, setShowsStack] = usePersistedFlag(STACK_KEY);
+  // A pressed pointer chip shows the stack in the registers' place.
+  const pointer = useSlotPointer(useCallback(() => setShowsStack(true), [setShowsStack]), isRunning);
   // A read that blocks, or a run that finishes having printed, brings the
   // console forward in a narrow frame, the way the phone playground does.
-  const blocked = runStatus.blocked && !isQuiet;
-  const [seen, setSeen] = useState({ blocked, running: isRunning });
-  if (seen.blocked !== blocked || seen.running !== isRunning) {
-    setSeen({ blocked, running: isRunning });
-    const readBlocked = blocked && !seen.blocked;
-    const runFinished = seen.running && !isRunning && runStatus.isHalted && hasOutput;
-    if (readBlocked || runFinished) setPane("console");
+  const asks = isWaiting && !isQuiet;
+  const [seen, setSeen] = useState({ asks, isRunning });
+  if (seen.asks !== asks || seen.isRunning !== isRunning) {
+    setSeen({ asks, isRunning });
+    const isFinished = seen.isRunning && !isRunning && isHalted && hasOutput;
+    if ((asks && !seen.asks) || isFinished) setPane("console");
   }
   const argsRef = useRef<HTMLInputElement>(null);
   useTypedBeforeHydration(argsRef, args?.value ?? "", (typed) => args?.onChange(typed));
 
+  // None of these advertises aria-keyshortcuts: the keys are bound by the
+  // playground page, and no host of a frame binds them.
   return (
-    <div className="embed-layout flex flex-col flex-1 min-h-0">
-      <div
-        role="group"
-        aria-label="view"
-        className="embed-view border-b border-line bg-paper"
-      >
-        {VIEWS.filter((v) => showStep || v.stack !== true).map((v) => {
-          const on = pane === v.pane && (v.stack === undefined || v.stack === showStack);
-          return (
-            <button
-              key={v.label}
-              type="button"
-              aria-pressed={on}
-              onClick={() => {
-                setPane(v.pane);
-                if (v.stack !== undefined) setStackSide(v.stack);
-              }}
-              className="tab min-h-[44px] flex-1 focus-visible:-outline-offset-2"
-            >
-              {v.label}
-            </button>
-          );
-        })}
+    <>
+      <div role="group" aria-label="run controls" className="embed-run">
+        {lead && <div data-beside className="contents">{lead}</div>}
+        {showCheck && (
+          <button type="button" onClick={onCheck} aria-label="check" aria-busy={checking} className="btn btn-main">
+            {checking ? "Checking…" : "Check"}
+          </button>
+        )}
+        {showRun && (
+          // Live on a halted machine: the embedded run assembles again and
+          // restarts, so a finished (or edited) program needs no reset.
+          <button
+            type="button"
+            onClick={onRun}
+            disabled={isRunning}
+            aria-label="run"
+            // One main button in a place: an exercise's is check.
+            className={showCheck ? "btn" : "btn btn-main"}
+          >
+            <RunSign path={RUN} />
+            Run
+          </button>
+        )}
+        {showStep && (
+          <button type="button" onClick={onStep} disabled={!canStep} aria-label="step" className="btn">
+            <RunSign path={STEP} />
+            Step
+          </button>
+        )}
+        {showBack && (
+          <button type="button" onClick={onStepBack} disabled={!canStepBack} aria-label="back" className="btn">
+            <RunSign path={BACK} />
+            Back
+          </button>
+        )}
+        {showStep && <StepGoals onRunUntil={onRunUntil} disabled={!canStep} />}
+        {showReset && (
+          <button type="button" onClick={onReset} aria-label="reset" className="btn">
+            <RunSign path={RESET} />
+            Reset
+          </button>
+        )}
+        {args && (
+          // The next run assembles with whatever this holds, so a student can
+          // try the command lines the hidden inputs use. Check keeps the
+          // authored args, since the expected output was written for them.
+          <label className="inline-flex items-center gap-2 pl-1.5 text-button text-soft">
+            args
+            <input
+              ref={argsRef}
+              type="text"
+              value={args.value}
+              onChange={(event) => args.onChange(event.target.value)}
+              maxLength={MAX_ARGS_CHARS}
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              autoComplete="off"
+              className="field field-code field-low w-44"
+            />
+          </label>
+        )}
+        {tail && (
+          <div data-beside className="embed-tail">
+            {tail}
+          </div>
+        )}
       </div>
-      <div className="flex-1 min-h-0 embed-grid" data-pane={pane}>
-        <div className="embed-area-editor min-h-0 min-w-0 flex flex-col">{editor}</div>
-        <div className="embed-area-registers min-h-0 min-w-0 flex flex-col">
-          {showStep && (
-            // The single-pane switch above carries the same choice there.
-            <div className="embed-side">
-              <PaneSwitch
-                tabs
-                label="registers or stack"
-                names={["registers", "stack"]}
-                second={stackSide}
-                onChange={setStackSide}
-              />
+      <div className="embed-paper">
+        <div className="embed-area-editor">{editor}</div>
+        <div className="embed-under">
+          <div className="embed-said">
+            {/* A fault is said in words here too: without them a run that faults
+                in a frame just stops. It wraps rather than ending in an ellipsis:
+                a phone has no hover for a title. */}
+            {error ? (
+              <p role="alert" className={`break-words ${isPaused ? "" : "text-pencil"}`}>
+                {error.replace(CODE_MARK, (pair, code: string) => (code.includes("'") ? pair : code))}
+              </p>
+            ) : (
+              sentence
+            )}
+            {/* There before its words arrive: a status that mounts with them in it
+                often goes unsaid. */}
+            <p role="status" className={!error && stopReason ? "break-words text-soft" : "sr-only"}>
+              {(!error && stopReason) || assembleSaid}
+            </p>
+          </div>
+          <div role="group" aria-label="view" className="embed-view">
+            {VIEWS.map((v) => (
+              <button
+                key={v.label}
+                type="button"
+                aria-label={v.label.toLowerCase()}
+                aria-pressed={pane === v.pane && (v.isStack ?? showsStack) === showsStack}
+                onClick={() => {
+                  setPane(v.pane);
+                  if (v.isStack !== null) setShowsStack(v.isStack);
+                }}
+                className="tab"
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <div className="embed-grid" data-pane={pane}>
+            <div className="embed-area-console">{console}</div>
+            <div className="embed-area-registers">
+              {/* A narrow frame's switch above carries the same choice. */}
+              <div role="group" aria-label="registers or stack" className="embed-side">
+                {SIDES.map(({ label, isStack }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-label={label.toLowerCase()}
+                    aria-pressed={showsStack === isStack}
+                    onClick={() => setShowsStack(isStack)}
+                    className="tab"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto">
+                <PointerContext.Provider value={pointer}>{showsStack ? stack : registers}</PointerContext.Provider>
+              </div>
             </div>
-          )}
-          <div className="min-h-0 flex-1 overflow-auto">
-            <PointerContext.Provider value={showStep ? pointer : null}>{showStack ? stack : registers}</PointerContext.Provider>
           </div>
         </div>
-        <div className="embed-area-console min-h-0 min-w-0 overflow-hidden flex flex-col">
-          {console}
-        </div>
       </div>
-      <div className="embed-status">
-        <RunStatus
-          {...runStatus}
-          showPeek={pane !== "registers" || showStack}
-          onOpenRegisters={() => {
-            setPane("registers");
-            setStackSide(false);
-          }}
-        />
-      </div>
-      <div className="flex flex-col gap-2 px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-sunken)] sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          {args && (
-            // The next run assembles with whatever this holds, so a student
-            // can try the command lines the hidden inputs use. Check keeps the
-            // authored args, since the expected output was written for them.
-            <label className="inline-flex shrink-0 basis-full items-center gap-1.5 font-mono text-[12px] text-[var(--text-secondary)] sm:basis-auto">
-              args
-              <input
-                ref={argsRef}
-                type="text"
-                value={args.value}
-                onChange={(event) => args.onChange(event.target.value)}
-                maxLength={MAX_ARGS_CHARS}
-                spellCheck={false}
-                autoCorrect="off"
-                autoCapitalize="off"
-                autoComplete="off"
-                className="field field-code field-low w-36 sm:w-44"
-              />
-            </label>
-          )}
-          {showRun && (
-            // Run stays available on a halted machine: the embedded run
-            // re-assembles and restarts, so a finished (or edited) program runs
-            // again without a reset. Only an in-flight run disables it.
-            <button
-              type="button"
-              onClick={onRun}
-              disabled={isRunning}
-              aria-label="run"
-              // One main button in a place: an exercise's is check.
-              className={showCheck ? SECONDARY : MAIN}
-            >
-              run
-            </button>
-          )}
-          {/* Neither of these advertises aria-keyshortcuts: F10 and Shift+F10
-              are bound by the playground page, and no embed host binds them. */}
-          {showStep && (
-            <button
-              type="button"
-              onClick={onStep}
-              disabled={!canStep}
-              aria-label="step"
-              className={SECONDARY}
-            >
-              step
-            </button>
-          )}
-          {showBack && (
-            <button
-              type="button"
-              onClick={onStepBack}
-              disabled={!canStepBack}
-              aria-label="back"
-              className={SECONDARY}
-            >
-              back
-            </button>
-          )}
-          {showStep && <StepGoals onRunUntil={onRunUntil} disabled={!canStep} className={SECONDARY} />}
-          {showReset && (
-            <button
-              type="button"
-              onClick={onReset}
-              aria-label="reset"
-              className={SECONDARY}
-            >
-              reset
-            </button>
-          )}
-          {showCheck && (
-            <button
-              type="button"
-              onClick={onCheck}
-              aria-label="check"
-              aria-busy={checking}
-              className={`${MAIN} basis-full sm:basis-auto`}
-            >
-              {checking ? "checking…" : "check"}
-            </button>
-          )}
-        </div>
-        {/* A fault must be visible here too: full chrome surfaces the
-            machine's error through Controls, and without this line an
-            embedded run that faults just stops silently. It wraps rather
-            than ending in an ellipsis: a phone has no hover for a title.
-            With under 12rem beside the buttons it drops below them instead
-            of wrapping a letter a line. */}
-        {error && (
-          <p
-            role="alert"
-            className="min-w-[12rem] flex-1 break-words font-mono text-[12px] text-[var(--danger)]"
-          >
-            {error.replace(CODE_MARK, (pair, code: string) => (code.includes("'") ? pair : code))}
-          </p>
-        )}
-        {/* There before its words arrive: a status that mounts with them in it
-            often goes unsaid. */}
-        <p role="status" className={!error && stopReason ? `min-w-[12rem] flex-1 break-words font-mono text-[12px] text-[var(--text-secondary)]${runStatus.isHalted || runStatus.blocked ? " embed-said" : ""}` : "sr-only"}>
-          {(!error && stopReason) || assembleSaid}
-        </p>
-      </div>
-    </div>
+    </>
   );
 }

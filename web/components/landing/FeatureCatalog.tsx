@@ -3,15 +3,19 @@ import { FEATURES } from "@/lib/content/landing-content";
 /** What the site does, one entry of FEATURES each; none of them is a control. */
 export function FeatureCatalog() {
   return (
-    <section aria-labelledby="features-heading" className="mx-auto w-full max-w-5xl px-6 py-8">
-      <h2 id="features-heading" className="mb-4 font-book text-section">
+    <section aria-labelledby="features-heading" className="mx-auto max-w-[1440px] px-[18px] pt-10 md:px-[52px] md:pt-[60px]">
+      <h2 id="features-heading" className="font-book text-section">
         What it does
       </h2>
-      <ul className="grid gap-x-12 gap-y-5 lg:grid-cols-2">
+      <ul className="mt-3.5">
         {FEATURES.map((feature) => (
-          <li key={feature.title} data-testid="feature-card">
-            <h3 className="text-said font-semibold">{feature.title}</h3>
-            <p className="text-body text-soft">{feature.description}</p>
+          <li
+            key={feature.title}
+            data-testid="feature-card"
+            className="grid gap-x-9 gap-y-1 border-t border-edge py-3 md:grid-cols-[300px_minmax(0,1fr)]"
+          >
+            <h3 className="text-fact font-semibold">{feature.title}</h3>
+            <p className="max-w-[46em] text-pretty text-fact text-soft">{feature.description}</p>
           </li>
         ))}
       </ul>

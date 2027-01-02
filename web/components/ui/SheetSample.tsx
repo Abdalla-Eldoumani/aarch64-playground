@@ -5,9 +5,26 @@ import type { ThemeId } from "@/lib/theme/themes";
  * program, the marker, and the path the pen draws beside them. Without `theme`
  * it is the page's own, which the pre-paint script set before hydration.
  * `small` is the one on a button: half the size, so it is drawn with fewer and
- * heavier strokes, not shrunk.
+ * heavier strokes, not shrunk. `large` is as wide as what holds it.
  */
-export function SheetSample({ theme, small = false }: { theme?: ThemeId; small?: boolean }) {
+export function SheetSample({ theme, small = false, large = false }: { theme?: ThemeId; small?: boolean; large?: boolean }) {
+  if (large) {
+    return (
+      <span aria-hidden="true" data-theme={theme} className="sheet-sample ruled h-[84px] w-full max-w-[110px] [--row:12px] md:h-[104px]">
+        <svg className="block h-[104px] w-full" focusable={false}>
+          <path d="M0 36h110v13H0z" className="fill-hi" />
+          <g className="fill-ink">
+            <rect x="9" y="16" width="34%" height="3" />
+            <rect x="9" y="29" width="26%" height="3" />
+            <rect x="9" y="66" width="30%" height="3" />
+          </g>
+          <svg x="48%" y="8" width="46%" height="88" viewBox="0 0 24 30" className="fill-none stroke-pen">
+            <path d="M3 4 6 11 9 5l3 8 3-7 3 9 3 9" strokeWidth={1.1} strokeLinejoin="round" strokeLinecap="round" />
+          </svg>
+        </svg>
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden="true"

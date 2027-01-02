@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { act, forwardRef, useEffect, useImperativeHandle, type Ref } from "react";
+import { act, forwardRef, useEffect, useImperativeHandle, type ReactNode, type Ref } from "react";
 import type { FrameNote } from "@/lib/content/exercise-checker";
 import type { Exercise } from "@/lib/content/exercise-schema";
 import { runHeadless } from "@/lib/emulator/headless-run";
@@ -80,6 +80,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       onCheck?: (snapshot: unknown, signal: AbortSignal) => void;
       onSourceChange?: (source: string, typed: boolean) => void;
       sharedRegisters?: readonly number[];
+      tail?: ReactNode;
     },
     ref: Ref<{ getSource: () => string; loadSource: (source: string) => void }>,
   ) {
@@ -125,6 +126,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
         <button type="button" onClick={() => props.onSourceChange?.("// a dropped file", false)}>
           drop
         </button>
+        {props.tail}
       </div>
     );
   }),

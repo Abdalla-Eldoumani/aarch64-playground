@@ -42,6 +42,7 @@ function ThemeRadios({
   className,
   id,
   open,
+  labelledBy,
 }: {
   theme: Theme;
   setTheme: (next: Theme) => void;
@@ -50,11 +51,14 @@ function ThemeRadios({
   id?: string;
   /** Set only for the site bar's picker, which opens and closes. */
   open?: boolean;
+  /** Set only for the home page's large sheets, which stand under a heading. */
+  labelledBy?: string;
 }) {
   const at = THEMES.findIndex((t) => t.id === theme);
   // The site bar's picker gives the longest name its line, down to 375px. From a
   // tablet up it has the room to say which sheet each one is, too.
   const bar = open !== undefined;
+  const large = labelledBy !== undefined;
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const last = THEMES.length - 1;
@@ -76,11 +80,12 @@ function ThemeRadios({
     <div
       id={id}
       role="radiogroup"
-      aria-label="theme"
+      aria-label={large ? undefined : "theme"}
+      aria-labelledby={labelledBy}
       data-open={open}
       inert={open === false}
       onKeyDown={onKeyDown}
-      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : "grid-cols-5 gap-1"} ${className}`}
+      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : large ? "grid-cols-5 min-[1101px]:grid-cols-10" : "grid-cols-5 gap-1"} ${className}`}
     >
       {/* Closed, there is nothing to draw: ten sheets on every page of the
           site, for the few times the picker opens. */}
@@ -100,13 +105,13 @@ function ThemeRadios({
                 tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
                 onClick={() => setTheme(themeId)}
                 // A border, so the outline stays free for keyboard focus.
-                className={`flex flex-col rounded-[8px] border-2 px-0.5 py-[5px] text-ink hover:bg-hover ${bar ? "items-start text-left md:whitespace-nowrap md:px-2.5 md:py-2" : "items-center text-center"} ${
+                className={`flex flex-col rounded-[8px] border-2 text-ink hover:bg-hover ${large ? "min-w-0 items-start p-1 text-left max-[359px]:px-0.5 md:px-2.5 md:py-2" : "px-0.5 py-[5px]"} ${large ? "" : bar ? "items-start text-left md:whitespace-nowrap md:px-2.5 md:py-2" : "items-center text-center"} ${
                   checked ? "border-ink bg-hover forced-colors:border-[Highlight]" : "border-transparent forced-colors:border-[Canvas]"
                 }`}
               >
-                <SheetSample theme={themeId} />
-                <span className={`mt-2 font-semibold leading-[1.3] ${bar ? "text-button" : "text-value"}`}>{sentence(name)}</span>
-                {bar ? <span className="hidden text-value leading-[1.3] text-soft md:block">{sheet}</span> : null}
+                <SheetSample theme={themeId} large={large} />
+                <span className={`mt-2 font-semibold leading-[1.3] ${large ? "text-button max-[359px]:text-value" : bar ? "text-button" : "text-value"}`}>{sentence(name)}</span>
+                {bar || large ? <span className="hidden text-value leading-[1.3] text-soft md:block">{sheet}</span> : null}
               </button>
             );
           })}
@@ -116,7 +121,8 @@ function ThemeRadios({
 
 /**
  * Drives the shared useTheme hook, so there is no second theme store.
- * `comfortable` (the phone menus) shows the ten sheets where it stands.
+ * `comfortable` (the phone menus) shows the ten sheets where it stands, and
+ * so does `papers` (the home page), larger.
  * `compact` (the site bar) is one button showing the page's theme that opens
  * them over the page, so nothing in the bar moves. Choosing keeps them open,
  * so a reader can try several.
@@ -124,9 +130,12 @@ function ThemeRadios({
 export function ThemeControl({
   size = "compact",
   className = "",
+  labelledBy,
 }: {
-  size?: "compact" | "comfortable";
+  size?: "compact" | "comfortable" | "papers";
   className?: string;
+  /** With `papers`: the id of the heading over them. */
+  labelledBy?: string;
 }) {
   const [theme, , setTheme] = useTheme();
   const hydrated = useSyncExternalStore(subscribe, hydratedOnClient, hydratedOnServer);
@@ -147,8 +156,17 @@ export function ThemeControl({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
-  if (size === "comfortable") {
-    return <ThemeRadios theme={theme} setTheme={setTheme} hydrated={hydrated} className={className} />;
+  if (size !== "compact") {
+    const isLarge = size === "papers";
+    return (
+      <ThemeRadios
+        theme={theme}
+        setTheme={setTheme}
+        hydrated={hydrated}
+        className={isLarge ? "-mx-1.5 md:-mx-2.5" : className}
+        labelledBy={isLarge ? labelledBy : undefined}
+      />
+    );
   }
 
   const name = THEMES.find((t) => t.id === theme)?.name ?? "";
