@@ -3,6 +3,7 @@
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
 import { EMBED_MORE_KEY } from "@/components/playground/embed-more-key";
+import { BACK, CURSOR, OUT, OVER, RESET, RUN, RunSign, STEP } from "@/components/playground/RunSign";
 import { Button } from "@/components/ui/Button";
 import { ShortcutChip } from "@/components/ui/ShortcutChip";
 import type { StepGoal } from "@/lib/emulator/emulator-state";
@@ -13,10 +14,10 @@ const GOALS: { goal: StepGoal; words: string; keys: string; icon: string }[] = [
     goal: "over",
     words: "Step over",
     keys: "Ctrl+F10",
-    icon: "M1 6.6C1.6 3 4 1.6 6 1.6s3.6 1.1 4.3 3.6l1.3-.5-1.3 3.3-3.2-1.5 1.5-.5C8.2 4.3 7.2 3.3 6 3.3s-2.8.9-3.3 3.6zM4.6 8.6h2.8V11H4.6z",
+    icon: OVER,
   },
-  { goal: "out", words: "Step out", keys: "Ctrl+Shift+F10", icon: "M6 .8l3.4 3.8H7v4.2H5V4.6H2.6zM1.5 9.6h9v1.7h-9z" },
-  { goal: "cursor", words: "Run to cursor", keys: "Ctrl+F9", icon: "M1 1h1.7v10H1zM4 5h4V2.6L11.5 6 8 9.4V7H4z" },
+  { goal: "out", words: "Step out", keys: "Ctrl+Shift+F10", icon: OUT },
+  { goal: "cursor", words: "Run to cursor", keys: "Ctrl+F9", icon: CURSOR },
 ];
 
 interface ControlsProps {
@@ -73,11 +74,7 @@ function RunButton({
       title={keys}
       {...rest}
     >
-      {!compact && (
-        <svg viewBox="0 0 12 12" className="h-[13px] w-[13px] flex-none fill-current" aria-hidden="true" focusable={false}>
-          <path d={icon} />
-        </svg>
-      )}
+      {!compact && <RunSign path={icon} />}
       <span>{words}</span>
       {!compact && <ShortcutChip keys={keys.replaceAll("+", " ")} />}
     </Button>
@@ -145,7 +142,7 @@ export function Controls({
         variant="primary"
         words={isRunning ? "Pause" : "Run"}
         keys="F5"
-        icon={isRunning ? "M2 1h3v10H2zM7 1h3v10H7z" : "M2.5 1v10l8-5z"}
+        icon={isRunning ? "M2 1h3v10H2zM7 1h3v10H7z" : RUN}
         compact={compact}
         onClick={isRunning ? onPause : onRun}
         disabled={isAssembling || (blocked && !isRunning)}
@@ -155,7 +152,7 @@ export function Controls({
       <RunButton
         words="Step"
         keys="F10"
-        icon="M2.5 1v10l7-5zM9.4 1H11v10H9.4z"
+        icon={STEP}
         compact={compact}
         onClick={onStep}
         disabled={!steppable}
@@ -166,7 +163,7 @@ export function Controls({
         <RunButton
           words="Back"
           keys="Shift+F10"
-          icon="M9.5 1v10l-7-5zM1 1h1.6v10H1z"
+          icon={BACK}
           compact={compact}
           onClick={onStepBack}
           disabled={!programLoaded || !canStepBack}
@@ -192,7 +189,7 @@ export function Controls({
       <RunButton
         words="Reset"
         keys="Shift+F5"
-        icon="M6 2.2V.3L2.8 2.9 6 5.5V3.8a2.9 2.9 0 1 1-2.9 2.9H1.5A4.5 4.5 0 1 0 6 2.2z"
+        icon={RESET}
         compact={compact}
         onClick={onReset}
         className={share("flex-1")}
