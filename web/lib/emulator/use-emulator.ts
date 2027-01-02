@@ -245,6 +245,9 @@ export function useEmulator(start = true): EmulatorState {
   const [gifts, setGifts] = useState(0);
   /** What a build that came with the typing has to say, and the files it wrote. */
   const unsaidRef = useRef<Array<() => void> | null>(null);
+  /** Such a build has lost its place, and the answer of what took it is not here
+   *  yet: a file that comes meanwhile was written by a run that nobody saw. */
+  const isDroppedRef = useRef(false);
   const [isUnsaid, setIsUnsaid] = useState(false);
   const buildsRef = useRef(0);
   const markedRef = useRef(program);
@@ -443,6 +446,7 @@ export function useEmulator(start = true): EmulatorState {
       return sent.finally(() => {
         if (backend.epoch !== epoch) return;
         shownEpochRef.current = epoch;
+        isDroppedRef.current = false;
         settle();
       });
     },
@@ -477,7 +481,7 @@ export function useEmulator(start = true): EmulatorState {
         if (refused) keptFilesRef.current?.refused(refused);
       };
       if (unsaidRef.current) unsaidRef.current.push(keep);
-      else keep();
+      else if (!isDroppedRef.current) keep();
     }
     setSavedStates(snap.savedStates);
     if (snap.stdoutDelta) appendStdout(snap.stdoutDelta);
@@ -563,15 +567,21 @@ export function useEmulator(start = true): EmulatorState {
     programLoadedRef.current = loaded;
     setProgram((markedRef.current = loaded ? { ...programRef.current } : null));
   }, []);
-  const takeUnsaid = useCallback((): Array<() => void> => {
+  const tellBuild = useCallback(() => {
     const unsaid = unsaidRef.current ?? [];
     unsaidRef.current = null;
     setIsUnsaid(false);
-    return unsaid;
+    for (const tell of unsaid) tell();
   }, []);
-  const tellBuild = useCallback(() => {
-    for (const tell of takeUnsaid()) tell();
-  }, [takeUnsaid]);
+  // Before another machine takes the place of this one: a live run ends here, so
+  // a run pressed after it starts on the new one, and a build nobody saw goes.
+  const leaveMachine = useCallback((forTyped = false) => {
+    if (unsaidRef.current) isDroppedRef.current = true;
+    unsaidRef.current = null;
+    setIsUnsaid(forTyped);
+    move("replace");
+    setStopAt(-1);
+  }, [move]);
 
   /** A refusal as the editor shows it: on its line, and in words. */
   const surfaceRefusal = useCallback((refusal: AssembleResultPayload, workspace: ProgramFiles) => {
@@ -643,12 +653,7 @@ export function useEmulator(start = true): EmulatorState {
         return Promise.resolve({ success: false, error: "emulator not loaded", errorLine: null });
       }
       programRef.current = { source, args, workspace, forTool: by === "terminal" };
-      takeUnsaid();
-      setIsUnsaid(isTyped);
-      // A run on the old program ends here, as a reset ends it, so a Run
-      // pressed after the assemble starts on the new one.
-      move("replace");
-      setStopAt(-1);
+      leaveMachine(isTyped);
       givenRef.current = [];
       setStepCount(0);
       if (by !== "terminal") {
@@ -796,7 +801,7 @@ export function useEmulator(start = true): EmulatorState {
     [
       appendNotes,
       surfaceRefusal,
-      takeUnsaid,
+      leaveMachine,
       clearScrollback,
       preserveScrollback,
       pcRef,
@@ -963,10 +968,7 @@ export function useEmulator(start = true): EmulatorState {
         if (isGone()) return false;
       }
     }
-    // A live run ends here, as reset and assemble end it.
-    takeUnsaid();
-    move("replace");
-    setStopAt(-1);
+    leaveMachine();
     // A seek that comes meanwhile goes on from the save, once this is done.
     const isReplaced = watchProgram();
     // A restored save is a live machine with a program in memory, so the
@@ -989,7 +991,7 @@ export function useEmulator(start = true): EmulatorState {
       setStepCount(save.steps);
     }
     return true;
-  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, takeUnsaid, watchProgram]);
+  }, [assembleWith, gdbLabels, markProgramLoaded, move, replaceMachine, leaveMachine, watchProgram]);
 
   const seek = useCallback((to: number | (() => Promise<number | null>), isStep = false): Promise<number | Missed> => {
     const backend = backendRef.current;
@@ -1247,10 +1249,8 @@ export function useEmulator(start = true): EmulatorState {
   const reset = useCallback(() => {
     const backend = backendRef.current;
     if (!backend) return;
-    move("replace");
-    setStopAt(-1);
+    leaveMachine();
     givenRef.current = [];
-    takeUnsaid();
     setError(null);
     setAssemblyErrors([]);
     setInstructions([]);
@@ -1265,7 +1265,7 @@ export function useEmulator(start = true): EmulatorState {
       () => keptFilesRef.current?.ended(),
       () => {}, // It has not loaded yet, and has nothing to take away.
     );
-  }, [clearScrollback, setCurrentLine, markProgramLoaded, move, replaceMachine, takeUnsaid]);
+  }, [clearScrollback, setCurrentLine, markProgramLoaded, replaceMachine, leaveMachine]);
 
   const restoreBookmark = useCallback(
     async (
