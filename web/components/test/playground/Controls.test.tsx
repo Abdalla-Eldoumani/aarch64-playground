@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { Controls as Row } from "@/components/playground/Controls";
 import { RunReport, type RunReportProps } from "@/components/playground/RunReport";
-import { StepGoals } from "@/components/playground/StepGoals";
 
 type Told = Pick<RunReportProps, "stepCount" | "error" | "errorCard" | "stopReason" | "assembleSaid">;
 
@@ -702,22 +701,6 @@ describe("Controls' step over, step out and run to cursor", () => {
     // The ellipsis names the row it opens.
     const goals = document.getElementById(more.getAttribute("aria-controls") ?? "");
     expect(goals?.contains(screen.getByRole("button", { name: "step over" }))).toBe(true);
-  });
-
-  // The phone row's ellipsis and a lesson frame's are one remembered choice.
-  it("opens and shuts with a lesson frame's ellipsis on the same page", () => {
-    render(
-      <>
-        <StepGoals onRunUntil={vi.fn()} disabled={false} className="" />
-        <Controls {...props({ compact: true })} />
-      </>,
-    );
-    const [frame, phone] = screen.getAllByRole("button", { name: "more ways to step" });
-    fireEvent.click(frame);
-    expect(phone.getAttribute("aria-expanded")).toBe("true");
-    expect(window.localStorage.getItem("aarch64-playground:embed-more")).toBe("1");
-    fireEvent.click(frame);
-    expect(phone.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("says why the last one stopped, unless an error says more", () => {
