@@ -139,10 +139,13 @@ function UsedRow({ row, look, live }: UsedRowProps) {
       <small>{name && plain}</small>
       <span className={`reg-value ${isLost ? "reg-lost" : ""}`}>
         {hasChanged && !row.wasLost && !isLost && (
-          <del>
-            <span className="sr-only">was </span>
-            {look.isDec ? row.was : hex(row.wasBits)}
-          </del>
+          <>
+            <del>
+              <span className="sr-only">was </span>
+              {look.isDec ? row.was : hex(row.wasBits)}
+            </del>
+            <span className="sr-only">, now </span>
+          </>
         )}
         <span data-value="">{chip ?? value}</span>
       </span>
