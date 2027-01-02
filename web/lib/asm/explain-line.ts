@@ -6,20 +6,19 @@
 import { lookupDoc } from "@/lib/asm/instruction-docs";
 import { withoutComment } from "@/lib/asm/without-comment";
 
-/**
- * Collect `define(name, value)` aliases so a gloss can show `score1_r = w19`.
- * The regex has no overlapping quantifiers and stops at the line end: an
- * earlier shape backtracked in O(n^3) on an unclosed `define(` and froze the
- * tab. Line-based matching also agrees with the emulator's m4 pass.
- */
-export function extractAliases(source: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  const re = /^[ \t]*define\([ \t]*([A-Za-z_]\w*)[ \t]*,([^)\n]*)\)[ \t]*$/gm;
-  for (const m of source.matchAll(re)) {
-    out[m[1]] = m[2].trim();
-  }
-  return out;
+// No overlapping quantifiers, and it stops at the line end: an earlier shape
+// backtracked in O(n^3) on an unclosed `define(` and froze the tab. Line-based
+// matching also agrees with the emulator's m4 pass.
+const DEFINE = /^[ \t]*define\([ \t]*`?([A-Za-z_]\w*)'?[ \t]*,([^)\n]*)\)[ \t]*(?:(?:dnl\b|\/\/|\/\*|[;#]).*)?$/gm;
+
+/** Each `define(name, value)` of a program in its order, a comment after one
+ *  and m4's quotes left out. */
+export function definesIn(source: string): Array<[name: string, value: string]> {
+  return Array.from(source.matchAll(DEFINE), ([, name, value]) => [name, value.replace(/`([^`'\n]*)'/g, "$1").trim()]);
 }
+
+/** What each m4 name stands for at the end of the source, so a gloss can show `score1_r = w19`. */
+export const extractAliases = (source: string): Record<string, string> => Object.fromEntries(definesIn(source));
 
 /**
  * One-line plain-English explanation of a single source line. Returns null for
