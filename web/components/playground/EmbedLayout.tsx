@@ -205,7 +205,7 @@ export function EmbedLayout({
           </label>
         )}
         {tail && (
-          <div data-beside className="ml-auto flex flex-wrap items-center gap-1.5">
+          <div data-beside className="embed-tail">
             {tail}
           </div>
         )}
