@@ -25,8 +25,7 @@ export interface DecodeStripProps {
   sessionStarted?: boolean;
   /** How the program ended, once it has: no line runs next. */
   ended?: string | null;
-  /** The meaning on one line, with the rest in its tooltip, so that the
-   *  registers keep their rows in a short window. */
+  /** The meaning on one line, so that the registers keep their rows in a short window. */
   compact?: boolean;
 }
 
@@ -34,6 +33,8 @@ export interface DecodeStripProps {
 const NAMED_FROM = 5;
 /** What the assembler reached with an offset: the line names it. */
 const REACHED = /^imm(14|19|26)$/;
+/** A meaning's first sentence, which is what the instruction does; the rest is about its forms. */
+const firstOf = (meaning: string) => meaning.match(/^.*?[.!?](?= [A-Z])/)?.[0] ?? meaning;
 /** Parts that say how wide the operands are, or something of the line itself. */
 const SAYS_MORE = /^(sf|size|cond|option|opcode)$/;
 
@@ -122,6 +123,8 @@ export function DecodeStrip({
   const shown = line && areNamed ? aliasPairs(line.code, constants) : names;
   const parts = decoded && !externalCall ? partsOf(decoded.fields) : [];
   const reached = line?.code.split(/[\s,]+/).at(-1);
+  const brief = line ? firstOf(line.meaning) : "";
+  const lines = compact ? "line-clamp-1" : "min-[861px]:line-clamp-2";
 
   return (
     <div role="group" aria-label="next instruction" className="next-step">
@@ -140,9 +143,9 @@ export function DecodeStrip({
       )}
       {externalCall ? (
         <div className="col-span-full">
-          <p className="next-line">{externalCall.name}</p>
+          <code className="next-line block">{line?.code.includes(externalCall.name) ? line.code : externalCall.name}</code>
           <p className="text-button font-semibold">external call, handled by the runtime</p>
-          <p className="text-code">
+          <p className="next-meaning">
             {externalCall.waiting
               ? // Its name is there already, so this has the one fact that is
                 // missing: where the input goes.
@@ -170,7 +173,7 @@ export function DecodeStrip({
             </div>
           )}
           {isTold && parts.length > 0 && (
-            <ul id={partsId} aria-label="what each part says" className="next-parts">
+            <ul id={partsId} aria-label="what each part says" tabIndex={0} className="next-parts">
               {parts.map((part) => {
                 const { name, value, meaning, where } = tell(part, reached);
                 return (
@@ -179,11 +182,12 @@ export function DecodeStrip({
                   </li>
                 );
               })}
+              {line && line.meaning !== brief && <li>{line.meaning}</li>}
             </ul>
           )}
           {line ? (
-            <p className={`next-meaning ${compact ? "truncate" : ""}`} title={compact ? `${line.meaning}${shown}` : undefined}>
-              {line.meaning}
+            <p className={`next-meaning ${lines}`} title={`${line.meaning}${shown}`}>
+              {brief}
               {shown}
               {shown !== names && <span className="sr-only">{names}</span>}
             </p>
@@ -197,7 +201,7 @@ export function DecodeStrip({
 }
 
 interface BitsProps extends Part {
-  /** The register this instruction writes: its edge is dashed until it has. */
+  /** The register this instruction writes. */
   isWritten: boolean;
   /** The label that a branch's or a literal's offset stands for. */
   reached?: string;
