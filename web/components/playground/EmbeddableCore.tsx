@@ -123,6 +123,7 @@ export function EmbeddableCore({
   const run = usePageRun(emu);
   const stepsDone = useSyncExternalStore(run.subscribe, run.stepsDone, run.stepsDone);
   const isBackAtStart = useSyncExternalStore(run.subscribe, run.isBackAtStart, run.isBackAtStart);
+  const isDrawing = useSyncExternalStore(run.subscribe, run.isDrawing, run.isDrawing);
   // The hub as a latest-value ref (synced in the effect further down, with
   // the other such refs). Declared here because callbacks and hooks all the
   // way through the body read the machine through it: the hub is a NEW object
@@ -1038,7 +1039,7 @@ export function EmbeddableCore({
             call={(seen.hostedMode || isAtPicture) && <CallCard {...seen} resting={isAtPicture ? picture.lastCall : null} />}
             blocked={seen.blocked}
             isQuiet={seen.isUnsaid}
-            exitCode={seen.exitCode}
+            exitCode={isDrawing ? null : seen.exitCode}
             vfsFiles={seen.vfsFiles}
             pushStdin={emu.pushStdin}
             onInputSent={emu.resumeAfterInput}
