@@ -143,7 +143,29 @@ fn every_program_of_the_table_builds_or_is_refused_as_gnu_as_and_ld_do() {
         }
     }
     assert!(wrong.is_empty(), "{} programs differ:\n{}", wrong.len(), wrong.join("\n"));
-    assert!(read > 380, "the table was not read whole: {read}");
+    assert!(read > 900, "the table was not read whole: {read}");
+}
+
+/// gcc-output.s is what gcc 13.3 `-S` writes for an `int twice(int n)` and a
+/// `main` that prints `twice(21)`, and the number is what qemu prints.
+#[test]
+fn a_file_gcc_wrote_builds_as_it_stands() {
+    let (_, mut cpu) = build(include_str!("gcc-output.s")).unwrap();
+    assert!(cpu.run_until_break(10_000).unwrap().halted);
+    assert_eq!(String::from_utf8_lossy(&cpu.take_stdout()), "42\n");
+}
+
+/// GAS reads each file by itself, and does not say where the open one starts.
+#[test]
+fn a_procedure_ends_in_the_file_it_starts_in() {
+    let refused = |source: &str| assemble_hosted(source, &Cpu::new().host).err().map(|error| error.to_string());
+    let (start, end) = (format!("{HEAD}        .cfi_startproc\n"), "        .cfi_endproc\n");
+    let second = "# 1 \"helper.s\"\n";
+    for source in [start.clone(), format!("{start}{second}{end}"), format!("{start}{second}        .cfi_startproc\n{end}")] {
+        let error = refused(&source).expect(&source);
+        assert!(error.contains("line 4: open CFI at the end of file"), "{error}\n{source}");
+    }
+    assert_eq!(refused(&format!("{start}{end}{second}        .cfi_startproc\n{end}")), None);
 }
 
 /// The server's linker starts each file's part of a section at the widest
