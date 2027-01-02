@@ -136,13 +136,24 @@ describe("DecodeStrip", () => {
     expect(screen.queryByRole("list")).toBeNull();
   });
 
-  it("keeps the meaning's words in a tooltip where it has one line", () => {
-    const source = "main:\n    mov x0, 1\n";
-    const { rerender } = render(<DecodeStrip source={source} currentLine={2} />);
-    const meaning = () => screen.getByText(/copy register/i);
-    expect(meaning().getAttribute("title")).toBeNull();
-    rerender(<DecodeStrip source={source} currentLine={2} compact />);
-    expect(meaning().getAttribute("title")).toBe(meaning().textContent);
+  it("shows a meaning's first sentence, and has all of it in the tooltip and among the parts", () => {
+    render(<DecodeStrip source={"main:\n    ldr w9, [x29, 16]\n"} currentLine={2} encodingHex="0xb94013a9" />);
+    const shown = screen.getByText("Load from memory.");
+    const whole = shown.getAttribute("title")!;
+    expect(whole.startsWith(`${shown.textContent} `)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "0xb94013a9" }));
+    expect(screen.getByRole("list", { name: "what each part says" }).lastElementChild!.textContent).toBe(whole);
+  });
+
+  it("shows the line that called while its call waits for input", () => {
+    render(<DecodeStrip source={"main:\n    bl scanf\n"} currentLine={2} externalCall={{ name: "scanf", waiting: true }} sessionStarted />);
+    expect(screen.getByText("bl scanf")).toBeTruthy();
+  });
+
+  it("says a shift of none beside its bits", () => {
+    // mov x1, x19, which is orr x1, xzr, x19, lsl 0.
+    render(<DecodeStrip source={"main:\n    mov x1, x19\n"} currentLine={2} encodingHex="0xaa1303e1" />);
+    expect(screen.getByTitle(/^imm6, bits 15 to 10/).textContent).toBe("000000imm6 0");
   });
 
   it("says the line by its place in the student's files, and how the program ended", () => {
