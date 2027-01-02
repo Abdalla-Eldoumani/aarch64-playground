@@ -528,6 +528,36 @@ export function Editor({
         }
       });
 
+      // A selection that is pulled over the drawing goes on under it, as Monaco has it
+      // go on past its own edge, which is the sheet's: the code moves, and the
+      // selection ends at the last letter in sight.
+      const node = editor.getDomNode();
+      const { CONTENT_TEXT, CONTENT_EMPTY } = monaco.editor.MouseTargetType;
+      let isPulled = false;
+      let pulling = 0;
+      editor.onMouseDown(({ target }) => {
+        isPulled = target.type === CONTENT_TEXT || target.type === CONTENT_EMPTY;
+      });
+      node?.addEventListener("pointerup", () => {
+        isPulled = false;
+      });
+      node?.addEventListener("pointermove", ({ clientX, clientY, buttons }) => {
+        cancelAnimationFrame(pulling);
+        const edge = node.getBoundingClientRect().right - (sheetRef.current?.right ?? 0);
+        if (!isPulled || !(buttons & 1) || edge > clientX) return;
+        const goOn = () => {
+          const at = editor.getTargetAtClientPoint(edge - FADE, clientY)?.position;
+          const was = editor.getSelection();
+          const model = editor.getModel();
+          if (!at || !was || !model) return;
+          editor.setSelection(new monaco.Selection(was.selectionStartLineNumber, was.selectionStartColumn, at.lineNumber, at.column), "mouse");
+          if (!isPulled || at.column === model.getLineMaxColumn(at.lineNumber)) return;
+          editor.setScrollLeft(editor.getScrollLeft() + Math.ceil((clientX - edge) / 10));
+          pulling = requestAnimationFrame(goOn);
+        };
+        pulling = requestAnimationFrame(goOn);
+      });
+
       // The gutter dot is a mouse target, so the keyboard sets or clears a
       // breakpoint on the caret's line: F9, or Ctrl+F8 as in other debuggers.
       const toggleAtCaret = () => {
