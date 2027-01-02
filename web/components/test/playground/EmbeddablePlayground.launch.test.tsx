@@ -27,9 +27,10 @@ vi.mock("@/components/panels/RegisterPanel", () => ({
   RegisterPanel: () => <div data-testid="registers" />,
 }));
 vi.mock("@/components/playground/ResizableLayout", () => ({
-  ResizableLayout: ({ rows, report }: { rows: ReactNode; report: ReactNode }) => (
-    <div data-testid="layout">
+  ResizableLayout: ({ rows, tabs, report, terminal }: { rows: ReactNode; tabs: ReactNode; report: ReactNode; terminal?: string }) => (
+    <div data-testid="layout" data-terminal={terminal}>
       {rows}
+      {tabs}
       {report}
     </div>
   ),
@@ -302,6 +303,21 @@ describe("the run-mode control's presence", () => {
 });
 
 describe("the mode the control chooses", () => {
+  it("gives the terminal a screen's height before a program set to run there starts, and not for one of the console's", () => {
+    setWidth(1100);
+    const ref = createRef<EmbeddablePlaygroundHandle>();
+    mount(ref);
+    const height = () => screen.getByTestId("layout").getAttribute("data-terminal");
+    act(() => {
+      ref.current!.loadProgram({ source: SOURCE, stem: "snake", label: "snake" });
+    });
+    expect(height()).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
+    expect(height()).toBe("open");
+    fireEvent.click(screen.getByLabelText("run in the terminal"));
+    expect(height()).toBe("taken");
+  });
+
   it("set to terminal, run opens the terminal tab instead of running here", () => {
     const hub: Hub = makeHub();
     useEmulatorMock.mockReturnValue(hub);
