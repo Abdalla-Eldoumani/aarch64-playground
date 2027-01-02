@@ -275,9 +275,10 @@ export function Sheet({
   const isGone = isBroken && next !== null && older !== null && lineAt(older, next) !== lineAt(source, now(next) ?? 0);
   const lit = isGone ? null : now(next);
   const bandRow = lit && rowOfLine(folds, lit);
-  // Of these the band's line is moved, and the band goes there at once.
-  const [moved, setMoved] = useState({ run: view.run, rows, folds, times: 0 });
-  if (moved.run !== view.run || moved.rows !== rows || moved.folds !== folds) setMoved({ run: view.run, rows, folds, times: moved.times + 1 });
+  // Where one of these changes the band's line has moved, and the band goes there at once.
+  const by = (lit ?? 0) - (next ?? 0);
+  const [moved, setMoved] = useState({ run: view.run, by, folds, times: 0 });
+  if (moved.run !== view.run || moved.by !== by || moved.folds !== folds) setMoved({ run: view.run, by, folds, times: moved.times + 1 });
 
   // Asked for again for another step and another program, and not for a line that
   // was typed above it.
