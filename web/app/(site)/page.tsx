@@ -31,8 +31,11 @@ export default async function LandingPage() {
       />
       <Hero picture={await runPicture(HERO_PROGRAM, { note: HERO_NOTE })} firstLesson={loadLessonIndex()[0]?.slug} />
       <WhereToGo />
-      <PickYourPaper />
-      <FeatureCatalog />
+      {/* Two screens down: not laid out until it is nearly in sight, which a phone's first paint feels. */}
+      <div style={{ contentVisibility: "auto", containIntrinsicSize: "auto 1200px" }}>
+        <PickYourPaper />
+        <FeatureCatalog />
+      </div>
     </>
   );
 }
