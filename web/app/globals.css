@@ -1241,6 +1241,10 @@ body:has(> .playground-shell) {
   width: var(--code);
   max-width: calc(100% - var(--left));
 }
+/* What is pulled in the text is pulled under the drawing too. */
+.listing-text:active ~ .listing-drawing {
+  pointer-events: none;
+}
 /* Unseen and not hidden, so that it can take the focus as it is shown. */
 .listing-text[data-waits] {
   clip-path: inset(50%);
