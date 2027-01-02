@@ -205,7 +205,8 @@ body {
     border-color: transparent;
     background: color-mix(in srgb, var(--ink) 9%, transparent);
   }
-  .btn-paper {
+  .btn-paper,
+  .btn-paper:hover {
     border-color: var(--line);
   }
   .btn-filled {
@@ -386,6 +387,12 @@ body {
     .run-row .keys {
       display: none;
     }
+    .run-row .btn {
+      padding: 0 10px;
+    }
+    .run-row .btn-main {
+      padding: 0 16px;
+    }
   }
   @container (width < 1184px) {
     .run-row .btn:nth-child(8) .keys {
@@ -412,7 +419,7 @@ body {
       padding: 0 9px;
     }
   }
-  @container (width < 985px) {
+  @container (width < 979px) {
     .tool-row .keys {
       display: none;
     }
@@ -1058,6 +1065,10 @@ body:has(> .playground-shell) {
   padding: 0 9px 0 8px;
   color: var(--soft);
   font: 500 13.5px/1 var(--font-controls), system-ui, sans-serif;
+}
+.listing-switch:hover {
+  border-radius: 4px;
+  background: var(--hover);
 }
 .listing-switch::before {
   width: 28px;
