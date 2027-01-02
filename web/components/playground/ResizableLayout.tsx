@@ -29,7 +29,7 @@ export interface ResizableLayoutProps {
   registers: ReactNode;
   stack: ReactNode;
   /** The terminal in front gets more height than the other tabs, and the most
-   *  while a program has taken over its screen, under a size of its own. */
+   *  for a program that has its screen or is set to run there, under a size of its own. */
   terminal?: "open" | "taken";
 }
 

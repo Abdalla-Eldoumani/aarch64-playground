@@ -34,6 +34,54 @@ done:   ldr     x0, =last
         ret
 `;
 
+/** Draws 30 numbered rows, each in its place, as it takes the terminal: before it does, or after. Then it waits for a key. */
+const menu = (isTakenFirst) => {
+  const take = `        mov     x0, 0
+        mov     x1, 0x5401
+        add     x2, x29, 32
+        mov     x8, 29
+        svc     0
+        ldr     w9, [x29, 44]
+        mov     w10, 10
+        bic     w9, w9, w10
+        str     w9, [x29, 44]
+        mov     x0, 0
+        mov     x1, 0x5402
+        add     x2, x29, 32
+        mov     x8, 29
+        svc     0
+`;
+  return `        .data
+clear:  .string "\\033[2J"
+row:    .string "\\033[%d;1H%02d of 30"
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -96]!
+        mov     x29, sp
+${isTakenFirst ? take : ""}        ldr     x0, =clear
+        bl      printf
+        mov     w20, 1
+draw:   ldr     x0, =row
+        mov     w1, w20
+        mov     w2, w20
+        bl      printf
+        add     w20, w20, 1
+        cmp     w20, 30
+        b.le    draw
+        mov     x0, 0
+        bl      fflush
+${isTakenFirst ? "" : take}        mov     x0, 0
+        add     x1, x29, 24
+        mov     x2, 1
+        mov     x8, 63
+        svc     0
+        mov     w0, 0
+        ldp     x29, x30, [sp], 96
+        ret
+`;
+};
+
 /** A program of `lines` and a return, with the words its printf takes. */
 const program = (...lines) => [
   "        .data",
@@ -148,6 +196,54 @@ export default (check) => {
     await until(tab, (got) => got > shell + 100, "its height with a game", `over ${shell + 100}`);
     await where.press(page, "reset");
     await near(tab, shell, "its height after the game");
+  });
+
+  check("a menu that is drawn as it takes the terminal has every row that fits", { open: "/playground?example=snake" }, async ({ page, where }) => {
+    const high = () => page.locator(".xterm-rows > div").count();
+    await where.view(page, "terminal");
+    await has(() => where.shellText(page), "$", "the terminal is there");
+    for (const height of [1400, 900]) for (const isTakenFirst of [false, true]) for (const way of ["run", "./program"]) {
+      await page.setViewportSize({ width: 1440, height });
+      await where.caretOn(page, 1);
+      await page.keyboard.press(`${await where.cmd(page)}+a`);
+      await where.insert(page, menu(isTakenFirst));
+      const low = await high();
+      await (way === "run" ? where.press(page, way) : where.shell(page, way));
+      await holds(() => where.waiting(page), "it waits for a key");
+      // In a lower pane all rows from the last one on are drawn over each other.
+      await is(async () => {
+        const rows = await high();
+        const drawn = (await where.shellText(page)).split("\n");
+        return [rows > low, Array.from({ length: rows < 30 ? rows - 1 : 30 }, (_, n) => n + 1).filter((n) => parseInt(drawn[n - 1]) !== n)];
+      }, [true, []], `a higher terminal, and the rows it lacks, at ${height} with ${way}, ${isTakenFirst ? "taken and then drawn" : "drawn and then taken"}`);
+      await page.keyboard.press("q");
+      await is(high, low, "the terminal's rows after it");
+    }
+  });
+
+  check("a game that is set to run in the terminal has its height before it starts", { context: { viewport: { width: 1440, height: 1400 } }, open: "/playground?example=flappy" }, async ({ page, where }) => {
+    const tab = () => height(page.getByRole("tabpanel").first());
+    // What it says to a low terminal goes by once it has looked again.
+    await page.evaluate(() => {
+      window.saidLow = false;
+      const look = () => {
+        window.saidLow ||= document.querySelector(".xterm-rows")?.textContent.includes("game needs") ?? false;
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    for (const from of ["console", "terminal"]) {
+      await where.view(page, from);
+      const before = await tab();
+      await where.press(page, "run");
+      await until(() => where.shellText(page), (text) => text.trim().split("\n").length > 24, `the game, from the ${from}`, "a drawn screen");
+      if (from === "terminal") await near(tab, before, "its height as it starts");
+      const game = await tab();
+      await where.press(page, "reset");
+      await has(() => where.shellText(page), "$", "its end");
+      await near(tab, game, "its height after it");
+    }
+    await is(() => page.evaluate(() => window.saidLow), false, "it said that the terminal is too low");
   });
 
   check("the memory tab names the program's data, with what it holds now", { open: { source: ADD2 } }, async ({ page, where }) => {

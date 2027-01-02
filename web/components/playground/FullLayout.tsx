@@ -45,7 +45,7 @@ export interface FullLayoutProps {
   /** The stack tab is showing the frames, which open a tablet's debug column
    *  on their own split. */
   framesOpen?: boolean;
-  /** The terminal is in front, or a program has taken over its screen. */
+  /** The terminal is in front, or is there for a program's screen. */
   terminal?: "open" | "taken";
   panes: DebugPanes;
   consoleBlocked: boolean;

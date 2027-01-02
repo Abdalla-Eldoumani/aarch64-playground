@@ -993,7 +993,9 @@ export function FullChromeSurface({
           registers={regsBlock}
           rightTabs={rightTabs}
           framesOpen={activeTab === "stack" && !showBytes}
-          terminal={activeTab !== "term" ? undefined : emu.wantsTerminal ? "taken" : "open"}
+          // A program set to run there has its height before it starts: Flappy
+          // looks at it first, and says that a low pane is too small.
+          terminal={activeTab !== "term" ? undefined : emu.wantsTerminal || launchMode === "terminal" ? "taken" : "open"}
           panes={panes}
           consoleBlocked={emu.blocked}
           consoleUnread={consoleUnread}

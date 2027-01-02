@@ -223,12 +223,15 @@ async function under(page, kind) {
 export async function hoverText(page, line, word) {
   await caretOn(page, line);
   await page.keyboard.press("Home");
-  const spot = await page.evaluate((w) => {
-    const caret = document.querySelector(".monaco-editor .cursor").getBoundingClientRect();
-    const row = [...document.querySelectorAll(".monaco-editor .view-line")].find((l) => Math.abs(l.getBoundingClientRect().top - caret.top) < 6);
-    const box = [...row.querySelectorAll("span span")].find((x) => x.textContent.includes(w)).getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-  }, word);
+  // Safari's engine can draw the caret on its row some time after the last key has returned.
+  const found = await page.waitForFunction(([n, w]) => {
+    const caret = document.querySelector(".monaco-editor .cursor")?.getBoundingClientRect().top;
+    const beside = (mark) => [...document.querySelectorAll(`.monaco-editor ${mark}`)].filter((l) => Math.abs(l.getBoundingClientRect().top - caret) < 6);
+    if (!beside(".line-numbers").some((l) => l.textContent.trim() === String(n))) return null;
+    const box = beside(".view-line").flatMap((l) => [...l.querySelectorAll("span span")]).find((x) => x.textContent.includes(w))?.getBoundingClientRect();
+    return box && { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, [line, word], { timeout: 3000 });
+  const spot = await found.jsonValue();
   await page.mouse.move(spot.x + 30, spot.y + 2);
   await page.mouse.move(spot.x, spot.y, { steps: 4 });
   const card = page.locator(".monaco-hover:not(.hidden)").first();
