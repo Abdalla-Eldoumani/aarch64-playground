@@ -39,6 +39,12 @@ export default (check) => {
     await is(async () => (await where.seenOfRun(page)).marks, MARKS, "the marks, opened again");
   });
 
+  check("the arrow folds beside numbers of three digits too", { open: { source: TURNS + "\n".repeat(106) } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.pressArrow(page, 7);
+    await until(() => lines(page, where), (seen) => seen[7] === 11, "the lines in sight", "without lines 8 to 10");
+  });
+
   check("the keys that fold do so, and the caret's own part opens again with the other one", { open: { source: TURNS } }, async ({ page, where }) => {
     await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
     await where.caretOn(page, 9);
@@ -76,6 +82,8 @@ export default (check) => {
     await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
     await where.showMachineCode(page);
     await until(() => where.machineCode(page), (codes) => codes?.[7], "the machine code", "of line 8");
+    await where.pressBeforeCode(page, 7);
+    await holds(async () => (await lines(page, where)).length === ALL.length, "nothing folds by a press between a label and the machine code");
     const codes = await where.machineCode(page);
     await where.pressArrow(page, 7);
     await is(() => lines(page, where), FOLDED, "the lines in sight");
