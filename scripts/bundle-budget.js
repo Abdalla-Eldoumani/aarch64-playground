@@ -117,7 +117,7 @@ const ROUTES = [
     // Raised 1,110 B (2026-12-31) for the same two functions and their line as
     // above: 235.41 -> 236.52 kB locally. Raised 4,733 B (2026-12-31) for the same
     // sheet as above: 235,356 -> 241,317 B locally. Raised 2,240 B (2027-01-01)
-    // for the same three things as above: 241.32 -> 243.55 kB locally.
+    // for the same two as above: 241.32 -> 243.55 kB locally.
     // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally.
     limit: 243_670,
   },
