@@ -2,7 +2,7 @@
   "title": "Fill in the blank: ARMv8 assembly",
   "slug": "blanks-armv8",
   "order": 85,
-  "lastUpdated": "2026-09-28",
+  "lastUpdated": "2027-01-02",
   "topic": "armv8",
   "difficulty": "core",
   "variant": "blanks",
@@ -31,7 +31,11 @@
       "code": "___ $pc",
       "blanks": [
         "display/i",
-        "display /i"
+        "display /i",
+        "display/1i",
+        "display /1i",
+        "disp/i",
+        "disp /i"
       ],
       "explanation": "display/i $pc adds $pc to gdb's display list with the instruction format, so the next instruction is shown again after each si or ni.",
       "hint": "The gdb command that re-shows an expression at every stop, with the instruction format letter."
@@ -49,7 +53,8 @@
       "prompt": "Branch back to the label top unconditionally.",
       "code": "___ top",
       "blanks": [
-        "b"
+        "b",
+        "b.al"
       ],
       "explanation": "b always transfers control to the label, and unlike bl it does not write a return address into x30.",
       "hint": "The single-letter branch mnemonic."
