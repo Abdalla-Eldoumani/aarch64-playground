@@ -2,7 +2,7 @@
   "title": "Fill in the blank: loops",
   "slug": "blanks-loops",
   "order": 117,
-  "lastUpdated": "2026-10-01",
+  "lastUpdated": "2027-01-02",
   "topic": "loops",
   "difficulty": "core",
   "variant": "blanks",
@@ -12,7 +12,8 @@
       "prompt": "A pre-test loop keeps its test below the body. Complete the line above the body that sends execution to the test before the first pass.",
       "code": "___ loop_test",
       "blanks": [
-        "b"
+        "b",
+        "b.al"
       ],
       "explanation": "An unconditional b jumps over the body to the test, so a loop whose condition is false at the start never runs its body. Without this line execution falls straight into the body, and the loop becomes a post-test loop.",
       "hint": "An unconditional branch, one letter long."
