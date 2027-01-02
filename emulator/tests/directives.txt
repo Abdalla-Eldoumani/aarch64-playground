@@ -556,3 +556,400 @@ define(call, `mov w0, 10/B ~ B = 0')dnl ~ call | refused: division by zero
 define(call, `M = N ~ M = 3')dnl ~ call ~ N = 5 ~ mov w0, M | .text=c0035fd660008052 M=3 N=5
 define(call, `mov w0, M ~ M = 7')dnl ~ M = 4 ~ call | .text=c0035fd680008052 M=7
 define(call, `lsl x0, x0, B ~ B = 2')dnl ~ call | refused: constant expression required at operand 3 -- `lsl x0,x0,B'
+.file "plain.c" | .text=c0035fd6
+.file "plain.c"  | .text=c0035fd6
+.FILE "a.c" | .text=c0035fd6
+.file | refused: missing string
+.file plain.c | refused: bad or irreducible absolute expression
+.file "a.c" "b.c" | refused: junk at end of line, first unrecognized character is `"'
+.file "a.c", "b.c" | refused: junk at end of line, first unrecognized character is `,'
+.file "a.c" 5 | refused: junk at end of line, first unrecognized character is `5'
+.file 1 "a.c" | .text=c0035fd6
+.file 0 "a.c" | .text=c0035fd6
+.file 1 | refused: missing string
+.file 1 a.c | refused: missing string
+.file -1 "a.c" | refused: file number less than one
+.file 1 "dir" "a.c" | refused: junk at end of line, first unrecognized character is `"'
+.file 1, "a.c" | refused: missing string
+.file "a.c" # note | refused: junk at end of line, first unrecognized character is `#'
+.file "a.c" // note | .text=c0035fd6
+.file "" | .text=c0035fd6
+.file N "a.c" | refused: bad or irreducible absolute expression
+.file (1) "a.c" | .text=c0035fd6
+.file 1 "a.c" foo | refused: junk at end of line, first unrecognized character is `f'
+.file 'a' | refused: missing string
+.file "a.c" ~ .file "b.c" | .text=c0035fd6
+.data ~ a: .byte 1 ~ .file "a.c" ~ .ident "x" ~ b: .byte 2 | .text=c0035fd6 .data=0102 a=.data+0 b=.data+1
+.file 1 "a.c" ~ .file 1 "a.c" | .text=c0035fd6
+.ident "GCC: (Ubuntu 13.3.0) 13.3.0" | .text=c0035fd6
+.IDENT "x" | .text=c0035fd6
+.ident | .text=c0035fd6
+.ident GCC | refused: junk at end of line, first unrecognized character is `G'
+.ident 5 | refused: junk at end of line, first unrecognized character is `5'
+.ident "a" "b" | .text=c0035fd6
+.ident "a", "b" | .text=c0035fd6
+.ident "a", | .text=c0035fd6
+.ident "a" 5 | refused: junk at end of line, first unrecognized character is `5'
+.ident "" | .text=c0035fd6
+.ident "a" // note | .text=c0035fd6
+.ident "a" # note | refused: junk at end of line, first unrecognized character is `#'
+.ident , "a" | .text=c0035fd6
+.ident "a" b | refused: junk at end of line, first unrecognized character is `b'
+.ident"a" | refused: junk at end of line, first unrecognized character is `a'
+.file"a" | refused: bad or irreducible absolute expression
+.cfi_startproc ~ stp x29, x30, [sp, -32]! ~ .cfi_def_cfa_offset 32 ~ .cfi_offset 29, -32 ~ .cfi_offset 30, -24 ~ mov x29, sp ~ ldp x29, x30, [sp], 32 ~ .cfi_restore 30 ~ .cfi_restore 29 ~ .cfi_def_cfa_offset 0 ~ ret ~ .cfi_endproc | .text=c0035fd6fd7bbea9fd030091fd7bc2a8c0035fd6
+.cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_startproc ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc simple ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.CFI_STARTPROC ~ nop ~ .Cfi_Endproc | .text=c0035fd61f2003d5
+.cfi_startproc foo ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `f'
+.cfi_startproc 5 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `5'
+.cfi_startproc simple foo ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `f'
+.cfi_startproc simple, 5 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc SIMPLE ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `S'
+.cfi_startproc , ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc "simple" ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc simple # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_endproc 5 | refused: junk at end of line, first unrecognized character is `5'
+.cfi_startproc ~ .cfi_endproc foo | refused: junk at end of line, first unrecognized character is `f'
+.cfi_startproc ~ .cfi_endproc , | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_endproc // note | .text=c0035fd6
+.cfi_startproc ~ .cfi_endproc # note | refused: junk at end of line, first unrecognized character is `#'
+.cfi_endproc | refused: .cfi_endproc without corresponding .cfi_startproc
+.cfi_startproc | refused: open CFI at the end of file; missing .cfi_endproc directive
+.cfi_startproc ~ .cfi_startproc ~ .cfi_endproc | refused: previous CFI entry not closed (missing .cfi_endproc)
+.cfi_startproc ~ .cfi_startproc ~ .cfi_endproc ~ .cfi_endproc | refused: previous CFI entry not closed (missing .cfi_endproc)
+.cfi_startproc ~ .cfi_endproc ~ .cfi_endproc | refused: .cfi_endproc without corresponding .cfi_startproc
+.cfi_startproc ~ .data ~ .cfi_endproc | refused: .cfi_endproc without corresponding .cfi_startproc
+.cfi_startproc ~ .data ~ .text ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .data ~ .cfi_startproc ~ .cfi_endproc ~ .text ~ .cfi_endproc | .text=c0035fd6
+.data ~ .cfi_startproc ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .section .rodata ~ .cfi_def_cfa_offset 16 ~ .text ~ .cfi_endproc | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ nop ~ .end | refused: open CFI at the end of file; missing .cfi_endproc directive
+.cfi_startproc ~ .section .text ~ .cfi_endproc | .text=c0035fd6
+.section .rodata ~ .cfi_startproc ~ .section .rodata.str1.8 ~ .cfi_endproc | refused: .cfi_endproc without corresponding .cfi_startproc
+.section .rodata ~ .cfi_startproc ~ .section .rodata ~ .cfi_endproc | .text=c0035fd6
+.section .text.startup ~ .cfi_startproc ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .section .text.startup ~ .cfi_endproc | refused: .cfi_endproc without corresponding .cfi_startproc
+.data ~ .cfi_startproc ~ .cfi_endproc 5 ~ .byte 1 | refused: junk at end of line, first unrecognized character is `5'
+.cfi_startproc ~ .cfi_remember_state | refused: open CFI at the end of file; missing .cfi_endproc directive
+.bss ~ .cfi_startproc ~ .cfi_endproc | .text=c0035fd6
+.cfi_restore 29 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_restore 29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore 29 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_restore 29, 7 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore 29 # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_restore 29 // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_undefined 29 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_undefined 29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_undefined ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_undefined 29 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_undefined 29, 7 ~ .cfi_endproc | .text=c0035fd6
+.cfi_same_value 29 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_same_value 29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_same_value ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_same_value 29 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_same_value 29, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_def_cfa_register 29 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_def_cfa_register 29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_register ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_def_cfa_register 29 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_def_cfa_register 29, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_def_cfa_offset 16 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_def_cfa_offset 16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset 16 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_def_cfa_offset 16, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_def_cfa_offset 16 # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_def_cfa_offset 16 // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_adjust_cfa_offset 16 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_adjust_cfa_offset 16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_adjust_cfa_offset ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_adjust_cfa_offset 16 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_adjust_cfa_offset 16, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_offset 29, -16 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_offset 29, -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset 29, -16 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_offset 29, -16, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_offset 29, -16 # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_offset 29, -16 // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_rel_offset 29, -16 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_rel_offset 29, -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_rel_offset ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_rel_offset 29, -16 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_rel_offset 29, -16, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_def_cfa 29, -16 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_def_cfa 29, -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_def_cfa 29, -16 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_def_cfa 29, -16, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_def_cfa 29, -16 # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_def_cfa 29, -16 // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_val_offset 29, -16 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_val_offset 29, -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_val_offset ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_val_offset 29, -16 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_val_offset 29, -16, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_remember_state | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_remember_state 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_remember_state, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_remember_state # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_remember_state // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_window_save | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_window_save ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_window_save 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_window_save, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_window_save # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_negate_ra_state | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_negate_ra_state ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_negate_ra_state 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_negate_ra_state, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_negate_ra_state # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_signal_frame | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_signal_frame ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_signal_frame 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_signal_frame, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_signal_frame # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_b_key_frame ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_b_key_frame 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_b_key_frame, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_b_key_frame # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_b_key_frame // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_restore_state | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_restore_state ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_startproc ~ .cfi_restore_state 7 ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_startproc ~ .cfi_restore_state, 7 ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_startproc ~ .cfi_restore_state # note ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_startproc ~ .cfi_restore_state // note ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_register 29, 30 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_register 29, 30 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_register ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_register 29, 30 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_register 29, 30, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_register 29, 30 # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_register 29, 30 // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_return_column 29 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_return_column 29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_return_column ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_return_column 29 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_return_column 29, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_escape 1 | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_escape 1 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape 1 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_escape 1, 7 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape 1 # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_escape 1 // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_personality 0x9b, main | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_personality 0x9b, main ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality ~ .cfi_endproc | refused: .cfi_personality requires encoding and symbol arguments
+.cfi_startproc ~ .cfi_personality 0x9b, main 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_personality 0x9b, main, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_personality 0x9b, main # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_personality 0x9b, main // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_lsda 0x9b, main | refused: CFI instruction used without previous .cfi_startproc
+.cfi_startproc ~ .cfi_lsda 0x9b, main ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_lsda ~ .cfi_endproc | refused: .cfi_lsda requires encoding and symbol arguments
+.cfi_startproc ~ .cfi_lsda 0x9b, main 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_lsda 0x9b, main, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_lsda 0x9b, main # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_lsda 0x9b, main // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_sections .eh_frame | .text=c0035fd6
+.cfi_startproc ~ .cfi_sections .eh_frame ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_sections ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_sections .eh_frame 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `7'
+.cfi_startproc ~ .cfi_sections .eh_frame, 7 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_sections .eh_frame # note ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `#'
+.cfi_startproc ~ .cfi_sections .eh_frame // note ~ .cfi_endproc | .text=c0035fd6
+.cfi_personality_id | refused: .cfi_personality_id is not supported for this target
+.cfi_startproc ~ .cfi_personality_id ~ .cfi_endproc | refused: .cfi_personality_id is not supported for this target
+.cfi_startproc ~ .cfi_personality_id 7 ~ .cfi_endproc | refused: .cfi_personality_id is not supported for this target
+.cfi_startproc ~ .cfi_personality_id, 7 ~ .cfi_endproc | refused: .cfi_personality_id is not supported for this target
+.cfi_startproc ~ .cfi_personality_id # note ~ .cfi_endproc | refused: .cfi_personality_id is not supported for this target
+.cfi_inline_lsda | refused: .cfi_inline_lsda is not supported for this target
+.cfi_startproc ~ .cfi_inline_lsda ~ .cfi_endproc | refused: .cfi_inline_lsda is not supported for this target
+.cfi_startproc ~ .cfi_inline_lsda 7 ~ .cfi_endproc | refused: .cfi_inline_lsda is not supported for this target
+.cfi_startproc ~ .cfi_inline_lsda, 7 ~ .cfi_endproc | refused: .cfi_inline_lsda is not supported for this target
+.cfi_startproc ~ .cfi_inline_lsda # note ~ .cfi_endproc | refused: .cfi_inline_lsda is not supported for this target
+.cfi_fde_data | refused: .cfi_fde_data is not supported for this target
+.cfi_startproc ~ .cfi_fde_data ~ .cfi_endproc | refused: .cfi_fde_data is not supported for this target
+.cfi_startproc ~ .cfi_fde_data 7 ~ .cfi_endproc | refused: .cfi_fde_data is not supported for this target
+.cfi_startproc ~ .cfi_fde_data, 7 ~ .cfi_endproc | refused: .cfi_fde_data is not supported for this target
+.cfi_startproc ~ .cfi_fde_data # note ~ .cfi_endproc | refused: .cfi_fde_data is not supported for this target
+.cfi_startproc ~ .cfi_nosuch ~ .cfi_endproc | refused: unknown pseudo-op: `.cfi_nosuch'
+.cfi_startproc ~ .cfi_offse ~ .cfi_endproc | refused: unknown pseudo-op: `.cfi_offse'
+.cfi_startproc ~ .cfi_negate_ra_state_with_pc ~ .cfi_endproc | refused: unknown pseudo-op: `.cfi_negate_ra_state_with_pc'
+.cfi_startproc ~ .cfi_gnu_args_size ~ .cfi_endproc | refused: unknown pseudo-op: `.cfi_gnu_args_size'
+.cfi_startproc ~ .cfi_restore x29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore w29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore sp ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore 30 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore 31 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore 32 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore 95 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore 96 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore -1 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore d8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore v8 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore q8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore xzr ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore fp ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore lr ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore foo ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore "a" ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore 29 30 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `3'
+.cfi_startproc ~ .cfi_restore 29, ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore 1+28 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore N ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore x31 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_restore x29 + 1 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `+'
+.cfi_startproc ~ .cfi_restore (29) ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore X29 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore wsp ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore s8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore b8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_restore h8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset 0 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset x29 ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa_offset N ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa_offset "a" ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa_offset 16 32 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `3'
+.cfi_startproc ~ .cfi_def_cfa_offset 1+15 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset (16) ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset #16 ~ .cfi_endproc | refused: bad expression
+.cfi_startproc ~ .cfi_def_cfa_offset main ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa_offset 16, ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_def_cfa_offset 17 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset . ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa_offset 0x10 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa_offset 1.5 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `.'
+.cfi_startproc ~ .cfi_offset x29, -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29 -16 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_offset 29 16 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_offset 29 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_offset 29, ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset -16 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset 29, x30 ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_offset x29, 0 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset sp, 16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset d8, -8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29, -12 ~ .cfi_endproc | refused: register save offset not a multiple of 8
+.cfi_startproc ~ .cfi_offset 29, -15 ~ .cfi_endproc | refused: register save offset not a multiple of 8
+.cfi_startproc ~ .cfi_offset 29, -16, 3 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_offset 29, -16 3 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `3'
+.cfi_startproc ~ .cfi_offset , -16 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset foo, -16 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset 29, foo ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_offset 29, #-16 ~ .cfi_endproc | refused: bad expression
+.cfi_startproc ~ .cfi_offset x29 , 16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29, N ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_offset 31, 0 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29,,16 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_offset v8, -16 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset 29, "a" ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_offset 96, 8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29, 1+7 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29, 4 ~ .cfi_endproc | refused: register save offset not a multiple of 8
+.cfi_startproc ~ .cfi_offset 1000, 8 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset -1, 8 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset 29, main ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ N = -16 ~ .cfi_offset 29, N ~ .cfi_endproc | .text=c0035fd6 N=-16
+.cfi_startproc ~ .cfi_offset 29, N ~ N = -16 ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa x29, -16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa 29 -16 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_def_cfa 29 16 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_def_cfa 29 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_def_cfa 29, ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa -16 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_def_cfa 29, x30 ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_def_cfa x29, 0 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_def_cfa sp, 16 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_register x29, x30 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_register 29 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_register 29 30 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_register 29, ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_register foo, 30 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_escape 1, 2, 3 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape 1 2 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `2'
+.cfi_startproc ~ .cfi_escape 1, ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape ,1 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape 0x10, 0x20 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape -1 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_escape 1,,2 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_restore_state ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_restore_state ~ .cfi_restore_state ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_remember_state ~ .cfi_restore_state ~ .cfi_restore_state ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_endproc ~ .cfi_startproc ~ .cfi_restore_state ~ .cfi_endproc | refused: CFI state restore without previous remember
+.cfi_sections .eh_frame ~ .cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_sections .debug_frame ~ .cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_sections .eh_frame, .debug_frame ~ .cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_sections .eh_frame,.debug_frame ~ .cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_sections .foo ~ .cfi_startproc ~ nop ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `.'
+.cfi_sections eh_frame ~ .cfi_startproc ~ nop ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `e'
+.cfi_sections .eh_frame .debug_frame ~ .cfi_startproc ~ nop ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `.'
+.cfi_sections ~ .cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_sections .eh_frame, ~ .cfi_startproc ~ nop ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_sections .sframe ~ .cfi_startproc ~ nop ~ .cfi_endproc | .text=c0035fd61f2003d5
+.cfi_sections .eh_frame_entry ~ .cfi_startproc ~ nop ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `.'
+.cfi_startproc ~ .cfi_personality 0 ~ .cfi_endproc | refused: .cfi_personality requires encoding and symbol arguments
+.cfi_startproc ~ .cfi_personality 0xff ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 0xff, main ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_personality 0, main ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 0x9b main ~ .cfi_endproc | refused: .cfi_personality requires encoding and symbol arguments
+.cfi_startproc ~ .cfi_personality 0x9b ~ .cfi_endproc | refused: .cfi_personality requires encoding and symbol arguments
+.cfi_startproc ~ .cfi_personality 0x9b, ~ .cfi_endproc | refused: wrong second argument to .cfi_personality
+.cfi_startproc ~ .cfi_personality 0x9b, 5 ~ .cfi_endproc | refused: wrong second argument to .cfi_personality
+.cfi_startproc ~ .cfi_personality foo, main ~ .cfi_endproc | refused: bad or irreducible absolute expression
+.cfi_startproc ~ .cfi_personality 0x9b, foo ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 3, main ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 0x1b, main ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 0x9b, main+4 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 155,DW.ref.__gcc_personality_v0 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 0x3, main ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_personality 1, main ~ .cfi_endproc | refused: invalid or unsupported encoding in .cfi_personality
+.cfi_startproc ~ .cfi_personality 0x9b, main, 3 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_lsda 0 ~ .cfi_endproc | refused: .cfi_lsda requires encoding and symbol arguments
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_remember_state 5 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `5'
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_restore_state 5 ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `5'
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_remember_state x ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `x'
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_restore_state x ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `x'
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_remember_state , ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_remember_state ~ .cfi_restore_state , ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+a: .cfi_startproc ~ nop ~ b: .cfi_endproc ~ c: nop | .text=c0035fd61f2003d51f2003d5 a=.text+4 b=.text+8 c=.text+8
+.section .note.GNU-stack,"",@progbits ~ .ident "x" | .text=c0035fd6
+.section .note.GNU-stack,"",@progbits ~ .file "x" | .text=c0035fd6
+.section .note.GNU-stack,"",@progbits ~ .cfi_startproc ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .ident "GCC" ~ .file "b.c" ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29, -32 ~ a: nop ~ .cfi_endproc | .text=c0035fd61f2003d5 a=.text+4
+.cfi_offset x | refused: CFI instruction used without previous .cfi_startproc
+.cfi_restore_state 5 | refused: CFI instruction used without previous .cfi_startproc
+define(fp_r, x29) ~ .cfi_startproc ~ .cfi_offset fp_r, -16 ~ .cfi_endproc | .text=c0035fd6
+f .req x29 ~ .cfi_startproc ~ .cfi_offset f, -16 ~ .cfi_endproc | .text=c0035fd6
+N = 29 ~ .cfi_startproc ~ .cfi_offset N, -16 ~ .cfi_endproc | refused: bad register expression
+.cfi_startproc ~ .cfi_offset 29, 16, ~ .cfi_endproc | refused: junk at end of line, first unrecognized character is `,'
+.cfi_startproc ~ .cfi_offset 29, . - main ~ .cfi_endproc | refused: register save offset not a multiple of 8
+.cfi_startproc ~ .cfi_offset 29, -9223372036854775808 ~ .cfi_endproc | .text=c0035fd6
+.cfi_startproc ~ .cfi_offset 29 x, 16 ~ .cfi_endproc | refused: missing separator
+.cfi_startproc ~ .cfi_offset "a", 16 ~ .cfi_endproc | refused: bad register expression
+.type main, %function ~ .cfi_startproc ~ mov x0, 1 ~ b.eq 1f ~ nop ~ 1: ~ .cfi_endproc | .text=c0035fd6200080d2400000541f2003d5
+.cfi_startproc ~ .cfi_restore_state ~ .data ~ .cfi_endproc | refused: CFI state restore without previous remember
+.data ~ .cfi_startproc ~ .text ~ nop | refused: open CFI at the end of file; missing .cfi_endproc directive
+.cfi_startproc ~ .end ~ .cfi_endproc | refused: open CFI at the end of file; missing .cfi_endproc directive
+.ident "a" , , "b" | .text=c0035fd6
+.ident "a"5 | refused: junk at end of line, first unrecognized character is `5'
+.ident "a\n" | .text=c0035fd6
+.file 2 "a.c" , | refused: junk at end of line, first unrecognized character is `,'
+.file 1+1 "a.c" | .text=c0035fd6
+.file x0 "a.c" | refused: bad or irreducible absolute expression
+.file 1.5 "a.c" | refused: missing string
+.file #1 "a.c" | refused: bad expression
+.file , "a.c" | refused: missing string
+.file N "a.c" ~ N = 3 | refused: bad or irreducible absolute expression
+.file main "a.c" | refused: bad or irreducible absolute expression
+.file "a\nb" | .text=c0035fd6
