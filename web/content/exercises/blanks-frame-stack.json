@@ -2,7 +2,7 @@
   "title": "Fill in the blank: memory and the stack",
   "slug": "blanks-frame-stack",
   "order": 95,
-  "lastUpdated": "2026-09-28",
+  "lastUpdated": "2027-01-02",
   "topic": "memory",
   "difficulty": "core",
   "variant": "blanks",
@@ -12,7 +12,8 @@
       "prompt": "Load a single byte from memory into w20, zero-extending the remaining bits.",
       "code": "___ w20, [x29, 16]",
       "blanks": [
-        "ldrb"
+        "ldrb",
+        "ldurb"
       ],
       "explanation": "ldrb loads one byte into the low 8 bits of w20 and zeroes every bit above it. Use it when the byte in memory is unsigned; ldrsb is the sign-extending counterpart.",
       "hint": "Load Register Byte."
@@ -21,7 +22,8 @@
       "prompt": "Store exactly 2 bytes (a halfword) from w21 into memory.",
       "code": "___ w21, [x29, 20]",
       "blanks": [
-        "strh"
+        "strh",
+        "sturh"
       ],
       "explanation": "strh writes the low 16 bits of w21 and touches no other memory. The h suffix selects the halfword width, which is 2 bytes.",
       "hint": "Store Register Halfword."
@@ -39,7 +41,9 @@
       "prompt": "Load a 32-bit value using post-indexed addressing, moving x28 forward by 8 bytes after the load.",
       "code": "ldr w20, [x28]___ 8",
       "blanks": [
-        ","
+        ",",
+        ", #",
+        ",#"
       ],
       "explanation": "In post-indexed addressing the offset sits outside the brackets, separated from them by a comma. The load uses the address already in x28, then x28 advances by 8.",
       "hint": "Look at where the offset appears in relation to the brackets."
@@ -48,7 +52,9 @@
       "prompt": "Add a sign-extended 32-bit register offset (w21) to the base register (x29) during a load.",
       "code": "ldr x22, [x29, w21, ___]",
       "blanks": [
-        "sxtw"
+        "sxtw",
+        "sxtw 0",
+        "sxtw #0"
       ],
       "explanation": "sxtw sign-extends the 32-bit value in w21 to 64 bits before it is added to the base in x29. A 32-bit register offset needs an extend operator, since the assembler cannot otherwise tell whether the index is signed or unsigned.",
       "hint": "Sign eXtend Word."
@@ -84,9 +90,14 @@
       "prompt": "Calculate a stack allocation of -20 bytes while forcing 16-byte alignment.",
       "code": "add sp, sp, -20 & ___",
       "blanks": [
-        "-16"
+        "-16",
+        "-0x10",
+        "(-16)",
+        "~15",
+        "~0xf",
+        "0xfffffffffffffff0"
       ],
-      "explanation": "ANDing with -16 clears the low four bits, so -20 becomes -32 and sp stays 16-byte aligned. The assembler works out the whole expression as one constant before the instruction is encoded.",
+      "explanation": "ANDing with -16 clears the low four bits, so -20 becomes -32 and sp stays 16-byte aligned. ~15 is the same number. The assembler works out the whole expression as one constant before the instruction is encoded.",
       "hint": "AND the value with negative sixteen."
     },
     {
