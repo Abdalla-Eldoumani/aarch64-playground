@@ -2,7 +2,7 @@
   "title": "Fill in the blank: bit manipulation",
   "slug": "blanks-bitwise",
   "order": 133,
-  "lastUpdated": "2026-10-01",
+  "lastUpdated": "2027-01-02",
   "topic": "bitwise",
   "difficulty": "core",
   "variant": "blanks",
@@ -42,7 +42,9 @@
         "16",
         "#16",
         "0x10",
-        "#0x10"
+        "#0x10",
+        "0b10000",
+        "#0b10000"
       ],
       "explanation": "ubfx wd, wn, lsb, width takes width bits starting at bit lsb and puts them at the bottom of wd, with zeros above. The field starts at bit 16, so lsb is 16, and it is 8 bits wide.",
       "hint": "The first number is the bit where the field starts, and the second is how wide it is."
@@ -60,7 +62,8 @@
       "prompt": "In one instruction, OR w9 with w10 moved up 4 places, so the low hex digit of w10 lands in bits 4 to 7 of the result.",
       "code": "orr w0, w9, w10, ___ 4",
       "blanks": [
-        "lsl"
+        "lsl",
+        "lsl #"
       ],
       "explanation": "Most data processing instructions can shift their last register before they use it. lsl 4 moves w10 up by one hex digit, and the orr then combines it with w9 without a separate shift instruction.",
       "hint": "The shift that moves bits toward the high end."
