@@ -31,6 +31,30 @@ export interface DecodeStripProps {
 const NAMED_FROM = 5;
 /** What the assembler reached with an offset: the line names it. */
 const REACHED = /^imm(14|19|26)$/;
+/** Parts that say how wide the operands are, or something of the line itself. */
+const SAYS_MORE = /^(sf|size|cond|option|opcode)$/;
+
+interface Part {
+  fields: DecodedField[];
+  /** Its highest bit. */
+  from: number;
+}
+
+/** The word's parts, with the neighbours that only choose the instruction in one. */
+function partsOf(fields: readonly DecodedField[]): Part[] {
+  const parts: Part[] = [];
+  let from = 31;
+  let chooses = false;
+  for (const field of fields) {
+    // At the top, opc is the width of what a load or a store moves.
+    const choosesToo = field.kind === "opcode" && !SAYS_MORE.test(field.label) && !(from === 31 && field.label === "opc");
+    if (chooses && choosesToo) parts.at(-1)!.fields.push(field);
+    else parts.push({ fields: [field], from });
+    chooses = choosesToo;
+    from -= field.bits;
+  }
+  return parts;
+}
 
 /**
  * The instruction under the pc, which is the one the next step runs: its line,
@@ -59,7 +83,7 @@ export function DecodeStrip({
 
   if (ended) {
     return (
-      <div role="group" aria-label="next instruction" className="next next-ended">
+      <div role="group" aria-label="next instruction" className="next-step next-ended">
         <p className="next-place">The program has ended</p>
         <p className="next-line">{ended}</p>
       </div>
@@ -75,7 +99,7 @@ export function DecodeStrip({
   const shown = line && areNamed ? aliasPairs(line.code, constants) : names;
 
   return (
-    <div role="group" aria-label="next instruction" className="next">
+    <div role="group" aria-label="next instruction" className="next-step">
       <p className="next-place">{currentLine == null ? "Next instruction" : `Next, ${place ?? `line ${currentLine}`}`}</p>
       {decoded && !externalCall && <span className="font-listing text-value">{encodingHex}</span>}
       {externalCall ? (
@@ -99,12 +123,11 @@ export function DecodeStrip({
           )}
           {decoded && (
             <div className="next-word" role="img" aria-label={`instruction encoding ${encodingHex}`}>
-              {decoded.fields.map((field, index) => (
-                <Field
-                  key={index}
-                  field={field}
-                  from={31 - decoded.fields.slice(0, index).reduce((sum, { bits }) => sum + bits, 0)}
-                  isWritten={index === decoded.destIndex}
+              {partsOf(decoded.fields).map((part) => (
+                <Bits
+                  key={part.from}
+                  {...part}
+                  isWritten={part.fields[0] === decoded.fields[decoded.destIndex ?? -1]}
                   reached={line?.code.split(/[\s,]+/).at(-1)}
                 />
               ))}
@@ -125,21 +148,23 @@ export function DecodeStrip({
   );
 }
 
-interface FieldProps {
-  field: DecodedField;
-  /** Its highest bit. */
-  from: number;
+interface BitsProps extends Part {
   /** The register this instruction writes: its edge is dashed until it has. */
   isWritten: boolean;
   /** The label that a branch's or a literal's offset stands for. */
   reached?: string;
 }
 
-function Field({ field, from, isWritten, reached }: FieldProps) {
-  const { label, bits, value, kind } = field;
+function Bits({ fields, from, isWritten, reached }: BitsProps) {
+  const [{ label, kind, meaning: says }] = fields;
+  const isJoined = fields.length > 1;
+  const value = fields.map((field) => field.value).join("");
+  const bits = value.length;
   // A part that is the same in every such instruction is called by its bits.
-  const name = /^[01]+$/.test(label) ? "op" : label;
-  const meaning = field.meaning ?? (REACHED.test(label) ? reached : undefined);
+  const name = isJoined || /^[01]+$/.test(label) ? "op" : label;
+  const meaning = isJoined
+    ? fields.map((field) => `${field.label} ${field.value}${field.meaning ? ` (${field.meaning})` : ""}`.replace(/^([01]+) \1$/, "$1")).join(", ")
+    : (says ?? (REACHED.test(label) ? reached : undefined));
   const where = bits === 1 ? `bit ${from}` : `bits ${from} to ${from - bits + 1}`;
   return (
     <span
@@ -150,7 +175,7 @@ function Field({ field, from, isWritten, reached }: FieldProps) {
       <b>{value}</b>
       {bits >= NAMED_FROM && (
         <i>
-          {name} {meaning && <em>{meaning}</em>}
+          {name} {meaning && !isJoined && <em>{meaning}</em>}
         </i>
       )}
     </span>
