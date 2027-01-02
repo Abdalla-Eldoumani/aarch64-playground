@@ -105,7 +105,7 @@ function ThemeRadios({
                 tabIndex={checked || (!hydrated && index === 0) ? 0 : -1}
                 onClick={() => setTheme(themeId)}
                 // A border, so the outline stays free for keyboard focus.
-                className={`flex flex-col rounded-[8px] border-2 text-ink hover:bg-hover ${large ? "min-w-0 items-start p-1 text-left md:px-2.5 md:py-2" : "px-0.5 py-[5px]"} ${large ? "" : bar ? "items-start text-left md:whitespace-nowrap md:px-2.5 md:py-2" : "items-center text-center"} ${
+                className={`flex flex-col rounded-[8px] border-2 text-ink hover:bg-hover ${large ? "min-w-0 items-start p-1 text-left max-[359px]:px-0.5 md:px-2.5 md:py-2" : "px-0.5 py-[5px]"} ${large ? "" : bar ? "items-start text-left md:whitespace-nowrap md:px-2.5 md:py-2" : "items-center text-center"} ${
                   checked ? "border-ink bg-hover forced-colors:border-[Highlight]" : "border-transparent forced-colors:border-[Canvas]"
                 }`}
               >
