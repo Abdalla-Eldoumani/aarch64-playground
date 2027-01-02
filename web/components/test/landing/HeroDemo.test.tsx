@@ -59,9 +59,9 @@ describe("HeroDemo", () => {
   describe("pause", () => {
     /** What the stylesheet does in a browser: jsdom has no animations. */
     function uncovering() {
-      const animation = { animationName: "uncover", finished: Promise.resolve(), end: () => {}, breakOff: () => {}, pause: vi.fn(), play: vi.fn(() => begin()) };
+      const animation = { animationName: "uncover", finished: Promise.resolve(), end: () => {}, breakOff: () => {}, pause: vi.fn(), play: vi.fn() };
       const begin = () => {
-        animation.finished = new Promise<void>((resolve, reject) => Object.assign(animation, { end: resolve, breakOff: reject }));
+        animation.finished = new Promise<void>((resolve, reject) => Object.assign(animation, { end: () => (resolve(), begin()), breakOff: reject }));
       };
       begin();
       const other = { animationName: "", finished: Promise.resolve(), pause: vi.fn(), play: vi.fn() };
@@ -72,7 +72,7 @@ describe("HeroDemo", () => {
 
     it("holds the drawing while it is uncovered, lets it go on, and shows it again", async () => {
       const { animation, other } = uncovering();
-      render(<HeroDemo href="/playground" />);
+      render(<HeroDemo picture={await runPicture(HERO_PROGRAM)} href="/playground" />);
       fireEvent.click(screen.getByRole("button", { name: "pause" }));
       expect(animation.pause).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "play" }));
@@ -89,6 +89,19 @@ describe("HeroDemo", () => {
       render(<HeroDemo href="/playground" />);
       animation.breakOff();
       expect(await screen.findByRole("button", { name: "play" })).toBeTruthy();
+    });
+
+    it("keeps a picture that a turned phone broke off from playing by itself, until play is pressed", async () => {
+      const { animation } = uncovering();
+      const { container } = render(<HeroDemo picture={await runPicture(HERO_PROGRAM)} href="/playground" />);
+      const frame = container.querySelector(".embed-home")!;
+      expect(frame.classList).not.toContain("embed-over");
+      fireEvent.click(screen.getByRole("button", { name: "pause" }));
+      animation.breakOff();
+      await waitFor(() => expect(frame.classList).toContain("embed-over"));
+      fireEvent.click(screen.getByRole("button", { name: "play" }));
+      expect(frame.classList).not.toContain("embed-over");
+      expect(screen.getByRole("button", { name: "pause" })).toBeTruthy();
     });
 
     it("starts no emulator and takes no wheel from the page", () => {
