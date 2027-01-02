@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 // The registers that a program uses, as the playground lists them beside its run, and pointing at one.
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { useRegistersInUse } from "@/components/playground/RegistersInUse";
 import { usePointing } from "@/components/playground/use-pointing";
+import { PointerContext } from "@/components/panels/slot-pointer";
+import { nodeMachine } from "@/components/test/playground/helpers/node-machine";
 import type { EmulatorState } from "@/lib/emulator/emulator-state";
 import * as drawn from "@/lib/playground/drawn-program";
 import type { PageRun, PageRunView } from "@/lib/playground/page-run";
@@ -58,16 +61,17 @@ const MACHINE = {
   sp: "0x000000007ffffff0",
   pc: 0x400010,
   isHalted: false,
+  isRunning: false,
   programLoaded: true,
   lineLabel: () => "line 12",
 } satisfies Partial<EmulatorState>;
 
-function Column({ run, isQuiet = false }: { run: PageRun; isQuiet?: boolean }) {
+function Column({ run, isQuiet = false, isRunning = false }: { run: PageRun; isQuiet?: boolean; isRunning?: boolean }) {
   const { registers, fpRegisters, sp, pc } = MACHINE;
   return (
     <div {...usePointing(run)}>
       <RegisterPanel
-        {...useRegistersInUse(run, MACHINE)}
+        {...useRegistersInUse(run, { ...MACHINE, isRunning })}
         registers={registers}
         fpRegisters={fpRegisters}
         changedRegs={new Set()}
@@ -102,6 +106,48 @@ describe("the registers in use", () => {
     press("hex");
     expect(rowOf(19).querySelector("del")!.textContent).toBe("was 0x3");
     expect(rowOf(19).querySelector("[data-value]")!.textContent).toBe("0xfffffffe");
+  });
+
+  // locals.s at its scanf: x1 = fp + 16, where a_s is, and x2 = fp + 20, where b_s is.
+  it("show an address in its row, and the slot it points to beside it", async () => {
+    const file = "public/examples/cpsc355/locals.s";
+    const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+    const { run } = await runOf(source, { input: "7 4\n" });
+    const line = source.split("\n").findIndex((text) => text.includes("add     x2, fp, b_s")) + 1;
+    const step = Array.from({ length: run.count }, (_, i) => i).find((i) => run.line(i) === line)! + 1;
+    const machine = nodeMachine(file, "7 4\n");
+    machine.runTo("bl      scanf");
+    const state = machine.state();
+    const view = { lib: drawn, run, step, isUnderWay: false } as unknown as PageRunView;
+    const at = { subscribe: () => () => {}, read: () => view } as unknown as PageRun;
+    function Host() {
+      const inUse = useRegistersInUse(at, { ...MACHINE, ...state });
+      return <RegisterPanel {...inUse} {...state} changedRegs={new Set()} nzcv={0} />;
+    }
+    render(<Host />, { wrapper: ({ children }) => <PointerContext.Provider value={{ pointed: null, point: vi.fn() }}>{children}</PointerContext.Provider> });
+    const slot = await screen.findByRole("button", { name: /^x1 points to a_s in main's frame/ });
+    expect(rowOf(1).contains(slot)).toBe(true);
+    expect(rowOf(1).querySelector("[data-value]")!.textContent).toBe(`0x${BigInt(state.registers[1]).toString(16)}`);
+    machine.emu.free();
+  });
+
+  it("show the registers as they change while a run goes on", () => {
+    const view = { lib: drawn, run: trace, step: 4, isUnderWay: false } as unknown as PageRunView;
+    const run = { subscribe: () => () => {}, read: () => view, point: () => {} } as unknown as PageRun;
+    const { rerender } = render(<Column run={run} />);
+    expect(rowOf(1)).toBeNull();
+    Object.assign(view, { step: null, isUnderWay: true });
+    rerender(<Column run={run} isRunning />);
+    expect(rowOf(19).querySelector("[data-value]")!.textContent).toBe("\u221216");
+    // And has the rows that the program will have used.
+    expect(rowOf(1)).toBeTruthy();
+  });
+
+  it("are all 32 where the file has 32", () => {
+    render(<Column run={after("mov     k_r, 3")} />);
+    press("d0–d31");
+    press("All 32");
+    expect(list().querySelectorAll("[data-reg]")).toHaveLength(32);
   });
 
   it("say that a call lost a value, in hex too", () => {
