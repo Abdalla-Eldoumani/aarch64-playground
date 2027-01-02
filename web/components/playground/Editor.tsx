@@ -360,7 +360,7 @@ export function Editor({
           className: currentLineInCall ? "current-line-in-call" : "current-line-highlight",
           inlineClassName: "current-line-words",
           lineNumberClassName: "current-line-number",
-          marginClassName: "current-line-margin",
+          marginClassName: "lit-line-margin",
         },
       });
     }
@@ -887,10 +887,11 @@ export function Editor({
            where 6 px are left. Their box starts under the numbers, as Monaco takes no press on its first 4 px. */
         .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 16px) !important; width: 16px !important; z-index: 1; margin: 0; color: var(--soft); }
         /* Not with :has, which has the browser work out the whole page's styles at each change on it, 9 ms a time. */
-        .listing .monaco-editor .margin-view-overlays .current-line-margin ~ [class*="codicon-folding"] { color: var(--hi-ink); }
+        .listing .monaco-editor .margin-view-overlays .lit-line-margin ~ [class*="codicon-folding"] { color: var(--hi-ink) !important; }
         .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: calc(var(--beside) / 2 - 2.5px); width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: scaleX(clamp(.62, 1.76 - var(--digits) * .38, 1)) rotate(45deg); content: ""; }
         .listing .monaco-editor .margin-view-overlays [class*="collapsed"]::before { top: 7.5px; right: calc(var(--beside) / 2 - .7px); transform: rotate(-45deg); }
-        .listing .monaco-editor .inline-folded::after { display: inline-block; width: 15px; height: 5px; margin: 0 0 1px 8px; background: radial-gradient(circle, var(--soft) 1.2px, transparent 1.6px) 0 0 / 5px 5px; vertical-align: middle; content: ""; }
+        .listing .monaco-editor .inline-folded::after { display: inline-block; width: 15px; height: 5px; margin: 0 0 1px 8px; color: var(--soft); background: radial-gradient(circle, currentColor 1.2px, transparent 1.6px) 0 0 / 5px 5px; vertical-align: middle; content: ""; }
+        .listing .monaco-editor .current-line-words ~ .inline-folded::after { color: var(--hi-ink); }
         .listing .monaco-editor .line-numbers:hover::before { outline: 2.5px solid var(--pencil); }
         .listing .monaco-editor .line-numbers.error-line-number { color: var(--pencil); font-weight: 700; }
         .listing .monaco-editor .line-numbers.current-line-number { color: var(--hi-ink); font-weight: 700; }
