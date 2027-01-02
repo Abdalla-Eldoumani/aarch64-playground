@@ -44,12 +44,15 @@ import {
  *  over 840 steps lacks its left end; revisit when students have such screens. */
 const WIDEST_SHEET = 2_560;
 
+const STEP_WIDTH = "clamp(3px,(100cqw - 60px)/max(var(--last),16),34px)";
+const FIRST_STEP = `calc(18px - clamp(0px,(var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4,var(--last)*3px + 60px - 100cqw))`;
+
 /** Once on a page, in a style element, however many pictures there are. */
 export const PICTURE_STYLE = `
 .run-drawing,.run-timeline{position:relative;container-type:inline-size;overflow:hidden}
 .run-drawing>svg,.run-timeline>svg{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--pen);stroke-linecap:round;stroke-linejoin:round;
---step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px)}
-.run-drawing>svg{--left:calc(18px - clamp(0px,(var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4,var(--last)*3px + 60px - 100cqw));
+--step:${STEP_WIDTH}}
+.run-drawing>svg{--left:${FIRST_STEP};
 --end:calc(var(--left) + var(--last)*var(--step));
 --moved:clamp(0px,(var(--end) + 17px + var(--newest) - 100cqw)*1e4,min(var(--newest) + 18px,var(--end) + 1px))}
 .run-drawing>.path{left:var(--left);width:calc((var(--last) + 1)*var(--step))}
@@ -61,7 +64,7 @@ export const PICTURE_STYLE = `
 font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var(--ring,9999)*var(--step) - 7px - var(--moved),100cqw - var(--x) - 8px) - var(--cells)*${CELL}px)*1e6,${VALUE_SIZE}px)}
 .run-timeline{height:${TIMELINE_HEIGHT}px;overflow:clip visible}
 .run-timeline>.tag{position:absolute;top:-18px;right:0;left:calc(2*(var(--left) + var(--wide)) - 100cqw);display:flex;direction:rtl;justify-content:safe center}
-.run-timeline>svg,.run-timeline>.tag{--step:clamp(3px,(100cqw - 60px)/max(var(--last),16),34px);--long:calc((var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4);
+.run-timeline>svg,.run-timeline>.tag{--step:${STEP_WIDTH};--long:calc((var(--last)*3px + ${LEFT_OVER}px - 100cqw)*1e4);
 --left:calc(18px - clamp(0px,var(--long),10px));--wide:min(var(--last)*var(--step) + clamp(0px,var(--long),20px),100cqw - 16px)}
 .run-timeline.part>svg,.run-timeline.part>.tag{--wide:max(10px,var(--share)*(100cqw - 16px));
 --left:clamp(8px,8px + (var(--from) + var(--share)/2)*(100cqw - 16px) - var(--wide)/2,100cqw - 8px - var(--wide))}
@@ -75,6 +78,33 @@ font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var
 @media (forced-colors:active){.run-drawing,.run-timeline{forced-color-adjust:none;
 --pen:CanvasText;--pencil:CanvasText;--ink:CanvasText;--print:CanvasText;--paper:Canvas;--bar:Canvas;--hi:Highlight}}
 `;
+
+/** Besides, on a page with a note: a line over the steps it is about, and the words
+ *  on it where the drawing has room for them (--wide). */
+export const NOTE_STYLE = `
+.run-drawing.noted{position:absolute;inset:0 0 auto;height:100%}
+.noted>div{--step:${STEP_WIDTH};--left:${FIRST_STEP};position:absolute;left:calc(var(--left) + var(--i)*var(--step) - 3px);width:calc(var(--steps)*var(--step) + 6px);height:7px;border:1.5px solid var(--pen);border-bottom:0;border-radius:7px 7px 0 0}
+.noted span{position:absolute;bottom:10px;left:50%;color:var(--pen);font:clamp(0px,(100cqw - var(--wide))*1e6,16px)/20px var(--font-pen),ui-monospace,Consolas,monospace;white-space:nowrap;transform:translateX(-50%)}
+`;
+
+/** Words in the pen's hand over a stretch of a run. */
+export interface Note {
+  text: string;
+  /** From the step before the first on one line of the program to the last on another. */
+  from: number;
+  to: number;
+  /** The row its line is on; the words stand on the one above. */
+  row: number;
+}
+
+export function noteHtml({ rows, count }: DrawnRun, { text, from, to, row }: Note): string {
+  const first = rows.indexOf(from) - 1;
+  const wide = Math.ceil((widthOf(text) / VALUE_SIZE) * 16 + 16);
+  return (
+    `<div class="run-drawing noted" aria-hidden="true" style="--last:${count - 1}">` +
+    `<div style="top:${(row - 1) * ROW + 2}px;--i:${first};--steps:${rows.lastIndexOf(to) - first};--wide:${wide}px"><span>${escaped(text)}</span></div></div>`
+  );
+}
 
 /** The run with all of its steps done, on a sheet of so many rows. */
 export function drawingSvg(run: DrawnRun, rowCount: number): string {
