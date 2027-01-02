@@ -86,23 +86,14 @@ describe("motion in globals.css", () => {
 });
 
 describe("a program inside a page", () => {
-  it("keeps one height under the sheet, whatever it shows", () => {
-    const [under] = blocks(".embed-under {");
-    expect(under).toMatch(/flex: none;/);
-    expect(under).toMatch(/height: var\(--under\);/);
-  });
-
+  // What these come to on a screen is measured in scripts/features/checks/home.mjs.
   it("has at least four rows of the code in sight", () => {
-    expect(blocks(".embed-area-editor {")[0]).toMatch(/min-height: calc\(44px \+ 4 \* var\(--row\)\);/);
+    expect(blocks(".embed-area-editor {")[0]).toMatch(/min-height: calc\(44px \+ 4 \* var\(--row\) \+ var\(--slot\)\);/);
   });
 
-  it("is no higher than the window in a narrow frame and on a short screen", () => {
-    expect(blocks("@container framed (width < 600px)").join("\n")).toMatch(
-      /flex-basis: min\(var\(--sheet\), 100svh - 116px - var\(--under\)\);/,
-    );
-    expect(blocks("@media (max-height: 499.98px)").join("\n")).toMatch(
-      /\.embed-area-editor\s*\{\s*flex-basis: min\(var\(--sheet\), 100svh - 176px\);/,
-    );
+  it("is no higher than the window, except on the home page", () => {
+    expect(blocks(".embed-frame {")[0]).toMatch(/max-height: max\(100svh, 560px\);/);
+    expect(css).toMatch(/\.embed-home,\s*\.playground-shell \.embed-frame\s*\{\s*max-height: none;/);
   });
 });
 
