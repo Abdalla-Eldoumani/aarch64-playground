@@ -55,6 +55,11 @@ describe("extractAliases", () => {
     expect(aliases.fp).toBe("x29");
   });
 
+  it("reads a definition with a comment behind it, and m4's quotes", () => {
+    const source = ["define(a_r, w19)  // first", "define(b_r, w20) dnl second", "define(`c_r', `w21')", "define(d_s, 16) /* bytes */"].join("\n");
+    expect(extractAliases(source)).toEqual({ a_r: "w19", b_r: "w20", c_r: "w21", d_s: "16" });
+  });
+
   it("does not match a define whose body spans lines", () => {
     // The emulator's m4 pass reads one line at a time; the explanation must agree.
     const aliases = extractAliases("define(fp,\nx29)\n");
