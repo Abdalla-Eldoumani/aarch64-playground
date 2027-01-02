@@ -213,7 +213,6 @@ export function ConsolePanel({
       ? stdout
       : stripEscapeSequences(stdout.slice(0, terminalOwnedFrom));
   const buttons = stepButton ? "step or run" : "run";
-  const place = desk ? "above" : "under";
   // The read waits on this box. Its placeholder has room for a few words,
   // so the whole instruction goes under the output instead.
   const reading = blocked && !ownedByTerminal;
@@ -284,10 +283,10 @@ export function ConsolePanel({
               <p>Output prints here as your program runs.</p>
               <p>
                 {coarsePointer
-                  ? `Tap ${buttons} ${place} the editor, or feed stdin from the box below.`
+                  ? `Tap ${buttons} above the editor, or feed stdin from the box below.`
                   : keyHints
                     ? "Step with F10, run with F5, or feed stdin from the box below."
-                    : `Press ${buttons} ${place} the editor, or feed stdin from the box below.`}
+                    : `Press ${buttons} above the editor, or feed stdin from the box below.`}
               </p>
             </div>
           )}
