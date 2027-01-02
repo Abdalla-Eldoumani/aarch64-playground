@@ -81,8 +81,9 @@ const ROUTES = [
     // wins, and what is pressed and typed before the editor is there: 226.30 -> 228.53 kB locally.
     // Raised 60 B (2027-01-01) for the width of the values at the rows' ends: 228.61 kB locally.
     // Raised 425 B more (2027-01-01) for the signs on the run buttons, and the run's
-    // report in a file of its own.
-    limit: 229_075,
+    // report in a file of its own. Raised 475 B (2027-01-02) for the Pause button and
+    // the ten sheets on the home page: 229,052 -> 229,502 B locally.
+    limit: 229_550,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -118,8 +119,9 @@ const ROUTES = [
     // above: 235.41 -> 236.52 kB locally. Raised 4,733 B (2026-12-31) for the same
     // sheet as above: 235,356 -> 241,317 B locally. Raised 2,240 B (2027-01-01)
     // for the same three things as above: 241.32 -> 243.55 kB locally.
-    // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally.
-    limit: 243_670,
+    // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally. Lowered 6,170 B
+    // (2027-01-02), since it no longer loads the home page: 237,449 B locally.
+    limit: 237_500,
   },
 ];
 
