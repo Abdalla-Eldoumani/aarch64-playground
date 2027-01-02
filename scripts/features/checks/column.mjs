@@ -58,6 +58,24 @@ export default (check) => {
     await is(() => pressed(page, "which registers", "All 31").getAttribute("aria-pressed"), "true", "what it opens on");
   });
 
+  check("a value that the last step wrote is in the marker's ink, in both lists and among the vectors", { open: { source: ADD2 } }, async ({ page, where }) => {
+    /** The marked rows, and how many of them have a second colour. */
+    const inks = () =>
+      page.getByRole("group", named("register values")).evaluate((list) => {
+        const rows = [...list.querySelectorAll(".reg-now")];
+        const isMixed = (row) => [...row.querySelectorAll(":not(.sr-only)")].some((part) => getComputedStyle(part).color !== getComputedStyle(row).color);
+        return `${rows.length ? "some" : "none"} marked, ${rows.filter(isMixed).length} in two colours`;
+      });
+    const good = "some marked, 0 in two colours";
+    await where.history(page, 8);
+    await is(inks, good, "the rows of the registers in use");
+    await pressed(page, "which registers", "All 31").click();
+    await is(inks, good, "the rows of all 31");
+    await where.press(page, "run");
+    await is(() => where.output(page), "add2(5) = 7\n", "the whole run");
+    await pressed(page, "register view", "v0–v31").click();
+    await is(inks, good, "the rows of the vectors, which printf wrote");
+  });
   check("pointing at a register leaves only its marks in the drawing, and the arrow keys go from one to the next", { open: { source: ADD2 } }, async ({ page, where }) => {
     await where.press(page, "run");
     await has(() => where.output(page), "add2(5) = 7", "the output");
