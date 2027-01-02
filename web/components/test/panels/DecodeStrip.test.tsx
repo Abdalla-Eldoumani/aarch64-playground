@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DecodeStrip } from "@/components/panels/DecodeStrip";
 
 afterEach(() => cleanup());
@@ -116,6 +116,33 @@ describe("DecodeStrip", () => {
       ["0", "sf, bit 31"],
       ["00100010op ", "op, bits 30 to 23: op 0 (add), S 0, 100010"],
     ]);
+  });
+
+  it("lists every part with its name when the machine code is pressed, for a finger and the keys", () => {
+    render(<DecodeStrip source={"again:\n    b.le again\n"} currentLine={2} encodingHex="0x54ffffcd" />);
+    const code = screen.getByRole("button", { name: "0x54ffffcd" });
+    expect(code.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("list")).toBeNull();
+    fireEvent.click(code);
+    expect(code.getAttribute("aria-expanded")).toBe("true");
+    const parts = within(screen.getByRole("list", { name: "what each part says" })).getAllByRole("listitem");
+    expect(parts.map((part) => part.textContent)).toEqual([
+      "op, bits 31 to 24: 0101010, 0",
+      "imm19, bits 23 to 5: again",
+      "op, bit 4: 0",
+      "cond, bits 3 to 0: le",
+    ]);
+    fireEvent.click(code);
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("keeps the meaning's words in a tooltip where it has one line", () => {
+    const source = "main:\n    mov x0, 1\n";
+    const { rerender } = render(<DecodeStrip source={source} currentLine={2} />);
+    const meaning = () => screen.getByText(/copy register/i);
+    expect(meaning().getAttribute("title")).toBeNull();
+    rerender(<DecodeStrip source={source} currentLine={2} compact />);
+    expect(meaning().getAttribute("title")).toBe(meaning().textContent);
   });
 
   it("says the line by its place in the student's files, and how the program ended", () => {
