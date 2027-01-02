@@ -17,9 +17,31 @@ function classify(width: number): Breakpoint {
   return "xs";
 }
 
+// The window as its last `resize` left it, null while nobody listens. WebKit can
+// call the observers before it sends the event: a render among them that asked the
+// window itself would move the page under them, which it reports as a ResizeObserver loop.
+let size: { width: number; height: number } | null = null;
+const look = () => ({ width: window.innerWidth, height: window.innerHeight });
+const seen = () => size ?? look();
+const listeners = new Set<() => void>();
+
+function onResize(): void {
+  size = look();
+  for (const tell of listeners) tell();
+}
+
 function subscribeResize(onChange: () => void): () => void {
-  window.addEventListener("resize", onChange);
-  return () => window.removeEventListener("resize", onChange);
+  if (listeners.size === 0) {
+    size = look();
+    window.addEventListener("resize", onResize);
+  }
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+    if (listeners.size > 0) return;
+    size = null;
+    window.removeEventListener("resize", onResize);
+  };
 }
 
 /**
@@ -32,7 +54,7 @@ function subscribeResize(onChange: () => void): () => void {
 export function useBreakpoint(): Breakpoint {
   return useSyncExternalStore(
     subscribeResize,
-    () => classify(window.innerWidth),
+    () => classify(seen().width),
     (): Breakpoint => "lg",
   );
 }
@@ -58,7 +80,7 @@ export function phoneShape(width: number, height: number): PhoneShape {
 export function usePhoneShape(): PhoneShape {
   return useSyncExternalStore(
     subscribeResize,
-    () => phoneShape(window.innerWidth, window.innerHeight),
+    () => phoneShape(seen().width, seen().height),
     (): PhoneShape => null,
   );
 }
@@ -75,7 +97,7 @@ export const WIDE_MIN_WIDTH = 1181;
 export function useMinWidth(width: number): boolean {
   return useSyncExternalStore(
     subscribeResize,
-    () => window.innerWidth >= width,
+    () => seen().width >= width,
     () => true,
   );
 }
@@ -88,7 +110,7 @@ export const FIELD_WORDS_MIN_HEIGHT = 761;
 export function useMinHeight(height: number): boolean {
   return useSyncExternalStore(
     subscribeResize,
-    () => window.innerHeight >= height,
+    () => seen().height >= height,
     () => true,
   );
 }
@@ -112,7 +134,7 @@ export function screenHeight(height: number): ScreenHeight {
 export function useScreenHeight(): ScreenHeight {
   return useSyncExternalStore(
     subscribeResize,
-    () => screenHeight(window.innerHeight),
+    () => screenHeight(seen().height),
     (): ScreenHeight => "regular",
   );
 }
