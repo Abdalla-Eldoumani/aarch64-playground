@@ -57,6 +57,21 @@ describe("a press on the server's HTML, before React answers", () => {
     page.remove();
   });
 
+  it("holds what the stylesheet plays at once when it is pause, and nothing else", () => {
+    new Function(EARLY_PRESS_SCRIPT)();
+    const [uncovering, changing] = [{ animationName: "uncover", pause: vi.fn() }, { pause: vi.fn() }];
+    Object.defineProperty(document, "getAnimations", { configurable: true, value: () => [uncovering, changing] });
+    const page = document.body.appendChild(document.createElement("div"));
+    page.innerHTML = '<div data-asleep><button aria-label="run">Run</button><button aria-label="pause">Pause</button></div>';
+    within(page).getByRole("button", { name: "run" }).click();
+    expect(uncovering.pause).not.toHaveBeenCalled();
+    within(page).getByRole("button", { name: "pause" }).click();
+    expect(uncovering.pause).toHaveBeenCalled();
+    expect(changing.pause).not.toHaveBeenCalled();
+    delete (document as Partial<Document>).getAnimations;
+    page.remove();
+  });
+
   it("is made again in every program it was made in, whichever wakes first", async () => {
     new Function(EARLY_PRESS_SCRIPT)();
     const program = <EmbeddablePlayground chrome="embed" startSource={SRC} staticEditor readOnly />;
