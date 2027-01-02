@@ -26,16 +26,23 @@ function Rows({ rows }: { rows: CallRow[] }) {
   ));
 }
 
+/** How high the list gets in the stack's part, a size container: all of it
+ *  alone, two fifths over the frames, and over the words that stand there once
+ *  no frame is left, all but those. */
+const HEIGHTS = {
+  alone: "max-h-[100cqh] overflow-y-auto",
+  frames: "[@container(height>=110px)]:max-h-[round(down,40cqh,24px)] [@container(height>=110px)]:overflow-y-auto",
+  words: "[@container(height>=110px)]:max-h-[max(40cqh,100cqh-76px)] [@container(height>=110px)]:overflow-y-auto",
+};
+
 /** The calls made so far, main first, each call's own calls nested under
  *  it in the order it made them. A call is a new row and a return dims its
  *  row; rows move only when a call finds 200 of them, and about 100 of the
  *  oldest returned ones leave the top at once. */
-export function CallTree({ calls, isAlone }: { calls: DrawnCalls; isAlone: boolean }) {
+export function CallTree({ calls, over }: { calls: DrawnCalls; over: "frames" | "words" | null }) {
   return (
     <div className="mb-2">
-      {/* Its own scroll box, which over the frames takes at most 40% of the
-          stack's part (a size container): 200 calls pushed the frames 4,000px
-          down. Only from a 110px part, where that box is a 44px target: a
+      {/* Its own scroll box: 200 calls pushed the frames 4,000px down. Only from a 110px part, where that box is a 44px target: a
           phone held sideways has 48px, and there the list flows with the
           frames. FramesView keeps the current call in sight in it, by offsets
           counted from this `relative` box, and makes it a tab stop while it
@@ -43,11 +50,7 @@ export function CallTree({ calls, isAlone }: { calls: DrawnCalls; isAlone: boole
       <ol
         aria-label="calls so far"
         data-calls=""
-        className={`inner-scroll relative overscroll-contain focus-visible:-outline-offset-2 ${
-          isAlone
-            ? "max-h-[100cqh] overflow-y-auto"
-            : "[@container(height>=110px)]:max-h-[round(down,40cqh,24px)] [@container(height>=110px)]:overflow-y-auto"
-        }`}
+        className={`inner-scroll relative overscroll-contain focus-visible:-outline-offset-2 ${HEIGHTS[over ?? "alone"]}`}
       >
         <Rows rows={calls.rows} />
       </ol>
