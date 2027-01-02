@@ -61,6 +61,17 @@ export default (check) => {
     await is(() => lines(page, where), ALL, "the lines in sight");
   });
 
+  check("a mistake in lines that are folded away opens them when the program is assembled", { open: { source: TURNS } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.caretOn(page, 9);
+    await page.keyboard.type(" oops");
+    await where.pressArrow(page, 7);
+    await is(() => lines(page, where), FOLDED, "the lines in sight");
+    await where.press(page, "assemble");
+    await is(() => lines(page, where), ALL, "the lines in sight");
+    await is(() => where.badLines(page), [9], "the line of the mistake");
+  });
+
   check("a breakpoint and the machine code stand beside their own lines under a part that is folded", { open: { source: TURNS } }, async ({ page, where }) => {
     await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
     await where.showMachineCode(page);
