@@ -738,7 +738,7 @@ body {
     background: var(--hi);
     color: var(--hi-ink);
   }
-  .reg-now :is(small, span) {
+  .reg-now :is(small, span, div) {
     color: inherit;
   }
   /* The ones in use, in groups, with the names of a group under each other. */
