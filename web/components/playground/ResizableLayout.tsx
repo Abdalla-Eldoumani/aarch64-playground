@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   Group,
   Panel,
@@ -192,6 +192,9 @@ export interface PaneSplitProps {
   /** What the second pane opens on, in pixels, which it keeps as the window is
    *  resized, or in percent. Without it the spec's `defaults` open the split. */
   opens?: number | `${number}%`;
+  /** How high the first pane is with nothing of it out of sight. The second then
+   *  has the rest of the split, at least what it opens on, until someone moves the grip. */
+  firstNeeds?: number;
   /** Each pane is a sheet of its own, whose shadow falls outside it. */
   isSheets?: boolean;
   /** A short or tall window keeps a split of its own, opening on the spec's
@@ -210,6 +213,7 @@ export function PaneSplit({
   spec,
   storageKey,
   opens,
+  firstNeeds,
   isSheets = false,
   height = "regular",
   first,
@@ -225,7 +229,8 @@ export function PaneSplit({
   const secondRef = usePanelRef();
   const horizontal = orientation === "horizontal";
   const isUnchosen = sizes.every((v, i) => v === defaults[i]);
-  const keepsPixels = typeof opens === "number" && (horizontal || !ready || isUnchosen);
+  const isFitted = firstNeeds !== undefined;
+  const keepsPixels = !isFitted && typeof opens === "number" && (horizontal || !ready || isUnchosen);
   // A window that changes its size lays the panes out by their old shares first. A pane that is
   // higher for that moment pulls a box in it off its end, and a console stops following.
   const most = keepsPixels && !horizontal ? { maxHeight: Math.max(opens, minSizes[1]) } : undefined;
@@ -247,13 +252,12 @@ export function PaneSplit({
   // grows to its opening floor, worked out from its current pixels and share.
   const firstPane = useRef<HTMLDivElement>(null);
   const floor = (coarse && spec.coarseOpenFloor) || spec.openFloor?.[height];
-  // Before the page is painted: what a pane opens on may change with any step.
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!ready) return;
     const handle = groupRef.current;
     if (!handle) return;
     if (isUnchosen && opens !== undefined) {
-      secondRef.current?.resize(opens);
+      if (!isFitted) secondRef.current?.resize(opens);
       return;
     }
     const current = handle.getLayout();
@@ -268,7 +272,41 @@ export function PaneSplit({
       (id, i) => Math.abs((current[id] ?? 0) - (target[i] ?? 0)) > 0.01,
     );
     if (drifted) handle.setLayout(toLayout(target, ids));
-  }, [floor, groupRef, ids, isUnchosen, opens, ready, secondRef, sizes]);
+  }, [floor, groupRef, ids, isFitted, isUnchosen, opens, ready, secondRef, sizes]);
+
+  // After every render and every new height of the split, in an animation frame:
+  // that comes before the paint, and never inside an observer's call, where panes
+  // that move are what WebKit reports as a ResizeObserver loop.
+  const fit = useEffectEvent(() => {
+    const handle = groupRef.current;
+    const split = firstPane.current?.parentElement;
+    if (!ready || !isUnchosen || firstNeeds === undefined || !handle || !split) return;
+    const room = split.clientHeight - TEAR_HEIGHT;
+    if (room <= 0 || split.querySelector('[data-separator="active"]')) return;
+    const least = typeof opens === "number" ? opens : minSizes[1];
+    const second = Math.min(Math.max(least, room - firstNeeds), room - minSizes[0]);
+    const share = (second / room) * 100;
+    if (Math.abs((handle.getLayout()[ids[1]] ?? 0) - share) > 0.01) handle.setLayout(toLayout([100 - share, share], ids));
+  });
+  useLayoutEffect(() => {
+    if (!isFitted) return;
+    const frame = requestAnimationFrame(() => fit());
+    return () => cancelAnimationFrame(frame);
+  });
+  useEffect(() => {
+    const split = firstPane.current?.parentElement;
+    if (!isFitted || !split || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fit());
+    });
+    observer.observe(split);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [isFitted]);
 
   const overflow = isSheets ? "visible" : undefined;
   const share = (at: 0 | 1) => `${opening.sizes[at] ?? defaults[at]}%`;
@@ -333,22 +371,7 @@ export function ResizableLayout({
   stack,
   terminal,
 }: ResizableLayoutProps) {
-  const columnRef = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<number>();
-  useLayoutEffect(() => {
-    const column = columnRef.current;
-    if (!column) return;
-    const look = () => setRoom(column.clientHeight);
-    look();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(look);
-    observer.observe(column);
-    return () => observer.disconnect();
-  }, []);
   const isShort = height === "short";
-  // The registers show all their rows while the stack keeps enough to read one frame.
-  const stackOpens = room && registersHeight ? Math.max(isShort ? 150 : 176, room - registersHeight - TEAR_HEIGHT) : isShort ? "30%" : "40%";
-
   return (
     <div className="flex h-full min-h-0 flex-col px-2.5 pb-[var(--safe-bottom)] min-[1181px]:px-3.5">
       {!isWide && rows}
@@ -381,12 +404,14 @@ export function ResizableLayout({
           second={
             <div className="sheet flex h-full min-h-0 flex-col overflow-hidden">
               {report}
-              <div ref={columnRef} className="min-h-0 flex-1">
+              <div className="min-h-0 flex-1">
                 <PaneSplit
                   orientation="vertical"
                   spec={STACK_SPLIT}
                   storageKey={`${breakpoint}-right`}
-                  opens={stackOpens}
+                  // The registers show all their rows while the stack keeps enough to read one frame.
+                  opens={registersHeight === undefined ? (isShort ? "30%" : "40%") : isShort ? 150 : 176}
+                  firstNeeds={registersHeight}
                   height={height}
                   first={registers}
                   second={
