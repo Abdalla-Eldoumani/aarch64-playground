@@ -33,7 +33,8 @@ const listed = (page) =>
 /** How much ink the run's drawing has. */
 const ink = (page) =>
   page.locator(".listing-drawing canvas").first().evaluate((canvas) => {
-    const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d");
+    const sheet = Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height });
+    const copy = sheet.getContext("2d");
     copy.drawImage(canvas, 0, 0);
     let sum = 0;
     const { data } = copy.getImageData(0, 0, canvas.width, canvas.height);
@@ -48,7 +49,8 @@ export default (check) => {
     for (let n = 1; n <= 12; n++) await where.press(page, "step");
     await is(() => where.markedLine(page), lineOf(ADD2, "cmp     sum_r, 7"), "the line that runs next");
     const values = await where.view(page, "registers in use");
-    await has(async () => (await values.innerText()).replace(/\s+/g, " "), /sum_r w19 was 0 , now 7/, "the program's name for w19, its old value and its new one");
+    // The words "was" and "now" are for a reader alone, and WebKit gives them without the spaces round them.
+    await has(() => values.innerText(), /sum_r\s*w19\s*was\s*0\s*, now\s*7/, "the program's name for w19, its old value and its new one");
     await until(() => values.locator("[data-reg]").count(), (rows) => rows > 3 && rows < 12, "the rows", "the ones in use alone");
     await pressed(page, "which registers", "All 31").click();
     await until(() => values.locator("[data-reg]").count(), (rows) => rows >= 31, "the rows after the press", "every register");
@@ -76,6 +78,7 @@ export default (check) => {
     await pressed(page, "register view", "v0–v31").click();
     await is(inks, good, "the rows of the vectors, which printf wrote");
   });
+
   check("pointing at a register leaves only its marks in the drawing, and the arrow keys go from one to the next", { open: { source: ADD2 } }, async ({ page, where }) => {
     await where.press(page, "run");
     await has(() => where.output(page), "add2(5) = 7", "the output");
