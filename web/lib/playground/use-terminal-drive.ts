@@ -264,13 +264,12 @@ export function useTerminalDrive(opts: {
     }
   }, [wantsTerminal, isUnsaid, stdout, requestPane]);
 
-  // When the program took the terminal, or its tab came back to the front: the
-  // page gives the pane more height then.
-  const isTaken = wantsTerminal && terminalTabActive;
+  // When the program took the terminal, or the tab of one that has it or is set
+  // to run there came to the front: the page gives the pane more height then.
   const takenAtRef = useRef(-Infinity);
   useEffect(() => {
-    if (isTaken) takenAtRef.current = Date.now();
-  }, [isTaken]);
+    if (terminalTabActive && (wantsTerminal || launchModeRef.current === "terminal")) takenAtRef.current = Date.now();
+  }, [terminalTabActive, wantsTerminal, launchModeRef]);
 
   const driveForeground = useCallback(
     async (io: TerminalProgramIO, driveOpts?: SessionOptions): Promise<number | null> => {
