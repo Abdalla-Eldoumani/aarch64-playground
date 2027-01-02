@@ -404,7 +404,7 @@ export function ResizableLayout({
           second={
             <div className="sheet flex h-full min-h-0 flex-col overflow-hidden">
               {report}
-              <div className="min-h-0 flex-1">
+              <div className="machine-panes">
                 <PaneSplit
                   orientation="vertical"
                   spec={STACK_SPLIT}
