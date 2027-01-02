@@ -65,7 +65,7 @@ describe("RegisterPanel v-register view", () => {
     fireEvent.click(screen.getByRole("button", { name: "v0–v31" }));
     expect(screen.getByText("v0 (q0)")).toBeTruthy();
     expect(screen.getByText("v31 (q31)")).toBeTruthy();
-    expect(screen.queryByText("X0")).toBeNull();
+    expect(screen.queryByText("x0")).toBeNull();
     expect(window.localStorage.getItem("aarch64-playground:regfile-view")).toBe("v");
   });
 
@@ -131,12 +131,12 @@ describe("RegisterPanel v-register view", () => {
 describe("RegisterPanel auto-switch across three views", () => {
   it("follows a write above bit 63 into the v-view", () => {
     const { rerender } = render(panel({}));
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
     rerender(
       panel({ vectorRegisters: vecsWith("0x00000000000000010000000000000000") }),
     );
     expect(screen.getByText("v0 (q0)")).toBeTruthy();
-    expect(screen.queryByText("X0")).toBeNull();
+    expect(screen.queryByText("x0")).toBeNull();
   });
 
   it("keeps a write that stays under bit 64 in the d-view", () => {
@@ -147,7 +147,7 @@ describe("RegisterPanel auto-switch across three views", () => {
         changedFpRegs: new Set([0]),
       }),
     );
-    expect(screen.getByText("D0")).toBeTruthy();
+    expect(screen.getByText("d0")).toBeTruthy();
     expect(screen.queryByText("v0 (q0)")).toBeNull();
   });
 
@@ -177,7 +177,7 @@ describe("RegisterPanel auto-switch across three views", () => {
         currentLine: 2,
       }),
     );
-    expect(screen.getByText("D0")).toBeTruthy();
+    expect(screen.getByText("d0")).toBeTruthy();
     expect(screen.queryByText("v0 (q0)")).toBeNull();
   });
 
@@ -192,7 +192,7 @@ describe("RegisterPanel auto-switch across three views", () => {
         currentLine: 2,
       }),
     );
-    expect(screen.getByText("D0")).toBeTruthy();
+    expect(screen.getByText("d0")).toBeTruthy();
   });
 
   it("marks the changed lanes rather than the whole register", () => {
@@ -201,9 +201,9 @@ describe("RegisterPanel auto-switch across three views", () => {
       panel({ vectorRegisters: vecsWith("0x00000000000000010000000000000000") }),
     );
     // Lane 1 is the high half that moved; lane 0 is untouched.
-    expect(screen.getAllByTitle("lane 1")[0].className).toContain("var(--amber)");
+    expect(screen.getAllByTitle("lane 1")[0].className).toContain("underline");
     expect(screen.getAllByTitle("lane 0")[0].className).not.toContain(
-      "var(--amber)",
+      "underline",
     );
   });
 
@@ -216,7 +216,7 @@ describe("RegisterPanel auto-switch across three views", () => {
       }),
     );
     // The student was reading the x view and stays there.
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
     const vCell = screen.getByRole("button", { name: "v0–v31 changed" });
     expect(vCell.innerHTML).toContain("bg-pen");
     // Opening the flagged view clears its dot.
@@ -241,7 +241,7 @@ describe("RegisterPanel auto-switch across three views", () => {
         changedFpRegs: new Set([3, 9]),
       }),
     );
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
     expect(screen.getByRole("button", { name: "v0–v31" })).toBeTruthy();
   });
 
@@ -250,7 +250,7 @@ describe("RegisterPanel auto-switch across three views", () => {
     // registers differ from before the run.
     const { rerender } = render(panel({}));
     rerender(panel({ vectorRegisters: CLOBBERED }));
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
   });
 
   it("follows an integer-only write back out of the v-view", () => {
@@ -265,7 +265,7 @@ describe("RegisterPanel auto-switch across three views", () => {
         changedRegs: new Set([19]),
       }),
     );
-    expect(screen.getByText("X19")).toBeTruthy();
+    expect(screen.getByText("x19")).toBeTruthy();
     expect(screen.queryByText("v0 (q0)")).toBeNull();
   });
 });
