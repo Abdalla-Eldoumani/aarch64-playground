@@ -88,7 +88,7 @@ describe("the registers in use", () => {
   it("are listed in groups by the student's names, in decimal, with the line that runs next as pc", () => {
     render(<Column run={after("mov     k_r, 3")} />);
     expect(within(list()).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Your variables", "Frame"]);
-    expect(rowOf(19).textContent).toBe("k_rw19was 03");
+    expect(rowOf(19).textContent).toBe("k_rw19was 0, now 3");
     expect(rowOf(19).className).toContain("reg-now");
     expect(rowOf("pc").textContent).toBe("pcline 12");
     expect(rowOf(9)).toBeNull();
