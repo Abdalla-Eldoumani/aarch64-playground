@@ -548,6 +548,13 @@ export async function rowsInSight(page) {
       .sort((a, b) => a.line - b.line);
   });
 }
+/** How far the code is moved to the left, out from under what stands beside it, in pixels. */
+export async function codeSlid(page) {
+  const { from } = await codeColumn(page);
+  return page.evaluate((from) => Math.round(from - document.querySelector(".monaco-editor .lines-content, .listing-source").getBoundingClientRect().left), from);
+}
+/** How many shadows lie over the code. */
+export const shadows = (page) => page.locator(".monaco-editor .scroll-decoration").count();
 /** What stands on a part of the screen, to be asked of its points. */
 async function pictured(page, clip) {
   const png = (await page.screenshot({ clip })).toString("base64");
