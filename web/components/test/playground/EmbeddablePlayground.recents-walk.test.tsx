@@ -44,6 +44,7 @@ vi.mock("@/components/playground/Toolbar", () => ({ Toolbar: () => null }));
 vi.mock("@/components/playground/ExampleLoader", () => ({ ExampleLoader: () => null }));
 vi.mock("@/components/playground/lazy-panels", () => ({
   InstructionView: () => null,
+  StepsList: () => null,
   InterfaceWalkthrough: () => null,
   TutorialRunner: () => null,
 }));
