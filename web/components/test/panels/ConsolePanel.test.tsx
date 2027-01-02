@@ -411,10 +411,9 @@ describe("ConsolePanel output a terminal session produced", () => {
   });
 });
 
-describe("ConsolePanel following its output to a call card", () => {
-  // jsdom has no layout and no ResizeObserver: the box is 100 px tall over
-  // 200 px of output and then the card, and the stub observer reports only
-  // when a test says the card's slot resized.
+describe("ConsolePanel following its output beside a call card", () => {
+  // jsdom has no layout and no ResizeObserver: the box is 100 px tall over 200 px of
+  // output, and the stub observer reports only when a test says the box resized.
   let reports: (() => void)[] = [];
   beforeEach(() => {
     reports = [];
@@ -430,9 +429,8 @@ describe("ConsolePanel following its output to a call card", () => {
     );
   });
   afterEach(() => vi.unstubAllGlobals());
-  const resized = () => act(() => reports.forEach((report) => report()));
 
-  function laidOut(cardHeight: number) {
+  function laidOut() {
     const props = {
       stderr: "",
       blocked: false,
@@ -445,53 +443,54 @@ describe("ConsolePanel following its output to a call card", () => {
       call: <p>the card</p>,
     };
     const view = render(<ConsolePanel {...props} stdout="first" />);
-    const slot = screen.getByText("the card").parentElement!;
-    const box = slot.parentElement!;
-    const at = { card: cardHeight, top: 0 };
+    const box = screen.getByText("first").parentElement!;
+    const at = { top: 0, height: 100 };
     Object.defineProperties(box, {
-      clientHeight: { configurable: true, get: () => 100 },
-      scrollHeight: { configurable: true, get: () => 200 + at.card },
-      scrollTop: { configurable: true, get: () => at.top, set: (v: number) => (at.top = v) },
+      clientHeight: { configurable: true, get: () => at.height },
+      scrollHeight: { configurable: true, get: () => 200 },
+      scrollTop: { configurable: true, get: () => at.top, set: (v: number) => (at.top = Math.min(v, 200 - at.height)) },
     });
-    Object.defineProperty(slot, "offsetHeight", { configurable: true, get: () => at.card });
-    box.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
-    slot.getBoundingClientRect = () => ({ top: 200 - at.top }) as DOMRect;
     const printed = (stdout: string) => view.rerender(<ConsolePanel {...props} stdout={stdout} />);
-    return { box, at, printed };
+    const resized = (height: number) =>
+      act(() => {
+        at.height = height;
+        reports.forEach((report) => report());
+      });
+    return { box, at, printed, resized };
   }
 
-  it("shows a card taller than the console from its title, whether it comes alone or with output", () => {
-    const { box, at, printed } = laidOut(300);
-    resized();
-    expect(box.scrollTop).toBe(200);
-    // A printf's card comes with the text it printed.
-    at.top = 400;
-    printed("first second");
-    expect(box.scrollTop).toBe(200);
+  it("keeps the card out of the box that the output scrolls in", () => {
+    const { box } = laidOut();
+    expect(box.contains(screen.getByText("the card"))).toBe(false);
   });
 
-  it("leaves the console at its end when the card fits, as for any output", () => {
-    const { box, printed } = laidOut(60);
-    resized();
-    expect(box.scrollTop).toBe(160);
+  it("leaves the console at its end when the card takes room from it, whether it comes alone or with output", () => {
+    const { box, printed, resized } = laidOut();
+    resized(100);
+    expect(box.scrollTop).toBe(100);
+    resized(60);
+    expect(box.scrollTop).toBe(140);
     printed("first second");
-    expect(box.scrollTop).toBe(160);
+    expect(box.scrollTop).toBe(140);
   });
 
-  it("keeps following from the card's title, so the next step's output is followed to the end", () => {
-    const { box, at, printed } = laidOut(300);
-    resized();
+  // The browser tells of the scroll before it tells of the height that caused it.
+  it("keeps following when the box scrolled because its height changed", () => {
+    const { box, at, resized } = laidOut();
+    resized(60);
+    at.height = 100;
+    at.top = 90;
     fireEvent.scroll(box);
-    at.card = 0;
-    printed("first second");
+    resized(100);
     expect(box.scrollTop).toBe(100);
   });
 
   it("stays where a reader scrolled above the card", () => {
-    const { box, at, printed } = laidOut(300);
+    const { box, at, printed, resized } = laidOut();
+    resized(100);
     at.top = 50;
     fireEvent.scroll(box);
-    resized();
+    resized(60);
     printed("first second");
     expect(box.scrollTop).toBe(50);
   });
