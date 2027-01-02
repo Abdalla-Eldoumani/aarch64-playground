@@ -367,6 +367,11 @@ export default (check) => {
     const grip = page.getByRole("separator", named("resize registers and stack"));
     const at = async () => Math.round((await grip.boundingBox()).y);
     const opened = await at();
+    // All 31 take what the stack can spare, until the rows in use are back.
+    await pressed(page, "which registers", "All 31").click();
+    await is(async () => Math.round((await stack.boundingBox()).height), 176, "the stack's height under all 31");
+    await pressed(page, "which registers", "In use").click();
+    await is(at, opened, "the split with the registers in use again");
     await grip.focus();
     await page.keyboard.press("ArrowUp");
     await until(at, (y) => y < opened - 10, "the split after an arrow key", "higher");
