@@ -300,7 +300,7 @@ export function FramesView({
       {programLoaded && tree && (isAlone || hasCalls) && (
         <>
           {!isAlone && <p className="text-label font-semibold text-soft">Calls so far</p>}
-          <CallTree calls={tree} isAlone={isAlone} />
+          <CallTree calls={tree} over={isAlone ? null : idle ? "words" : "frames"} />
         </>
       )}
       {isAlone ? (
