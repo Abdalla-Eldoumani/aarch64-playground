@@ -275,6 +275,9 @@ export function Sheet({
   const isGone = isBroken && next !== null && older !== null && lineAt(older, next) !== lineAt(source, now(next) ?? 0);
   const lit = isGone ? null : now(next);
   const bandRow = lit && rowOfLine(folds, lit);
+  // Of these the band's line is moved, and the band goes there at once.
+  const [moved, setMoved] = useState({ run: view.run, rows, folds, times: 0 });
+  if (moved.run !== view.run || moved.rows !== rows || moved.folds !== folds) setMoved({ run: view.run, rows, folds, times: moved.times + 1 });
 
   // Asked for again for another step and another program, and not for a line that
   // was typed above it.
@@ -434,8 +437,9 @@ export function Sheet({
       <div ref={ruling} className="ruled listing-ruling" aria-hidden="true" />
       <div ref={behind} className="listing-rows" aria-hidden="true">
         {/* It slides for a step or a jump. With the pen it stands on the pen's own
-            line, and another one takes its place where the pen sets out and stops. */}
-        {bandRow !== null && <div key={String(isMoving)} className="listing-band" data-penned={isMoving || undefined} style={{ transform: rowAt(bandRow) }} />}
+            line, and another one takes its place where the pen sets out and stops, and
+            where its line is moved. */}
+        {bandRow !== null && <div key={`${isMoving} ${moved.times}`} className="listing-band" data-penned={isMoving || undefined} style={{ transform: rowAt(bandRow) }} />}
       </div>
     </>
   );
