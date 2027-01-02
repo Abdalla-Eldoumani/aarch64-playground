@@ -57,6 +57,16 @@ describe("pointer chips", () => {
     m.emu.free();
   });
 
+  // A host with the run knows which registers hold an address, and a number may look like one.
+  it("shows none on a register that the host says holds no address", async () => {
+    const m = machine("public/examples/cpsc355/locals.s", "7 4\n");
+    m.runTo("bl      scanf");
+    render(<RegisterPanel {...m.props()} addresses={new Set([1, 29, 31])} />, { wrapper: host(vi.fn()) });
+    await screen.findByRole("button", { name: /^x1 points to a_s/ });
+    expect(chipsShown()).toHaveLength(1);
+    m.emu.free();
+  });
+
   // fill-squares.s entering square's second call: x0 = fill's fp + 28
   // (sq_s), x9 still the dest pointer fill moved past arr[0], main's
   // arr_s[1] (square's mul is about to reuse w9). After the fourth store
