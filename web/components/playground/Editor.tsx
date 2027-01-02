@@ -861,12 +861,13 @@ export function Editor({
         .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border: 1px solid; border-color: var(--hole-top) var(--hole) var(--hole); border-radius: 50%; background: var(--desk); content: ""; }
         /* All of the hole's column sets a breakpoint. A number selects its line. */
         .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; cursor: pointer; pointer-events: auto; content: ""; }
-        /* The arrows that fold, drawn, between the number and the code. Monaco takes a press from 4 px inside them on. */
+        /* The arrows that fold, drawn, in the middle between the number and the code, and narrower from three digits on,
+           where 6 px are left. Monaco takes a press from 4 px inside them on. */
         .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 13px) !important; width: 13px !important; z-index: 1; margin: 0; color: var(--soft); }
         /* Not with :has, which has the browser work out the whole page's styles at each change on it, 9 ms a time. */
         .listing .monaco-editor .margin-view-overlays .current-line-margin ~ [class*="codicon-folding"] { color: var(--hi-ink); }
-        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: 1px; width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: rotate(45deg); content: ""; }
-        .listing .monaco-editor .margin-view-overlays [class*="collapsed"]::before { top: 7.5px; right: 2px; transform: rotate(-45deg); }
+        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: calc(var(--beside) / 2 - 2.5px); width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: scaleX(clamp(.62, 1.76 - var(--digits) * .38, 1)) rotate(45deg); content: ""; }
+        .listing .monaco-editor .margin-view-overlays [class*="collapsed"]::before { top: 7.5px; right: calc(var(--beside) / 2 - .7px); transform: rotate(-45deg); }
         .listing .monaco-editor .inline-folded::after { display: inline-block; width: 15px; height: 5px; margin: 0 0 1px 8px; background: radial-gradient(circle, var(--soft) 1.2px, transparent 1.6px) 0 0 / 5px 5px; vertical-align: middle; content: ""; }
         .listing .monaco-editor .line-numbers:hover::before { outline: 2.5px solid var(--pencil); }
         .listing .monaco-editor .line-numbers.error-line-number { color: var(--pencil); font-weight: 700; }
