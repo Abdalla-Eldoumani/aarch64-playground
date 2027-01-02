@@ -126,6 +126,8 @@ interface SheetProps {
   opensFor?: unknown;
   /** The finished run of this text as the server drew it, while nobody has touched it. */
   picture?: RunPicture;
+  /** What is written over a run that stands at its end (`RunPicture.note`). */
+  note?: string;
   /** The reader has touched the program, so Monaco may load. */
   isAwake?: boolean;
   readOnly?: boolean;
@@ -214,6 +216,7 @@ export function Sheet({
   followCurrentLine = false,
   opensFor = null,
   picture,
+  note,
   isAwake = true,
   readOnly = false,
   children,
@@ -428,7 +431,8 @@ export function Sheet({
         {drawn && width > 0 && (
           <RunDrawing {...pictured} width={width} height={size.height} page={isPlain ? count * ROW : 0} topRef={topRef} scrolledRef={scrolledRef} />
         )}
-        {atRest && <div dangerouslySetInnerHTML={{ __html: atRest.drawing }} />}
+        {atRest && <div className="listing-picture" dangerouslySetInnerHTML={{ __html: atRest.drawing }} />}
+        {note && !isMoving && <div dangerouslySetInnerHTML={{ __html: note }} />}
         {(drawn || atRest) && <Grip ref={glassRef} className="listing-glass" onMove={(x) => goTo("drawing", x)} />}
       </div>
       {values.length > 0 && (
