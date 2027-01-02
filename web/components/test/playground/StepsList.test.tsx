@@ -141,7 +141,7 @@ describe("StepsList", () => {
     render(<StepsList run={at(401, { run: later })} onGoTo={onGoTo} />);
     fireEvent.click(screen.getByRole("button", { name: "400 earlier steps" }));
     fireEvent.click(screen.getByRole("button", { name: "1,100 later steps" }));
-    expect(onGoTo.mock.calls).toEqual([[400], [2901]]);
+    expect(onGoTo.mock.calls).toEqual([[399], [2901]]);
     expect(rows()[0].getAttribute("aria-posinset")).toBe("401");
   });
 

@@ -133,8 +133,10 @@ export function StepsList({ run, onGoTo }: { run: PageRun; onGoTo: (step: number
       className="inner-scroll relative h-full overflow-y-auto overscroll-contain px-3.5 pb-3.5 pt-1 [overflow-anchor:none] min-[1181px]:px-[18px]"
     >
       {!isListed && <p className="pt-1 text-code text-soft">Every step is a sentence here, once the program is built.</p>}
+      {/* The step right before the first row is where this stretch starts, so
+          the one before that brings the earlier stretch. */}
       {first > 0 && count > 0 && (
-        <button type="button" className="tab -ml-2.5" onClick={() => onGoTo(first)}>
+        <button type="button" className="tab -ml-2.5" onClick={() => onGoTo(first - 1)}>
           {steps(first, "earlier")}
         </button>
       )}
