@@ -1751,14 +1751,14 @@ body:has(> .playground-shell) {
 }
 .embed-said {
   flex: none;
-  min-height: calc(48px - var(--slot));
+  min-height: var(--least, calc(48px - var(--slot)));
   max-height: 50%;
   overflow: auto;
-  padding: calc(12px - var(--slot)) var(--pad) 10px;
-  font: 400 16px/26px var(--font-controls), system-ui, sans-serif;
+  padding: var(--said, calc(12px - var(--slot)) var(--pad) 10px);
+  font: 400 16px/22px var(--font-controls), system-ui, sans-serif;
 }
 .embed-said > .font-pen {
-  font: 400 19px/26px var(--font-pen), ui-monospace, Consolas, monospace;
+  font: 400 var(--hand, 19px/26px) var(--font-pen), ui-monospace, Consolas, monospace;
 }
 /* Where a run stopped goes on in the sentence's line. */
 .embed-said > p {
@@ -1822,6 +1822,13 @@ body:has(> .playground-shell) {
   padding-left: 14px;
   border-left-width: 1px;
 }
+/* On a phone the buttons have room enough round their words. */
+.embed-console > :nth-child(-n + 2) {
+  padding-top: var(--air, 6px);
+}
+.embed-console > form {
+  padding-block: var(--form, 8px 12px);
+}
 /* What the last call of a finished run did is there where the console is wide. */
 @container (width < 480px) {
   .embed-call[data-resting] {
@@ -1870,12 +1877,12 @@ body:has(> .playground-shell) {
     display: none;
   }
 }
-/* So narrow a console has the card under the output's last four lines, which are two
-   on the smallest phone, and the panes the height for that. */
+/* So narrow a console has the card under the output's last lines: four, or what a
+   whole card leaves of them on the smallest phones. */
 @media (min-height: 500px) {
   @container (width < 400px) {
     .embed-console {
-      grid-template: "head" auto "out" minmax(var(--out, 92px), 1fr) "call" minmax(0, auto) "files" auto "form" auto / minmax(0, 1fr);
+      grid-template: "head" auto "out" minmax(42px, 1fr) "call" minmax(0, auto) "files" auto "form" auto / minmax(0, 1fr);
     }
     .embed-call {
       width: auto;
@@ -1918,28 +1925,16 @@ body:has(> .playground-shell) {
   .embed-frame .listing-files {
     padding: 0 13px 0 54px;
   }
-  .embed-frame:not(.embed-home) .embed-said {
-    min-height: 0;
-    padding-block: 8px 6px;
-    line-height: 22px;
-  }
-  .embed-said > .font-pen {
-    font-size: 16.5px;
-    line-height: 22px;
-  }
-  /* The buttons have room enough round their words. */
-  .embed-frame:not(.embed-home) .embed-console > :nth-child(-n + 2) {
-    padding-top: 0;
-  }
-  .embed-frame:not(.embed-home) .embed-console > form {
-    padding-block: 6px 8px;
-  }
   .embed-frame:not(.embed-home) > .embed-paper {
     --under: 520px;
-    --out: clamp(42px, 60svh - 300px, 84px);
   }
   .embed-frame:not(.embed-home) .embed-under {
     --pad: 14px;
+    --said: 6px 14px 5px;
+    --least: 55px;
+    --form: 6px 8px;
+    --hand: 16.5px/22px;
+    --air: 0;
     --tabs: flex;
     --both: none;
     --panes: minmax(0, 1fr) / minmax(0, 1fr);
@@ -1980,6 +1975,11 @@ body:has(> .playground-shell) {
   }
   .embed-frame:not(.embed-home) .embed-under {
     --pad: 14px;
+    --said: 6px 14px 5px;
+    --least: 55px;
+    --form: 6px 8px;
+    --hand: 16.5px/22px;
+    --air: 0;
     --tabs: flex;
     --both: none;
     --panes: minmax(0, 1fr) / minmax(0, 1fr);
@@ -1995,6 +1995,7 @@ body:has(> .playground-shell) {
   }
   .embed-frame:not(.embed-home) > .embed-run {
     gap: 4px;
+    margin-bottom: 6px;
   }
   .embed-frame:not(.embed-home) > .embed-run .btn {
     padding-inline: 6px;
