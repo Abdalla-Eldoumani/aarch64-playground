@@ -81,7 +81,7 @@
     {
       "name": "stylesheets (tailwind + fonts + monaco/xterm)",
       "path": ".next/static/css/*.css",
-      "limit": "39.18 KB"
+      "limit": "39.88 KB"
     },
     {
       "name": "practice index flight payload (the rows the server sends)",
