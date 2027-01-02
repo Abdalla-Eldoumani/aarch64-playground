@@ -71,7 +71,7 @@ async function litSlot() {
   const frames = await screen.findByRole("group", { name: "stack frames" });
   const lit = frames.querySelectorAll("[data-lit]");
   expect(lit).toHaveLength(1);
-  return { frames, title: lit[0].children[1].firstElementChild!.textContent };
+  return { frames, title: lit[0].children[1].textContent };
 }
 
 describe("pressing a pointer chip", () => {
@@ -106,7 +106,7 @@ describe("pressing a pointer chip", () => {
     expect((await screen.findByRole("tab", { name: "Stack" })).getAttribute("aria-selected")).toBe("true");
     const { title } = await litSlot();
     expect(title).toBe("a_s = 0");
-    expect(within(screen.getByRole("group", { name: "frames or bytes" })).getByRole("button", { name: "frames" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(screen.getByRole("group", { name: "frames or bytes" })).getByRole("button", { name: "Frames" }).getAttribute("aria-pressed")).toBe("true");
     // The chip stays under the mouse, and so does the focus it had.
     expect(screen.getByRole("group", { name: "register values" })).toBeTruthy();
     fireEvent.mouseLeave(chip);
