@@ -395,11 +395,16 @@ export function RegisterPanel({
   }, []);
 
   const bodyRef = useRef<HTMLDivElement>(null);
-  // Before the page is painted, so that what stands below never lags a row behind.
+  // Before the page is painted, so that what stands below never lags a row
+  // behind. Read off where the last row ends, which the room that the panel is
+  // given does not move: a height that did would be asked for again and again.
   useLayoutEffect(() => {
-    const panel = panelRef.current;
     const body = bodyRef.current;
-    if (panel && body) onHeight?.(panel.scrollHeight + body.scrollHeight - body.clientHeight);
+    const last = body?.lastElementChild as HTMLElement | null;
+    if (!onHeight || !body || !last) return;
+    const least = body.offsetTop + parseFloat(getComputedStyle(body).minHeight);
+    // With the space under the last row, and a pixel for what rounding took.
+    onHeight(Math.max(last.offsetTop + last.offsetHeight + 12, least) + 1);
   });
   const userScrolledAt = useRef(-Infinity);
   const followedId = useRef(0);
