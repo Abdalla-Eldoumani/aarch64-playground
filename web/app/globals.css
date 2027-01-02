@@ -20,6 +20,7 @@
   --size-wordmark: 18px;
   --size-title:  34px;
   --size-lesson: 36px;
+  --size-lead:   18px;
   --size-prose:  18px;
   --rise-prose:  29px;
 
@@ -39,6 +40,7 @@
     --size-wordmark: 20px;
     --size-title:  46px;
     --size-lesson: 50px;
+    --size-lead:   19px;
     --size-prose:  19px;
     --rise-prose:  31px;
   }
@@ -618,6 +620,9 @@ body {
   .segmented.segmented > button,
   .tab.tab {
     min-height: 44px;
+  }
+  .btn-large.btn-large {
+    min-height: 48px;
   }
   .btn.btn,
   .segmented.segmented > button,
@@ -1708,7 +1713,7 @@ body:has(> .playground-shell) {
     display: none;
   }
   .embed-frame:not(.embed-home) .listing-files {
-    padding-left: 8px;
+    padding: 0 13px 0 54px;
   }
   .embed-frame:not(.embed-home) .listing-tools {
     flex: 1000 0 38%;
@@ -1720,6 +1725,12 @@ body:has(> .playground-shell) {
 /* One pane at a time, and the code stays in sight above it: the two of them are
    as high as the window leaves under the site's bar and a line of buttons. */
 @container framed (width < 600px) {
+  .embed-run .btn {
+    padding-inline: 12px;
+  }
+  .embed-frame .listing-files {
+    padding: 0 13px 0 54px;
+  }
   .embed-tail {
     margin-left: 0;
   }
