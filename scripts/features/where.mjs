@@ -1060,6 +1060,12 @@ export async function frame(page, n = 0) {
   await box.scrollIntoViewIfNeeded();
   return box;
 }
+/** How much of the home page's run is uncovered, in percent. */
+export const uncovered = (page) =>
+  page.locator(".listing-strip").first().evaluate((strip) => {
+    const all = strip.parentElement.getBoundingClientRect();
+    return Math.round((100 * (strip.getBoundingClientRect().right - all.left)) / all.width);
+  });
 /** Waits until a control answers: the page draws it before its script has started. */
 async function awake(control) {
   for (const end = Date.now() + 10000; Date.now() < end; await new Promise((done) => setTimeout(done, 50)))
