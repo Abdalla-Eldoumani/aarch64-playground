@@ -778,7 +778,8 @@ body {
     font-size: 1em;
   }
   .regs-used del {
-    margin-right: 10px;
+    /* With the space after it, which is of the value's own size. */
+    margin-right: calc(10px - 1ch / 0.844);
     font-size: 0.844em;
     text-decoration-thickness: 1.5px;
   }
