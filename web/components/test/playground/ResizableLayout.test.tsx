@@ -1,7 +1,7 @@
 // Covers what the laptop layout owns, with the panel library mocked away.
 // Keyboard resizing belongs to the library, so it is tested against the real
 // one in ResizableLayout.keyboard.test.tsx.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { CSSProperties, ReactNode } from "react";
 
@@ -297,6 +297,34 @@ describe("ResizableLayout", () => {
     rerender(desk("lg"));
     expect(setLayoutCalls).toEqual([{ "panel-editor": 75, "panel-tabs": 25 }]);
     expect(window.localStorage.getItem(`${KEY}lg-screen`)).toBe("[30,70]");
+  });
+
+  describe("with a column 600 px high", () => {
+    const tall = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!;
+    beforeEach(() => Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get: () => 600 }));
+    afterEach(() => Object.defineProperty(Element.prototype, "clientHeight", tall));
+
+    it("opens the stack on what the registers leave, less the tear line, and follows them", () => {
+      const { rerender } = renderLayout("lg", { registersHeight: 338 });
+      expect(opened).toContainEqual(["panel-stack", 260]);
+      rerender(desk("lg", { registersHeight: 298 }));
+      expect(opened).toContainEqual(["panel-stack", 300]);
+    });
+
+    it("leaves the stack enough for one frame under the longest list of registers", () => {
+      const { rerender } = renderLayout("lg", { registersHeight: 900 });
+      expect(opened).toContainEqual(["panel-stack", 176]);
+      rerender(desk("lg", { registersHeight: 900, height: "short" }));
+      expect(opened).toContainEqual(["panel-stack", 150]);
+    });
+
+    it("leaves a split that someone dragged where it is", () => {
+      const { rerender } = renderLayout("lg", { registersHeight: 338 });
+      drag("panel-stack", { "panel-regs": 30, "panel-stack": 70 });
+      opened.length = 0;
+      rerender(desk("lg", { registersHeight: 298 }));
+      expect(opened.filter(([id]) => id === "panel-stack")).toEqual([]);
+    });
   });
 
   // Plain numbers are pixels to the panel library, so each floor holds on
