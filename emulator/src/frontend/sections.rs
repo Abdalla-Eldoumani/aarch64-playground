@@ -145,6 +145,15 @@ pub fn align_padding(offset: u64, bytes: u64, max_skip: Option<u64>) -> u64 {
     }
 }
 
+/// A `.cfi_startproc` whose `.cfi_endproc` is still to come.
+#[derive(Debug, Clone)]
+pub struct Procedure {
+    pub section: String,
+    pub line: usize,
+    /// The `.cfi_remember_state` lines no `.cfi_restore_state` has used.
+    pub remembered: usize,
+}
+
 /// Resolved or pending value for a named symbol.
 #[derive(Debug, Clone)]
 pub enum SymbolValue {
@@ -172,6 +181,10 @@ pub struct Program {
     /// The lines of m4's output where the files after the first start.
     pub file_starts: Vec<usize>,
     pub commons: Vec<Common>,
+    pub procedures: Vec<Procedure>,
+    /// The section the lines go to, as it is written: GAS keeps
+    /// `.text.startup` apart from `.text`, and its procedures with it.
+    pub section_name: String,
     /// Where each section's parts of the files after the first start:
     /// `start_file`'s items in it.
     pub parts: [Vec<usize>; 4],
@@ -201,6 +214,8 @@ impl Program {
             order: Vec::new(),
             file_starts: Vec::new(),
             commons: Vec::new(),
+            procedures: Vec::new(),
+            section_name: ".text".to_string(),
             parts: Default::default(),
             by_byte: HashSet::new(),
             symbols: HashMap::new(),
