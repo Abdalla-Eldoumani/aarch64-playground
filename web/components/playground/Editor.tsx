@@ -81,6 +81,7 @@ type MonacoInstance = Parameters<OnMount>[0];
 /** What of Monaco's folding is not in its own types. */
 interface Folding {
   foldingDecorationProvider: { showFoldingControls: "mouseover" };
+  triggerFoldingModelChanged(): void;
   getFoldingModel(): Promise<{
     getAllRegionsAtLine(line: number, filter: (region: FoldedPart) => boolean): FoldedPart[];
     toggleCollapseState(regions: FoldedPart[]): void;
@@ -577,8 +578,13 @@ export function Editor({
 
       // Monaco widens its margin by 16 px for its arrows, unless it is told to show
       // none. They have their place between the number and the code.
+      // It may have looked for what folds already, and then looks again, as it does
+      // when the option changes.
       const folding = foldingOf(editor);
-      if (folding) folding.foldingDecorationProvider.showFoldingControls = "mouseover";
+      if (folding) {
+        folding.foldingDecorationProvider.showFoldingControls = "mouseover";
+        folding.triggerFoldingModelChanged();
+      }
       // At once, as the text moves, but not inside the commit that may have set it.
       const tellFoldsSoon = () => queueMicrotask(() => flushSync(tellFolds));
       editor.onDidChangeHiddenAreas(tellFoldsSoon);
