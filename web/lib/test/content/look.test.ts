@@ -36,8 +36,6 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
     "components/playground/CommandPalette.tsx",
     "components/playground/DiagnosticBundle.tsx",
     "components/playground/Editor.tsx",
-    "components/playground/EmbeddableCore.tsx",
-    "components/playground/EmbedLayout.tsx",
     "components/playground/InterfaceWalkthrough.tsx",
     "components/playground/monaco-setup.ts",
     "components/playground/MoreSheet.tsx",
