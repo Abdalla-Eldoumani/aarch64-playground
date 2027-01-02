@@ -31,6 +31,8 @@ function panel(props: {
   vectorRegisters?: string[];
   changedRegs?: Set<number>;
   changedFpRegs?: Set<number>;
+  /** The machine's steps, the first of its call stack's numbers. */
+  step?: number;
   source?: string;
   currentLine?: number | null;
 }) {
@@ -40,6 +42,7 @@ function panel(props: {
       changedRegs={props.changedRegs ?? new Set()}
       fpRegisters={FPRS}
       changedFpRegs={props.changedFpRegs ?? new Set()}
+      frames={props.step === undefined ? null : [props.step]}
       vectorRegisters={props.vectorRegisters ?? VECS}
       sp="0x0000000080000000"
       pc={0x400000}
@@ -205,6 +208,19 @@ describe("RegisterPanel auto-switch across three views", () => {
     expect(screen.getAllByTitle("lane 0")[0].className).not.toContain(
       "underline",
     );
+  });
+
+  it("marks after a jump only the registers that the last step wrote", () => {
+    const row = (i: number) => screen.getByText(`v${i} (q${i})`).closest("[data-reg]")!;
+    const { rerender } = render(panel({ step: 3 }));
+    const later = [...VECS];
+    later[1] = "0x00000000000000000000000000000001";
+    later[2] = "0x00000000000000000000000000000002";
+    rerender(panel({ step: 9, vectorRegisters: later, changedFpRegs: new Set([2]) }));
+    fireEvent.click(screen.getByRole("button", { name: "v0–v31" }));
+    expect(row(1).className).not.toContain("reg-now");
+    expect(row(2).className).toContain("reg-now");
+    expect(row(2).innerHTML).not.toContain("underline");
   });
 
   it("keeps the view and dots the other cells when two kinds of register change at once", () => {
