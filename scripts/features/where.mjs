@@ -121,19 +121,27 @@ async function fromTop(where, read) {
   const at = () => editor.evaluate((el) => -parseFloat(el.querySelector(".lines-content").style.top) || 0);
   const box = await editor.boundingBox();
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
-  const wheel = async (by) => {
+  // One turn goes 50 px in Chrome, whatever is asked, so a long way is many of them on end, which are over once it stands.
+  const wheel = async (by, turns = 1) => {
     const from = await at();
-    await page.mouse.wheel(0, by);
+    await Promise.all(Array.from({ length: turns }, () => page.mouse.wheel(0, by)));
     for (let n = 0; n < 8 && (await at()) === from; n++) await page.waitForTimeout(25);
+    for (let was = null; turns > 1 && was !== (was = await at()); ) await page.waitForTimeout(25);
     return (await at()) - from;
   };
   const start = await at();
-  while ((await at()) > 0 && (await wheel(-box.height)) !== 0);
+  const turn = box.height / 2;
+  while ((await at()) > 0 && (await wheel(-turn, Math.ceil((await at()) / turn))) !== 0);
   // The rows are drawn a moment after they have moved.
   await editor.locator(".line-numbers", { hasText: /^1$/ }).first().waitFor({ timeout: 2000 }).catch(() => {});
-  while ((await read()) && (await wheel(box.height / 2)) > 0);
-  // A wheel's notch is not the same way in every browser, so the way back is measured.
-  for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) if ((await wheel(left)) === 0) break;
+  // A turn is not the same way in every browser, so the first one is measured, and then each look is most of a sheet further.
+  const notch = (await read()) ? await wheel(turn) : 0;
+  const most = Math.max(1, Math.floor((0.8 * box.height) / notch));
+  while (notch > 0 && (await read()) && (await wheel(turn, most)) > 0);
+  for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) {
+    const turns = notch > 0 ? Math.floor(Math.abs(left) / notch) : 0;
+    if ((await wheel(turns > 0 ? Math.sign(left) * turn : left, Math.max(1, turns))) === 0) break;
+  }
 }
 /** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
 export async function drawn(page) {
