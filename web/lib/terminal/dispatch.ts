@@ -155,6 +155,9 @@ export interface TerminalProgramIO {
    *  over, so the program starts on a clean screen instead of layering
    *  onto whatever the shell ran before. */
   clear?(): void;
+  /** Write all that stands in the pane again, the shell's lines too, without
+   *  what `questions` matches. */
+  again?(questions: RegExp): void;
   /** Called only by self-attached sessions (a raw-mode program started
    *  from the run button): the pane prints the exit line and a fresh
    *  prompt. `./name` runs skip it; dispatch prints those lines. */
