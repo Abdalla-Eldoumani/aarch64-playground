@@ -39,10 +39,53 @@ export default (check) => {
     await is(async () => (await where.seenOfRun(page)).marks, MARKS, "the marks, opened again");
   });
 
-  check("the arrow folds beside numbers of three digits too", { open: { source: TURNS + "\n".repeat(106) } }, async ({ page, where }) => {
+  for (const count of [14, 120, 1200, 12000]) check(`in ${count} lines an arrow takes a press anywhere on the 12 pixels before the code, and a number's last digit still selects`, { open: { source: TURNS + "\n".repeat(count - 14) } }, async ({ page, where }) => {
     await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
     await where.pressArrow(page, 7);
     await until(() => lines(page, where), (seen) => seen[7] === 11, "the lines in sight", "without lines 8 to 10");
+    for (let by = 1; by <= 12; by++) {
+      await where.pressBeforeCode(page, 7, by);
+      await until(() => lines(page, where), (seen) => seen[7] === (by % 2 ? 8 : 11), `the lines in sight, pressed ${by} before the code`, by % 2 ? "opened" : "folded");
+    }
+    await where.pressArrow(page, 7);
+    await until(() => lines(page, where), (seen) => seen[7] === 8, "the lines in sight", "opened");
+    await where.pullNumbers(page, 8, 10, "last digit");
+    await page.keyboard.press("Delete");
+    await until(() => where.source(page), (text) => text.includes("top:\ndone:"), "the program", "without lines 8 to 10");
+  });
+
+  check("a folded part with the line that runs next in it is to be read on the band in every theme", { open: { source: TURNS } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.history(page, 3);
+    await is(() => where.markedLine(page), 9, "the line that runs next");
+    await where.pressArrow(page, 7);
+    await is(() => where.markedLine(page), 7, "the heading it is folded under");
+    const names = await where.themes(page);
+    await holds(async () => names.length >= 10, "there are ten themes or more");
+    for (const name of names) {
+      await where.pickTheme(page, name);
+      await until(() => where.foldOnBand(page), ({ arrow, dots }) => arrow >= 3 && dots >= 3, `the arrow and the dots on the band in ${name}`, "3 to 1 or more");
+      await is(async () => {
+        const { number, code } = await where.groundsOf(page, 7);
+        return number === code;
+      }, true, `the band is of one colour in ${name}`);
+    }
+  });
+
+  check("the band jumps with its line where a part above it is folded or a line comes in, and slides for a step", { open: { source: TURNS } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+    await where.history(page, 11);
+    await is(() => where.markedLine(page), 12, "the line that runs next");
+    await is(async () => (await where.apart(page)).band, 0, "how far the band is from it");
+    const folded = await where.bandSlides(page, () => where.pressArrow(page, 7));
+    await is(async () => folded, false, "it slides as the part is folded");
+    await is(() => lines(page, where), FOLDED, "the lines in sight");
+    await where.caretOn(page, 1);
+    const typed = await where.bandSlides(page, () => page.keyboard.press("Enter"));
+    await is(async () => typed, false, "it slides as a line comes in");
+    await is(() => where.markedLine(page), 13, "the line that runs next, one further down");
+    const stepped = await where.bandSlides(page, () => where.press(page, "step"));
+    await is(async () => stepped, true, "it slides for a step");
   });
 
   check("the keys that fold do so, and the caret's own part opens again with the other one", { open: { source: TURNS } }, async ({ page, where }) => {
