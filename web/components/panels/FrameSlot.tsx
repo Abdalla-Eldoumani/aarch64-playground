@@ -22,7 +22,8 @@ export function FrameSlot({ offset, label, value, sort, marker, isOverwritten, i
   return (
     <li {...li} className={`slot ${isNew ? "slot-new" : ""}`}>
       <small>
-        <span>{offset}</span>,
+        <span>{offset}</span>
+        <span className="sr-only">,</span>
       </small>
       {/* Read and searched as "a_s = 7"; the small words stand between the two. */}
       <span className="contents">
@@ -30,7 +31,12 @@ export function FrameSlot({ offset, label, value, sort, marker, isOverwritten, i
         {value && <span className="sr-only"> = </span>}
         <span className={`slot-value ${ink}`}>{value}</span>
       </span>
-      {sort && <small className={ink}>{sort}</small>}
+      {/* In a row too narrow for all of it, this goes. */}
+      {sort && (
+        <small className={`slot-sort ${ink}`}>
+          <span>, {sort}</span>
+        </small>
+      )}
       {marker && (
         <small className="slot-marker">
           <svg aria-hidden="true" viewBox="0 0 8 8" className="h-2 w-2" fill="currentColor">
