@@ -40,6 +40,7 @@ import { CallCard } from "@/components/playground/lazy-call-card";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { ConsolePanel } from "@/components/panels/ConsolePanel";
 import { EmbedLayout } from "@/components/playground/EmbedLayout";
+import { RunSentence } from "@/components/playground/RunSentence";
 import { Sheet } from "@/components/playground/Sheet";
 import {
   combineSources,
@@ -110,6 +111,9 @@ export function EmbeddableCore({
   onOpenShortcutsHelp,
   onOpenShareDialog,
   onToggleTheme,
+  fileName,
+  lead,
+  tail,
   registerHandle,
   engaged = true,
 }: EmbeddableCoreProps) {
@@ -868,11 +872,11 @@ export function EmbeddableCore({
   if (emu.loadError) {
     return (
       <div className="flex flex-col flex-1 min-h-0 items-center justify-center gap-3 px-6 text-center">
-        <span className="text-sm text-[var(--danger)]">failed to load emulator</span>
-        <pre className="text-xs text-[var(--text-secondary)] max-w-xl whitespace-pre-wrap">
+        <span className="text-button text-pencil">failed to load emulator</span>
+        <pre className="text-label text-soft max-w-xl whitespace-pre-wrap">
           {emu.loadError}
         </pre>
-        <span className="text-xs text-[var(--text-secondary)]">
+        <span className="text-label text-soft">
           check the browser console for details, then reload the page
         </span>
       </div>
@@ -886,7 +890,7 @@ export function EmbeddableCore({
   // largest element is not withheld for three init round trips.
   if (!emu.isLoaded && chrome === "full") {
     return (
-      <div className="flex flex-1 min-h-0 items-center justify-center text-[var(--text-secondary)]">
+      <div className="flex flex-1 min-h-0 items-center justify-center text-soft">
         loading emulator...
       </div>
     );
@@ -930,6 +934,7 @@ export function EmbeddableCore({
         canStep={!seen.isRunning && !seen.blocked}
         canStepBack={canStepBack}
         error={seen.error}
+        isPaused={seen.paused}
         onRun={() => pressWhenReady("run")}
         onReset={resetMachine}
         onStep={() => pressWhenReady("step")}
@@ -940,25 +945,17 @@ export function EmbeddableCore({
         onCheck={pressCheck}
         checking={checking}
         isQuiet={seen.isUnsaid}
-        runStatus={{
-          programLoaded: seen.programLoaded,
-          isRunning: seen.isRunning,
-          isHalted: seen.isHalted,
-          blocked: seen.blocked,
-          exitCode: seen.exitCode,
-          stepCount: isPictured && picture ? picture.steps : stepsDone,
-          failed: seen.error != null && !seen.paused,
-          paused: seen.paused,
-          registers: seen.registers,
-          sp: seen.sp,
-          changedRegs: seen.changedRegs,
-        }}
+        isWaiting={seen.blocked}
+        isHalted={seen.isHalted}
         hasOutput={seen.stdout.length + seen.stderr.length > 0}
+        lead={lead}
+        tail={tail}
+        sentence={<RunSentence run={run} atRest={isPictured ? picture?.sentence : undefined} hasStep={showStep} />}
         editor={
           <Sheet
             run={run}
             onGoTo={(goTo) => pressWhenReady({ goTo })}
-            files={null}
+            files={fileName && <span className="listing-name">{fileName}</span>}
             codes={codes}
             currentLine={seen.currentLine}
             older={live.older?.main}

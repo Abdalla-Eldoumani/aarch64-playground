@@ -1594,156 +1594,185 @@ body:has(> .playground-shell) {
 }
 
 /* =============================================================================
-   EMBEDDED PLAYGROUND LAYOUT
-   The host sets an embed's width, so container queries on the embed pick the
-   arrangement. 38rem sits below the narrowest reading column (691px), and the
-   base stack is the fallback where container queries are unsupported.
+   A PROGRAM INSIDE A PAGE
+   The run row on the desk, the program on its sheet, and under the line where
+   the sheet tears off what the newest step did, the console, and the registers
+   or the stack (components/playground/EmbedLayout.tsx). The page sets its
+   width, so the queries follow the frame and not the window.
 ============================================================================= */
-/* On a phone a fixed 560px frame fills the screen, so it follows the small
-   viewport: svh never hides under an expanding browser bar, the vh line is the
-   fallback, and the floor keeps a landscape phone's editor usable. */
-@media (max-width: 639.98px) {
-  .embed-frame {
-    height: min(72vh, 560px);
-    height: min(72svh, 560px);
-    min-height: 420px;
-  }
+/* As high as `--rows` lines of the program and what stands round them. In a box
+   with a height of its own the sheet takes what is left. */
+.embed-frame {
+  --sheet: calc(44px + var(--rows) * var(--row));
+  --under: 232px;
+  /* The longest instruction of the site's programs has 53 letters, and the code
+     fades over its last 30px. */
+  --column: max(492px, min(62vw - 200px, 700px));
+  container: framed / inline-size;
 }
-/* A phone on its side is 320 to 430px tall, so neither the 560px frame nor the
-   420px floor fit, and the code and the run row were never on screen
-   together. Under 500px tall the frame takes the screen less the site bar
-   (64px at its tallest). The class is doubled to beat the sm: and lg: heights
-   Tailwind emits after this file. */
-@media (max-height: 499.98px) {
-  .embed-frame.embed-frame {
-    height: calc(100vh - 4rem);
-    height: calc(100svh - 4rem);
-    min-height: 0;
-  }
+.embed-run {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
 }
-.embed-layout {
-  container-type: inline-size;
+.embed-area-editor {
+  flex: 1 1 var(--sheet);
+  min-height: calc(44px + 4 * var(--row));
+  overflow: hidden;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  background: var(--paper);
+}
+/* One height, whatever it shows: a sentence on two lines takes from the panes,
+   and the page under the frame stands still. */
+.embed-under {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: var(--under);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--paper);
+  box-shadow: var(--lift);
+}
+.embed-under::before {
+  position: absolute;
+  inset: -1px 0 auto;
+  border-top: 2px dashed color-mix(in srgb, var(--ink) 38%, var(--paper));
+  content: "";
+}
+.embed-said {
+  flex: none;
+  min-height: 48px;
+  max-height: 50%;
+  overflow: auto;
+  padding: 12px 22px 10px;
+  font: 400 16px/26px var(--font-controls), system-ui, sans-serif;
+}
+.embed-said > .font-pen {
+  font: 400 19px/26px var(--font-pen), ui-monospace, Consolas, monospace;
+}
+.embed-view {
+  display: none;
+}
+.embed-side {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 4px 8px;
+}
+/* Its longest instruction has 34. */
+.embed-home {
+  --column: clamp(360px, 52vw - 170px, 620px);
 }
 .embed-grid {
   display: grid;
-  grid-template-areas: "editor" "registers" "console";
-  grid-template-rows: minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr);
-}
-.embed-area-editor {
-  grid-area: editor;
-  border-bottom: 1px solid var(--line);
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
 }
 .embed-area-registers {
-  grid-area: registers;
-  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid var(--line);
 }
-.embed-area-console {
-  grid-area: console;
-}
-/* The view switch and the status line show only in the single-pane frame
-   below; where container queries are missing, the base stack is what shows. */
-.embed-view,
-.embed-status {
-  display: none;
-}
-/* Step over, step out and run to cursor sit in the run row; the ellipsis that
-   hides them shows only in the single-pane frame. */
-.embed-more {
-  display: none;
-}
-.embed-goals {
-  display: contents;
-}
-@container (min-width: 38rem) {
-  .embed-grid {
-    grid-template-areas: "editor editor" "registers registers" "console console";
-    grid-template-rows: minmax(0, 11fr) minmax(0, 5fr) minmax(0, 4fr);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  /* The 56rem band sets the side-by-side borders; this band stacks again, so
-     it has to put the base rule's seam back. */
-  .embed-area-registers {
-    border-bottom: 1px solid var(--line);
-    border-right: 0;
+@media (pointer: coarse) {
+  .embed-frame {
+    --under: 300px;
   }
 }
-@container (min-width: 56rem) {
-  .embed-grid {
-    grid-template-areas: "editor registers" "editor console";
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+.embed-frame .listing-in {
+  --room: max(222px, 100cqw - var(--left) - 10px - var(--column));
+}
+/* Too narrow for the drawing beside a whole instruction: the values stand at the
+   ends of the rows, as on a phone. */
+@container framed (560px <= width < 784px) {
+  .embed-frame:not(.embed-home) .listing {
+    container-name: none;
+  }
+  .embed-frame:not(.embed-home) :is(.listing-switch, .listing-codes) {
+    display: none;
+  }
+  .embed-frame:not(.embed-home) .listing-files {
+    padding-left: 8px;
+  }
+  .embed-frame:not(.embed-home) .listing-tools {
+    flex: 1000 0 38%;
+  }
+  .embed-frame:not(.embed-home) .listing-timeline {
+    flex: 1;
+  }
+}
+/* One pane at a time, and the code stays in sight above it: the two of them are
+   as high as the window leaves under the site's bar and a line of buttons. */
+@container framed (width < 600px) {
+  .embed-area-editor,
+  .embed-under {
+    --under: 332px;
   }
   .embed-area-editor {
-    border-bottom: 0;
-    border-right: 1px solid var(--line);
+    flex-basis: min(var(--sheet), 100svh - 116px - var(--under));
+  }
+  .embed-said {
+    padding: 10px 14px;
+  }
+  .embed-said > .font-pen {
+    font-size: 17px;
+  }
+  .embed-view {
+    display: flex;
+    flex: none;
+    gap: 2px;
+    padding: 0 4px 4px;
+  }
+  .embed-side {
+    display: none;
+  }
+  .embed-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .embed-area-registers {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+    border-left: 0;
+  }
+  .embed-grid[data-pane="console"] > .embed-area-registers,
+  .embed-grid[data-pane="registers"] > .embed-area-console {
+    display: none;
+  }
+  /* The home page's is there to be looked at, all of it at once. */
+  .embed-home .embed-area-editor {
+    flex-basis: var(--sheet);
+  }
+  .embed-home .embed-under {
+    --under: 532px;
+  }
+  .embed-home .embed-view {
+    display: none;
+  }
+  .embed-home .embed-side {
+    display: flex;
+  }
+  .embed-home .embed-grid {
+    grid-template-rows: 200px minmax(0, 1fr);
+  }
+  .embed-home .embed-grid > .embed-area-console {
+    display: block;
+  }
+  .embed-home .embed-grid > .embed-area-registers {
+    display: flex;
+    border-top: 1px solid var(--line);
   }
 }
-/* One pane at a time on a phone or touch screen, where the stacked console was
-   too short for its 44px input row, and in a window under 500px tall (a laptop
-   zoomed to 200%), where the three stacked panes cut standard input and send
-   under a mouse too. The editor is hidden, not removed, so its caret and undo
-   survive a switch. Placed after the bands so it wins. */
-@media (max-width: 639.98px), (pointer: coarse), (max-height: 499.98px) {
-  @container (max-width: 55.98rem) {
-    .embed-view {
-      display: flex;
-    }
-    .embed-status {
-      display: block;
-    }
-    /* What the status line says itself, such as how a program ended; wider,
-       where that line is hidden, the stop line says it. */
-    .embed-said {
-      display: none;
-    }
-    /* The view switch offers registers and stack itself here. */
-    .embed-side {
-      display: none;
-    }
-    .embed-grid {
-      grid-template-areas: "pane";
-      grid-template-rows: minmax(0, 1fr);
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .embed-area-editor,
-    .embed-area-registers,
-    .embed-area-console {
-      grid-area: pane;
-      border-bottom: 0;
-    }
-    .embed-grid:not([data-pane="editor"]) .embed-area-editor {
-      visibility: hidden;
-    }
-    .embed-grid:not([data-pane="registers"]) .embed-area-registers,
-    .embed-grid:not([data-pane="console"]) .embed-area-console {
-      display: none;
-    }
-    /* Step over, step out and run to cursor wait behind an ellipsis, a row
-       of their own once opened, so the run row stays one line on a phone. */
-    .embed-more {
-      display: block;
-    }
-    .embed-goals:not([data-open]) {
-      display: none;
-    }
-    .embed-goals[data-open] {
-      display: flex;
-      flex-basis: 100%;
-      gap: 0.5rem;
-      order: 1;
-    }
-    /* Sized by their labels and set at the phone run row's 13px, so all
-       three keep to one line on a 375px phone. */
-    .embed-goals[data-open] > button {
-      flex: 1 1 auto;
-      padding-inline: 0.375rem;
-      font-size: 13px;
-    }
+/* A phone on its side, or a page at 200 percent: the code and the line under it. */
+@media (max-height: 499.98px) {
+  .embed-frame .embed-area-editor {
+    flex-basis: min(var(--sheet), 100svh - 176px);
   }
 }
 /* The landing's demo is only read. Until the reader clicks, taps or focuses
