@@ -11,7 +11,7 @@ interface ConsolePanelProps {
   stderr: string;
   /** The machine's plain-language notes about the run, under the output. */
   notes?: string[];
-  /** What the printf or scanf call the last step ran did, last in the box. */
+  /** What the printf or scanf call the last step ran did, beside the output. */
   call?: ReactNode;
   blocked: boolean;
   /** A terminal program owns the pane's input: its reads are answered by
@@ -48,9 +48,9 @@ interface ConsolePanelProps {
   closeStdin: () => void;
   uploadVfsFile: (path: string, data: Uint8Array) => void;
   clearConsole: () => void;
-  /** On the playground's desk the tab above names this panel, and the call
-   *  stands beside the output, which is a few lines high. A wide one has the
-   *  actions at the end of the tabs, a narrow one beside the input. */
+  /** On the playground's desk the tab above names this panel. A wide one has the
+   *  actions at the end of the tabs, a narrow one beside the input. Without it
+   *  the panel is a frame's (`.embed-console` in globals.css). */
   desk?: "wide" | "narrow";
 }
 
@@ -125,7 +125,8 @@ export function ConsolePanel({
 }: ConsolePanelProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoScrollRef = useRef(true);
-  const callRef = useRef<HTMLDivElement | null>(null);
+  /** How high the box was when it was last observed. */
+  const heightRef = useRef(0);
   const stdinRef = useRef<HTMLInputElement | null>(null);
 
   // The machine just stalled in scanf/read: put the caret where the answer
@@ -159,25 +160,27 @@ export function ConsolePanel({
   // Auto-scroll on new output unless the user has scrolled up.
   const follow = useEffectEvent(() => {
     const el = scrollRef.current;
-    if (el && autoScrollRef.current) el.scrollTop = followTo(el, callRef.current);
+    if (el && autoScrollRef.current) el.scrollTop = el.scrollHeight;
   });
   useEffect(() => follow(), [stdout, stderr, notes]);
 
-  // A call card coming or going moves where the output ends, with no new
-  // output when scanf only stored.
+  // A call card that comes takes room from the output, with nothing new in it.
   useEffect(() => {
-    const call = callRef.current;
-    if (!call || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => follow());
-    observer.observe(call);
+    const box = scrollRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      heightRef.current = box.clientHeight;
+      follow();
+    });
+    observer.observe(box);
     return () => observer.disconnect();
   }, []);
 
-  // Still following at or past where following would scroll to.
   const handleScroll = () => {
     const el = scrollRef.current;
-    if (!el) return;
-    autoScrollRef.current = el.scrollTop > followTo(el, callRef.current) - 4;
+    // A box that has changed its height since scrolled by itself.
+    if (!el || (heightRef.current && heightRef.current !== el.clientHeight)) return;
+    autoScrollRef.current = el.scrollTop > el.scrollHeight - el.clientHeight - 4;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -228,7 +231,7 @@ export function ConsolePanel({
 
   const inputId = useId();
   const actions = <ConsoleActions uploadVfsFile={uploadVfsFile} clearConsole={clearConsole} />;
-  const pad = desk ? "px-3.5 min-[1181px]:px-[22px]" : "px-3.5";
+  const pad = desk ? "px-3.5 min-[1181px]:px-[22px]" : "px-[var(--pad)]";
   const state = reading ? (
     <span role="status" className="font-controls text-label text-soft">
       waiting for input
@@ -238,26 +241,25 @@ export function ConsolePanel({
       running in the terminal
     </span>
   ) : null;
-  const ended = exitCode != null && <span className="font-controls text-label text-soft">exit {exitCode}</span>;
+  const ended = exitCode != null && <span className="embed-exit font-controls text-label text-soft">exit {exitCode}</span>;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-paper text-ink [container-type:inline-size]">
+    <div className={`h-full min-h-0 bg-paper text-ink [container-type:inline-size] ${desk ? "flex flex-col" : "embed-console"}`}>
       {!desk && (
-        <div className="flex flex-none items-center justify-between gap-2 pl-3.5 pr-1.5 pt-1">
+        <div className={`flex items-center justify-between gap-2 pt-1.5 [grid-area:head] ${pad}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-            <span className="text-label font-semibold text-soft">Console</span>
+            <span className="embed-label text-body font-semibold leading-5">Console</span>
             {state}
             {ended}
           </div>
           {actions}
         </div>
       )}
-      <div className={`flex min-h-0 flex-1 gap-7 pt-2 ${pad}`}>
+      <div className={`flex min-h-0 flex-1 gap-7 pt-2 ${pad} ${desk ? "" : "[contain:size] [grid-area:out]"}`}>
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          // `relative` keeps the card's unseen words inside this box.
-          className="inner-scroll relative min-w-0 flex-1 overflow-auto whitespace-pre-wrap font-mono text-code leading-[21px] focus-visible:-outline-offset-2"
+          className="inner-scroll min-w-0 flex-1 overflow-auto whitespace-pre-wrap font-mono text-code leading-[21px] focus-visible:-outline-offset-2"
         >
           {shownStdout && <span>{shownStdout}</span>}
           {terminalOwnedFrom != null && (
@@ -291,18 +293,18 @@ export function ConsolePanel({
             </div>
           )}
           {desk && ended && <p>{ended}</p>}
-          <div ref={callRef}>{!desk && call}</div>
         </div>
         {desk && call}
       </div>
+      {!desk && call}
       {/* Many files scroll in a line or two of a short window, where the output needs the room. */}
       {vfsFiles.length > 0 && (
-        <div className={`max-h-[20%] flex-none overflow-y-auto pt-1 text-label text-soft ${pad}`}>
+        <div className={`max-h-[20%] flex-none overflow-y-auto pt-1 text-label text-soft [grid-area:files] ${pad}`}>
           vfs: {vfsFiles.join(", ")}
           {filesNote}
         </div>
       )}
-      <form onSubmit={handleSubmit} className={`flex flex-none items-center gap-1.5 pb-3 pt-2 ${pad}`}>
+      <form onSubmit={handleSubmit} className={`flex flex-none items-center gap-1.5 pb-3 pt-2 [grid-area:form] ${pad}`}>
         <label htmlFor={inputId} className={desk ? "flex-none text-code text-soft [@container(width<600px)]:sr-only" : "sr-only"}>
           Standard input
         </label>
@@ -333,7 +335,7 @@ export function ConsolePanel({
           spellCheck={false}
           autoCorrect="off"
           autoCapitalize="off"
-          className="field field-code field-low min-w-0 max-w-[420px] flex-1 text-button"
+          className="field field-code field-low min-w-0 max-w-[420px] flex-1 text-ellipsis text-button"
         />
         <button type="submit" aria-label="send" disabled={ownedByTerminal} className="btn btn-paper">
           Send
@@ -353,14 +355,4 @@ export function ConsolePanel({
       </form>
     </div>
   );
-}
-
-/**
- * Where following the output scrolls the box to: its end, or the top of a
- * call card taller than the box, so the card is read from its title.
- */
-function followTo(box: HTMLElement, call: HTMLElement | null): number {
-  const end = box.scrollHeight - box.clientHeight;
-  if (!call || call.offsetHeight <= box.clientHeight) return end;
-  return Math.min(end, box.scrollTop + call.getBoundingClientRect().top - box.getBoundingClientRect().top);
 }
