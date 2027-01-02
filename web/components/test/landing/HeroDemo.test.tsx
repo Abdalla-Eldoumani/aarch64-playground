@@ -46,7 +46,7 @@ describe("HeroDemo", () => {
 
   it("names only the run button in the console's hint, since the demo has no step", () => {
     render(<HeroDemo />);
-    expect(screen.getByText(/Press run under the editor/)).toBeTruthy();
+    expect(screen.getByText(/Press run above the editor/)).toBeTruthy();
     expect(screen.queryByText(/step or run/)).toBeNull();
   });
 });
