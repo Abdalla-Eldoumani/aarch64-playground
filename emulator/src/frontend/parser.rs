@@ -10,6 +10,7 @@ use super::directives::{parse_directive, whole, ONE_NUMBER};
 use super::lexer::{lex, Token, TokenKind};
 use super::m4::expand;
 use super::sections::{Item, Program, SectionKind, SymbolValue};
+use super::unwind::all_closed;
 use crate::errors::EmuError;
 
 /// Parse a cpsc 355 source string end to end: m4 expansion, the `.req`
@@ -23,9 +24,7 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
     let mut prog = parse_expanded(&expanded.text, expanded.defines, &expanded.file_starts).map_err(|mut e| {
         if let EmuError::ParseError { line, message } = &mut e {
             if ends_in_a_note(expanded.text.lines().nth(line.wrapping_sub(1)).unwrap_or("")) {
-                *message = "junk at end of line, first unrecognized character is `#'\n\
-                            a `#` opens a note only at the start of a line: write the note with `//`"
-                    .to_string();
+                *message = format!("junk at end of line, first unrecognized character is `#'\n{HASH_NOTE}");
             }
         }
         e.in_the_editor(&expanded.line_map)
@@ -34,6 +33,8 @@ pub fn parse(source: &str) -> Result<Program, EmuError> {
     prog.editor_lines = expanded.line_map;
     Ok(prog)
 }
+
+pub(super) const HASH_NOTE: &str = "a `#` opens a note only at the start of a line: write the note with `//`";
 
 /// Whether a refused line is a good one with a `#` note after it, which GAS
 /// does not take. A `#` with a number right after it is an operand, where the
@@ -67,18 +68,22 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[u
     let mut file_starts = file_starts.iter().peekable();
     for line_tokens in group_by_line(&tokens) {
         while let Some(&start) = file_starts.next_if(|start| **start <= line_tokens[0].line) {
+            all_closed(&prog)?;
             prog.start_file(start);
             current = SectionKind::Text;
+            prog.section_name = current.name().to_string();
             in_stack_note = false;
         }
         if is_stack_note(line_tokens) {
             in_stack_note = true;
+            prog.section_name = ".note.GNU-stack".to_string();
             continue;
         }
         if in_stack_note {
             match line_directive(line_tokens) {
                 Some(".text" | ".data" | ".bss" | ".section") => in_stack_note = false,
-                Some(".global" | ".globl" | ".type" | ".size" | ".arch" | ".ltorg" | ".end") => {}
+                Some(".global" | ".globl" | ".type" | ".size" | ".arch" | ".ltorg" | ".end" | ".file" | ".ident") => {}
+                Some(name) if name.starts_with(".cfi_") => {}
                 _ => {
                     return Err(err(
                         line_tokens[0].line,
@@ -90,6 +95,7 @@ fn parse_expanded(text: &str, defines: HashMap<String, String>, file_starts: &[u
         }
         parse_line(line_tokens, &mut prog, &mut current)?;
     }
+    all_closed(&prog)?;
     Ok(prog)
 }
 

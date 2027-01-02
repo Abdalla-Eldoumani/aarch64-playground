@@ -7,6 +7,7 @@ use super::expr::{evaluate, leftover};
 use super::lexer::{describe, Token, TokenKind};
 use super::parser::{err, stringify_tokens_space};
 use super::sections::{Common, Item, Program, SectionKind, SymbolValue};
+use super::unwind::{expression, parse_unwind, Operand, Unwind};
 use crate::errors::EmuError;
 
 /// What a directive does with the rest of its line.
@@ -33,10 +34,22 @@ enum Directive {
     Common { local: bool },
     /// Strings, each with these bytes after it.
     Strings(&'static [u8]),
+    /// Strings too, which go to a note beside the program.
+    Ident,
+    /// `.file "plain.c"`, or with a number before the name.
+    File,
     Integers(usize),
     Floats(usize),
     Equate,
+    Unwind(Unwind),
 }
+
+/// A register, and how far from the frame it was saved.
+const SAVED: Directive = Directive::Unwind(Unwind::Reads(&[Operand::Register, Operand::Number(Sizing::Saved)]));
+const ONE_REGISTER: Directive = Directive::Unwind(Unwind::Reads(&[Operand::Register]));
+const REGISTERS: Directive = Directive::Unwind(Unwind::Reads(&[Operand::Registers]));
+const FRAME: Directive = Directive::Unwind(Unwind::Reads(&[Operand::Number(Sizing::Frame)]));
+const ALONE: Directive = Directive::Unwind(Unwind::Reads(&[]));
 
 /// Every directive, aliases included. `detect_hosted_mode` in lib.rs finds the
 /// rows through `.ltorg` anywhere in a source, and a later one only where a
@@ -85,6 +98,35 @@ const TABLE: &[(&str, Directive)] = &[
     (".extern", Directive::Ignored),
     (".local", Directive::Local),
     (".end", Directive::Ignored),
+    (".file", Directive::File),
+    (".ident", Directive::Ident),
+    (".cfi_startproc", Directive::Unwind(Unwind::Start)),
+    (".cfi_endproc", Directive::Unwind(Unwind::End)),
+    (".cfi_def_cfa_offset", FRAME),
+    (".cfi_offset", SAVED),
+    (".cfi_restore", REGISTERS),
+    (".cfi_def_cfa_register", ONE_REGISTER),
+    (".cfi_def_cfa", Directive::Unwind(Unwind::Reads(&[Operand::Register, Operand::Number(Sizing::Frame)]))),
+    (".cfi_remember_state", Directive::Unwind(Unwind::Remember)),
+    (".cfi_restore_state", Directive::Unwind(Unwind::Restore)),
+    (".cfi_adjust_cfa_offset", FRAME),
+    (".cfi_rel_offset", SAVED),
+    (".cfi_val_offset", SAVED),
+    (".cfi_register", Directive::Unwind(Unwind::Reads(&[Operand::Register, Operand::Register]))),
+    (".cfi_undefined", REGISTERS),
+    (".cfi_same_value", ONE_REGISTER),
+    (".cfi_return_column", ONE_REGISTER),
+    (".cfi_signal_frame", ALONE),
+    (".cfi_window_save", ALONE),
+    (".cfi_negate_ra_state", ALONE),
+    (".cfi_b_key_frame", ALONE),
+    (".cfi_escape", Directive::Unwind(Unwind::Reads(&[Operand::Bytes]))),
+    (".cfi_sections", Directive::Unwind(Unwind::Sections)),
+    (".cfi_personality", Directive::Unwind(Unwind::Pointer)),
+    (".cfi_lsda", Directive::Unwind(Unwind::Pointer)),
+    (".cfi_personality_id", Directive::Unwind(Unwind::Elsewhere)),
+    (".cfi_inline_lsda", Directive::Unwind(Unwind::Elsewhere)),
+    (".cfi_fde_data", Directive::Unwind(Unwind::Elsewhere)),
 ];
 
 /// The names in `TABLE`, in its order.
@@ -118,6 +160,10 @@ pub enum Sizing {
     Align,
     /// `.balign bytes, fill, max`.
     Balign,
+    /// A number in a `.cfi_` line, which places nothing.
+    Frame,
+    /// One that has to be a multiple of 8.
+    Saved,
 }
 
 impl Sizing {
@@ -133,6 +179,10 @@ impl Sizing {
         let value = |i: usize| values.get(i).copied().flatten().unwrap_or(0);
         let bss = section == SectionKind::Bss;
         let unit = match self {
+            Sizing::Saved if value(0) % 8 != 0 => {
+                return Err(err(line, "register save offset not a multiple of 8\na saved register takes 8 bytes of the frame"));
+            }
+            Sizing::Frame | Sizing::Saved => return Ok(Item::Reserve(0)),
             Sizing::Space if bss => vec![0],
             // GAS writes a fill past a byte one `.byte` at a time.
             Sizing::Space if value(0) < 0 && !is_fill(value(1)) => {
@@ -225,10 +275,11 @@ pub(super) fn parse_directive(
         Some(Directive::Section(kind)) => {
             nothing_after(name, rest, line)?;
             *current = kind;
+            prog.section_name = kind.name().to_string();
             prog.section_or_insert(kind);
         }
         Some(Directive::NamedSection) => {
-            *current = section_named(rest, line)?;
+            (*current, prog.section_name) = section_named(rest, line)?;
             prog.section_or_insert(*current);
         }
         Some(Directive::Nothing) => nothing_after(name, rest, line)?,
@@ -297,12 +348,13 @@ pub(super) fn parse_directive(
                 original_line: line,
             });
         }
-        Some(Directive::Strings(end)) => {
+        Some(strings @ (Directive::Strings(_) | Directive::Ident)) => {
+            let end = if let Directive::Strings(end) = strings { end } else { b"" };
             let mut bytes = Vec::new();
-            if rest.is_empty() {
+            if rest.is_empty() && matches!(strings, Directive::Strings(_)) {
                 return Err(err(line, &format!("write the text in double quotes, as in `{name} \"hi\"`")));
             }
-            if let Token { kind: TokenKind::StringLit(text), col: at, .. } = &rest[0] {
+            if let Some(Token { kind: TokenKind::StringLit(text), col: at, .. }) = rest.first() {
                 if *at == col + name.len() {
                     let first = text.first().map_or('"', |byte| *byte as char);
                     let message = format!("junk at end of line, first unrecognized character is `{first}'\nput a space after `{name}`");
@@ -318,7 +370,36 @@ pub(super) fn parse_directive(
                 }
                 bytes.extend_from_slice(end);
             }
-            place_bytes(prog, *current, bytes, "store non-empty string in section `.bss'", line)?;
+            if matches!(strings, Directive::Strings(_)) {
+                place_bytes(prog, *current, bytes, "store non-empty string in section `.bss'", line)?;
+            }
+        }
+        Some(Directive::File) => {
+            let how = "write the name in double quotes, as in `.file \"plain.c\"`";
+            let wrong = |words: &str| Err(err(line, &format!("{words}\n{how}")));
+            // `.file"a.c"`
+            let touching = rest.first().is_some_and(|next| next.col == col + name.len());
+            let (number, rest) = expression(rest)?;
+            if touching || number.iter().any(names_something) {
+                return wrong("bad or irreducible absolute expression");
+            }
+            if !matches!(number, [] | [Token { kind: TokenKind::StringLit(_), .. }])
+                && evaluate(number, &|_| None, 0, line)? < 0
+            {
+                return wrong("file number less than one");
+            }
+            // With no number before it, the name is where a number would be.
+            let after = match (number, rest) {
+                ([Token { kind: TokenKind::StringLit(_), .. }], after) => after,
+                ([_, ..], [Token { kind: TokenKind::StringLit(_), .. }, after @ ..]) => after,
+                _ => return wrong("missing string"),
+            };
+            if let Some(next) = after.first() {
+                return Err(junk(next, how));
+            }
+        }
+        Some(Directive::Unwind(unwind)) => {
+            parse_unwind(unwind, row.map_or(name, |(known, _)| known), rest, prog, *current, line)?
         }
         Some(Directive::Integers(width)) => emit_int_list(rest, prog, *current, line, width)?,
         Some(Directive::Floats(width)) => emit_float_list(rest, prog, *current, line, width)?,
@@ -382,10 +463,10 @@ const IN_USE: &str = "the course programs use .text, .data, .bss, .global, .bali
 /// that "unknown pseudo-op" is not what it says of it.
 fn is_of_gas(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    let families = [".cfi_", ".if", ".dc", ".ds", ".stab", ".tlsdesc", ".vtable_", ".balign", ".p2align", ".string"];
-    let others = ".abort .altmacro .arch_extension .bfloat16 .common .cpu .debug .eject .else .elsec .elseif .endc .endfunc \
-         .endif .endm .endr .equiv .eqv .err .error .even .exitm .fail .file .float16 .format .func .gnu_attribute .hidden \
-         .ident .incbin .include .inst .internal .irep .irepc .irp .irpc .lflags .linefile .linkonce .list .llen .loc \
+    let families = [".if", ".dc", ".ds", ".stab", ".tlsdesc", ".vtable_", ".balign", ".p2align", ".string"];
+    let others = ".abort .altmacro .arch_extension .bfloat16 .cfi_label .cfi_val_encoded_addr .common .cpu .debug .eject .else \
+         .elsec .elseif .endc .endfunc .endif .endm .endr .equiv .eqv .err .error .even .exitm .fail .float16 .format .func .gnu_attribute .hidden \
+         .incbin .include .inst .internal .irep .irepc .irp .irpc .lflags .linefile .linkonce .list .llen .loc \
          .loc_mark_labels .lsym .macro .mexit .mri .name .noaltmacro .noformat .nolist .nop .nops .octa .offset .org .page \
          .plen .pool .popsection .previous .print .protected .psize .purgem .pushsection .reloc .rep .rept .req .rva .sbttl \
          .sect .sect.s .sleb128 .spc .struct .subsection .symver .title .ttl .uleb128 .unreq .variant_pcs .version .warning \
@@ -393,17 +474,17 @@ fn is_of_gas(name: &str) -> bool {
     families.iter().any(|family| name.starts_with(family)) || others.split(' ').any(|other| other == name)
 }
 
-fn is_comma(token: &Token) -> bool {
+pub(super) fn is_comma(token: &Token) -> bool {
     matches!(token.kind, TokenKind::Comma)
 }
 
 /// A name or `.`, whose value only the linker knows.
-fn names_something(token: &Token) -> bool {
+pub(super) fn names_something(token: &Token) -> bool {
     matches!(token.kind, TokenKind::Ident(_) | TokenKind::DirectiveIdent(_) | TokenKind::Dot)
 }
 
 /// GAS's words for what is left where a line should end.
-fn junk(next: &Token, plain: &str) -> EmuError {
+pub(super) fn junk(next: &Token, plain: &str) -> EmuError {
     let first = match &next.kind {
         TokenKind::StringLit(_) => '"',
         TokenKind::FloatLit(_) => '.',
@@ -435,11 +516,12 @@ fn operands<'a>(name: &str, rest: &'a [Token], line: usize, most: usize) -> Resu
 }
 
 pub(super) const ONE_NUMBER: &str = "one whole number goes here";
+pub(super) const NO_HASH: &str = "bad expression\nnumbers here are written without the `#`";
 
 /// Refuses a list with more than one whole number between two commas.
 pub(super) fn whole(list: &[&[Token]], advice: &str) -> Result<(), EmuError> {
     if let Some(hash) = list.iter().filter_map(|tokens| tokens.first()).find(|t| matches!(t.kind, TokenKind::Hash)) {
-        return Err(err(hash.line, "bad expression\nnumbers here are written without the `#`"));
+        return Err(err(hash.line, NO_HASH));
     }
     match list.iter().find_map(|tokens| leftover(tokens)) {
         Some(next) => Err(junk(next, advice)),
@@ -457,20 +539,20 @@ fn symbol_name<'a>(tokens: &'a [Token], missing: &str, line: usize) -> Result<(S
     }
 }
 
-/// The section of `.section NAME, "flags", @type`, its name in quotes or not.
+/// The section of `.section NAME, "flags", @type`, its name in quotes or not, and that name.
 /// Only the name chooses it: `.rodata.str1.8` is part of `.rodata`, as ld has it.
-fn section_named(rest: &[Token], line: usize) -> Result<SectionKind, EmuError> {
+fn section_named(rest: &[Token], line: usize) -> Result<(SectionKind, String), EmuError> {
     let how = "write the section's name, then its flags in quotes if it has any, as in `.section .rodata, \"a\"`";
     let mut groups = rest.split(is_comma);
-    let (name, touching) = match groups.next() {
+    let (name, tail, touching) = match groups.next() {
         Some([Token { kind: TokenKind::DirectiveIdent(name) | TokenKind::Ident(name), col, .. }, after @ ..]) => {
             // The lexer cuts `.rodata.str1.8` at its dots, and a blank ends the
             // name. GAS puts a `#` and what follows it into the name.
             let more = |next: &Token| next.col == col + name.len() || matches!(next.kind, TokenKind::Hash);
-            (name.clone(), after.first().is_none_or(more))
+            (name.clone(), stringify_tokens_space(after), after.first().is_none_or(more))
         }
         Some([Token { kind: TokenKind::StringLit(name), .. }, after @ ..]) => {
-            (String::from_utf8_lossy(name).into_owned(), after.is_empty())
+            (String::from_utf8_lossy(name).into_owned(), String::new(), after.is_empty())
         }
         _ => return Err(err(line, &format!("missing name\n{how}"))),
     };
@@ -492,13 +574,14 @@ fn section_named(rest: &[Token], line: usize) -> Result<SectionKind, EmuError> {
         }
         Some([first, ..]) => return Err(junk(first, how)),
     }
-    match name.trim_start_matches('.').split('.').next().unwrap_or("") {
-        "text" => Ok(SectionKind::Text),
-        "data" => Ok(SectionKind::Data),
-        "rodata" => Ok(SectionKind::Rodata),
-        "bss" => Ok(SectionKind::Bss),
-        _ => Err(err(line, &format!("unsupported section `{name}`"))),
-    }
+    let kind = match name.trim_start_matches('.').split('.').next().unwrap_or("") {
+        "text" => SectionKind::Text,
+        "data" => SectionKind::Data,
+        "rodata" => SectionKind::Rodata,
+        "bss" => SectionKind::Bss,
+        _ => return Err(err(line, &format!("unsupported section `{name}`"))),
+    };
+    Ok((kind, name + &tail))
 }
 
 /// Put bytes in a section. `attempt` is what GAS calls it in `.bss`, where
