@@ -121,10 +121,10 @@ describe("FramesView", () => {
       "listitem",
     );
     expect(boxes.map((b) => b.textContent)).toEqual([
-      "fp + 20,padding12 bytes",
-      "fp + 16,a_s = 7int, 4 bytes",
-      "fp + 8,saved lr = exitx30",
-      "fp + 0,saved fp = nonex29sp, fp point here",
+      "fp + 20,padding, 12 bytes",
+      "fp + 16,a_s = 7, int, 4 bytes",
+      "fp + 8,saved lr = exit, x30",
+      "fp + 0,saved fp = none, x29sp, fp point here",
     ]);
     expect(screen.getByText("add_two")).toBeTruthy();
     expect(screen.getByText("leaf: no frame of its own")).toBeTruthy();
@@ -190,6 +190,12 @@ describe("FramesView", () => {
     expect(said()).toBe("");
   });
 
+  it("says no call where the page says each step in a sentence", () => {
+    const { rerender } = render(<FramesView {...props({ isTold: true })} />);
+    rerender(<FramesView {...props({ isTold: true, frames: frames(true, 8) })} />);
+    expect(said()).toBe("");
+  });
+
   it("says nothing about the calls a run makes, or about where it stops", () => {
     const { rerender } = render(<FramesView {...props({ running: true })} />);
     rerender(<FramesView {...props({ running: true, frames: frames(true) })} />);
@@ -224,6 +230,18 @@ describe("FramesView", () => {
       expect(box.top + box.height).toBeGreaterThanOrEqual(155);
     });
 
+    // main's first line, 24 px high, stays at the top of the box as its rows go under it.
+    it("leaves room for a call's first line over the slot it wrote", () => {
+      const { rerender } = render(<FramesView {...props(wroteA)} />);
+      const box = scrollBox(100);
+      place(call("main"), 38, 180);
+      place(call("main").querySelector(".frame-head")!, 38, 24);
+      place(slot("a_s"), 110, 45);
+      box.top = 200;
+      rerender(<FramesView {...props({ ...wroteA, frames: frames(false, 8) })} />);
+      expect(box.top).toBe(110 - 24);
+    });
+
     // add_two, a leaf with no boxes, sits 260 to 300 px down.
     it("brings the innermost call back into view after a resize when the step wrote nothing", () => {
       vi.stubGlobal("ResizeObserver", StubResizeObserver);
@@ -254,7 +272,7 @@ describe("FramesView", () => {
     it("lights the box the register points into, in cyan, and names the register for a screen reader", () => {
       const { rerender } = render(pointed({ reg: 1, reveal: 0 }));
       expect(lit()).toEqual([slot("a_s")]);
-      expect(slot("a_s").textContent).toBe("fp + 16,a_s = 7int, 4 bytesx1 points here");
+      expect(slot("a_s").textContent).toBe("fp + 16,a_s = 7, int, 4 bytesx1 points here");
       rerender(pointed({ reg: 2, reveal: 0 }));
       expect(lit()).toEqual([slot("padding")]);
       rerender(pointed({ reg: 3, reveal: 0 }));
@@ -267,7 +285,7 @@ describe("FramesView", () => {
     it("draws the amber bar over the cyan ring on a slot the step also wrote", () => {
       render(pointed({ reg: 1, reveal: 0 }, { dirtyAddrs: [[MAIN_RECORD + 16, 4]] }));
       expect(slot("a_s").className).toContain("slot-new");
-      expect(slot("a_s").textContent).toBe("fp + 16,a_s = 7int, 4 bytesx1 points herejust written");
+      expect(slot("a_s").textContent).toBe("fp + 16,a_s = 7, int, 4 bytesx1 points herejust written");
     });
 
     // main 0 to 220 px down the box, a_s 110 to 155, the leaf add_two 260 to 300.
