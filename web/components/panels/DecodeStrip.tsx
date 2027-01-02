@@ -219,7 +219,8 @@ function Bits({ isWritten, reached, ...part }: BitsProps) {
       <b>{value}</b>
       {value.length >= NAMED_FROM && (
         <i>
-          {name} {meaning && part.fields.length === 1 && <em>{meaning}</em>}
+          {/* Several words would push the 32 bits onto a second row; the tooltip and the list have them. */}
+          {name} {meaning && part.fields.length === 1 && !meaning.includes(" ") && <em>{meaning}</em>}
         </i>
       )}
     </span>
