@@ -2,7 +2,7 @@
 
 Every instruction the playground understands. If it isn't listed here, the assembler will reject it with an `unknown mnemonic` error.
 
-Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low half `WSP`, and `XZR`/`WZR`. A register, a shift or an extend is written in small letters or in capitals, never in a mix such as `Sp` or `Uxtb`, as GAS requires. Immediates can be written decimal (`#42`), hex (`#0x2a`), or binary (`#0b101010`). The `#` is conventional and optional: `add x0, x1, 8` and `movk x4, 0x10, lsl 16` assemble exactly like their hashed forms, so GCC's immediates, which never carry the hash, need no edit (a whole `gcc -S` file still needs the few edits under [GCC output compatibility](#gcc-output-compatibility)). Labels end with a colon. A numeric label such as `1:` may be defined many times: `1b` names the nearest `1:` above the reference and `1f` the nearest one below, as in GAS.
+Register operands are `X0`-`X30` (64-bit), `W0`-`W30` (32-bit), `SP` and its low half `WSP`, and `XZR`/`WZR`. A register, a shift or an extend is written in small letters or in capitals, never in a mix such as `Sp` or `Uxtb`, as GAS requires. Immediates can be written decimal (`#42`), hex (`#0x2a`), or binary (`#0b101010`). The `#` is conventional and optional: `add x0, x1, 8` and `movk x4, 0x10, lsl 16` assemble exactly like their hashed forms, so GCC's immediates, which never carry the hash, need no edit ([GCC output compatibility](#gcc-output-compatibility) says what a whole `gcc -S` file may still need). Labels end with a colon. A numeric label such as `1:` may be defined many times: `1b` names the nearest `1:` above the reference and `1f` the nearest one below, as in GAS.
 
 A comment runs from `//` to the end of its line, or from `/*` to `*/`. A `#` opens one too, but only where a statement could start, which is at the start of a line or after its labels: after a mnemonic it marks a number.
 
@@ -669,10 +669,12 @@ An address in the unmapped first page faults here exactly as it does for
 | `.string` / `.asciz` | Null-terminated string, or several with commas between them, each with its own terminator. |
 | `.ascii`      | The same with no null terminator.                     |
 | `.type` / `.size` | Accepted and ignored, so the ones GCC writes need no edit. |
+| `.file "NAME"` / `.ident "TEXT"` | The name of the C file and of the compiler, as GCC writes them. Read, and they place nothing. |
+| `.cfi_startproc`, `.cfi_offset`, and the other `.cfi_` lines | What GCC tells a debugger about a function's frame. They place nothing and change no register, and a wrong one is refused as GAS refuses it: an operand that is no register, a save offset that is not a multiple of 8, a `.cfi_startproc` with no `.cfi_endproc`. `.cfi_label` and `.cfi_val_encoded_addr`, which GCC does not write, are not here. |
 | `.equ NAME, expr` / `.set NAME, expr` | The same as `NAME = expr` (see m4 preprocessing below), so `.equ alloc, -(16 + 8) & -16` gives a frame offset. |
 | `.arch armv8-a` | Accepted, as GCC writes it. The playground runs that base instruction set, so any other name is refused. |
 | `.ltorg` | Accepted. The literal pool stays at the end of `.text`, so a `. - label` span across a `.ltorg` does not count the pool GNU `as` places there, and code that runs into a `.ltorg` keeps going here, where the GNU-built program runs the pool's words as instructions, which usually stops it with an illegal instruction. |
-| `.section .note.GNU-stack` | Accepted, as GCC writes it at the end of a file. The linker throws that section away, so a line after it that places bytes, defines a label or sets an equate is refused until a section line or the end of the file ends the note; `.global`, `.globl`, `.type`, `.size`, `.arch` and `.ltorg` may follow it. |
+| `.section .note.GNU-stack` | Accepted, as GCC writes it at the end of a file. The linker throws that section away, so a line after it that places bytes, defines a label or sets an equate is refused until a section line or the end of the file ends the note; `.global`, `.globl`, `.type`, `.size`, `.arch`, `.ltorg`, `.file`, `.ident` and the `.cfi_` lines may follow it. |
 | `.end` | Ends the file: nothing after it is read. The program's other files are. |
 | `name .req reg` | Register alias, integer or FP (`fp .req x29`, `sum .req d19`). Takes effect on the lines after it; string literals are never rewritten. |
 
@@ -705,13 +707,17 @@ Line by line, `ifdef`, `ifelse`, `forloop`, and `dnl` are rejected, and so is a 
 
 ## GCC output compatibility
 
-Most of what AArch64 GCC `-S` writes assembles as it stands: the lexer accepts `@ident` attribute tokens (`.type foo, @function`, `@progbits`), `.L2:` / `.Ltext0:` dotted names are labels when they end in `:`, a symbol keeps the dots GCC puts after its first character (`twice.constprop.0`, `f.isra.0`, `f.part.0`, `f.cold`, a static local's `count.0`) wherever a label can go, lowercase `bgt` / `beq` / `blt` route to the encoding for `B.GT` / `B.EQ` / `B.LT`, immediates assemble with or without the `#` prefix, label lookups are case-preserving so mixed-case `.L<N>` targets resolve as GCC emitted them, and GCC's data and alignment spellings (`.2byte` jump tables, `.xword`, `.p2align 5,,15`), its `.local` and `.comm` pairs, its `#APP` / `#NO_APP` lines around inline assembly, and its `.arch armv8-a`, `.set` and `.section .note.GNU-stack` lines are in the table above.
+Most of what AArch64 GCC `-S` writes assembles as it stands: the lexer accepts `@ident` attribute tokens (`.type foo, @function`, `@progbits`), `.L2:` / `.Ltext0:` dotted names are labels when they end in `:`, a symbol keeps the dots GCC puts after its first character (`twice.constprop.0`, `f.isra.0`, `f.part.0`, `f.cold`, a static local's `count.0`) wherever a label can go, lowercase `bgt` / `beq` / `blt` route to the encoding for `B.GT` / `B.EQ` / `B.LT`, immediates assemble with or without the `#` prefix, label lookups are case-preserving so mixed-case `.L<N>` targets resolve as GCC emitted them, and GCC's data and alignment spellings (`.2byte` jump tables, `.xword`, `.p2align 5,,15`), its `.local` and `.comm` pairs, its `#APP` / `#NO_APP` lines around inline assembly, and its `.arch armv8-a`, `.set`, `.file`, `.ident`, `.cfi_` and `.section .note.GNU-stack` lines are in the table above.
 
-A whole `-S` file still needs these edits before it assembles:
+So the `-S` file of a small C program usually builds as it stands. These flags keep out what some compilers add of their own accord, `__stack_chk_guard`, `__printf_chk` and `:got:` addresses, which the playground does not have: `gcc -S -fno-stack-protector -U_FORTIFY_SOURCE -fno-pie prog.c`.
 
-- Delete the metadata lines: `.file`, `.ident`, every `.cfi_` directive, and `.aeabi_subsection` / `.aeabi_attribute`.
+What still needs an edit:
+
+- Delete the `.aeabi_subsection` and `.aeabi_attribute` lines a newer GCC writes.
 - Write a `.base64` string out as `.byte` rows.
-- Call `strtol` by that name where glibc's headers renamed it `__isoc23_strtol`.
+- Call `strtol` and `scanf` by those names where glibc's headers renamed them `__isoc23_strtol` and `__isoc23_scanf`.
+
+A `.weak` name and a `_Thread_local` variable do not build here.
 
 ## C library functions
 
