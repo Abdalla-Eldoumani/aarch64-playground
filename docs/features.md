@@ -8,8 +8,8 @@ repository root.
 
 | Feature | Files |
 | --- | --- |
-| Home page (`/`) | `web/app/(site)/page.tsx`, `web/components/landing/Hero.tsx`, `FeatureCatalog.tsx`, `web/lib/content/landing-content.ts` |
-| Home page demo, its finished run drawn in the page so `/` loads no emulator and no editor until it is used | `web/components/landing/HeroDemo.tsx`, `web/lib/content/run-pictures.ts` |
+| Home page (`/`) | `web/app/(site)/page.tsx`, `web/components/landing/Hero.tsx`, `WhereToGo.tsx`, `PickYourPaper.tsx`, `FeatureCatalog.tsx`, `web/lib/content/landing-content.ts` |
+| Home page demo, its finished run drawn in the page and uncovered once, with a button that holds it, so `/` loads no emulator and no editor until it is used | `web/components/landing/HeroDemo.tsx`, `web/lib/content/run-pictures.ts` |
 | Menu, footer, and page list | `web/lib/content/site.ts`, `web/components/chrome/SiteNav.tsx`, `SiteFooter.tsx`, `MobileNavDrawer.tsx` |
 | GitHub star count in the menu (read once per build, hidden when it cannot be read) | `web/lib/content/github.ts`, `web/components/chrome/StarCount.tsx`, `.github/workflows/refresh-stars.yml` |
 | Skip-to-content link | `web/app/layout.tsx`, `.skip-link` in `web/app/globals.css` |
@@ -39,7 +39,7 @@ repository root.
 | --- | --- |
 | The one emulator component used on every page | `web/components/playground/EmbeddablePlayground.tsx`, `EmbeddableCore.tsx` (owns the emulator hook), `use-embeddable-state.ts` |
 | The full debugger's panels and dialogs, loaded only on `/playground` | `web/components/playground/FullChromeSurface.tsx`, `lazy-full-chrome.tsx`, `use-workspace-import.ts`, `use-full-chrome-run.ts`, `use-active-file.ts`, `use-debug-panes.tsx` |
-| Lesson and exercise editors (run, step, back, reset, check, and step over, step out and run to cursor, behind an ellipsis button, **…**, on a phone) | `web/components/playground/EmbedLayout.tsx`, `StepGoals.tsx` |
+| Lesson and exercise editors (run, step, back, step over, step out, run to cursor, reset, check, what the newest step did, and the console beside the registers or the stack) | `web/components/playground/EmbedLayout.tsx`, `RunSentence.tsx`, `StepGoals.tsx` |
 | The registers or stack switch above a lesson or exercise editor's registers (on a phone a fourth view: code, registers, stack, console). Registers come first; the choice is kept in this browser and reaches every editor on the page | `web/components/playground/EmbedLayout.tsx`, `PaneSwitch.tsx` |
 | The playground's stack, under the registers on a wide screen and a tab on a tablet: the frames view first, the raw bytes from `sp` one switch away, the choice kept in this browser | `web/components/playground/StackTab.tsx`, `PaneSwitch.tsx` |
 | Editor (Monaco), loaded on demand | `web/components/playground/Editor.tsx`, `monaco-setup.ts`, `lazy-editor.tsx` |
