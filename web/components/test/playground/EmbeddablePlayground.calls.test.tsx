@@ -100,18 +100,18 @@ describe("the list of calls", () => {
     await screen.findByRole("group", { name: "stack frames" });
     fireEvent.click(screen.getByRole("button", { name: "run" }));
     const list = await screen.findByRole("list", { name: "calls so far" }, { timeout: 5000 });
-    await waitFor(() => expect(heard(list).at(-1)).toBe("cube × 33 calls of cube · all returned"), { timeout: 5000 });
+    await waitFor(() => expect(heard(list).at(-1)).toBe("cube × 33 calls of cube all returned"), { timeout: 5000 });
     expect(heard(list)).toEqual([
-      "mainmain · returned 0",
-      "fact(4)fact(4) · returned 24",
-      "fact(3)fact(3) · returned 6",
-      "fact(2)fact(2) · returned 2",
-      "fact(1)fact(1) · returned 1",
-      "cube(1)cube(1) · returned 1",
-      "cube(2)cube(2) · returned 8",
-      "cube(3)cube(3) · returned 27",
-      "cube(4)cube(4) · returned 64",
-      "cube × 33 calls of cube · all returned",
+      "mainmain returned 0",
+      "fact(4)fact(4) returned 24",
+      "fact(3)fact(3) returned 6",
+      "fact(2)fact(2) returned 2",
+      "fact(1)fact(1) returned 1",
+      "cube(1)cube(1) returned 1",
+      "cube(2)cube(2) returned 8",
+      "cube(3)cube(3) returned 27",
+      "cube(4)cube(4) returned 64",
+      "cube × 33 calls of cube all returned",
     ]);
   }, 20_000);
 

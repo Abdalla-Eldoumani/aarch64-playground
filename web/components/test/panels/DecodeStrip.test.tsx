@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DecodeStrip } from "@/components/panels/DecodeStrip";
 
 afterEach(() => cleanup());
@@ -15,19 +15,12 @@ describe("DecodeStrip", () => {
     // movz x19, 42: Rd is the destination field.
     render(<DecodeStrip source={"main:\n    mov x19, 42\n"} currentLine={2} encodingHex="0xd2800553" />);
     const row = screen.getByRole("img", { name: /instruction encoding/ });
-    const rd = Array.from(row.children).find((cell) => cell.firstElementChild?.textContent === "Rd") as
-      | HTMLElement
-      | undefined;
-    expect(rd?.className).toContain("border-dashed");
-    expect(rd?.className).toContain("border-[var(--amber)]");
-    // A written register is a filled cue with --changed ink; the box keeps no
-    // fill, and its value and meaning keep the plain ink.
-    expect(rd?.style.backgroundColor).toBe("");
-    const [, value, meaning] = Array.from(rd?.children ?? []);
-    for (const span of [value, meaning]) {
-      expect(span.className).toContain("text-ink");
-      expect(span.className).not.toMatch(/--amber|--changed/);
-    }
+    const written = Array.from(row.children).filter((cell) => cell.hasAttribute("data-written"));
+    // The mark is what the stylesheet dashes the edge of; the bits and the
+    // name under them keep the ink that every field has.
+    expect(written.map((cell) => cell.textContent)).toEqual(["10011Rd x19"]);
+    expect(written[0].getAttribute("title")).toBe("Rd, bits 4 to 0: x19, which this instruction writes");
+    for (const part of written[0].children) expect(part.className).toBe("");
   });
 
   it("explains the line the CPU is on in words", () => {
@@ -56,10 +49,11 @@ describe("DecodeStrip", () => {
     render(<DecodeStrip source={source} currentLine={4} encodingHex="0xd28000b3" />);
     const strip = screen.getByLabelText("next instruction");
     expect(screen.getByRole("img", { name: /instruction encoding/ }).textContent).toContain("x19");
-    const shown = strip.querySelector('[aria-hidden="true"]')?.textContent ?? "";
-    expect(shown).toContain("mov count_r, 5 ·");
-    expect(shown).not.toContain("count_r = x19");
-    expect(strip.querySelector(".sr-only")?.textContent).toContain("(count_r = x19)");
+    expect(strip.querySelector("code")?.textContent).toBe("mov count_r, 5");
+    const unseen = strip.querySelector(".sr-only");
+    expect(unseen?.textContent).toContain("(count_r = x19)");
+    unseen?.remove();
+    expect(strip.textContent).not.toContain("count_r = x19");
   });
 
   it("keeps an m4 constant in sight, since no box spells it out", () => {
@@ -100,10 +94,79 @@ describe("DecodeStrip", () => {
 " currentLine={2} encodingHex="0xd2800553" />,
     );
     const row = screen.getByRole("img", { name: /instruction encoding/ });
-    const value = Array.from(row.querySelectorAll("span")).find(
-      (span) => span.textContent === "10011",
-    );
+    const value = Array.from(row.querySelectorAll("b")).find((bits) => bits.textContent === "10011");
     expect(value).toBeTruthy();
+  });
+
+  it("names a field of five bits or more, and the rest in its tooltip", () => {
+    // b.le, a branch on a condition: 0x54ffffcd.
+    render(<DecodeStrip source={"again:\n    b.le again\n"} currentLine={2} encodingHex="0x54ffffcd" />);
+    const row = screen.getByRole("img", { name: /instruction encoding/ });
+    const cells = Array.from(row.children, (cell) => [cell.textContent, cell.getAttribute("title")]);
+    expect(cells.at(-1)).toEqual(["1101", "cond, bits 3 to 0: le"]);
+    expect(cells.some(([text]) => text === "1111111111111111110imm19 again")).toBe(true);
+  });
+
+  it("joins the neighbours that only choose the instruction, with each of them in the tooltip", () => {
+    // add w19, w19, 2: 0x11000a73. Its width stays apart.
+    render(<DecodeStrip source={"    add w19, w19, 2\n"} currentLine={1} encodingHex="0x11000a73" />);
+    const row = screen.getByRole("img", { name: /instruction encoding/ });
+    const cells = Array.from(row.children, (cell) => [cell.textContent, cell.getAttribute("title")]);
+    expect(cells.slice(0, 2)).toEqual([
+      ["0", "sf, bit 31"],
+      ["00100010op ", "op, bits 30 to 23: op 0 (add), S 0, 100010"],
+    ]);
+  });
+
+  it("lists every part with its name when the machine code is pressed, for a finger and the keys", () => {
+    render(<DecodeStrip source={"again:\n    b.le again\n"} currentLine={2} encodingHex="0x54ffffcd" />);
+    const code = screen.getByRole("button", { name: "0x54ffffcd" });
+    expect(code.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("list")).toBeNull();
+    fireEvent.click(code);
+    expect(code.getAttribute("aria-expanded")).toBe("true");
+    const parts = within(screen.getByRole("list", { name: "what each part says" })).getAllByRole("listitem");
+    expect(parts.map((part) => part.textContent)).toEqual([
+      "op, bits 31 to 24: 0101010, 0",
+      "imm19, bits 23 to 5: again",
+      "op, bit 4: 0",
+      "cond, bits 3 to 0: le",
+    ]);
+    fireEvent.click(code);
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("shows a meaning's first sentence, and has all of it in the tooltip and among the parts", () => {
+    render(<DecodeStrip source={"main:\n    ldr w9, [x29, 16]\n"} currentLine={2} encodingHex="0xb94013a9" />);
+    const shown = screen.getByText("Load from memory.");
+    const whole = shown.getAttribute("title")!;
+    expect(whole.startsWith(`${shown.textContent} `)).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "0xb94013a9" }));
+    expect(screen.getByRole("list", { name: "what each part says" }).lastElementChild!.textContent).toBe(whole);
+  });
+
+  it("shows the line that called while its call waits for input", () => {
+    render(<DecodeStrip source={"main:\n    bl scanf\n"} currentLine={2} externalCall={{ name: "scanf", waiting: true }} sessionStarted />);
+    expect(screen.getByText("bl scanf")).toBeTruthy();
+  });
+
+  it("says a shift of none beside its bits", () => {
+    // mov x1, x19, which is orr x1, xzr, x19, lsl 0.
+    render(<DecodeStrip source={"main:\n    mov x1, x19\n"} currentLine={2} encodingHex="0xaa1303e1" />);
+    expect(screen.getByTitle(/^imm6, bits 15 to 10/).textContent).toBe("000000imm6 0");
+  });
+
+  it("keeps what takes several words to the tooltip, where it cannot push the bits onto a second row", () => {
+    render(<DecodeStrip source={"main:\n    ror x15, x9, 4\n"} currentLine={2} encodingHex="0x93c9112f" />);
+    expect(screen.getByTitle("imms, bits 15 to 10: from bit 4").textContent).toBe("000100imms ");
+  });
+
+  it("says the line by its place in the student's files, and how the program ended", () => {
+    const { rerender } = render(<DecodeStrip source={"main:\n    ret\n"} currentLine={2} place="sum.s line 4" />);
+    expect(screen.getByText("Next, sum.s line 4")).toBeTruthy();
+    rerender(<DecodeStrip source={"main:\n    ret\n"} currentLine={null} ended="main returned 0" />);
+    const text = screen.getByLabelText("next instruction").textContent ?? "";
+    expect(text).toBe("The program has endedmain returned 0");
   });
 
   it("renders no field row before the program is assembled", () => {

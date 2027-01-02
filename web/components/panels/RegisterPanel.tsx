@@ -1,14 +1,18 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
+  type ReactNode,
 } from "react";
 import { useZoom } from "@/lib/hooks/use-zoom";
 import { formatWord64 } from "@/lib/emulator/format-hex";
@@ -27,6 +31,7 @@ import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
 import { Segmented } from "@/components/ui/Segmented";
 import { ZoomControl } from "@/components/ui/ZoomControl";
+import type { ListRoom } from "@/lib/run-words/registers";
 import { RegisterRow } from "@/components/panels/RegisterRow";
 import { DRegisterRow } from "@/components/panels/DRegisterRow";
 import { VRegisterRow } from "@/components/panels/VRegisterRow";
@@ -45,7 +50,35 @@ import {
   X_DEC_KEY,
 } from "@/components/panels/register-panel-settings";
 
+/** What a host's own list of registers is drawn with: the panel's choices, and
+ *  what it knows of each register. */
+export interface RegisterLook {
+  view: RegView;
+  isDec: boolean;
+  /** A chip for each x register that points into a frame. */
+  chips: readonly ReactNode[] | null;
+  /** The x registers that a returning call left changed. */
+  leftovers: readonly number[];
+  /** A d register's decimal, as the whole file reads it. */
+  fpText: (index: number, bits: string) => string;
+  /** The panel's row of a v register. */
+  vectorRow: (index: number) => ReactNode;
+}
+
 interface RegisterPanelProps {
+  /** What the program or the host calls a register, by its name here: over the
+   *  calling convention's word for it. */
+  jobs?: Readonly<Record<string, string>>;
+  /** The host's choice of which registers are listed. Values open in decimal beside it. */
+  choice?: (view: RegView) => ReactNode;
+  /** The host's own list, in place of the whole file. */
+  rows?: (look: RegisterLook) => ReactNode;
+  /** How long that list gets, which its host knows from the start. */
+  room?: ListRoom;
+  /** The x registers that hold an address, where the host knows. */
+  addresses?: ReadonlySet<number>;
+  /** The host says each write in words, so the panel says none. */
+  isTold?: boolean;
   /** The file to open on, read at mount, from a host that knows what its
    *  program writes; left out, the student's last choice is used. */
   openOn?: RegView;
@@ -81,12 +114,19 @@ interface RegisterPanelProps {
   /** The program was built with the typing: its last write is shown, and not
    *  followed or said until the student acts on it. */
   isQuiet?: boolean;
+  /** Told how high the panel would be with all its rows in sight, by `room`
+   *  where there is one: for a new program, and as the reader changes the list. */
+  onHeight?: (height: number) => void;
 }
 
 // nzcv packs N at bit 3, Z at bit 2, C at bit 1, V at bit 0 (see the
-// emulator's NzcvFlags::pack). Rendered left-to-right against `bitPos = 3 - i`
-// so each label reads its own bit, in the conventional ARM N Z C V order.
-const FLAG_NAMES = ["N", "Z", "C", "V"];
+// emulator's NzcvFlags::pack).
+const FLAGS = [
+  ["N", "negative"],
+  ["Z", "zero"],
+  ["C", "carry"],
+  ["V", "overflow"],
+];
 
 /** How long a scroll by the student holds the list still. */
 const USER_SCROLL_HOLD_MS = 5000;
@@ -100,6 +140,7 @@ const DEC_HEX = [
   { value: "hex", label: "hex" },
 ];
 
+/** A view's name for a screen reader: its button says the letter. */
 const VIEW_LABELS: Record<RegView, string> = {
   x: "x0–x30",
   d: "d0–d31",
@@ -123,11 +164,7 @@ const VIEW_HELP: Record<RegView, string> = {
  */
 const SPELLED_DEST = /^\s*(?:[A-Za-z_.$][\w.$]*\s*:\s*)?[a-zA-Z][\w.]*\s+([vqd])\d{1,2}\b/;
 
-/**
- * ARM calling-convention aliases for X0..X30. Shown beside the register name
- * (AA-legible via the base RegisterRow, not a faded micro-label) so students
- * can cross-reference what the course docs call each register.
- */
+/** The calling convention's word for a register, as the course's notes have it. */
 const ABI_ALIAS: Record<number, string> = {
   0: "arg0",
   1: "arg1",
@@ -157,28 +194,6 @@ const ZERO_VECTOR = /^0x0+$/;
  *  can be sitting in. */
 const CALLER_SAVED_X = 19;
 
-/** Monotonic pulse id per register, used as the React key so the CSS flash
- *  restarts each time the register actually changes. `useReducer` lets the id
- *  bump inside an effect without tripping React 19's set-state-in-effect
- *  check. */
-function bumpIds(
-  prev: Map<number, number>,
-  changed: ReadonlySet<number>,
-): Map<number, number> {
-  if (changed.size === 0) return prev;
-  const next = new Map(prev);
-  for (const idx of changed) next.set(idx, (next.get(idx) ?? 0) + 1);
-  return next;
-}
-
-function usePulseIds(changed: ReadonlySet<number>): Map<number, number> {
-  const [pulses, bump] = useReducer(bumpIds, null, () => new Map<number, number>());
-  useEffect(() => {
-    bump(changed);
-  }, [changed]);
-  return pulses;
-}
-
 /** At most this many writes are named; the rest are counted. */
 const SPOKEN_WRITES = 3;
 
@@ -192,7 +207,14 @@ function joinSpeech(parts: string[]): string {
   return `${parts.slice(0, SPOKEN_WRITES).join(", ")}, and ${more} more`;
 }
 
-export function RegisterPanel({
+/** Not drawn again for what it does not show: a step has its host drawn three times. */
+export const RegisterPanel = memo(function RegisterPanel({
+  jobs,
+  choice,
+  rows,
+  room,
+  addresses,
+  isTold = false,
   openOn,
   registers,
   changedRegs,
@@ -209,13 +231,9 @@ export function RegisterPanel({
   running = false,
   headingLevel = 2,
   isQuiet = false,
+  onHeight,
 }: RegisterPanelProps) {
   const Heading = `h${headingLevel}` as const;
-  // 16 nibbles like every other row: PC renders through the same RegisterRow
-  // as x0-x30 and SP, whose values are already 64-bit wide, so PC uses the
-  // same width as the rest of the column.
-  const pcHex = formatWord64(pc);
-
   // Each view exists only when the loaded WASM exposes its register file.
   const hasFp = fpRegisters.length === 32;
   const hasVec = vectorRegisters.length === 32;
@@ -233,7 +251,7 @@ export function RegisterPanel({
       ? "x"
       : viewState.view;
 
-  const [xDec, setXDec] = usePersistedFlag(X_DEC_KEY);
+  const [xDec, setXDec] = usePersistedFlag(X_DEC_KEY, choice !== undefined);
   const [hexMode, setHexMode] = usePersistedFlag(HEX_KEY);
   const [vDec, setVDec] = usePersistedFlag(V_DEC_KEY);
   const [follow, setFollow] = usePersistedFlag(FOLLOW_KEY, true);
@@ -241,6 +259,8 @@ export function RegisterPanel({
   const [arrangementId, setArrangementId] = usePersistedArrangement();
   const arrangement = ARRANGEMENTS[arrangementId];
 
+  // The machine's own count of its steps, the first of the call stack's numbers.
+  const step = frames?.[0] ?? 0;
   // The previous snapshot, kept by adjusting state during render. The wasm
   // does not say which lanes a write touched, so the vector diff does, and
   // shows whether bits above 63 moved. `currentLine` is where pc points after
@@ -251,6 +271,8 @@ export function RegisterPanel({
     prev: vectorRegisters,
     line: currentLine,
     prevLine: currentLine,
+    step,
+    isNext: true,
   });
   if (snapPair.cur !== vectorRegisters) {
     // Every load and reset starts the machine with a zeroed vector file and
@@ -266,6 +288,8 @@ export function RegisterPanel({
       prev: newMachine ? vectorRegisters : snapPair.cur,
       line: currentLine,
       prevLine: snapPair.line,
+      step,
+      isNext: step === snapPair.step + 1 || !frames,
     });
   }
   const fresh = snapPair.cur === vectorRegisters;
@@ -303,18 +327,6 @@ export function RegisterPanel({
     return SPELLED_DEST.exec(source.split("\n")[executedLine - 1] ?? "")?.[1] ?? null;
   }, [source, executedLine]);
   const vSpelledDest = spelledDest === "v" || spelledDest === "q";
-
-  // A v-view row flashes on either signal: the bits moved, or the machine
-  // reported the write and it happened to land on the same value.
-  const changedVecRows = useMemo(() => {
-    const out = new Set(changedVecRegs);
-    for (const i of changedFpRegs) out.add(i);
-    return out;
-  }, [changedVecRegs, changedFpRegs]);
-
-  const pulses = usePulseIds(changedRegs);
-  const fpPulses = usePulseIds(changedFpRegs);
-  const vecPulses = usePulseIds(changedVecRows);
 
   // Reads what this write touched; reduceView decides what to do about it.
   // Only a new write (a fresh change set) runs it, and the flags and view are
@@ -397,7 +409,7 @@ export function RegisterPanel({
   }, []);
 
   const bodyRef = useRef<HTMLDivElement>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const roomRef = useRef<HTMLDivElement>(null);
   const userScrolledAt = useRef(-Infinity);
   const followedId = useRef(0);
 
@@ -416,13 +428,12 @@ export function RegisterPanel({
     if (pending.view !== view) return;
     followedId.current = pending.id;
     const body = bodyRef.current;
-    const grid = gridRef.current;
-    if (!follow || !body || !grid) return;
+    if (!follow || !body) return;
     if (Date.now() - userScrolledAt.current < USER_SCROLL_HOLD_MS) return;
     const smooth = !prefersReducedMotion();
-    // The grid's children are the rows in register order, SP at 31.
+    const base = pending.view === "x" ? 0 : 32;
     const reveal = () =>
-      revealRows(body, pending.rows.map((i) => grid.children[i]).filter((row) => row != null), smooth);
+      revealRows(body, pending.rows.map((i) => body.querySelector(`[data-reg="${base + i}"]`)).filter((row) => row != null), smooth);
     reveal();
     if (pending.rows.length === 0 || typeof ResizeObserver === "undefined") return;
     // The decode strip above the panel can settle a frame after the step,
@@ -449,10 +460,45 @@ export function RegisterPanel({
   // would leave the text unchanged and unspoken, so each new write flips a
   // trailing no-break space.
   const speech =
-    running || !pending?.speech ? "" : `${pending.speech}${pending.id % 2 ? "\u00a0" : ""}`;
+    running || isTold || !pending?.speech ? "" : `${pending.speech}${pending.id % 2 ? "\u00a0" : ""}`;
 
   const panelRef = useRef<HTMLDivElement>(null);
   const zoom = useZoom("registers", panelRef);
+
+  // Never for a step, so that what stands below stands still while a student
+  // steps: a program's list has one length from its first step to its last.
+  const isWhole = !rows;
+  const measure = useEffectEvent(() => {
+    const body = bodyRef.current;
+    const last = body?.lastElementChild as HTMLElement | null;
+    if (!onHeight || !body || !last) return;
+    const { minHeight, paddingTop } = getComputedStyle(body);
+    // Where the last row ends: the height that the panel is given does not move it.
+    const end = body.offsetTop + (roomRef.current ? parseFloat(paddingTop) + roomRef.current.offsetHeight : last.offsetTop + last.offsetHeight);
+    // With the space under the last row, and a pixel for what rounding took.
+    onHeight(Math.max(end + 12, body.offsetTop + parseFloat(minHeight)) + 1);
+  });
+  useLayoutEffect(() => measure(), [room, isWhole, zoom.scale]);
+  // The switches over the list go onto more lines in a narrower column.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    let width = panel.clientWidth;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      if (panel.clientWidth === width) return;
+      width = panel.clientWidth;
+      // In a task of its own: inside the observer's call the panes that move are
+      // what WebKit reports as a loop.
+      clearTimeout(timer);
+      timer = setTimeout(() => measure());
+    });
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
 
   // After printf or scanf the caller-saved registers read 0xdeadbeef... and
   // N, Z and V come up set, which looks like a bug. The marker is the
@@ -476,9 +522,9 @@ export function RegisterPanel({
   const pointers = useMemo(
     () =>
       chips && point && frames && !running
-        ? chips.pointerChips({ frames, frameLayout, registers, sp, pc, point })
+        ? chips.pointerChips({ frames, frameLayout, registers, sp, pc, addresses, point })
         : null,
-    [chips, point, frames, frameLayout, registers, sp, pc, running],
+    [chips, point, frames, frameLayout, registers, sp, pc, addresses, running],
   );
 
   const callLeftover = registers
@@ -489,45 +535,66 @@ export function RegisterPanel({
     (id) => id === "x" || (id === "d" && hasFp) || (id === "v" && hasVec),
   );
 
-  const formatToggle = (
-    label: string,
-    decPressed: boolean,
-    onPick: (dec: boolean) => void,
-  ) => (
-    <Segmented
-      label={label}
-      options={DEC_HEX}
-      value={decPressed ? "dec" : "hex"}
-      onChange={(next) => onPick(next === "dec")}
+  // Each view reads in a base of its own.
+  const [formatLabel, isDec, pickDec] = (
+    {
+      x: ["integer value format", xDec, setXDec],
+      d: ["fp value format", !hexMode, (dec: boolean) => setHexMode(!dec)],
+      v: ["vector value format", vDec, setVDec],
+    } as const
+  )[view];
+
+  const vectorRow = (i: number) => (
+    <VRegisterRow
+      key={i}
+      index={i}
+      bitsHex={vectorRegisters[i]}
+      // After a run or a jump the last snapshot is not what the step found.
+      prevBitsHex={snapPair.isNext ? prevVectors[i] : undefined}
+      arrangement={arrangement}
+      decMode={vDec}
+      changed={changedFpRegs.has(i) || (snapPair.isNext && changedVecRegs.has(i))}
     />
   );
-
-  // A column appears only when a whole row fits it, measured in the row's own
-  // characters so zoom widens it too: 28ch holds a name, an alias, and an
-  // 18-character hex value; 30ch holds a 20-digit signed decimal.
-  const gridColumns =
-    view === "x" && xDec
-      ? "grid-cols-[repeat(auto-fill,minmax(min(30ch,100%),1fr))]"
-      : "grid-cols-[repeat(auto-fill,minmax(min(28ch,100%),1fr))]";
+  const integerRow = (hex: string, i: number) => {
+    const dec = xDec ? integerReading(parseBits(hex, 64), 64) : null;
+    return (
+      <RegisterRow
+        key={i}
+        reg={i}
+        name={`x${i}`}
+        value={dec ? dec.signed : hex}
+        hex={hex}
+        unsigned={dec?.unsigned}
+        alias={jobs?.[`x${i}`] ?? ABI_ALIAS[i]}
+        changed={changedRegs.has(i)}
+        notPutBack={leftovers.includes(i)}
+        chip={pointers?.[i]}
+      />
+    );
+  };
 
   return (
     <div
       ref={panelRef}
       // `relative` keeps the sr-only text below inside the panel's box.
-      className="relative flex h-full min-h-0 flex-col"
-      style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
+      className="reg-panel relative flex max-h-full min-h-0 flex-col"
+      style={zoom.style}
       // A finger anywhere on the panel may be dragging the host's pane.
       onTouchMove={markUserScroll}
     >
-      {/* A container, so the first row can measure itself. Under 500px the
-          kicker goes to screen readers only: beside it the lane cells wrapped
-          to a third row, and at a tablet's 44px cells that left the list no
-          room. The view cells name the panel anyway. */}
-      <div className="shrink-0 px-2 pt-1 [container-type:inline-size]">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Heading className="text-label font-semibold text-soft [@container(max-width:500px)]:sr-only">
-            Registers
-          </Heading>
+      <div className="shrink-0 px-3.5 pt-2 min-[1181px]:px-[18px]">
+        <div className="flex items-center justify-between">
+          <Heading className="text-body font-semibold leading-[30px] text-ink">Registers</Heading>
+          <ZoomControl
+            scale={zoom.scale}
+            onZoomIn={zoom.zoomIn}
+            onZoomOut={zoom.zoomOut}
+            onReset={zoom.reset}
+          />
+        </div>
+        <div className="mb-1.5 mt-0.5 flex flex-wrap items-center gap-1.5">
+          {choice?.(view)}
           {hasFp ? (
             <Segmented
               label="register view"
@@ -538,25 +605,24 @@ export function RegisterPanel({
                 // Another class wrote while the student was reading this one:
                 // a dot for sight, and the word, which holds the visible
                 // label, for a reader who never sees it.
-                ariaLabel: flagged.has(id) ? `${VIEW_LABELS[id]} changed` : undefined,
-                label: flagged.has(id) ? (
+                ariaLabel: flagged.has(id) ? `${VIEW_LABELS[id]} changed` : VIEW_LABELS[id],
+                label: (
                   <>
-                    {VIEW_LABELS[id]}
-                    <span aria-hidden="true" className="ml-1 inline-block h-1 w-1 bg-pen align-middle" />
+                    {id}
+                    {flagged.has(id) && <span aria-hidden="true" className="ml-1 inline-block h-1 w-1 bg-pen align-middle" />}
                   </>
-                ) : (
-                  VIEW_LABELS[id]
                 ),
               }))}
               value={view}
               onChange={pickView}
             />
           ) : null}
-          {view === "x"
-            ? formatToggle("integer value format", xDec, setXDec)
-            : view === "d"
-              ? formatToggle("fp value format", !hexMode, (dec) => setHexMode(!dec))
-              : formatToggle("vector value format", vDec, setVDec)}
+          <Segmented
+            label={formatLabel}
+            options={DEC_HEX}
+            value={isDec ? "dec" : "hex"}
+            onChange={(next) => pickDec(next === "dec")}
+          />
           {view === "v" ? (
             <Segmented
               label="lane arrangement"
@@ -570,56 +636,31 @@ export function RegisterPanel({
             />
           ) : null}
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex gap-2">
-            {FLAG_NAMES.map((name, i) => {
-              const bitPos = 3 - i;
-              const set = (nzcv >> bitPos) & 1;
-              // A set flag is machine state, so it reads in execution amber;
-              // an unset flag recedes to the tertiary text token.
-              const tone = set
-                ? "text-[var(--amber)] font-bold"
-                : "text-[var(--text-tertiary)]";
-              return (
-                <span key={name} className="px-1 whitespace-nowrap font-mono">
-                  <span className={tone}>{name}</span>
-                  {/* Colour alone cannot carry set/clear: the bit value rides
-                      beside the letter for anyone who cannot see the amber,
-                      and the state reaches a screen reader as words. */}
-                  <span aria-hidden="true" className={tone}>
-                    {set ? "=1" : "=0"}
-                  </span>
-                  <span className="sr-only">{set ? " set" : " clear"}</span>
-                </span>
-              );
-            })}
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <label
-              className={`flex cursor-pointer items-center gap-1.5 whitespace-nowrap font-mono text-[12px] text-[var(--text-secondary)] [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px]`}
-            >
-              <input
-                type="checkbox"
-                checked={follow}
-                onChange={(e) => setFollow(e.target.checked)}
-                className="h-3 w-3"
-              />
-              follow changes
-            </label>
-            <ZoomControl
-              scale={zoom.scale}
-              onZoomIn={zoom.zoomIn}
-              onZoomOut={zoom.zoomOut}
-              onReset={zoom.reset}
+        <div className="mb-1 flex flex-wrap items-center gap-1">
+          {FLAGS.map(([name, meaning], i) => {
+            const isSet = ((nzcv >> (3 - i)) & 1) === 1;
+            return (
+              <span
+                key={name}
+                title={`${meaning}: ${isSet ? "set" : "clear"}`}
+                className={`relative whitespace-nowrap rounded px-1.5 font-listing leading-6 ${isSet ? "bg-hi font-bold text-hi-ink" : "text-soft"}`}
+              >
+                <span>{name}</span>
+                <span aria-hidden="true" className="ml-0.5">{isSet ? 1 : 0}</span>
+                <span className="sr-only">{isSet ? " set" : " clear"}</span>
+              </span>
+            );
+          })}
+          <label className="ml-auto flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-label text-soft [@media(pointer:coarse)]:min-h-[44px] [@media(pointer:coarse)]:min-w-[44px]">
+            <input
+              type="checkbox"
+              checked={follow}
+              onChange={(e) => setFollow(e.target.checked)}
+              className="h-[15px] w-[15px] accent-btn"
             />
-          </div>
+            follow changes
+          </label>
         </div>
-        {callLeftover ? (
-          <p className="mt-1 font-sans text-[12px] leading-snug text-[var(--text-secondary)]">
-            <span className="font-mono">0x{CLOBBER_HEX}</span> is what a library call left: a
-            call may change x0 to x18 and the flags.
-          </p>
-        ) : null}
       </div>
 
       <p id="regfile-view-help" className="sr-only">
@@ -630,9 +671,8 @@ export function RegisterPanel({
       </p>
 
       {/* The panel's own scroll box, focusable for keyboard scrolling. It
-          keeps at least three rows (19px each at 12px): in a lesson frame on
-          a phone the list shrank to nothing, so the frame's pane scrolls
-          instead. A named group rather than a region: a lesson holds several
+          keeps at least three rows: in a lesson frame on a phone the list
+          shrank to nothing, so the frame's pane scrolls instead. A named group rather than a region: a lesson holds several
           embeds, and identical region landmarks cannot be told apart. The
           focus outline sits inside the box, where the pane cannot clip it.
           `register-list` pads its top under a coarse pointer (globals.css). */}
@@ -641,7 +681,8 @@ export function RegisterPanel({
         role="group"
         aria-label="register values"
         tabIndex={0}
-        className="inner-scroll register-list min-h-[4.75em] flex-1 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-gutter:stable] focus-visible:-outline-offset-2"
+        // Positioned, so that a row's words for a reader scroll with it.
+        className="inner-scroll register-list relative min-h-[4.5em] overflow-y-auto overscroll-contain px-3.5 pb-3 focus-visible:-outline-offset-2 min-[1181px]:px-[18px]"
         onWheel={(e) => {
           if (!e.ctrlKey) markUserScroll();
         }}
@@ -659,70 +700,51 @@ export function RegisterPanel({
           }
         }}
       >
-        <div
-          ref={gridRef}
-          className={
-            view === "v"
-              ? "grid grid-cols-1 font-mono"
-              : `grid ${gridColumns} gap-x-3 font-mono`
-          }
-        >
-          {view === "v" ? (
-            vectorRegisters.map((bits, i) => (
-              <VRegisterRow
-                key={`v${i}-${vecPulses.get(i) ?? 0}`}
-                index={i}
-                bitsHex={bits}
-                prevBitsHex={prevVectors[i]}
-                arrangement={arrangement}
-                decMode={vDec}
-                changed={changedVecRows.has(i)}
-              />
-            ))
-          ) : view === "d" ? (
-            fpRegisters.map((bits, i) => (
-              // Keying on the pulse id remounts the row each time the register
-              // actually changes, so the reduced-motion-safe --changed flash
-              // replays even on consecutive writes.
-              <DRegisterRow
-                key={`d${i}-${fpPulses.get(i) ?? 0}`}
-                index={i}
-                bitsHex={bits}
-                hexMode={hexMode}
-                asDouble={doubles.has(i)}
-                changed={changedFpRegs.has(i)}
-              />
-            ))
-          ) : (
-            <>
-              {registers.map((val, i) => {
-                const dec = xDec ? integerReading(parseBits(val, 64), 64) : null;
-                return (
-                  <RegisterRow
-                    key={`x${i}-${pulses.get(i) ?? 0}`}
-                    name={`X${i}`}
-                    value={dec ? dec.signed : val}
-                    secondary={dec?.unsigned ? `${dec.unsigned}u` : undefined}
-                    alias={ABI_ALIAS[i]}
-                    changed={changedRegs.has(i)}
-                    notPutBack={leftovers.includes(i)}
-                    chip={pointers?.[i]}
-                  />
-                );
-              })}
-              {/* SP and PC stay hex under either format: they are addresses, and
-                  every other address in the debugger reads in hex. */}
-              <RegisterRow
-                key={`sp-${pulses.get(31) ?? 0}`}
-                name="SP"
-                value={sp}
-                changed={changedRegs.has(31)}
-              />
-              <RegisterRow name="PC" value={pcHex} changed={false} />
-            </>
-          )}
-        </div>
+        {rows ? (
+          <>
+            {rows({ view, isDec, chips: pointers, leftovers, fpText: (i, bits) => fpRegisterText(bits, doubles.has(i)), vectorRow })}
+            {room && <div ref={roomRef} aria-hidden="true" className="regs-room" style={{ "--rows": room.rows, "--titles": room.titles } as CSSProperties} />}
+          </>
+        ) : (
+          // A column appears only when a whole row fits it, measured in the
+          // row's own characters so zoom widens it too.
+          <div className={view === "v" ? "" : "grid grid-cols-[repeat(auto-fill,minmax(min(30ch,100%),1fr))] gap-x-5"}>
+            {view === "v" ? (
+              vectorRegisters.map((_, i) => vectorRow(i))
+            ) : view === "d" ? (
+              fpRegisters.map((bits, i) => (
+                <DRegisterRow
+                  key={i}
+                  index={i}
+                  bitsHex={bits}
+                  hexMode={hexMode}
+                  asDouble={doubles.has(i)}
+                  changed={changedFpRegs.has(i)}
+                />
+              ))
+            ) : (
+              <>
+                {registers.map(integerRow)}
+                {/* sp and pc stay hex under either format: they are addresses, and
+                    every other address in the debugger reads in hex. */}
+                <RegisterRow reg={31} name="sp" value={sp} changed={changedRegs.has(31)} />
+                <RegisterRow reg="pc" name="pc" value={formatWord64(pc)} alias={jobs?.pc} />
+              </>
+            )}
+          </div>
+        )}
       </div>
+      {/* The host's own list says it of each register, but for the vectors.
+          Under the list, so that its rows stay where they are as it comes. */}
+      {callLeftover && (!rows || view === "v") ? (
+        <p
+          className={`shrink-0 px-3.5 py-1 text-value text-soft min-[1181px]:px-[18px] ${choice ? "min-[861px]:truncate" : ""}`}
+          title={choice ? `0x${CLOBBER_HEX} is what a library call left: a call may change x0 to x18 and the flags.` : undefined}
+        >
+          <span className="font-listing">0x{CLOBBER_HEX}</span> is what a library call left: a
+          call may change x0 to x18 and the flags.
+        </p>
+      ) : null}
     </div>
   );
-}
+});

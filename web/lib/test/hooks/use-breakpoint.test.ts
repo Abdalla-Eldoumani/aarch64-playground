@@ -2,11 +2,9 @@ import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   DESK_MIN_WIDTH,
-  FIELD_WORDS_MIN_HEIGHT,
   phoneShape,
   screenHeight,
   useBreakpoint,
-  useMinHeight,
   useMinWidth,
   usePhoneShape,
   useScreenHeight,
@@ -91,16 +89,15 @@ test("a render before the window's resize event keeps the size the page is laid 
     useBreakpoint(),
     usePhoneShape(),
     useMinWidth(DESK_MIN_WIDTH),
-    useMinHeight(FIELD_WORDS_MIN_HEIGHT),
     useScreenHeight(),
   ]);
-  const before = ["xl", null, true, true, "regular"];
+  const before = ["xl", null, true, "regular"];
   expect(result.current).toEqual(before);
   place(844, 390);
   rerender();
   expect(result.current).toEqual(before);
   act(() => void window.dispatchEvent(new Event("resize")));
-  expect(result.current).toEqual(["md", "landscape", false, false, "short"]);
+  expect(result.current).toEqual(["md", "landscape", false, "short"]);
 });
 
 describe("phoneShape", () => {

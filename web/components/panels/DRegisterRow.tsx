@@ -1,12 +1,8 @@
-"use client";
-
+import { RegisterRow } from "@/components/panels/RegisterRow";
 import { fpRegisterText } from "@/lib/emulator/register-format";
 
-/**
- * One floating-point register row, laid out like RegisterRow. Decimal mode
- * reads the raw bits as a double, or as a float when an `s` write left them.
- * The edge bar and the `--changed` ink mark a write.
- */
+/** One floating-point register. Decimal reads the raw bits as a double, or as
+ *  a float when an `s` write left them. */
 export interface DRegisterRowProps {
   /** Register index 0-31 (d0-d31). */
   index: number;
@@ -28,34 +24,15 @@ function fpAlias(index: number): string | undefined {
   return undefined;
 }
 
-export function DRegisterRow({
-  index,
-  bitsHex,
-  hexMode = false,
-  asDouble = false,
-  changed = false,
-}: DRegisterRowProps) {
-  const value = hexMode ? bitsHex : fpRegisterText(bitsHex, asDouble);
+export function DRegisterRow({ index, bitsHex, hexMode = false, asDouble = false, changed }: DRegisterRowProps) {
   return (
-    <div
-      className={`flex flex-wrap items-center gap-x-[0.5ch] rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono leading-[1.25] ${
-        changed
-          ? "[box-shadow:inset_2px_0_0_0_var(--amber)]"
-          : ""
-      }`}
-    >
-      <span className="w-[3ch] shrink-0 text-[var(--text-secondary)]">D{index}</span>
-      <span className="w-[4ch] shrink-0 text-left text-[var(--text-secondary)]">
-        {fpAlias(index) ?? ""}
-      </span>
-      <span
-        title={value}
-        className={`ml-auto min-w-0 text-right tabular-nums ${
-          changed ? "text-[var(--changed)]" : "text-[var(--text-primary)]"
-        }`}
-      >
-        {value}
-      </span>
-    </div>
+    <RegisterRow
+      reg={32 + index}
+      name={`d${index}`}
+      alias={fpAlias(index)}
+      value={hexMode ? bitsHex : fpRegisterText(bitsHex, asDouble)}
+      hex={bitsHex}
+      changed={changed}
+    />
   );
 }

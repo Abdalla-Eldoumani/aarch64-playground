@@ -267,9 +267,10 @@ export async function colours(page) {
 
 /** Brings a part of the machine on screen and returns it. */
 export async function view(page, name) {
-  if (name === "registers") {
+  if (name === "registers" || name === "registers in use") {
     if (await isPhone(page)) await phoneTab(page, "regs");
-    return page.getByRole("group", named("register values"));
+    if (name === "registers") await wholeFile(page);
+    return registers(page);
   }
   if (name === "next instruction") return page.getByLabel("next instruction");
   if (await isPhone(page)) {
@@ -277,16 +278,24 @@ export async function view(page, name) {
     if (name !== "console") await phoneMore(page, name);
     return page.locator("#phone-panel");
   }
-  const isStack = name === "stack" || name === "bytes";
+  const isStack = ["stack", "bytes", "calls", "steps"].includes(name);
   const tab = debugTab(page, isStack ? "stack" : name);
   // On a desk the stack is in the machine's column; on a tablet the disassembly is under the code.
   const hasTab = (await tab.count()) > 0;
   if (hasTab) await tab.click();
-  if (isStack) await button(page, name === "bytes" ? "bytes" : "frames").click();
+  if (isStack) {
+    await stackOrSteps(page, name === "steps" ? "steps" : "stack");
+    if (name !== "steps") await button(page, name === "stack" ? "frames" : name).click();
+  }
   if (!hasTab) return page.getByRole("group", named(isStack ? "stack" : name));
   // A part is fetched the first time it is opened.
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
+}
+/** On a desk the steps of the run take turns with the stack. */
+async function stackOrSteps(page, name) {
+  const half = page.getByRole("group", named("stack or steps")).getByRole("button", named(name));
+  if ((await half.count()) > 0) await half.click();
 }
 /** The name of the part in front, beside the code or on a phone's screen. */
 export async function inFront(page) {
@@ -294,19 +303,33 @@ export async function inFront(page) {
   const list = page.locator("#phone-panel").getByRole("combobox", named("choose a view"));
   return (await list.isVisible()) ? low(await list.innerText()) : phoneView(page);
 }
+/** A register's row on a page or in a frame. Its words may be the student's own name for it, so it
+ *  is found by its number: sp after x0 to x30, and then d0 or v0. */
+const rowIn = (box, name) => box.getByRole("group", named("register values")).locator(`[data-reg="${name === "sp" ? 31 : Number(name.slice(1)) + (name[0] === "x" ? 0 : 32)}"]`);
+/** An x register's row, among the ones in use, or else among all of them. */
+async function registerRow(page, name) {
+  const row = rowIn(page, name);
+  if (!(await row.count())) await integerRegisters(page);
+  if (!(await row.count())) await wholeFile(page);
+  return row;
+}
+/** Lists every register, where a page opens on the ones in use. */
+async function wholeFile(page) {
+  const all = button(page, "All 31").or(button(page, "All 32"));
+  if (await all.isVisible()) await all.click();
+}
+/** The bits in a row's tooltip, which has all of them in either base. */
+const bitsOf = async (row) => BigInt(/0x[0-9a-f]+/i.exec(await row.getAttribute("title", { timeout: 1500 }))[0]);
 /** An x register's value as the register list shows it, whatever base it is written in. */
 export async function register(page, name) {
-  if (!(await registerRow(page, name.toUpperCase()).count())) await integerRegisters(page);
-  const text = await registerRow(page, name.toUpperCase()).locator("[title]").last().getAttribute("title", { timeout: 1500 });
-  return BigInt(text.replace(/[, ]/g, ""));
+  return bitsOf(await registerRow(page, name));
 }
-const registerRow = (page, label) => page.getByRole("group", named("register values")).locator("div", { has: page.locator(`xpath=./span[1][normalize-space()="${label}"]`) }).last();
 /** The words of a d or v register's row, spaces made single. */
 export async function floatRegister(page, name) {
-  const view = page.getByRole("group", named("register view")).getByRole("button", { name: new RegExp(`^${name[0]}0`) });
+  const view = registerViews(page).getByRole("button", { name: new RegExp(`^${name[0]}0`) });
   if ((await view.getAttribute("aria-pressed")) !== "true") await view.click();
-  const list = page.getByRole("group", named("register values"));
-  const row = list.locator("div", { has: page.locator(`xpath=./span[1][starts-with(normalize-space(), "${name[0] === "v" ? `${name} (` : name.toUpperCase()}")]`) }).first();
+  const row = rowIn(page, name);
+  if (!(await row.count())) await wholeFile(page);
   return (await row.innerText()).replace(/\s+/g, " ");
 }
 export async function integerRegisters(page) {
@@ -329,17 +352,17 @@ export async function frames(page) {
   return stack.locator("[data-call]").evaluateAll((calls) => calls.map((call) => {
     const [head, ...rows] = [call.querySelector("p"), ...call.querySelectorAll("ul > li")];
     return {
-      name: head.querySelector("span").textContent,
+      name: head.querySelector("span span").textContent,
       bytes: Number(/(\d+) bytes/.exec(head.textContent)?.[1]),
       from: Number(/line (\d+)/.exec(head.textContent)?.[1]) || null,
-      slots: rows.map((row) => ({ offset: row.children[0].textContent.replace(/\s/g, ""), words: `${row.children[1].children[0].textContent} | ${row.children[1].children[1].textContent}`, marks: row.children[2].textContent.replace(/[←\s]|points here/g, "") })),
+      slots: rows.map((row) => ({ offset: row.children[0].firstElementChild.textContent.replace(/\s/g, ""), words: row.children[1].textContent, marks: (row.querySelector(".slot-marker")?.textContent ?? "").replace(/points? here|\s/g, "") })),
     };
   }));
 }
 /** The calls made so far, in order, with what each returned. */
 export async function calls(page) {
   const stack = await view(page, "stack");
-  return stack.locator("[data-calls] p").evaluateAll((rows) => rows.map((row) => `${row.querySelector("[aria-hidden]").textContent} ${/ · (.*?)(, |$)/.exec(row.textContent)?.[1] ?? ""}`));
+  return stack.locator("[data-calls] p").evaluateAll((rows) => rows.map((row) => `${row.querySelector("[aria-hidden]").textContent} ${row.querySelector(".call-result")?.textContent ?? ""}`));
 }
 /** What the playground says went wrong with the stack. */
 export async function stackNotes(page) {
@@ -926,18 +949,18 @@ const registers = (page) => page.getByRole("group", named("register values"));
 const registerViews = (page) => page.getByRole("group", named("register view"));
 /** An x register's value exactly as it is written. */
 export async function registerText(page, name) {
-  if (!(await registerRow(page, name.toUpperCase()).count())) await integerRegisters(page);
-  return (await registerRow(page, name.toUpperCase()).locator("[title]").last().innerText()).trim();
+  const value = (await registerRow(page, name)).locator(".reg-value");
+  return (await value.locator("[data-value]").or(value).last().innerText()).trim();
 }
 /** Whether a register carries the mark of the last step's write. */
 export async function registerMarked(page, name) {
-  return registerRow(page, name.toUpperCase()).evaluate((row) => {
+  return (await registerRow(page, name)).evaluate((row) => {
     const probe = document.createElement("i");
-    probe.style.color = "var(--changed)";
+    probe.style.color = "var(--hi)";
     row.append(probe);
-    const changed = getComputedStyle(probe).color;
+    const marker = getComputedStyle(probe).color;
     probe.remove();
-    return [...row.querySelectorAll("*")].some((el) => getComputedStyle(el).color === changed && el.textContent.trim());
+    return getComputedStyle(row).backgroundColor === marker;
   });
 }
 /** Which registers are listed: x, d or v. */
@@ -981,6 +1004,7 @@ export async function slotSize(page, bits) {
 export async function stackShown(page) {
   const tab = debugTab(page, "stack");
   if ((await tab.count()) > 0) await tab.click();
+  await stackOrSteps(page, "stack");
   return low(await page.getByRole("group", named("frames or bytes")).getByRole("button", { pressed: true }).innerText());
 }
 /** Presses the name of the stack slot a register points to. */
@@ -1253,8 +1277,7 @@ export async function runPitfall(page, title, which) {
 export async function frameRegister(box, name) {
   const tab = box.getByRole("group", named("view")).getByRole("button", named("registers"));
   if (await tab.isVisible()) await tab.click();
-  const row = box.getByRole("group", named("register values")).locator("div", { has: box.page().locator(`xpath=./span[1][normalize-space()="${name.toUpperCase()}"]`) }).last();
-  return BigInt((await row.locator("[title]").last().getAttribute("title", { timeout: 1500 })).replace(/[, ]/g, ""));
+  return bitsOf(rowIn(box, name));
 }
 /** How many programs a page has that can be run where they are. */
 export const frameCount = (page) => page.locator(".embed-frame, [data-embed]:not(.embed-frame [data-embed])").count();

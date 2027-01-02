@@ -6,10 +6,8 @@ import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import type { IsVoid } from "@/lib/emulator/newest-press";
 import {
   DESK_MIN_WIDTH,
-  FIELD_WORDS_MIN_HEIGHT,
   WIDE_MIN_WIDTH,
   useBreakpoint,
-  useMinHeight,
   useMinWidth,
   usePhoneShape,
   useScreenHeight,
@@ -37,7 +35,9 @@ import { Editor } from "@/components/playground/lazy-editor";
 import { Sheet } from "@/components/playground/Sheet";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { Controls } from "@/components/playground/Controls";
-import { DecodeStrip } from "@/components/panels/DecodeStrip";
+import { NextLine } from "@/components/playground/NextLine";
+import { useRegistersInUse } from "@/components/playground/RegistersInUse";
+import { usePointing } from "@/components/playground/use-pointing";
 import { FirstRunState } from "@/components/playground/FirstRunState";
 import { FullLayout } from "@/components/playground/FullLayout";
 import { PlaygroundHeaderBand } from "@/components/playground/PlaygroundHeaderBand";
@@ -46,8 +46,7 @@ import { ConsoleActions } from "@/components/panels/ConsolePanel";
 import { RunModeControl } from "@/components/playground/RunModeControl";
 import { RunReport } from "@/components/playground/RunReport";
 import { RightTabs, type RightTab } from "@/components/playground/RightTabs";
-import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
-import { BYTES_KEY } from "@/components/playground/StackTab";
+import { useStackView } from "@/components/playground/StackTab";
 import { PointerContext, useSlotPointer } from "@/components/panels/slot-pointer";
 import {
   MultiFileTabs,
@@ -56,6 +55,7 @@ import {
 import {
   InstructionView,
   InterfaceWalkthrough,
+  StepsList,
   TutorialRunner,
 } from "@/components/playground/lazy-panels";
 import { validateFileName } from "@/lib/playground/file-map";
@@ -250,7 +250,6 @@ export function FullChromeSurface({
   const height = useScreenHeight();
   const isDesk = useMinWidth(DESK_MIN_WIDTH) && phone === null;
   const isWide = useMinWidth(WIDE_MIN_WIDTH);
-  const hasFieldWords = useMinHeight(FIELD_WORDS_MIN_HEIGHT) || phone !== null;
   // A link that carried checks opens on them. A phone keeps its code view:
   // its layout takes no pane request from before it mounted.
   const [pickedTab, setActiveTab] = useState<RightTab>(() =>
@@ -264,9 +263,9 @@ export function FullChromeSurface({
   // says nothing about a phone.
   const [phonePane, setPhonePane] = useState("code");
   const shownPane = phone ? phonePane : activeTab;
-  // The stack tab's own copy of the bytes choice switches this one too, and
-  // the frames open the debug column taller.
-  const [showBytes, setShowBytes] = usePersistedFlag(BYTES_KEY);
+  // The stack tab's own copy of the choice switches this one too, and the
+  // frames open the debug column taller.
+  const [stackView, setStackView] = useStackView();
   // Mirrors the palette's converter action into the phone layout, where the
   // desktop tab state has nothing to show.
   const [paneRequest, setPaneRequest] = useState<{ pane: string; nonce: number } | null>(null);
@@ -281,8 +280,8 @@ export function FullChromeSurface({
   const pointer = useSlotPointer(
     useCallback(() => {
       if (!isDesk) requestPane("stack");
-      setShowBytes(false);
-    }, [isDesk, requestPane, setShowBytes]),
+      setStackView("frames");
+    }, [isDesk, requestPane, setStackView]),
     emu.isRunning,
   );
   const [shareBanner, setShareBanner] = useState(Boolean(fromShare));
@@ -682,7 +681,8 @@ export function FullChromeSurface({
           currentLine={activeCurrentLine}
           older={older}
           isBroken={live.isBroken}
-          isQuiet={emu.isUnsaid}
+          // The run's report says what a step did.
+          isQuiet
           source={editorValue}
           breakpoints={activeBreakpoints}
           onToggleBreakpoint={toggleBreakpointInActive}
@@ -743,31 +743,25 @@ export function FullChromeSurface({
       </ErrorBoundary>
     );
 
+  // The stack takes the room that the registers leave.
+  const [registersHeight, setRegistersHeight] = useState<number>();
+  const inUse = useRegistersInUse(run, emu);
+  const pointing = usePointing(run);
+  const nextLine = (
+    <NextLine
+      run={run}
+      emu={emu}
+      source={decodeSource}
+      isInTerminal={foregroundLive}
+      hasFailed={controlsError !== null}
+      // A phone has its own compact chrome; the short layout is for the rest.
+      isShort={height === "short" && phone === null}
+    />
+  );
   const regsBlock = (
     <ErrorBoundary label="registers">
-      <div className="h-full flex flex-col overflow-y-auto" data-walkthrough="registers">
-        {/* The always-on decode strip heads the registers column: the
-            plain-language gloss plus the live bit-field view of the word under
-            the program counter. */}
-        <DecodeStrip
-          source={decodeSource}
-          currentLine={emu.currentLine}
-          encodingHex={
-            emu.instructions.find((instr) => instr.address === emu.pc)?.hex ?? null
-          }
-          externalCall={
-            // A live terminal session steps through libc calls constantly and
-            // its input lands in the terminal pane, so the card's console
-            // wording would be wrong there; the strip reads as it does for any
-            // other run.
-            emu.externalCall && !foregroundLive
-              ? { name: emu.externalCall.name, waiting: emu.blocked }
-              : null
-          }
-          sessionStarted={emu.programLoaded}
-          // Without them the line under the fields names the registers.
-          compact={!hasFieldWords}
-        />
+      <div className="h-full flex flex-col overflow-y-auto" data-walkthrough="registers" {...pointing}>
+        {!isDesk && nextLine}
         {/* A short pane (a phone on its side, a pane dragged to its floor, an
             iPad's tall touch strip) squeezed the list to nothing under the
             strips. The list keeps its header and three rows (13rem for 44px
@@ -775,6 +769,7 @@ export function FullChromeSurface({
             scrolls as one box, the box the follow moves. */}
         <div className={`flex-1 ${phone ? "min-h-[13rem]" : "min-h-[7.25rem] [@media(pointer:coarse)]:min-h-[13rem]"}`}>
           <RegisterPanel
+            {...inUse}
             registers={emu.registers}
             changedRegs={emu.changedRegs}
             fpRegisters={emu.fpRegisters}
@@ -789,6 +784,7 @@ export function FullChromeSurface({
             frameLayout={emu.frameLayout}
             running={emu.isRunning}
             isQuiet={emu.isUnsaid}
+            onHeight={isDesk ? setRegistersHeight : undefined}
           />
         </div>
       </div>
@@ -803,6 +799,7 @@ export function FullChromeSurface({
   const panes = useDebugPanes({
     emu,
     run,
+    isTold: inUse.isTold,
     stepsDone,
     source,
     extraFiles,
@@ -829,6 +826,7 @@ export function FullChromeSurface({
     saves,
     toast,
     desk: isDesk ? (isWide ? "wide" : "narrow") : undefined,
+    steps: isDesk ? <StepsList run={run} onGoTo={live.goTo} /> : undefined,
   });
 
   // Output or a note that lands while another tab is up (a run's printf behind
@@ -937,6 +935,7 @@ export function FullChromeSurface({
   );
   const report = (
     <RunReport
+      run={run}
       // A long run that has just stopped is still being counted.
       stepCount={stepsDone ?? (emu.stepCount > 0 ? null : 0)}
       isRunning={emu.isRunning}
@@ -946,6 +945,7 @@ export function FullChromeSurface({
       errorCard={emu.errorCard}
       stopReason={emu.stopReason}
       assembleSaid={emu.assembleSaid}
+      isQuiet={emu.isUnsaid}
       compact={phone !== null}
     />
   );
@@ -987,12 +987,13 @@ export function FullChromeSurface({
           // A phone may have another view than the code on screen.
           tools={phone === null ? tools : <>{tools}{noteLine}</>}
           controls={controls}
-          report={report}
+          report={<>{report}{nextLine}</>}
           editor={editorBlock}
           disassembly={disasmBlock}
           registers={regsBlock}
           rightTabs={rightTabs}
-          framesOpen={activeTab === "stack" && !showBytes}
+          registersHeight={registersHeight}
+          framesOpen={activeTab === "stack" && stackView !== "bytes"}
           terminal={activeTab !== "term" ? undefined : emu.wantsTerminal ? "taken" : "open"}
           panes={panes}
           consoleBlocked={emu.blocked}

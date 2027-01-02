@@ -1,7 +1,7 @@
 // The register list beside a run: which registers, in which group and order,
 // and what each held after the step a page stands at.
 import { describe, expect, it } from "vitest";
-import { registerGroups } from "@/lib/run-words/registers";
+import { listRoom, registerGroups } from "@/lib/run-words/registers";
 import { runOf } from "@/lib/test/run-words/helpers/run-of";
 
 const SOURCE = `define(fp, x29)
@@ -89,5 +89,55 @@ describe("the register list", () => {
     const step = said.findIndex(({ line }) => line === lineOf("lsr     w0"));
     const [row] = registerGroups(run, step).find(({ title }) => title === "Arguments and results")!.rows;
     expect(row).toMatchObject({ register: 0, value: "6", was: "3", hasChanged: true, bits: 6n });
+  });
+
+  it("tells an address by where it came from, not by what it looks like", async () => {
+    const { run } = await runOf(`        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -32]!
+        mov     x29, sp
+        add     x1, x29, 16
+        add     x2, x29, 24
+        mov     w19, 0x7fffffff
+        mov     x20, 0x7ffffff0
+        ldp     x29, x30, [sp], 32
+        ret
+`);
+    const rows = registerGroups(run, 5).flatMap((group) => group.rows);
+    expect(rows.filter(({ isAddress }) => isAddress).map(({ plain }) => plain)).toEqual(["x1", "x2", "x29", "x30", "sp"]);
+  });
+});
+
+describe("the room a list takes", () => {
+  it("is what it has at the end of the run, with the pc's row", async () => {
+    const { run } = await runOf(SOURCE);
+    const groups = registerGroups(run, run.count - 1);
+    const rows = groups.flatMap((group) => group.rows).length;
+    expect(listRoom(run)).toEqual({ rows: rows + 1, titles: groups.length });
+    expect(listRoom(run)).toBe(listRoom(run));
+  });
+
+  it("counts what the whole text mentions while the run waits for input", async () => {
+    const asks = `        .data
+fmt:    .string "%d"
+n_m:    .word   0
+        .text
+        .balign 4
+        .global main
+main:   stp     x29, x30, [sp, -16]!
+        ldr     x0, =fmt
+        ldr     x1, =n_m
+        bl      scanf
+        mov     w19, 1
+        mov     w9, w19
+        mov     w0, 0
+        ldp     x29, x30, [sp], 16
+        ret
+`;
+    const { run } = await runOf(asks, { isOpen: true });
+    expect(run.recording.end).toBe("input");
+    // x0, x1, w9, w19, x29, x30, sp and the pc.
+    expect(listRoom(run)).toEqual({ rows: 8, titles: 4 });
   });
 });

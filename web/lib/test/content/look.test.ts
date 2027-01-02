@@ -22,17 +22,6 @@ const ROOT = process.cwd();
  */
 const NOT_YET_REDRAWN: Record<string, string[]> = {
   "the playground": [
-    "components/panels/CallTree.tsx",
-    "components/panels/DecodeStrip.tsx",
-    "components/panels/DRegisterRow.tsx",
-    "components/panels/frame-styles.ts",
-    "components/panels/FrameRow.tsx",
-    "components/panels/FramesView.tsx",
-    "components/panels/PointerChips.tsx",
-    "components/panels/RegisterPanel.tsx",
-    "components/panels/RegisterRow.tsx",
-    "components/panels/StackPanel.tsx",
-    "components/panels/VRegisterRow.tsx",
     "components/playground/CommandPalette.tsx",
     "components/playground/DiagnosticBundle.tsx",
     "components/playground/Editor.tsx",
@@ -46,9 +35,7 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
     "components/playground/ShareDialog.tsx",
     "components/playground/ShortcutsHelp.tsx",
     "components/playground/TutorialRunner.tsx",
-    "lib/asm/explain-line.ts",
     "lib/asm/instruction-docs.ts",
-    "lib/emulator/stack-frames.ts",
   ],
   "the list of lessons": [
     "components/learn/LessonIndex.tsx",
@@ -79,6 +66,8 @@ const NOT_YET_REDRAWN: Record<string, string[]> = {
     "components/diagrams/StackAlignment.tsx",
     "components/diagrams/StackDiagram.tsx",
     "components/diagrams/VectorRegisterViews.tsx",
+    "components/panels/frame-styles.ts",
+    "components/panels/FrameRow.tsx",
     "components/reference/CallingConventionGuide.tsx",
     "components/reference/DirectivesAndDebugger.tsx",
     "components/reference/InstructionReference.tsx",

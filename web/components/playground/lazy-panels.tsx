@@ -21,6 +21,10 @@ export const StackPanel = dynamic(
   () => import("@/components/panels/StackPanel").then((m) => m.StackPanel),
   { ssr: false },
 );
+export const StepsList = dynamic(
+  () => import("@/components/playground/StepsList").then((m) => m.StepsList),
+  { ssr: false },
+);
 export const WatchPanel = dynamic(
   () => import("@/components/panels/WatchPanel").then((m) => m.WatchPanel),
   { ssr: false },

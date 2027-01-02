@@ -53,6 +53,7 @@ const config: Config = {
         said: ["17.5px", "24px"],
         note: ["17px", "27px"],
         register: ["16px", "26px"],
+        slot: ["15.5px", "26px"],
         body: ["15px", "1.5"],
         button: ["14.5px", "20px"],
         code: ["14px", "20px"],

@@ -56,6 +56,8 @@ export interface PageRunView {
   isUnderWay: boolean;
   /** At the start, and the student went back there. */
   isBackAtStart: boolean;
+  /** The register pointed at, as a recording numbers it: the drawing's other marks step back. */
+  register: number | null;
 }
 
 /** What a recording is made of, and the machine's step it was asked around. */
@@ -81,7 +83,7 @@ const MOST_LOOKS = 8;
 /** With reduced motion no pen draws the way. */
 const isStill = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
 
-const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false, isUnderWay: false, isBackAtStart: false };
+const AT_REST: PageRunView = { lib: null, run: null, step: null, taken: null, shown: 0, isMoving: false, isUnderWay: false, isBackAtStart: false, register: null };
 
 /** How many steps are known of a run: all of them, or as far as it was looked at. */
 const lengthOf = ({ total, seen }: Recording) => total ?? seen;
@@ -105,6 +107,7 @@ export class PageRun {
   private left: AssembledProgram | null = null;
   /** The program a press took to its start. */
   private restarted: AssembledProgram | null = null;
+  private register: number | null = null;
   private readonly waits = new Set<() => void>();
   /** The student's presses on this page, one after the other. */
   readonly presses = new Presses();
@@ -120,6 +123,12 @@ export class PageRun {
   read = () => this.view;
   stepsDone = () => this.view.taken;
   isBackAtStart = () => this.view.isBackAtStart;
+
+  /** Points at a register, or at none. */
+  point(register: number | null): void {
+    this.register = register;
+    this.tell();
+  }
 
   /** The hub as it is now, after each of its renders. */
   sync(hub: RunHub): void {
@@ -419,6 +428,7 @@ export class PageRun {
       isMoving: this.pen !== null,
       isUnderWay: this.isUnderWay(),
       isBackAtStart: step === 0 && this.restarted !== null && this.restarted === this.hub?.program,
+      register: this.register,
     };
     const was = this.view;
     if (!(Object.keys(next) as Array<keyof PageRunView>).some((key) => next[key] !== was[key])) return;

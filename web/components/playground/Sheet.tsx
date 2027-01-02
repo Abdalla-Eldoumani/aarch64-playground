@@ -229,7 +229,7 @@ export function Sheet({
   children,
 }: SheetProps) {
   const view = useSyncExternalStore(run.subscribe, run.read, run.read);
-  const { lib, shown, isMoving } = view;
+  const { lib, shown, isMoving, register } = view;
   // A program that takes the terminal over is not drawn: its sheet is code only.
   const isDrawn = view.run !== null && view.run.recording.end !== "terminal";
   const built = useMemo(() => (lib && view.run && isDrawn ? lib.drawnRun(view.run, rowOf) : null), [lib, view.run, isDrawn, rowOf]);
@@ -423,7 +423,7 @@ export function Sheet({
   const beneath = coveredBy(values);
   const beneathCaret = coveredBy(values.filter(([line]) => line === caret));
   const rowCodes = lineCodes && inRows(folds, lineCodes, "");
-  const pictured: Picture = { lib, drawn, done: shown, isMoving };
+  const pictured: Picture = { lib, drawn, done: shown, isMoving, register };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
   const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
     const { lib, run: trace, shown } = run.read();

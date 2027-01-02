@@ -1,7 +1,7 @@
 // pins the stack panel contract: sp parses from hex and anchors a
 // 16-row by 8-byte window read through getMemory, values render as
 // little-endian 64-bit numbers, the fp row and frame-slot labels appear only
-// while fp is inside the window, and rows fall back to SP+N labels. Also the
+// while fp is inside the window, and rows fall back to "sp + N". Also the
 // 64 or 32-bit slot size, a choice kept per viewer.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
@@ -35,19 +35,19 @@ function renderPanel(overrides: Partial<Parameters<typeof StackPanel>[0]> = {}) 
 describe("StackPanel window", () => {
   it("parses sp from hex and shows it padded to 16 digits", () => {
     renderPanel({ sp: "0x7ffffe80" });
-    expect(screen.getByText("SP = 0x000000007ffffe80")).toBeTruthy();
+    expect(screen.getByText("sp = 0x000000007ffffe80")).toBeTruthy();
   });
 
   it("falls back to the stack base when sp does not parse", () => {
     renderPanel({ sp: "" });
-    expect(screen.getByText("SP = 0x0000000080000000")).toBeTruthy();
+    expect(screen.getByText("sp = 0x0000000080000000")).toBeTruthy();
   });
 
   it("renders a genuinely zero SP as zero, not as a fresh stack", () => {
     // mov sp, x29 with x29 never set: the register panel says SP = 0 and
     // this panel must agree instead of fabricating 0x80000000.
     renderPanel({ sp: "0x0" });
-    expect(screen.getByText("SP = 0x0000000000000000")).toBeTruthy();
+    expect(screen.getByText("sp = 0x0000000000000000")).toBeTruthy();
   });
 
   it("reads exactly 16 rows of 8 bytes starting at sp", () => {
@@ -66,32 +66,33 @@ describe("StackPanel window", () => {
     expect(screen.getAllByText("0x0000000000000000").length).toBe(15);
   });
 
+  // Amber was the machine's colour; the row now says "sp" in the ink of a name.
   it("dims zero slots and marks the sp row amber", () => {
     const { container } = renderPanel();
-    const nonZero = screen.getByText("0x0807060504030201");
-    expect(nonZero.className).toContain("text-[var(--text-primary)]");
-    const zero = screen.getAllByText("0x0000000000000000")[0];
-    expect(zero.className).toContain("text-[var(--text-secondary)]");
-    const firstRow = container.querySelector("tbody tr") as HTMLElement;
-    expect(firstRow.className).toContain("text-[var(--amber)]");
+    expect(screen.getByText("0x0807060504030201").className).not.toContain("text-soft");
+    expect(screen.getAllByText("0x0000000000000000")[0].className).toContain("text-soft");
+    const places = Array.from(container.querySelectorAll("tbody td:nth-child(2)"));
+    expect(places[0].textContent).toBe("sp");
+    expect(places[0].className).toContain("text-ink");
+    expect(places[1].textContent).toBe("sp + 8");
+    expect(places[1].className).not.toContain("text-ink");
   });
 });
 
 describe("StackPanel fp marker and labels", () => {
   it("marks the fp row and labels offsets relative to fp while fp is in view", () => {
     renderPanel({ fp: SP + 16, frameSlots: [{ offset: 8, name: "count_s" }] });
-    expect(screen.getByText("FP = 0x0000000080000010")).toBeTruthy();
+    expect(screen.getByText("fp = 0x0000000080000010")).toBeTruthy();
     // the slot at fp itself
-    const fpCell = screen.getByText("fp");
-    expect(fpCell.closest("tr")?.className).toContain("text-[var(--success)]");
+    expect(screen.getByText("fp").className).toContain("text-ink");
     // fp+8 carries the parsed frame-slot name
     const named = screen.getByText("count_s");
-    expect(named.parentElement?.textContent).toBe("[fp, 8] count_s");
+    expect(named.parentElement?.textContent).toBe("fp + 8 count_s");
     // fp+16 has no name and falls back to the numeric offset
-    expect(screen.getByText("[fp, 16]")).toBeTruthy();
+    expect(screen.getByText("fp + 16")).toBeTruthy();
     // rows below fp keep the SP-relative label
-    expect(screen.getByText("SP+0")).toBeTruthy();
-    expect(screen.getByText("SP+8")).toBeTruthy();
+    expect(screen.getByText("sp")).toBeTruthy();
+    expect(screen.getByText("sp + 8")).toBeTruthy();
   });
 
   it("drops the fp marker and slot labels once fp leaves the window", () => {
@@ -99,13 +100,13 @@ describe("StackPanel fp marker and labels", () => {
     expect(screen.queryByText("fp")).toBeNull();
     expect(screen.queryByText("count_s")).toBeNull();
     // every row labels itself relative to sp instead
-    expect(screen.getByText("SP+0")).toBeTruthy();
-    expect(screen.getByText("SP+120")).toBeTruthy();
+    expect(screen.getByText("sp")).toBeTruthy();
+    expect(screen.getByText("sp + 120")).toBeTruthy();
   });
 
   it("shows no fp readout at all when fp is absent", () => {
     renderPanel();
-    expect(screen.queryByText(/^FP = /)).toBeNull();
+    expect(screen.queryByText(/^fp = /)).toBeNull();
     expect(screen.queryByText("fp")).toBeNull();
   });
 });
@@ -146,9 +147,9 @@ describe("StackPanel 32-bit slots", () => {
     const b = screen.getByText("b_s").closest("tr");
     expect(a).not.toBe(b);
     expect(a?.textContent).toContain("0x00000007");
-    expect(a?.textContent).toContain("[fp, 16] a_s");
+    expect(a?.textContent).toContain("fp + 16 a_s");
     expect(b?.textContent).toContain("0x00000005");
-    expect(b?.textContent).toContain("[fp, 20] b_s");
+    expect(b?.textContent).toContain("fp + 20 b_s");
     expect(screen.getByText("0x80000004")).toBeTruthy();
   });
 

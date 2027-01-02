@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   Group,
   Panel,
@@ -27,6 +27,8 @@ export interface ResizableLayoutProps {
   /** What the last run said, over the registers. */
   report: ReactNode;
   registers: ReactNode;
+  /** How high the registers would be with all their rows in sight. */
+  registersHeight?: number;
   stack: ReactNode;
   /** The terminal in front gets more height than the other tabs, and the most
    *  while a program has taken over its screen, under a size of its own. */
@@ -139,7 +141,9 @@ const GAP_CLASS =
   "hover:bg-edge data-[separator=active]:bg-ink focus-visible:-outline-offset-2";
 const TEAR_CLASS =
   "relative z-10 h-0.5 cursor-row-resize border-t-2 border-dashed border-tear bg-paper transition-colors " +
-  "hover:border-ink data-[separator=active]:border-ink focus-visible:-outline-offset-2";
+  "hover:border-ink data-[separator=active]:border-ink data-[separator=active]:[&+div>div]:!max-h-none " +
+  "focus-visible:-outline-offset-2";
+const TEAR_HEIGHT = 2;
 
 // On a touch screen a grip takes a finger across 44px: a transparent ::before
 // reaches past each edge, and the group's resizeTargetMinimumSize widens the
@@ -188,6 +192,9 @@ export interface PaneSplitProps {
   /** What the second pane opens on, in pixels, which it keeps as the window is
    *  resized, or in percent. Without it the spec's `defaults` open the split. */
   opens?: number | `${number}%`;
+  /** How high the first pane is with nothing of it out of sight. The second then
+   *  has the rest of the split, at least what it opens on, until someone moves the grip. */
+  firstNeeds?: number;
   /** Each pane is a sheet of its own, whose shadow falls outside it. */
   isSheets?: boolean;
   /** A short or tall window keeps a split of its own, opening on the spec's
@@ -206,6 +213,7 @@ export function PaneSplit({
   spec,
   storageKey,
   opens,
+  firstNeeds,
   isSheets = false,
   height = "regular",
   first,
@@ -219,6 +227,13 @@ export function PaneSplit({
   const [sizes, save, , ready] = useLayoutPersistence(scope, defaults);
   const groupRef = useGroupRef();
   const secondRef = usePanelRef();
+  const horizontal = orientation === "horizontal";
+  const isUnchosen = sizes.every((v, i) => v === defaults[i]);
+  const isFitted = firstNeeds !== undefined;
+  const keepsPixels = !isFitted && typeof opens === "number" && (horizontal || !ready || isUnchosen);
+  // A window that changes its size lays the panes out by their old shares first. A pane that is
+  // higher for that moment pulls a box in it off its end, and a console stops following.
+  const most = keepsPixels && !horizontal ? { maxHeight: Math.max(opens, minSizes[1]) } : undefined;
   // The opening split, frozen at mount. A Panel re-registers with the group
   // whenever its `defaultSize` prop changes, and re-registering mid-drag
   // restarts the drag from the pointer's current position: fed the live
@@ -241,9 +256,8 @@ export function PaneSplit({
     if (!ready) return;
     const handle = groupRef.current;
     if (!handle) return;
-    const isUnchosen = sizes.every((v, i) => v === defaults[i]);
     if (isUnchosen && opens !== undefined) {
-      secondRef.current?.resize(opens);
+      if (!isFitted) secondRef.current?.resize(opens);
       return;
     }
     const current = handle.getLayout();
@@ -258,9 +272,42 @@ export function PaneSplit({
       (id, i) => Math.abs((current[id] ?? 0) - (target[i] ?? 0)) > 0.01,
     );
     if (drifted) handle.setLayout(toLayout(target, ids));
-  }, [defaults, floor, groupRef, ids, opens, ready, secondRef, sizes]);
+  }, [floor, groupRef, ids, isFitted, isUnchosen, opens, ready, secondRef, sizes]);
 
-  const horizontal = orientation === "horizontal";
+  // After every render and every new height of the split, in an animation frame:
+  // that comes before the paint, and never inside an observer's call, where panes
+  // that move are what WebKit reports as a ResizeObserver loop.
+  const fit = useEffectEvent(() => {
+    const handle = groupRef.current;
+    const split = firstPane.current?.parentElement;
+    if (!ready || !isUnchosen || firstNeeds === undefined || !handle || !split) return;
+    const room = split.clientHeight - TEAR_HEIGHT;
+    if (room <= 0 || split.querySelector('[data-separator="active"]')) return;
+    const least = typeof opens === "number" ? opens : minSizes[1];
+    const second = Math.min(Math.max(least, room - firstNeeds), room - minSizes[0]);
+    const share = (second / room) * 100;
+    if (Math.abs((handle.getLayout()[ids[1]] ?? 0) - share) > 0.01) handle.setLayout(toLayout([100 - share, share], ids));
+  });
+  useLayoutEffect(() => {
+    if (!isFitted) return;
+    const frame = requestAnimationFrame(() => fit());
+    return () => cancelAnimationFrame(frame);
+  });
+  useEffect(() => {
+    const split = firstPane.current?.parentElement;
+    if (!isFitted || !split || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fit());
+    });
+    observer.observe(split);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [isFitted]);
+
   const overflow = isSheets ? "visible" : undefined;
   const share = (at: 0 | 1) => `${opening.sizes[at] ?? defaults[at]}%`;
 
@@ -296,8 +343,8 @@ export function PaneSplit({
         panelRef={secondRef}
         minSize={minSizes[1]}
         defaultSize={opening.opens ?? share(1)}
-        groupResizeBehavior={typeof opens === "number" ? "preserve-pixel-size" : undefined}
-        style={{ overflow }}
+        groupResizeBehavior={keepsPixels ? "preserve-pixel-size" : undefined}
+        style={{ overflow, ...most }}
       >
         {second}
       </Panel>
@@ -320,9 +367,11 @@ export function ResizableLayout({
   tabs,
   report,
   registers,
+  registersHeight,
   stack,
   terminal,
 }: ResizableLayoutProps) {
+  const isShort = height === "short";
   return (
     <div className="flex h-full min-h-0 flex-col px-2.5 pb-[var(--safe-bottom)] min-[1181px]:px-3.5">
       {!isWide && rows}
@@ -355,13 +404,14 @@ export function ResizableLayout({
           second={
             <div className="sheet flex h-full min-h-0 flex-col overflow-hidden">
               {report}
-              <div className="min-h-0 flex-1">
+              <div className="machine-panes">
                 <PaneSplit
                   orientation="vertical"
                   spec={STACK_SPLIT}
                   storageKey={`${breakpoint}-right`}
-                  // A short window leaves the registers about nine rows mid-run.
-                  opens={height === "short" ? "30%" : "40%"}
+                  // The registers show all their rows while the stack keeps enough to read one frame.
+                  opens={registersHeight === undefined ? (isShort ? "30%" : "40%") : isShort ? 150 : 176}
+                  firstNeeds={registersHeight}
                   height={height}
                   first={registers}
                   second={

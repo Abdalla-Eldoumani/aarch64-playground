@@ -447,9 +447,9 @@ describe("ConsolePanel following its output to a call card", () => {
     const view = render(<ConsolePanel {...props} stdout="first" />);
     const slot = screen.getByText("the card").parentElement!;
     const box = slot.parentElement!;
-    const at = { card: cardHeight, top: 0 };
+    const at = { card: cardHeight, top: 0, height: 100 };
     Object.defineProperties(box, {
-      clientHeight: { configurable: true, get: () => 100 },
+      clientHeight: { configurable: true, get: () => at.height },
       scrollHeight: { configurable: true, get: () => 200 + at.card },
       scrollTop: { configurable: true, get: () => at.top, set: (v: number) => (at.top = v) },
     });
@@ -484,6 +484,20 @@ describe("ConsolePanel following its output to a call card", () => {
     fireEvent.scroll(box);
     at.card = 0;
     printed("first second");
+    expect(box.scrollTop).toBe(100);
+  });
+
+  // A window that is resized makes the pane higher for a moment, which pulls
+  // the text down in it. The browser says so once the pane is low again.
+  it("keeps following when the box scrolled because its height changed", () => {
+    const { box, at } = laidOut(0);
+    resized();
+    expect(box.scrollTop).toBe(100);
+    at.height = 140;
+    resized();
+    at.height = 100;
+    fireEvent.scroll(box);
+    resized();
     expect(box.scrollTop).toBe(100);
   });
 

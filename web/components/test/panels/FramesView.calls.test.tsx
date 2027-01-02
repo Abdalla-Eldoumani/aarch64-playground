@@ -1,6 +1,6 @@
 // Pins the list of calls above the frames as a reader meets it: a nested
 // list, main first, each call's own calls under it; the call the machine is
-// in marked with the amber bar, a returned one dimmed with its value, a run
+// in marked at its edge, a returned one dimmed with its value, a run
 // folded with its count, the calls left out counted in words; a return said
 // with its value once, after the step. The machine's numbers are written out
 // by hand in the frames export's layout (frame-data.ts, call-tree.ts).
@@ -63,7 +63,7 @@ function props(over: Partial<Parameters<typeof FramesView>[0]> = {}): Parameters
     lineLabel: () => null,
     programLoaded: true,
     running: false,
-    calls: true,
+    calls: "above",
     ...over,
   };
 }
@@ -89,12 +89,12 @@ describe("FramesView's list of calls", () => {
 
   it("marks the call the machine is in with the amber bar and dims a returned one with its value", () => {
     const { rerender } = render(<FramesView {...props()} />);
-    expect(row("add_two(5)").className).toContain("inset_3px_0_0_0_var(--amber)");
-    expect(row("main").className).toContain("text-[var(--text-primary)]");
+    expect(row("add_two(5)").className).toContain("call-current");
+    expect(row("main").className).not.toContain("call-current");
     rerender(<FramesView {...props({ frames: frames(false, 9, BACK_IN_MAIN), pc: 0x400014 })} />);
-    expect(row("add_two(5)").textContent).toBe("add_two(5)add_two(5) · returned 7");
-    expect(row("add_two(5)").className).toContain("text-[var(--text-tertiary)]");
-    expect(row("main").className).toContain("inset_3px_0_0_0_var(--amber)");
+    expect(row("add_two(5)").textContent).toBe("add_two(5)add_two(5) returned 7");
+    expect(row("add_two(5)").className).toContain("call-returned");
+    expect(row("main").className).toContain("call-current");
   });
 
   // main, rec(0), then 7,940 more rec calls folded; three calls past the
@@ -156,7 +156,7 @@ describe("FramesView's list of calls", () => {
       const { rerender, unmount } = render(<FramesView {...props()} />);
       rerender(<FramesView {...props({ frames: frames(false, 9, back), registers })} />);
       expect(said()).toBe(`add_two returned ${value}`);
-      expect(row("add_two(5)").textContent).toBe(`add_two(5)add_two(5) · returned ${value}`);
+      expect(row("add_two(5)").textContent).toBe(`add_two(5)add_two(5) returned ${value}`);
       unmount();
     }
   });
@@ -227,12 +227,25 @@ describe("FramesView's list of calls", () => {
   });
 
   it("is not there without the calls switch, and a return is said without its value", () => {
-    const { rerender } = render(<FramesView {...props({ calls: false, frames: frames(true, 8, IN_ADD_TWO) })} />);
+    const { rerender } = render(<FramesView {...props({ calls: undefined, frames: frames(true, 8, IN_ADD_TWO) })} />);
     expect(screen.queryByRole("list", { name: "calls so far" })).toBeNull();
     const registers = props().registers.slice();
     registers[0] = "0x0000000000000007";
-    rerender(<FramesView {...props({ calls: false, frames: frames(false, 9, BACK_IN_MAIN), registers })} />);
+    rerender(<FramesView {...props({ calls: undefined, frames: frames(false, 9, BACK_IN_MAIN), registers })} />);
     expect(said()).toBe("add_two returned");
+  });
+
+  it("takes the frames' place where it is asked for alone, from main's own row on", () => {
+    const onlyMain = [1, 1, 0, 0, 0, 4, ...node(0, MAIN, 1, 1, 0, 1, 0, 0)];
+    const { rerender } = render(<FramesView {...props({ calls: "alone", frames: frames(false, 3, onlyMain) })} />);
+    expect(row("main").className).toContain("call-current");
+    expect(screen.queryByRole("list", { name: "calls, main first" })).toBeNull();
+    // Over the frames the list waits for a second call: main's own frame says what its row would.
+    rerender(<FramesView {...props({ calls: "above", frames: frames(false, 3, onlyMain) })} />);
+    expect(screen.queryByRole("list", { name: "calls so far" })).toBeNull();
+    expect(screen.getByRole("list", { name: "calls, main first" })).toBeTruthy();
+    rerender(<FramesView {...props({ calls: "alone", programLoaded: false, frames: null })} />);
+    expect(screen.getByText("The calls are listed here as the program makes them.")).toBeTruthy();
   });
 
   it("is not there on a machine whose frames carry no call tree", () => {

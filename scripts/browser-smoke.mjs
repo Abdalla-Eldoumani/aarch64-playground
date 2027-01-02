@@ -104,18 +104,11 @@ page.on("console", (msg) => {
 const workerReport = editorWorkerReport(page);
 
 try {
-  // The register value as the panel shows it, hex or decimal.
-  const register = (name) =>
-    page.evaluate((reg) => {
-      for (const row of document.querySelectorAll("div.font-mono")) {
-        const label = row.firstElementChild;
-        if (label?.textContent?.trim().toLowerCase() === reg) {
-          return row.querySelector("[title]")?.getAttribute("title") ?? null;
-        }
-      }
-      return null;
-    }, name);
-  const asNumber = (text) => (text == null ? NaN : Number(BigInt(text.replace(/[\s_]/g, ""))));
+  // An x register's 64 bits, which its row has in its tooltip under either base.
+  const register = async (number) => {
+    const title = await page.locator(`[data-reg="${number}"]`).getAttribute("title");
+    return Number(BigInt(/0x[0-9a-f]+/i.exec(title)[0]));
+  };
   // A click waits for the button to be enabled, which it is once the program loads.
   const step = async (count, done = 0) => {
     for (let i = done + 1; i <= done + count; i++) {
@@ -133,8 +126,8 @@ try {
   // Stepping: stp, mov, then the three moves into x19, x20 and x21.
   await assemble.click();
   await step(5);
-  expect(asNumber(await register("x19")) === 42, "stepping writes 42 into x19");
-  expect(asNumber(await register("x21")) === 49, "stepping writes 49 into x21");
+  expect((await register(19)) === 42, "stepping writes 42 into x19");
+  expect((await register(21)) === 49, "stepping writes 49 into x21");
 
   // Running to the end prints into the console.
   await page.getByRole("button", { name: "run", exact: true }).click();

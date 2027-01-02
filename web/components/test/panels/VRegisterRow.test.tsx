@@ -79,30 +79,23 @@ describe("VRegisterRow", () => {
     );
     const changedLane = screen.getByTitle("lane 0");
     const quietLane = screen.getByTitle("lane 1");
-    expect(changedLane.className).toContain("var(--amber)");
-    expect(quietLane.className).not.toContain("var(--amber)");
-    expect(screen.getByText("000000000000002a").className).toContain(
-      "var(--changed)",
-    );
-    expect(screen.getByText("0000000000000000").className).toContain(
-      "text-primary",
-    );
+    expect(changedLane.className).toContain("underline");
+    expect(quietLane.className).not.toContain("underline");
   });
 
   it("marks no lane when the previous value is the same or absent", () => {
     const { rerender } = render(
       <VRegisterRow index={1} bitsHex={PATTERN} prevBitsHex={PATTERN} arrangement={INT_D} />,
     );
-    expect(screen.getByTitle("lane 0").className).not.toContain("var(--amber)");
+    expect(screen.getByTitle("lane 0").className).not.toContain("underline");
     rerender(<VRegisterRow index={1} bitsHex={PATTERN} arrangement={INT_D} />);
-    expect(screen.getByTitle("lane 0").className).not.toContain("var(--amber)");
+    expect(screen.getByTitle("lane 0").className).not.toContain("underline");
   });
 
   it("plays the row write flash when the register wrote", () => {
     const { container } = render(
       <VRegisterRow index={2} bitsHex={PATTERN} arrangement={INT_D} changed />,
     );
-    const row = container.firstElementChild as HTMLElement;
-    expect(row.className).toContain("[box-shadow:inset_2px_0_0_0_var(--amber)]");
+    expect(container.firstElementChild!.className).toContain("reg-now");
   });
 });

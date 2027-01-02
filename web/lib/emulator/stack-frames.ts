@@ -241,9 +241,15 @@ export interface StackBox {
   name: string | null;
   /** "back to line 40", "int, 4 bytes", "12 bytes". */
   detail: string;
+  /** What the slot is called: "a_s", "saved lr", "padding". */
+  label: string;
+  /** What the slot holds, as short as it can be said: "7", "line 40", or "" where nothing is known. */
+  value: string;
+  /** What kind of slot it is, beside its value: "int, 4 bytes", "x30", "12 bytes". */
+  sort: string;
   /** A saved fp or lr that a write changed from what the call left there. */
   overwritten: boolean;
-  /** The last step wrote into it: the amber bar. */
+  /** The last step wrote into it. */
   wrote: boolean;
   /** "sp", "fp" or "sp, fp" for the registers pointing into it, else "". */
   marker: string;
@@ -485,7 +491,7 @@ export function drawFrames(input: DrawInput): DrawnStack {
     title: string,
     name: string | null,
     detail: string,
-    overwritten = false,
+    { label = title, value = "", sort = detail, overwritten = false }: Partial<StackBox> = {},
   ): StackBox => {
     const inside = (reg: number) => reg >= addr && reg < addr + size;
     return {
@@ -496,6 +502,9 @@ export function drawFrames(input: DrawInput): DrawnStack {
       title,
       name,
       detail,
+      label,
+      value,
+      sort,
       overwritten,
       wrote: written.some(([at, len]) => at < addr + size && addr < at + len),
       marker: [inside(input.sp) && "sp", inside(input.fp) && "fp"].filter(Boolean).join(", "),
@@ -534,7 +543,14 @@ export function drawFrames(input: DrawInput): DrawnStack {
           ? "0, no caller frame"
           : `${frameName(row.fpEntry)}'s frame`;
       const fpHit = fpChanged ? row.fpHit : null;
-      boxes.push(box(R, 8, base, "saved", "saved fp (x29)", "saved fp", fpHit ? `${fpText} · ${overwritten(fpHit)}` : fpText, !!fpHit));
+      boxes.push(
+        box(R, 8, base, "saved", "saved fp (x29)", "saved fp", fpHit ? `${fpText}, ${overwritten(fpHit)}` : fpText, {
+          label: "saved fp",
+          value: fpChanged ? fpText : row.fpEntry === 0 ? "none" : `${frameName(row.fpEntry)}'s`,
+          sort: fpHit ? `x29, ${overwritten(fpHit)}` : "x29",
+          overwritten: !!fpHit,
+        }),
+      );
       const savedLr = wordAt(memory, R + 8);
       const lrChanged = savedLr != null && savedLr !== BigInt(row.retAddr);
       const lrLine = lrChanged ? lineOf(Number(savedLr)) : lineOf(row.retAddr);
@@ -544,7 +560,14 @@ export function drawFrames(input: DrawInput): DrawnStack {
           ? "back to qsort or bsearch"
           : `back to ${lrLine ?? "the C runtime"}`;
       const lrHit = lrChanged ? row.lrHit : null;
-      boxes.push(box(R + 8, 8, base, "saved", "saved lr (x30)", "saved lr", lrHit ? `${lrText} · ${overwritten(lrHit)}` : lrText, !!lrHit));
+      boxes.push(
+        box(R + 8, 8, base, "saved", "saved lr (x30)", "saved lr", lrHit ? `${lrText}, ${overwritten(lrHit)}` : lrText, {
+          label: "saved lr",
+          value: lrChanged || row.flags & RUNTIME_CALL ? lrText.replace("back to ", "") : (lrLine ?? "exit"),
+          sort: lrHit ? `x30, ${overwritten(lrHit)}` : "x30",
+          overwritten: !!lrHit,
+        }),
+      );
       const top = row.spEntry - R;
       let gap = 16;
       const padding = (to: number) => {
@@ -563,7 +586,9 @@ export function drawFrames(input: DrawInput): DrawnStack {
           const { kind, value } = typed(bytes && littleEndian(bytes), item.width, item.float, regions);
           const title = value == null ? item.label : `${item.label} = ${value}`;
           const size = plural(item.width, "byte");
-          boxes.push(box(at, item.width, base, "local", title, item.name, kind ? `${kind}, ${size}` : size));
+          boxes.push(
+            box(at, item.width, base, "local", title, item.name, kind ? `${kind}, ${size}` : size, { label: item.label, value: value ?? "" }),
+          );
         }
         gap = item.offset + item.width;
       }

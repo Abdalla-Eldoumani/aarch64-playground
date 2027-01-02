@@ -5,7 +5,7 @@
  * data label.
  */
 
-import { extractAliases } from "@/lib/asm/explain-line";
+import { definesIn, extractAliases } from "@/lib/asm/explain-line";
 import { withoutComment } from "@/lib/asm/without-comment";
 import { parseIntOperand } from "@/lib/emulator/flag-math";
 import type { MemoryRegion } from "@/lib/emulator/memory-map";
@@ -137,8 +137,8 @@ export class ProgramText {
   private readonly aliases: Record<string, string>;
   /** The names `.req` gives, the same on every line. */
   private readonly requested: Record<string, string> = {};
-  /** The text the m4 names come from, when some name stands for one thing at first and for another later. */
-  private readonly redefining: string[] | null;
+  /** Some m4 name stands for one thing at first and for another later. */
+  private readonly isRedefined: boolean;
   private labelLines: Map<string, number> | null = null;
   private calls: Map<string, number[]> | null = null;
   /** By line, the function it is in. */
@@ -156,14 +156,9 @@ export class ProgramText {
     this.constants = new Map(constantsIn(source));
     for (const [name, at] of symbols) if (!this.constants.has(name)) this.labels.set(name, at);
     this.byAddress = [...this.labels].sort((a, b) => a[1] - b[1]);
-    // extractAliases reads a define() alone on its line: a comment after one goes, and m4's quotes inside.
-    const defines = source.replace(/\)[ \t]*(?:dnl\b|\/\/|\/\*|[;#]).*/g, ")").replace(/`([^`'\n]*)'/g, "$1");
     for (const [, name, register] of source.matchAll(/^\s*(\w+)\s+\.req\s+(\w+)/gm)) this.requested[name] ??= register;
-    this.aliases = { ...this.requested, ...extractAliases(defines) };
-    const isMoved = [...defines.matchAll(/^[ \t]*define\([ \t]*(\w+)[ \t]*,([^)\n]*)\)/gm)].some(
-      ([, name, value]) => name in this.aliases && this.aliases[name] !== value.trim(),
-    );
-    this.redefining = isMoved ? defines.split("\n") : null;
+    this.aliases = { ...this.requested, ...extractAliases(source) };
+    this.isRedefined = definesIn(source).some(([name, value]) => this.aliases[name] !== value);
   }
 
   /** The instruction on an editor line; null where there is none. */
@@ -184,8 +179,8 @@ export class ProgramText {
   }
 
   private aliasesAt(line: number): Record<string, string> {
-    if (!this.redefining) return this.aliases;
-    return { ...this.requested, ...extractAliases(this.redefining.slice(0, line - 1).join("\n")) };
+    if (!this.isRedefined) return this.aliases;
+    return { ...this.requested, ...extractAliases(this.lines.slice(0, line - 1).join("\n")) };
   }
 
   /** The names in force at a line that stand for a register, each with the register as the define() spells it. */

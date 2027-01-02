@@ -464,17 +464,17 @@ jobs:
       matrix:
         include:
           - browser: chromium
-            areas: binary-files building debugging-games directives editing editor-worker errors folding frames from-2-11 full-store input-output keeps kept-files keyboard layout leaving long-files machine
+            areas: binary-files building column debugging-games directives editing editor-worker errors folding frames from-2-11 full-store input-output keeps kept-files keyboard layout leaving long-files machine
           - browser: chromium
             areas: no-worker parts practice-calls program recents running saves semicolons sheet site sizes slow-drawing spellings terminal-lines tools two-windows typing-ahead
           - browser: firefox
-            areas: binary-files building debugging-games directives editing editor-worker errors folding frames from-2-11 full-store input-output keeps kept-files keyboard layout leaving long-files machine
+            areas: binary-files building column debugging-games directives editing editor-worker errors folding frames from-2-11 full-store input-output keeps kept-files keyboard layout leaving long-files machine
           - browser: firefox
             areas: no-worker parts practice-calls program recents running saves semicolons sheet site sizes slow-drawing spellings terminal-lines tools two-windows typing-ahead
           - browser: webkit
             areas: editing editor-worker folding frames from-2-11 full-store input-output keeps kept-files keyboard long-files machine no-worker
           - browser: webkit
-            areas: debugging-games practice-calls program recents running saves two-windows typing-ahead
+            areas: column debugging-games practice-calls program recents running saves two-windows typing-ahead
           - browser: webkit
             areas: binary-files building directives errors layout leaving parts semicolons sheet site sizes slow-drawing spellings terminal-lines tools
     steps:

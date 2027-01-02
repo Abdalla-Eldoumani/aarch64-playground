@@ -450,7 +450,14 @@ export function BaseConverter({
         ))}
       </div>
 
-      <div className={`flex flex-wrap gap-y-1 ${isLow ? "gap-x-2.5" : "gap-x-4"}`}>
+      {/* Where the bits take two lines of a low tab, a number comes first, to have one in sight. */}
+      <div
+        className={`flex flex-wrap gap-y-1 ${
+          isLow
+            ? `gap-x-2.5 [@container(width<624px)]:-order-1 ${width === 64 ? "[@media(max-height:780px)]:-order-1" : ""}`
+            : "gap-x-4"
+        }`}
+      >
         <div className="flex flex-col gap-0.5">
           <span aria-hidden="true" className={`${LABEL} ${isLow ? "leading-4" : ""}`}>
             bits

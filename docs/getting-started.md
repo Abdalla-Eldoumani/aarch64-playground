@@ -185,8 +185,10 @@ that reopens the program. A file an earlier run left there is not in it.
   it removes checks you wrote.
 - The **+** beside the file tab adds more source files. They are assembled
   together with `main.asm`.
-- The register panel switches between the integer (`x`), floating-point (`d`),
-  and 128-bit vector (`v`) registers, each in decimal or hex. A vector
+- The register panel lists the registers the program uses, under the names
+  its `define` lines gave them, or all 31. It switches between the integer
+  (`x`), floating-point (`d`), and 128-bit vector (`v`) registers, each in
+  decimal or hex. A vector
   register splits into 8, 16, 32, or 64-bit lanes, or float lanes.
 - The **theme** button beside the GitHub link, at the top of every page,
   opens the ten themes: dark, light, high contrast, midnight, ember, forest,

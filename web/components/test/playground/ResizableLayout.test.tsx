@@ -1,9 +1,9 @@
 // Covers what the laptop layout owns, with the panel library mocked away.
 // Keyboard resizing belongs to the library, so it is tested against the real
 // one in ResizableLayout.keyboard.test.tsx.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 type Layout = Record<string, number>;
 type Report = (layout: Layout, how: { isUserInteraction: boolean }) => void;
@@ -89,6 +89,7 @@ vi.mock("react-resizable-panels", async () => {
       defaultSize,
       elementRef,
       panelRef,
+      style,
       children,
     }: {
       id: string;
@@ -96,11 +97,12 @@ vi.mock("react-resizable-panels", async () => {
       defaultSize?: number | string;
       elementRef?: { current: HTMLDivElement | null };
       panelRef?: { current: PanelHandle | null };
+      style?: CSSProperties;
       children?: ReactNode;
     }) => {
       useImperativeHandle(panelRef, () => ({ resize: (to) => void opened.push([id, to]) }), [id]);
       return (
-        <div ref={elementRef} data-panel={id} data-min={minSize} data-size={defaultSize}>
+        <div ref={elementRef} data-panel={id} data-min={minSize} data-max={style?.maxHeight} data-size={defaultSize}>
           {children}
         </div>
       );
@@ -268,6 +270,13 @@ describe("ResizableLayout", () => {
     expect(setLayoutCalls).toEqual([]);
   });
 
+  it("lets the tabs get no higher than they open on, until someone drags them", () => {
+    renderLayout();
+    expect(panel("panel-tabs").getAttribute("data-max")).toBe("206");
+    drag("panel-tabs", { "panel-editor": 60, "panel-tabs": 40 });
+    expect(panel("panel-tabs").getAttribute("data-max")).toBeNull();
+  });
+
   it("gives the terminal more of the height than the other tabs", () => {
     const { rerender } = renderLayout();
     opened.length = 0;
@@ -288,6 +297,49 @@ describe("ResizableLayout", () => {
     rerender(desk("lg"));
     expect(setLayoutCalls).toEqual([{ "panel-editor": 75, "panel-tabs": 25 }]);
     expect(window.localStorage.getItem(`${KEY}lg-screen`)).toBe("[30,70]");
+  });
+
+  describe("with a column 600 px high", () => {
+    const tall = Object.getOwnPropertyDescriptor(Element.prototype, "clientHeight")!;
+    beforeEach(() => Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get: () => 600 }));
+    afterEach(() => Object.defineProperty(Element.prototype, "clientHeight", tall));
+
+    /** The stack's height as it was last asked for, of the 598 px that the tear line leaves. */
+    const stackHeight = () => Math.round(((setLayoutCalls.findLast((to) => "panel-stack" in to)?.["panel-stack"] ?? 0) / 100) * 598);
+    const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+
+    it("opens the stack on what the registers leave, less the tear line, and follows them", async () => {
+      const { rerender } = renderLayout("lg", { registersHeight: 338 });
+      // Not in React's own call: inside an observer's, the panes would move there.
+      expect(setLayoutCalls).toHaveLength(0);
+      await nextFrame();
+      expect(stackHeight()).toBe(260);
+      rerender(desk("lg", { registersHeight: 298 }));
+      await nextFrame();
+      expect(stackHeight()).toBe(300);
+      rerender(desk("lg", { registersHeight: 298 }));
+      await nextFrame();
+      expect(setLayoutCalls).toHaveLength(2);
+    });
+
+    it("leaves the stack enough for one frame under the longest list of registers", async () => {
+      const { rerender } = renderLayout("lg", { registersHeight: 900 });
+      await nextFrame();
+      expect(stackHeight()).toBe(176);
+      rerender(desk("lg", { registersHeight: 900, height: "short" }));
+      await nextFrame();
+      expect(stackHeight()).toBe(150);
+    });
+
+    it("leaves a split that someone dragged where it is", async () => {
+      const { rerender } = renderLayout("lg", { registersHeight: 338 });
+      await nextFrame();
+      drag("panel-stack", { "panel-regs": 30, "panel-stack": 70 });
+      setLayoutCalls.length = 0;
+      rerender(desk("lg", { registersHeight: 298 }));
+      await nextFrame();
+      expect(setLayoutCalls).toHaveLength(0);
+    });
   });
 
   // Plain numbers are pixels to the panel library, so each floor holds on

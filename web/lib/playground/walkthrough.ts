@@ -99,7 +99,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: "registers",
     title: "Registers",
-    body: "The registers after each step, with the ones the last instruction changed marked. Dec and hex change how values are written. Once a program is assembled, the x, d, and v buttons switch between the integer, floating-point, and vector registers.",
+    body: "The registers your program uses, under the names you gave them, with the ones the last instruction changed marked. All 31 lists the rest. Dec and hex change how values are written, and x, d, and v switch between the integer, floating-point, and vector registers.",
     // A phone tab only while its view is not already showing: a turned
     // phone shows the registers beside the code, and the card belongs
     // beside them, not on top of them.

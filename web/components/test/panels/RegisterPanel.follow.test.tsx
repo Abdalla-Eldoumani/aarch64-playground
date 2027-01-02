@@ -297,7 +297,7 @@ describe("RegisterPanel follows the write", () => {
     expect(screen.getByRole("button", { name: "v0–v31" }).getAttribute("aria-pressed")).toBe("true");
     const box = screen.getByRole("group", { name: "register values" });
     expect(box.querySelector(".anim-reg-flash")).toBeNull();
-    expect(box.innerHTML).not.toContain("var(--changed)");
+    expect(box.innerHTML).not.toContain("reg-now");
   });
 });
 
@@ -443,7 +443,7 @@ describe("RegisterPanel follow changes switch", () => {
     vecs[1] = "0x00000000000000010000000000000000";
     rerender(panel({ vectorRegisters: vecs }));
     // Still the x list; the v cell carries the change dot instead.
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
     expect(screen.getByRole("button", { name: "v0–v31 changed" })).toBeTruthy();
   });
 
@@ -516,6 +516,6 @@ describe("RegisterPanel announces a write", () => {
       }),
     );
     expect(status()).toBe("x0 = 0xe");
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
   });
 });

@@ -168,6 +168,28 @@ describe("decodeFields", () => {
     expect(condField?.meaning).toBe("ne");
   });
 
+  it("names register 31 by what its place reads, the stack pointer or zero, and a signed offset in bytes", () => {
+    const names = {
+      "stp     x29, x30, [sp, -16]!": { imm7: "-16", Rt2: "x30", Rn: "sp", Rt: "x29" },
+      "ldp     w19, w20, [sp], 24": { imm7: "24", Rn: "sp" },
+      "stp     d8, d9, [sp, 16]": { imm7: "16", Rt2: "d9" },
+      "str     xzr, [sp, -32]!": { imm9: "-32", Rn: "sp", Rt: "xzr" },
+      "mov     x29, sp": { Rn: "sp", Rd: "x29" },
+      "add     sp, sp, 16": { Rn: "sp", Rd: "sp" },
+      "cmp     x0, 5": { Rn: "x0", Rd: "xzr" },
+      "and     sp, x9, -16": { Rn: "x9", Rd: "sp" },
+      "tst     w9, 1": { Rn: "w9", Rd: "wzr" },
+      "mul     w9, w9, w0": { Ra: "wzr" },
+      "mov     x0, xzr": { Rm: "xzr", Rn: "xzr" },
+    };
+    for (const [line, meanings] of Object.entries(names)) {
+      const [word] = assembleWords(`        .text\n        .global main\nmain:\n        ${line}\n        ret\n`);
+      const { fields } = decodeFields(word);
+      const found = Object.fromEntries(fields.filter(({ label }) => label in meanings).map(({ label, meaning }) => [label, meaning]));
+      expect(found, line).toEqual(meanings);
+    }
+  });
+
   it("names the second register of an extended add by the width its extend reads", () => {
     // uxtx and sxtx read all 64 bits; every other extend reads part of a w register.
     const names = {

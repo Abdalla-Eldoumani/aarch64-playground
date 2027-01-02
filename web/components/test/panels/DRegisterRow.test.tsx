@@ -13,7 +13,7 @@ describe("DRegisterRow", () => {
     render(<DRegisterRow index={0} bitsHex={BITS_3_5} />);
     expect(screen.getByText("3.5")).toBeTruthy();
     expect(screen.queryByText(BITS_3_5)).toBeNull();
-    expect(screen.getByText("D0")).toBeTruthy();
+    expect(screen.getByText("d0")).toBeTruthy();
   });
 
   it("shows the raw bits and nothing else in hex mode", () => {
@@ -57,7 +57,7 @@ describe("DRegisterRow", () => {
     ];
     for (const [bits, text] of cases) {
       const { unmount } = render(<DRegisterRow index={5} bitsHex={bits} />);
-      expect(screen.getByTitle(text).textContent).toBe(text);
+      expect(screen.getByTitle(`d5: ${bits}`).querySelector(".reg-value")!.textContent).toBe(text);
       unmount();
     }
   });
@@ -66,8 +66,6 @@ describe("DRegisterRow", () => {
     const { container } = render(
       <DRegisterRow index={2} bitsHex={BITS_3_5} changed />,
     );
-    const row = container.firstElementChild as HTMLElement;
-    expect(row.className).toContain("[box-shadow:inset_2px_0_0_0_var(--amber)]");
-    expect(screen.getByText("3.5").className).toContain("var(--changed)");
+    expect(container.firstElementChild!.className).toContain("reg-now");
   });
 });

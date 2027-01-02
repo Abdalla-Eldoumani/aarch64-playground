@@ -11,6 +11,8 @@ export interface Picture {
   /** The steps that are done. */
   done: number;
   isMoving: boolean;
+  /** The register whose marks stay while the others step back. */
+  register?: number | null;
 }
 
 /** Paints after each render, and when something changes that a painter reads off
@@ -91,7 +93,7 @@ interface RunDrawingProps extends Picture {
 }
 
 /** The run drawn beside its program. Not painted again for a key that leaves it as it was. */
-export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving, width, height, page, topRef, scrolledRef }: RunDrawingProps) {
+export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving, register, width, height, page, topRef, scrolledRef }: RunDrawingProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   // In a scroller the picture goes with the code by itself. It is as tall as three
   // sights of it, and painted further down once one of its ends comes near.
@@ -109,7 +111,7 @@ export const RunDrawing = memo(function RunDrawing({ lib, drawn, done, isMoving,
     const element = canvas.current;
     if (!element) return;
     element.style.top = page ? `${from.current}px` : "";
-    lib?.paintDrawing(element, drawn, { width, height: tall, top: from.current }, { done, isMoving });
+    lib?.paintDrawing(element, drawn, { width, height: tall, top: from.current }, { done, isMoving, register });
   });
   // Not a passive one: where the sheet gets lower, the editor scrolls in an effect of the same commit.
   useLayoutEffect(() => {

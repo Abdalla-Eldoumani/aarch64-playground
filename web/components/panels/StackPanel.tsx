@@ -25,6 +25,7 @@ const WIDTH_KEY = "aarch64-playground:stack-width";
  *  two int locals print as one number, the second in the top half. */
 type SlotWidth = 8 | 4;
 
+/** The stack's bytes from sp up, a word a row: its address, where it is from fp or sp, and what it holds. */
 export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelProps) {
   // A genuinely-zero SP (broken prologue, x29 never set) is real state, not
   // a parse failure: `|| STACK_BASE` would hide the one anomaly this panel
@@ -36,57 +37,32 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
   const zoom = useZoom("stack", panelRef);
 
   const [width, saveWidth] = useStoredSetting<SlotWidth>(WIDTH_KEY, (raw) => (raw === "4" ? 4 : 8));
-  const pickWidth = (next: SlotWidth) => saveWidth(String(next));
   const rows = BYTES_TO_SHOW / width;
 
   const fpVal = fp ?? 0;
-  const fpInView = fpVal >= spVal && fpVal < spVal + BYTES_TO_SHOW;
+  const fpInView = fpVal > 0 && fpVal >= spVal && fpVal < spVal + BYTES_TO_SHOW;
 
   return (
-    <div
-      ref={panelRef}
-      className="p-3"
-      style={{ ...zoom.style, fontSize: `calc(0.75rem * var(--font-scale, 1))` }}
-    >
-      <div className="flex items-center flex-wrap gap-2 mb-2">
-        <span className="text-soft text-label font-semibold">
-          Stack
-        </span>
-        <span className="font-mono text-[var(--amber)]">
-          SP = {formatWord64(spVal)}
-        </span>
-        {fpVal > 0 && (
-          <span className="font-mono text-[var(--text-secondary)]">
-            FP = {formatWord64(fpVal)}
-          </span>
-        )}
-        {/* The two controls wrap as one, so a narrow pane drops them to a
-            second line together instead of stranding the zoom alone. */}
-        <div className="ml-auto flex items-center gap-2">
-          <Segmented
-            label="slot size"
-            options={[
-              { value: "8", label: "64-bit" },
-              { value: "4", label: "32-bit" },
-            ]}
-            value={width === 8 ? "8" : "4"}
-            onChange={(size) => pickWidth(size === "8" ? 8 : 4)}
-          />
-          <ZoomControl
-            scale={zoom.scale}
-            onZoomIn={zoom.zoomIn}
-            onZoomOut={zoom.zoomOut}
-            onReset={zoom.reset}
-          />
-        </div>
+    <div ref={panelRef} className="px-3.5 pb-3.5 pt-1 min-[1181px]:px-[18px]" style={zoom.style}>
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+        <Segmented
+          label="slot size"
+          options={[
+            { value: "8", label: "64-bit" },
+            { value: "4", label: "32-bit" },
+          ]}
+          value={width === 8 ? "8" : "4"}
+          onChange={saveWidth}
+        />
+        <ZoomControl scale={zoom.scale} onZoomIn={zoom.zoomIn} onZoomOut={zoom.zoomOut} onReset={zoom.reset} />
       </div>
 
-      <table className="w-full font-mono">
-        <thead>
-          <tr className="text-[var(--text-secondary)]">
-            <th className="text-left">address</th>
-            <th className="text-left pl-4">value ({width * 8}-bit)</th>
-            <th className="hidden sm:table-cell text-left pl-4">label</th>
+      <table className="stack-bytes">
+        <thead className="sr-only">
+          <tr>
+            <th>address</th>
+            <th>place</th>
+            <th>value ({width * 8}-bit)</th>
           </tr>
         </thead>
         <tbody>
@@ -100,62 +76,32 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
             for (let i = width - 1; i >= 0; i--) {
               val = (val << BigInt(8)) | BigInt(slice[i] ?? 0);
             }
-            const hex = width === 8 ? formatWord64(val) : formatWord32(Number(val));
-            const isZero = val === BigInt(0);
-
-            const fpOffset = fpInView && fpVal > 0 ? addr - fpVal : null;
-            const label =
-              fpOffset !== null && fpOffset >= 0
-                ? labelForOffset(frameSlots, fpOffset)
-                : null;
-            const isFpRow = fpInView && addr === fpVal;
-            const rowClass = row === 0
-              ? "text-[var(--amber)]"
-              : isFpRow
-                ? "text-[var(--success)]"
-                : "";
+            const fpOffset = fpInView && addr >= fpVal ? addr - fpVal : null;
+            // The offset stays beside the name: a wrong offset among the
+            // locals is the bug this column helps find.
+            const name = fpOffset === null ? null : labelForOffset(frameSlots, fpOffset);
+            const registers = [row === 0 && "sp", fpOffset === 0 && "fp"].filter(Boolean).join(", ");
+            const place = registers || (fpOffset === null ? `sp + ${offset}` : `fp + ${fpOffset}`);
 
             return (
-              <tr
-                key={row}
-                className={`hover:bg-[var(--bg-elevated)] ${rowClass}`}
-              >
-                {/* The address column stays 32-bit wide while SP/FP above it
-                    read 64: it is the narrow first column of a three-column
-                    table that has to survive 375px, and every stack address
-                    this emulator hands out fits 32 bits. */}
-                <td className="text-[var(--text-secondary)]">
-                  {formatWord32(addr)}
+              <tr key={row}>
+                {/* The addresses stay 32-bit wide beside a sp of 64: every stack
+                    address this emulator hands out fits, and the row has to. */}
+                <td>{formatWord32(addr)}</td>
+                <td className={registers ? "text-ink" : ""} title={name ? `${place} ${name}` : undefined}>
+                  {place}
+                  {name && <b> {name}</b>}
                 </td>
-                <td
-                  className={`pl-4 ${
-                    isZero
-                      ? "text-[var(--text-secondary)]"
-                      : "text-[var(--text-primary)]"
-                  }`}
-                >
-                  {hex}
-                </td>
-                <td className="hidden sm:table-cell pl-4 text-[var(--text-secondary)]">
-                  {/* The offset stays beside the name: a wrong offset among
-                      the locals is the bug this column helps find. */}
-                  {label ? (
-                    <span>
-                      [fp, {fpOffset}] <span className="text-[var(--text-primary)]">{label}</span>
-                    </span>
-                  ) : isFpRow ? (
-                    <span className="text-[var(--success)]">fp</span>
-                  ) : fpOffset !== null && fpOffset > 0 ? (
-                    <span>[fp, {fpOffset}]</span>
-                  ) : (
-                    <span>SP+{offset}</span>
-                  )}
-                </td>
+                <td className={val === BigInt(0) ? "text-soft" : ""}>{width === 8 ? formatWord64(val) : formatWord32(Number(val))}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
+      <p className="mt-1.5 flex flex-wrap gap-x-3 font-listing text-number text-soft">
+        <span>sp = {formatWord64(spVal)}</span>
+        {fpVal > 0 && <span>fp = {formatWord64(fpVal)}</span>}
+      </p>
     </div>
   );
 }

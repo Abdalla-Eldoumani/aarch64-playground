@@ -15,7 +15,7 @@ export interface ZoomControlProps {
  * Zoom control: less, the percentage (click to reset), more. The buttons are
  * 24px to fit a panel header and grow to 44px on a touch screen.
  */
-const BUTTON = "touch-target flex h-6 items-center justify-center rounded text-soft hover:bg-hover hover:text-ink";
+const BUTTON = "touch-target flex h-6 items-center justify-center rounded-[4px] px-[5px] text-soft hover:bg-hover hover:text-ink active:translate-y-px";
 
 /** One stroke for less, two for more. */
 function Sign({ d }: { d: string }) {
@@ -46,7 +46,7 @@ export function ZoomControl({
         type="button"
         onClick={onZoomOut}
         aria-label="zoom out"
-        className={`${BUTTON} w-6`}
+        className={BUTTON}
       >
         <Sign d="M1 5h8" />
       </button>
@@ -62,7 +62,7 @@ export function ZoomControl({
         type="button"
         onClick={onZoomIn}
         aria-label="zoom in"
-        className={`${BUTTON} w-6`}
+        className={BUTTON}
       >
         <Sign d="M1 5h8M5 1v8" />
       </button>

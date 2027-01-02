@@ -1,5 +1,4 @@
-"use client";
-
+import type { CSSProperties } from "react";
 import { laneText, type LaneArrangement } from "@/lib/emulator/register-format";
 import { LANE_BYTES, sliceLanes } from "@/lib/emulator/vector-lanes";
 
@@ -7,8 +6,7 @@ import { LANE_BYTES, sliceLanes } from "@/lib/emulator/vector-lanes";
  * One 128-bit vector register row. Lanes run most significant first to read
  * like the register's own hex, and the label says `v0 (q0)` so a student who
  * wrote `ldr q0` can find it. The hidden note says hex or decimal, since 0xff
- * and -1 are the same byte. Only the row flashes, not each lane, so 32 rows of
- * up to 16 lanes do not all animate every step.
+ * and -1 are the same byte.
  */
 export interface VRegisterRowProps {
   /** Register index 0-31 (v0-v31, the same bits as q0-q31). */
@@ -29,70 +27,45 @@ function readingNote(count: number, bits: number, float: boolean, decMode: boole
   return `${count} lanes of ${bits} bits, signed, with the unsigned value under a negative lane`;
 }
 
-export function VRegisterRow({
-  index,
-  bitsHex,
-  prevBitsHex,
-  arrangement,
-  decMode = false,
-  changed = false,
-}: VRegisterRowProps) {
+export function VRegisterRow({ index, bitsHex, prevBitsHex, arrangement, decMode = false, changed = false }: VRegisterRowProps) {
   const lanes = sliceLanes(bitsHex, arrangement.width);
   const previous =
     prevBitsHex != null && prevBitsHex !== bitsHex
       ? sliceLanes(prevBitsHex, arrangement.width)
       : null;
   const laneBits = LANE_BYTES[arrangement.width] * 8;
+  const shown = [...lanes].reverse().map((lane) => ({ ...lane, ...laneText(lane.hex, arrangement, decMode) }));
+  const widest = Math.max(...shown.map(({ primary, secondary }) => Math.max(primary.length, secondary?.length ?? 0)));
+  const perLine = lanes.length / 2;
 
-  // `relative` holds the screen-reader-only span below inside this row.
-  // That span is absolutely positioned, and without a positioned ancestor
-  // it escapes the panel's scroll box and lands on the document: thirty-two
-  // rows of them put a page scrollbar under the v-view that scrolled onto
-  // nothing.
+  // `relative` holds the screen-reader-only span inside this row: without a
+  // positioned ancestor it leaves the panel's scroll box, and thirty-two of
+  // them gave the page a scrollbar onto nothing.
   return (
-    <div
-      className={`relative flex flex-wrap items-center gap-x-[0.5ch] rounded-[var(--radius-control)] px-1.5 py-0.5 font-mono leading-[1.25] ${
-        changed ? "[box-shadow:inset_2px_0_0_0_var(--amber)]" : ""
-      }`}
-    >
-      {/* nowrap: "v10 (q10)" is exactly 9ch, and Chromium broke it at the
-          space, doubling the height of 22 rows. */}
-      <span className="w-[9ch] shrink-0 whitespace-nowrap text-[var(--text-secondary)]">
+    <div data-reg={32 + index} title={`v${index}: ${bitsHex}`} className={`reg relative ${changed ? "reg-now" : ""}`}>
+      <b className="whitespace-nowrap">
         v{index} (q{index})
-      </span>
+      </b>
       <span className="sr-only">
         {readingNote(lanes.length, laneBits, arrangement.float, decMode)}
       </span>
-      {/* The lane strip scrolls inside the row: 16 byte lanes are wider than a
-          375px document, and nothing in the panel may widen the page. */}
-      <div className="ml-auto flex min-w-0 gap-x-[1ch] overflow-x-auto">
-        {[...lanes].reverse().map((lane) => {
-          const laneChanged =
-            previous != null && previous[lane.index].hex !== lane.hex;
-          const text = laneText(lane.hex, arrangement, decMode);
-          return (
-            <span
-              key={lane.index}
-              title={`lane ${lane.index}`}
-              className={`flex shrink-0 flex-col items-end px-[0.5ch] ${
-                laneChanged ? "[box-shadow:inset_2px_0_0_0_var(--amber)]" : ""
-              }`}
-            >
-              <span
-                className={`tabular-nums ${
-                  laneChanged ? "text-[var(--changed)]" : "text-[var(--text-primary)]"
-                }`}
-              >
-                {text.primary}
-              </span>
-              {text.secondary ? (
-                <span className="tabular-nums text-[var(--text-tertiary)]">
-                  {text.secondary}
-                </span>
-              ) : null}
-            </span>
-          );
-        })}
+      {/* Half of them in a line, each as wide as the widest, so that they stand
+          under each other; fewer in a column too narrow for that, and none cut. */}
+      <div
+        className="reg-lanes reg-value"
+        style={{ "--lane": `${widest}ch`, "--per-line": perLine, "--between": widest * perLine > 30 ? "0.5ch" : "1ch" } as CSSProperties}
+      >
+        {shown.map(({ index: lane, hex, primary, secondary }) => (
+          <span
+            key={lane}
+            title={`lane ${lane}`}
+            // The row is on the marker; of its lanes, the ones that moved are underlined.
+            className={`flex flex-col items-end ${previous && previous[lane].hex !== hex ? "font-semibold underline underline-offset-2" : ""}`}
+          >
+            <span>{primary}</span>
+            {secondary && <span className="text-soft">{secondary}</span>}
+          </span>
+        ))}
       </div>
     </div>
   );

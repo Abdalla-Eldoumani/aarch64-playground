@@ -126,6 +126,8 @@ export function ConsolePanel({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const autoScrollRef = useRef(true);
   const callRef = useRef<HTMLDivElement | null>(null);
+  /** How high the box was when it was last observed. */
+  const heightRef = useRef(0);
   const stdinRef = useRef<HTMLInputElement | null>(null);
 
   // The machine just stalled in scanf/read: put the caret where the answer
@@ -164,19 +166,24 @@ export function ConsolePanel({
   useEffect(() => follow(), [stdout, stderr, notes]);
 
   // A call card coming or going moves where the output ends, with no new
-  // output when scanf only stored.
+  // output when scanf only stored, and so does a pane that gets lower.
   useEffect(() => {
     const call = callRef.current;
     if (!call || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => follow());
+    const observer = new ResizeObserver(() => {
+      heightRef.current = scrollRef.current?.clientHeight ?? 0;
+      follow();
+    });
     observer.observe(call);
+    if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
   }, []);
 
   // Still following at or past where following would scroll to.
   const handleScroll = () => {
     const el = scrollRef.current;
-    if (!el) return;
+    // A box that has changed its height since scrolled by itself.
+    if (!el || (heightRef.current && heightRef.current !== el.clientHeight)) return;
     autoScrollRef.current = el.scrollTop > followTo(el, callRef.current) - 4;
   };
 
