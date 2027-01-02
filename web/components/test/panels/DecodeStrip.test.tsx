@@ -156,6 +156,11 @@ describe("DecodeStrip", () => {
     expect(screen.getByTitle(/^imm6, bits 15 to 10/).textContent).toBe("000000imm6 0");
   });
 
+  it("keeps what takes several words to the tooltip, where it cannot push the bits onto a second row", () => {
+    render(<DecodeStrip source={"main:\n    ror x15, x9, 4\n"} currentLine={2} encodingHex="0x93c9112f" />);
+    expect(screen.getByTitle("imms, bits 15 to 10: from bit 4").textContent).toBe("000100imms ");
+  });
+
   it("says the line by its place in the student's files, and how the program ended", () => {
     const { rerender } = render(<DecodeStrip source={"main:\n    ret\n"} currentLine={2} place="sum.s line 4" />);
     expect(screen.getByText("Next, sum.s line 4")).toBeTruthy();
