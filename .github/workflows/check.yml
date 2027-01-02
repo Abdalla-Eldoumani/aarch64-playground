@@ -464,11 +464,11 @@ jobs:
       matrix:
         include:
           - browser: chromium
-            areas: binary-files building debugging-games directives editing editor-worker errors frames from-2-11 full-store input-output keeps kept-files keyboard layout leaving long-files machine
+            areas: binary-files building debugging-games directives editing editor-worker errors frames from-2-11 full-store home input-output keeps kept-files keyboard layout leaving long-files machine
           - browser: chromium
             areas: no-worker parts practice-calls program recents running saves semicolons sheet site sizes slow-drawing spellings terminal-lines tools two-windows typing-ahead
           - browser: firefox
-            areas: binary-files building debugging-games directives editing editor-worker errors frames from-2-11 full-store input-output keeps kept-files keyboard layout leaving long-files machine
+            areas: binary-files building debugging-games directives editing editor-worker errors frames from-2-11 full-store home input-output keeps kept-files keyboard layout leaving long-files machine
           - browser: firefox
             areas: no-worker parts practice-calls program recents running saves semicolons sheet site sizes slow-drawing spellings terminal-lines tools two-windows typing-ahead
           - browser: webkit
@@ -476,7 +476,7 @@ jobs:
           - browser: webkit
             areas: debugging-games practice-calls program recents running saves two-windows typing-ahead
           - browser: webkit
-            areas: binary-files building directives errors layout leaving parts semicolons sheet site sizes slow-drawing spellings terminal-lines tools
+            areas: binary-files building directives errors home layout leaving parts semicolons sheet site sizes slow-drawing spellings terminal-lines tools
     steps:
       - uses: actions/checkout@v7
 
