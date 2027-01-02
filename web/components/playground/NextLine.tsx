@@ -27,10 +27,12 @@ interface NextLineProps {
   isInTerminal: boolean;
   /** The run ended on a mistake, which is told over this. */
   hasFailed: boolean;
+  /** A short window: the line's meaning takes one line. */
+  isShort: boolean;
 }
 
 /** The line the next step runs, or how the program ended. */
-export function NextLine({ run, emu, source, isInTerminal, hasFailed }: NextLineProps) {
+export function NextLine({ run, emu, source, isInTerminal, hasFailed, isShort }: NextLineProps) {
   const view = useSyncExternalStore(run.subscribe, run.read, run.read);
   const { externalCall, pc } = emu;
   return (
@@ -41,6 +43,7 @@ export function NextLine({ run, emu, source, isInTerminal, hasFailed }: NextLine
       encodingHex={emu.instructions.find(({ address }) => address === pc)?.hex ?? null}
       externalCall={externalCall && !isInTerminal ? { name: externalCall.name, waiting: emu.blocked } : null}
       sessionStarted={emu.programLoaded}
+      compact={isShort}
       ended={emu.isHalted && !hasFailed ? endOf(view, emu.exitCode, emu.registers[0]) : null}
     />
   );
