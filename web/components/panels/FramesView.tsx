@@ -12,11 +12,11 @@ import {
   rangesToRead,
   typed,
   wordAt,
+  type StackBox,
   type StackBytes,
 } from "@/lib/emulator/stack-frames";
 import { CallTree } from "@/components/panels/CallTree";
-import { FrameRow } from "@/components/panels/FrameRow";
-import { KIND_STYLE, OVERWRITTEN } from "@/components/panels/frame-styles";
+import { FrameSlot } from "@/components/panels/FrameSlot";
 import { PointerContext } from "@/components/panels/slot-pointer";
 
 type FramesViewProps = Pick<
@@ -34,8 +34,8 @@ type FramesViewProps = Pick<
 > &
   Partial<Pick<EmulatorState, "programLines" | "noteRows" | "readMemory" | "errorCard">> & {
     running: boolean;
-    /** List the calls made so far above the frames, where the pane has room. */
-    calls?: boolean;
+    /** The calls made so far: over the frames once there are two, or in place of them. */
+    calls?: "above" | "alone";
   };
 
 // The cards' inputs before a program has run: an embed's idle stack side.
@@ -57,12 +57,18 @@ function showSpan(box: HTMLElement, top: number, bottom: number) {
   } else if (top < box.scrollTop) box.scrollTop = top;
 }
 
+/** "fp and sp point here", said of the frame that they point into, or "". */
+function here(boxes: readonly StackBox[]): string {
+  const marks = boxes.flatMap((box) => (box.marker ? box.marker.split(", ") : [])).sort();
+  return marks.length > 0 ? `${marks.join(" and ")} ${marks.length > 1 ? "point" : "points"} here` : "";
+}
+
 /**
  * Each call's frame as the course draws it, main first and the innermost
- * call last: offsets from fp on the left, a box per saved register, local
- * and gap, and where sp and fp point on the right. The last step's write
- * carries the amber bar. Nothing moves while a program steps: growth is new
- * boxes, the markers moving, and the bar.
+ * call last, the high address on top: a row per saved register, local and
+ * gap, with its offset from fp, and where sp and fp point. What the last step
+ * wrote is on the marker. Nothing moves while a program steps: growth is new
+ * rows and the marks moving.
  */
 export function FramesView({
   frames,
@@ -80,7 +86,7 @@ export function FramesView({
   errorCard = null,
   programLoaded,
   running,
-  calls = false,
+  calls,
 }: FramesViewProps) {
   const snapshot = useMemo(() => (frames ? decodeFrames(frames) : null), [frames]);
   const layout = useMemo(() => (frameLayout ? decodeFrameLayout(frameLayout) : null), [frameLayout]);
@@ -124,8 +130,8 @@ export function FramesView({
   }, [frames, snapshot, readMemory]);
   const written = slotWords?.frames === frames ? slotWords.bytes : [];
 
-  // The slot a register's pointer chip names, lit in cyan, the reader's
-  // colour, while the chip is under the mouse or focus or after a press.
+  // The slot a register's pointer chip names, marked with the register while
+  // the chip is under the mouse or focus or after a press.
   const pointed = useContext(PointerContext)?.pointed ?? null;
   const litAt = pointed ? parseInt(registers[pointed.reg] ?? "", 16) : NaN;
   // What went wrong, under the frames: a write over a caller's saved fp or
@@ -238,6 +244,9 @@ export function FramesView({
     const spans = tries.map(span);
     const [top, bottom] = spans.find(([t, b]) => b - t <= box.clientHeight) ?? spans[spans.length - 1];
     showSpan(box, top, bottom);
+    // Where that leaves a part of the list of calls over the frames, it makes way for them.
+    const first = (box.querySelector<HTMLElement>("[data-call]")?.offsetTop ?? 0) - 8;
+    if (list && box.scrollTop > 0 && box.scrollTop < first && bottom - first <= box.clientHeight) box.scrollTop = first;
   });
   // Only the machine moving lets a held slot go: a write card whose word
   // lands after the press leaves it held.
@@ -252,7 +261,7 @@ export function FramesView({
     const observer = new ResizeObserver(() => reveal());
     observer.observe(box);
     return () => observer.disconnect();
-  }, [frames, cardKey, running]);
+  }, [frames, cardKey, running, calls]);
   // A chip pressed in a pane this view replaced took the focus with it, so
   // the focus comes here, where the slot is.
   const revealSlot = useEffectEvent(() => {
@@ -267,13 +276,17 @@ export function FramesView({
     if (asked) revealSlot();
   }, [asked]);
 
+  const isBeforeMain = step === 0 && stack?.frames.length === 1 && stack.frames[0].boxes.length === 0;
   const idle = !programLoaded
     ? "Step through the program to watch each call's frame being built."
     : !stack
       ? "The emulator loaded here cannot draw stack frames."
-      : stack.frames.length === 0
-        ? "No calls on the stack."
+      : stack.frames.length === 0 || isBeforeMain
+        ? "A frame appears here when a function makes one with stp."
         : null;
+  // main alone says nothing that its frame does not.
+  const hasCalls = tree !== null && (tree.hidden !== null || tree.rows.length + (tree.rows[0]?.children.length ?? 0) > 1);
+  const isAlone = calls === "alone";
 
   return (
     <div
@@ -281,68 +294,78 @@ export function FramesView({
       role="group"
       aria-label="stack frames"
       tabIndex={0}
-      className="inner-scroll relative h-full overflow-y-auto overscroll-contain p-3 font-sans focus-visible:-outline-offset-2"
+      className="inner-scroll relative h-full overflow-y-auto overscroll-contain px-3.5 pb-3.5 pt-2 focus-visible:-outline-offset-2 min-[1181px]:px-[18px]"
     >
-      <p className="mb-2 font-mono text-[12px] text-[var(--text-secondary)]">
-        sp {formatWord32(spValue)} · fp {formatWord32(fpValue)}
-      </p>
       {/* Still there once main has returned and no frame is left. */}
-      {programLoaded && tree && <CallTree calls={tree} />}
-      {idle || !stack ? (
-        <p className="text-[13px] text-[var(--text-secondary)]">{idle}</p>
+      {programLoaded && tree && (isAlone || hasCalls) && (
+        <>
+          {!isAlone && <p className="text-label font-semibold text-soft">Calls so far</p>}
+          <CallTree calls={tree} isAlone={isAlone} />
+        </>
+      )}
+      {isAlone ? (
+        !(programLoaded && tree) && (
+          <p className="text-code text-soft">
+            {programLoaded ? "The emulator loaded here cannot list the calls." : "The calls are listed here as the program makes them."}
+          </p>
+        )
+      ) : idle || !stack ? (
+        <p className="text-code text-soft">{idle}</p>
       ) : (
-        // A wide pane only stretched the boxes (2,010px at 2560) and moved the
-        // `← sp` marker far from their words; 40rem leaves a box 30rem.
-        <ol aria-label="calls, main first" className="max-w-[40rem]">
+        // In a wide pane a value must not stand far from its name. In a low one
+        // the frames can have it to themselves, with the calls over its edge.
+        <ol aria-label="calls, main first" className="max-w-[30rem] [@container(height<220px)]:min-h-[calc(100cqh-22px)]">
           {stack.frames.map((frame, i) => (
             <li
               key={frame.index}
               ref={i === stack.frames.length - 1 ? innermostRef : undefined}
               data-call=""
-              className="mt-3 first:mt-0"
+              className="mt-2 first:mt-0"
             >
-              <p className="text-[13px]">
-                <span className="font-medium text-[var(--text-primary)]">{frame.name}</span>
-                <span className="text-[var(--text-secondary)]">
-                  {" "}
-                  · {frame.bytes} bytes{frame.from && ` · ${frame.from}`}
-                </span>
-              </p>
-              {frame.state && <p className="text-[12px] text-[var(--warning)]">{frame.state}</p>}
-              {frame.boxes.length > 0 && (
-                <ul aria-label={`${frame.name}'s frame, high address first`} className="mt-1">
-                  {frame.boxes.map((box) => {
-                    const lit = litAt >= box.addr && litAt < box.addr + box.size;
-                    return (
-                      <FrameRow
-                        key={box.addr}
-                        data-wrote={box.wrote || undefined}
-                        data-lit={lit || undefined}
-                        offset={box.offset}
-                        box={box.overwritten ? OVERWRITTEN : KIND_STYLE[box.kind]}
-                        title={box.title}
-                        detail={box.detail}
-                        marker={box.marker}
-                        wrote={box.wrote}
-                        ring={lit}
-                        note={lit ? `, x${pointed?.reg} points here` : ""}
-                      />
-                    );
-                  })}
-                </ul>
-              )}
-              {i === 0 && stack.folded && (
-                <p className="mt-3 text-[12px] text-[var(--text-secondary)]">{stack.folded}</p>
-              )}
+              {/* A call with no frame of its own has no box either. */}
+              <div className={frame.boxes.length === 0 ? "" : `frame ${i === stack.frames.length - 1 ? "frame-now" : ""}`}>
+                <p className="frame-head">
+                  <span>
+                    <span>{frame.name}</span>, {frame.bytes} bytes
+                  </span>
+                  {frame.from && <small> {frame.from}</small>}
+                  {/* The rows say it too; a call's own line has no room for both. */}
+                  {!frame.from && here(frame.boxes) && <small> {here(frame.boxes)}</small>}
+                </p>
+                {frame.state && <p className="text-number leading-[18px] text-ink">{frame.state}</p>}
+                {frame.boxes.length > 0 && (
+                  <ul aria-label={`${frame.name}'s frame, high address first`}>
+                    {frame.boxes.map((box) => {
+                      const lit = litAt >= box.addr && litAt < box.addr + box.size;
+                      return (
+                        <FrameSlot
+                          key={box.addr}
+                          data-wrote={box.wrote || undefined}
+                          data-lit={lit || undefined}
+                          title={`${formatWord32(box.addr)}: ${box.detail}`}
+                          offset={box.offset}
+                          label={box.label}
+                          value={box.value}
+                          sort={box.sort}
+                          marker={[box.marker, lit && `x${pointed?.reg}`].filter(Boolean).join(", ")}
+                          isOverwritten={box.overwritten}
+                          isNew={box.wrote}
+                        />
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+              {i === 0 && stack.folded && <p className="mt-2 text-label text-soft">{stack.folded}</p>}
             </li>
           ))}
         </ol>
       )}
-      {stack?.untracked && <p className="mt-3 text-[12px] text-[var(--text-secondary)]">{stack.untracked}</p>}
+      {stack?.untracked && !isAlone && <p className="mt-2 text-label text-soft">{stack.untracked}</p>}
       {cards.length > 0 && (
-        <ul data-cards="" aria-label="what went wrong" className="mt-3">
+        <ul data-cards="" aria-label="what went wrong" className="mt-2">
           {cards.map((card, i) => (
-            <li key={i} className="mt-1.5 flex gap-1.5 text-[13px] leading-snug text-[var(--danger)] first:mt-0">
+            <li key={i} className="mt-1.5 flex gap-1.5 text-label text-pencil first:mt-0">
               <svg
                 aria-hidden="true"
                 viewBox="0 0 16 16"
@@ -356,7 +379,7 @@ export function FramesView({
               </svg>
               {/* Backticks mark an instruction as written. */}
               <span className="min-w-0 break-words">
-                {card.text.split("`").map((part, k) => (k % 2 ? <code key={k} className="font-mono text-[12px]">{part}</code> : part))}
+                {card.text.split("`").map((part, k) => (k % 2 ? <code key={k} className="font-listing text-value">{part}</code> : part))}
               </span>
             </li>
           ))}
