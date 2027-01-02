@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { slugify } from "@/lib/content/lesson-toc";
@@ -25,6 +26,7 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
     startArgs?: string;
     startStdin?: string;
     registerHeadingLevel?: number;
+    tail?: ReactNode;
   }) => (
     <div
       data-testid="embed"
@@ -33,7 +35,9 @@ vi.mock("@/components/playground/EmbeddablePlayground", () => ({
       data-startargs={props.startArgs}
       data-startstdin={props.startStdin}
       data-headinglevel={props.registerHeadingLevel}
-    />
+    >
+      {props.tail}
+    </div>
   ),
 }));
 
@@ -291,7 +295,7 @@ describe("LessonArticle", () => {
     const contentsNumbers = within(nav)
       .getAllByRole("link")
       .map((a) => (a.textContent ?? "").match(/^[\d.]+/)?.[0]);
-    const captions = [...container.querySelectorAll("article span")]
+    const captions = [...container.querySelectorAll("article p")]
       .map((s) => s.textContent ?? "")
       .filter((t) => t.startsWith("Example"));
     expect(captions.map((t) => t.match(/^Example [\d.]+/)?.[0])).toEqual(["Example 1", "Example 2"]);
