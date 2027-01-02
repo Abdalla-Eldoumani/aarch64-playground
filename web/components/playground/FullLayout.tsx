@@ -45,6 +45,8 @@ export interface FullLayoutProps {
   /** The stack tab is showing the frames, which open a tablet's debug column
    *  on their own split. */
   framesOpen?: boolean;
+  /** How high the registers would be with all their rows in sight. */
+  registersHeight?: number;
   /** The terminal is in front, or a program has taken over its screen. */
   terminal?: "open" | "taken";
   panes: DebugPanes;
@@ -173,6 +175,7 @@ export function FullLayout({
   registers,
   rightTabs,
   framesOpen = false,
+  registersHeight,
   terminal,
   panes,
   consoleBlocked,
@@ -237,6 +240,7 @@ export function FullLayout({
             tabs={placedTabs}
             report={report}
             registers={placedRegs}
+            registersHeight={registersHeight}
             stack={panes.stack}
             terminal={terminal}
           />
