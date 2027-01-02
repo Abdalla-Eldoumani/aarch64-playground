@@ -670,6 +670,12 @@ body {
   .next-code:is(:hover, [aria-expanded="true"]) {
     background: color-mix(in srgb, var(--hi-ink) 12%, transparent);
   }
+  @media (pointer: coarse) {
+    .next-code {
+      margin-block: -12px;
+      padding-block: 12px;
+    }
+  }
   .next-parts {
     grid-column: 1 / -1;
     margin-top: 5px;
@@ -819,6 +825,16 @@ body {
   .slot .slot-marker {
     color: var(--ink);
   }
+  /* Every program's own frame, "saved fp" with both markers, is one row in the
+     narrowest column too, and so are the registers' three switches. */
+  @media (min-width: 861px) and (max-width: 1180px) {
+    .slot {
+      column-gap: 4px;
+    }
+    :is(.reg-panel, [aria-label="stack"]) .segmented > button {
+      padding: 0 7px;
+    }
+  }
   .slot-marker svg {
     display: inline;
     margin-right: 3px;
@@ -916,6 +932,12 @@ body {
     font: 400 15px/20px var(--font-pen), ui-monospace, Consolas, monospace;
     text-align: left;
     overflow-wrap: anywhere;
+  }
+  @media (pointer: coarse) {
+    .steps button {
+      align-content: center;
+      min-height: 44px;
+    }
   }
   .steps button:hover {
     background: var(--hover);
