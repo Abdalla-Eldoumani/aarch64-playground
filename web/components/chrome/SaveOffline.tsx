@@ -5,6 +5,7 @@ import {
   formatSavedDate,
   saveEveryPage,
   useOfflineSnapshot,
+  type OfflineSnapshot,
 } from "@/lib/playground/offline-status";
 
 const FAILURE_TEXT = {
@@ -12,6 +13,9 @@ const FAILURE_TEXT = {
   storage: "Saving stopped because this device is out of space. Free some up, then try again.",
   update: "Saving stopped because the site was updated. Close it, open it again, then save.",
 } as const;
+
+/** About what it says at first, for the room it takes. */
+const UNKNOWN: OfflineSnapshot = { status: { bytes: 2_400_000, savedAt: null, saving: null, failure: null }, change: null };
 
 const ANNOUNCEMENT = {
   started: "Saving every page for offline use.",
@@ -23,12 +27,12 @@ const ANNOUNCEMENT = {
  * the rest, on top of the playground the service worker saves by itself.
  * One button carries every state, so focus stays put while a save runs and
  * when it ends. Renders nothing until the worker answers, which it never
- * does in a browser without one.
+ * does in a browser without one, or with `keepsRoom` its empty place.
  */
-export function SaveOffline({ className = "" }: { className?: string }) {
+export function SaveOffline({ className = "", keepsRoom = false }: { className?: string; keepsRoom?: boolean }) {
   const snapshot = useOfflineSnapshot();
-  if (!snapshot) return null;
-  const { status, change } = snapshot;
+  if (!snapshot && !keepsRoom) return null;
+  const { status, change } = snapshot ?? UNKNOWN;
   const { saving, savedAt, failure } = status;
   const canSave = !saving && !savedAt && failure !== "update";
 
@@ -45,7 +49,7 @@ export function SaveOffline({ className = "" }: { className?: string }) {
     change === "failed" && failure ? FAILURE_TEXT[failure] : change && change !== "failed" ? ANNOUNCEMENT[change] : "";
 
   return (
-    <div className={`flex flex-col gap-1 ${className}`}>
+    <div className={`flex flex-col gap-1 ${snapshot ? "" : "invisible"} ${className}`}>
       <button
         type="button"
         aria-disabled={!canSave}
