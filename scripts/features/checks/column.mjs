@@ -115,8 +115,9 @@ export default (check) => {
     await is(inks, good, "the rows of the registers in use");
     await pressed(page, "which registers", "All 31").click();
     await is(inks, good, "the rows of all 31");
-    await where.press(page, "run");
-    await is(() => where.output(page), "add2(5) = 7\n", "the whole run");
+    await where.history(page, 20);
+    await where.press(page, "step");
+    await is(() => where.output(page), "add2(5) = 7\n", "what printf wrote");
     await pressed(page, "register view", "v0–v31").click();
     await is(inks, good, "the rows of the vectors, which printf wrote");
   });
@@ -196,26 +197,41 @@ export default (check) => {
     await is(() => where.stackShown(page), "calls", "after a reload");
   });
 
-  check("the column stands still as a student steps, with the running call's first line and the current step in sight", { open: { source: FACT } }, async ({ page, where }) => {
-    const places = () =>
-      page.evaluate(() => {
-        const top = (name) => Math.round(document.querySelector(`[role=group][aria-label="${name}"]`).getBoundingClientRect().top);
-        return ["next instruction", "register values", "stack"].map(top).join(", ");
-      });
+  /** The tops of the next line, of the registers and of the stack. */
+  const places = (page) =>
+    page.evaluate(() => {
+      const heading = [...document.querySelectorAll("h2")].find((title) => title.textContent === "Registers");
+      const parts = [document.querySelector('[aria-label="next instruction"]'), heading, document.querySelector('[role=group][aria-label="stack"]')];
+      return parts.map((part) => Math.round(part.getBoundingClientRect().top)).join(", ");
+    });
+  const SIZES = [[1440, 900], [1366, 657], [1024, 768]];
+
+  check("the column stands still while a program calls printf and writes a vector", { open: { source: ADD2 } }, async ({ page, where }) => {
+    for (const [width, height] of SIZES) {
+      await page.setViewportSize({ width, height });
+      await where.press(page, "assemble");
+      const first = await places(page);
+      for (let n = 1; n <= 24; n++) {
+        await where.press(page, "step");
+        await is(() => places(page), first, `where the next line, the registers and the stack are at step ${n}, ${width}x${height}`);
+      }
+    }
+  });
+
+  check("the column stands still as a program calls itself, with the running call's first line and the current step in sight", { open: { source: FACT } }, async ({ page, where }) => {
     const isInSight = () =>
       page.evaluate(() => {
         const head = [...document.querySelectorAll("[data-call]")].at(-1).querySelector("p").getBoundingClientRect();
         const part = document.querySelector('[role=group][aria-label="stack or steps"]').parentElement.getBoundingClientRect();
         return head.top >= part.bottom - 1 && head.bottom <= innerHeight;
       });
-    for (const [width, height] of [[1440, 900], [1366, 657], [1024, 768]]) {
+    for (const [width, height] of SIZES) {
       await page.setViewportSize({ width, height });
       await where.press(page, "assemble");
-      await where.press(page, "step");
-      const first = await places();
-      for (let n = 2; n <= 45; n++) {
+      const first = await places(page);
+      for (let n = 1; n <= 45; n++) {
         await where.press(page, "step");
-        await is(places, first, `where the next line, the registers and the stack are at step ${n}, ${width}x${height}`);
+        await is(() => places(page), first, `where the next line, the registers and the stack are at step ${n}, ${width}x${height}`);
         await holds(isInSight, `the running call's first line is in sight at step ${n}, ${width}x${height}`);
       }
     }
@@ -354,8 +370,12 @@ export default (check) => {
     await grip.focus();
     await page.keyboard.press("ArrowUp");
     await until(at, (y) => y < opened - 10, "the split after an arrow key", "higher");
-    await until(room, (hidden) => hidden > 0, "what the registers have out of sight now", "some of them");
+    const moved = await at();
+    await where.press(page, "step");
+    await pressed(page, "which registers", "All 31").click();
+    await is(at, moved, "the split that was moved, after a step and with all 31");
     await grip.dblclick();
+    await pressed(page, "which registers", "In use").click();
     await is(at, opened, "the split after a double click");
   });
 };
