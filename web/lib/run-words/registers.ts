@@ -29,8 +29,12 @@ export interface RegisterRow {
   /** What it was before the step. */
   was: string;
   hasChanged: boolean;
+  /** A call was allowed to destroy it, and nothing has been written since. */
+  isLost: boolean;
+  wasLost: boolean;
   /** All its bits, for the hex. */
   bits: bigint;
+  wasBits: bigint;
 }
 
 export interface RegisterGroup {
@@ -75,7 +79,10 @@ export function registerGroups(run: RunTrace, i: number, file: File = "x"): Regi
       value: valueOf(run, register, i + 1),
       was: valueOf(run, register, Math.max(i, 0)),
       hasChanged: i >= 0 && run.wrote(number, i) && run.held(number, i) !== run.held(number, i + 1),
+      isLost: isLost(run, number, i + 1),
+      wasLost: isLost(run, number, Math.max(i, 0)),
       bits: run.held(number, i + 1),
+      wasBits: run.held(number, Math.max(i, 0)),
     };
   };
   // A recording that starts later than the run has not seen the first writes.
@@ -98,10 +105,12 @@ export function registerGroups(run: RunTrace, i: number, file: File = "x"): Regi
   return groups.filter((group) => group.rows.length > 0);
 }
 
+const isLost = (run: RunTrace, number: number, i: number) => run.isLost(number, i) && !run.isCopied(number, i);
+
 /** A value as the list shows it: an address by its name alone, lr by the line it goes back to. */
 function valueOf(run: RunTrace, register: Register, i: number): string {
   const { number, bits } = register;
-  if (run.isLost(number!, i) && !run.isCopied(number!, i)) return "lost in the call";
+  if (isLost(run, number!, i)) return "lost in the call";
   if (number === LR) {
     const at = Number(run.held(LR, i));
     const isLibrary = run.text.program.regions.some(({ name, start, end }) => name === "host stubs" && at >= start && at < end);
