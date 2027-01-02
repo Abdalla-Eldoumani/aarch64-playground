@@ -281,9 +281,9 @@ export function Editor({
     },
     [],
   );
-  // Three of its digits are as wide as the numbers' column.
+  // One of its digits more than a number has ends where the number does, which is drawn smaller.
   const [digit, setDigit] = useState(FONT_SIZE * 0.62);
-  const digits = Math.max(3, String(value.split("\n").length).length);
+  const digits = Math.max(2, String(value.split("\n").length).length);
   const toast = useToast();
   // The vendored build has to be named to the loader BEFORE
   // @monaco-editor/react asks for it: an unnamed instance is exactly what sends
@@ -862,8 +862,8 @@ export function Editor({
         /* All of the hole's column sets a breakpoint. A number selects its line. */
         .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; cursor: pointer; pointer-events: auto; content: ""; }
         /* The arrows that fold, drawn, in the middle between the number and the code, and narrower from three digits on,
-           where 6 px are left. Monaco takes a press from 4 px inside them on. */
-        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 13px) !important; width: 13px !important; z-index: 1; margin: 0; color: var(--soft); }
+           where 6 px are left. Their box starts under the numbers, as Monaco takes no press on its first 4 px. */
+        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 16px) !important; width: 16px !important; z-index: 1; margin: 0; color: var(--soft); }
         /* Not with :has, which has the browser work out the whole page's styles at each change on it, 9 ms a time. */
         .listing .monaco-editor .margin-view-overlays .current-line-margin ~ [class*="codicon-folding"] { color: var(--hi-ink); }
         .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: calc(var(--beside) / 2 - 2.5px); width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: scaleX(clamp(.62, 1.76 - var(--digits) * .38, 1)) rotate(45deg); content: ""; }
