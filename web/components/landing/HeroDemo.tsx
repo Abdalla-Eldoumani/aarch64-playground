@@ -66,7 +66,7 @@ function PauseButton({ onRun }: { onRun: () => void }) {
 
   // With less motion the picture is simply there, and there is nothing to hold.
   return (
-    <button ref={button} type="button" onClick={onPress} aria-label={isGoing ? "pause" : "play"} className="btn min-w-[68px] motion-reduce:hidden">
+    <button ref={button} type="button" onClick={onPress} aria-label={isGoing ? "pause" : "play"} className="btn !min-w-[68px] motion-reduce:hidden">
       {isGoing ? "Pause" : "Play"}
     </button>
   );
