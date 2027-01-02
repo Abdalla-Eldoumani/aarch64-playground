@@ -31,8 +31,9 @@ export default async function LandingPage() {
       />
       <Hero picture={await runPicture(HERO_PROGRAM, { note: HERO_NOTE })} firstLesson={loadLessonIndex()[0]?.slug} />
       <WhereToGo />
-      {/* Two screens down: not laid out until it is nearly in sight, which a phone's first paint feels. */}
-      <div style={{ contentVisibility: "auto", containIntrinsicSize: "auto 1200px" }}>
+      {/* Two screens down, so not laid out until it is nearly in sight: a phone's first paint is
+          quicker for it. Guessed too tall, never too short, or End would stop short of the bottom. */}
+      <div style={{ contentVisibility: "auto", containIntrinsicSize: "auto 1400px" }}>
         <PickYourPaper />
         <FeatureCatalog />
       </div>
