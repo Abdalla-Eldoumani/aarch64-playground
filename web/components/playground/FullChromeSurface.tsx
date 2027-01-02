@@ -36,6 +36,8 @@ import { Sheet } from "@/components/playground/Sheet";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { Controls } from "@/components/playground/Controls";
 import { NextLine } from "@/components/playground/NextLine";
+import { useRegistersInUse } from "@/components/playground/RegistersInUse";
+import { usePointing } from "@/components/playground/use-pointing";
 import { FirstRunState } from "@/components/playground/FirstRunState";
 import { FullLayout } from "@/components/playground/FullLayout";
 import { PlaygroundHeaderBand } from "@/components/playground/PlaygroundHeaderBand";
@@ -741,6 +743,8 @@ export function FullChromeSurface({
       </ErrorBoundary>
     );
 
+  const inUse = useRegistersInUse(run, emu);
+  const pointing = usePointing(run);
   const nextLine = (
     <NextLine
       run={run}
@@ -752,7 +756,7 @@ export function FullChromeSurface({
   );
   const regsBlock = (
     <ErrorBoundary label="registers">
-      <div className="h-full flex flex-col overflow-y-auto" data-walkthrough="registers">
+      <div className="h-full flex flex-col overflow-y-auto" data-walkthrough="registers" {...pointing}>
         {!isDesk && nextLine}
         {/* A short pane (a phone on its side, a pane dragged to its floor, an
             iPad's tall touch strip) squeezed the list to nothing under the
@@ -761,6 +765,7 @@ export function FullChromeSurface({
             scrolls as one box, the box the follow moves. */}
         <div className={`flex-1 ${phone ? "min-h-[13rem]" : "min-h-[7.25rem] [@media(pointer:coarse)]:min-h-[13rem]"}`}>
           <RegisterPanel
+            {...inUse}
             registers={emu.registers}
             changedRegs={emu.changedRegs}
             fpRegisters={emu.fpRegisters}
