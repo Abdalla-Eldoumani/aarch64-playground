@@ -12,6 +12,8 @@ interface ChipsInput {
   registers: readonly string[];
   sp: string;
   pc: number;
+  /** The registers that hold an address, where the host knows: a number may look like one. */
+  addresses?: ReadonlySet<number>;
   point: SlotPointer["point"];
 }
 
@@ -23,11 +25,11 @@ interface ChipsInput {
  * call. Loaded with the frames chunk, so a page that cannot show the stack
  * never ships these words.
  */
-export function pointerChips({ frames, frameLayout, registers, sp, pc, point }: ChipsInput): ReactNode[] {
+export function pointerChips({ frames, frameLayout, registers, sp, pc, addresses, point }: ChipsInput): ReactNode[] {
   const stack = frameBoxes(frames, frameLayout, registers, sp, pc);
   if (!stack) return [];
   return registers.map((hex, reg) => {
-    const target = reg === 29 ? null : slotAt(stack, parseInt(hex, 16));
+    const target = reg === 29 || addresses?.has(reg) === false ? null : slotAt(stack, parseInt(hex, 16));
     if (!target) return null;
     // Under a coarse pointer the button is 44px tall through padding its
     // negative margin gives back, so the row keeps its height; centred, so a
@@ -46,7 +48,7 @@ export function pointerChips({ frames, frameLayout, registers, sp, pc, point }: 
         onClick={() => point(reg, true)}
         className="group relative min-w-0 max-w-full focus-visible:-outline-offset-2 [@media(pointer:coarse)]:my-[calc((1.25em_-_44px)/2)] [@media(pointer:coarse)]:min-w-[44px] [@media(pointer:coarse)]:py-[calc((44px_-_1.25em)/2)]"
       >
-        <span className="reg-slot relative block truncate px-[0.25ch] underline decoration-1 underline-offset-2 group-hover:decoration-2 [@media(pointer:coarse)]:z-[1]">
+        <span className="reg-slot relative block truncate px-[0.25ch] underline decoration-1 underline-offset-4 group-hover:decoration-2 [@media(pointer:coarse)]:z-[1]">
           {target.slot}
           <span className="[@container(max-width:12ch)]:hidden"> in {target.owner}</span>
         </span>
