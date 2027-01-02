@@ -131,7 +131,7 @@ export function stepWords(run: RunTrace, i: number): StepWords {
   const step = new Step(run, i);
   if (i === count - 1 && first + count === total) {
     if (end === "fault" || end === "wall") return { sentence: cut(reasonIn(message ?? "the program stopped"), LONGEST_SENTENCE), label: "" };
-    if (end === "input") return { sentence: `${step.callee() || "the program"} waits for input`, label: "" };
+    if (end === "input") return { sentence: `${step.callee() || "the program"} is waiting. Type its input below.`, label: "" };
   }
   const said = lost(step) ?? before(step) ?? (PATTERNS.get(step.op) ?? (conditionOf(step.op) < 0 ? undefined : branchIf))?.(step);
   // A sum of three long numbers says less than its answer; a list is worth its first ones.
