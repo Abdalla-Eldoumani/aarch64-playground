@@ -14,7 +14,7 @@ export { ranAt, stepAt } from "@/lib/emulator/recording";
 export { paintDrawing, paintTimeline } from "@/lib/run-drawing/canvas";
 export { drawnRun } from "@/lib/run-drawing/drawn-run";
 export { doneAt, marksOf, newest, penAt, placeOf, timelineOf, type DrawnRun } from "@/lib/run-drawing/positions";
-export { registerGroups } from "@/lib/run-words/registers";
+export { listRoom, registerGroups } from "@/lib/run-words/registers";
 export { stepWords } from "@/lib/run-words/words";
 
 type Machine = Pick<EmulatorState, "resolveLabel" | "frameLayout" | "memoryRegions" | "lineLabel">;
