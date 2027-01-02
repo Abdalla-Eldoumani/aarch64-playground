@@ -111,7 +111,7 @@ export function RunReport({
       <p aria-live={isQuiet ? "off" : "polite"} className={compact || isFault ? "sr-only" : "said-words"} title={compact || isFault ? undefined : last?.sentence}>
         {!isFault && last?.sentence}
       </p>
-      {!compact && isIdle && !shown && <p className="text-body leading-[23px] text-ink">Press Step to run one line, or Run for all of them.</p>}
+      {!compact && isIdle && !shown && <p className="said-plain">Press Step to run one line, or Run for all of them.</p>}
       {/* There before its words arrive: a status that mounts with them in it
           often goes unsaid. */}
       <p role="status" className={stop ? "min-w-0 break-words text-label text-ink" : "sr-only"}>
