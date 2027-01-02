@@ -28,8 +28,8 @@ const host = (point: SlotPointer["point"]) =>
   };
 
 const chipsShown = () => screen.queryAllByRole("button", { name: / points to / });
-/** The row of register `name` ("X1"). */
-const row = (name: string) => screen.getByText(name, { selector: "span" }).parentElement!;
+/** The row of register `name` ("x1"). */
+const row = (name: string) => screen.getByText(name, { selector: "b" }).parentElement!;
 
 describe("pointer chips", () => {
   // locals.s at `bl scanf`: x1 = fp + 16 (a_s) and x2 = fp + 20 (b_s); x29
@@ -40,20 +40,20 @@ describe("pointer chips", () => {
     m.runTo("bl      scanf");
     const { rerender } = render(<RegisterPanel {...m.props()} />, { wrapper: host(vi.fn()) });
     const x1 = await screen.findByRole("button", { name: "x1 points to a_s in main's frame. Show it in the stack." });
-    expect(x1.textContent).toBe("a_s · main");
-    expect(within(row("X1")).getByRole("button")).toBe(x1);
-    expect(within(row("X2")).getByRole("button").textContent).toBe("b_s · main");
+    expect(x1.textContent).toBe("a_s in main");
+    expect(within(row("x1")).getByRole("button")).toBe(x1);
+    expect(within(row("x2")).getByRole("button").textContent).toBe("b_s in main");
     expect(chipsShown()).toHaveLength(2);
-    expect(within(row("X29")).queryByRole("button")).toBeNull();
-    const valueBefore = row("X1").lastElementChild!.className;
+    expect(within(row("x29")).queryByRole("button")).toBeNull();
+    const valueBefore = row("x1").lastElementChild!.className;
 
     m.runTo("ldr     a_r, [fp, a_s]");
     rerender(<RegisterPanel {...m.props()} />);
     expect(chipsShown()).toHaveLength(0);
     // The alias comes back, and the value keeps the place and box it had
     // beside the chip (the browser gate measures the pixels).
-    expect(row("X1").textContent).toContain("arg1");
-    expect(row("X1").lastElementChild!.className).toBe(valueBefore);
+    expect(row("x1").textContent).toContain("arg1");
+    expect(row("x1").lastElementChild!.className).toBe(valueBefore);
     m.emu.free();
   });
 
@@ -65,16 +65,16 @@ describe("pointer chips", () => {
     const m = machine("lib/test/emulator/fixtures/fill-squares.s");
     m.runTo("mul     w9, w1, w1", 2);
     const { rerender } = render(<RegisterPanel {...m.props()} />, { wrapper: host(vi.fn()) });
-    expect((await screen.findByRole("button", { name: /^x0 / })).textContent).toBe("sq_s · fill");
-    expect(within(row("X9")).getByRole("button").textContent).toBe("arr_s[1] · main");
+    expect((await screen.findByRole("button", { name: /^x0 / })).textContent).toBe("sq_s in fill");
+    expect(within(row("x9")).getByRole("button").textContent).toBe("arr_s[1] in main");
 
     m.runTo("str     x9, [fp, dest_s]");
     rerender(<RegisterPanel {...m.props()} />);
-    expect(within(row("X9")).getByRole("button").textContent).toBe("arr_s[2] · main");
+    expect(within(row("x9")).getByRole("button").textContent).toBe("arr_s[2] in main");
 
     m.runTo("str     x9, [fp, dest_s]", 2);
     rerender(<RegisterPanel {...m.props()} />);
-    expect(within(row("X9")).queryByRole("button")).toBeNull();
+    expect(within(row("x9")).queryByRole("button")).toBeNull();
     m.emu.free();
   });
 
