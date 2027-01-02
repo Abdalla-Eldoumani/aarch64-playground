@@ -263,10 +263,10 @@ describe("ConsolePanel controls and state", () => {
     expect(screen.getByText(/Step with F10, run with F5/)).toBeTruthy();
     rerender(<ConsolePanel {...props} keyHints={false} />);
     expect(screen.queryByText(/F10|F5/)).toBeNull();
-    expect(screen.getByText(/Press step or run under the editor/)).toBeTruthy();
+    expect(screen.getByText(/Press step or run above the editor/)).toBeTruthy();
     // A frame with no step button (the landing demo) names only run.
     rerender(<ConsolePanel {...props} keyHints={false} stepButton={false} />);
-    expect(screen.getByText(/Press run under the editor/)).toBeTruthy();
+    expect(screen.getByText(/Press run above the editor/)).toBeTruthy();
     expect(screen.queryByText(/step or run/)).toBeNull();
   });
 
@@ -311,7 +311,7 @@ describe("ConsolePanel controls and state", () => {
       removeEventListener: () => {},
     }));
     setup({});
-    expect(screen.getByText(/Tap step or run under the editor/)).toBeTruthy();
+    expect(screen.getByText(/Tap step or run above the editor/)).toBeTruthy();
     expect(screen.queryByText(/Step with F10/)).toBeNull();
     vi.unstubAllGlobals();
   });
