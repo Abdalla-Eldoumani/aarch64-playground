@@ -13,12 +13,16 @@ const withCode = (text: string) =>
     .split(/(`[^`\n]*`)/)
     .map((part, k) => (k % 2 && !part.includes("'") ? <code key={k} className="font-listing">{part.slice(1, -1)}</code> : part));
 
+/** A fault's own words: its line, which stands over them, what happened, and what there is to say about it. */
+const FAULT = /^((?:\S+ )?line \d+: (?:stopped: )?)?([^]*?(?:[.:](?=\s)|(?= \()|(?=\n)|$))\s*([^]*)$/;
+
 /** The step the machine has just taken, in words. Null at the start, and while nobody knows it. */
-function lastStep({ lib, run, step }: PageRunView): { place: string; sentence: string } | null {
+function lastStep({ lib, run, step }: PageRunView): { place: string; sentence: string; isFault: boolean } | null {
   const i = run && step ? step - 1 - run.recording.first : -1;
   if (!lib || !run || i < 0 || i >= run.count) return null;
-  const place = run.text.program.lineLabel(run.recording.pcs[i]) ?? `line ${run.line(i)}`;
-  return { place: place.replace(/^line /, "Line "), sentence: lib.stepWords(run, i).sentence };
+  const { pcs, end, total } = run.recording;
+  const place = run.text.program.lineLabel(pcs[i]) ?? `line ${run.line(i)}`;
+  return { place: place.replace(/^line /, "Line "), sentence: lib.stepWords(run, i).sentence, isFault: step === total && (end === "fault" || end === "wall") };
 }
 
 export interface RunReportProps {
@@ -80,12 +84,16 @@ export function RunReport({
   // in view with its fix, outside the alert, which says only the pause.
   const saidCard = shown && card && !shown.includes(card.text) ? card.text : null;
   const stop = error || (compact && (blocked || isHalted)) ? null : stopReason;
+  // The line that stopped the program did not run, and its words are the alert's.
+  const isFault = !compact && shown !== null && last !== null && last.isFault;
+  const [, lead, what, more] = (isFault && FAULT.exec(shown)) || [];
+  const fix = explanation && withCode(explanation.fix);
 
   return (
     <div className={compact ? "contents" : "said"}>
       {!compact && (
         <p className="flex gap-2 text-label font-semibold text-soft">
-          {last ? <span>{last.place} just ran</span> : !stepCount && <span>{isIdle ? "Nothing has run yet" : isRunning ? "Running" : "\u00a0"}</span>}
+          {last ? <span>{last.place} {isFault ? "stopped the program" : "just ran"}</span> : !stepCount && <span>{isIdle ? "Nothing has run yet" : isRunning ? "Running" : "\u00a0"}</span>}
           {!!stepCount && (
             <span
               role="status"
@@ -100,8 +108,8 @@ export function RunReport({
         </p>
       )}
       {/* Said once the step is known, and not for a program that was built with the typing. */}
-      <p aria-live={isQuiet ? "off" : "polite"} className={compact ? "sr-only" : "said-words"}>
-        {last?.sentence}
+      <p aria-live={isQuiet ? "off" : "polite"} className={compact || isFault ? "sr-only" : "said-words"} title={compact || isFault ? undefined : last?.sentence}>
+        {!isFault && last?.sentence}
       </p>
       {!compact && isIdle && !shown && <p className="text-body leading-[23px] text-ink">Press Step to run one line, or Run for all of them.</p>}
       {/* There before its words arrive: a status that mounts with them in it
@@ -120,17 +128,32 @@ export function RunReport({
           key={error ?? `held:${shown}`}
           // In the machine's column it scrolls in itself, so that the registers
           // and the next instruction stay in sight.
-          className={`${error ? "" : "invisible"} ${compact ? "" : "min-[861px]:max-h-[134px] min-[861px]:overflow-y-auto min-[861px]:[@media(max-height:780px)]:max-h-[94px]"} min-w-0 rounded-[var(--radius-control)] border border-pencil bg-paper px-2.5 py-1.5`}
+          className={
+            isFault
+              ? `said-fault ${error ? "" : "invisible"}`
+              : `${error ? "" : "invisible"} ${compact ? "" : "min-[861px]:max-h-[134px] min-[861px]:overflow-y-auto min-[861px]:[@media(max-height:780px)]:max-h-[94px]"} min-w-0 rounded-[var(--radius-control)] border border-pencil bg-paper px-2.5 py-1.5`
+          }
         >
-          {/* Long messages wrap in full view and scroll only past a few lines. */}
-          <p className={`${compact ? "max-h-16" : "max-h-40 min-[861px]:max-h-none"} overflow-y-auto whitespace-pre-wrap break-words text-label text-pencil`}>
-            {error && saidCard ? <span role="alert">{withCode(shown)}</span> : withCode(shown)}
-            {saidCard && <>{"\n"}{withCode(saidCard)}</>}
-          </p>
-          {explanation && (
-            <p className="mt-0.5 hidden max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-label text-ink min-[861px]:max-h-none sm:block">
-              {withCode(explanation.fix)}
-            </p>
+          {isFault ? (
+            <>
+              <p className="said-words">
+                <span className="sr-only">{lead}</span>
+                {withCode(what)}
+              </p>
+              {(more || saidCard) && <p className="said-note">{withCode([more, saidCard].filter(Boolean).join("\n"))}</p>}
+              {fix && <p className="said-note">{fix}</p>}
+            </>
+          ) : (
+            <>
+              {/* Long messages wrap in full view and scroll only past a few lines. */}
+              <p className={`${compact ? "max-h-16" : "max-h-40 min-[861px]:max-h-none"} overflow-y-auto whitespace-pre-wrap break-words text-label text-pencil`}>
+                {error && saidCard ? <span role="alert">{withCode(shown)}</span> : withCode(shown)}
+                {saidCard && <>{"\n"}{withCode(saidCard)}</>}
+              </p>
+              {fix && (
+                <p className="mt-0.5 hidden max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-label text-ink min-[861px]:max-h-none sm:block">{fix}</p>
+              )}
+            </>
           )}
         </div>
       )}
