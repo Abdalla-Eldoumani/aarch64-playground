@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { RegisterLook } from "@/components/panels/RegisterPanel";
 import { ChipBox, RegisterName } from "@/components/panels/RegisterRow";
 import { Segmented } from "@/components/ui/Segmented";
@@ -45,7 +45,7 @@ function usePlace(run: PageRun, isRunning: boolean): { at: At | null; isLive: bo
  */
 export function useRegistersInUse(run: PageRun, machine: Machine) {
   const [showsAll, setShowsAll] = usePersistedFlag(ALL_KEY);
-  const { pc, isHalted, isRunning, programLoaded, lineLabel } = machine;
+  const { registers, fpRegisters, sp, pc, isHalted, isRunning, programLoaded, lineLabel } = machine;
   const { at, isLive } = usePlace(run, isRunning);
   // A run that goes on is at no step: it has the rows that its end will have.
   const isOnItsWay = isLive && isRunning;
@@ -71,8 +71,9 @@ export function useRegistersInUse(run: PageRun, machine: Machine) {
     return rows && new Set(rows.filter(({ isAddress, plain }) => (isLive ? plain.startsWith("x") : isAddress)).map(({ register }) => register));
   }, [groups, isLive]);
 
-  const rows = (look: RegisterLook): ReactNode => {
-    const { [look.view === "x" ? "x" : "d"]: shown } = groups!;
+  // The panel is drawn again only where one of these changes, and not for the memory that a step reads.
+  const rows = useCallback((look: RegisterLook): ReactNode => {
+    const shown = groups?.[look.view === "x" ? "x" : "d"] ?? [];
     if (shown.length === 0) return <p className="mt-2 text-button text-soft">The program has not used one of these yet.</p>;
     if (look.view === "v") return shown.flatMap((group) => group.rows.map(({ register }) => look.vectorRow(register - 32)));
     return shown.map(({ title, rows }) => (
@@ -80,7 +81,7 @@ export function useRegistersInUse(run: PageRun, machine: Machine) {
         <h3 className="regs-title">{title}</h3>
         <ul className="regs-used">
           {rows.map((row) => (
-            <UsedRow key={row.register} row={row} look={look} live={isLive ? liveBits(machine, row.register) : null} />
+            <UsedRow key={row.register} row={row} look={look} live={isLive ? liveBits({ registers, fpRegisters, sp }, row.register) : null} />
           ))}
           {title === "Frame" && place && (
             <li data-reg="pc" title={`pc: ${compactHex(pc.toString(16))}`} className="reg">
@@ -92,16 +93,9 @@ export function useRegistersInUse(run: PageRun, machine: Machine) {
         </ul>
       </Fragment>
     ));
-  };
-
-  return {
-    jobs,
-    addresses,
-    room: showsAll ? undefined : room,
-    rows: groups && !showsAll ? rows : undefined,
-    // The report over the registers says the step, and so what it wrote.
-    isTold: at !== null && !isLive,
-    choice: (view: RegView) => (
+  }, [groups, isLive, place, pc, registers, fpRegisters, sp]);
+  const choice = useCallback(
+    (view: RegView) => (
       <Segmented
         label="which registers"
         options={[
@@ -114,10 +108,21 @@ export function useRegistersInUse(run: PageRun, machine: Machine) {
         onChange={(which) => setShowsAll(which === "all")}
       />
     ),
+    [showsAll, setShowsAll],
+  );
+
+  return {
+    jobs,
+    addresses,
+    room: showsAll ? undefined : room,
+    rows: groups && !showsAll ? rows : undefined,
+    // The report over the registers says the step, and so what it wrote.
+    isTold: at !== null && !isLive,
+    choice,
   };
 }
 
-function liveBits({ registers, fpRegisters, sp }: Machine, register: number): string {
+function liveBits({ registers, fpRegisters, sp }: Pick<Machine, "registers" | "fpRegisters" | "sp">, register: number): string {
   return register === 31 ? sp : register < 31 ? registers[register] : fpRegisters[register - 32];
 }
 
@@ -158,7 +163,7 @@ function UsedRow({ row, look, live }: UsedRowProps) {
     >
       <RegisterName name={name ?? plain} notPutBack={look.leftovers.includes(register)} />
       <small>{name && plain}</small>
-      <span className={`reg-value ${isLost ? "reg-lost" : ""} ${chip ? "flex w-full gap-[10px]" : ""}`}>
+      <span className={`reg-value ${isLost ? "reg-lost" : ""} ${chip ? "flex w-full gap-1.5" : ""}`}>
         {chip && <ChipBox isLast>{chip}</ChipBox>}
         {hasChanged && !row.wasLost && !isLost && (
           <>
