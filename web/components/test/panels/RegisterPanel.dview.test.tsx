@@ -28,16 +28,16 @@ describe("RegisterPanel d-register view", () => {
   it("hides the x/d switch entirely when the wasm exposes no fp registers", () => {
     renderPanel([]);
     expect(screen.queryByRole("group", { name: "register view" })).toBeNull();
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
   });
 
   it("switches between the integer and fp files and persists the choice", () => {
     renderPanel();
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "d0–d31" }));
-    expect(screen.getByText("D0")).toBeTruthy();
-    expect(screen.getByText("D31")).toBeTruthy();
-    expect(screen.queryByText("X0")).toBeNull();
+    expect(screen.getByText("d0")).toBeTruthy();
+    expect(screen.getByText("d31")).toBeTruthy();
+    expect(screen.queryByText("x0")).toBeNull();
     expect(window.localStorage.getItem("aarch64-playground:regfile-view")).toBe("d");
   });
 
@@ -52,7 +52,7 @@ describe("RegisterPanel d-register view", () => {
     // Every register in this fixture holds zero, SP and PC excepted (both
     // addresses, both still hex): signed and unsigned agree, so each row is
     // one line with no unsigned reading under it.
-    expect(screen.getAllByText("0")).toHaveLength(31);
+    expect(screen.getAllByText("0", { selector: ".reg-value" })).toHaveLength(31);
     expect(screen.queryByText(/^\d+u$/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "d0–d31" }));
@@ -65,7 +65,7 @@ describe("RegisterPanel d-register view", () => {
   it("opens the d view when an older version saved the choice as \"1\"", () => {
     window.localStorage.setItem("aarch64-playground:regfile-view", "1");
     renderPanel();
-    expect(screen.getByText("D0")).toBeTruthy();
+    expect(screen.getByText("d0")).toBeTruthy();
   });
 });
 
@@ -86,7 +86,7 @@ describe("RegisterPanel auto-follow", () => {
 
   it("follows a floating-point write into the d-file", () => {
     const { rerender } = renderLive(new Set(), new Set());
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
     rerender(
       <RegisterPanel
         registers={GPRS}
@@ -98,13 +98,13 @@ describe("RegisterPanel auto-follow", () => {
         nzcv={0}
       />,
     );
-    expect(screen.getByText("D0")).toBeTruthy();
-    expect(screen.queryByText("X0")).toBeNull();
+    expect(screen.getByText("d0")).toBeTruthy();
+    expect(screen.queryByText("x0")).toBeNull();
   });
 
   it("follows an integer write back into the x-file", () => {
     const { rerender } = renderLive(new Set(), new Set([0]));
-    expect(screen.getByText("D0")).toBeTruthy();
+    expect(screen.getByText("d0")).toBeTruthy();
     rerender(
       <RegisterPanel
         registers={GPRS}
@@ -116,8 +116,8 @@ describe("RegisterPanel auto-follow", () => {
         nzcv={0}
       />,
     );
-    expect(screen.getByText("X19")).toBeTruthy();
-    expect(screen.queryByText("D0")).toBeNull();
+    expect(screen.getByText("x19")).toBeTruthy();
+    expect(screen.queryByText("d0")).toBeNull();
   });
 
   it("reads a register written as dN as a double, and one written as sN as a float", () => {
@@ -165,6 +165,6 @@ describe("RegisterPanel auto-follow", () => {
         nzcv={0}
       />,
     );
-    expect(screen.getByText("X0")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
   });
 });
