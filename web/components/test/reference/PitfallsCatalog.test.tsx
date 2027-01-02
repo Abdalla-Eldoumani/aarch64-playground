@@ -249,7 +249,7 @@ describe("PitfallsCatalog", { timeout: 15_000 }, () => {
     const embed = await screen.findByTestId("embed");
     await waitFor(() => expect(runs.sources).toEqual([pitfall.broken.source]));
     expect(frameScrolls).toEqual([
-      { node: embed.closest(".embed-frame"), options: { block: "nearest", behavior: "instant" } },
+      { node: embed.parentElement, options: { block: "nearest", behavior: "instant" } },
     ]);
 
     // A keystroke in the filter re-renders the catalog; the demo does not run again.
