@@ -4,8 +4,12 @@ import type { ComponentProps } from "react";
 import { Controls as Row } from "@/components/playground/Controls";
 import { RunReport, type RunReportProps } from "@/components/playground/RunReport";
 import { StepGoals } from "@/components/playground/StepGoals";
+import { PageRun } from "@/lib/playground/page-run";
 
 type Told = Pick<RunReportProps, "stepCount" | "error" | "errorCard" | "stopReason" | "assembleSaid">;
+
+/** A page's run with no program in it yet. */
+const run = new PageRun(() => new Promise(() => {}));
 
 /** The row with the run's report under it, as everywhere but on a desk. */
 function Controls({
@@ -19,7 +23,7 @@ function Controls({
   return (
     <Row {...row}>
       <RunReport
-        {...{ stepCount, error, errorCard, stopReason, assembleSaid }}
+        {...{ run, stepCount, error, errorCard, stopReason, assembleSaid }}
         isRunning={row.isRunning}
         isHalted={row.isHalted}
         blocked={row.blocked}
