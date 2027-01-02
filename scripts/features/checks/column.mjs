@@ -137,7 +137,10 @@ export default (check) => {
     await where.history(page, 7);
     const values = await where.view(page, "registers in use");
     const room = () => values.evaluate((list) => list.scrollHeight - list.clientHeight);
-    await is(room, 0, "what the registers have out of sight");
+    for (const tall of [1000, 931, 868, 813, 900]) {
+      await page.setViewportSize({ width: 1440, height: tall });
+      await is(room, 0, `what the registers have out of sight in a window ${tall} px high`);
+    }
     const grip = page.getByRole("separator", named("resize registers and stack"));
     const at = async () => Math.round((await grip.boundingBox()).y);
     const opened = await at();
