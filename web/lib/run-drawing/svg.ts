@@ -83,7 +83,7 @@ font-size:clamp(0px,min(var(--x) + 7px,min(var(--gap,9999)*var(--step) - 9px,var
  *  on it where the drawing has room for them (--wide). */
 export const NOTE_STYLE = `
 .run-drawing.noted{position:absolute;inset:0 0 auto;height:100%}
-.noted>div{--step:${STEP_WIDTH};--left:${FIRST_STEP};position:absolute;left:calc(var(--left) + var(--i)*var(--step) - 3px);width:calc(var(--steps)*var(--step) + 6px);height:7px;border:1.5px solid var(--pen);border-bottom:0;border-radius:7px 7px 0 0}
+.noted>div{--step:${STEP_WIDTH};--left:${FIRST_STEP};position:absolute;left:calc(var(--left) + var(--i)*var(--step) - 3px);width:calc(var(--steps)*var(--step) + 6px);height:7px;border:2px solid color-mix(in srgb,var(--pen) 80%,transparent);border-bottom:0;border-radius:7px 7px 0 0}
 .noted span{position:absolute;bottom:10px;left:50%;color:var(--pen);font:clamp(0px,(100cqw - var(--wide))*1e6,16px)/20px var(--font-pen),ui-monospace,Consolas,monospace;white-space:nowrap;transform:translateX(-50%)}
 `;
 
