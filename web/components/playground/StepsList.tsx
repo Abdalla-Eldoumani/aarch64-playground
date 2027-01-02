@@ -63,9 +63,18 @@ export function StepsList({ run, onGoTo }: { run: PageRun; onGoTo: (step: number
     const scroller = boxRef.current;
     if (!scroller) return;
     look();
-    const observer = new ResizeObserver(look);
+    // In a task of its own, as in MemoryPanel: inside the observer's call React
+    // does all the work it has waiting, and WebKit reports a loop.
+    let looking: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(looking);
+      looking = setTimeout(look);
+    });
     observer.observe(scroller);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      clearTimeout(looking);
+    };
   }, [look]);
 
   // The step that the program stands at is brought into sight when it changes.
