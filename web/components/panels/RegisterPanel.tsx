@@ -10,6 +10,7 @@ import {
   useReducer,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { useZoom } from "@/lib/hooks/use-zoom";
@@ -29,6 +30,7 @@ import { safeGetItem, safeSetItem } from "@/lib/playground/safe-storage";
 import { usePersistedFlag } from "@/lib/hooks/use-stored-setting";
 import { Segmented } from "@/components/ui/Segmented";
 import { ZoomControl } from "@/components/ui/ZoomControl";
+import type { ListRoom } from "@/lib/run-words/registers";
 import { RegisterRow } from "@/components/panels/RegisterRow";
 import { DRegisterRow } from "@/components/panels/DRegisterRow";
 import { VRegisterRow } from "@/components/panels/VRegisterRow";
@@ -56,6 +58,8 @@ export interface RegisterLook {
   chips: readonly ReactNode[] | null;
   /** The x registers that a returning call left changed. */
   leftovers: readonly number[];
+  /** A d register's decimal, as the whole file reads it. */
+  fpText: (index: number, bits: string) => string;
   /** The panel's row of a v register. */
   vectorRow: (index: number) => ReactNode;
 }
@@ -65,9 +69,15 @@ interface RegisterPanelProps {
    *  calling convention's word for it. */
   jobs?: Readonly<Record<string, string>>;
   /** The host's choice of which registers are listed. Values open in decimal beside it. */
-  choice?: ReactNode;
+  choice?: (view: RegView) => ReactNode;
   /** The host's own list, in place of the whole file. */
   rows?: (look: RegisterLook) => ReactNode;
+  /** How long that list gets, which its host knows from the start. */
+  room?: ListRoom;
+  /** The x registers that hold an address, where the host knows. */
+  addresses?: ReadonlySet<number>;
+  /** The host says each write in words, so the panel says none. */
+  isTold?: boolean;
   /** The file to open on, read at mount, from a host that knows what its
    *  program writes; left out, the student's last choice is used. */
   openOn?: RegView;
@@ -103,7 +113,8 @@ interface RegisterPanelProps {
   /** The program was built with the typing: its last write is shown, and not
    *  followed or said until the student acts on it. */
   isQuiet?: boolean;
-  /** Told how high the panel would be with all its rows in sight. */
+  /** Told how high the panel would be with all its rows in sight, by `room`
+   *  where there is one: for a new program, and as the reader changes the list. */
   onHeight?: (height: number) => void;
 }
 
@@ -199,6 +210,9 @@ export function RegisterPanel({
   jobs,
   choice,
   rows,
+  room,
+  addresses,
+  isTold = false,
   openOn,
   registers,
   changedRegs,
@@ -243,6 +257,8 @@ export function RegisterPanel({
   const [arrangementId, setArrangementId] = usePersistedArrangement();
   const arrangement = ARRANGEMENTS[arrangementId];
 
+  // The machine's own count of its steps, the first of the call stack's numbers.
+  const step = frames?.[0] ?? 0;
   // The previous snapshot, kept by adjusting state during render. The wasm
   // does not say which lanes a write touched, so the vector diff does, and
   // shows whether bits above 63 moved. `currentLine` is where pc points after
@@ -253,6 +269,8 @@ export function RegisterPanel({
     prev: vectorRegisters,
     line: currentLine,
     prevLine: currentLine,
+    step,
+    isNext: true,
   });
   if (snapPair.cur !== vectorRegisters) {
     // Every load and reset starts the machine with a zeroed vector file and
@@ -268,6 +286,8 @@ export function RegisterPanel({
       prev: newMachine ? vectorRegisters : snapPair.cur,
       line: currentLine,
       prevLine: snapPair.line,
+      step,
+      isNext: step === snapPair.step + 1 || !frames,
     });
   }
   const fresh = snapPair.cur === vectorRegisters;
@@ -305,14 +325,6 @@ export function RegisterPanel({
     return SPELLED_DEST.exec(source.split("\n")[executedLine - 1] ?? "")?.[1] ?? null;
   }, [source, executedLine]);
   const vSpelledDest = spelledDest === "v" || spelledDest === "q";
-
-  // A v row is marked on either signal: the bits moved, or the machine
-  // reported the write and it happened to land on the same value.
-  const changedVecRows = useMemo(() => {
-    const out = new Set(changedVecRegs);
-    for (const i of changedFpRegs) out.add(i);
-    return out;
-  }, [changedVecRegs, changedFpRegs]);
 
   // Reads what this write touched; reduceView decides what to do about it.
   // Only a new write (a fresh change set) runs it, and the flags and view are
@@ -395,17 +407,7 @@ export function RegisterPanel({
   }, []);
 
   const bodyRef = useRef<HTMLDivElement>(null);
-  // Before the page is painted, so that what stands below never lags a row
-  // behind. Read off where the last row ends, which the room that the panel is
-  // given does not move: a height that did would be asked for again and again.
-  useLayoutEffect(() => {
-    const body = bodyRef.current;
-    const last = body?.lastElementChild as HTMLElement | null;
-    if (!onHeight || !body || !last) return;
-    const least = body.offsetTop + parseFloat(getComputedStyle(body).minHeight);
-    // With the space under the last row, and a pixel for what rounding took.
-    onHeight(Math.max(last.offsetTop + last.offsetHeight + 12, least) + 1);
-  });
+  const roomRef = useRef<HTMLDivElement>(null);
   const userScrolledAt = useRef(-Infinity);
   const followedId = useRef(0);
 
@@ -456,10 +458,45 @@ export function RegisterPanel({
   // would leave the text unchanged and unspoken, so each new write flips a
   // trailing no-break space.
   const speech =
-    running || !pending?.speech ? "" : `${pending.speech}${pending.id % 2 ? "\u00a0" : ""}`;
+    running || isTold || !pending?.speech ? "" : `${pending.speech}${pending.id % 2 ? "\u00a0" : ""}`;
 
   const panelRef = useRef<HTMLDivElement>(null);
   const zoom = useZoom("registers", panelRef);
+
+  // Never for a step, so that what stands below stands still while a student
+  // steps: a program's list has one length from its first step to its last.
+  const isWhole = !rows;
+  const measure = useEffectEvent(() => {
+    const body = bodyRef.current;
+    const last = body?.lastElementChild as HTMLElement | null;
+    if (!onHeight || !body || !last) return;
+    const { minHeight, paddingTop } = getComputedStyle(body);
+    // Where the last row ends: the height that the panel is given does not move it.
+    const end = roomRef.current ? body.offsetTop + parseFloat(paddingTop) + roomRef.current.offsetHeight : last.offsetTop + last.offsetHeight;
+    // With the space under the last row, and a pixel for what rounding took.
+    onHeight(Math.max(end + 12, body.offsetTop + parseFloat(minHeight)) + 1);
+  });
+  useLayoutEffect(() => measure(), [room, isWhole, zoom.scale]);
+  // The switches over the list go onto more lines in a narrower column.
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    let width = panel.clientWidth;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new ResizeObserver(() => {
+      if (panel.clientWidth === width) return;
+      width = panel.clientWidth;
+      // In a task of its own: inside the observer's call the panes that move are
+      // what WebKit reports as a loop.
+      clearTimeout(timer);
+      timer = setTimeout(() => measure());
+    });
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
 
   // After printf or scanf the caller-saved registers read 0xdeadbeef... and
   // N, Z and V come up set, which looks like a bug. The marker is the
@@ -483,9 +520,9 @@ export function RegisterPanel({
   const pointers = useMemo(
     () =>
       chips && point && frames && !running
-        ? chips.pointerChips({ frames, frameLayout, registers, sp, pc, point })
+        ? chips.pointerChips({ frames, frameLayout, registers, sp, pc, addresses, point })
         : null,
-    [chips, point, frames, frameLayout, registers, sp, pc, running],
+    [chips, point, frames, frameLayout, registers, sp, pc, addresses, running],
   );
 
   const callLeftover = registers
@@ -510,10 +547,11 @@ export function RegisterPanel({
       key={i}
       index={i}
       bitsHex={vectorRegisters[i]}
-      prevBitsHex={prevVectors[i]}
+      // After a run or a jump the last snapshot is not what the step found.
+      prevBitsHex={snapPair.isNext ? prevVectors[i] : undefined}
       arrangement={arrangement}
       decMode={vDec}
-      changed={changedVecRows.has(i)}
+      changed={changedFpRegs.has(i) || (snapPair.isNext && changedVecRegs.has(i))}
     />
   );
   const integerRow = (hex: string, i: number) => {
@@ -524,8 +562,8 @@ export function RegisterPanel({
         reg={i}
         name={`x${i}`}
         value={dec ? dec.signed : hex}
-        secondary={dec?.unsigned ? `${dec.unsigned}u` : undefined}
         hex={hex}
+        unsigned={dec?.unsigned}
         alias={jobs?.[`x${i}`] ?? ABI_ALIAS[i]}
         changed={changedRegs.has(i)}
         notPutBack={leftovers.includes(i)}
@@ -554,7 +592,7 @@ export function RegisterPanel({
           />
         </div>
         <div className="mb-1.5 mt-0.5 flex flex-wrap items-center gap-1.5">
-          {choice}
+          {choice?.(view)}
           {hasFp ? (
             <Segmented
               label="register view"
@@ -621,13 +659,6 @@ export function RegisterPanel({
             follow changes
           </label>
         </div>
-        {/* The host's own list says it of each register, but for the vectors. */}
-        {callLeftover && (!rows || view === "v") ? (
-          <p className="mb-1 text-value text-soft">
-            <span className="font-listing">0x{CLOBBER_HEX}</span> is what a library call left: a
-            call may change x0 to x18 and the flags.
-          </p>
-        ) : null}
       </div>
 
       <p id="regfile-view-help" className="sr-only">
@@ -667,7 +698,10 @@ export function RegisterPanel({
         }}
       >
         {rows ? (
-          rows({ view, isDec, chips: pointers, leftovers, vectorRow })
+          <>
+            {rows({ view, isDec, chips: pointers, leftovers, fpText: (i, bits) => fpRegisterText(bits, doubles.has(i)), vectorRow })}
+            {room && <div ref={roomRef} aria-hidden="true" className="regs-room" style={{ "--rows": room.rows, "--titles": room.titles } as CSSProperties} />}
+          </>
         ) : (
           // A column appears only when a whole row fits it, measured in the
           // row's own characters so zoom widens it too.
@@ -697,6 +731,14 @@ export function RegisterPanel({
           </div>
         )}
       </div>
+      {/* The host's own list says it of each register, but for the vectors.
+          Under the list, so that its rows stay where they are as it comes. */}
+      {callLeftover && (!rows || view === "v") ? (
+        <p className="shrink-0 px-3.5 py-1 text-value text-soft min-[1181px]:px-[18px]">
+          <span className="font-listing">0x{CLOBBER_HEX}</span> is what a library call left: a
+          call may change x0 to x18 and the flags.
+        </p>
+      ) : null}
     </div>
   );
 }
