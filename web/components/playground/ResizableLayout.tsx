@@ -139,7 +139,8 @@ const GAP_CLASS =
   "hover:bg-edge data-[separator=active]:bg-ink focus-visible:-outline-offset-2";
 const TEAR_CLASS =
   "relative z-10 h-0.5 cursor-row-resize border-t-2 border-dashed border-tear bg-paper transition-colors " +
-  "hover:border-ink data-[separator=active]:border-ink focus-visible:-outline-offset-2";
+  "hover:border-ink data-[separator=active]:border-ink data-[separator=active]:[&+div>div]:!max-h-none " +
+  "focus-visible:-outline-offset-2";
 
 // On a touch screen a grip takes a finger across 44px: a transparent ::before
 // reaches past each edge, and the group's resizeTargetMinimumSize widens the
@@ -219,6 +220,12 @@ export function PaneSplit({
   const [sizes, save, , ready] = useLayoutPersistence(scope, defaults);
   const groupRef = useGroupRef();
   const secondRef = usePanelRef();
+  const horizontal = orientation === "horizontal";
+  const isUnchosen = sizes.every((v, i) => v === defaults[i]);
+  const keepsPixels = typeof opens === "number" && (horizontal || !ready || isUnchosen);
+  // A window that changes its size lays the panes out by their old shares first. A pane that is
+  // higher for that moment pulls a box in it off its end, and a console stops following.
+  const most = keepsPixels && !horizontal ? { maxHeight: Math.max(opens, minSizes[1]) } : undefined;
   // The opening split, frozen at mount. A Panel re-registers with the group
   // whenever its `defaultSize` prop changes, and re-registering mid-drag
   // restarts the drag from the pointer's current position: fed the live
@@ -241,7 +248,6 @@ export function PaneSplit({
     if (!ready) return;
     const handle = groupRef.current;
     if (!handle) return;
-    const isUnchosen = sizes.every((v, i) => v === defaults[i]);
     if (isUnchosen && opens !== undefined) {
       secondRef.current?.resize(opens);
       return;
@@ -258,9 +264,8 @@ export function PaneSplit({
       (id, i) => Math.abs((current[id] ?? 0) - (target[i] ?? 0)) > 0.01,
     );
     if (drifted) handle.setLayout(toLayout(target, ids));
-  }, [defaults, floor, groupRef, ids, opens, ready, secondRef, sizes]);
+  }, [floor, groupRef, ids, isUnchosen, opens, ready, secondRef, sizes]);
 
-  const horizontal = orientation === "horizontal";
   const overflow = isSheets ? "visible" : undefined;
   const share = (at: 0 | 1) => `${opening.sizes[at] ?? defaults[at]}%`;
 
@@ -296,8 +301,8 @@ export function PaneSplit({
         panelRef={secondRef}
         minSize={minSizes[1]}
         defaultSize={opening.opens ?? share(1)}
-        groupResizeBehavior={typeof opens === "number" ? "preserve-pixel-size" : undefined}
-        style={{ overflow }}
+        groupResizeBehavior={keepsPixels ? "preserve-pixel-size" : undefined}
+        style={{ overflow, ...most }}
       >
         {second}
       </Panel>
