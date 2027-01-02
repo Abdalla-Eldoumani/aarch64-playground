@@ -246,7 +246,7 @@ export function ConsolePanel({
   return (
     <div className={`h-full min-h-0 bg-paper text-ink [container-type:inline-size] ${desk ? "flex flex-col" : "embed-console"}`}>
       {!desk && (
-        <div className={`flex items-center justify-between gap-2 pt-1.5 [grid-area:head] ${pad}`}>
+        <div className={`flex items-center justify-between gap-2 [grid-area:head] ${pad}`}>
           <div className="flex min-w-0 flex-wrap items-center gap-x-2">
             <span className="embed-label text-body font-semibold leading-5">Console</span>
             {state}
@@ -255,7 +255,7 @@ export function ConsolePanel({
           {actions}
         </div>
       )}
-      <div className={`flex min-h-0 flex-1 gap-7 pt-2 ${pad} ${desk ? "" : "[contain:size] [grid-area:out]"}`}>
+      <div className={`flex min-h-0 flex-1 gap-7 ${pad} ${desk ? "pt-2" : "[contain:size] [grid-area:out]"}`}>
         <div
           ref={scrollRef}
           onScroll={handleScroll}
@@ -304,7 +304,7 @@ export function ConsolePanel({
           {filesNote}
         </div>
       )}
-      <form onSubmit={handleSubmit} className={`flex flex-none items-center gap-1.5 pb-3 pt-2 [grid-area:form] ${pad}`}>
+      <form onSubmit={handleSubmit} className={`flex flex-none items-center gap-1.5 [grid-area:form] ${desk ? "pb-3 pt-2" : ""} ${pad}`}>
         <label htmlFor={inputId} className={desk ? "flex-none text-code text-soft [@container(width<600px)]:sr-only" : "sr-only"}>
           Standard input
         </label>
