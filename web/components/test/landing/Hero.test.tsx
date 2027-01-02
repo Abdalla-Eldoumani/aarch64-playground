@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 
 // Stub the shared embeddable: record the props the hero feeds it and render a
 // light marker, so the test never instantiates Monaco / WASM. The hero
@@ -8,9 +9,14 @@ const embed = vi.hoisted(() => ({
   props: null as Record<string, unknown> | null,
 }));
 vi.mock("@/components/playground/EmbeddablePlayground", () => ({
-  EmbeddablePlayground: (props: Record<string, unknown>) => {
+  EmbeddablePlayground: (props: Record<string, unknown> & { lead: ReactNode; tail: ReactNode }) => {
     embed.props = props;
-    return <div data-testid="embed" />;
+    return (
+      <div data-testid="embed">
+        {props.lead}
+        {props.tail}
+      </div>
+    );
   },
 }));
 
@@ -58,6 +64,12 @@ describe("Hero", () => {
     expect(embed.props!.startSource).toBe(HERO_PROGRAM);
     expect(typeof embed.props!.startSource).toBe("string");
     expect((embed.props!.startSource as string).length).toBeGreaterThan(0);
+  });
+
+  it("has two ways in, the playground and the first lesson", () => {
+    render(<Hero firstLesson="first-program" />);
+    expect(screen.getByRole("link", { name: "Open the playground" }).getAttribute("href")).toBe("/playground");
+    expect(screen.getByRole("link", { name: "Start with lesson 1" }).getAttribute("href")).toBe("/learn/first-program");
   });
 
   it("renders a heading", () => {
