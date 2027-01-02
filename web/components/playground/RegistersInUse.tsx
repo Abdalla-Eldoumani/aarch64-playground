@@ -144,7 +144,8 @@ function UsedRow({ row, look, live }: UsedRowProps) {
               <span className="sr-only">was </span>
               {look.isDec ? row.was : hex(row.wasBits)}
             </del>
-            <span className="sr-only">, now </span>
+            {/* The space stands outside the hidden word: WebKit drops one at its end. */}
+            <span className="sr-only">, now</span>{" "}
           </>
         )}
         <span data-value="">{chip ?? value}</span>
