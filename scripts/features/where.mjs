@@ -578,9 +578,17 @@ export async function pressArrow(page, line) {
   // They come a moment after the text.
   await foldArrows(page).first().waitFor({ state: "attached" });
   const { top } = (await rowsInSight(page)).find((row) => row.line === line);
-  const boxes = await foldArrows(page).evaluateAll((all) => all.map((arrow) => arrow.getBoundingClientRect().toJSON()));
-  const { x, width } = boxes.find((box) => Math.abs(box.top - top) < 2);
-  await page.mouse.click(x + width - 4, top + 10);
+  const middles = await foldArrows(page).evaluateAll((all) => all.map((arrow) => {
+    const { top, right } = arrow.getBoundingClientRect();
+    const drawn = getComputedStyle(arrow, "::before");
+    return { top, x: right - parseFloat(drawn.right) - parseFloat(drawn.width) / 2 };
+  }));
+  await page.mouse.click(middles.find((arrow) => Math.abs(arrow.top - top) < 2).x, top + 10);
+}
+/** Presses just left of where a line's code begins. */
+export async function pressBeforeCode(page, line) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  await page.mouse.click((await codeColumn(page)).from - 6, top + 10);
 }
 /** The middle of a line's number. */
 async function numberOf(page, line) {
