@@ -2,10 +2,11 @@
 
 import { Suspense, useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
-import { ROW } from "@/components/playground/PlainListing";
+import { ROW, widest } from "@/components/playground/PlainListing";
 import { Grip, RunDrawing, type Picture } from "@/components/playground/RunDrawing";
 import { StaticCodeView } from "@/components/playground/StaticCodeView";
 import { StepSlider } from "@/components/playground/StepSlider";
+import { tokenizeLine } from "@/lib/asm/highlight-arm64";
 import type { RunPicture } from "@/lib/content/run-pictures";
 import type { AssemblyError } from "@/lib/emulator/emulator-state";
 import { COUNT } from "@/lib/emulator/format-steps";
@@ -178,6 +179,9 @@ function goalRow(view: PageRunView, drawn: DrawnRun | null, currentLine: number 
 }
 
 const lineAt = (text: string, row: number) => text.split("\n")[row - 1];
+/** How many columns of a line its instruction takes: a value at the row's end can have the rest. */
+const instructionEnd = (line: string) =>
+  widest([tokenizeLine(line).tokens.map(({ text, kind }) => (kind === "comment" ? "" : text)).join("").trimEnd()]);
 const rowAt = (row: number) => `translateY(calc(${row - 1} * var(--row)))`;
 
 /** The newest value of each row, for a sheet with no room for the drawing. */
@@ -266,7 +270,7 @@ export function Sheet({
   const isElsewhere = at !== null && (came.at !== at || (followCurrentLine && came.rowOf !== rowOf));
   if (isElsewhere || came.of !== goalFor) setCame({ at, of: goalFor, rowOf, goal: goalNow() });
   const { goal } = came;
-  const [opensAt] = useState(picture ? count : (goal?.foot ?? null));
+  const [opensAt] = useState(picture ? count - Number(source.endsWith("\n")) : (goal?.foot ?? null));
 
   const [stored, store] = useStoredSetting(CODES_KEY, (raw) => raw);
   const [own, setOwn] = useState(false);
@@ -398,6 +402,10 @@ export function Sheet({
     [drawn, width, view, atRest],
   );
   // The letters of 14 px are 0.62 of that wide at most, with 16 px round them and 10 for the caret.
+  const ends = useMemo(() => {
+    const lines = source.split("\n");
+    return values.map(([row]) => instructionEnd(lines[row - 1] ?? ""));
+  }, [values, source]);
   const beneath = values.length > 0 ? 26 + Math.ceil(8.7 * Math.max(...values.map(([, label]) => label.length))) : 0;
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
@@ -437,13 +445,13 @@ export function Sheet({
       </div>
       {values.length > 0 && (
         <div ref={last} className="listing-rows listing-values" aria-hidden="true">
-          {values.map(([row, label]) => (
+          {values.map(([row, label], i) => (
             <span
               key={row}
               data-lit={row === lit || undefined}
               data-barred={Math.floor((row - 1) / 3) % 2 === 0 || undefined}
               data-caret={row === caret || undefined}
-              style={{ top: (row - 1) * ROW }}
+              style={{ top: (row - 1) * ROW, "--letters-of": label.length, "--ends": ends[i] } as CSSProperties}
             >
               {label}
             </span>
@@ -476,7 +484,7 @@ export function Sheet({
   );
   return (
     <div className="listing">
-      <div className="listing-in" data-codes={showsCodes || undefined} data-bare={(view.run !== null && !isDrawn) || undefined} style={{ "--digits": digits, "--beneath": `${beneath}px` } as CSSProperties}>
+      <div className="listing-in" data-codes={showsCodes || undefined} data-bare={(view.run !== null && !isDrawn) || undefined} data-moving={isMoving || undefined} style={{ "--digits": digits, "--beneath": `${beneath}px` } as CSSProperties}>
         <div className="listing-line">
           <div className="listing-files">{files}</div>
           <div className="listing-tools">
