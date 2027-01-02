@@ -28,12 +28,12 @@ export function Hero({ picture, firstLesson = "" }: { picture?: RunPicture; firs
           <Link href="/playground" className="btn btn-main btn-large">
             Open the playground
           </Link>
-          <Link href={`/learn/${firstLesson}`} className="btn btn-quiet btn-large px-4 font-semibold">
+          <Link href={`/learn/${firstLesson}`} className="btn btn-quiet rounded-[8px] px-4 py-3 text-fact font-semibold">
             Start with lesson 1
           </Link>
         </div>
       </div>
-      <div className="px-2 pb-4 pt-3 md:px-3.5">
+      <div className="p-2 md:px-3.5 md:pb-4 md:pt-3">
         <HeroDemo picture={picture} href={PLAYGROUND_HREF} />
       </div>
     </section>
