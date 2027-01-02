@@ -700,6 +700,11 @@ body {
     margin-top: 3px;
     white-space: nowrap;
   }
+  @media (min-width: 861px) and (max-width: 1180px) {
+    .next-word {
+      gap: 2px;
+    }
+  }
   .next-word > span {
     border-top: 2px solid color-mix(in srgb, var(--hi-ink) 26%, transparent);
   }
