@@ -26,13 +26,14 @@ function Rows({ rows }: { rows: CallRow[] }) {
   ));
 }
 
-/** How high the list gets in the stack's part, a size container: all of it
- *  alone, two fifths over the frames, and over the words that stand there once
- *  no frame is left, all but those. */
+/** How high the list gets in the stack's part, a size container, in whole rows:
+ *  all of it alone, two fifths over the frames, and over the words that stand
+ *  there once no frame is left, all but those. In a lower part it flows. */
 const HEIGHTS = {
-  alone: "max-h-[100cqh] overflow-y-auto",
-  frames: "[@container(height>=110px)]:max-h-[round(down,40cqh,24px)] [@container(height>=110px)]:overflow-y-auto",
-  words: "[@container(height>=110px)]:max-h-[max(40cqh,100cqh-76px)] [@container(height>=110px)]:overflow-y-auto",
+  alone: "[@container(height>=110px)]:max-h-[round(down,100cqh-22px,24px)] [@container(height>=110px)]:overflow-y-auto",
+  noted: "[@container(height>=110px)]:max-h-[round(down,100cqh-46px,24px)] [@container(height>=110px)]:overflow-y-auto",
+  frames: "[@container(height>=220px)]:max-h-[round(down,40cqh,24px)] [@container(height>=220px)]:overflow-y-auto",
+  words: "[@container(height>=220px)]:max-h-[round(down,100cqh-76px,24px)] [@container(height>=220px)]:overflow-y-auto",
 };
 
 /** The calls made so far, main first, each call's own calls nested under
@@ -41,16 +42,14 @@ const HEIGHTS = {
  *  oldest returned ones leave the top at once. */
 export function CallTree({ calls, over }: { calls: DrawnCalls; over: "frames" | "words" | null }) {
   return (
-    <div className="mb-2">
-      {/* Its own scroll box: 200 calls pushed the frames 4,000px down. Only from a 110px part, where that box is a 44px target: a
-          phone held sideways has 48px, and there the list flows with the
-          frames. FramesView keeps the current call in sight in it, by offsets
-          counted from this `relative` box, and makes it a tab stop while it
-          scrolls. */}
+    <div className={over ? "mb-2" : ""}>
+      {/* Its own scroll box: 200 calls pushed the frames 4,000px down. FramesView
+          keeps the current call in sight in it, by offsets counted from this
+          `relative` box, and makes it a tab stop while it scrolls. */}
       <ol
         aria-label="calls so far"
         data-calls=""
-        className={`inner-scroll relative overscroll-contain focus-visible:-outline-offset-2 ${HEIGHTS[over ?? "alone"]}`}
+        className={`inner-scroll relative overscroll-contain focus-visible:-outline-offset-2 ${HEIGHTS[over ?? (calls.hidden ? "noted" : "alone")]}`}
       >
         <Rows rows={calls.rows} />
       </ol>
