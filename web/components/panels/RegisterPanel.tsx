@@ -474,7 +474,7 @@ export const RegisterPanel = memo(function RegisterPanel({
     if (!onHeight || !body || !last) return;
     const { minHeight, paddingTop } = getComputedStyle(body);
     // Where the last row ends: the height that the panel is given does not move it.
-    const end = roomRef.current ? body.offsetTop + parseFloat(paddingTop) + roomRef.current.offsetHeight : last.offsetTop + last.offsetHeight;
+    const end = body.offsetTop + (roomRef.current ? parseFloat(paddingTop) + roomRef.current.offsetHeight : last.offsetTop + last.offsetHeight);
     // With the space under the last row, and a pixel for what rounding took.
     onHeight(Math.max(end + 12, body.offsetTop + parseFloat(minHeight)) + 1);
   });
