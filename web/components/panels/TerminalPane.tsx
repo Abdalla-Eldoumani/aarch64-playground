@@ -14,6 +14,7 @@ import {
   type TerminalProgramIO,
 } from "@/lib/terminal/dispatch";
 import { TerminalInputState, splitPasteLines } from "@/lib/terminal/input-state";
+import { kept } from "@/lib/playground/use-terminal-drive";
 import { isThemeId } from "@/lib/theme/themes";
 import { xtermTheme } from "@/lib/theme/editor-themes";
 import { useStoredSetting } from "@/lib/hooks/use-stored-setting";
@@ -63,6 +64,15 @@ function clampCounts(term: Terminal): void {
   }
 }
 
+/** Keeps what was written to it since it was last emptied. */
+class KeptTerminal extends Terminal {
+  written = "";
+  override write(text: string, then?: () => void): void {
+    this.written = kept(this.written + text);
+    super.write(text, then);
+  }
+}
+
 export interface TerminalPaneProps {
   /** Build a fresh DispatchContext on demand (each command may snapshot state). */
   buildContext: () => DispatchContext;
@@ -109,7 +119,7 @@ const CONTROL =
 export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: TerminalPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const leaveHintId = useId();
-  const termRef = useRef<Terminal | null>(null);
+  const termRef = useRef<KeptTerminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const stateRef = useRef<TerminalInputState>(new TerminalInputState());
   // The running interactive program, when one owns the pane's input.
@@ -171,7 +181,18 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
       // exactly what a raw-mode takeover wants. Written, and not xterm's
       // reset(), which overtakes what is written but not drawn yet: the last
       // program's exit line and prompt then stood on the clean screen.
-      termRef.current?.write("\x1bc");
+      const t = termRef.current;
+      if (!t) return;
+      t.written = "";
+      t.write("\x1bc");
+    },
+    again: (questions: RegExp) => {
+      const t = termRef.current;
+      if (!t) return;
+      const text = t.written.replace(questions, "");
+      t.written = "";
+      // In one piece, or a frame can show the pane empty.
+      t.write(`\x1bc${text}`);
     },
     focus: () => termRef.current?.focus(),
     altScreen: () => termRef.current?.buffer.active.type === "alternate",
@@ -299,7 +320,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const term = new Terminal({
+    const term = new KeptTerminal({
       convertEol: true,
       // A reader who asks for reduced motion gets a steady caret, as the
       // editor's does.
@@ -357,7 +378,7 @@ export function TerminalPane({ buildContext, onUploadRequest, onRegisterIO }: Te
     fitRef.current = fit;
     onRegisterIORef.current?.(terminalIORef.current);
 
-    term.writeln("AArch64 Playground terminal. type 'help' for commands.");
+    term.write("AArch64 Playground terminal. type 'help' for commands.\r\n");
     term.write(PROMPT);
 
     // Keep the cursor's visible position in sync with the input state.
