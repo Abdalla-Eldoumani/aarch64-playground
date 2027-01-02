@@ -425,4 +425,49 @@ export default (check) => {
       await has(() => where.frameOutput(box), /\d/, `what it printed on ${path}`);
     }
   });
+  for (const [size, options] of [["768 px", { context: { viewport: { width: 768, height: 1024 } } }], ["a phone", { at: ["phone"] }]]) {
+    check(`at ${size}, where values stand at the rows' ends, a line that is typed does not move the code`, { ...options, open: { source: ADD2 } }, async ({ page, where }) => {
+      await has(() => where.atStep(page), `step 0 of ${TOTAL}`, "the timeline");
+      await where.history(page, TOTAL);
+      await until(() => where.latestValues(page), (values) => values.some(([, text]) => text.length > 9), "the values", "a long one among them");
+      await where.caretOn(page, lineOf(ADD2, "mov     w0, 5"));
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Home");
+      for (const letter of "        add     x10, x10, 1") {
+        await page.keyboard.type(letter);
+        await is(() => where.codeSlid(page), 0, `how far the code has slid after "${letter}"`);
+      }
+    });
+  }
+
+  check("on a phone the caret is in sight after text that is put in whole", { at: ["phone"], open: { source: LOOP } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await where.caretOn(page, 5);
+    await where.insert(page, " // a long part that is put in at once, as a paste is, to its end");
+    const end = page.locator('[data-line="5"] span').last();
+    const { width } = page.viewportSize();
+    await until(() => end.boundingBox(), (word) => word.x + word.width <= width, "the end of the line", `left of ${width}`);
+    await where.insert(page, `\n${notes(80)}// the last one`);
+    await holds(async () => (await where.rowsInSight(page)).some(({ line }) => line === 86), "the row the caret came to is in sight");
+  });
+
+  check("a selection that is pulled over the drawing goes on to the line's end", { open: { source: LOOP.replace("add     w19, w19, 1", `add     w19, w19, 1     // ${"more words ".repeat(12)}its end`) } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    const { from, to } = await where.codeColumn(page);
+    const { top } = (await where.rowsInSight(page)).find(({ line }) => line === 5);
+    await page.mouse.move(from + 70, top + 10);
+    await page.mouse.down();
+    await page.mouse.move(to + 120, top + 10, { steps: 6 });
+    const end = page.locator(".monaco-editor .view-line", { hasText: "its end" }).locator("span span").last();
+    await until(() => end.boundingBox(), ({ x, width }) => x + width <= to, "the end of the line", `left of ${to}`);
+    await page.mouse.up();
+    await page.keyboard.press("Delete");
+    await until(() => where.source(page), (text) => !text.includes("its end"), "the program, once the selection is deleted", "without the line's end");
+  });
+
+  check("no shadow lies under the files once the code is scrolled", { open: { source: `${notes(200)}${LOOP}` } }, async ({ page, where }) => {
+    await has(() => where.atStep(page), "step 0 of 18", "the timeline");
+    await holds(async () => (await where.rowsInSight(page))[0].line > 1, "the code is scrolled");
+    await is(() => where.shadows(page), 0, "the shadows over the code");
+  });
 };
