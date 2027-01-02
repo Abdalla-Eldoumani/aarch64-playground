@@ -10,6 +10,8 @@ export default (check) => {
     const box = await where.frame(page);
     await until(() => where.uncovered(page), (part) => part > 5 && part < 90, "how much is uncovered", "some of it");
     await where.framePress(box, "pause");
+    // The browser holds it with its next frame, which a slow machine is late with.
+    await page.waitForTimeout(200);
     const held = await where.uncovered(page);
     await page.waitForTimeout(700);
     await is(() => where.uncovered(page), held, "what is uncovered while it is held");
