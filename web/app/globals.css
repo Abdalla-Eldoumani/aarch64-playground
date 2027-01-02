@@ -630,14 +630,14 @@ body {
     .said-words:has(+ :not(.sr-only):not(:empty)) {
       -webkit-line-clamp: 2;
     }
-    /* A long fault leaves the registers and the stack theirs, and scrolls. What
-       is out of sight under its edge throws a shadow on it. */
+    /* A long fault leaves the registers and the stack theirs, and scrolls. Its
+       lines end in a fade while there are more, and above it where they end. */
     .said-fault {
       min-height: 0;
+      margin-bottom: -8px;
+      padding-bottom: 16px;
       overflow-y: auto;
-      background:
-        linear-gradient(transparent, var(--paper) 70%) local 0 100% / 100% 32px no-repeat,
-        linear-gradient(transparent, color-mix(in srgb, var(--ink) 30%, transparent)) scroll 0 100% / 100% 10px no-repeat;
+      mask: linear-gradient(black calc(100% - 16px), transparent);
     }
     .machine-panes {
       flex: 1 1 0;
@@ -1042,7 +1042,7 @@ body {
 
   .stack-bytes {
     width: 100%;
-    font: 400 calc(12.5px * var(--font-scale, 1)) / 1.68 var(--font-listing), ui-monospace, Consolas, monospace;
+    font: 400 calc(12px * var(--font-scale, 1)) / 1.75 var(--font-listing), ui-monospace, Consolas, monospace;
   }
   .stack-bytes td {
     padding: 0;
@@ -1050,9 +1050,6 @@ body {
   }
   .stack-bytes td:first-child {
     font-weight: 600;
-  }
-  .stack-bytes :is(td:first-child, td:last-child) {
-    letter-spacing: -0.03em;
   }
   /* What the numbers leave; a long name is whole in the tooltip. */
   .stack-bytes td:nth-child(2) {
@@ -1063,7 +1060,6 @@ body {
     overflow: hidden;
     color: var(--soft);
     font-family: var(--font-controls), system-ui, sans-serif;
-    font-size: 0.962em;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
