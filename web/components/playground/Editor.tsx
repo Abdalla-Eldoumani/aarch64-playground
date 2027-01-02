@@ -9,11 +9,12 @@ import { wordLint } from "@/lib/emulator/frame-check";
 import { marksNow, SEMICOLON, type FileMarks, type Mark } from "@/lib/emulator/semicolon-note";
 import { errorHoverMarkdown } from "@/lib/asm/error-explain";
 import { useToast } from "@/components/ui/Toast";
-import { ROW, useGoal } from "@/components/playground/PlainListing";
+import { HOLE, ROW, useGoal } from "@/components/playground/PlainListing";
 import { ScrollBar, showScrolled } from "@/components/playground/ScrollBar";
 import type { SheetFrame } from "@/components/playground/Sheet";
 import { TouchEditor } from "@/components/playground/TouchEditor";
 import { useTouchText } from "@/lib/hooks/use-touch-text";
+import { seenLine, type Folds } from "@/lib/playground/folded-rows";
 import { MAX_SOURCE_BYTES, checkUploadSize, validateSource } from "@/lib/playground/upload-guard";
 import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/components/playground/monaco-setup";
 
@@ -68,14 +69,40 @@ interface EditorProps {
   sheet?: SheetFrame;
 }
 
-/** Monaco's column for a breakpoint's hole, as wide as a row is high. */
-const HOLE = 20;
 const FONT_SIZE = 14;
 /** How much of its end a line fades over. */
 const FADE = 30;
 /** How wide the scrollbar is. */
 const BAR = 10;
 const EDGE: Pick<SheetFrame, "left" | "right"> = { left: 60, right: 0 };
+
+type MonacoInstance = Parameters<OnMount>[0];
+
+/** What of Monaco's folding is not in its own types. */
+interface Folding {
+  foldingDecorationProvider: { showFoldingControls: "mouseover" };
+  getFoldingModel(): Promise<{
+    getAllRegionsAtLine(line: number, filter: (region: FoldedPart) => boolean): FoldedPart[];
+    toggleCollapseState(regions: FoldedPart[]): void;
+  } | null> | null;
+}
+interface FoldedPart {
+  startLineNumber: number;
+  isCollapsed: boolean;
+}
+interface HiddenLines {
+  _getViewModel(): { getHiddenAreas(): Array<{ startLineNumber: number; endLineNumber: number }> } | null;
+}
+
+const foldingOf = (editor: MonacoInstance) => editor.getContribution("editor.contrib.folding") as unknown as Folding | null;
+const foldsOf = (editor: MonacoInstance): Folds =>
+  ((editor as unknown as HiddenLines)._getViewModel()?.getHiddenAreas() ?? []).map(({ startLineNumber, endLineNumber }) => [startLineNumber, endLineNumber] as const);
+
+/** Opens every part that a line is folded away in. */
+async function unfold(editor: MonacoInstance, line: number): Promise<void> {
+  const model = await foldingOf(editor)?.getFoldingModel();
+  model?.toggleCollapseState(model.getAllRegionsAtLine(line, (part) => part.isCollapsed && part.startLineNumber < line));
+}
 
 function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
@@ -214,6 +241,14 @@ export function Editor({
   useLayoutEffect(() => {
     sheetRef.current = sheet;
   }, [sheet]);
+  // The folds the sheet has been told of.
+  const foldedRef = useRef("");
+  const tellFolds = useCallback(() => {
+    const folds = editorRef.current ? foldsOf(editorRef.current) : [];
+    if (foldedRef.current === String(folds)) return;
+    foldedRef.current = String(folds);
+    sheetRef.current?.onFold(folds);
+  }, []);
   // What a turn of the wheel over the drawing does.
   useImperativeHandle(
     sheet?.wheelRef,
@@ -405,11 +440,19 @@ export function Editor({
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor || !goal) return;
-    // A sheet that has just got lower asks too, and Monaco may not have seen that yet.
-    editor.layout();
-    const top = editor.getTopForLineNumber(goal.row) - editor.getScrollTop();
-    if (top < 0 || top + ROW > editor.getLayoutInfo().height) reveal(goal.foot, "revealLine");
-    reveal(goal.row, "revealLine");
+    const show = () => {
+      // A sheet that has just got lower asks too, and Monaco may not have seen that yet.
+      editor.layout();
+      const top = editor.getTopForLineNumber(goal.row) - editor.getScrollTop();
+      if (top < 0 || top + ROW > editor.getLayoutInfo().height) reveal(goal.foot, "revealLine");
+      reveal(goal.row, "revealLine");
+    };
+    if (seenLine(foldsOf(editor), goal.row) === goal.row) return show();
+    let isNewest = true;
+    void unfold(editor, goal.row).then(() => isNewest && show());
+    return () => {
+      isNewest = false;
+    };
   }, [goal, reveal]);
 
   // A value that comes to the caret's row does not stay over the caret.
@@ -519,14 +562,27 @@ export function Editor({
         () => onFormatRef.current?.(),
       );
 
-      const { GUTTER_GLYPH_MARGIN, GUTTER_LINE_NUMBERS } = monaco.editor.MouseTargetType;
-      editor.onMouseDown((e) => {
-        if (e.target.type !== GUTTER_GLYPH_MARGIN && e.target.type !== GUTTER_LINE_NUMBERS) return;
-        const line = e.target.position?.lineNumber;
-        if (line != null) {
-          onToggleBreakpointRef.current(line);
+      const { GUTTER_GLYPH_MARGIN, GUTTER_LINE_NUMBERS, GUTTER_LINE_DECORATIONS } = monaco.editor.MouseTargetType;
+      const selectLine = (line: number) => editor.setSelection(new monaco.Range(line, 1, line + 1, 1));
+      editor.onMouseDown(({ target }) => {
+        const line = target.position?.lineNumber;
+        if (line == null) return;
+        if (target.type === GUTTER_GLYPH_MARGIN) onToggleBreakpointRef.current(line);
+        // The end of a number reaches into the arrows' lane. Where there is none, it is the number's.
+        if (target.type === GUTTER_LINE_DECORATIONS && !target.element?.matches(".codicon")) {
+          selectLine(line);
+          editor.focus();
         }
       });
+
+      // Monaco widens its margin by 16 px for its arrows, unless it is told to show
+      // none. They have their place between the number and the code.
+      const folding = foldingOf(editor);
+      if (folding) folding.foldingDecorationProvider.showFoldingControls = "mouseover";
+      // At once, as the text moves, but not inside the commit that may have set it.
+      const tellFoldsSoon = () => queueMicrotask(() => flushSync(tellFolds));
+      editor.onDidChangeHiddenAreas(tellFoldsSoon);
+      editor.onDidChangeModel(tellFoldsSoon);
 
       // A selection that is pulled over the drawing goes on under it, as Monaco has it
       // go on past its own edge, which is the sheet's: the code moves, and the
@@ -615,14 +671,15 @@ export function Editor({
         editor.render(true);
         if (!hadFocus && typed.length === 0) return;
         const { left, top } = editor.getDomNode()!.getBoundingClientRect();
-        const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop())?.position;
-        if (at) editor.setPosition(at);
+        const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop());
+        if (at?.position && at.type === GUTTER_LINE_NUMBERS) selectLine(at.position.lineNumber);
+        else if (at?.position) editor.setPosition(at.position);
         if (hadFocus) editor.focus();
         for (const { id, payload } of typed) editor.trigger("keyboard", id, payload);
       });
       applyFocusRequest();
     },
-    [applyLint, applyFocusRequest, mount]
+    [applyLint, applyFocusRequest, tellFolds, mount]
   );
 
   // Another file comes with its own place on the sheet.
@@ -637,14 +694,11 @@ export function Editor({
       fontFamily: resolveMonoFontFamily(),
       minimap: { enabled: false },
       glyphMargin: true,
-      lineNumbersMinChars: 3,
+      lineNumbersMinChars: digits + 1,
       // The numbers' column grows with their digits, and the code stays where it is.
-      lineDecorationsWidth: Math.max(0, left - HOLE - Math.round(digits * digit)),
-      // Each line keeps its row, which the drawing beside it counts on. The
-      // arrows would need 16px of their own at the numbers' right as well.
-      folding: false,
-      // A press on a number is a breakpoint, as on its hole.
-      selectOnLineNumbers: false,
+      lineDecorationsWidth: Math.max(0, left - HOLE - Math.round((digits + 1) * digit)),
+      showFoldingControls: "never",
+      foldingHighlight: false,
       renderLineHighlight: "none",
       guides: { indentation: false },
       // A long line scrolls under the drawing, and its end comes out from there.
@@ -783,10 +837,16 @@ export function Editor({
             linear-gradient(black 0 0) 0 -${HOLE}px / calc(100% - var(--right)) ${HOLE}px no-repeat;
         }
         .listing .monaco-editor .editor-scrollable > .scrollbar { display: none; }
-        .listing .monaco-editor .line-numbers { width: calc(var(--gutter) - var(--beside) - ${HOLE}px) !important; color: var(--print); font-size: 12.5px; cursor: pointer; }
+        .listing .monaco-editor .line-numbers { width: calc(var(--gutter) - var(--beside) - ${HOLE}px) !important; color: var(--print); font-size: 12.5px; pointer-events: none; }
         .listing .monaco-editor .line-numbers::before { position: absolute; top: 5.5px; left: -${HOLE - 6}px; width: 9px; height: 9px; border: 1px solid; border-color: var(--hole-top) var(--hole) var(--hole); border-radius: 50%; background: var(--desk); content: ""; }
-        /* A press counts on the number and all of the hole's column, and not on the machine code after them. */
-        .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; content: ""; }
+        /* All of the hole's column sets a breakpoint. A number selects its line. */
+        .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; cursor: pointer; pointer-events: auto; content: ""; }
+        /* The arrows that fold, drawn, between the number and the code. Monaco takes a press from 4 px inside them on. */
+        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 13px) !important; width: 13px !important; z-index: 1; margin: 0; color: var(--soft); }
+        .listing .monaco-editor .margin-view-overlays > div:has(.current-line-number) [class*="codicon-folding"] { color: var(--hi-ink); }
+        .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: 1px; width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: rotate(45deg); content: ""; }
+        .listing .monaco-editor .margin-view-overlays [class*="collapsed"]::before { top: 7.5px; right: 2px; transform: rotate(-45deg); }
+        .listing .monaco-editor .inline-folded::after { display: inline-block; width: 15px; height: 5px; margin: 0 0 1px 8px; background: radial-gradient(circle, var(--soft) 1.2px, transparent 1.6px) 0 0 / 5px 5px; vertical-align: middle; content: ""; }
         .listing .monaco-editor .line-numbers:hover::before { outline: 2.5px solid var(--pencil); }
         .listing .monaco-editor .line-numbers.error-line-number { color: var(--pencil); font-weight: 700; }
         .listing .monaco-editor .line-numbers.current-line-number { color: var(--hi-ink); font-weight: 700; }
@@ -811,6 +871,7 @@ export function Editor({
           onChange={(v, e) =>
             flushSync(() => {
               handleChange(v ?? "", !e.isFlush, e.isUndoing);
+              tellFolds();
               const at = e.isFlush ? null : (editorRef.current?.getPosition() ?? null);
               toldRef.current = at;
               if (at) {

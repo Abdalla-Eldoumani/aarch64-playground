@@ -12,6 +12,7 @@ import { COUNT } from "@/lib/emulator/format-steps";
 import { useStoredSetting } from "@/lib/hooks/use-stored-setting";
 import { useTouchText } from "@/lib/hooks/use-touch-text";
 import { countLines, mainRow } from "@/lib/playground/file-map";
+import { inRows, rowOfLine, seenLine, UNFOLDED, type Folds } from "@/lib/playground/folded-rows";
 import { movedRows } from "@/lib/playground/moved-rows";
 import type { PageRun, PageRunView } from "@/lib/playground/page-run";
 import { onceLifted } from "@/lib/playground/pointer-lift";
@@ -26,7 +27,7 @@ export interface Goal {
 
 /** What the program's text is told of the sheet it stands on, and what it tells back. */
 export interface SheetFrame {
-  /** The row of the line that runs next, null for none. */
+  /** The line that runs next, null for none. Where it is folded away, its heading. */
   lit: number | null;
   /** Where the run came to, at once, and not each row the pen goes through on its
    *  way there. Null while the sheet stays where the student has it. */
@@ -44,6 +45,8 @@ export interface SheetFrame {
   topRef: RefObject<number | null>;
   /** Called with the line the caret is on, and null when it leaves the text. */
   onCaret: (line: number | null) => void;
+  /** Called by Monaco, which alone folds, with the lines it has folded away. */
+  onFold: (folds: Folds) => void;
   /** Set by Monaco, to be given the wheel over the drawing. */
   wheelRef: RefObject<((event: WheelEvent) => void) | null>;
   /** Called by Monaco once it can be written in, to take the plain copy's place.
@@ -233,6 +236,15 @@ export function Sheet({
   const words = useMemo(() => wordsOf(view), [view]);
   const atRest = built ? undefined : picture;
 
+  const isTouched = useTouchText();
+  const [hasMonaco, setHasMonaco] = useState(false);
+  const isPlain = !children || isTouched || !hasMonaco;
+  const [folds, onFold] = useState(UNFOLDED);
+  if (hasMonaco && (!children || isTouched)) {
+    setHasMonaco(false);
+    onFold(UNFOLDED);
+  }
+
   // The rows are those of the text that was built. While the student types on, what
   // stands on them goes with its line.
   const [typed, setTyped] = useState({ older, source, rows: null as number[] | null });
@@ -242,10 +254,16 @@ export function Sheet({
   }
   const { rows } = typed;
   const now = (row: number | null) => (row && rows ? rows[row - 1] || null : row || null);
-  const drawn = useMemo(
+  const unfolded = useMemo(
     () => (built && rows ? { ...built, rows: built.rows.map((row) => (row ? (rows[row - 1] ?? 0) : 0)) } : built),
     [built, rows],
   );
+  // What is folded away is drawn along its heading, without its values.
+  const drawn = useMemo(() => {
+    if (!unfolded || folds.length === 0) return unfolded;
+    const isSeen = (i: number) => seenLine(folds, unfolded.rows[i]) === unfolded.rows[i];
+    return { ...unfolded, rows: unfolded.rows.map((line) => rowOfLine(folds, line)), label: (i: number) => (isSeen(i) ? unfolded.label(i) : "") };
+  }, [unfolded, folds]);
   const lineCodes = useMemo(() => {
     if (!rows || !codes) return codes;
     const moved: string[] = [];
@@ -256,6 +274,7 @@ export function Sheet({
   // A line that was rewritten into one that does not build is not the one that runs next.
   const isGone = isBroken && next !== null && older !== null && lineAt(older, next) !== lineAt(source, now(next) ?? 0);
   const lit = isGone ? null : now(next);
+  const bandRow = lit && rowOfLine(folds, lit);
 
   // Asked for again for another step and another program, and not for a line that
   // was typed above it.
@@ -277,11 +296,6 @@ export function Sheet({
   const showsCodes = lineCodes !== undefined && (!keepsCodes ? own : stored === null ? isWide() : stored === "1");
   const toggleCodes = () => (keepsCodes ? store(showsCodes ? "0" : "1") : setOwn(!showsCodes));
 
-  const isTouched = useTouchText();
-  const [hasMonaco, setHasMonaco] = useState(false);
-  const isPlain = !children || isTouched || !hasMonaco;
-  if (hasMonaco && (!children || isTouched)) setHasMonaco(false);
-
   // The stylesheet says where the code starts and ends. On a narrow sheet it has
   // all of the width, and the drawing's box measures 0. The server's picture
   // needs none of it, and a page of frames is not laid out once for each.
@@ -290,8 +304,8 @@ export function Sheet({
   const strip = useRef<HTMLDivElement>(null);
   const topRef = useRef<number | null>(null);
   const [size, setSize] = useState({ left: 0, right: 0, width: 0, height: 0, strip: 0 });
-  // The row that stays in sight when the sheet gets lower.
-  const keepRef = useRef<number | null>(null);
+  // The line that stays in sight when the sheet gets lower, and the row it is on.
+  const keepRef = useRef<{ line: number; row: number } | null>(null);
   const heightRef = useRef(0);
   // The column of the numbers grows with their digits.
   const digits = String(count).length;
@@ -299,10 +313,10 @@ export function Sheet({
     const element = body.current;
     if (!element) return;
     const keep = () => {
-      const [height, row, top] = [heightRef.current, keepRef.current, topRef.current ?? 0];
+      const [height, kept, top] = [heightRef.current, keepRef.current, topRef.current ?? 0];
       heightRef.current = element.clientHeight;
-      const middle = ((row ?? 0) - 0.5) * ROW;
-      if (row && heightRef.current < height && middle > top && middle < top + height) setCame((was) => ({ ...was, goal: { row, foot: row } }));
+      const middle = ((kept?.row ?? 0) - 0.5) * ROW;
+      if (kept && heightRef.current < height && middle > top && middle < top + height) setCame((was) => ({ ...was, goal: { row: kept.line, foot: kept.line } }));
     };
     const measure = () => {
       keep();
@@ -393,16 +407,18 @@ export function Sheet({
   const [caret, onCaret] = useState<number | null>(null);
   // Not away from the caret, when the keys of a phone come up.
   useLayoutEffect(() => {
-    keepRef.current = isTouched && caret !== null ? null : (lit ?? now(at));
+    const line = isTouched && caret !== null ? null : (lit ?? now(at));
+    keepRef.current = line ? { line, row: rowOfLine(folds, line) } : null;
   });
 
   const { left, right, width } = size;
   const values = useMemo(
-    () => (drawn ? (width === 0 ? lastValues(view, drawn) : []) : (atRest?.values ?? [])),
-    [drawn, width, view, atRest],
+    () => (unfolded ? (width === 0 ? lastValues(view, unfolded).filter(([line]) => seenLine(folds, line) === line) : []) : (atRest?.values ?? [])),
+    [unfolded, width, view, atRest, folds],
   );
   const beneath = coveredBy(values);
-  const beneathCaret = coveredBy(values.filter(([row]) => row === caret));
+  const beneathCaret = coveredBy(values.filter(([line]) => line === caret));
+  const rowCodes = lineCodes && inRows(folds, lineCodes);
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
   const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
@@ -419,16 +435,17 @@ export function Sheet({
       <div ref={behind} className="listing-rows" aria-hidden="true">
         {/* It slides for a step or a jump. With the pen it stands on the pen's own
             line, and another one takes its place where the pen sets out and stops. */}
-        {lit !== null && <div key={String(isMoving)} className="listing-band" data-penned={isMoving || undefined} style={{ transform: rowAt(lit) }} />}
+        {bandRow !== null && <div key={String(isMoving)} className="listing-band" data-penned={isMoving || undefined} style={{ transform: rowAt(bandRow) }} />}
       </div>
     </>
   );
   const above = (
     <>
-      <div className="listing-codes" aria-hidden="true" hidden={!showsCodes}>
+      {/* Over Monaco's margin, where a press would fold the line. */}
+      <div ref={glassRef} className="listing-codes" aria-hidden="true" hidden={!showsCodes} onMouseDown={(event) => event.preventDefault()}>
         <div ref={over} className="listing-rows">
-          {lit !== null && <span className="listing-lit" style={{ transform: rowAt(lit) }}>{lineCodes?.[lit - 1]}</span>}
-          {showsCodes && <pre>{lineCodes.map((code, i) => (i + 1 === lit ? "" : code)).join("\n")}</pre>}
+          {bandRow !== null && <span className="listing-lit" style={{ transform: rowAt(bandRow) }}>{rowCodes?.[bandRow - 1]}</span>}
+          {showsCodes && <pre>{rowCodes?.map((code, i) => (i + 1 === bandRow ? "" : code)).join("\n")}</pre>}
         </div>
       </div>
       <div ref={box} className="listing-drawing">
@@ -440,22 +457,25 @@ export function Sheet({
       </div>
       {values.length > 0 && (
         <div ref={last} className="listing-rows listing-values" aria-hidden="true">
-          {values.map(([row, label]) => (
-            <span
-              key={row}
-              data-lit={row === lit || undefined}
-              data-barred={Math.floor((row - 1) / 3) % 2 === 0 || undefined}
-              data-caret={row === caret || undefined}
-              style={{ top: (row - 1) * ROW }}
-            >
-              {label}
-            </span>
-          ))}
+          {values.map(([line, label]) => {
+            const row = rowOfLine(folds, line);
+            return (
+              <span
+                key={line}
+                data-lit={row === bandRow || undefined}
+                data-barred={Math.floor((row - 1) / 3) % 2 === 0 || undefined}
+                data-caret={line === caret || undefined}
+                style={{ top: (row - 1) * ROW }}
+              >
+                {label}
+              </span>
+            );
+          })}
         </div>
       )}
     </>
   );
-  const frame: SheetFrame = { lit, goal, left, right, beneath, beneathCaret, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, opensAt };
+  const frame: SheetFrame = { lit: lit && seenLine(folds, lit), goal, left, right, beneath, beneathCaret, onScroll, topRef, onCaret, onFold, wheelRef, takeOver, behind: under, over: above, opensAt };
   const copy = (
     <div
       ref={still}
@@ -472,6 +492,7 @@ export function Sheet({
         currentLine={lit}
         breakpoints={breakpoints}
         onToggleBreakpoint={onToggleBreakpoint}
+        numbersSelect={children !== undefined && !isTouched}
         assemblyErrors={assemblyErrors}
         sheet={frame}
       />
