@@ -96,6 +96,14 @@ const nextConfig = {
         priority: 40,
         reuseExistingChunk: true,
       };
+      // In the site bar, on the home page and in the playground's sheet of
+      // settings: too small for Next to share, so the home page loaded it twice.
+      groups.papers = {
+        test: /[\\/](chrome[\\/]ThemeControl|ui[\\/]SheetSample|hooks[\\/]use-theme)\.tsx?$/,
+        name: "papers",
+        chunks: "all",
+        enforce: true,
+      };
     }
     return config;
   },
