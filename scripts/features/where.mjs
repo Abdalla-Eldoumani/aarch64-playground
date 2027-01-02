@@ -250,9 +250,9 @@ export async function colours(page) {
 
 /** Brings a part of the machine on screen and returns it. */
 export async function view(page, name) {
-  if (name === "registers") {
+  if (name === "registers" || name === "registers in use") {
     if (await isPhone(page)) await phoneTab(page, "regs");
-    await wholeFile(page);
+    if (name === "registers") await wholeFile(page);
     return registers(page);
   }
   if (name === "next instruction") return page.getByLabel("next instruction");
@@ -261,16 +261,24 @@ export async function view(page, name) {
     if (name !== "console") await phoneMore(page, name);
     return page.locator("#phone-panel");
   }
-  const isStack = name === "stack" || name === "bytes";
+  const isStack = ["stack", "bytes", "calls", "steps"].includes(name);
   const tab = debugTab(page, isStack ? "stack" : name);
   // On a desk the stack is in the machine's column; on a tablet the disassembly is under the code.
   const hasTab = (await tab.count()) > 0;
   if (hasTab) await tab.click();
-  if (isStack) await button(page, name === "bytes" ? "bytes" : "frames").click();
+  if (isStack) {
+    await stackOrSteps(page, name === "steps" ? "steps" : "stack");
+    if (name !== "steps") await button(page, name === "stack" ? "frames" : name).click();
+  }
   if (!hasTab) return page.getByRole("group", named(isStack ? "stack" : name));
   // A part is fetched the first time it is opened.
   await page.waitForFunction(() => document.querySelector("[role=tabpanel]:not([hidden])")?.textContent.trim());
   return page.getByRole("tabpanel").first();
+}
+/** On a desk the steps of the run take turns with the stack. */
+async function stackOrSteps(page, name) {
+  const half = page.getByRole("group", named("stack or steps")).getByRole("button", named(name));
+  if ((await half.count()) > 0) await half.click();
 }
 /** The name of the part in front, beside the code or on a phone's screen. */
 export async function inFront(page) {
@@ -327,17 +335,17 @@ export async function frames(page) {
   return stack.locator("[data-call]").evaluateAll((calls) => calls.map((call) => {
     const [head, ...rows] = [call.querySelector("p"), ...call.querySelectorAll("ul > li")];
     return {
-      name: head.querySelector("span").textContent,
+      name: head.querySelector("span span").textContent,
       bytes: Number(/(\d+) bytes/.exec(head.textContent)?.[1]),
       from: Number(/line (\d+)/.exec(head.textContent)?.[1]) || null,
-      slots: rows.map((row) => ({ offset: row.children[0].textContent.replace(/\s/g, ""), words: `${row.children[1].children[0].textContent} | ${row.children[1].children[1].textContent}`, marks: row.children[2].textContent.replace(/[←\s]|points here/g, "") })),
+      slots: rows.map((row) => ({ offset: row.children[0].firstElementChild.textContent.replace(/\s/g, ""), words: row.children[1].textContent, marks: (row.querySelector(".slot-marker")?.textContent ?? "").replace(/points? here|\s/g, "") })),
     };
   }));
 }
 /** The calls made so far, in order, with what each returned. */
 export async function calls(page) {
   const stack = await view(page, "stack");
-  return stack.locator("[data-calls] p").evaluateAll((rows) => rows.map((row) => `${row.querySelector("[aria-hidden]").textContent} ${/ · (.*?)(, |$)/.exec(row.textContent)?.[1] ?? ""}`));
+  return stack.locator("[data-calls] p").evaluateAll((rows) => rows.map((row) => `${row.querySelector("[aria-hidden]").textContent} ${row.querySelector(".call-result")?.textContent ?? ""}`));
 }
 /** What the playground says went wrong with the stack. */
 export async function stackNotes(page) {
@@ -865,6 +873,7 @@ export async function slotSize(page, bits) {
 export async function stackShown(page) {
   const tab = debugTab(page, "stack");
   if ((await tab.count()) > 0) await tab.click();
+  await stackOrSteps(page, "stack");
   return low(await page.getByRole("group", named("frames or bytes")).getByRole("button", { pressed: true }).innerText());
 }
 /** Presses the name of the stack slot a register points to. */
