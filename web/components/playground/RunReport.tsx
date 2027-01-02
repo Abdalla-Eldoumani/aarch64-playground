@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { explainError } from "@/lib/asm/error-explain";
 import type { ReturnCard } from "@/lib/emulator/frame-cards";
 import { formatSteps } from "@/lib/emulator/format-steps";
@@ -17,7 +17,7 @@ const withCode = (text: string) =>
 const FAULT = /^((?:\S+ )?line \d+: (?:stopped: )?)?([^]*?(?:[.:](?=\s)|(?= \()|(?=\n)|$))\s*([^]*)$/;
 
 /** The step the machine has just taken, in words. Null at the start, and while nobody knows it. */
-function lastStep({ lib, run, step }: PageRunView): { place: string; sentence: string; isFault: boolean } | null {
+function lastStep({ lib, run, step }: Pick<PageRunView, "lib" | "run" | "step">): { place: string; sentence: string; isFault: boolean } | null {
   const i = run && step ? step - 1 - run.recording.first : -1;
   if (!lib || !run || i < 0 || i >= run.count) return null;
   const { pcs, end, total } = run.recording;
@@ -65,7 +65,8 @@ export function RunReport({
   compact = false,
 }: RunReportProps) {
   const view = useSyncExternalStore(run.subscribe, run.read, run.read);
-  const last = lastStep(view);
+  const { lib, run: trace, step } = view;
+  const last = useMemo(() => lastStep({ lib, run: trace, step }), [lib, trace, step]);
   // The timeline has the number in sight, except for a program that takes the terminal over.
   const isCounted = last !== null && view.run?.recording.end !== "terminal";
   const isIdle = stepCount === 0 && !isRunning;
