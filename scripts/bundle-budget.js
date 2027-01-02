@@ -82,7 +82,9 @@ const ROUTES = [
     // Raised 60 B (2027-01-01) for the width of the values at the rows' ends: 228.61 kB locally.
     // Raised 425 B more (2027-01-01) for the signs on the run buttons, and the run's
     // report in a file of its own.
-    limit: 229_075,
+    // Raised 410 B (2027-01-02) for the rows of a sheet with lines folded away:
+    // 229,052 -> 229,456 B locally.
+    limit: 229_485,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -119,7 +121,8 @@ const ROUTES = [
     // sheet as above: 235,356 -> 241,317 B locally. Raised 2,240 B (2027-01-01)
     // for the same two as above: 241.32 -> 243.55 kB locally.
     // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally.
-    limit: 243_670,
+    // Raised 410 B (2027-01-02) for the same rows: 243,388 -> 243,792 B locally.
+    limit: 244_080,
   },
 ];
 
