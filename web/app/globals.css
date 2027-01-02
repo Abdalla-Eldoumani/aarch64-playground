@@ -1332,7 +1332,7 @@ body:has(> .playground-shell) {
   max-width: calc(100% - var(--left));
   overflow: auto hidden;
   /* The caret comes out from under a value. */
-  scroll-padding-right: var(--beneath);
+  scroll-padding-right: var(--beneath-caret);
   scrollbar-width: none;
 }
 @container listing (min-width: 560px) {
