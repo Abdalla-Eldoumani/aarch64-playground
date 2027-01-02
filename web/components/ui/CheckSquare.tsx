@@ -12,8 +12,8 @@ export function CheckSquare({ pass }: { pass: boolean }): JSX.Element {
         aria-hidden="true"
         focusable={false}
       >
-        <rect x="1" y="3.5" width="17" height="17" rx="3" strokeWidth={1.6} />
-        <path d={pass ? "M5 12.5l4 4.5L19 2" : "M1.5 19 18.5 5"} strokeWidth={2.4} />
+        <rect x="0.5" y="4.5" width="16" height="16" rx="3.5" strokeWidth={1} />
+        <path d={pass ? "M4.5 13l3.5 4L17.5 2.5" : "M1 20 17.5 5.5"} strokeWidth={2} />
       </svg>
       <span className="sr-only">{pass ? "passed" : "failed"}</span>
     </span>
