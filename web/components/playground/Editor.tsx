@@ -105,6 +105,7 @@ export function Editor({
   const { left } = sheet ?? EDGE;
   const right = Math.max(BAR, (sheet ?? EDGE).right);
   const beneath = sheet?.beneath ?? 0;
+  const beneathCaret = sheet?.beneathCaret ?? 0;
   const goal = useGoal(sheet, currentLine, followCurrentLine);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<Parameters<OnMount>[1] | null>(null);
@@ -411,6 +412,15 @@ export function Editor({
     reveal(goal.row, "revealLine");
   }, [goal, reveal]);
 
+  // A value that comes to the caret's row does not stay over the caret.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const at = editor?.hasTextFocus() ? editor.getScrolledVisiblePosition(editor.getPosition()!) : null;
+    if (!editor || !at) return;
+    const over = at.left + HOLE - (editor.getLayoutInfo().width - beneathCaret);
+    if (over > 0) editor.setScrollLeft(editor.getScrollLeft() + over);
+  }, [beneathCaret]);
+
   const downRef = useRef<HTMLDivElement>(null);
   const acrossRef = useRef<HTMLDivElement>(null);
 
@@ -433,6 +443,12 @@ export function Editor({
         const top = at ? editor.getTopForLineNumber(at.lineNumber) - editor.getScrollTop() : -HOLE;
         if (text) text.style.maskPosition = `0 0, 0 ${top}px`;
       };
+      // Before Monaco draws: how far it moves the code for the caret goes by the value on its row.
+      const tellCaret = () => {
+        clearCaret();
+        const line = editor.hasTextFocus() ? (editor.getPosition()?.lineNumber ?? null) : null;
+        queueMicrotask(() => flushSync(() => sheetRef.current?.onCaret(line)));
+      };
       // The code is moved sideways no longer than the caret needs it: it has a
       // part of the sheet, and its labels would be out of sight. A press leaves
       // it where the student is reading.
@@ -448,10 +464,11 @@ export function Editor({
         const told = toldRef.current;
         toldRef.current = null;
         if (told?.lineNumber === e.position.lineNumber && told.column === e.position.column) return;
+        tellCaret();
         onCursorChangeRef.current?.({ line: e.position.lineNumber, column: e.position.column });
       });
-      editor.onDidFocusEditorText(clearCaret);
-      editor.onDidBlurEditorText(clearCaret);
+      editor.onDidFocusEditorText(tellCaret);
+      editor.onDidBlurEditorText(tellCaret);
       const showBars = () => {
         const { height, contentWidth } = editor.getLayoutInfo();
         showScrolled(downRef.current, editor.getScrollTop(), height, editor.getScrollHeight());
@@ -602,7 +619,7 @@ export function Editor({
       guides: { indentation: false },
       // A long line scrolls under the drawing, and its end comes out from there.
       scrollBeyondLastColumn: Math.ceil((Math.max(right, beneath) + FADE) / digit),
-      revealHorizontalRightPadding: Math.max(right, beneath) + FADE,
+      revealHorizontalRightPadding: Math.max(right, beneathCaret) + FADE,
       // The bars are ours (ScrollBar.tsx). Monaco's keeps its width, for the marks
       // that stand there, and lies under ours unseen.
       scrollbar: { horizontal: "hidden", verticalScrollbarSize: BAR },
@@ -650,7 +667,7 @@ export function Editor({
       ariaLabel: "assembly source. Tab indents; press Escape, then Tab, to leave the editor",
       readOnly,
     }),
-    [digit, digits, left, right, beneath, readOnly],
+    [digit, digits, left, right, beneath, beneathCaret, readOnly],
   );
 
   const onDrop = useCallback(
@@ -765,7 +782,10 @@ export function Editor({
               handleChange(v ?? "", !e.isFlush, e.isUndoing);
               const at = e.isFlush ? null : (editorRef.current?.getPosition() ?? null);
               toldRef.current = at;
-              if (at) onCursorChangeRef.current?.({ line: at.lineNumber, column: at.column });
+              if (at) {
+                onCursorChangeRef.current?.({ line: at.lineNumber, column: at.column });
+                sheetRef.current?.onCaret(at.lineNumber);
+              }
             })
           }
           onMount={handleMount}

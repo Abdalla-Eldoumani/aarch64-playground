@@ -34,8 +34,10 @@ export interface SheetFrame {
   /** How far in the code starts, and how much of the text's right the drawing has, in pixels. */
   left: number;
   right: number;
-  /** How much of it a value at the end of a row can cover, where there is no room for the drawing. */
+  /** How much of it the values at the rows' ends can cover, where there is no room for
+   *  the drawing: the widest of them, and the one on the caret's row. */
   beneath: number;
+  beneathCaret: number;
   /** Called with how far down the text is scrolled, in the turn it moves. */
   onScroll: (top: number) => void;
   /** Where that is now: a text that takes another's place opens there. Null before the first one. */
@@ -187,6 +189,11 @@ function lastValues({ lib, shown }: PageRunView, drawn: DrawnRun | null): RunPic
     .map(({ i, row }): [number, string] => [row, drawn.label(i)])
     .filter(([, label]) => label !== "");
 }
+
+/** How much of a row's end these can cover: letters of 14 px are 0.62 of that wide at
+ *  most, with 16 px round them and 10 for the caret. */
+const coveredBy = (values: RunPicture["values"]) =>
+  values.length > 0 ? 26 + Math.ceil(8.7 * Math.max(...values.map(([, label]) => label.length))) : 0;
 
 /**
  * A program on ruled paper with its run drawn beside it: the files and the
@@ -386,7 +393,7 @@ export function Sheet({
   const [caret, onCaret] = useState<number | null>(null);
   // Not away from the caret, when the keys of a phone come up.
   useLayoutEffect(() => {
-    keepRef.current = caret === null ? (lit ?? now(at)) : null;
+    keepRef.current = isTouched && caret !== null ? null : (lit ?? now(at));
   });
 
   const { left, right, width } = size;
@@ -394,8 +401,8 @@ export function Sheet({
     () => (drawn ? (width === 0 ? lastValues(view, drawn) : []) : (atRest?.values ?? [])),
     [drawn, width, view, atRest],
   );
-  // The letters of 14 px are 0.62 of that wide at most, with 16 px round them and 10 for the caret.
-  const beneath = values.length > 0 ? 26 + Math.ceil(8.7 * Math.max(...values.map(([, label]) => label.length))) : 0;
+  const beneath = coveredBy(values);
+  const beneathCaret = coveredBy(values.filter(([row]) => row === caret));
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
   const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
@@ -448,7 +455,7 @@ export function Sheet({
       )}
     </>
   );
-  const frame: SheetFrame = { lit, goal, left, right, beneath, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, opensAt };
+  const frame: SheetFrame = { lit, goal, left, right, beneath, beneathCaret, onScroll, topRef, onCaret, wheelRef, takeOver, behind: under, over: above, opensAt };
   const copy = (
     <div
       ref={still}
@@ -472,7 +479,7 @@ export function Sheet({
   );
   return (
     <div className="listing">
-      <div className="listing-in" data-codes={showsCodes || undefined} data-bare={(view.run !== null && !isDrawn) || undefined} style={{ "--digits": digits, "--beneath": `${beneath}px` } as CSSProperties}>
+      <div className="listing-in" data-codes={showsCodes || undefined} data-bare={(view.run !== null && !isDrawn) || undefined} style={{ "--digits": digits, "--beneath": `${beneath}px`, "--beneath-caret": `${beneathCaret}px` } as CSSProperties}>
         <div className="listing-line">
           <div className="listing-files">{files}</div>
           <div className="listing-tools">
