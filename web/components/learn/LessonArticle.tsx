@@ -140,36 +140,30 @@ export function LessonArticle({
             case "editor":
               return (
                 <div key={index} className="my-6">
-                  {/* Fixed frame per breakpoint (no shift as the editor loads);
-                      at lg the figure takes the whole article column, so the
-                      editor sits beside the registers. */}
-                  <div className="embed-frame flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] sm:h-[560px] lg:h-[680px]">
-                    <EmbeddablePlayground
-                      chrome="embed"
-                      startSource={block.starter}
-                      startArgs={block.args}
-                      startStdin={safeStdin(block.stdin)}
-                      picture={pictures[index]}
-                      readOnly={false}
-                      registerHeadingLevel={3}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="mt-2 text-label font-semibold text-soft">
-                      Example {editorOrdinals.get(index)}
-                      <span className="ml-2 font-normal">
-                        try it: run it, or step one instruction at a time
-                      </span>
+                  <EmbeddablePlayground
+                    chrome="embed"
+                    startSource={block.starter}
+                    startArgs={block.args}
+                    startStdin={safeStdin(block.stdin)}
+                    picture={pictures[index]}
+                    readOnly={false}
+                    registerHeadingLevel={3}
+                    tail={
+                      <OpenInPlayground
+                        href={`/playground${buildShareHash({
+                          source: block.starter,
+                          args: block.args,
+                          stdin: safeStdin(block.stdin),
+                        })}`}
+                      />
+                    }
+                  />
+                  <p className="mt-2 text-label font-semibold text-soft">
+                    Example {editorOrdinals.get(index)}
+                    <span className="ml-2 font-normal">
+                      try it: run it, or step one instruction at a time
                     </span>
-                    <OpenInPlayground
-                      href={`/playground${buildShareHash({
-                        source: block.starter,
-                        args: block.args,
-                        stdin: safeStdin(block.stdin),
-                      })}`}
-                      className="mt-2"
-                    />
-                  </div>
+                  </p>
                 </div>
               );
           }
