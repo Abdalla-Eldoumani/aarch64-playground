@@ -172,12 +172,14 @@ describe("the next instruction in the playground", () => {
     for (const register of ["x29", "x30"]) expect(within(row).getByText(register)).toBeTruthy();
   }, 30_000);
 
-  it("leaves that to the line under them in a low window, where the registers need the room", async () => {
-    setWidth(1440);
+  it("says it in a low window too, where the line under them has one line", async () => {
     Object.defineProperty(window, "innerHeight", { value: 657, configurable: true, writable: true });
+    setWidth(1440);
     render(<EmbeddablePlayground chrome="full" startSource={LOCALS} />);
     const row = await fields();
-    expect(within(row).queryByText("x29")).toBeNull();
+    for (const register of ["x29", "x30"]) expect(within(row).getByText(register)).toBeTruthy();
+    // The whole line is in its tooltip, which it has in a low window alone.
+    expect(screen.getByText(/^Store pair;/).getAttribute("title")).toMatch(/^Store pair;/);
     expect(screen.getByLabelText("next instruction").textContent).toContain("fp = x29");
   }, 30_000);
 });
