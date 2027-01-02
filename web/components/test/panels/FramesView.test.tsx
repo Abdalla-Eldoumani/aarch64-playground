@@ -1,8 +1,9 @@
 // Pins the frames view as a screen reader and a stepping student meet it:
-// a list of calls, main first, each a list of boxes high address first;
-// the amber bar on the last write; a call or a return said once after a
-// step and never during a run; the slot a pointer chip names, lit in cyan
-// and brought into view on a press; and the words for an empty or older machine.
+// a list of calls, main first, each a list of slots high address first;
+// the last write on the marker; a call or a return said once after a
+// step and never during a run; the slot a pointer chip names, marked with the
+// register and brought into view on a press; and the words for an empty or
+// older machine.
 // The machine's numbers are written out by hand in frame-data's row layout.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
@@ -51,7 +52,7 @@ function place(el: Element, top: number, height: number) {
 }
 
 const call = (name: string) => screen.getByText(name, { selector: "span" }).closest("li")!;
-const slot = (text: string) => screen.getByText(text).closest("li")!;
+const slot = (name: string) => screen.getByText(name, { selector: "b" }).closest("li")!;
 
 const MAIN_RECORD = 0x7fffffe0;
 const ADD_ENTRY = 0x400040;
@@ -115,15 +116,15 @@ describe("FramesView", () => {
     render(<FramesView {...props({ frames: frames(true) })} />);
     const calls = Array.from(screen.getByRole("list", { name: "calls, main first" }).children);
     expect(calls).toHaveLength(2);
-    expect(calls[0].textContent).toMatch(/^main · 32 bytes/);
+    expect(calls[0].textContent).toMatch(/^main, 32 bytes fp and sp point here/);
     const boxes = within(screen.getByRole("list", { name: "main's frame, high address first" })).getAllByRole(
       "listitem",
     );
     expect(boxes.map((b) => b.textContent)).toEqual([
-      "fp + 20padding12 bytes",
-      "fp + 16a_s = 7int, 4 bytes",
-      "fp + 8saved lr (x30)back to the C runtime",
-      "fp + 0saved fp (x29)0, no caller frame← sp, fp points here",
+      "fp + 20,padding12 bytes",
+      "fp + 16,a_s = 7int, 4 bytes",
+      "fp + 8,saved lr = exitx30",
+      "fp + 0,saved fp = nonex29sp, fp point here",
     ]);
     expect(screen.getByText("add_two")).toBeTruthy();
     expect(screen.getByText("leaf: no frame of its own")).toBeTruthy();
@@ -132,10 +133,10 @@ describe("FramesView", () => {
 
   it("puts the amber bar on the box the last step wrote", () => {
     render(<FramesView {...props({ dirtyAddrs: [[MAIN_RECORD + 16, 4]] })} />);
-    const written = screen.getByText("a_s = 7").parentElement!;
-    expect(written.style.boxShadow).toBe("inset 3px 0 0 0 var(--amber)");
-    expect(written.textContent).toContain("just written");
-    expect(screen.getByText("saved lr (x30)").parentElement!.style.boxShadow).toBe("");
+    expect(slot("a_s").className).toContain("slot-new");
+    expect(slot("a_s").textContent).toContain("just written");
+    expect(slot("saved lr").className).not.toContain("slot-new");
+    expect(slot("saved lr").textContent).not.toContain("just written");
   });
 
   it("says a call and a return once each, after the step that made it", () => {
@@ -204,7 +205,7 @@ describe("FramesView", () => {
       const { rerender } = render(<FramesView {...props(wroteA)} />);
       const box = scrollBox(200);
       place(call("main"), 38, 180);
-      place(slot("a_s = 7"), 110, 45);
+      place(slot("a_s"), 110, 45);
       rerender(<FramesView {...props({ ...wroteA, frames: frames(false, 8) })} />);
       expect(box.top).toBeLessThanOrEqual(38);
       expect(box.top + box.height).toBeGreaterThanOrEqual(218);
@@ -215,7 +216,7 @@ describe("FramesView", () => {
       render(<FramesView {...props(wroteA)} />);
       const box = scrollBox(300);
       place(call("main"), 38, 180);
-      place(slot("a_s = 7"), 110, 45);
+      place(slot("a_s"), 110, 45);
       box.top = 180;
       box.height = 120;
       resized();
@@ -249,25 +250,24 @@ describe("FramesView", () => {
       </PointerContext.Provider>
     );
     const lit = () => Array.from(document.querySelectorAll("[data-lit]"));
-    const ring = (li: Element) => (li.children[1] as HTMLElement).style.boxShadow;
 
     it("lights the box the register points into, in cyan, and names the register for a screen reader", () => {
       const { rerender } = render(pointed({ reg: 1, reveal: 0 }));
-      expect(lit()).toEqual([slot("a_s = 7")]);
-      expect(ring(slot("a_s = 7"))).toBe("inset 0 0 0 2px var(--cyan)");
-      expect(slot("a_s = 7").textContent).toContain(", x1 points here");
+      expect(lit()).toEqual([slot("a_s")]);
+      expect(slot("a_s").textContent).toBe("fp + 16,a_s = 7int, 4 bytesx1 points here");
       rerender(pointed({ reg: 2, reveal: 0 }));
       expect(lit()).toEqual([slot("padding")]);
       rerender(pointed({ reg: 3, reveal: 0 }));
       expect(lit()).toEqual([]);
       rerender(pointed(null));
       expect(lit()).toEqual([]);
-      expect(ring(slot("a_s = 7"))).toBe("");
+      expect(slot("a_s").textContent).not.toContain("points here");
     });
 
     it("draws the amber bar over the cyan ring on a slot the step also wrote", () => {
       render(pointed({ reg: 1, reveal: 0 }, { dirtyAddrs: [[MAIN_RECORD + 16, 4]] }));
-      expect(ring(slot("a_s = 7"))).toBe("inset 3px 0 0 0 var(--amber), inset 0 0 0 2px var(--cyan)");
+      expect(slot("a_s").className).toContain("slot-new");
+      expect(slot("a_s").textContent).toBe("fp + 16,a_s = 7int, 4 bytesx1 points herejust written");
     });
 
     // main 0 to 220 px down the box, a_s 110 to 155, the leaf add_two 260 to 300.
@@ -276,7 +276,7 @@ describe("FramesView", () => {
       const { rerender } = render(pointed({ reg: 1, reveal: 0 }, { frames: frames(true) }));
       const box = scrollBox(100);
       place(call("main"), 0, 220);
-      place(slot("a_s = 7"), 110, 45);
+      place(slot("a_s"), 110, 45);
       place(call("add_two"), 260, 40);
       box.top = 200;
       rerender(pointed({ reg: 1, reveal: 1 }, { frames: frames(true) }));
@@ -301,8 +301,8 @@ describe("FramesView", () => {
       const { rerender } = render(pointed({ reg: 1, reveal: 0 }, step));
       const box = scrollBox(60);
       place(call("main"), 0, 220);
-      place(slot("a_s = 7"), 110, 45);
-      place(slot("saved lr (x30)"), 170, 30);
+      place(slot("a_s"), 110, 45);
+      place(slot("saved lr"), 170, 30);
       rerender(pointed({ reg: 1, reveal: 1 }, step));
       expect(box.top).toBe(95);
       await act(async () => land());
@@ -327,6 +327,13 @@ describe("FramesView", () => {
     render(<FramesView {...props({ programLoaded: false, frames: null, frameLayout: null })} />);
     expect(screen.getByText(/Step through the program/)).toBeTruthy();
     expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("waits for main's stp with the words for an empty stack", () => {
+    const start = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, ...Array(7).fill(0), ...frameRow(0, 0x400000, 0, MAIN_RECORD + 32, MAIN_RECORD + 32, 0, 1)];
+    render(<FramesView {...props({ frames: start })} />);
+    expect(screen.getByText("A frame appears here when a function makes one with stp.")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "calls, main first" })).toBeNull();
   });
 
   it("says so on an older emulator that sends no frames", () => {
