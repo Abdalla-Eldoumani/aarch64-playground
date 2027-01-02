@@ -590,14 +590,51 @@ body {
     font: 400 16px/22px var(--font-pen), ui-monospace, Consolas, monospace;
     text-wrap: pretty;
   }
+  /* A fault's words stand there until the next press, as many as they are. */
+  .said-fault {
+    min-width: 0;
+  }
+  .said-fault > .said-words {
+    display: block;
+    color: var(--pencil);
+    overflow-wrap: break-word;
+  }
+  .said-note {
+    margin-top: 4px;
+    font: 400 14px/19px var(--font-controls), system-ui, sans-serif;
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
+  }
+  /* Beside the code it keeps the room of three lines, which is all a step's
+     words take, so nothing under it moves as a student steps. */
   @media (min-width: 861px) {
     .said {
-      min-height: 92px;
+      flex: 0 1 auto;
+      min-height: 108px;
       padding-block: 12px 8px;
     }
     .said-words {
-      font-size: 17.5px;
-      line-height: 24px;
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+    }
+    /* Why a run stopped takes the third. */
+    .said-words:has(+ :not(.sr-only):not(:empty)) {
+      -webkit-line-clamp: 2;
+    }
+    /* A long fault leaves the registers and the stack theirs, and scrolls. What
+       is out of sight under its edge throws a shadow on it. */
+    .said-fault {
+      min-height: 0;
+      overflow-y: auto;
+      background:
+        linear-gradient(transparent, var(--paper) 70%) local 0 100% / 100% 32px no-repeat,
+        linear-gradient(transparent, color-mix(in srgb, var(--ink) 30%, transparent)) scroll 0 100% / 100% 10px no-repeat;
+    }
+    .machine-panes {
+      flex: 1 1 0;
+      min-height: min(302px, 40%);
     }
   }
   .next-step {
@@ -610,10 +647,24 @@ body {
     background: var(--hi);
     color: var(--hi-ink);
   }
+  @media (min-width: 861px) {
+    /* As high with one line of meaning as with two. */
+    .next-step {
+      align-content: start;
+      min-height: 146px;
+    }
+  }
   @media (min-width: 1181px) {
     .said,
     .next-step {
       padding-inline: 18px;
+    }
+    .said {
+      min-height: 114px;
+    }
+    .said-words {
+      font-size: 17.5px;
+      line-height: 24px;
     }
   }
   .next-ended {
@@ -648,9 +699,6 @@ body {
   .next-word > [data-says] {
     border-color: var(--hi-ink);
   }
-  .next-word > [data-written] {
-    border-top-style: dashed;
-  }
   .next-word :is(b, i) {
     display: block;
     font: 400 12.5px/18px var(--font-listing), ui-monospace, Consolas, monospace;
@@ -680,6 +728,17 @@ body {
     grid-column: 1 / -1;
     margin-top: 5px;
     font: 400 12.5px/18px var(--font-controls), system-ui, sans-serif;
+  }
+  @media (min-width: 861px) {
+    /* As high for every instruction. */
+    .next-step:has(> .next-parts) {
+      min-height: 259px;
+    }
+    .next-parts {
+      height: 108px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
   }
   .next-parts > li {
     padding-left: 10px;
@@ -727,6 +786,17 @@ body {
     text-align: right;
     overflow-wrap: anywhere;
   }
+  .reg-lanes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    column-gap: var(--between);
+    max-width: calc(var(--per-line) * (var(--lane) + var(--between)));
+    font-size: 0.96em;
+  }
+  .reg-lanes > span {
+    min-width: var(--lane);
+  }
   .reg-slot {
     color: var(--pen);
   }
@@ -749,6 +819,13 @@ body {
   }
   .regs-title:first-child {
     margin-top: 5px;
+  }
+  /* As high as a list of so many rows and titles, of the sizes that the rules
+     around this one give them. */
+  .regs-room {
+    position: absolute;
+    visibility: hidden;
+    height: calc(var(--rows) * 1.857em + var(--titles) * (1.4282em + 11px) - 5px);
   }
   .regs-used {
     display: grid;
@@ -792,10 +869,50 @@ body {
   .frame-now {
     border-color: var(--pen);
   }
+  /* A list of calls over the frames scrolls beside them in a tall part, and with
+     them in a low one: no box that scrolls is in another. */
+  .stack-part {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .stack-calls {
+    flex: none;
+    padding: 8px 14px 0;
+  }
+  .stack-frames {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    padding: 8px 14px 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  @media (min-width: 1181px) {
+    .stack-calls,
+    .stack-frames {
+      padding-inline: 18px;
+    }
+  }
+  @container (height < 220px) {
+    .stack-part:has(> .stack-calls) {
+      display: block;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .stack-calls + .stack-frames {
+      overflow-y: visible;
+    }
+  }
   .frame-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
     flex-wrap: wrap;
     column-gap: 8px;
+    background: var(--paper);
     color: var(--soft);
     font: 600 13.5px/24px var(--font-controls), system-ui, sans-serif;
   }
@@ -826,14 +943,27 @@ body {
   .slot .slot-marker {
     color: var(--ink);
   }
-  /* A "saved fp" with both markers is one row in the narrowest column too, a
-     scrollbar beside it, and so are the registers' three switches. */
+  /* Given what the rest of the row leaves, and with less than its own width it
+     wraps under its box's edge. */
+  .slot .slot-sort {
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    max-width: max-content;
+    height: 26px;
+    margin-left: -6px;
+    overflow: hidden;
+    white-space: pre;
+  }
+  .slot-sort::before {
+    width: 0;
+    height: 26px;
+    content: "";
+  }
+  /* The registers' three switches are one row in the narrowest column too. */
   @media (min-width: 861px) and (max-width: 1180px) {
     .frame {
       padding-inline: 8px;
-    }
-    .slot {
-      column-gap: 3px;
     }
     :is(.reg-panel, [aria-label="stack"]) .segmented > button {
       padding: 0 7px;
@@ -848,7 +978,7 @@ body {
     min-width: 0;
     margin-left: auto;
     color: var(--pen);
-    font: 400 16px/26px var(--font-pen), ui-monospace, Consolas, monospace;
+    font: 400 15.5px/26px var(--font-pen), ui-monospace, Consolas, monospace;
     text-align: right;
     overflow-wrap: anywhere;
   }
@@ -884,7 +1014,7 @@ body {
 
   .stack-bytes {
     width: 100%;
-    font: 400 calc(13px * var(--font-scale, 1)) / 1.615 var(--font-listing), ui-monospace, Consolas, monospace;
+    font: 400 calc(12.5px * var(--font-scale, 1)) / 1.68 var(--font-listing), ui-monospace, Consolas, monospace;
   }
   .stack-bytes td {
     padding: 0;
@@ -893,11 +1023,21 @@ body {
   .stack-bytes td:first-child {
     font-weight: 600;
   }
+  .stack-bytes :is(td:first-child, td:last-child) {
+    letter-spacing: -0.03em;
+  }
+  /* What the numbers leave; a long name is whole in the tooltip. */
   .stack-bytes td:nth-child(2) {
-    padding: 0 8px;
+    width: 100%;
+    min-width: 5.5em;
+    max-width: 0;
+    padding: 0 5px;
+    overflow: hidden;
     color: var(--soft);
     font-family: var(--font-controls), system-ui, sans-serif;
     font-size: 0.962em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .stack-bytes b {
     color: var(--ink);
@@ -966,12 +1106,18 @@ body {
 
   @media (min-width: 861px) and (max-height: 780px) {
     .said {
-      min-height: 76px;
+      min-height: 104px;
       padding-top: 8px;
     }
     .said-words {
       font-size: 16px;
       line-height: 22px;
+    }
+    .next-step {
+      min-height: 127px;
+    }
+    .next-step:has(> .next-parts) {
+      min-height: 240px;
     }
   }
 
@@ -2224,6 +2370,14 @@ body:has(> .playground-shell) {
   .here::after {
     background: Highlight;
     forced-color-adjust: none;
+  }
+  /* The editor keeps its own colours there, and the marker under them is gone. */
+  .monaco-editor {
+    --hi-ink: CanvasText;
+  }
+  :is(.reg-now, .slot-new, .next-step, .steps [aria-current]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
   [role="tab"][aria-selected="true"],
   .tab[aria-pressed="true"] {
