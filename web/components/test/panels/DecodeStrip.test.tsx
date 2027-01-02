@@ -107,6 +107,17 @@ describe("DecodeStrip", () => {
     expect(cells.some(([text]) => text === "1111111111111111110imm19 again")).toBe(true);
   });
 
+  it("joins the neighbours that only choose the instruction, with each of them in the tooltip", () => {
+    // add w19, w19, 2: 0x11000a73. Its width stays apart.
+    render(<DecodeStrip source={"    add w19, w19, 2\n"} currentLine={1} encodingHex="0x11000a73" />);
+    const row = screen.getByRole("img", { name: /instruction encoding/ });
+    const cells = Array.from(row.children, (cell) => [cell.textContent, cell.getAttribute("title")]);
+    expect(cells.slice(0, 2)).toEqual([
+      ["0", "sf, bit 31"],
+      ["00100010op ", "op, bits 30 to 23: op 0 (add), S 0, 100010"],
+    ]);
+  });
+
   it("says the line by its place in the student's files, and how the program ended", () => {
     const { rerender } = render(<DecodeStrip source={"main:\n    ret\n"} currentLine={2} place="sum.s line 4" />);
     expect(screen.getByText("Next, sum.s line 4")).toBeTruthy();
