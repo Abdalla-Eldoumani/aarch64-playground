@@ -1,7 +1,5 @@
-import { NAV_ROUTES } from "@/lib/content/site";
-
-// The landing page's data (features, route links, the hero's program), so a
-// new feature or route is one array entry.
+// The landing page's data (the features and the hero's program), so a new
+// feature is one array entry.
 
 export interface Feature {
   /** Short headline for the capability. */
@@ -45,28 +43,6 @@ export const FEATURES: Feature[] = [
     description:
       "A runaway loop or a program that allocates without limit halts cleanly with a plain explanation instead of freezing the tab.",
   },
-];
-
-export interface RouteRegister {
-  /** Visible destination label. */
-  label: string;
-  /** Destination href (reused from NAV_ROUTES so the addresses never drift). */
-  href: string;
-  /** The primary destination (the playground), listed first. */
-  primary?: boolean;
-}
-
-// Every href comes from NAV_ROUTES so a route address has one source.
-const PLAYGROUND_HREF =
-  NAV_ROUTES.find((route) => route.label === "Playground")?.href ?? "/playground";
-
-const SECONDARY_ROUTES = NAV_ROUTES.filter(
-  (route) => route.href !== PLAYGROUND_HREF,
-);
-
-export const ROUTE_REGISTERS: RouteRegister[] = [
-  { label: "Open the playground", href: PLAYGROUND_HREF, primary: true },
-  ...SECONDARY_ROUTES,
 ];
 
 // An original course-style program for the landing's demo, not copied from any
@@ -115,3 +91,6 @@ tri_test:
         mov     w0, 0
         ldp     fp, lr, [sp], 16
         ret`;
+
+/** What the pen writes over the demo's run, from the loop's first line to its last. */
+export const HERO_NOTE = { text: "round the loop six times, into tri and back", from: 31, to: 40, row: 16 };
