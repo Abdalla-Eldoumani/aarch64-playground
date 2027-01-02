@@ -66,9 +66,9 @@ describe("RegisterPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "dec" }));
     const row = (name: string) => screen.getByText(name).parentElement!.textContent ?? "";
     expect(row("x0")).toContain("-1");
-    expect(row("x0")).toContain("18446744073709551615u");
+    expect(row("x0")).toContain("18446744073709551615 unsigned");
     expect(row("x1")).toContain("-9223372036854775808");
-    expect(row("x1")).toContain("9223372036854775808u");
+    expect(row("x1")).toContain("9223372036854775808 unsigned");
     expect(row("x2")).toContain("9223372036854775807");
     expect(row("x2")).not.toMatch(/-|u/);
   });
