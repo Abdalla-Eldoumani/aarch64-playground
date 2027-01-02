@@ -272,7 +272,7 @@ export function Select({
         <span className="truncate">
           {triggerLabel ?? (selected ? selected.label : placeholder)}
         </span>
-        <svg viewBox="0 0 10 6" className={`${quiet ? "w-3 text-soft" : "w-2.5"} shrink-0 fill-none stroke-current`} strokeWidth={quiet ? 1.1 : 1.6} aria-hidden="true" focusable={false}>
+        <svg viewBox="0 0 10 6" className={`${quiet ? "w-3" : "w-2.5"} shrink-0 fill-none stroke-current`} strokeWidth={quiet ? 1.1 : 1.6} aria-hidden="true" focusable={false}>
           <path d="M1 1l4 4 4-4" />
         </svg>
       </button>
