@@ -327,6 +327,7 @@ export function Editor({
           className: currentLineInCall ? "current-line-in-call" : "current-line-highlight",
           inlineClassName: "current-line-words",
           lineNumberClassName: "current-line-number",
+          marginClassName: "current-line-margin",
         },
       });
     }
@@ -849,7 +850,8 @@ export function Editor({
         .listing .monaco-editor .line-numbers::after { position: absolute; inset: 0 100% 0 -${HOLE}px; cursor: pointer; pointer-events: auto; content: ""; }
         /* The arrows that fold, drawn, between the number and the code. Monaco takes a press from 4 px inside them on. */
         .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"] { left: calc(var(--gutter) - 13px) !important; width: 13px !important; z-index: 1; margin: 0; color: var(--soft); }
-        .listing .monaco-editor .margin-view-overlays > div:has(.current-line-number) [class*="codicon-folding"] { color: var(--hi-ink); }
+        /* Not with :has, which has the browser work out the whole page's styles at each change on it, 9 ms a time. */
+        .listing .monaco-editor .margin-view-overlays .current-line-margin ~ [class*="codicon-folding"] { color: var(--hi-ink); }
         .listing .monaco-editor .margin-view-overlays [class*="codicon-folding"]::before { position: absolute; top: 6px; right: 1px; width: 5px; height: 5px; border: solid; border-width: 0 1.3px 1.3px 0; transform: rotate(45deg); content: ""; }
         .listing .monaco-editor .margin-view-overlays [class*="collapsed"]::before { top: 7.5px; right: 2px; transform: rotate(-45deg); }
         .listing .monaco-editor .inline-folded::after { display: inline-block; width: 15px; height: 5px; margin: 0 0 1px 8px; background: radial-gradient(circle, var(--soft) 1.2px, transparent 1.6px) 0 0 / 5px 5px; vertical-align: middle; content: ""; }
