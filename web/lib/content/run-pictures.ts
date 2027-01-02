@@ -15,7 +15,7 @@ import { ranAt } from "@/lib/emulator/recording";
 import { parseArgs } from "@/lib/playground/args";
 import { drawnRun } from "@/lib/run-drawing/drawn-run";
 import { marksOf } from "@/lib/run-drawing/positions";
-import { drawingSvg, timelineSvg } from "@/lib/run-drawing/svg";
+import { drawingSvg, noteHtml, timelineSvg, type Note } from "@/lib/run-drawing/svg";
 import { recordProgram } from "@/lib/run-words/record-program";
 import { stepWords } from "@/lib/run-words/words";
 import type { RunTrace } from "@/lib/run-words/trace";
@@ -26,6 +26,8 @@ type RunEnd = Pick<EmulatorState, "registers" | "sp" | "pc" | "nzcv" | "stdout" 
 
 export interface RunPicture {
   drawing: string;
+  /** What is written over it, for where the same run stands at its end again. */
+  note?: string;
   timeline: string;
   /** The last value of each row that has one, for a sheet too narrow for the drawing. */
   values: Array<[row: number, label: string]>;
@@ -40,7 +42,10 @@ export interface RunPicture {
 let isReady = false;
 
 /** Undefined where there is no end to draw: a run that goes on, or takes the terminal. */
-export async function runPicture(source: string, { stdin = "", args = "" } = {}): Promise<RunPicture | undefined> {
+export async function runPicture(
+  source: string,
+  { stdin = "", args = "", note: written }: { stdin?: string; args?: string; note?: Note } = {},
+): Promise<RunPicture | undefined> {
   if (!isReady) {
     wasm.initSync({ module: fs.readFileSync(path.join(process.cwd(), "lib/wasm/aarch64_emulator_bg.wasm")) });
     isReady = true;
@@ -49,8 +54,10 @@ export async function runPicture(source: string, { stdin = "", args = "" } = {})
   const { total, end } = run.recording;
   if (total === null) return undefined;
   const drawn = drawnRun(run);
+  const note = written && noteHtml(drawn, written);
   return {
-    drawing: drawingSvg(drawn, source.split("\n").length),
+    drawing: drawingSvg(drawn, source.split("\n").length) + (note ?? ""),
+    note,
     timeline: timelineSvg(drawn, end === "input" ? "waiting for input" : `end, step ${COUNT.format(total)}`),
     values: marksOf(drawn, 0, drawn.count - 1)
       .filter(({ next }) => next === null)
