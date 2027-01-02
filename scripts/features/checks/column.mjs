@@ -272,7 +272,7 @@ export default (check) => {
     await page.setViewportSize({ width: 1366, height: 657 });
     await until(hidden, (rest) => rest > 0, "what is out of sight of it at 657 px", "some of it");
     await fault.evaluate((box) => box.scrollTo(0, box.scrollHeight));
-    await holds(() => fault.evaluate((box) => box.lastElementChild.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1), "its last line comes into sight");
+    await holds(() => fault.evaluate((box) => box.lastElementChild.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom - 15), "its last line comes into sight, over the fade");
   });
 
   check("a read that waits says where its input goes, and the next line is still the call", { open: { source: ASK } }, async ({ page, where }) => {
