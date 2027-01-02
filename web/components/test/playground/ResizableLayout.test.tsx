@@ -304,26 +304,41 @@ describe("ResizableLayout", () => {
     beforeEach(() => Object.defineProperty(Element.prototype, "clientHeight", { configurable: true, get: () => 600 }));
     afterEach(() => Object.defineProperty(Element.prototype, "clientHeight", tall));
 
-    it("opens the stack on what the registers leave, less the tear line, and follows them", () => {
+    /** The stack's height as it was last asked for, of the 598 px that the tear line leaves. */
+    const stackHeight = () => Math.round(((setLayoutCalls.findLast((to) => "panel-stack" in to)?.["panel-stack"] ?? 0) / 100) * 598);
+    const nextFrame = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+
+    it("opens the stack on what the registers leave, less the tear line, and follows them", async () => {
       const { rerender } = renderLayout("lg", { registersHeight: 338 });
-      expect(opened).toContainEqual(["panel-stack", 260]);
+      // Not in React's own call: inside an observer's, the panes would move there.
+      expect(setLayoutCalls).toHaveLength(0);
+      await nextFrame();
+      expect(stackHeight()).toBe(260);
       rerender(desk("lg", { registersHeight: 298 }));
-      expect(opened).toContainEqual(["panel-stack", 300]);
+      await nextFrame();
+      expect(stackHeight()).toBe(300);
+      rerender(desk("lg", { registersHeight: 298 }));
+      await nextFrame();
+      expect(setLayoutCalls).toHaveLength(2);
     });
 
-    it("leaves the stack enough for one frame under the longest list of registers", () => {
+    it("leaves the stack enough for one frame under the longest list of registers", async () => {
       const { rerender } = renderLayout("lg", { registersHeight: 900 });
-      expect(opened).toContainEqual(["panel-stack", 176]);
+      await nextFrame();
+      expect(stackHeight()).toBe(176);
       rerender(desk("lg", { registersHeight: 900, height: "short" }));
-      expect(opened).toContainEqual(["panel-stack", 150]);
+      await nextFrame();
+      expect(stackHeight()).toBe(150);
     });
 
-    it("leaves a split that someone dragged where it is", () => {
+    it("leaves a split that someone dragged where it is", async () => {
       const { rerender } = renderLayout("lg", { registersHeight: 338 });
+      await nextFrame();
       drag("panel-stack", { "panel-regs": 30, "panel-stack": 70 });
-      opened.length = 0;
+      setLayoutCalls.length = 0;
       rerender(desk("lg", { registersHeight: 298 }));
-      expect(opened.filter(([id]) => id === "panel-stack")).toEqual([]);
+      await nextFrame();
+      expect(setLayoutCalls).toHaveLength(0);
     });
   });
 
