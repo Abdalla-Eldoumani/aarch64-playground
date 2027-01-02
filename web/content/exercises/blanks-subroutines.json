@@ -2,7 +2,7 @@
   "title": "Fill in the blank: subroutines",
   "slug": "blanks-subroutines",
   "order": 100,
-  "lastUpdated": "2026-09-28",
+  "lastUpdated": "2027-01-02",
   "topic": "subroutines",
   "difficulty": "core",
   "variant": "blanks",
@@ -40,9 +40,12 @@
       "code": "___ // branch back to the address in x30",
       "blanks": [
         "ret",
-        "ret x30"
+        "ret x30",
+        "ret lr",
+        "br x30",
+        "br lr"
       ],
-      "explanation": "ret branches to the address held in x30, and writing the register out as ret x30 means the same thing. A leaf subroutine calls nothing, so nothing overwrites x30 after bl set it, and the return address survives without ever being pushed to the stack.",
+      "explanation": "ret branches to the address held in x30, and writing the register out as ret x30 means the same thing. br x30 goes there too, without telling the processor that it is a return. A leaf subroutine calls nothing, so nothing overwrites x30 after bl set it, and the return address survives without ever being pushed to the stack.",
       "hint": "The instruction that reads the link register and jumps there."
     },
     {
