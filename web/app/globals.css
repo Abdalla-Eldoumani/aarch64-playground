@@ -1408,30 +1408,35 @@ body:has(> .playground-shell) {
   color: transparent;
 }
 /* A value stands at the end of its row, over the code, on the row's own ground,
-   which reaches to the edge so that no letter shows beside it. The code fades
-   out before it, so the two are not read as one. */
+   which reaches to the edge so that no letter shows beside it. Only a comment goes
+   under it, and fades out before it, so the two are not read as one: it has the room
+   that the row's instruction leaves (`--ends`, in letters, which are 0.62 of their
+   size wide). Where that is less than four of its letters it is not there. */
 .listing-values {
   z-index: 1;
   pointer-events: none;
 }
 .listing-values > span {
+  --ground: var(--paper);
+  --free: calc(var(--code) - 24px - var(--ends) * 0.62 * var(--letters));
+  --fade: clamp(0px, var(--free) - var(--letters-of) * 1ch, 30px);
   position: absolute;
-  right: 0;
+  right: 14px;
+  box-sizing: border-box;
+  max-width: clamp(0px, (var(--free) + 1px - min(var(--letters-of), 4) * 1ch) * 999, var(--free));
   height: var(--row);
-  padding: 0 14px 0 2px;
-  background: var(--ground);
+  padding-left: var(--fade);
+  overflow: hidden;
+  background: linear-gradient(90deg, transparent, var(--ground) var(--fade));
+  box-shadow: 14px 0 var(--ground);
   color: var(--pen);
   font: 14px/var(--row) var(--font-pen), ui-monospace, Consolas, monospace;
+  text-overflow: ellipsis;
   white-space: pre;
-  --ground: var(--paper);
 }
 /* The line that is written in ends at its value, and does not fade. */
-.listing-values > :not([data-caret])::before {
-  position: absolute;
-  inset: 0 100% 0 -30px;
-  background: var(--ground);
-  mask: linear-gradient(90deg, transparent, black);
-  content: "";
+.listing-values > [data-caret] {
+  --fade: 0px;
 }
 .listing-values > [data-barred] {
   --ground: var(--bar);
@@ -1617,15 +1622,37 @@ body:has(> .playground-shell) {
    or the stack (components/playground/EmbedLayout.tsx). The page sets its
    width, so the queries follow the frame and not the window.
 ============================================================================= */
-/* As high as `--rows` lines of the program and what stands round them. In a box
+/* As high as `--rows` lines of the program and what stands under them. In a box
    with a height of its own the sheet takes what is left. */
 .embed-frame {
-  --sheet: calc(44px + var(--rows) * var(--row));
-  --under: 232px;
+  /* A bar for the long lines stands in this strip, under the torn line. */
+  --slot: 10px;
+  --sheet: calc(44px + var(--rows) * var(--row) + var(--slot));
+  --pane: 184px;
+  --under: calc(48px + var(--pane) - var(--slot));
   /* The longest instruction of the site's programs has 53 letters, and the code
-     fades over its last 30px. */
-  --column: max(492px, min(62vw - 200px, 700px));
+     fades over its last 30px. The drawing has the rest up to 500px, and then the
+     code again. */
+  --column: max(492px, min(100cqw - 570px, 700px));
   container: framed / inline-size;
+  /* No higher than the window, so that Step is in sight with what it changed. */
+  max-height: max(100svh, 560px);
+}
+/* The home page's is there to be looked at, all of it at once. Its longest
+   instruction has 34 letters, and no line needs a bar. */
+.embed-home {
+  --column: clamp(360px, 52vw - 170px, 620px);
+  --slot: 0px;
+}
+.embed-home,
+.playground-shell .embed-frame {
+  max-height: none;
+}
+@media (pointer: coarse) {
+  .embed-frame {
+    --slot: 0px;
+    --pane: 252px;
+  }
 }
 .embed-run {
   display: flex;
@@ -1642,60 +1669,89 @@ body:has(> .playground-shell) {
   gap: 6px;
   margin-left: auto;
 }
+.embed-paper {
+  display: flex;
+  flex: 1 1 calc(var(--sheet) + var(--under));
+  flex-direction: column;
+  min-height: 0;
+}
 .embed-area-editor {
-  flex: 1 1 var(--sheet);
-  min-height: calc(44px + 4 * var(--row));
+  flex: 1 1 0;
+  min-height: calc(44px + 4 * var(--row) + var(--slot));
   overflow: hidden;
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   background: var(--paper);
 }
-/* One height, whatever it shows: a sentence on two lines takes from the panes,
-   and the page under the frame stands still. */
+.embed-frame .listing-in {
+  --room: max(222px, 100cqw - var(--left) - 10px - var(--column));
+}
+.embed-frame .listing-in::after {
+  z-index: 1;
+  flex: none;
+  height: var(--slot);
+  margin-top: calc(-1 * var(--slot));
+  background: var(--paper);
+  content: "";
+}
+.embed-frame .listing-scroll {
+  bottom: var(--slot);
+}
+.embed-frame .listing-scrollbar[data-across][hidden] {
+  display: block;
+}
+/* One height, whatever it shows: a sentence on two lines takes from the panes, and
+   the page under the frame stands still. Only for a call's card with many lines
+   does the sheet give it more. */
 .embed-under {
+  --pad: 22px;
   position: relative;
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
   flex-direction: column;
-  height: var(--under);
+  min-height: var(--under);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: var(--paper);
   box-shadow: var(--lift);
 }
 .embed-under::before {
   position: absolute;
-  inset: -1px 0 auto;
+  z-index: 1;
+  inset: calc(-1px - var(--slot)) 0 auto;
   border-top: 2px dashed color-mix(in srgb, var(--ink) 38%, var(--paper));
   content: "";
 }
 .embed-said {
   flex: none;
-  min-height: 48px;
+  min-height: calc(48px - var(--slot));
   max-height: 50%;
   overflow: auto;
-  padding: 12px 22px 10px;
+  padding: calc(12px - var(--slot)) var(--pad) 10px;
   font: 400 16px/26px var(--font-controls), system-ui, sans-serif;
 }
 .embed-said > .font-pen {
   font: 400 19px/26px var(--font-pen), ui-monospace, Consolas, monospace;
 }
+/* On a phone one of the panes is there at a time: `--tabs` is how the names of the
+   three are shown, and `--both` takes away what only two at once need. */
 .embed-view {
-  display: none;
+  display: var(--tabs, none);
+  flex: none;
+  gap: 2px;
+  padding: 0 4px 4px;
 }
 .embed-side {
-  display: flex;
+  display: var(--both, flex);
   flex: none;
   gap: 2px;
   padding: 4px 8px;
 }
-/* Its longest instruction has 34. */
-.embed-home {
-  --column: clamp(360px, 52vw - 170px, 620px);
+.embed-label {
+  display: var(--both, inline);
 }
 .embed-grid {
   display: grid;
   flex: 1;
-  grid-template-rows: minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template: var(--panes, minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.15fr));
   min-height: 0;
   overflow: hidden;
   border-top: 1px solid var(--line);
@@ -1704,102 +1760,216 @@ body:has(> .playground-shell) {
 .embed-area-registers {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  border-left: 1px solid var(--line);
+  contain: size;
+  border: 0 solid var(--line);
+  border-width: var(--between, 0 0 0 1px);
 }
-@media (pointer: coarse) {
-  .embed-frame {
-    --under: 300px;
-  }
+.embed-grid[data-pane="console"] > .embed-area-registers {
+  display: var(--both, flex);
 }
-.embed-frame .listing-in {
-  --room: max(222px, 100cqw - var(--left) - 10px - var(--column));
+.embed-area-console {
+  container-type: inline-size;
 }
-/* Too narrow for the drawing beside a whole instruction: the values stand at the
-   ends of the rows, as on a phone. */
-@container framed (560px <= width < 784px) {
-  .embed-frame:not(.embed-home) .listing {
-    container-name: none;
-  }
-  .embed-frame:not(.embed-home) :is(.listing-switch, .listing-codes) {
+.embed-grid[data-pane="registers"] > .embed-area-console {
+  display: var(--both, block);
+}
+/* A call's card stands beside the output and the input, and takes the place of neither. */
+.embed-console {
+  display: grid;
+  grid-template: "head head" auto "out call" minmax(0, 1fr) "files call" auto "form call" auto / minmax(0, 1fr) auto;
+}
+.embed-call {
+  grid-area: call;
+  width: 300px;
+  max-width: 45cqw;
+  margin: 8px var(--pad) 12px 0;
+  padding-left: 14px;
+  border-left-width: 1px;
+}
+.embed-frame:has(.listing-in[data-moving]) .embed-exit {
+  visibility: hidden;
+}
+/* What the last call of a finished run did is there where the console is wide. */
+@container (width < 480px) {
+  .embed-call[data-resting] {
     display: none;
   }
-  .embed-frame:not(.embed-home) .listing-files {
-    padding: 0 13px 0 54px;
+}
+
+/* Too narrow for the drawing beside a whole instruction: the values stand at the
+   ends of the rows, as on a phone. The home page's frame is as wide as the window
+   and changes with the page. */
+@container framed (560px <= width < 784px) {
+  .embed-frame .listing {
+    container-name: none;
   }
-  .embed-frame:not(.embed-home) .listing-tools {
+  .embed-frame :is(.listing-switch, .listing-codes) {
+    display: none;
+  }
+  .embed-frame .listing-tools {
     flex: 1000 0 38%;
   }
-  .embed-frame:not(.embed-home) .listing-timeline {
+  .embed-frame .listing-timeline {
     flex: 1;
   }
 }
-/* One pane at a time, and the code stays in sight above it: the two of them are
-   as high as the window leaves under the site's bar and a line of buttons. */
-@container framed (width < 600px) {
-  .embed-run .btn {
-    padding-inline: 12px;
+@media (588px <= width <= 860px) {
+  .embed-home .listing {
+    container-name: none;
   }
-  .embed-frame .listing-files {
-    padding: 0 13px 0 54px;
+  .embed-home :is(.listing-switch, .listing-codes) {
+    display: none;
+  }
+  .embed-home .listing-tools {
+    flex: 1000 0 38%;
+  }
+  .embed-home .listing-timeline {
+    flex: 1;
+  }
+}
+/* The buttons are their words there. */
+@container framed (width < 784px) {
+  .embed-frame:not(.embed-home) > .embed-run .btn {
+    min-width: 44px;
+    padding-inline: 7px;
+  }
+  .embed-frame:not(.embed-home) > .embed-run .btn > svg {
+    display: none;
+  }
+}
+/* So narrow a console has the card under the output's last four lines, which are two
+   on the smallest phone, and the panes the height for that. */
+@media (min-height: 500px) {
+  @container (width < 400px) {
+    .embed-console {
+      grid-template: "head" auto "out" minmax(var(--out, 92px), 1fr) "call" minmax(0, auto) "files" auto "form" auto / minmax(0, 1fr);
+    }
+    .embed-call {
+      width: auto;
+      max-width: none;
+      margin: 6px var(--pad) 0;
+      padding: 6px 0 0;
+      border-width: 1px 0 0;
+    }
+  }
+}
+@container framed (width < 860px) {
+  .embed-paper {
+    --under: 360px;
+  }
+}
+/* In a window that is no wider than this the registers are under the console. */
+@media (max-width: 860px) {
+  .embed-frame:not(.embed-home) {
+    max-height: max(100svh, 600px);
+  }
+  .embed-frame > .embed-paper {
+    --under: calc(280px + var(--pane) - var(--slot));
+  }
+  .embed-under {
+    --pad: 14px;
+    --panes: minmax(var(--pane), auto) minmax(0, 1fr) / minmax(0, 1fr);
+    --between: 1px 0 0;
+    flex-basis: var(--under);
+    min-height: 180px;
+  }
+}
+@container framed (width < 600px) {
+  .embed-frame:not(.embed-home) > .embed-run {
+    gap: 5px;
+    margin-bottom: 8px;
   }
   .embed-tail {
     margin-left: 0;
   }
-  .embed-area-editor,
-  .embed-under {
-    --under: 332px;
+  .embed-frame .listing-files {
+    padding: 0 13px 0 54px;
   }
-  .embed-area-editor {
-    flex-basis: min(var(--sheet), 100svh - 116px - var(--under));
-  }
-  .embed-said {
-    padding: 10px 14px;
+  .embed-frame:not(.embed-home) .embed-said {
+    min-height: 0;
+    padding-block: 8px 6px;
   }
   .embed-said > .font-pen {
-    font-size: 17px;
+    font-size: 16.5px;
+    line-height: 22px;
   }
-  .embed-view {
-    display: flex;
-    flex: none;
-    gap: 2px;
-    padding: 0 4px 4px;
+  /* The buttons have room enough round their words. */
+  .embed-frame:not(.embed-home) .embed-console > :nth-child(-n + 2) {
+    padding-top: 0;
   }
-  .embed-side {
-    display: none;
+  .embed-frame:not(.embed-home) .embed-console > form {
+    padding-block: 6px 8px;
   }
-  .embed-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .embed-frame:not(.embed-home) > .embed-paper {
+    --under: 455px;
+    --out: clamp(42px, 60svh - 300px, 84px);
   }
-  .embed-area-registers {
-    border-left: 0;
+  .embed-frame:not(.embed-home) .embed-under {
+    --pad: 14px;
+    --tabs: flex;
+    --both: none;
+    --panes: minmax(0, 1fr) / minmax(0, 1fr);
+    --between: 0;
+    flex-basis: var(--under);
+    min-height: 180px;
   }
-  .embed-grid[data-pane="console"] > .embed-area-registers,
-  .embed-grid[data-pane="registers"] > .embed-area-console {
-    display: none;
+}
+/* On a phone the frame stands 8px inside the page's sheet, and on the smallest one it
+   has the sheet's whole width: `stp fp, lr, [sp, -16]!` is as wide as that. */
+@media (max-width: 767.98px) {
+  .page .embed-frame {
+    margin-inline: -8px;
   }
-  /* The home page's is there to be looked at, all of it at once. */
-  .embed-home .embed-area-editor {
-    flex-basis: var(--sheet);
+}
+@media (max-width: 340px) {
+  .page .embed-frame {
+    max-height: max(100svh, 640px);
+    margin-inline: -16px;
   }
-  .embed-home .embed-under {
-    --under: 532px;
+  .page .embed-frame .listing-in {
+    --letters: 12.2px;
   }
-  .embed-home .embed-view {
-    display: none;
+}
+/* On its side, or in a page at 200 percent, the sheet has the rest beside it. */
+@media (min-width: 560px) and (max-height: 499.98px) {
+  .embed-frame:not(.embed-home) {
+    max-height: max(100svh, 300px);
   }
-  .embed-home .embed-side {
-    display: flex;
+  .embed-frame:not(.embed-home) > .embed-paper {
+    flex-direction: row;
   }
-  .embed-home .embed-grid {
-    grid-template-rows: 200px minmax(0, 1fr);
+  .embed-frame:not(.embed-home) :is(.embed-area-editor, .embed-under) {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    border-radius: 0;
   }
-  .embed-home .embed-grid > .embed-area-console {
-    display: block;
+  .embed-frame:not(.embed-home) .embed-under {
+    --pad: 14px;
+    --tabs: flex;
+    --both: none;
+    --panes: minmax(0, 1fr) / minmax(0, 1fr);
+    --between: 0;
+    border-left: 1px solid var(--line);
+    box-shadow: none;
   }
-  .embed-home .embed-grid > .embed-area-registers {
-    display: flex;
-    border-top: 1px solid var(--line);
+  .embed-frame:not(.embed-home) .embed-under::before {
+    content: none;
+  }
+  .embed-frame:not(.embed-home) .embed-console {
+    grid-template-areas: "head call" "out call" "files call" "form call";
+  }
+  .embed-frame:not(.embed-home) > .embed-run {
+    gap: 4px;
+  }
+  .embed-frame:not(.embed-home) > .embed-run .btn {
+    padding-inline: 6px;
+  }
+  .embed-frame:not(.embed-home) .listing {
+    container-name: listing;
+  }
+  .embed-home > .embed-paper {
+    flex-basis: calc(min(var(--sheet), 100svh - 176px) + var(--under));
   }
 }
 /* The home page's picture is uncovered from left to right, once: a window slides
@@ -1824,12 +1994,6 @@ body:has(> .playground-shell) {
 @keyframes uncover-held {
   from {
     transform: translateX(100%);
-  }
-}
-/* A phone on its side, or a page at 200 percent: the code and the line under it. */
-@media (max-height: 499.98px) {
-  .embed-frame .embed-area-editor {
-    flex-basis: min(var(--sheet), 100svh - 176px);
   }
 }
 /* The landing's demo is only read. Until the reader clicks, taps or focuses
