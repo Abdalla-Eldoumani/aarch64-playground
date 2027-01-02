@@ -37,9 +37,19 @@ function bitString(word: number, hi: number, lo: number): string {
   return out;
 }
 
+/** A register operand. Number 31 is the zero register, except where `spReg` reads it. */
 function xreg(sf: number, index: number): string {
-  if (index === 31) return sf ? "sp/xzr" : "wsp/wzr";
-  return `${sf ? "x" : "w"}${index}`;
+  return `${sf ? "x" : "w"}${index === 31 ? "zr" : index}`;
+}
+
+/** An operand that can be the stack pointer: an address's base, or the source and target of an add. */
+function spReg(sf: number, index: number): string {
+  return index === 31 ? (sf ? "sp" : "wsp") : xreg(sf, index);
+}
+
+/** A field that holds a number with a sign, `hi` and `lo` its bits. */
+function signed(word: number, hi: number, lo: number): number {
+  return (word << (31 - hi)) >> (31 - hi + lo);
 }
 
 interface FieldSpec {
@@ -143,8 +153,8 @@ export function decodeFields(word: number): DecodedWord {
         { label: "100010", hi: 28, lo: 23, kind: "opcode" },
         { label: "sh", hi: 22, lo: 22, kind: "immediate" },
         { label: "imm12", hi: 21, lo: 10, kind: "immediate", meaning: (x) => `${bits(x, 21, 10)}` },
-        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(sf, bits(x, 9, 5)) },
-        { label: "Rd", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(sf, bits(x, 4, 0)) },
+        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spReg(sf, bits(x, 9, 5)) },
+        { label: "Rd", hi: 4, lo: 0, kind: "register", meaning: (x) => (bits(x, 29, 29) ? xreg : spReg)(sf, bits(x, 4, 0)) },
       ],
       "Rd",
     );
@@ -230,10 +240,6 @@ export function decodeFields(word: number): DecodedWord {
   if (bits(w, 28, 24) === 0b01011 && bits(w, 23, 22) === 0b00 && bits(w, 21, 21) === 1) {
     const extendNames = ["uxtb", "uxth", "uxtw", "uxtx", "sxtb", "sxth", "sxtw", "sxtx"];
     const setsFlags = bits(w, 29, 29) === 1;
-    const spName = (x: number, hi: number, lo: number) => {
-      const idx = bits(x, hi, lo);
-      return idx === 31 ? (sf ? "sp" : "wsp") : xreg(sf, idx);
-    };
     return slice(
       w,
       [
@@ -247,13 +253,13 @@ export function decodeFields(word: number): DecodedWord {
         { label: "Rm", hi: 20, lo: 16, kind: "register", meaning: (x) => xreg(bits(x, 14, 13) === 0b11 ? sf : 0, bits(x, 20, 16)) },
         { label: "option", hi: 15, lo: 13, kind: "opcode", meaning: (x) => extendNames[bits(x, 15, 13)] },
         { label: "imm3", hi: 12, lo: 10, kind: "immediate" },
-        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spName(x, 9, 5) },
+        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spReg(sf, bits(x, 9, 5)) },
         {
           label: "Rd",
           hi: 4,
           lo: 0,
           kind: "register",
-          meaning: (x) => (setsFlags ? xreg(sf, bits(x, 4, 0)) : spName(x, 4, 0)),
+          meaning: (x) => (setsFlags ? xreg : spReg)(sf, bits(x, 4, 0)),
         },
       ],
       "Rd",
@@ -291,7 +297,7 @@ export function decodeFields(word: number): DecodedWord {
         { label: "immr", hi: 21, lo: 16, kind: "immediate" },
         { label: "imms", hi: 15, lo: 10, kind: "immediate" },
         { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(sf, bits(x, 9, 5)) },
-        { label: "Rd", hi: 4, lo: 0, kind: "register", meaning: (x) => xreg(sf, bits(x, 4, 0)) },
+        { label: "Rd", hi: 4, lo: 0, kind: "register", meaning: (x) => (bits(x, 30, 29) === 0b11 ? xreg : spReg)(sf, bits(x, 4, 0)) },
       ],
       "Rd",
     );
@@ -595,9 +601,10 @@ export function decodeFields(word: number): DecodedWord {
         { label: "0", hi: 25, lo: 25, kind: "opcode" },
         { label: "mode", hi: 24, lo: 23, kind: "opcode" },
         { label: "L", hi: 22, lo: 22, kind: "opcode", meaning: () => (load ? loadName : "stp") },
-        { label: "imm7", hi: 21, lo: 15, kind: "immediate" },
+        // In units of one register; the line has it in bytes.
+        { label: "imm7", hi: 21, lo: 15, kind: "immediate", meaning: (x) => `${signed(x, 21, 15) * (fp ? 4 << opc : opc === 0b10 ? 8 : 4)}` },
         { label: "Rt2", hi: 14, lo: 10, kind: "register", meaning: (x) => rt(bits(x, 14, 10)) },
-        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
+        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spReg(1, bits(x, 9, 5)) },
         { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: (x) => rt(bits(x, 4, 0)) },
       ],
       load ? "Rt" : null,
@@ -626,7 +633,7 @@ export function decodeFields(word: number): DecodedWord {
           { label: "01", hi: 25, lo: 24, kind: "opcode" },
           { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: () => (load ? "ldr" : "str") },
           { label: "imm12", hi: 21, lo: 10, kind: "immediate", meaning: (x) => `${bits(x, 21, 10)}` },
-          { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
+          { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spReg(1, bits(x, 9, 5)) },
           { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: rt },
         ],
         load ? "Rt" : null,
@@ -674,7 +681,7 @@ export function decodeFields(word: number): DecodedWord {
             meaning: (x) => (bits(x, 12, 12) ? "scaled by the access size" : "unscaled"),
           },
           { label: "10", hi: 11, lo: 10, kind: "opcode" },
-          { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
+          { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spReg(1, bits(x, 9, 5)) },
           { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: rt },
         ],
         load ? "Rt" : null,
@@ -689,9 +696,9 @@ export function decodeFields(word: number): DecodedWord {
         { label: "00", hi: 25, lo: 24, kind: "opcode" },
         { label: "opc", hi: 23, lo: 22, kind: "opcode", meaning: () => (load ? "ldr" : "str") },
         { label: "0", hi: 21, lo: 21, kind: "opcode" },
-        { label: "imm9", hi: 20, lo: 12, kind: "immediate" },
+        { label: "imm9", hi: 20, lo: 12, kind: "immediate", meaning: (x) => `${signed(x, 20, 12)}` },
         { label: "idx", hi: 11, lo: 10, kind: "opcode" },
-        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => xreg(1, bits(x, 9, 5)) },
+        { label: "Rn", hi: 9, lo: 5, kind: "register", meaning: (x) => spReg(1, bits(x, 9, 5)) },
         { label: "Rt", hi: 4, lo: 0, kind: "register", meaning: rt },
       ],
       load ? "Rt" : null,
