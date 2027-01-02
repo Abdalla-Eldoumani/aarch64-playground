@@ -2,7 +2,7 @@
   "title": "Fill in the blank: arrays and structures",
   "slug": "blanks-arrays",
   "order": 90,
-  "lastUpdated": "2026-09-27",
+  "lastUpdated": "2027-01-02",
   "topic": "arrays",
   "difficulty": "core",
   "variant": "blanks",
@@ -21,18 +21,23 @@
       "prompt": "Store w22 into a .word array based at x19, scaling the 64-bit index held in x20 inside the brackets.",
       "code": "str w22, [x19, x20, ___ 2]",
       "blanks": [
-        "lsl"
+        "lsl",
+        "lsl #",
+        "sxtx"
       ],
       "explanation": "The register offset form can scale the index for you: lsl 2 multiplies x20 by 4, the size of one .word element. That saves a separate shift instruction before the store.",
       "hint": "Logical shift left."
     },
     {
-      "prompt": "Store w22 into the same .word array, this time with the index held in the 32-bit register w20.",
+      "prompt": "Store w22 into the same .word array, this time with the index, which is never negative, held in the 32-bit register w20.",
       "code": "str w22, [x19, w20, ___ 2]",
       "blanks": [
-        "sxtw"
+        "sxtw",
+        "sxtw #",
+        "uxtw",
+        "uxtw #"
       ],
-      "explanation": "A 32-bit index needs an extend option before it can be added to a 64-bit base. sxtw 2 sign-extends w20 to 64 bits and then scales it by 4, so a negative index still computes the right address.",
+      "explanation": "A 32-bit index needs an extend option before it can be added to a 64-bit base. sxtw 2 sign-extends w20 to 64 bits and then scales it by 4. uxtw 2 fills the upper bits with zeros instead, which gives the same address as long as the index is not negative. Only sxtw also works for a negative one.",
       "hint": "Sign-extend word."
     },
     {
