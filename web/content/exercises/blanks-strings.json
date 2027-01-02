@@ -2,7 +2,7 @@
   "title": "Fill in the blank: strings",
   "slug": "blanks-strings",
   "order": 125,
-  "lastUpdated": "2026-10-01",
+  "lastUpdated": "2027-01-02",
   "topic": "strings",
   "difficulty": "core",
   "variant": "blanks",
@@ -21,7 +21,8 @@
       "prompt": "Load the byte at the address in x9 into w10, with the rest of w10 set to zero.",
       "code": "___     w10, [x9]",
       "blanks": [
-        "ldrb"
+        "ldrb",
+        "ldurb"
       ],
       "explanation": "ldrb loads a single byte, one character, and fills the rest of w10 with zeros. ldr w10 would load four bytes, four characters at once.",
       "hint": "Add the letter for byte to the load instruction."
@@ -43,7 +44,9 @@
         "#0",
         "0x0",
         "#0x0",
-        "wzr"
+        "wzr",
+        "0b0",
+        "#0b0"
       ],
       "explanation": "A string ends at the byte that holds 0. Comparing the loaded byte with 0 and branching when they are equal leaves the loop there. cbz w10, walk_done does the same in one instruction.",
       "hint": "The terminator holds the smallest value a byte can hold."
@@ -57,7 +60,15 @@
         "0x20",
         "#0x20",
         "'a' - 'A'",
-        "'a'-'A'"
+        "'a'-'A'",
+        "#'a' - 'A'",
+        "#'a'-'A'",
+        "('a' - 'A')",
+        "#('a' - 'A')",
+        "' '",
+        "#' '",
+        "0b100000",
+        "#0b100000"
       ],
       "explanation": "Each lower-case letter's code is 32 more than its capital's: a is 97 and A is 65. Subtracting 32 turns any lower-case letter into its capital, so the program checks first that w10 holds a letter from a to z.",
       "hint": "Work out the code of a minus the code of A."
@@ -69,7 +80,17 @@
         "24",
         "0x18",
         "#24",
-        "#0x18"
+        "#0x18",
+        "3 * 8",
+        "3*8",
+        "8 * 3",
+        "8*3",
+        "#3 * 8",
+        "#3*8",
+        "#8 * 3",
+        "#8*3",
+        "0b11000",
+        "#0b11000"
       ],
       "explanation": "Every entry is an address, 8 bytes, and entries count from 0, so entry 3 starts 3 * 8 = 24 bytes past the base. What comes back in x21 is the address of that string's first byte.",
       "hint": "Multiply the entry number by the size of one address."
