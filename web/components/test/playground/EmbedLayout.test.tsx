@@ -1,10 +1,9 @@
-// Pins the narrow frame's view switch: which pane the grid is told to show,
-// that a blocked read or a finished run with output brings the console
-// forward, and the status line's peek at the last write. The switch is shown
-// only by a container query, which jsdom cannot evaluate, so the tests read
-// the grid's data-pane instead of what is painted. Also the registers or
-// stack choice a frame that steps offers, and that it is remembered; and the
-// slot a pointer chip lights, let go when a run starts.
+// Pins the narrow frame's view switch: which pane the grid is told to show, and
+// that a blocked read or a finished run with output brings the console forward.
+// The switch is shown only by a container query, which jsdom cannot evaluate,
+// so the tests read the grid's data-pane instead of what is painted. Also the
+// registers or stack choice, and that it is remembered; the run row's order;
+// and the slot a pointer chip lights, let go when a run starts.
 import { useContext } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -16,23 +15,10 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-const STATUS: EmbedLayoutProps["runStatus"] = {
-  programLoaded: true,
-  isRunning: false,
-  isHalted: false,
-  blocked: false,
-  exitCode: null,
-  stepCount: 2,
-  failed: false,
-  paused: false,
-  registers: ["0x0", "0x0", "0x5"],
-  sp: "0x0",
-  changedRegs: new Set([2]),
-};
-
 function props(over: Partial<EmbedLayoutProps> = {}): EmbedLayoutProps {
   return {
     editor: <textarea aria-label="assembly source" />,
+    sentence: <p>Line 2: x2 = 5</p>,
     registers: <div data-testid="regs" />,
     stack: <div data-testid="frames" />,
     console: <div data-testid="con" />,
@@ -42,9 +28,12 @@ function props(over: Partial<EmbedLayoutProps> = {}): EmbedLayoutProps {
     showBack: true,
     showCheck: false,
     isRunning: false,
+    isWaiting: false,
+    isHalted: false,
     canStep: true,
     canStepBack: false,
     error: null,
+    isPaused: false,
     onRun: vi.fn(),
     onReset: vi.fn(),
     onStep: vi.fn(),
@@ -53,7 +42,6 @@ function props(over: Partial<EmbedLayoutProps> = {}): EmbedLayoutProps {
     stopReason: null,
     assembleSaid: null,
     onCheck: vi.fn(),
-    runStatus: STATUS,
     hasOutput: false,
     ...over,
   };
@@ -63,25 +51,12 @@ const grid = () => document.querySelector(".embed-grid") as HTMLElement;
 const view = () => screen.getByRole("group", { name: "view" });
 
 describe("EmbedLayout's narrow view switch", () => {
-  test("offers code, registers, stack, and console, opening on the code", () => {
+  test("offers the console, the registers and the stack, opening on the console", () => {
     render(<EmbedLayout {...props()} />);
-    expect(within(view()).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "code",
-      "registers",
-      "stack",
-      "console",
-    ]);
-    expect(grid().dataset.pane).toBe("editor");
-  });
-
-  test("a frame that cannot step (the landing demo) offers no stack", () => {
-    render(<EmbedLayout {...props({ showStep: false })} />);
-    expect(within(view()).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "code",
-      "registers",
-      "console",
-    ]);
-    expect(screen.queryByRole("group", { name: "registers or stack" })).toBeNull();
+    expect(within(view()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Console", "Registers", "Stack"]);
+    expect(grid().dataset.pane).toBe("console");
+    // The code is no pane of it: it stands over the switch.
+    expect(grid().contains(screen.getByRole("textbox", { name: "assembly source" }))).toBe(false);
   });
 
   test("its stack shows the frames in the registers' pane", () => {
@@ -93,44 +68,39 @@ describe("EmbedLayout's narrow view switch", () => {
     const pressed = within(view())
       .getAllByRole("button")
       .filter((b) => b.getAttribute("aria-pressed") === "true");
-    expect(pressed.map((b) => b.textContent)).toEqual(["stack"]);
+    expect(pressed.map((b) => b.textContent)).toEqual(["Stack"]);
   });
 
-  test("a press shows that pane, and the peek opens the registers", () => {
+  test("a press shows that pane", () => {
     render(<EmbedLayout {...props()} />);
+    fireEvent.click(within(view()).getByRole("button", { name: "registers" }));
+    expect(grid().dataset.pane).toBe("registers");
+    expect(screen.getByTestId("regs")).toBeTruthy();
     fireEvent.click(within(view()).getByRole("button", { name: "console" }));
     expect(grid().dataset.pane).toBe("console");
-    fireEvent.click(screen.getByRole("button", { name: /last step wrote x2 = 0x5/ }));
-    expect(grid().dataset.pane).toBe("registers");
   });
 
-  test("the peek opens the registers even with the stack picked", () => {
-    render(<EmbedLayout {...props()} />);
-    fireEvent.click(within(view()).getByRole("button", { name: "stack" }));
-    fireEvent.click(screen.getByRole("button", { name: /last step wrote x2 = 0x5/ }));
-    expect(screen.getByTestId("regs")).toBeTruthy();
-  });
+  const onRegisters = () => fireEvent.click(within(view()).getByRole("button", { name: "registers" }));
 
   test("a read that blocks brings the console forward", () => {
     const { rerender } = render(<EmbedLayout {...props()} />);
-    rerender(<EmbedLayout {...props({ runStatus: { ...STATUS, blocked: true } })} />);
+    onRegisters();
+    rerender(<EmbedLayout {...props({ isWaiting: true })} />);
     expect(grid().dataset.pane).toBe("console");
   });
 
   test("a run that finishes having printed brings the console forward", () => {
     const { rerender } = render(<EmbedLayout {...props({ isRunning: true })} />);
-    rerender(
-      <EmbedLayout
-        {...props({ isRunning: false, hasOutput: true, runStatus: { ...STATUS, isHalted: true, exitCode: 0 } })}
-      />,
-    );
+    onRegisters();
+    rerender(<EmbedLayout {...props({ isHalted: true, hasOutput: true })} />);
     expect(grid().dataset.pane).toBe("console");
   });
 
-  test("a run that finishes silently leaves the code on screen", () => {
+  test("a run that finishes silently leaves the registers on screen", () => {
     const { rerender } = render(<EmbedLayout {...props({ isRunning: true })} />);
-    rerender(<EmbedLayout {...props({ runStatus: { ...STATUS, isHalted: true, exitCode: 0 } })} />);
-    expect(grid().dataset.pane).toBe("editor");
+    onRegisters();
+    rerender(<EmbedLayout {...props({ isHalted: true })} />);
+    expect(grid().dataset.pane).toBe("registers");
   });
 });
 
@@ -240,20 +210,29 @@ describe("EmbedLayout's step over, step out and run to cursor", () => {
 
   test("a frame that cannot step (the landing demo) has none of them", () => {
     render(<EmbedLayout {...props({ showStep: false })} />);
-    expect(screen.queryByRole("button", { name: "more ways to step" })).toBeNull();
     expect(screen.queryByRole("button", { name: "step over" })).toBeNull();
   });
 
-  test("the ellipsis opens their row in a one-pane frame and is remembered", async () => {
-    render(<EmbedLayout {...props()} />);
-    const more = await screen.findByRole("button", { name: "more ways to step" });
-    const row = document.getElementById(more.getAttribute("aria-controls")!)!;
-    expect(more.getAttribute("aria-expanded")).toBe("false");
-    expect(row.hasAttribute("data-open")).toBe(false);
-    fireEvent.click(more);
-    expect(more.getAttribute("aria-expanded")).toBe("true");
-    expect(row.hasAttribute("data-open")).toBe(true);
-    expect(window.localStorage.getItem("aarch64-playground:embed-more")).toBe("1");
+  test("they stand in the run row, in sight, between back and reset", async () => {
+    render(
+      <EmbedLayout
+        {...props({ showCheck: true, lead: <button>pause</button>, tail: <a href="/playground">open it</a> })}
+      />,
+    );
+    await screen.findByRole("button", { name: "step over" });
+    const row = screen.getByRole("group", { name: "run controls" });
+    expect([...row.querySelectorAll("button, a")].map((control) => control.textContent)).toEqual([
+      "pause",
+      "Check",
+      "Run",
+      "Step",
+      "Back",
+      "Step over",
+      "Step out",
+      "Run to cursor",
+      "Reset",
+      "open it",
+    ]);
   });
 
   test("they wait while step would", async () => {
@@ -268,20 +247,9 @@ describe("EmbedLayout's step over, step out and run to cursor", () => {
     expect(screen.queryByText("stopped at the breakpoint on line 30")).toBeNull();
   });
 
-  // Whether the status line shows is the frame's CSS, which jsdom does not
-  // run: motion-css pins the rule that takes this class away there.
-  test("marks a finished program's exit as the single-pane status line's to say", () => {
-    const stop = "the program exited with code 3";
-    const { rerender } = render(<EmbedLayout {...props({ stopReason: stop, runStatus: { ...STATUS, isHalted: true } })} />);
-    expect(screen.getByText(stop).classList.contains("embed-said")).toBe(true);
-    rerender(<EmbedLayout {...props({ stopReason: "reached line 43" })} />);
-    expect(screen.getByText("reached line 43").classList.contains("embed-said")).toBe(false);
-  });
-
   // A live region that arrives with its words already in it often goes
   // unsaid, so the node is there first, empty, and a stop changes its text.
-  const stopLine = () =>
-    [...document.querySelectorAll('[role="status"]')].filter((status) => !status.closest(".embed-status"));
+  const stopLine = () => [...document.querySelectorAll('[role="status"]')];
 
   test("keeps one status for the stop line, empty until a stop has words", () => {
     const { rerender } = render(<EmbedLayout {...props()} />);
@@ -320,15 +288,11 @@ describe("EmbedLayout's step over, step out and run to cursor", () => {
     changes.disconnect();
   });
 
-  // Whether the status line shows is the frame's CSS, which jsdom does not
-  // run: the class is what takes the words away where it does.
-  test("marks a read's wait as the single-pane status line's to say", () => {
-    const { rerender } = render(
-      <EmbedLayout {...props({ stopReason: "waiting for input", runStatus: { ...STATUS, blocked: true } })} />,
-    );
-    expect(screen.getByText("waiting for input", { selector: ":not(.embed-status *)" }).classList.contains("embed-said")).toBe(true);
-    rerender(<EmbedLayout {...props({ stopReason: "reached line 43" })} />);
-    expect(screen.getByText("reached line 43").classList.contains("embed-said")).toBe(false);
+  test("stands beside what the step did, and an error takes that one's place", () => {
+    const { rerender } = render(<EmbedLayout {...props({ stopReason: "reached line 43" })} />);
+    expect(screen.getByText("Line 2: x2 = 5")).toBeTruthy();
+    rerender(<EmbedLayout {...props({ error: "memory fault" })} />);
+    expect(screen.queryByText("Line 2: x2 = 5")).toBeNull();
   });
 });
 
@@ -377,7 +341,6 @@ describe("a pointer chip's slot", () => {
         ),
         stack: <Lit />,
         isRunning,
-        runStatus: { ...STATUS, isRunning },
       })}
     />
   );
