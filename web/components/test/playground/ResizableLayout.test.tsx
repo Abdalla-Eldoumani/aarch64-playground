@@ -3,7 +3,7 @@
 // one in ResizableLayout.keyboard.test.tsx.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 type Layout = Record<string, number>;
 type Report = (layout: Layout, how: { isUserInteraction: boolean }) => void;
@@ -89,6 +89,7 @@ vi.mock("react-resizable-panels", async () => {
       defaultSize,
       elementRef,
       panelRef,
+      style,
       children,
     }: {
       id: string;
@@ -96,11 +97,12 @@ vi.mock("react-resizable-panels", async () => {
       defaultSize?: number | string;
       elementRef?: { current: HTMLDivElement | null };
       panelRef?: { current: PanelHandle | null };
+      style?: CSSProperties;
       children?: ReactNode;
     }) => {
       useImperativeHandle(panelRef, () => ({ resize: (to) => void opened.push([id, to]) }), [id]);
       return (
-        <div ref={elementRef} data-panel={id} data-min={minSize} data-size={defaultSize}>
+        <div ref={elementRef} data-panel={id} data-min={minSize} data-max={style?.maxHeight} data-size={defaultSize}>
           {children}
         </div>
       );
@@ -266,6 +268,13 @@ describe("ResizableLayout", () => {
     expect(panel("panel-tabs").getAttribute("data-size")).toBe("206");
     expect(panel("panel-stack").getAttribute("data-size")).toBe("40%");
     expect(setLayoutCalls).toEqual([]);
+  });
+
+  it("lets the tabs get no higher than they open on, until someone drags them", () => {
+    renderLayout();
+    expect(panel("panel-tabs").getAttribute("data-max")).toBe("206");
+    drag("panel-tabs", { "panel-editor": 60, "panel-tabs": 40 });
+    expect(panel("panel-tabs").getAttribute("data-max")).toBeNull();
   });
 
   it("gives the terminal more of the height than the other tabs", () => {
