@@ -210,62 +210,64 @@ export function EmbedLayout({
           </div>
         )}
       </div>
-      <div className="embed-area-editor">{editor}</div>
-      <div className="embed-under">
-        <div className="embed-said">
-          {/* A fault is said in words here too: without them a run that faults
-              in a frame just stops. It wraps rather than ending in an ellipsis:
-              a phone has no hover for a title. */}
-          {error ? (
-            <p role="alert" className={`break-words ${isPaused ? "" : "text-pencil"}`}>
-              {error.replace(CODE_MARK, (pair, code: string) => (code.includes("'") ? pair : code))}
+      <div className="embed-paper">
+        <div className="embed-area-editor">{editor}</div>
+        <div className="embed-under">
+          <div className="embed-said">
+            {/* A fault is said in words here too: without them a run that faults
+                in a frame just stops. It wraps rather than ending in an ellipsis:
+                a phone has no hover for a title. */}
+            {error ? (
+              <p role="alert" className={`break-words ${isPaused ? "" : "text-pencil"}`}>
+                {error.replace(CODE_MARK, (pair, code: string) => (code.includes("'") ? pair : code))}
+              </p>
+            ) : (
+              sentence
+            )}
+            {/* There before its words arrive: a status that mounts with them in it
+                often goes unsaid. */}
+            <p role="status" className={!error && stopReason ? "break-words text-soft" : "sr-only"}>
+              {(!error && stopReason) || assembleSaid}
             </p>
-          ) : (
-            sentence
-          )}
-          {/* There before its words arrive: a status that mounts with them in it
-              often goes unsaid. */}
-          <p role="status" className={!error && stopReason ? "break-words text-soft" : "sr-only"}>
-            {(!error && stopReason) || assembleSaid}
-          </p>
-        </div>
-        <div role="group" aria-label="view" className="embed-view">
-          {VIEWS.map((v) => (
-            <button
-              key={v.label}
-              type="button"
-              aria-label={v.label.toLowerCase()}
-              aria-pressed={pane === v.pane && (v.isStack ?? showsStack) === showsStack}
-              onClick={() => {
-                setPane(v.pane);
-                if (v.isStack !== null) setShowsStack(v.isStack);
-              }}
-              className="tab"
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
-        <div className="embed-grid" data-pane={pane}>
-          <div className="embed-area-console">{console}</div>
-          <div className="embed-area-registers">
-            {/* A narrow frame's switch above carries the same choice. */}
-            <div role="group" aria-label="registers or stack" className="embed-side">
-              {SIDES.map(({ label, isStack }) => (
-                <button
-                  key={label}
-                  type="button"
-                  aria-label={label.toLowerCase()}
-                  aria-pressed={showsStack === isStack}
-                  onClick={() => setShowsStack(isStack)}
-                  className="tab"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto">
-              <PointerContext.Provider value={pointer}>{showsStack ? stack : registers}</PointerContext.Provider>
+          </div>
+          <div role="group" aria-label="view" className="embed-view">
+            {VIEWS.map((v) => (
+              <button
+                key={v.label}
+                type="button"
+                aria-label={v.label.toLowerCase()}
+                aria-pressed={pane === v.pane && (v.isStack ?? showsStack) === showsStack}
+                onClick={() => {
+                  setPane(v.pane);
+                  if (v.isStack !== null) setShowsStack(v.isStack);
+                }}
+                className="tab"
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <div className="embed-grid" data-pane={pane}>
+            <div className="embed-area-console">{console}</div>
+            <div className="embed-area-registers">
+              {/* A narrow frame's switch above carries the same choice. */}
+              <div role="group" aria-label="registers or stack" className="embed-side">
+                {SIDES.map(({ label, isStack }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-label={label.toLowerCase()}
+                    aria-pressed={showsStack === isStack}
+                    onClick={() => setShowsStack(isStack)}
+                    className="tab"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto">
+                <PointerContext.Provider value={pointer}>{showsStack ? stack : registers}</PointerContext.Provider>
+              </div>
             </div>
           </div>
         </div>
