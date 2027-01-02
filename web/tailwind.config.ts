@@ -53,6 +53,7 @@ const config: Config = {
         place: ["28px", "1.1"],
         fact: ["16.5px", "1.5"],
         said: ["17.5px", "24px"],
+        saying: ["19px", "26px"],
         note: ["17px", "27px"],
         register: ["16px", "26px"],
         body: ["15px", "1.5"],
