@@ -1066,6 +1066,19 @@ export const uncovered = (page) =>
     const all = strip.parentElement.getBoundingClientRect();
     return Math.round((100 * (strip.getBoundingClientRect().right - all.left)) / all.width);
   });
+/** The program of a frame on paper, scrolled as far to the side as it goes, and the lines whose instruction
+ *  ends past its edge or under the value at the row's end. */
+export const cutInstructions = (box) =>
+  box.locator(".listing-code").evaluate((code) => {
+    code.scrollLeft = code.scrollWidth;
+    const values = [...code.closest(".listing").querySelectorAll(".listing-values > span")].map((value) => value.getBoundingClientRect()).filter(({ width }) => width);
+    return [...code.querySelectorAll("[data-line]")].flatMap((line) => {
+      const instruction = [...line.children].filter((word) => word.textContent.trim() && !/^\/[/*]/.test(word.textContent)).at(-1)?.getBoundingClientRect();
+      if (!instruction) return [];
+      const value = values.find(({ top }) => Math.abs(top - instruction.top) < 10);
+      return instruction.right > (value?.left ?? code.getBoundingClientRect().right) + 1 ? [line.textContent.trim()] : [];
+    });
+  });
 /** Waits until a control answers: the page draws it before its script has started. */
 async function awake(control) {
   for (const end = Date.now() + 10000; Date.now() < end; await new Promise((done) => setTimeout(done, 50)))

@@ -1,4 +1,5 @@
-// The home page: a run that is uncovered once, the three places it leads to, and its ten papers.
+// The home page: a run that is uncovered once, the three places it leads to, and its ten papers. And the
+// program inside a page, which is drawn there first.
 import { has, holds, is, named, until } from "../say.mjs";
 
 const theme = (page) => page.evaluate(() => document.documentElement.dataset.theme);
@@ -36,6 +37,14 @@ export default (check) => {
       await where.framePress(box, press);
       await page.waitForTimeout(250);
       await is(top, before, `where the next part is after "${press}"`);
+    }
+  });
+
+  check("an instruction too long for a frame on a phone can be read whole by scrolling the program sideways", { at: ["phone"] }, async ({ page, site, where }) => {
+    for (const path of ["/", "/learn/pretest-loop"]) {
+      await page.goto(site + path);
+      const box = await where.frame(page);
+      await is(() => where.cutInstructions(box), [], `instructions cut on ${path}`);
     }
   });
 
