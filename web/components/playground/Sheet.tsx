@@ -45,7 +45,7 @@ export interface SheetFrame {
   topRef: RefObject<number | null>;
   /** Called with the line the caret is on, and null when it leaves the text. */
   onCaret: (line: number | null) => void;
-  /** Called by Monaco, which alone folds, with the lines it has folded away. */
+  /** Called by Monaco, which alone folds, with the lines it has folded away and the boxes it has between them. */
   onFold: (folds: Folds) => void;
   /** Set by Monaco, to be given the wheel over the drawing. */
   wheelRef: RefObject<((event: WheelEvent) => void) | null>;
@@ -418,7 +418,7 @@ export function Sheet({
   );
   const beneath = coveredBy(values);
   const beneathCaret = coveredBy(values.filter(([line]) => line === caret));
-  const rowCodes = lineCodes && inRows(folds, lineCodes);
+  const rowCodes = lineCodes && inRows(folds, lineCodes, "");
   const pictured: Picture = { lib, drawn, done: shown, isMoving };
   /** The step under a place on the drawing or the timeline, null where no run is drawn yet. */
   const stepUnder = (on: "drawing" | "timeline", x: number): number | null => {
