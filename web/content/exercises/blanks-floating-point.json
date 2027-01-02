@@ -2,7 +2,7 @@
   "title": "Fill in the blank: floating point",
   "slug": "blanks-floating-point",
   "order": 110,
-  "lastUpdated": "2026-09-28",
+  "lastUpdated": "2027-01-02",
   "topic": "floating-point",
   "difficulty": "core",
   "variant": "blanks",
@@ -23,7 +23,11 @@
       "code": "___ &b_m",
       "blanks": [
         "x/gf",
-        "x/fg"
+        "x/fg",
+        "x /gf",
+        "x /fg",
+        "x/1gf",
+        "x/1fg"
       ],
       "explanation": "x examines memory, g is the giant (8-byte) size letter, and f is the float format, so the eight bytes print as a double. The size and format letters may be given in either order. x/gx reads the same bytes but shows them as raw hex.",
       "hint": "eXamine, giant size, float format."
@@ -41,9 +45,10 @@
       "prompt": "Set the condition flags by comparing the single-precision values in s0 and s1.",
       "code": "___ s0, s1",
       "blanks": [
-        "fcmp"
+        "fcmp",
+        "fcmpe"
       ],
-      "explanation": "fcmp Sn, Sm compares the two registers and writes NZCV, so a following conditional branch such as b.ge acts on the result. If either operand is NaN (not a number) the comparison is unordered, which sets C and V.",
+      "explanation": "fcmp Sn, Sm compares the two registers and writes NZCV, so a following conditional branch such as b.ge acts on the result. If either operand is NaN (not a number) the comparison is unordered, which sets C and V. fcmpe sets the same flags.",
       "hint": "Floating-point compare."
     },
     {
