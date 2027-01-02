@@ -85,7 +85,7 @@ function ThemeRadios({
       data-open={open}
       inert={open === false}
       onKeyDown={onKeyDown}
-      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : large ? "grid-cols-5 min-[1000px]:grid-cols-10" : "grid-cols-5 gap-1"} ${className}`}
+      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : large ? "grid-cols-5 min-[861px]:grid-cols-10" : "grid-cols-5 gap-1"} ${className}`}
     >
       {/* Closed, there is nothing to draw: ten sheets on every page of the
           site, for the few times the picker opens. */}
@@ -110,7 +110,7 @@ function ThemeRadios({
                 }`}
               >
                 <SheetSample theme={themeId} large={large} />
-                <span className={`mt-2 font-semibold leading-[1.3] ${bar || large ? "text-button" : "text-value"}`}>{sentence(name)}</span>
+                <span className={`mt-2 font-semibold leading-[1.3] ${large ? "text-button max-[359px]:text-value" : bar ? "text-button" : "text-value"}`}>{sentence(name)}</span>
                 {bar || large ? <span className="hidden text-value leading-[1.3] text-soft md:block">{sheet}</span> : null}
               </button>
             );
