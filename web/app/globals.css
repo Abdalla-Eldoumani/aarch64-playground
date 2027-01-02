@@ -1760,6 +1760,13 @@ body:has(> .playground-shell) {
 .embed-said > .font-pen {
   font: 400 19px/26px var(--font-pen), ui-monospace, Consolas, monospace;
 }
+/* Where a run stopped goes on in the sentence's line. */
+.embed-said > p {
+  display: inline;
+}
+.embed-said > p + p {
+  margin-left: 10px;
+}
 /* On a phone one of the panes is there at a time: `--tabs` is how the names of the
    three are shown, and `--both` takes away what only two at once need. */
 .embed-view {
@@ -1914,6 +1921,7 @@ body:has(> .playground-shell) {
   .embed-frame:not(.embed-home) .embed-said {
     min-height: 0;
     padding-block: 8px 6px;
+    line-height: 22px;
   }
   .embed-said > .font-pen {
     font-size: 16.5px;
@@ -1927,7 +1935,7 @@ body:has(> .playground-shell) {
     padding-block: 6px 8px;
   }
   .embed-frame:not(.embed-home) > .embed-paper {
-    --under: 455px;
+    --under: 520px;
     --out: clamp(42px, 60svh - 300px, 84px);
   }
   .embed-frame:not(.embed-home) .embed-under {
