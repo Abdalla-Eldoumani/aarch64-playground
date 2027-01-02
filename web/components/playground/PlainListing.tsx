@@ -7,6 +7,8 @@ import type { Goal, SheetFrame } from "@/components/playground/Sheet";
 
 /** A row's height, `--row` in globals.css. */
 export const ROW = 20;
+/** How wide the column of the holes is. */
+export const HOLE = 20;
 // The numbers and the code draw a window around the scroll offset, not one row
 // per line. A share link is allowed a 1 MB buffer, and 1 MB of bare newlines is
 // a million lines, all committed in one render on a phone. 240 rows is 4800px,
@@ -21,6 +23,9 @@ export interface PlainListingProps {
   currentLine: number | null;
   breakpoints: Set<number>;
   onToggleBreakpoint: (line: number) => void;
+  /** Only the hole sets a breakpoint: this stands for an editor that is on its way, and
+   *  there the mouse selects a line by its number. */
+  numbersSelect?: boolean;
   assemblyErrors?: AssemblyError[];
   /** Keep that line in view: off while a run drives and until the first step. */
   followCurrentLine?: boolean;
@@ -52,7 +57,7 @@ function commentAfter(lines: readonly string[]): string | undefined {
 
 /** How many columns the widest line takes, so that only its own box scrolls the
  *  text sideways. A letter outside ASCII may be two wide. */
-function widest(lines: readonly string[]): number {
+export function widest(lines: readonly string[]): number {
   let most = 0;
   for (const line of lines) {
     let columns = 0;
@@ -90,6 +95,7 @@ export function PlainListing({
   currentLine,
   breakpoints,
   onToggleBreakpoint,
+  numbersSelect = false,
   assemblyErrors = [],
   followCurrentLine = true,
   keyLine,
@@ -144,8 +150,9 @@ export function PlainListing({
   // The numbers are one control, as tall as the program: a button per 20px line
   // was a target a fingertip could not hit reliably.
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {
-    const line =
-      event.detail === 0 ? keyLine() : Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / ROW) + 1;
+    const { left, top } = event.currentTarget.getBoundingClientRect();
+    if (numbersSelect && event.detail !== 0 && event.clientX - left > HOLE) return;
+    const line = event.detail === 0 ? keyLine() : Math.floor((event.clientY - top) / ROW) + 1;
     if (line >= 1 && line <= lines.length) onToggleBreakpoint(line);
   };
 
@@ -182,6 +189,7 @@ export function PlainListing({
           }: ${isTyped ? "tap a line number to set or clear one, or press Enter for the caret's line" : "press a line number to set or clear one"}`}
           className="listing-gutter focus-visible:-outline-offset-2"
           style={{ paddingTop: first * ROW }}
+          data-holes={numbersSelect || undefined}
           data-walkthrough="gutter"
         >
           {numbers.map((n) => (

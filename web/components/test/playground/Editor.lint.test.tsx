@@ -47,6 +47,11 @@ const fake = vi.hoisted(() => {
     onDidBlurEditorText: vi.fn(),
     onDidScrollChange: vi.fn(),
     onDidLayoutChange: vi.fn(),
+    onDidChangeHiddenAreas: vi.fn(),
+    onDidChangeViewZones: vi.fn(),
+    onDidChangeModel: vi.fn(),
+    getContribution: vi.fn((): unknown => null),
+    updateOptions: vi.fn(),
     getLayoutInfo: () => ({ height: 400, contentWidth: 300 }),
     getScrollHeight: () => 60,
     getScrollLeft: () => 0,
@@ -551,6 +556,20 @@ describe("Editor breakpoint keys", () => {
     });
     expect(first).not.toHaveBeenCalled();
     expect(second.mock.calls).toEqual([[2], [3]]);
+  });
+
+  // Folding stands on parts of Monaco that are not in its types. Where an upgrade
+  // takes one away, the rows would no longer be those the run is drawn beside.
+  it.each([
+    ["has no folding", null],
+    ["folds in another way", { foldingDecorationProvider: {}, getFoldingModel: async () => null }],
+  ])("folds nothing, and works on, with a Monaco that %s", async (_, folding) => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1440 });
+    fake.editor.getContribution.mockReturnValue(folding);
+    fake.editor.updateOptions.mockClear();
+    render(<Editor {...base} />);
+    await waitFor(() => expect(fake.editor.updateOptions).toHaveBeenCalledWith({ folding: false }));
+    expect(fake.editor.onMouseDown).toHaveBeenCalled();
   });
 
   // The pinned scope header covered a line and named a string's label as the

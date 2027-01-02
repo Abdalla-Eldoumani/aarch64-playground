@@ -130,19 +130,27 @@ async function fromTop(where, read) {
   const at = () => editor.evaluate((el) => -parseFloat(el.querySelector(".lines-content").style.top) || 0);
   const box = await editor.boundingBox();
   await page.mouse.move(box.x + box.width - 40, box.y + box.height / 2);
-  const wheel = async (by) => {
+  // One turn goes 50 px in Chrome, whatever is asked, so a long way is many of them on end, which are over once it stands.
+  const wheel = async (by, turns = 1) => {
     const from = await at();
-    await page.mouse.wheel(0, by);
+    await Promise.all(Array.from({ length: turns }, () => page.mouse.wheel(0, by)));
     for (let n = 0; n < 8 && (await at()) === from; n++) await page.waitForTimeout(25);
+    for (let was = null; turns > 1 && was !== (was = await at()); ) await page.waitForTimeout(25);
     return (await at()) - from;
   };
   const start = await at();
-  while ((await at()) > 0 && (await wheel(-box.height)) !== 0);
+  const turn = box.height / 2;
+  while ((await at()) > 0 && (await wheel(-turn, Math.ceil((await at()) / turn))) !== 0);
   // The rows are drawn a moment after they have moved.
   await editor.locator(".line-numbers", { hasText: /^1$/ }).first().waitFor({ timeout: 2000 }).catch(() => {});
-  while ((await read()) && (await wheel(box.height / 2)) > 0);
-  // A wheel's notch is not the same way in every browser, so the way back is measured.
-  for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) if ((await wheel(left)) === 0) break;
+  // A turn is not the same way in every browser, so the first one is measured, and then each look is most of a sheet further.
+  const notch = (await read()) ? await wheel(turn) : 0;
+  const most = Math.max(1, Math.floor((0.8 * box.height) / notch));
+  while (notch > 0 && (await read()) && (await wheel(turn, most)) > 0);
+  for (let n = 0, left = start - (await at()); n < 20 && Math.abs(left) > 1; n++, left = start - (await at())) {
+    const turns = notch > 0 ? Math.floor(Math.abs(left) / notch) : 0;
+    if ((await wheel(turns > 0 ? Math.sign(left) * turn : left, Math.max(1, turns))) === 0) break;
+  }
 }
 /** The lines of code on screen in a phone's editor, which draws them under a field whose own letters are clear. */
 export async function drawn(page) {
@@ -580,6 +588,117 @@ export async function rowsInSight(page) {
       .sort((a, b) => a.line - b.line);
   });
 }
+/** How far the code is moved to the left, out from under what stands beside it, in pixels. */
+export async function codeSlid(page) {
+  const { from } = await codeColumn(page);
+  return page.evaluate((from) => Math.round(from - document.querySelector(".monaco-editor .lines-content, .listing-source").getBoundingClientRect().left), from);
+}
+/** How many shadows lie over the code. */
+export const shadows = (page) => page.locator(".monaco-editor .scroll-decoration").count();
+const foldArrows = (page) => page.locator(".monaco-editor .margin-view-overlays [class*='codicon-folding']");
+/** Folds a line's part away with the arrow beside it, or opens it. */
+export async function pressArrow(page, line) {
+  // They come a moment after the text.
+  await foldArrows(page).first().waitFor({ state: "attached" });
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  const middles = await foldArrows(page).evaluateAll((all) => all.map((arrow) => {
+    const { top, right } = arrow.getBoundingClientRect();
+    const drawn = getComputedStyle(arrow, "::before");
+    return { top, x: right - parseFloat(drawn.right) - parseFloat(drawn.width) / 2 };
+  }));
+  await page.mouse.click(middles.find((arrow) => Math.abs(arrow.top - top) < 2).x, top + 10);
+}
+/** Presses so many pixels left of where a line's code begins. */
+export async function pressBeforeCode(page, line, by = 6) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  await page.mouse.click((await codeColumn(page)).from - by, top + 10);
+}
+/** How much the arrow beside a folded part and the three dots after it stand out from the band they are on, 1 for not
+ *  at all. */
+export async function foldOnBand(page) {
+  return page.evaluate(() => {
+    const light = (colour) => {
+      const [r, g, b] = colour.match(/rgba?\(([^)]+)\)/)[1].split(",").map((part) => parseFloat(part) / 255).map((part) => (part > 0.04045 ? ((part + 0.055) / 1.055) ** 2.4 : part / 12.92));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const band = document.querySelector(".listing-band");
+    const isOn = (element) => Math.abs(element.getBoundingClientRect().top - band.getBoundingClientRect().top) < 9;
+    const ground = light(getComputedStyle(band).backgroundColor);
+    const out = (ink) => (Math.max(light(ink), ground) + 0.05) / (Math.min(light(ink), ground) + 0.05);
+    const arrow = [...document.querySelectorAll(".monaco-editor [class*='codicon-folding-collapsed']")].find(isOn);
+    const dots = [...document.querySelectorAll(".monaco-editor .inline-folded")].find(isOn);
+    return { arrow: out(getComputedStyle(arrow, "::before").borderRightColor), dots: out(getComputedStyle(dots, "::after").color) };
+  });
+}
+/** The ground of a line's row, the commonest colour there, round its number and under its code. */
+export async function groundsOf(page, line) {
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  const { from } = await codeColumn(page);
+  const ground = async (x, width) => (await pictured(page, { x, y: top, width, height: 20 })).evaluate(({ row }) => row(0).ground);
+  return { number: await ground(from - 24, 24), code: await ground(from, 200) };
+}
+/** How far what is drawn by rows stands from the lines it belongs to, in pixels: the band and the machine code of the
+ *  line that runs next, and the ruling. */
+export async function apart(page) {
+  return page.evaluate(() => {
+    const top = (at) => document.querySelector(at).getBoundingClientRect().top;
+    const lit = top(".monaco-editor .current-line-number");
+    const ruled = top(".listing-ruling") + parseFloat(getComputedStyle(document.querySelector(".listing-ruling")).backgroundPositionY);
+    const pixels = (far) => Math.abs(Math.round(far));
+    return { band: pixels(top(".listing-band") - lit), code: pixels(top(".listing-lit") - lit), ruling: pixels(lit - ruled) % 20 };
+  });
+}
+/** Whether the band slides, and not only jumps, while `act` is done and the text is built again. */
+export async function bandSlides(page, act) {
+  await page.evaluate(() => {
+    window.__slid = false;
+    document.addEventListener("transitionrun", ({ target }) => (window.__slid ||= target.matches(".listing-band")));
+  });
+  await act();
+  await page.waitForTimeout(1000);
+  return page.evaluate(() => window.__slid);
+}
+/** Opens the editor's own box for the next problem, under the line that has it. */
+export async function nextProblem(page) {
+  await page.keyboard.press("Alt+F8");
+  await page.locator(".monaco-editor .zone-widget .marker-widget").waitFor();
+}
+/** Closes that box with the button it has. */
+export async function closeProblem(page) {
+  await page.locator(".monaco-editor .zone-widget .codicon-close").click();
+}
+/** The middle of a line's number, or a place on its last digit. */
+async function numberOf(page, line, part = "middle") {
+  return page.evaluate(([line, part]) => {
+    const text = document.createRange();
+    text.selectNodeContents([...document.querySelectorAll(".monaco-editor .line-numbers")].find((n) => Number(n.textContent) === line));
+    const { left, top, width, height } = text.getBoundingClientRect();
+    return [part === "middle" ? left + width / 2 : left + width - 2, top + height / 2];
+  }, [line, part]);
+}
+export async function pointAtNumber(page, line) {
+  await page.mouse.move(...(await numberOf(page, line)));
+}
+/** Presses the number of a line and pulls to the one of another, where it lets go once the selection has come: Monaco
+ *  follows the pointer a frame later. The selection of a whole line is drawn to the start of the row after it. */
+export async function pullNumbers(page, from, to, part) {
+  const end = await numberOf(page, to, part);
+  await page.mouse.move(...(await numberOf(page, from, part)));
+  await page.mouse.down();
+  await page.mouse.move(...end, { steps: 4 });
+  await page.waitForFunction((y) => [...document.querySelectorAll(".monaco-editor .selected-text")].some((part) => {
+    const { top, bottom } = part.getBoundingClientRect();
+    return top < y && y < bottom;
+  }), end[1] + 20);
+  await page.mouse.up();
+}
+/** What is held with the brackets to fold and to open. */
+export const foldKeys = async (page) => ((await cmd(page)) === "Meta" ? "Meta+Alt" : "Control+Shift");
+/** The lines with an arrow to see that folds them. */
+export async function arrows(page) {
+  const tops = await foldArrows(page).evaluateAll((all) => all.filter((arrow) => Number(getComputedStyle(arrow).opacity) === 1).map((arrow) => arrow.getBoundingClientRect().top));
+  return (await rowsInSight(page)).filter(({ top }) => tops.some((at) => Math.abs(at - top) < 2)).map(({ line }) => line);
+}
 /** What stands on a part of the screen, to be asked of its points. */
 async function pictured(page, clip) {
   const png = (await page.screenshot({ clip })).toString("base64");
@@ -788,15 +907,18 @@ export async function drawnAtRest(box) {
 
 // Machine code
 
-/** The address and machine code of each row of the open file, "" for none, or null where they are not shown. */
+/** The address and machine code on each row of the open file, "" for none, or null where they are not shown. */
 export async function machineCode(page) {
   const column = page.locator(".listing-codes").first();
   if (!(await column.isVisible())) return null;
-  // The marked line's is drawn apart from the others.
-  const line = await markedLine(page);
-  const rows = (await column.locator("pre").textContent()).split("\n");
-  if (line !== null) rows[line - 1] = await column.locator(".listing-lit").textContent();
-  return rows;
+  return column.evaluate((column) => {
+    const all = column.querySelector("pre");
+    const rows = all.textContent.split("\n");
+    // The marked line's is drawn apart from the others, on its row.
+    const lit = column.querySelector(".listing-lit");
+    if (lit) rows[Math.round((lit.getBoundingClientRect().top - all.getBoundingClientRect().top) / 20)] = lit.textContent;
+    return rows;
+  });
 }
 export async function showMachineCode(page) {
   await page.getByRole("switch", named("machine code")).first().click();
