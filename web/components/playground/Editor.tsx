@@ -622,7 +622,8 @@ export function Editor({
       revealHorizontalRightPadding: Math.max(right, beneathCaret) + FADE,
       // The bars are ours (ScrollBar.tsx). Monaco's keeps its width, for the marks
       // that stand there, and lies under ours unseen.
-      scrollbar: { horizontal: "hidden", verticalScrollbarSize: BAR },
+      // Nor its shadow under the sheet's top line.
+      scrollbar: { horizontal: "hidden", verticalScrollbarSize: BAR, useShadows: false },
       overviewRulerBorder: false,
       hideCursorInOverviewRuler: true,
       scrollBeyondLastLine: false,
