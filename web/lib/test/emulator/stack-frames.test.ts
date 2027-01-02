@@ -255,6 +255,10 @@ function rows(stack: DrawnStack, frame: number): string[] {
   );
 }
 
+/** The same boxes as the machine's column says them: what each is called, holds and is. */
+const short = (stack: DrawnStack, frame: number) =>
+  stack.frames[frame].boxes.map((b) => [b.label, b.value, b.sort].join(" | "));
+
 describe("drawFrames", () => {
   // The slides' frame: alloc = -(16 + 16) & -16 = -32, a_s at fp + 16 and
   // b_s at fp + 20, the saved fp (0: main has no caller frame) at fp + 0 and
@@ -279,6 +283,7 @@ describe("drawFrames", () => {
       "fp + 0 | saved fp (x29) | 0, no caller frame | sp, fp",
     ]);
     expect(stack.frames[0].boxes.filter((b) => b.wrote).map((b) => b.title)).toEqual(["b_s = 4", "a_s = 7"]);
+    expect(short(stack, 0).slice(3)).toEqual(["saved lr | exit | x30", "saved fp | none | x29"]);
     p.emu.free();
   });
 
@@ -407,8 +412,8 @@ describe("drawFrames", () => {
     expect(Number(p.emu.frames()[0])).toBe(45);
     expect(rows(stack, 0)).toEqual([
       "fp + 16 | padding | 16 bytes",
-      "fp + 8 | saved lr (x30) | 0x700000006 (not code) · overwritten by line 32",
-      "fp + 0 | saved fp (x29) | 0x500000004 · overwritten by line 32",
+      "fp + 8 | saved lr (x30) | 0x700000006 (not code), overwritten by line 32",
+      "fp + 0 | saved fp (x29) | 0x500000004, overwritten by line 32",
     ]);
     expect(stack.frames[0].boxes.map((b) => [b.kind, b.overwritten, b.wrote])).toEqual([
       ["padding", false, false],
@@ -424,6 +429,16 @@ describe("drawFrames", () => {
       "fp + 16 | arr_s[0] = 0 | int, 4 bytes",
       `fp + 8 | saved lr (x30) | back to line ${call + 1}`,
       "fp + 0 | saved fp (x29) | main's frame | sp, fp",
+    ]);
+    expect(short(stack, 0)).toEqual([
+      "padding |  | 16 bytes",
+      "saved lr | 0x700000006 (not code) | x30, overwritten by line 32",
+      "saved fp | 0x500000004 | x29, overwritten by line 32",
+    ]);
+    expect(short(stack, 1).slice(3)).toEqual([
+      "arr_s[0] | 0 | int, 4 bytes",
+      `saved lr | line ${call + 1} | x30`,
+      "saved fp | main's | x29",
     ]);
     // Only a saved fp or lr ever names the line that wrote it.
     const others = stack.frames.flatMap((f) => f.boxes).filter((b) => b.kind !== "saved");
