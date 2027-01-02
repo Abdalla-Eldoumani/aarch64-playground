@@ -15,19 +15,12 @@ describe("DecodeStrip", () => {
     // movz x19, 42: Rd is the destination field.
     render(<DecodeStrip source={"main:\n    mov x19, 42\n"} currentLine={2} encodingHex="0xd2800553" />);
     const row = screen.getByRole("img", { name: /instruction encoding/ });
-    const rd = Array.from(row.children).find((cell) => cell.firstElementChild?.textContent === "Rd") as
-      | HTMLElement
-      | undefined;
-    expect(rd?.className).toContain("border-dashed");
-    expect(rd?.className).toContain("border-[var(--amber)]");
-    // A written register is a filled cue with --changed ink; the box keeps no
-    // fill, and its value and meaning keep the plain ink.
-    expect(rd?.style.backgroundColor).toBe("");
-    const [, value, meaning] = Array.from(rd?.children ?? []);
-    for (const span of [value, meaning]) {
-      expect(span.className).toContain("text-ink");
-      expect(span.className).not.toMatch(/--amber|--changed/);
-    }
+    const written = Array.from(row.children).filter((cell) => cell.hasAttribute("data-written"));
+    // The mark is what the stylesheet dashes the edge of; the bits and the
+    // name under them keep the ink that every field has.
+    expect(written.map((cell) => cell.textContent)).toEqual(["10011Rd x19"]);
+    expect(written[0].getAttribute("title")).toBe("Rd, bits 4 to 0: x19, which this instruction writes");
+    for (const part of written[0].children) expect(part.className).toBe("");
   });
 
   it("explains the line the CPU is on in words", () => {
@@ -56,10 +49,11 @@ describe("DecodeStrip", () => {
     render(<DecodeStrip source={source} currentLine={4} encodingHex="0xd28000b3" />);
     const strip = screen.getByLabelText("next instruction");
     expect(screen.getByRole("img", { name: /instruction encoding/ }).textContent).toContain("x19");
-    const shown = strip.querySelector('[aria-hidden="true"]')?.textContent ?? "";
-    expect(shown).toContain("mov count_r, 5 ·");
-    expect(shown).not.toContain("count_r = x19");
-    expect(strip.querySelector(".sr-only")?.textContent).toContain("(count_r = x19)");
+    expect(strip.querySelector("code")?.textContent).toBe("mov count_r, 5");
+    const unseen = strip.querySelector(".sr-only");
+    expect(unseen?.textContent).toContain("(count_r = x19)");
+    unseen?.remove();
+    expect(strip.textContent).not.toContain("count_r = x19");
   });
 
   it("keeps an m4 constant in sight, since no box spells it out", () => {
@@ -100,10 +94,25 @@ describe("DecodeStrip", () => {
 " currentLine={2} encodingHex="0xd2800553" />,
     );
     const row = screen.getByRole("img", { name: /instruction encoding/ });
-    const value = Array.from(row.querySelectorAll("span")).find(
-      (span) => span.textContent === "10011",
-    );
+    const value = Array.from(row.querySelectorAll("b")).find((bits) => bits.textContent === "10011");
     expect(value).toBeTruthy();
+  });
+
+  it("names a field of five bits or more, and the rest in its tooltip", () => {
+    // b.le, a branch on a condition: 0x54ffffcd.
+    render(<DecodeStrip source={"again:\n    b.le again\n"} currentLine={2} encodingHex="0x54ffffcd" />);
+    const row = screen.getByRole("img", { name: /instruction encoding/ });
+    const cells = Array.from(row.children, (cell) => [cell.textContent, cell.getAttribute("title")]);
+    expect(cells.at(-1)).toEqual(["1101", "cond, bits 3 to 0: le"]);
+    expect(cells.some(([text]) => text === "1111111111111111110imm19 again")).toBe(true);
+  });
+
+  it("says the line by its place in the student's files, and how the program ended", () => {
+    const { rerender } = render(<DecodeStrip source={"main:\n    ret\n"} currentLine={2} place="sum.s line 4" />);
+    expect(screen.getByText("Next, sum.s line 4")).toBeTruthy();
+    rerender(<DecodeStrip source={"main:\n    ret\n"} currentLine={null} ended="main returned 0" />);
+    const text = screen.getByLabelText("next instruction").textContent ?? "";
+    expect(text).toBe("The program has endedmain returned 0");
   });
 
   it("renders no field row before the program is assembled", () => {
