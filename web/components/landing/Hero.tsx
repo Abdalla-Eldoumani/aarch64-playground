@@ -34,6 +34,8 @@ export function Hero({ picture, firstLesson = "" }: { picture?: RunPicture; firs
         </div>
       </div>
       <div className="p-2 md:px-3.5 md:pb-4 md:pt-3">
+        {/* The parts of the program's frame have headings of their own, one level down. */}
+        <h2 className="sr-only">An example program</h2>
         <HeroDemo picture={picture} href={PLAYGROUND_HREF} />
       </div>
     </section>
