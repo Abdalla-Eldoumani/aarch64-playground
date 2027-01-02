@@ -745,6 +745,22 @@ describe("TerminalPane size", () => {
   });
 });
 
+describe("TerminalPane, written again", () => {
+  it("writes what the shell and a program wrote since the pane was last emptied, in one piece", () => {
+    let io: TerminalProgramIO | null = null;
+    render(<TerminalPane buildContext={() => makeContext()} onRegisterIO={(registered) => (io = registered)} />);
+    const again = () => {
+      io!.again!(/\x1b\[6n/g);
+      return instances[0].writes.at(-1);
+    };
+    io!.write("\x1b[6nmenu");
+    for (let n = 0; n < 2; n++) expect(again()).toMatch(/^(\x1bc)+AArch64[^$]*\r\n\$ menu$/);
+    io!.clear!();
+    io!.write("game");
+    expect(again()).toBe("\x1bc\x1bcgame");
+  });
+});
+
 describe("TerminalPane after a program", () => {
   // Leaving the alternate screen moves the cursor, so the session's end does
   // it only while a program has left the pane there.
