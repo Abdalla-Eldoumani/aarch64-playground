@@ -77,16 +77,21 @@ export function StepsList({ run, onGoTo }: { run: PageRun; onGoTo: (step: number
     };
   }, [look]);
 
-  // The step that the program stands at is brought into sight when it changes.
-  // A reader who scrolls away after that stays there.
-  const shown = useRef<{ trace: unknown; current: number; isInSight: boolean }>({ trace: null, current: -1, isInSight: true });
+  // The step that the program stands at is brought into sight when it changes,
+  // and kept there as the box gets lower. A reader who scrolls away stays there.
+  const shown = useRef<{ trace: unknown; current: number; height: number; isInSight: boolean }>({ trace: null, current: -1, height: 0, isInSight: true });
   // Before the page is painted. A row that turns out higher than one line moves
   // the ones below it, so the scroll moves with them, and what is read stands still.
   useLayoutEffect(() => {
     const scroller = boxRef.current;
     const list = listRef.current;
     if (!scroller || !list || box.height === 0) return;
-    if (shown.current.trace !== trace || shown.current.current !== current) shown.current = { trace, current, isInSight: false };
+    const last = shown.current;
+    if (last.trace !== trace || last.current !== current) shown.current = { trace, current, height: box.height, isInSight: false };
+    else if (last.height !== box.height) {
+      const [top, bottom] = [tops[current], tops[current + 1]].map((y) => y + list.offsetTop - scroller.scrollTop);
+      shown.current = { ...last, height: box.height, isInSight: last.isInSight && !(top > -2 && bottom < last.height + 2) };
+    }
     const next = new Map(heights);
     let isNew = false;
     for (const li of list.children) {
