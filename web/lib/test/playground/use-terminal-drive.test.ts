@@ -834,6 +834,19 @@ describe("the pane's size", () => {
     await halt(h.machine, session);
   });
 
+  it("has the terminal written again when its tab comes to the front for a program set to run there", async () => {
+    const h = setup({}, makeMachine(), "terminal");
+    const io = { ...makeIO(), again: vi.fn() };
+    await h.update({ terminalTabActive: true });
+    let session!: Promise<number | null>;
+    act(() => {
+      session = h.drive().driveForeground(io);
+    });
+    for (const rows of [21, 34]) foregroundOf(io).resize(80, rows);
+    expect(io.again).toHaveBeenCalledTimes(1);
+    await halt(h.machine, session);
+  });
+
   it("takes the size away when ctrl+c stops a program that stays loaded", async () => {
     // The paused program can still be stepped or run on in the console,
     // where no pane answers for its size.
