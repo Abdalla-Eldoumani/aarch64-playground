@@ -44,7 +44,7 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
 
   return (
     <div ref={panelRef} className="px-3.5 pb-3.5 pt-1 min-[1181px]:px-[18px]" style={zoom.style}>
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
         <Segmented
           label="slot size"
           options={[
@@ -88,7 +88,7 @@ export function StackPanel({ sp, getMemory, fp, frameSlots = [] }: StackPanelPro
                 {/* The addresses stay 32-bit wide beside a sp of 64: every stack
                     address this emulator hands out fits, and the row has to. */}
                 <td>{formatWord32(addr)}</td>
-                <td className={registers ? "text-ink" : ""}>
+                <td className={registers ? "text-ink" : ""} title={name ? `${place} ${name}` : undefined}>
                   {place}
                   {name && <b> {name}</b>}
                 </td>
