@@ -1348,7 +1348,7 @@ body:has(> .playground-shell) {
 .listing-source {
   --high: var(--row);
   position: relative;
-  width: var(--columns);
+  width: calc(var(--columns) + var(--beneath));
   min-width: 100%;
   height: 100%;
   font: 400 var(--letters) / var(--high) var(--font-listing), ui-monospace, Consolas, monospace;
