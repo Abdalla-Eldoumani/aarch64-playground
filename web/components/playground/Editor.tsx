@@ -78,13 +78,13 @@ const EDGE: Pick<SheetFrame, "left" | "right"> = { left: 60, right: 0 };
 
 type MonacoInstance = Parameters<OnMount>[0];
 
-/** What of Monaco's folding is not in its own types. */
+/** What of Monaco's folding is not in its own types, so an upgrade may change it. */
 interface Folding {
   foldingDecorationProvider: { showFoldingControls: "mouseover" };
   triggerFoldingModelChanged(): void;
   getFoldingModel(): Promise<{
-    getAllRegionsAtLine(line: number, filter: (region: FoldedPart) => boolean): FoldedPart[];
-    toggleCollapseState(regions: FoldedPart[]): void;
+    getAllRegionsAtLine?(line: number, filter: (region: FoldedPart) => boolean): FoldedPart[];
+    toggleCollapseState?(regions: FoldedPart[]): void;
   } | null> | null;
 }
 interface FoldedPart {
@@ -92,17 +92,34 @@ interface FoldedPart {
   isCollapsed: boolean;
 }
 interface HiddenLines {
-  _getViewModel(): { getHiddenAreas(): Array<{ startLineNumber: number; endLineNumber: number }> } | null;
+  _getViewModel?(): { getHiddenAreas?(): Array<{ startLineNumber: number; endLineNumber: number }> } | null;
 }
 
-const foldingOf = (editor: MonacoInstance) => editor.getContribution("editor.contrib.folding") as unknown as Folding | null;
+const hiddenLines = (editor: MonacoInstance) => (editor as unknown as HiddenLines)._getViewModel?.()?.getHiddenAreas?.();
 const foldsOf = (editor: MonacoInstance): Folds =>
-  ((editor as unknown as HiddenLines)._getViewModel()?.getHiddenAreas() ?? []).map(({ startLineNumber, endLineNumber }) => [startLineNumber, endLineNumber] as const);
+  (hiddenLines(editor) ?? []).map(({ startLineNumber, endLineNumber }) => [startLineNumber, endLineNumber] as const);
 
-/** Opens every part that a line is folded away in. */
-async function unfold(editor: MonacoInstance, line: number): Promise<void> {
-  const model = await foldingOf(editor)?.getFoldingModel();
-  model?.toggleCollapseState(model.getAllRegionsAtLine(line, (part) => part.isCollapsed && part.startLineNumber < line));
+/** Null where it lacks anything the sheet needs: then nothing may fold, as the run would stand beside other lines. */
+function foldingOf(editor: MonacoInstance): Folding | null {
+  const folding = editor.getContribution("editor.contrib.folding") as unknown as Partial<Folding> | null;
+  const isWhole = folding?.foldingDecorationProvider && folding.triggerFoldingModelChanged && folding.getFoldingModel && hiddenLines(editor);
+  return isWhole ? (folding as Folding) : null;
+}
+
+/** Calls `show` once a line is in no part that is folded away, which is at once for most. Returns what calls it off. */
+function onceOpen(editor: MonacoInstance, line: number, show: () => void): () => void {
+  let isWanted = true;
+  const open = async () => {
+    const model = await foldingOf(editor)?.getFoldingModel();
+    const parts = model?.getAllRegionsAtLine?.(line, (part) => part.isCollapsed && part.startLineNumber < line);
+    if (parts) model?.toggleCollapseState?.(parts);
+    if (isWanted) show();
+  };
+  if (seenLine(foldsOf(editor), line) === line) show();
+  else void open();
+  return () => {
+    isWanted = false;
+  };
 }
 
 function prefersReducedMotion(): boolean {
@@ -425,9 +442,11 @@ export function Editor({
     const request = focusRequestRef.current;
     if (!editor || !request || request.nonce === seenFocusRef.current) return;
     seenFocusRef.current = request.nonce;
-    reveal(request.line, "revealLineInCenter");
-    editor.setPosition({ lineNumber: request.line, column: 1 });
-    editor.focus();
+    onceOpen(editor, request.line, () => {
+      reveal(request.line, "revealLineInCenter");
+      editor.setPosition({ lineNumber: request.line, column: 1 });
+      editor.focus();
+    });
   }, [reveal]);
   useEffect(() => {
     focusRequestRef.current = focusRequest;
@@ -442,19 +461,13 @@ export function Editor({
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor || !goal) return;
-    const show = () => {
+    return onceOpen(editor, goal.row, () => {
       // A sheet that has just got lower asks too, and Monaco may not have seen that yet.
       editor.layout();
       const top = editor.getTopForLineNumber(goal.row) - editor.getScrollTop();
       if (top < 0 || top + ROW > editor.getLayoutInfo().height) reveal(goal.foot, "revealLine");
       reveal(goal.row, "revealLine");
-    };
-    if (seenLine(foldsOf(editor), goal.row) === goal.row) return show();
-    let isNewest = true;
-    void unfold(editor, goal.row).then(() => isNewest && show());
-    return () => {
-      isNewest = false;
-    };
+    });
   }, [goal, reveal]);
 
   // A value that comes to the caret's row does not stay over the caret.
@@ -585,7 +598,7 @@ export function Editor({
       if (folding) {
         folding.foldingDecorationProvider.showFoldingControls = "mouseover";
         folding.triggerFoldingModelChanged();
-      }
+      } else editor.updateOptions({ folding: false });
       // At once, as the text moves, but not inside the commit that may have set it.
       const tellFoldsSoon = () => queueMicrotask(() => flushSync(tellFolds));
       editor.onDidChangeHiddenAreas(tellFoldsSoon);
