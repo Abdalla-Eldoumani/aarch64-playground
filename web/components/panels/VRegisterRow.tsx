@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { laneText, type LaneArrangement } from "@/lib/emulator/register-format";
 import { LANE_BYTES, sliceLanes } from "@/lib/emulator/vector-lanes";
 
@@ -33,6 +34,9 @@ export function VRegisterRow({ index, bitsHex, prevBitsHex, arrangement, decMode
       ? sliceLanes(prevBitsHex, arrangement.width)
       : null;
   const laneBits = LANE_BYTES[arrangement.width] * 8;
+  const shown = [...lanes].reverse().map((lane) => ({ ...lane, ...laneText(lane.hex, arrangement, decMode) }));
+  const widest = Math.max(...shown.map(({ primary, secondary }) => Math.max(primary.length, secondary?.length ?? 0)));
+  const perLine = lanes.length / 2;
 
   // `relative` holds the screen-reader-only span inside this row: without a
   // positioned ancestor it leaves the panel's scroll box, and thirty-two of
@@ -45,24 +49,23 @@ export function VRegisterRow({ index, bitsHex, prevBitsHex, arrangement, decMode
       <span className="sr-only">
         {readingNote(lanes.length, laneBits, arrangement.float, decMode)}
       </span>
-      {/* The lanes scroll inside the row: 16 of them are wider than a phone,
-          and nothing in the panel may widen the page. */}
-      <div className="reg-value flex gap-x-[1ch] overflow-x-auto">
-        {[...lanes].reverse().map((lane) => {
-          const text = laneText(lane.hex, arrangement, decMode);
-          const isNew = previous?.[lane.index].hex !== lane.hex;
-          return (
-            <span
-              key={lane.index}
-              title={`lane ${lane.index}`}
-              // The row is on the marker; of its lanes, the ones that moved are heavier.
-              className={`flex shrink-0 flex-col items-end ${previous && isNew ? "font-semibold underline underline-offset-2" : ""}`}
-            >
-              <span>{text.primary}</span>
-              {text.secondary && <span className="text-soft">{text.secondary}</span>}
-            </span>
-          );
-        })}
+      {/* Half of them in a line, each as wide as the widest, so that they stand
+          under each other; fewer in a column too narrow for that, and none cut. */}
+      <div
+        className="reg-lanes reg-value"
+        style={{ "--lane": `${widest}ch`, "--per-line": perLine, "--between": widest * perLine > 30 ? "0.5ch" : "1ch" } as CSSProperties}
+      >
+        {shown.map(({ index: lane, hex, primary, secondary }) => (
+          <span
+            key={lane}
+            title={`lane ${lane}`}
+            // The row is on the marker; of its lanes, the ones that moved are underlined.
+            className={`flex flex-col items-end ${previous && previous[lane].hex !== hex ? "font-semibold underline underline-offset-2" : ""}`}
+          >
+            <span>{primary}</span>
+            {secondary && <span className="text-soft">{secondary}</span>}
+          </span>
+        ))}
       </div>
     </div>
   );
