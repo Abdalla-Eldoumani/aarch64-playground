@@ -17,6 +17,7 @@ import { drawnRun } from "@/lib/run-drawing/drawn-run";
 import { marksOf } from "@/lib/run-drawing/positions";
 import { drawingSvg, timelineSvg } from "@/lib/run-drawing/svg";
 import { recordProgram } from "@/lib/run-words/record-program";
+import { stepWords } from "@/lib/run-words/words";
 import type { RunTrace } from "@/lib/run-words/trace";
 import * as wasm from "@/lib/wasm/aarch64_emulator";
 
@@ -29,6 +30,8 @@ export interface RunPicture {
   /** The last value of each row that has one, for a sheet too narrow for the drawing. */
   values: Array<[row: number, label: string]>;
   steps: number;
+  /** What its last step did. */
+  sentence: string;
   end: RunEnd;
   /** What the last printf did, null where the run's last words came another way. */
   lastCall: CallCard | null;
@@ -54,6 +57,7 @@ export async function runPicture(source: string, { stdin = "", args = "" } = {})
       .map(({ i, row }): [number, string] => [row, drawn.label(i)])
       .filter(([, label]) => label !== ""),
     steps: total,
+    sentence: `Line ${run.line(drawn.count - 1)}: ${stepWords(run, drawn.count - 1).sentence}`,
     ...endOf(run, source, stdin, parseArgs(args)),
   };
 }
