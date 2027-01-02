@@ -40,7 +40,7 @@ repository root.
 | The one emulator component used on every page | `web/components/playground/EmbeddablePlayground.tsx`, `EmbeddableCore.tsx` (owns the emulator hook), `use-embeddable-state.ts` |
 | The full debugger's panels and dialogs, loaded only on `/playground` | `web/components/playground/FullChromeSurface.tsx`, `lazy-full-chrome.tsx`, `use-workspace-import.ts`, `use-full-chrome-run.ts`, `use-active-file.ts`, `use-debug-panes.tsx` |
 | Lesson and exercise editors (run, step, back, step over, step out, run to cursor, reset, check, what the newest step did, and the console beside the registers or the stack) | `web/components/playground/EmbedLayout.tsx`, `RunSentence.tsx`, `StepGoals.tsx` |
-| The registers or stack switch above a lesson or exercise editor's registers (on a phone a fourth view: code, registers, stack, console). Registers come first; the choice is kept in this browser and reaches every editor on the page | `web/components/playground/EmbedLayout.tsx`, `PaneSwitch.tsx` |
+| The registers or stack switch above a lesson or exercise editor's registers (on a phone one of three views under the code: console, registers, stack). Registers come first; the choice is kept in this browser and reaches every editor on the page | `web/components/playground/EmbedLayout.tsx` |
 | The playground's stack, under the registers on a wide screen and a tab on a tablet: the frames view first, the raw bytes from `sp` one switch away, the choice kept in this browser | `web/components/playground/StackTab.tsx`, `PaneSwitch.tsx` |
 | Editor (Monaco), loaded on demand | `web/components/playground/Editor.tsx`, `monaco-setup.ts`, `lazy-editor.tsx` |
 | Editor on touch screens | `web/components/playground/TouchEditor.tsx` |
