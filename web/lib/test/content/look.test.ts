@@ -285,7 +285,7 @@ describe("the look comes from the tokens and the parts", () => {
     const shadows = [...css.matchAll(/box-shadow:\s*([^;]+);/g)].map((m) => m[1]);
     expect(shadows.filter((shadow) => !/^(?:none|var\(--(?:lift|thick|thick-large)\))$/.test(shadow))).toEqual([]);
     // A mask paints nothing: it ends the code where its column does.
-    const outsideRuling = css.replace(/\.ruled \{[^}]*\}|mask: [^;]*;/g, "");
+    const outsideRuling = css.replace(/\.ruled,\s+\[data-hands-off\] \.listing-scroll \{[^}]*\}|mask: [^;]*;/g, "");
     expect(outsideRuling).not.toMatch(/gradient/);
     expect(css).not.toMatch(/text-transform|letter-spacing|text-shadow|drop-shadow/);
   });
