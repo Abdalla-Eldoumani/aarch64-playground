@@ -63,6 +63,7 @@ export function useDebugPanes({
   toast,
   desk,
   steps,
+  isTold,
 }: Pick<
   FullChromeSurfaceProps,
   | "emu"
@@ -100,6 +101,8 @@ export function useDebugPanes({
   desk?: "wide" | "narrow";
   /** The run's steps, where the machine's column has room for them. */
   steps?: ReactNode;
+  /** Each step is said in a sentence. */
+  isTold: boolean;
 }): DebugPanes {
   const memoryBlock = (
     <ErrorBoundary label="memory">
@@ -134,6 +137,7 @@ export function useDebugPanes({
       programLoaded={emu.programLoaded}
       running={emu.isRunning}
       calls={calls}
+      isTold={isTold}
     />
   );
   const stackBlock = (

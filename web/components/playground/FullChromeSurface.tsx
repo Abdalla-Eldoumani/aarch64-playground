@@ -799,6 +799,7 @@ export function FullChromeSurface({
   const panes = useDebugPanes({
     emu,
     run,
+    isTold: inUse.isTold,
     stepsDone,
     source,
     extraFiles,
