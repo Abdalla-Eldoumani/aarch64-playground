@@ -756,6 +756,43 @@ describe("useEmulator assemble", () => {
     expect(older).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps no file of a build that came with the typing once another takes its place, also one that comes after that press", async () => {
+    const fake = makeBackend();
+    const { result } = await mountAssembled(fake);
+    const hub = () => result.current;
+    const kept: string[] = [];
+    hub().keptFilesRef.current = keptFiles({ wrote: (files) => files.forEach(([name]) => kept.push(name)) });
+    const writes = (name: string) => void fake.fire({ writtenFiles: [[name, new Uint8Array()]] });
+    act(() => void hub().saveState("mine"));
+    const workspace = { main: HOSTED_SOURCE, extras: [] };
+    const presses: Array<() => unknown> = [
+      () => hub().assemble(HOSTED_SOURCE),
+      () => hub().assembleTyped(HOSTED_SOURCE, [], workspace),
+      () => hub().assembleForTool(HOSTED_SOURCE),
+      () => hub().loadState("mine"),
+      () => hub().reset(),
+    ];
+    for (const press of presses) {
+      await act(async () => void (await hub().assembleTyped(HOSTED_SOURCE, [], workspace)));
+      await act(async () => {
+        writes("before the press");
+        const done = press();
+        // The machine had sent this answer before the press came to it.
+        writes("after the press");
+        await done;
+      });
+    }
+    expect(kept).toEqual([]);
+    // What a run that was seen wrote last is kept, however late it comes.
+    await act(async () => void (await hub().assemble(HOSTED_SOURCE)));
+    await act(async () => {
+      const done = hub().assemble(HOSTED_SOURCE);
+      writes("a run's own");
+      await done;
+    });
+    expect(kept).toEqual(["a run's own"]);
+  });
+
   it("says what becomes of the machine's files in the order it happens", async () => {
     const fake = makeBackend({ runDeferred: true });
     const { result } = await mountAssembled(fake);
