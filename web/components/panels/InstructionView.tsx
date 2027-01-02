@@ -46,7 +46,12 @@ export function InstructionView({
     const view = box.getBoundingClientRect();
     const r = row.getBoundingClientRect();
     if (r.top < view.top) box.scrollTop -= view.top - r.top;
-    else if (r.bottom > view.bottom) box.scrollTop += r.bottom - view.bottom;
+    else if (r.bottom > view.bottom) {
+      // By whole rows, so that the one under the tabs is not cut.
+      const first = row.closest("table")?.offsetTop ?? 0;
+      const rows = Math.ceil((box.scrollTop + r.bottom - view.bottom - first) / r.height);
+      box.scrollTop = first + rows * r.height;
+    }
   }, [marker, running, instructions]);
 
   if (instructions.length === 0) {
@@ -69,54 +74,57 @@ export function InstructionView({
     : instructions;
 
   return (
-    // The pane's scroll box, so the follow above can move it, and a named stop
-    // whose focus outline sits inside it: an outer ring is clipped by the pane.
-    <div
-      ref={boxRef}
-      role="group"
-      // Not by the heading: Firefox crashes when a script reads `ariaLabelledByElements` here.
-      aria-label="Disassembly"
-      tabIndex={0}
-      className="tab-body h-full overflow-auto focus-visible:-outline-offset-2"
-    >
-      <h2 className="sr-only">Disassembly</h2>
-      {windowed && (
-        <p role="status" className="mb-1 text-label text-soft">
-          showing {(start + 1).toLocaleString()}-
-          {(start + visible.length).toLocaleString()} of{" "}
-          {instructions.length.toLocaleString()} instructions; the window
-          follows the program counter
-        </p>
-      )}
-      <table className="w-full whitespace-pre font-mono text-label leading-[21px]">
-        <thead className="sr-only">
-          <tr>
-            <th>address</th>
-            <th>encoding</th>
-            <th>instruction</th>
-            <th>line</th>
-          </tr>
-        </thead>
-        <tbody>
-          {visible.map((instr) => {
-            const isCurrent = instr.address === marker;
-            const quiet = isCurrent ? "" : "text-soft";
-            return (
-              <tr
-                key={instr.address}
-                ref={isCurrent ? currentRef : undefined}
-                aria-current={isCurrent ? "true" : undefined}
-                className={isCurrent ? "bg-hi text-hi-ink" : "hover:bg-hover"}
-              >
-                <td className={`pl-1.5 pr-[22px] ${isCurrent ? "" : "text-print"}`}>{formatWord32(instr.address)}</td>
-                <td className={`pr-[22px] ${quiet}`}>{instr.hex}</td>
-                <td className="pr-[22px]">{instr.text}</td>
-                <td className={`pr-[22px] font-controls ${quiet}`}>{instr.line !== undefined && `line ${instr.line}`}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    // The room over the first row stays, and the rows scroll under it.
+    <div className="h-full pt-2">
+      {/* The pane's scroll box, so the follow above can move it, and a named stop
+          whose focus outline sits inside it: an outer ring is clipped by the pane. */}
+      <div
+        ref={boxRef}
+        role="group"
+        // Not by the heading: Firefox crashes when a script reads `ariaLabelledByElements` here.
+        aria-label="Disassembly"
+        tabIndex={0}
+        className="tab-body h-full overflow-auto pb-8 pt-0 focus-visible:-outline-offset-2"
+      >
+        <h2 className="sr-only">Disassembly</h2>
+        {windowed && (
+          <p role="status" className="mb-1 text-label text-soft">
+            showing {(start + 1).toLocaleString()}-
+            {(start + visible.length).toLocaleString()} of{" "}
+            {instructions.length.toLocaleString()} instructions; the window
+            follows the program counter
+          </p>
+        )}
+        <table className="w-full whitespace-pre font-mono text-label leading-[21px] [&_td]:py-0">
+          <thead className="sr-only">
+            <tr>
+              <th>address</th>
+              <th>encoding</th>
+              <th>instruction</th>
+              <th>line</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((instr) => {
+              const isCurrent = instr.address === marker;
+              const quiet = isCurrent ? "" : "text-soft";
+              return (
+                <tr
+                  key={instr.address}
+                  ref={isCurrent ? currentRef : undefined}
+                  aria-current={isCurrent ? "true" : undefined}
+                  className={isCurrent ? "bg-hi text-hi-ink" : "hover:bg-hover"}
+                >
+                  <td className={`pl-1.5 pr-[22px] ${isCurrent ? "" : "text-print"}`}>{formatWord32(instr.address)}</td>
+                  <td className={`pr-[22px] ${quiet}`}>{instr.hex}</td>
+                  <td className="pr-[22px]">{instr.text}</td>
+                  <td className={`pr-[22px] font-controls ${quiet}`}>{instr.line !== undefined && `line ${instr.line}`}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
