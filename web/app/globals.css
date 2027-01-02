@@ -1618,6 +1618,13 @@ body:has(> .playground-shell) {
   gap: 6px;
   margin-bottom: 10px;
 }
+.embed-tail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
 .embed-area-editor {
   flex: 1 1 var(--sheet);
   min-height: calc(44px + 4 * var(--row));
@@ -1713,6 +1720,9 @@ body:has(> .playground-shell) {
 /* One pane at a time, and the code stays in sight above it: the two of them are
    as high as the window leaves under the site's bar and a line of buttons. */
 @container framed (width < 600px) {
+  .embed-tail {
+    margin-left: 0;
+  }
   .embed-area-editor,
   .embed-under {
     --under: 332px;
@@ -1767,6 +1777,30 @@ body:has(> .playground-shell) {
   .embed-home .embed-grid > .embed-area-registers {
     display: flex;
     border-top: 1px solid var(--line);
+  }
+}
+/* The home page's picture is uncovered from left to right, once: a window slides
+   in over it while it slides the other way, so that it stands still. Transforms
+   alone, which need no script and no new layout. The timeline goes with it. */
+@media (prefers-reduced-motion: no-preference) {
+  .embed-home .listing-picture,
+  .embed-home .listing-strip:has(> .run-timeline) {
+    overflow: clip visible;
+    animation: uncover 5.2s linear both;
+  }
+  .embed-home .listing-picture > *,
+  .embed-home .listing-strip > .run-timeline {
+    animation: uncover-held 5.2s linear both;
+  }
+}
+@keyframes uncover {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes uncover-held {
+  from {
+    transform: translateX(100%);
   }
 }
 /* A phone on its side, or a page at 200 percent: the code and the line under it. */
