@@ -1561,13 +1561,19 @@ body:has(> .playground-shell) {
   position: absolute;
   inset: 0 auto 0 var(--gutter);
   z-index: 1;
-  width: 136px;
-  border-right: 1px solid var(--line);
+  /* Up to the code: a press that Monaco gets here folds the line's part. */
+  width: 150px;
   overflow: hidden;
   color: var(--soft);
   font: 400 12.5px/var(--row) var(--font-listing), ui-monospace, Consolas, monospace;
   cursor: default;
   user-select: none;
+}
+.listing-codes::after {
+  position: absolute;
+  inset: 0 14px 0 auto;
+  border-right: 1px solid var(--line);
+  content: "";
 }
 .listing-codes .listing-lit {
   position: absolute;
