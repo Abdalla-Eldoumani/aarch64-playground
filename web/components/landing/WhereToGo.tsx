@@ -1,5 +1,5 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { HomeLink } from "@/components/landing/HomeLink";
 import { CheckSquare } from "@/components/ui/CheckSquare";
 import { loadExercise, loadExerciseIndex } from "@/lib/content/exercises";
 import { loadLessonDrawings } from "@/lib/content/lesson-drawings";
@@ -63,7 +63,7 @@ function Place({ name, href, about, children }: { name: string; href: string; ab
   return (
     <li className="group relative grid items-center gap-x-9 gap-y-1.5 px-[18px] py-4 first:rounded-t-[8px] last:rounded-b-[8px] hover:bg-hover md:px-[38px] md:py-5 min-[861px]:min-h-[112px] min-[861px]:grid-cols-[130px_minmax(0,1fr)_300px] min-[1241px]:grid-cols-[150px_minmax(0,1fr)_430px]">
       <h3 className="font-book text-place decoration-2 underline-offset-[6px] group-hover:underline">
-        <Link
+        <HomeLink
           href={href}
           // Plain false, not the nav's hover wrapper: that one needs state, and this
           // stays a server component. The nav has the hover path.
@@ -71,7 +71,7 @@ function Place({ name, href, about, children }: { name: string; href: string; ab
           className="after:absolute after:inset-0 after:content-['']"
         >
           {name}
-        </Link>
+        </HomeLink>
       </h3>
       <p className="max-w-[36em] text-pretty text-fact text-soft">{about}</p>
       <div className="flex min-w-0 items-center gap-2.5 max-[860px]:mt-1.5">{children}</div>

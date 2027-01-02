@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { HeroDemo } from "@/components/landing/HeroDemo";
+import { HomeLink } from "@/components/landing/HomeLink";
 import { HERO_PROGRAM } from "@/lib/content/landing-content";
 import type { RunPicture } from "@/lib/content/run-pictures";
 import { buildShareHash } from "@/lib/playground/share";
@@ -25,12 +25,12 @@ export function Hero({ picture, firstLesson = "" }: { picture?: RunPicture; firs
           Nothing to install, and nothing to sign in to.
         </p>
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link href="/playground" className="btn btn-main btn-large">
+          <HomeLink href="/playground" className="btn btn-main btn-large">
             Open the playground
-          </Link>
-          <Link href={`/learn/${firstLesson}`} className="btn btn-quiet rounded-[8px] px-4 py-3 text-fact font-semibold">
+          </HomeLink>
+          <HomeLink href={`/learn/${firstLesson}`} className="btn btn-quiet rounded-[8px] px-4 py-3 text-fact font-semibold">
             Start with lesson 1
-          </Link>
+          </HomeLink>
         </div>
       </div>
       <div className="p-2 md:px-3.5 md:pb-4 md:pt-3">
