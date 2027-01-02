@@ -1197,18 +1197,71 @@ export const uncovered = (page) =>
     const all = strip.parentElement.getBoundingClientRect();
     return Math.round((100 * (strip.getBoundingClientRect().right - all.left)) / all.width);
   });
+/** From the first picture of the pages that are opened next: the least of the run that was uncovered in any. */
+export async function watchUncovered(page) {
+  await page.addInitScript(() => {
+    window.__uncovered = [];
+    const look = () => {
+      const strip = document.querySelector(".listing-strip");
+      const all = strip?.parentElement.getBoundingClientRect();
+      if (all) window.__uncovered.push(Math.round((100 * (strip.getBoundingClientRect().right - all.left)) / all.width));
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  return () => page.evaluate(() => (window.__uncovered.length > 20 ? Math.min(...window.__uncovered.splice(0)) : null));
+}
 /** The program of a frame on paper, scrolled as far to the side as it goes, and the lines whose instruction
- *  ends past its edge or under the value at the row's end. */
-export const cutInstructions = (box) =>
-  box.locator(".listing-code").evaluate((code) => {
-    code.scrollLeft = code.scrollWidth;
+ *  ends past its edge or under the value at the row's end. With `asItStands`, before it is scrolled: the lines
+ *  there whose instruction has the room to be read whole. */
+export const cutInstructions = (box, asItStands = false) =>
+  box.locator(".listing-code").evaluate((code, asItStands) => {
+    if (!asItStands) code.scrollLeft = code.scrollWidth;
+    const edge = code.getBoundingClientRect().right;
     const values = [...code.closest(".listing").querySelectorAll(".listing-values > span")].map((value) => value.getBoundingClientRect()).filter(({ width }) => width);
     return [...code.querySelectorAll("[data-line]")].flatMap((line) => {
       const instruction = [...line.children].filter((word) => word.textContent.trim() && !/^\/[/*]/.test(word.textContent)).at(-1)?.getBoundingClientRect();
-      if (!instruction) return [];
+      if (!instruction || (asItStands && instruction.right > edge + 1)) return [];
       const value = values.find(({ top }) => Math.abs(top - instruction.top) < 10);
-      return instruction.right > (value?.left ?? code.getBoundingClientRect().right) + 1 ? [line.textContent.trim()] : [];
+      return instruction.right > (value?.left ?? edge) + 1 ? [line.textContent.trim()] : [];
     });
+  }, asItStands);
+/** What is whole in the window once the frame's step button is at its top: lines of the program, rows of the
+ *  registers, and the input with its send button; and how much of the frame is below it. */
+export const besideStep = (box) =>
+  box.evaluate((frame) => {
+    const named = (name) => frame.querySelector(`button[aria-label="${name}" i]`);
+    window.scrollBy({ top: named("step").getBoundingClientRect().top, behavior: "instant" });
+    const isWhole = (e) => {
+      if (!e) return false;
+      const { left, right, top, bottom, width } = e.getBoundingClientRect();
+      if (!width || top < -1 || bottom > innerHeight + 1) return false;
+      for (let on = e.parentElement; on && on !== frame; on = on.parentElement) {
+        if (getComputedStyle(on).overflowY === "visible") continue;
+        const edge = on.getBoundingClientRect();
+        if (top < edge.top - 1 || bottom > edge.bottom + 1) return false;
+      }
+      const there = document.elementFromPoint((left + Math.min(right, innerWidth)) / 2, (top + bottom) / 2);
+      return there !== null && (e.contains(there) || there.contains(e));
+    };
+    const registers = frame.querySelector("[role=group][aria-label='register values' i]");
+    return {
+      lines: [...frame.querySelectorAll(".listing-gutter > span")].filter(isWhole).length,
+      registers: [...(registers?.querySelectorAll("[title]") ?? [])].filter(isWhole).length,
+      input: isWhole(named("send")?.closest("form").querySelector("input")) && isWhole(named("send")),
+      below: Math.max(0, Math.round(frame.getBoundingClientRect().bottom - innerHeight)),
+    };
+  });
+/** How much of a frame's output is in sight, in lines, and how much of the card of the newest call is not, in pixels. */
+export const outputBesideCard = (box) =>
+  box.evaluate((frame) => {
+    const output = frame.querySelector(".embed-console .inner-scroll");
+    const card = frame.querySelector(".embed-call");
+    if (!card) return null;
+    const line = parseFloat(getComputedStyle(output).lineHeight);
+    const [a, b] = [output, card].map((e) => e.getBoundingClientRect());
+    const isOver = a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    return { lines: Math.floor((output.clientHeight + 1) / line), isAtEnd: output.scrollTop > output.scrollHeight - output.clientHeight - 2, cut: card.scrollHeight - card.clientHeight, isOver };
   });
 /** Waits until a control answers: the page draws it before its script has started. */
 async function awake(control) {
