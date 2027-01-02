@@ -85,9 +85,10 @@ const ROUTES = [
     // Raised 410 B (2027-01-02) for the rows of a sheet with lines folded away:
     // 229,052 -> 229,456 B locally. Raised 80 B more (2027-01-02) for the rows of a
     // box between two lines, and a marker that jumps with its line: 229,535 B locally.
-    // Raised 140 B (2027-01-02) for a console that is followed in every browser and
-    // the height that the registers ask for.
-    limit: 229_705,
+    // Raised 390 B (2027-01-02) for a console that is followed in every browser, the
+    // height that the registers ask for, and a page that draws its column again only
+    // where that changed: 229,535 -> 229,925 B locally.
+    limit: 229_955,
   },
   {
     name: "playground document js (every chunk /playground loads)",
@@ -125,7 +126,8 @@ const ROUTES = [
     // for the same two as above: 241.32 -> 243.55 kB locally.
     // Raised 60 B (2027-01-01) for the same width: 243.63 kB locally.
     // Raised 410 B (2027-01-02) for the same rows: 243,388 -> 243,792 B locally.
-    limit: 244_080,
+    // Raised 230 B (2027-01-02) for the same column: 244,278 B locally.
+    limit: 244_310,
   },
 ];
 
