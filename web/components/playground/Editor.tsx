@@ -14,7 +14,7 @@ import { ScrollBar, showScrolled } from "@/components/playground/ScrollBar";
 import type { SheetFrame } from "@/components/playground/Sheet";
 import { TouchEditor } from "@/components/playground/TouchEditor";
 import { useTouchText } from "@/lib/hooks/use-touch-text";
-import { seenLine, type Folds } from "@/lib/playground/folded-rows";
+import { rowOfLine, seenLine, type Folds } from "@/lib/playground/folded-rows";
 import { MAX_SOURCE_BYTES, checkUploadSize, validateSource } from "@/lib/playground/upload-guard";
 import { applyDocumentTheme, loadMonaco, resolveMonoFontFamily } from "@/components/playground/monaco-setup";
 
@@ -96,8 +96,24 @@ interface HiddenLines {
 }
 
 const hiddenLines = (editor: MonacoInstance) => (editor as unknown as HiddenLines)._getViewModel?.()?.getHiddenAreas?.();
-const foldsOf = (editor: MonacoInstance): Folds =>
-  (hiddenLines(editor) ?? []).map(({ startLineNumber, endLineNumber }) => [startLineNumber, endLineNumber] as const);
+
+/** The lines it has folded away, and the boxes it has between two lines, told by how far down the lines stand. */
+function foldsOf(editor: MonacoInstance): Folds {
+  const folds = (hiddenLines(editor) ?? []).map(({ startLineNumber, endLineNumber }) => [startLineNumber, endLineNumber] as const);
+  const rowsIn = (line: number) =>
+    Math.round((editor.getTopForLineNumber(line) - editor.getTopForLineNumber(1)) / ROW) + 1 - rowOfLine(folds, line);
+  const boxes = (above: number, under: number): Folds => {
+    const rows = rowsIn(under) - rowsIn(above);
+    if (rows === 0) return [];
+    if (under - above === 1) return [[under, above, rows]];
+    const middle = Math.floor((above + under) / 2);
+    return [...boxes(above, middle), ...boxes(middle, under)];
+  };
+  return [...folds, ...boxes(1, editor.getModel()?.getLineCount() ?? 1)].sort(([a], [b]) => a - b);
+}
+
+/** How far the rows are scrolled. They begin with the first line: the find box has room of its own above it. */
+const scrolledTo = (editor: MonacoInstance) => editor.getScrollTop() - editor.getTopForLineNumber(1);
 
 /** Null where it lacks anything the sheet needs: then nothing may fold, as the run would stand beside other lines. */
 function foldingOf(editor: MonacoInstance): Folding | null {
@@ -534,11 +550,13 @@ export function Editor({
       };
       showBars();
       editor.onDidLayoutChange(showBars);
+      const tellTop = () => {
+        sheetRef.current?.onScroll(scrolledTo(editor));
+        clearCaret();
+      };
       editor.onDidScrollChange((e) => {
         showBars();
-        if (!e.scrollTopChanged) return;
-        sheetRef.current?.onScroll(e.scrollTop);
-        clearCaret();
+        if (e.scrollTopChanged) tellTop();
       });
       setDigit(editor.getOption(monaco.editor.EditorOption.fontInfo).maxDigitWidth);
 
@@ -603,6 +621,10 @@ export function Editor({
       const tellFoldsSoon = () => queueMicrotask(() => flushSync(tellFolds));
       editor.onDidChangeHiddenAreas(tellFoldsSoon);
       editor.onDidChangeModel(tellFoldsSoon);
+      editor.onDidChangeViewZones(() => {
+        tellTop();
+        tellFoldsSoon();
+      });
 
       // A selection that is pulled over the drawing goes on under it, as Monaco has it
       // go on past its own edge, which is the sheet's: the code moves, and the
@@ -704,7 +726,7 @@ export function Editor({
 
   // Another file comes with its own place on the sheet.
   useEffect(() => {
-    if (editorRef.current) sheetRef.current?.onScroll(editorRef.current.getScrollTop());
+    if (editorRef.current) sheetRef.current?.onScroll(scrolledTo(editorRef.current));
   }, [path]);
 
   const options = useMemo<MonacoProps["options"]>(
