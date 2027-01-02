@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   Group,
   Panel,
@@ -27,6 +27,8 @@ export interface ResizableLayoutProps {
   /** What the last run said, over the registers. */
   report: ReactNode;
   registers: ReactNode;
+  /** How high the registers would be with all their rows in sight. */
+  registersHeight?: number;
   stack: ReactNode;
   /** The terminal in front gets more height than the other tabs, and the most
    *  while a program has taken over its screen, under a size of its own. */
@@ -141,6 +143,7 @@ const TEAR_CLASS =
   "relative z-10 h-0.5 cursor-row-resize border-t-2 border-dashed border-tear bg-paper transition-colors " +
   "hover:border-ink data-[separator=active]:border-ink data-[separator=active]:[&+div>div]:!max-h-none " +
   "focus-visible:-outline-offset-2";
+const TEAR_HEIGHT = 2;
 
 // On a touch screen a grip takes a finger across 44px: a transparent ::before
 // reaches past each edge, and the group's resizeTargetMinimumSize widens the
@@ -244,7 +247,8 @@ export function PaneSplit({
   // grows to its opening floor, worked out from its current pixels and share.
   const firstPane = useRef<HTMLDivElement>(null);
   const floor = (coarse && spec.coarseOpenFloor) || spec.openFloor?.[height];
-  useEffect(() => {
+  // Before the page is painted: what a pane opens on may change with any step.
+  useLayoutEffect(() => {
     if (!ready) return;
     const handle = groupRef.current;
     if (!handle) return;
@@ -325,9 +329,26 @@ export function ResizableLayout({
   tabs,
   report,
   registers,
+  registersHeight,
   stack,
   terminal,
 }: ResizableLayoutProps) {
+  const columnRef = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState<number>();
+  useLayoutEffect(() => {
+    const column = columnRef.current;
+    if (!column) return;
+    const look = () => setRoom(column.clientHeight);
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(look);
+    observer.observe(column);
+    return () => observer.disconnect();
+  }, []);
+  const isShort = height === "short";
+  // The registers show all their rows while the stack keeps enough to read one frame.
+  const stackOpens = room && registersHeight ? Math.max(isShort ? 150 : 176, room - registersHeight - TEAR_HEIGHT) : isShort ? "30%" : "40%";
+
   return (
     <div className="flex h-full min-h-0 flex-col px-2.5 pb-[var(--safe-bottom)] min-[1181px]:px-3.5">
       {!isWide && rows}
@@ -360,13 +381,12 @@ export function ResizableLayout({
           second={
             <div className="sheet flex h-full min-h-0 flex-col overflow-hidden">
               {report}
-              <div className="min-h-0 flex-1">
+              <div ref={columnRef} className="min-h-0 flex-1">
                 <PaneSplit
                   orientation="vertical"
                   spec={STACK_SPLIT}
                   storageKey={`${breakpoint}-right`}
-                  // A short window leaves the registers about nine rows mid-run.
-                  opens={height === "short" ? "30%" : "40%"}
+                  opens={stackOpens}
                   height={height}
                   first={registers}
                   second={
