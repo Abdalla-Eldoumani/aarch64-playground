@@ -52,7 +52,7 @@ function commentAfter(lines: readonly string[]): string | undefined {
 
 /** How many columns the widest line takes, so that only its own box scrolls the
  *  text sideways. A letter outside ASCII may be two wide. */
-function widest(lines: readonly string[]): number {
+export function widest(lines: readonly string[]): number {
   let most = 0;
   for (const line of lines) {
     let columns = 0;
