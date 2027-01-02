@@ -121,6 +121,9 @@ export class PageRun {
   stepsDone = () => this.view.taken;
   isBackAtStart = () => this.view.isBackAtStart;
 
+  /** The run has ended and the pen has not. */
+  isDrawing = () => this.view.isMoving || this.view.isUnderWay;
+
   /** The hub as it is now, after each of its renders. */
   sync(hub: RunHub): void {
     const wasOn = this.isOn();
