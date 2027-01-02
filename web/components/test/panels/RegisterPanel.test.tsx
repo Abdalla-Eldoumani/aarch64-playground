@@ -45,10 +45,10 @@ describe("RegisterPanel", () => {
 
   it("renders all 31 general registers plus SP and PC with full values", () => {
     renderPanel();
-    expect(screen.getByText("X0")).toBeTruthy();
-    expect(screen.getByText("X30")).toBeTruthy();
-    expect(screen.getByText("SP")).toBeTruthy();
-    expect(screen.getByText("PC")).toBeTruthy();
+    expect(screen.getByText("x0")).toBeTruthy();
+    expect(screen.getByText("x30")).toBeTruthy();
+    expect(screen.getByText("sp")).toBeTruthy();
+    expect(screen.getByText("pc")).toBeTruthy();
     // Values render whole, never elided: the low digits carry the meaning.
     expect(screen.getByText("0x0000000000000000")).toBeTruthy();
     expect(screen.getByText("0x000000000000001e")).toBeTruthy();
@@ -65,12 +65,12 @@ describe("RegisterPanel", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "dec" }));
     const row = (name: string) => screen.getByText(name).parentElement!.textContent ?? "";
-    expect(row("X0")).toContain("-1");
-    expect(row("X0")).toContain("18446744073709551615u");
-    expect(row("X1")).toContain("-9223372036854775808");
-    expect(row("X1")).toContain("9223372036854775808u");
-    expect(row("X2")).toContain("9223372036854775807");
-    expect(row("X2")).not.toMatch(/-|u/);
+    expect(row("x0")).toContain("-1");
+    expect(row("x0")).toContain("18446744073709551615u");
+    expect(row("x1")).toContain("-9223372036854775808");
+    expect(row("x1")).toContain("9223372036854775808u");
+    expect(row("x2")).toContain("9223372036854775807");
+    expect(row("x2")).not.toMatch(/-|u/);
   });
 
   it("says what a library call left when x0 to x18 hold its marker", () => {
@@ -106,10 +106,10 @@ describe("RegisterPanel", () => {
     );
     const note = screen.getByText(/did not put it back/);
     const name = note.parentElement!;
-    expect(name.textContent).toBe("X19, a call changed it and did not put it back");
+    expect(name.textContent).toBe("x19, a call changed it and did not put it back");
     expect(name.title).toBe("a call changed it and did not put it back");
     expect(name.className).toContain("decoration-dashed");
-    expect(screen.getByText("X20").className).not.toContain("decoration-dashed");
+    expect(screen.getByText("x20").className).not.toContain("decoration-dashed");
   });
 
   it("shows each register's alias (arg0, fp, lr) beside its name", () => {
@@ -120,8 +120,8 @@ describe("RegisterPanel", () => {
   });
   it("labels each NZCV flag with its own bit, in N Z C V order", () => {
     // nzcv packs N at bit 3, Z bit 2, C bit 1, V bit 0. 0b1010 = N set,
-    // Z clear, C set, V clear. A set flag renders bold-amber, an unset one
-    // recedes to the tertiary token, so each label must sit over its own bit.
+    // Z clear, C set, V clear. A set flag is bold on the marker, an unset one
+    // recedes, so each label must sit over its own bit.
     render(
       <RegisterPanel
         registers={registers}
@@ -131,11 +131,11 @@ describe("RegisterPanel", () => {
         nzcv={0b1010}
       />,
     );
-    const cls = (name: string) => screen.getByText(name).className;
-    expect(cls("N")).toContain("amber");
-    expect(cls("C")).toContain("amber");
-    expect(cls("Z")).toContain("tertiary");
-    expect(cls("V")).toContain("tertiary");
+    const cls = (name: string) => screen.getByText(name).parentElement!.className;
+    expect(cls("N")).toContain("bg-hi font-bold");
+    expect(cls("C")).toContain("bg-hi font-bold");
+    expect(cls("Z")).toContain("text-soft");
+    expect(cls("V")).toContain("text-soft");
   });
 
   it("states set and clear in text, so colour is not the only cue", () => {
@@ -149,13 +149,13 @@ describe("RegisterPanel", () => {
       />,
     );
     // The bit value rides visibly beside the letter and the word reaches a
-    // screen reader: bold amber alone says nothing to a reader who cannot
-    // separate it from the tertiary grey.
+    // screen reader: the marker alone says nothing to a reader who cannot
+    // separate it from the paper.
     const flag = (name: string) =>
       (screen.getByText(name).parentElement as HTMLElement).textContent;
-    expect(flag("N")).toBe("N=1 set");
-    expect(flag("C")).toBe("C=1 set");
-    expect(flag("Z")).toBe("Z=0 clear");
-    expect(flag("V")).toBe("V=0 clear");
+    expect(flag("N")).toBe("N1 set");
+    expect(flag("C")).toBe("C1 set");
+    expect(flag("Z")).toBe("Z0 clear");
+    expect(flag("V")).toBe("V0 clear");
   });
 });
