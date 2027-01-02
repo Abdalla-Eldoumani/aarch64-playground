@@ -198,7 +198,7 @@ export default (check) => {
     await near(tab, shell, "its height after the game");
   });
 
-  check("a menu that is drawn as it takes the terminal has every row that fits", { open: "/playground?example=snake&run=terminal" }, async ({ page, where }) => {
+  check("a menu that is drawn as it takes the terminal has every row that fits", { open: "/playground?example=snake" }, async ({ page, where }) => {
     const high = () => page.locator(".xterm-rows > div").count();
     await where.view(page, "terminal");
     await has(() => where.shellText(page), "$", "the terminal is there");
@@ -219,6 +219,31 @@ export default (check) => {
       await page.keyboard.press("q");
       await is(high, low, "the terminal's rows after it");
     }
+  });
+
+  check("a game that is set to run in the terminal has its height before it starts", { context: { viewport: { width: 1440, height: 1400 } }, open: "/playground?example=flappy" }, async ({ page, where }) => {
+    const tab = () => height(page.getByRole("tabpanel").first());
+    // What it says to a low terminal goes by once it has looked again.
+    await page.evaluate(() => {
+      window.saidLow = false;
+      const look = () => {
+        window.saidLow ||= document.querySelector(".xterm-rows")?.textContent.includes("game needs") ?? false;
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    for (const from of ["console", "terminal"]) {
+      await where.view(page, from);
+      const before = await tab();
+      await where.press(page, "run");
+      await until(() => where.shellText(page), (text) => text.trim().split("\n").length > 24, `the game, from the ${from}`, "a drawn screen");
+      if (from === "terminal") await near(tab, before, "its height as it starts");
+      const game = await tab();
+      await where.press(page, "reset");
+      await has(() => where.shellText(page), "$", "its end");
+      await near(tab, game, "its height after it");
+    }
+    await is(() => page.evaluate(() => window.saidLow), false, "it said that the terminal is too low");
   });
 
   check("the memory tab names the program's data, with what it holds now", { open: { source: ADD2 } }, async ({ page, where }) => {
