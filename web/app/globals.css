@@ -1439,14 +1439,24 @@ body:has(> .playground-shell) {
 .listing-values > [data-lit] {
   --ground: var(--hi);
 }
+/* With no room for it, a phone would still lay it out, each time a font arrives. */
+.listing-picture {
+  display: none;
+}
 @container listing (min-width: 560px) {
   .listing-in:not([data-codes]) .listing-values {
     display: none;
+  }
+  .listing-in:not([data-codes]) .listing-picture {
+    display: block;
   }
 }
 @container listing (min-width: 680px) {
   .listing-values {
     display: none;
+  }
+  .listing-picture {
+    display: block;
   }
 }
 .listing-ruling::after {
