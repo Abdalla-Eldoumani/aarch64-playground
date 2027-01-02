@@ -50,6 +50,26 @@ describe("RunReport", () => {
     expect(container.querySelector("[aria-live]")?.getAttribute("aria-live")).toBe("off");
   });
 
+  it("says a fault once, over what there is to say about it, and not that its line ran", async () => {
+    const { run } = await runOf(`        .text
+        .balign 4
+        .global main
+main:   mov     x9, 0
+        ldr     x0, [x9]
+        ret
+`);
+    const view = { lib: drawn, run, step: run.count } as unknown as PageRunView;
+    const error = "line 5: stopped: tried to read from address 0x0, which is not part of any program section";
+    const { container } = render(report({ subscribe: () => () => {}, read: () => view } as unknown as PageRun, { error }));
+    expect(screen.getByText("Line 5 stopped the program")).toBeTruthy();
+    expect(container.textContent).not.toContain("just ran");
+    expect(container.querySelector("[aria-live]")!.textContent).toBe("");
+    expect(container.textContent!.match(/tried to read/g)).toHaveLength(1);
+    const [what, note] = screen.getByRole("alert").querySelectorAll("p");
+    expect(what.textContent).toBe(error);
+    expect(note.textContent).toBeTruthy();
+  });
+
   it("says what to press before anything has run", () => {
     render(report(at(0), { stepCount: 0 }));
     expect(screen.getByText("Nothing has run yet")).toBeTruthy();
