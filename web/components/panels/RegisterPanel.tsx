@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -102,6 +103,8 @@ interface RegisterPanelProps {
   /** The program was built with the typing: its last write is shown, and not
    *  followed or said until the student acts on it. */
   isQuiet?: boolean;
+  /** Told how high the panel would be with all its rows in sight. */
+  onHeight?: (height: number) => void;
 }
 
 // nzcv packs N at bit 3, Z at bit 2, C at bit 1, V at bit 0 (see the
@@ -212,6 +215,7 @@ export function RegisterPanel({
   running = false,
   headingLevel = 2,
   isQuiet = false,
+  onHeight,
 }: RegisterPanelProps) {
   const Heading = `h${headingLevel}` as const;
   // Each view exists only when the loaded WASM exposes its register file.
@@ -391,6 +395,12 @@ export function RegisterPanel({
   }, []);
 
   const bodyRef = useRef<HTMLDivElement>(null);
+  // Before the page is painted, so that what stands below never lags a row behind.
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    const body = bodyRef.current;
+    if (panel && body) onHeight?.(panel.scrollHeight + body.scrollHeight - body.clientHeight);
+  });
   const userScrolledAt = useRef(-Infinity);
   const followedId = useRef(0);
 
@@ -523,7 +533,7 @@ export function RegisterPanel({
     <div
       ref={panelRef}
       // `relative` keeps the sr-only text below inside the panel's box.
-      className="reg-panel relative flex h-full min-h-0 flex-col"
+      className="reg-panel relative flex max-h-full min-h-0 flex-col"
       style={zoom.style}
       // A finger anywhere on the panel may be dragging the host's pane.
       onTouchMove={markUserScroll}
@@ -633,7 +643,7 @@ export function RegisterPanel({
         role="group"
         aria-label="register values"
         tabIndex={0}
-        className="inner-scroll register-list min-h-[4.5em] flex-1 overflow-y-auto overscroll-contain px-3.5 pb-3 focus-visible:-outline-offset-2 min-[1181px]:px-[18px]"
+        className="inner-scroll register-list min-h-[4.5em] overflow-y-auto overscroll-contain px-3.5 pb-3 focus-visible:-outline-offset-2 min-[1181px]:px-[18px]"
         onWheel={(e) => {
           if (!e.ctrlKey) markUserScroll();
         }}
