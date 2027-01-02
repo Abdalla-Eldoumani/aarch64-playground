@@ -91,6 +91,24 @@ describe("RegisterPanel", () => {
     expect(container.textContent).not.toMatch(note);
   });
 
+  it("leaves that to the host's own rows, but for the vectors, which hold the marker unexplained", () => {
+    const { container } = render(
+      <RegisterPanel
+        registers={registers.map((hex, i) => (i >= 1 && i <= 18 ? "0xdeadbeefdeadbeef" : hex))}
+        changedRegs={new Set()}
+        vectorRegisters={Array.from({ length: 32 }, () => "0xdeadbeefdeadbeefdeadbeefdeadbeef")}
+        fpRegisters={Array.from({ length: 32 }, () => "0xdeadbeefdeadbeef")}
+        sp="0x0"
+        pc={0x400000}
+        nzcv={0}
+        rows={() => <p>rows of the host</p>}
+      />,
+    );
+    expect(container.textContent).not.toContain("is what a library call left");
+    fireEvent.click(screen.getByRole("button", { name: "v0–v31" }));
+    expect(container.textContent).toContain("is what a library call left");
+  });
+
   // A frames header (view_numbers: 17 numbers, no frame rows here) and one
   // leftover pair: x19, left changed by the ret at 0x400010.
   it("marks x19 while it holds what a returning call left, and no other row", () => {
