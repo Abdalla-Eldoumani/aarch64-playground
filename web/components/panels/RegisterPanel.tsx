@@ -621,8 +621,8 @@ export function RegisterPanel({
             follow changes
           </label>
         </div>
-        {/* The host's own list says it of each register. */}
-        {callLeftover && !rows ? (
+        {/* The host's own list says it of each register, but for the vectors. */}
+        {callLeftover && (!rows || view === "v") ? (
           <p className="mb-1 text-value text-soft">
             <span className="font-listing">0x{CLOBBER_HEX}</span> is what a library call left: a
             call may change x0 to x18 and the flags.
