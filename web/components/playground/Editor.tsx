@@ -297,9 +297,9 @@ export function Editor({
     },
     [],
   );
-  // One of its digits more than a number has ends where the number does, which is drawn smaller.
+  // Its column for the numbers, three digits wide at least, leaves the arrow 12 px and more before the code.
   const [digit, setDigit] = useState(FONT_SIZE * 0.62);
-  const digits = Math.max(2, String(value.split("\n").length).length);
+  const digits = Math.max(3, String(value.split("\n").length).length);
   const toast = useToast();
   // The vendored build has to be named to the loader BEFORE
   // @monaco-editor/react asks for it: an unnamed instance is exactly what sends
@@ -595,18 +595,30 @@ export function Editor({
         () => onFormatRef.current?.(),
       );
 
+      const node = editor.getDomNode();
       const { GUTTER_GLYPH_MARGIN, GUTTER_LINE_NUMBERS, GUTTER_LINE_DECORATIONS } = monaco.editor.MouseTargetType;
-      const selectLine = (line: number) => editor.setSelection(new monaco.Range(line, 1, line + 1, 1));
       editor.onMouseDown(({ target }) => {
         const line = target.position?.lineNumber;
-        if (line == null) return;
-        if (target.type === GUTTER_GLYPH_MARGIN) onToggleBreakpointRef.current(line);
-        // The end of a number reaches into the arrows' lane. Where there is none, it is the number's.
-        if (target.type === GUTTER_LINE_DECORATIONS && !target.element?.matches(".codicon")) {
-          selectLine(line);
-          editor.focus();
-        }
+        if (line != null && target.type === GUTTER_GLYPH_MARGIN) onToggleBreakpointRef.current(line);
       });
+      // Monaco takes everything from a number's last digit to the code for its arrows. Where
+      // there is none, a press there is given to it again as one on the number.
+      node?.addEventListener(
+        "mousedown",
+        (event) => {
+          const { clientX, clientY, button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey, offsetX } = event;
+          const pressed = event.target as Element;
+          // It takes no press on an arrow's first 4 px.
+          if (pressed.matches(".codicon") && offsetX >= 4) return;
+          if (editor.getTargetAtClientPoint(clientX, clientY)?.type !== GUTTER_LINE_DECORATIONS) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const onNumber = node.getBoundingClientRect().left + HOLE + 2;
+          const again = { clientX: onNumber, clientY, button, buttons, detail, shiftKey, ctrlKey, altKey, metaKey };
+          pressed.dispatchEvent(new MouseEvent("mousedown", { ...again, bubbles: true, cancelable: true, view: window }));
+        },
+        true,
+      );
 
       // Monaco widens its margin by 16 px for its arrows, unless it is told to show
       // none. They have their place between the number and the code.
@@ -629,7 +641,6 @@ export function Editor({
       // A selection that is pulled over the drawing goes on under it, as Monaco has it
       // go on past its own edge, which is the sheet's: the code moves, and the
       // selection ends at the last letter in sight.
-      const node = editor.getDomNode();
       const { CONTENT_TEXT, CONTENT_EMPTY } = monaco.editor.MouseTargetType;
       let isPulled = false;
       let pulling = 0;
@@ -714,7 +725,8 @@ export function Editor({
         if (!hadFocus && typed.length === 0) return;
         const { left, top } = editor.getDomNode()!.getBoundingClientRect();
         const at = press && editor.getTargetAtClientPoint(left + press.x, top + press.y - editor.getScrollTop());
-        if (at?.position && at.type === GUTTER_LINE_NUMBERS) selectLine(at.position.lineNumber);
+        const line = at?.position?.lineNumber ?? 0;
+        if (at?.type === GUTTER_LINE_NUMBERS || at?.type === GUTTER_LINE_DECORATIONS) editor.setSelection(new monaco.Range(line, 1, line + 1, 1));
         else if (at?.position) editor.setPosition(at.position);
         if (hadFocus) editor.focus();
         for (const { id, payload } of typed) editor.trigger("keyboard", id, payload);
@@ -736,9 +748,9 @@ export function Editor({
       fontFamily: resolveMonoFontFamily(),
       minimap: { enabled: false },
       glyphMargin: true,
-      lineNumbersMinChars: digits + 1,
+      lineNumbersMinChars: 3,
       // The numbers' column grows with their digits, and the code stays where it is.
-      lineDecorationsWidth: Math.max(0, left - HOLE - Math.round((digits + 1) * digit)),
+      lineDecorationsWidth: Math.max(0, left - HOLE - Math.round(digits * digit)),
       showFoldingControls: "never",
       foldingHighlight: false,
       renderLineHighlight: "none",
