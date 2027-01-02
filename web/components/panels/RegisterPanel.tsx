@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -206,7 +207,8 @@ function joinSpeech(parts: string[]): string {
   return `${parts.slice(0, SPOKEN_WRITES).join(", ")}, and ${more} more`;
 }
 
-export function RegisterPanel({
+/** Not drawn again for what it does not show: a step has its host drawn three times. */
+export const RegisterPanel = memo(function RegisterPanel({
   jobs,
   choice,
   rows,
@@ -679,7 +681,8 @@ export function RegisterPanel({
         role="group"
         aria-label="register values"
         tabIndex={0}
-        className="inner-scroll register-list min-h-[4.5em] overflow-y-auto overscroll-contain px-3.5 pb-3 focus-visible:-outline-offset-2 min-[1181px]:px-[18px]"
+        // Positioned, so that a row's words for a reader scroll with it.
+        className="inner-scroll register-list relative min-h-[4.5em] overflow-y-auto overscroll-contain px-3.5 pb-3 focus-visible:-outline-offset-2 min-[1181px]:px-[18px]"
         onWheel={(e) => {
           if (!e.ctrlKey) markUserScroll();
         }}
@@ -734,11 +737,14 @@ export function RegisterPanel({
       {/* The host's own list says it of each register, but for the vectors.
           Under the list, so that its rows stay where they are as it comes. */}
       {callLeftover && (!rows || view === "v") ? (
-        <p className="shrink-0 px-3.5 py-1 text-value text-soft min-[1181px]:px-[18px]">
+        <p
+          className={`shrink-0 px-3.5 py-1 text-value text-soft min-[1181px]:px-[18px] ${choice ? "min-[861px]:truncate" : ""}`}
+          title={choice ? `0x${CLOBBER_HEX} is what a library call left: a call may change x0 to x18 and the flags.` : undefined}
+        >
           <span className="font-listing">0x{CLOBBER_HEX}</span> is what a library call left: a
           call may change x0 to x18 and the flags.
         </p>
       ) : null}
     </div>
   );
-}
+});
