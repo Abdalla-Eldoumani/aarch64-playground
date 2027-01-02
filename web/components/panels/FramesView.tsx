@@ -218,7 +218,7 @@ export function FramesView({
   const reveal = useEffectEvent(() => {
     const box = boxRef.current;
     const part = box?.parentElement;
-    if (!box || !part) return;
+    if (!box || !part || running) return;
     // In a low part the calls and the frames flow as one, and the part scrolls.
     const scroller = getComputedStyle(part).overflowY === "auto" ? part : box;
     const above = scroller === box ? 0 : box.offsetTop;
@@ -267,14 +267,15 @@ export function FramesView({
     slotHeld.current = false;
   }, [frames, running]);
   useEffect(() => {
-    const box = boxRef.current;
-    if (!box || running) return;
     reveal();
-    if (typeof ResizeObserver === "undefined") return;
+  }, [frames, cardKey, running, calls]);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => reveal());
     observer.observe(box);
     return () => observer.disconnect();
-  }, [frames, cardKey, running, calls]);
+  }, []);
   // A chip pressed in a pane this view replaced took the focus with it, so
   // the focus comes here, where the slot is.
   const revealSlot = useEffectEvent(() => {
