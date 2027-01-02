@@ -205,6 +205,10 @@ body {
     border-color: transparent;
     background: color-mix(in srgb, var(--ink) 9%, transparent);
   }
+  /* A menu's chevron. Soft does not read on the button's ground under the pointer. */
+  .btn-quiet:not(:hover) > svg {
+    color: var(--soft);
+  }
   .btn-paper,
   .btn-paper:hover {
     border-color: var(--line);
