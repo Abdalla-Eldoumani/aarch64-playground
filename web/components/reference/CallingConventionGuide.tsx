@@ -275,8 +275,8 @@ function WorkedExample({
         <pre className={OUTPUT_CLASS}>{example.stdout}</pre>
       </div>
       {open && (
-        // Fixed frame so the editor loading never shifts the page.
-        <div className="embed-frame flex flex-col overflow-hidden rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--bg-sunken)] sm:h-[560px]">
+        // Its room is there at once, and not only when its script has come.
+        <div className="min-h-[560px]">
           <EmbeddablePlayground
             key={id}
             chrome="embed"
