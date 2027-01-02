@@ -106,7 +106,7 @@ export function Controls({
   // its longer word, so all five fit a 320px screen with nothing to scroll.
   const share = (weight: string) => (compact ? `${weight} min-w-0 !px-1 !text-value` : undefined);
   // The phone row has no room for three more, so they open as a row of
-  // their own; the same remembered choice as a lesson frame's ellipsis.
+  // their own, and this browser keeps the choice.
   const [more, setMore] = usePersistedFlag("aarch64-playground:embed-more");
   const goalsId = useId();
   const steppable = programLoaded && !isRunning && !isHalted && !blocked;
