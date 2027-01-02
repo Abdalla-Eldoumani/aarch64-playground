@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { explainError } from "@/lib/asm/error-explain";
 import type { ReturnCard } from "@/lib/emulator/frame-cards";
 import { formatSteps } from "@/lib/emulator/format-steps";
+import type { PageRun, PageRunView } from "@/lib/playground/page-run";
 
 /** Text with its marked code drawn as code: EmbedLayout's marks (GAS's `name'
  *  quoting stays), and the fix lines'. */
@@ -12,7 +13,16 @@ const withCode = (text: string) =>
     .split(/(`[^`\n]*`)/)
     .map((part, k) => (k % 2 && !part.includes("'") ? <code key={k} className="font-listing">{part.slice(1, -1)}</code> : part));
 
+/** The step the machine has just taken, in words. Null at the start, and while nobody knows it. */
+function lastStep({ lib, run, step }: PageRunView): { place: string; sentence: string } | null {
+  const i = run && step ? step - 1 - run.recording.first : -1;
+  if (!lib || !run || i < 0 || i >= run.count) return null;
+  const place = run.text.program.lineLabel(run.recording.pcs[i]) ?? `line ${run.line(i)}`;
+  return { place: place.replace(/^line /, "Line "), sentence: lib.stepWords(run, i).sentence };
+}
+
 export interface RunReportProps {
+  run: PageRun;
   /** Null while something has run and it is not yet known how much. */
   stepCount: number | null;
   isRunning: boolean;
@@ -27,14 +37,18 @@ export interface RunReportProps {
   stopReason?: string | null;
   /** What an assemble noted in the console, said here for a screen reader. */
   assembleSaid?: string | null;
+  /** The program was built with the typing, so its step is not said. */
+  isQuiet?: boolean;
   /** A phone's status line says the steps, a read's wait and how a program
    *  ended, so those words stay out of here. */
   compact?: boolean;
 }
 
-/** How far the run is, why it stopped, and what is wrong with the program: over
- *  the registers, or under the buttons where the machine has no column. */
+/** What the last step did, why the run stopped, and what is wrong with the
+ *  program: over the registers, or under the buttons where the machine has no
+ *  column. */
 export function RunReport({
+  run,
   stepCount,
   isRunning,
   isHalted,
@@ -43,8 +57,14 @@ export function RunReport({
   errorCard = null,
   stopReason,
   assembleSaid,
+  isQuiet = false,
   compact = false,
 }: RunReportProps) {
+  const view = useSyncExternalStore(run.subscribe, run.read, run.read);
+  const last = lastStep(view);
+  // The timeline has the number in sight, except for a program that takes the terminal over.
+  const isCounted = last !== null && view.run?.recording.end !== "terminal";
+  const isIdle = stepCount === 0 && !isRunning;
   // While a run goes, the last stop's alert keeps its room, unseen, so the
   // panes below do not drop away and come back on each press: on an iPad,
   // WebKit then reports the panel group's resize as a ResizeObserver loop.
@@ -62,19 +82,28 @@ export function RunReport({
   const stop = error || (compact && (blocked || isHalted)) ? null : stopReason;
 
   return (
-    <div className={compact ? "contents" : "flex min-h-[34px] flex-none flex-col justify-center gap-1 px-3.5 py-1.5 min-[1181px]:px-[18px]"}>
+    <div className={compact ? "contents" : "said"}>
       {!compact && (
-        <p className="flex gap-2 text-label text-soft">
-          {stepCount ? (
-            <span role="status" aria-label={`${stepCount} ${stepCount === 1 ? "instruction" : "instructions"} executed`}>
+        <p className="flex gap-2 text-label font-semibold text-soft">
+          {last ? <span>{last.place} just ran</span> : !stepCount && <span>{isIdle ? "Nothing has run yet" : isRunning ? "Running" : "\u00a0"}</span>}
+          {!!stepCount && (
+            <span
+              role="status"
+              aria-label={`${stepCount} ${stepCount === 1 ? "instruction" : "instructions"} executed`}
+              className={isCounted ? "sr-only" : ""}
+            >
               {formatSteps(stepCount)}
             </span>
-          ) : (
-            <span>{isRunning ? "Running" : stepCount === 0 ? "Nothing has run yet" : "\u00a0"}</span>
           )}
-          {isHalted && !error && <span role="status">halted</span>}
+          {/* In sight, the next line's place says that the program has ended. */}
+          {isHalted && !error && <span role="status" className="sr-only">halted</span>}
         </p>
       )}
+      {/* Said once the step is known, and not for a program that was built with the typing. */}
+      <p aria-live={isQuiet ? "off" : "polite"} className={compact ? "sr-only" : "said-words"}>
+        {last?.sentence}
+      </p>
+      {!compact && isIdle && !shown && <p className="text-body leading-[23px] text-ink">Press Step to run one line, or Run for all of them.</p>}
       {/* There before its words arrive: a status that mounts with them in it
           often goes unsaid. */}
       <p role="status" className={stop ? "min-w-0 break-words text-label text-ink" : "sr-only"}>

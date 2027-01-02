@@ -1,19 +1,19 @@
 "use client";
 
 import { useMemo } from "react";
-import { describeLine, extractAliases } from "@/lib/asm/explain-line";
-import { decodeFields } from "@/lib/emulator/decode-fields";
+import { aliasPairs, describeLine, extractAliases } from "@/lib/asm/explain-line";
 import { REGISTER_RE } from "@/lib/asm/highlight-arm64";
+import { decodeFields, type DecodedField } from "@/lib/emulator/decode-fields";
 
 export interface DecodeStripProps {
   /** Full source text, so the line the CPU is on can be extracted. */
   source: string;
-  /** 1-based line of the most recently executed (or about-to-execute) instruction, or null. */
+  /** 1-based line of the instruction that runs next, or null. */
   currentLine: number | null;
+  /** What the student calls that line: "line 12", with its file where it is in a helper. */
+  place?: string | null;
   /** The machine word at the program counter, as "0x…" hex, or null before assembly. */
   encodingHex?: string | null;
-  /** Compact drops the field row's per-cell meanings (the hero embed header). */
-  compact?: boolean;
   /** Set while the pc is inside a libc call, whose code the student did not
    *  write; `waiting` means the call is blocked on a read. */
   externalCall?: { name: string; waiting: boolean } | null;
@@ -23,159 +23,136 @@ export interface DecodeStripProps {
    * nothing rather than "step the program", which reads as a broken step.
    */
   sessionStarted?: boolean;
+  /** How the program ended, once it has: no line runs next. */
+  ended?: string | null;
 }
 
+/** Under five bits there is no room for a name, which is then in the tooltip alone. */
+const NAMED_FROM = 5;
+/** What the assembler reached with an offset: the line names it. */
+const REACHED = /^imm(14|19|26)$/;
+
 /**
- * The instruction under the pc, which is the one the next step runs: its
- * 32-bit encoding cut into labeled fields, and a plain-language line. An unrecognized word stays one box so the strip
- * never invents structure; inside a libc call the word is not the student's
- * code, so a card naming the call replaces both.
+ * The instruction under the pc, which is the one the next step runs: its line,
+ * its 32 bits cut where the manual cuts them, and what it does. An unrecognized
+ * word stays one field so the strip never invents structure; inside a libc call
+ * the word is not the student's code, so words about the call replace both.
  */
 export function DecodeStrip({
   source,
   currentLine,
+  place = null,
   encodingHex = null,
-  compact = false,
   externalCall = null,
   sessionStarted = false,
+  ended = null,
 }: DecodeStripProps) {
   const aliases = useMemo(() => extractAliases(source), [source]);
-
   const decoded = useMemo(() => {
-    if (!encodingHex) return null;
-    const word = Number.parseInt(encodingHex, 16);
-    if (!Number.isFinite(word)) return null;
-    return decodeFields(word);
+    const word = Number.parseInt(encodingHex ?? "", 16);
+    return Number.isFinite(word) ? decodeFields(word) : null;
   }, [encodingHex]);
+  const line = useMemo(
+    () => (currentLine == null ? null : describeLine(source.split("\n")[currentLine - 1] ?? "")),
+    [source, currentLine],
+  );
 
-  // The field row names each register operand under its box, so the line
-  // under it leaves out the m4 names that stand for registers: naming them
-  // twice wrapped most lines to two at 1024px. The row is an image to a
-  // screen reader, so the full line stays in a screen-reader copy.
-  const fieldsNameRegisters = !compact && decoded !== null && decoded.fields.length > 1;
-  const gloss = useMemo(() => {
-    if (currentLine == null) return null;
-    const raw = source.split("\n")[currentLine - 1] ?? "";
-    const full = describeLine(raw, aliases);
-    if (full === null || !fieldsNameRegisters) return full === null ? null : { full, shown: full };
-    const constants = Object.fromEntries(Object.entries(aliases).filter(([, value]) => !REGISTER_RE.test(value)));
-    return { full, shown: describeLine(raw, constants) ?? full };
-  }, [source, currentLine, aliases, fieldsNameRegisters]);
+  if (ended) {
+    return (
+      <div role="group" aria-label="next instruction" className="next next-ended">
+        <p className="next-place">The program has ended</p>
+        <p className="next-line">{ended}</p>
+      </div>
+    );
+  }
+
+  // The fields name each register operand, so the line under them leaves out
+  // the m4 names that stand for registers. The fields are an image to a screen
+  // reader, so those stay in words for it.
+  const areNamed = decoded !== null && decoded.fields.length > 1;
+  const names = line ? aliasPairs(line.code, aliases) : "";
+  const constants = Object.fromEntries(Object.entries(aliases).filter(([, value]) => !REGISTER_RE.test(value)));
+  const shown = line && areNamed ? aliasPairs(line.code, constants) : names;
 
   return (
-    <div
-      className="w-full flex flex-col gap-2 px-4 py-3 border-b border-[var(--border)] bg-[var(--bg-raised)]"
-      aria-label="next instruction"
-    >
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-label font-semibold text-soft">
-          Next instruction
-        </span>
-        {decoded && encodingHex ? (
-          <span className="font-mono text-[12px] text-[var(--text-tertiary)]">
-            {encodingHex}
-          </span>
-        ) : null}
-      </div>
-
+    <div role="group" aria-label="next instruction" className="next">
+      <p className="next-place">{currentLine == null ? "Next instruction" : `Next, ${place ?? `line ${currentLine}`}`}</p>
+      {decoded && !externalCall && <span className="font-listing text-value">{encodingHex}</span>}
       {externalCall ? (
-        // The machine is inside the runtime: name the call, say who is
-        // running it, and say what happens next. Amber accents because this
-        // is the machine acting, kept to the name and the rule so a dense
-        // panel does not turn into a warning box.
-        <div
-          className="flex flex-col gap-1 rounded-[var(--radius-control)] border border-[var(--amber)] px-2 py-1.5"
-          style={{ backgroundColor: "color-mix(in srgb, var(--amber) 8%, var(--bg-base))" }}
-        >
-          <span className="font-mono text-[13px] font-medium text-[var(--amber)]">
-            {externalCall.name}
-          </span>
-          <span className="text-label font-semibold text-[var(--amber)]">
-            external call, handled by the runtime
-          </span>
-          <span className="font-mono text-[12px] leading-[1.6] text-[var(--text-secondary)] break-words">
+        <div className="col-span-full">
+          <p className="next-line">{externalCall.name}</p>
+          <p className="text-button font-semibold">external call, handled by the runtime</p>
+          <p className="text-code">
             {externalCall.waiting
-              ? // The name already leads the card, so the wait line carries
-                // only the one fact the student needs: where the input goes.
+              ? // Its name is there already, so this has the one fact that is
+                // missing: where the input goes.
                 "waiting for input in the console"
-              : `${externalCall.name} runs inside the interpreter, not in your program; ` +
-                "it finishes and returns on a later step"}
-          </span>
+              : `${externalCall.name} runs inside the interpreter, not in your program; it finishes and returns on a later step`}
+          </p>
         </div>
-      ) : decoded ? (
-        <div
-          // Each row after the first stands on the line of the one above it.
-          className="flex w-full flex-wrap pb-px"
-          role="img"
-          aria-label={`instruction encoding ${encodingHex ?? ""}`}
-        >
-          {decoded.fields.map((field, index) => {
-            const dest = index === decoded.destIndex;
-            return (
-              // The destination is where this instruction will write, not a
-              // register already written: a dashed amber outline, with the
-              // value in its usual ink. The register list keeps the solid
-              // amber bar and the --changed ink for a write that happened.
-              <div
-                key={`${field.label}-${index}`}
-                className={`-mb-px flex min-w-max flex-col items-center border py-1 ${
-                  dest
-                    ? "border-dashed border-[var(--amber)] z-10"
-                    : "border-[var(--border)]"
-                } ${index > 0 ? "-ml-px" : ""}`}
-                style={{
-                  // By its bits, and never narrower than its words: what does
-                  // not fit goes on in a row of its own.
-                  flexGrow: field.bits,
-                }}
-              >
-                <span
-                  className={`px-0.5 text-label font-semibold ${
-                    dest ? "text-[var(--amber)]" : "text-[var(--text-tertiary)]"
-                  }`}
-                >
-                  {field.label}
-                </span>
-                <span
-                  className="whitespace-nowrap px-0.5 font-mono text-[12px] font-medium tabular-nums text-ink"
-                >
-                  {field.value}
-                </span>
-                {!compact && field.meaning ? (
-                  <span
-                    className={`px-0.5 font-mono text-[12px] ${
-                      field.kind === "register"
-                        ? "text-ink"
-                        : "text-[var(--text-tertiary)]"
-                    }`}
-                  >
-                    {field.meaning}
-                  </span>
-                ) : null}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-
-      {externalCall ? null : gloss ? (
-        <span
-          className="font-mono text-[13px] leading-[1.6] text-[var(--text-primary)] break-words"
-        >
-          {gloss.shown === gloss.full ? (
-            gloss.full
-          ) : (
-            <>
-              <span aria-hidden="true">{gloss.shown}</span>
-              <span className="sr-only">{gloss.full}</span>
-            </>
+      ) : (
+        <>
+          {line && (
+            <code className="next-line" title={line.code}>
+              {line.code}
+            </code>
           )}
-        </span>
-      ) : sessionStarted ? null : (
-        <span className="font-mono text-[13px] leading-[1.6] text-[var(--text-tertiary)]">
-          step the program to see the next instruction
-        </span>
+          {decoded && (
+            <div className="next-word" role="img" aria-label={`instruction encoding ${encodingHex}`}>
+              {decoded.fields.map((field, index) => (
+                <Field
+                  key={index}
+                  field={field}
+                  from={31 - decoded.fields.slice(0, index).reduce((sum, { bits }) => sum + bits, 0)}
+                  isWritten={index === decoded.destIndex}
+                  reached={line?.code.split(/[\s,]+/).at(-1)}
+                />
+              ))}
+            </div>
+          )}
+          {line ? (
+            <p className="next-meaning">
+              {line.meaning}
+              {shown}
+              {shown !== names && <span className="sr-only">{names}</span>}
+            </p>
+          ) : (
+            !sessionStarted && <p className="next-meaning">Step the program to see the next instruction.</p>
+          )}
+        </>
       )}
     </div>
+  );
+}
+
+interface FieldProps {
+  field: DecodedField;
+  /** Its highest bit. */
+  from: number;
+  /** The register this instruction writes: its edge is dashed until it has. */
+  isWritten: boolean;
+  /** The label that a branch's or a literal's offset stands for. */
+  reached?: string;
+}
+
+function Field({ field, from, isWritten, reached }: FieldProps) {
+  const { label, bits, value, kind } = field;
+  // A part that is the same in every such instruction is called by its bits.
+  const name = /^[01]+$/.test(label) ? "op" : label;
+  const meaning = field.meaning ?? (REACHED.test(label) ? reached : undefined);
+  const where = bits === 1 ? `bit ${from}` : `bits ${from} to ${from - bits + 1}`;
+  return (
+    <span
+      title={`${name}, ${where}${meaning ? `: ${meaning}` : ""}${isWritten ? ", which this instruction writes" : ""}`}
+      data-says={kind === "register" || kind === "immediate" || undefined}
+      data-written={isWritten || undefined}
+    >
+      <b>{value}</b>
+      {bits >= NAMED_FROM && (
+        <i>
+          {name} {meaning && <em>{meaning}</em>}
+        </i>
+      )}
+    </span>
   );
 }

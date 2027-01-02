@@ -6,10 +6,8 @@ import type { LintWarning, StepGoal } from "@/lib/emulator/emulator-state";
 import type { IsVoid } from "@/lib/emulator/newest-press";
 import {
   DESK_MIN_WIDTH,
-  FIELD_WORDS_MIN_HEIGHT,
   WIDE_MIN_WIDTH,
   useBreakpoint,
-  useMinHeight,
   useMinWidth,
   usePhoneShape,
   useScreenHeight,
@@ -37,7 +35,7 @@ import { Editor } from "@/components/playground/lazy-editor";
 import { Sheet } from "@/components/playground/Sheet";
 import { RegisterPanel } from "@/components/panels/RegisterPanel";
 import { Controls } from "@/components/playground/Controls";
-import { DecodeStrip } from "@/components/panels/DecodeStrip";
+import { NextLine } from "@/components/playground/NextLine";
 import { FirstRunState } from "@/components/playground/FirstRunState";
 import { FullLayout } from "@/components/playground/FullLayout";
 import { PlaygroundHeaderBand } from "@/components/playground/PlaygroundHeaderBand";
@@ -250,7 +248,6 @@ export function FullChromeSurface({
   const height = useScreenHeight();
   const isDesk = useMinWidth(DESK_MIN_WIDTH) && phone === null;
   const isWide = useMinWidth(WIDE_MIN_WIDTH);
-  const hasFieldWords = useMinHeight(FIELD_WORDS_MIN_HEIGHT) || phone !== null;
   // A link that carried checks opens on them. A phone keeps its code view:
   // its layout takes no pane request from before it mounted.
   const [pickedTab, setActiveTab] = useState<RightTab>(() =>
@@ -682,7 +679,8 @@ export function FullChromeSurface({
           currentLine={activeCurrentLine}
           older={older}
           isBroken={live.isBroken}
-          isQuiet={emu.isUnsaid}
+          // The run's report says what a step did.
+          isQuiet
           source={editorValue}
           breakpoints={activeBreakpoints}
           onToggleBreakpoint={toggleBreakpointInActive}
@@ -743,31 +741,19 @@ export function FullChromeSurface({
       </ErrorBoundary>
     );
 
+  const nextLine = (
+    <NextLine
+      run={run}
+      emu={emu}
+      source={decodeSource}
+      isInTerminal={foregroundLive}
+      hasFailed={controlsError !== null}
+    />
+  );
   const regsBlock = (
     <ErrorBoundary label="registers">
       <div className="h-full flex flex-col overflow-y-auto" data-walkthrough="registers">
-        {/* The always-on decode strip heads the registers column: the
-            plain-language gloss plus the live bit-field view of the word under
-            the program counter. */}
-        <DecodeStrip
-          source={decodeSource}
-          currentLine={emu.currentLine}
-          encodingHex={
-            emu.instructions.find((instr) => instr.address === emu.pc)?.hex ?? null
-          }
-          externalCall={
-            // A live terminal session steps through libc calls constantly and
-            // its input lands in the terminal pane, so the card's console
-            // wording would be wrong there; the strip reads as it does for any
-            // other run.
-            emu.externalCall && !foregroundLive
-              ? { name: emu.externalCall.name, waiting: emu.blocked }
-              : null
-          }
-          sessionStarted={emu.programLoaded}
-          // Without them the line under the fields names the registers.
-          compact={!hasFieldWords}
-        />
+        {!isDesk && nextLine}
         {/* A short pane (a phone on its side, a pane dragged to its floor, an
             iPad's tall touch strip) squeezed the list to nothing under the
             strips. The list keeps its header and three rows (13rem for 44px
@@ -937,6 +923,7 @@ export function FullChromeSurface({
   );
   const report = (
     <RunReport
+      run={run}
       // A long run that has just stopped is still being counted.
       stepCount={stepsDone ?? (emu.stepCount > 0 ? null : 0)}
       isRunning={emu.isRunning}
@@ -946,6 +933,7 @@ export function FullChromeSurface({
       errorCard={emu.errorCard}
       stopReason={emu.stopReason}
       assembleSaid={emu.assembleSaid}
+      isQuiet={emu.isUnsaid}
       compact={phone !== null}
     />
   );
@@ -987,7 +975,7 @@ export function FullChromeSurface({
           // A phone may have another view than the code on screen.
           tools={phone === null ? tools : <>{tools}{noteLine}</>}
           controls={controls}
-          report={report}
+          report={<>{report}{nextLine}</>}
           editor={editorBlock}
           disassembly={disasmBlock}
           registers={regsBlock}
