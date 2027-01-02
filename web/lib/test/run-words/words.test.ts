@@ -950,7 +950,7 @@ describe("how a run ends", () => {
   it("is the read that has no input yet", async () => {
     const source = program("        ldr x0, =in\n        ldr x1, =spare\n        bl scanf", { data: 'in:     .string "%d"' });
     const { said: all } = await runOf(source, { isOpen: true });
-    expect(all[all.length - 1].sentence).toBe("scanf waits for input");
+    expect(all[all.length - 1].sentence).toBe("scanf is waiting. Type its input below.");
   });
 
   it("is an exit from anywhere", async () => {
