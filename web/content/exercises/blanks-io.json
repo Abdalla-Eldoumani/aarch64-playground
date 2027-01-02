@@ -2,7 +2,7 @@
   "title": "Fill in the blank: input and output",
   "slug": "blanks-io",
   "order": 122,
-  "lastUpdated": "2026-10-01",
+  "lastUpdated": "2027-01-02",
   "topic": "io",
   "difficulty": "core",
   "variant": "blanks",
@@ -24,7 +24,9 @@
         "64",
         "#64",
         "0x40",
-        "#0x40"
+        "#0x40",
+        "0b1000000",
+        "#0b1000000"
       ],
       "explanation": "On Linux for AArch64, write is service number 64, and svc 0 reads it from x8. read is 63, openat 56, close 57, and exit 93.",
       "hint": "It is one more than the number for read, 63."
@@ -56,9 +58,11 @@
       "code": "fmt_total:  .string \"total: %___\\n\"",
       "blanks": [
         "ld",
-        "li"
+        "li",
+        "lld",
+        "lli"
       ],
-      "explanation": "%ld prints a signed long, all 64 bits of x1. %d would print only the low 32 bits, so a total past about two billion would print wrong. In printf, %li means the same as %ld.",
+      "explanation": "%ld prints a signed long, all 64 bits of x1. %d would print only the low 32 bits, so a total past about two billion would print wrong. In printf, %li means the same as %ld, and %lld prints the same here, where a long long is 64 bits too.",
       "hint": "The specifier needs the letter for long in front of the d."
     }
   ]
