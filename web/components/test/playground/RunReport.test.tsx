@@ -71,7 +71,7 @@ describe("NextLine", () => {
     lineLabel: () => null,
   } as unknown as Parameters<typeof NextLine>[0]["emu"];
   const next = (step: number, more: Partial<typeof emu> = {}) => (
-    <NextLine run={at(step)} emu={{ ...emu, ...more }} source={SOURCE} isInTerminal={false} hasFailed={false} />
+    <NextLine run={at(step)} emu={{ ...emu, ...more }} source={SOURCE} isInTerminal={false} hasFailed={false} isShort={false} />
   );
 
   it("says that main returned only where its number is the exit code", () => {
