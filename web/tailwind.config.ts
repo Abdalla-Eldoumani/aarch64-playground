@@ -44,12 +44,15 @@ const config: Config = {
       },
       // Named for what is set in them. globals.css has the ones a phone sets smaller.
       fontSize: {
-        display: ["clamp(34px, 4.5vw, 64px)", "1.06"],
+        display: ["clamp(34px, 4.5vw, 64px)", { lineHeight: "1.06", letterSpacing: "-0.01em" }],
         lesson: ["var(--size-lesson)", "1.08"],
         title: ["var(--size-title)", "1.1"],
         section: ["clamp(26px, 2.5vw, 36px)", "1.15"],
         prose: ["var(--size-prose)", "var(--rise-prose)"],
         lead: ["19px", "1.5"],
+        place: ["28px", "1.1"],
+        "place-about": ["16.5px", "1.55"],
+        fact: ["16.5px", "1.5"],
         said: ["17.5px", "24px"],
         note: ["17px", "27px"],
         register: ["16px", "26px"],
