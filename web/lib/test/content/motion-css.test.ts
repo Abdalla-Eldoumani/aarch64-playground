@@ -5,9 +5,9 @@ import path from "node:path";
 /**
  * Rules in globals.css that jsdom cannot apply, read from the real file:
  * every animation waits for no-preference, nothing animated is left unused,
- * Monaco's own fades stop under reduced motion, a lesson frame fits a phone on
- * its side, a single-pane frame's stop line leaves a finished program to the
- * status line, and a control with no focus style of its own gets the pen's.
+ * Monaco's own fades stop under reduced motion, a frame keeps its height and
+ * some rows of its code on a short screen, and a control with no focus style of
+ * its own gets the pen's.
  */
 
 // Comments out and line endings normalized, so prose about a rule never
@@ -85,34 +85,24 @@ describe("motion in globals.css", () => {
   });
 });
 
-describe("the lesson frame on a short screen", () => {
-  it("takes the screen less the site bar under 500px tall, over every width's height", () => {
-    const short = blocks("@media (max-height: 499.98px)").join("\n");
-    expect(short).toMatch(
-      /\.embed-frame\.embed-frame\s*\{\s*height: calc\(100vh - 4rem\);\s*height: calc\(100svh - 4rem\);\s*min-height: 0;\s*\}/,
+describe("a program inside a page", () => {
+  it("keeps one height under the sheet, whatever it shows", () => {
+    const [under] = blocks(".embed-under {");
+    expect(under).toMatch(/flex: none;/);
+    expect(under).toMatch(/height: var\(--under\);/);
+  });
+
+  it("has at least four rows of the code in sight", () => {
+    expect(blocks(".embed-area-editor {")[0]).toMatch(/min-height: calc\(44px \+ 4 \* var\(--row\)\);/);
+  });
+
+  it("is no higher than the window in a narrow frame and on a short screen", () => {
+    expect(blocks("@container framed (width < 600px)").join("\n")).toMatch(
+      /flex-basis: min\(var\(--sheet\), 100svh - 116px - var\(--under\)\);/,
     );
-  });
-
-  it("shows one pane at a time under 500px tall, under a mouse too, so standard input and send stay whole", () => {
-    const onePane = blocks("@media (max-width: 639.98px), (pointer: coarse), (max-height: 499.98px)").join("\n");
-    expect(onePane).toMatch(/@container \(max-width: 55\.98rem\)/);
-    expect(onePane).toMatch(/\.embed-grid\s*\{\s*grid-template-areas: "pane";/);
-  });
-
-  it("keeps the portrait phone rule as it was", () => {
-    const phone = blocks("@media (max-width: 639.98px) {").join("\n");
-    expect(phone).toMatch(
-      /\.embed-frame\s*\{\s*height: min\(72vh, 560px\);\s*height: min\(72svh, 560px\);\s*min-height: 420px;\s*\}/,
+    expect(blocks("@media (max-height: 499.98px)").join("\n")).toMatch(
+      /\.embed-area-editor\s*\{\s*flex-basis: min\(var\(--sheet\), 100svh - 176px\);/,
     );
-  });
-});
-
-describe("the single-pane frame in globals.css", () => {
-  it("hides what the status line says, only where that line shows", () => {
-    const [single] = blocks("@container (max-width: 55.98rem)");
-    expect(single).toMatch(/\.embed-status\s*\{\s*display: block;/);
-    expect(single).toMatch(/\.embed-said\s*\{\s*display: none;/);
-    expect(css.replace(single, "")).not.toContain(".embed-said");
   });
 });
 
