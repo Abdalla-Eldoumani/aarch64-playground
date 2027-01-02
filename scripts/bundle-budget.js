@@ -81,8 +81,10 @@ const ROUTES = [
     // wins, and what is pressed and typed before the editor is there: 226.30 -> 228.53 kB locally.
     // Raised 60 B (2027-01-01) for the width of the values at the rows' ends: 228.61 kB locally.
     // Raised 425 B more (2027-01-01) for the signs on the run buttons, and the run's
-    // report in a file of its own.
-    limit: 229_075,
+    // report in a file of its own. Raised 140 B (2027-01-02) for a console that is
+    // followed in every browser and the height that the registers ask for:
+    // 229.01 -> 229.15 kB locally.
+    limit: 229_215,
   },
   {
     name: "playground document js (every chunk /playground loads)",
