@@ -48,6 +48,7 @@ const fake = vi.hoisted(() => {
     onDidScrollChange: vi.fn(),
     onDidLayoutChange: vi.fn(),
     onDidChangeHiddenAreas: vi.fn(),
+    onDidChangeViewZones: vi.fn(),
     onDidChangeModel: vi.fn(),
     getContribution: vi.fn((): unknown => null),
     updateOptions: vi.fn(),
