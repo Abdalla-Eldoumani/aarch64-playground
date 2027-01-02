@@ -85,7 +85,7 @@ function ThemeRadios({
       data-open={open}
       inert={open === false}
       onKeyDown={onKeyDown}
-      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : large ? "grid-cols-5 min-[861px]:grid-cols-10" : "grid-cols-5 gap-1"} ${className}`}
+      className={`grid ${bar ? "grid-cols-[repeat(5,auto)] gap-0.5 md:gap-1" : large ? "grid-cols-5 min-[1101px]:grid-cols-10" : "grid-cols-5 gap-1"} ${className}`}
     >
       {/* Closed, there is nothing to draw: ten sheets on every page of the
           site, for the few times the picker opens. */}
