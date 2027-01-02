@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes, ReactNode } from "react";
 
 // prefetch is a next/link prop, not a DOM attribute, so only a recorder can see it.
@@ -16,11 +16,11 @@ import { loadExerciseIndex } from "@/lib/content/exercises";
 import { loadLessonIndex } from "@/lib/content/lessons";
 import { NAV_ROUTES } from "@/lib/content/site";
 
-afterEach(() => cleanup());
+// Once: it reads every lesson and exercise there is.
+beforeAll(() => void render(<WhereToGo />));
 
 describe("WhereToGo", () => {
   it("has one line for each place of the site's bar besides the playground, by its own name", () => {
-    render(<WhereToGo />);
     const links = screen.getAllByRole("link");
     expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual(
       NAV_ROUTES.filter(({ href }) => href !== "/playground").map(({ label, href }) => [label, href]),
@@ -29,13 +29,11 @@ describe("WhereToGo", () => {
   });
 
   it("counts the lessons and the exercises there are", () => {
-    render(<WhereToGo />);
     expect(screen.getByText(new RegExp(`^${loadLessonIndex().length} lessons`))).toBeTruthy();
     expect(screen.getByText(new RegExp(`^${loadExerciseIndex().length} exercises`))).toBeTruthy();
   });
 
   it("shows a piece of each: four runs, four inputs of an exercise, one instruction", () => {
-    render(<WhereToGo />);
     const [learn, practice, reference] = screen.getAllByRole("listitem");
     expect(learn.querySelectorAll("svg.run-small")).toHaveLength(4);
     expect(within(practice).getAllByText(/^n =/).map((input) => input.textContent)).toEqual([
