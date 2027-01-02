@@ -7,6 +7,8 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type CSSProperties,
+  type ReactNode,
 } from "react";
 import type { RunPicture } from "@/lib/content/run-pictures";
 import type { RegView, StepGoal } from "@/lib/emulator/emulator-state";
@@ -158,7 +160,19 @@ export type EmbeddablePlaygroundProps = {
   onOpenShareDialog?: () => void;
   onToggleTheme?: () => void;
   className?: string;
+  /** Embed and checker: how many lines of the program are in sight. Left out,
+   *  as many as it has, from 12 to 28. */
+  rows?: number;
+  /** Embed and checker: the program's name, on the sheet's top line. */
+  fileName?: string;
+  /** Embed and checker: the page's own button before the run's, and its links at
+   *  the end of that row. A press on one of them does not start the machine. */
+  lead?: ReactNode;
+  tail?: ReactNode;
 };
+
+/** Not one of the page's own buttons in the run row (EmbedLayout). */
+const isInProgram = (event: Event) => !(event.target as Element).closest("[data-beside]");
 
 function joinClasses(...parts: Array<string | undefined | false>): string {
   return parts.filter(Boolean).join(" ");
@@ -173,7 +187,8 @@ export const EmbeddablePlayground = forwardRef<
   EmbeddablePlaygroundHandle,
   EmbeddablePlaygroundProps
 >(function EmbeddablePlayground(props, ref) {
-  const { chrome, startSource, startArgs, className } = props;
+  const { chrome, startSource = "", startArgs, className } = props;
+  const [lines] = useState(() => startSource.split("\n").length);
   const wrapperRef = useRef<HTMLDivElement>(null);
   // Full chrome is the primary in-viewport content, so it engages on mount,
   // preserving the loading -> ready flow. Embed/checker defer to the lazy
@@ -200,7 +215,7 @@ export const EmbeddablePlayground = forwardRef<
   useEffect(() => {
     const node = wrapperRef.current;
     if (!handsOff || !node) return;
-    const reachIn = () => setReaderIn(true);
+    const reachIn = (event: Event) => isInProgram(event) && setReaderIn(true);
     node.addEventListener("click", reachIn);
     node.addEventListener("focusin", reachIn);
     return () => {
@@ -271,7 +286,8 @@ export const EmbeddablePlayground = forwardRef<
     // A click with nothing before it is a screen reader's or voice control's press.
     // A press on the run's picture is a pointer's alone: it is kept from selecting text.
     const asks = ["pointerdown", "mousedown", "touchstart", "keydown", "focusin", "click"];
-    for (const ask of asks) node.addEventListener(ask, engage, { once: true });
+    const onAsk = (event: Event) => isInProgram(event) && engage();
+    for (const ask of asks) node.addEventListener(ask, onAsk);
     return () => {
       observer?.disconnect();
       // A callback that survives the unmount would setEngaged on a gone tree.
@@ -279,7 +295,7 @@ export const EmbeddablePlayground = forwardRef<
         cancelIdleCallback(idleHandle);
       }
       if (idleTimer !== null) clearTimeout(idleTimer);
-      for (const ask of asks) node.removeEventListener(ask, engage);
+      for (const ask of asks) node.removeEventListener(ask, onAsk);
     };
   }, [chrome, engaged, engage]);
 
@@ -300,7 +316,7 @@ export const EmbeddablePlayground = forwardRef<
         runOrQueue((handle) => handle.loadProgram(payload)),
       notifyError: (message: string) =>
         runOrQueue((handle) => handle.notifyError(message)),
-      getSource: () => innerHandleRef.current?.getSource() ?? startSource ?? "",
+      getSource: () => innerHandleRef.current?.getSource() ?? startSource,
       getFiles: () => innerHandleRef.current?.getFiles() ?? [],
       getArgs: () => innerHandleRef.current?.getArgs() ?? startArgs ?? "",
       getCursor: () =>
@@ -322,7 +338,8 @@ export const EmbeddablePlayground = forwardRef<
       data-hands-off={handsOff || undefined}
       data-asleep=""
       onClickCapture={answerPress}
-      className={joinClasses("flex flex-col flex-1 min-h-0", className)}
+      className={joinClasses("flex flex-col flex-1 min-h-0", chrome !== "full" && "embed-frame", className)}
+      style={chrome === "full" ? undefined : ({ "--rows": props.rows ?? Math.min(28, Math.max(12, lines)) } as CSSProperties)}
     >
       <EmbeddableCore {...props} engaged={engaged} registerHandle={registerHandle} />
     </div>
