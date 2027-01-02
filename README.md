@@ -80,9 +80,9 @@ steps in [Run it locally](#run-it-locally).
   quotes, and refuses the other GNU builtins (`undivert`, `include`,
   `changequote`, and the rest) and numbered diversions such as `divert(1)`.
   Line by line, a macro's arguments must close on the line that uses it.
-- Output from `gcc -S` needs a few edits before it assembles, such as deleting
-  the `.cfi_` lines. The [instruction reference](docs/instruction-reference.md#gcc-output-compatibility)
-  lists them.
+- Output from `gcc -S` may need an edit before it assembles. The
+  [instruction reference](docs/instruction-reference.md#gcc-output-compatibility)
+  lists the gcc flags that help and what is left to change.
 - The terminal's `gcc` only assembles and links. There is no C compiler in the
   browser.
 - It counts instructions, not clock cycles, so it cannot tell you how fast code
@@ -160,7 +160,10 @@ m4 on each.
   `.size main .-main` build here. It lets a `.comm` share a name that the same
   file marks `.global` and defines, and leaves out a `.lcomm` whose size is a
   name for a number below 0. The server's assembler refuses these four. Leave
-  `.type` and `.size` out, and define each name once.
+  `.type` and `.size` out, and define each name once. Of the lines gcc writes
+  for a debugger it lets three mistakes pass: one `.file` number with two
+  names, a `.cfi_sections` that changes after a function, and a
+  `.cfi_return_column` over 255.
 - **The math functions.** `pow`, `sqrt`, `sin`, `cos`, `tan`, `sincos`, `exp`,
   `log`, `log10`, `floor`, `fabs`, and `fmod` link here with no flag. On the
   server gcc needs `-lm` at the end of the line (`gcc calc.s -o calc -lm`), or
