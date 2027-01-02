@@ -555,6 +555,41 @@ export async function codeSlid(page) {
 }
 /** How many shadows lie over the code. */
 export const shadows = (page) => page.locator(".monaco-editor .scroll-decoration").count();
+const foldArrows = (page) => page.locator(".monaco-editor .margin-view-overlays [class*='codicon-folding']");
+/** Folds a line's part away with the arrow beside it, or opens it. */
+export async function pressArrow(page, line) {
+  // They come a moment after the text.
+  await foldArrows(page).first().waitFor({ state: "attached" });
+  const { top } = (await rowsInSight(page)).find((row) => row.line === line);
+  const boxes = await foldArrows(page).evaluateAll((all) => all.map((arrow) => arrow.getBoundingClientRect().toJSON()));
+  const { x, width } = boxes.find((box) => Math.abs(box.top - top) < 2);
+  await page.mouse.click(x + width - 4, top + 10);
+}
+/** The middle of a line's number. */
+async function numberOf(page, line) {
+  return page.evaluate((line) => {
+    const text = document.createRange();
+    text.selectNodeContents([...document.querySelectorAll(".monaco-editor .line-numbers")].find((n) => Number(n.textContent) === line));
+    const { left, top, width, height } = text.getBoundingClientRect();
+    return [left + width / 2, top + height / 2];
+  }, line);
+}
+export async function pointAtNumber(page, line) {
+  await page.mouse.move(...(await numberOf(page, line)));
+}
+/** Presses the number of a line and pulls to the one of another. */
+export async function pullNumbers(page, from, to) {
+  const end = await numberOf(page, to);
+  await pointAtNumber(page, from);
+  await page.mouse.down();
+  await page.mouse.move(...end, { steps: 4 });
+  await page.mouse.up();
+}
+/** The lines with an arrow to see that folds them. */
+export async function arrows(page) {
+  const tops = await foldArrows(page).evaluateAll((all) => all.filter((arrow) => Number(getComputedStyle(arrow).opacity) === 1).map((arrow) => arrow.getBoundingClientRect().top));
+  return (await rowsInSight(page)).filter(({ top }) => tops.some((at) => Math.abs(at - top) < 2)).map(({ line }) => line);
+}
 /** What stands on a part of the screen, to be asked of its points. */
 async function pictured(page, clip) {
   const png = (await page.screenshot({ clip })).toString("base64");
