@@ -1103,6 +1103,7 @@ body:has(> .playground-shell) {
   width: 100%;
   width: round(down, 100%, 1px);
   height: 24px;
+  pointer-events: none;
 }
 .listing-range {
   position: absolute;
@@ -1439,15 +1440,17 @@ body:has(> .playground-shell) {
   --ground: var(--paper);
   --free: calc(var(--code) - 24px - var(--ends) * 0.62 * var(--letters));
   --fade: clamp(0px, var(--free) - var(--letters-of) * 1ch, 30px);
+  /* None where fewer than four letters would be left of it. */
+  --inset: clamp(0px, (var(--free) + 1px - min(var(--letters-of), 4) * 1ch) * 999, 14px);
   position: absolute;
-  right: 14px;
+  right: 0;
   box-sizing: border-box;
-  max-width: clamp(0px, (var(--free) + 1px - min(var(--letters-of), 4) * 1ch) * 999, var(--free));
+  max-width: min(var(--inset) * 999, var(--free) + 14px);
   height: var(--row);
-  padding-left: var(--fade);
+  padding: 0 var(--inset) 0 var(--fade);
   overflow: hidden;
-  background: linear-gradient(90deg, transparent, var(--ground) var(--fade));
-  box-shadow: 14px 0 var(--ground);
+  background: var(--ground);
+  mask: linear-gradient(90deg, transparent, black var(--fade));
   color: var(--pen);
   font: 14px/var(--row) var(--font-pen), ui-monospace, Consolas, monospace;
   text-overflow: ellipsis;
@@ -1812,9 +1815,6 @@ body:has(> .playground-shell) {
   padding-left: 14px;
   border-left-width: 1px;
 }
-.embed-frame:has(.listing-in[data-moving]) .embed-exit {
-  visibility: hidden;
-}
 /* What the last call of a finished run did is there where the console is wide. */
 @container (width < 480px) {
   .embed-call[data-resting] {
@@ -1873,7 +1873,7 @@ body:has(> .playground-shell) {
     .embed-call {
       width: auto;
       max-width: none;
-      margin: 6px var(--pad) 0;
+      margin: 5px var(--pad) 0;
       padding: 6px 0 0;
       border-width: 1px 0 0;
     }
@@ -1980,7 +1980,7 @@ body:has(> .playground-shell) {
     box-shadow: none;
   }
   .embed-frame:not(.embed-home) .embed-under::before {
-    content: none;
+    display: none;
   }
   .embed-frame:not(.embed-home) .embed-console {
     grid-template-areas: "head call" "out call" "files call" "form call";
@@ -2000,16 +2000,23 @@ body:has(> .playground-shell) {
 }
 /* The home page's picture is uncovered from left to right, once: a window slides
    in over it while it slides the other way, so that it stands still. Transforms
-   alone, which need no script and no new layout. The timeline goes with it. */
+   alone, which need no script and no new layout. The timeline goes with it, and
+   the program's exit comes at its end. */
 @media (prefers-reduced-motion: no-preference) {
-  .embed-home .listing-picture,
-  .embed-home .listing-strip:has(> .run-timeline) {
+  .embed-home:not(.embed-over) :is(.listing-picture, div.listing-strip) {
     overflow: clip visible;
     animation: uncover 5.2s linear both;
   }
-  .embed-home .listing-picture > *,
-  .embed-home .listing-strip > .run-timeline {
+  .embed-home:not(.embed-over) :is(.listing-picture > *, .listing-strip > .run-timeline) {
     animation: uncover-held 5.2s linear both;
+  }
+  .embed-home:not(.embed-over) .embed-exit {
+    animation: uncover-end 5.2s step-end;
+  }
+}
+@keyframes uncover-end {
+  from {
+    visibility: hidden;
   }
 }
 @keyframes uncover {
